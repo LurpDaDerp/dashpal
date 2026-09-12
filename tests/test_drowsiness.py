@@ -75,15 +75,18 @@ class SyntheticDrowsinessTest(unittest.TestCase):
         self.assertAlmostEqual(prolonged[0].value, 0.5, delta=0.25)
         micro = of(events, EventType.MICROSLEEP)
         self.assertTrue(micro)
-        self.assertAlmostEqual(micro[0].t, 23.0, delta=0.25)
+        self.assertAlmostEqual(micro[0].t, 21.5, delta=0.25)
+        sleep = of(events, EventType.SLEEP)
+        self.assertEqual(len(sleep), 1)
+        self.assertAlmostEqual(sleep[0].t, 23.0, delta=0.25)
         self.assertEqual(of(events, EventType.EYES_CLOSED), [])
         _, _, events8 = run(S.microsleep(30.0, closure_s=8.0))
         self.assertEqual(len(of(events8, EventType.EYES_CLOSED)), 1)
         self.assertAlmostEqual(of(events8, EventType.EYES_CLOSED)[0].t, 26.0, delta=0.25)
-        # the microsleep alert repeats every 2 s while the eyes stay closed: 23, 25, 27 s
+        # the microsleep alert repeats every 2 s while the eyes stay closed: 21.5, 23.5, 25.5, 27.5 s
         micro8 = of(events8, EventType.MICROSLEEP)
-        self.assertEqual(len(micro8), 3, [e.t for e in micro8])
-        np.testing.assert_allclose([e.t for e in micro8], [23.0, 25.0, 27.0], atol=0.25)
+        self.assertEqual(len(micro8), 4, [e.t for e in micro8])
+        np.testing.assert_allclose([e.t for e in micro8], [21.5, 23.5, 25.5, 27.5], atol=0.25)
 
     def test_sunglasses_produce_nothing(self):
         _, states, events = run(S.sunglasses(30.0, 90.0))
@@ -96,7 +99,7 @@ class SyntheticDrowsinessTest(unittest.TestCase):
     def test_head_turn_closure_is_ignored(self):
         stream = S.head_turn_closure(30.0)
         _, _, events = run(stream, head_turn=lambda f: abs(f.head_yaw))
-        for etype in (EventType.PROLONGED_CLOSURE, EventType.MICROSLEEP, EventType.EYES_CLOSED):
+        for etype in (EventType.PROLONGED_CLOSURE, EventType.MICROSLEEP, EventType.SLEEP, EventType.EYES_CLOSED):
             self.assertEqual(of(events, etype), [], etype)
         self.assertEqual([e for e in of(events, EventType.BLINK) if 10.0 <= e.t <= 13.5], [])
         # the same closure without the head-turn information IS a microsleep (sanity of the fixture)
@@ -161,11 +164,12 @@ class RealDriverTest(unittest.TestCase):
                 if st.perclos_valid:
                     perclos.append(st.perclos)
             counts = {k: len(of(events, k)) for k in (EventType.BLINK, EventType.PROLONGED_CLOSURE, EventType.MICROSLEEP,
-                                                     EventType.EYES_CLOSED, EventType.YAWN, EventType.DROWSY, EventType.SEVERE_DROWSY, EventType.HEAD_NOD)}
+                                                     EventType.SLEEP, EventType.EYES_CLOSED, EventType.YAWN, EventType.DROWSY, EventType.SEVERE_DROWSY, EventType.HEAD_NOD)}
             line = (f"{s}: frames {len(idx)} perclos median/max {np.median(perclos) if perclos else float('nan'):.3f}/"
                     f"{max(perclos) if perclos else float('nan'):.3f} " + " ".join(f"{k.value}={v}" for k, v in counts.items()))
             report.append(line)
             self.assertEqual(counts[EventType.MICROSLEEP], 0, line)
+            self.assertEqual(counts[EventType.SLEEP], 0, line)
             self.assertEqual(counts[EventType.EYES_CLOSED], 0, line)
             self.assertLessEqual(counts[EventType.YAWN], 2, line)
             self.assertEqual(counts[EventType.SEVERE_DROWSY], 0, line)

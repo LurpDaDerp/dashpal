@@ -65,6 +65,7 @@ class FrontEndConfig:
     stat_hist_hi: float = 0.2
     stat_hist_bin: float = 0.0025
     gaze_median_window_s: float = 0.15  # causal median over the last frames of the gaze angles (outlier guard)
+    gaze_max_age_s: float = 1.0        # a reused gaze prediction (ESP32 skips the network on some frames) is unusable beyond this age
     max_dt_s: float = 0.5              # time step clip for every accumulator (frame drops, timestamp jumps)
 
 
@@ -76,7 +77,8 @@ class CalibrationConfig:
     smooth_sigma_bins: float = 1.5     # Gaussian smoothing of the head-pose histogram before its mode search
     search_sigma_deg: float = 4.0      # coarse search: the densest road-sized region (Gaussian sigma) ...
     refine_radius_deg: float = 5.0     # ... refined by the mass centroid inside this radius
-    max_reference_rate_deg_s: float = 0.1  # the reference follows the long mode at most this fast (a shift replaces it instead)
+    max_reference_rate_deg_s: float = 0.1  # the reference follows the long mode at most this fast within recal_shift_deg;
+    long_jump_persist_s: float = 60.0  # ... a larger disagreement that persists this long makes it jump to the long mode
     tau_long_s: float = 300.0          # decay time of the reference histogram
     tau_short_s: float = 45.0          # decay time of the shift-detector histogram
     max_head_speed_deg_s: float = 40.0  # admission: head must be still
@@ -88,15 +90,15 @@ class CalibrationConfig:
     iris_band_y: float = 0.02
     iris_sigma_y: float = 0.02
     min_weight: float = 0.05           # frames below this weight are not admitted
-    head_sigma_deg: float = 15.0       # admission weight from the head-pose deviation once the head mode is known
-    head_weight_floor: float = 0.3     # the head gate only down-weights (a wrong early head mode must not starve admission)
+    head_sigma_deg: float = 10.0       # admission weight from the head-pose deviation once the head mode is known
+    head_weight_floor: float = 0.15    # the head gate only down-weights (a wrong early head mode must not starve admission)
     tau_head_s: float = 120.0          # the resting head pose adapts faster than the gaze reference
     head_mode_min_s: float = 15.0      # head-pose mode usable after this much admitted mass
     concentration_radius_deg: float = 5.0
     provisional_min_s: float = 15.0    # admitted mass (seconds) for PROVISIONAL
-    provisional_min_concentration: float = 0.35
+    provisional_min_concentration: float = 0.5   # sweep: 0.35 -> 0.5 halves the 60-s reference error (3.0 -> 1.8 deg), +2.5 s to PROVISIONAL
     confirmed_min_s: float = 60.0      # admitted mass (seconds) for CONFIRMED
-    confirmed_min_concentration: float = 0.40
+    confirmed_min_concentration: float = 0.55
     confirmed_agreement_deg: float = 3.0  # short mode must agree with the long mode
     recal_shift_deg: float = 6.0       # persistent shift that replaces the reference ...
     recal_persist_s: float = 60.0      # ... after this long
@@ -131,11 +133,11 @@ class AttentionConfig:
     far_glance_alert_s: float = 1.0    # A1: audible from here
     phone_pattern_count: int = 3       # A1: far-off glances toward LAP / CENTER_STACK ...
     phone_pattern_window_s: float = 30.0  # ... within this window -> PHONE_PATTERN
-    long_glance_s: float = 2.0         # A2: single glance off ROAD (NHTSA)
-    long_glance_mirror_s: float = 3.0  # A2: in mirror / instrument zones
+    long_glance_s: float = 3.0         # A2: single glance off ROAD (Euro NCAP long distraction 3-4 s, EU ADDW 3.5 s; NHTSA risk rises past 2.0 s - the measured 2.0-s alternative doubles false alarms at equal recall)
+    long_glance_mirror_s: float = 4.0  # A2: in mirror / instrument zones (driving-task targets)
     glance_gap_tolerance_s: float = 0.3  # A2: a shorter return to ROAD does not end the glance
     escalation_s: float = 2.0          # A2: repeat the alert while it persists
-    stare_s: float = 5.0               # A2: becomes PROLONGED_STARE
+    stare_s: float = 6.0               # A2: becomes PROLONGED_STARE (no return within 3 s of the warning = unresponsive, Euro NCAP)
     vats_window_s: float = 30.0        # A3: Euro NCAP short distraction (VATS)
     vats_offroad_s: float = 10.0
     vats_mirror_ignore_s: float = 1.0  # A3: mirror glances shorter than this do not count
@@ -170,8 +172,9 @@ class DrowsinessConfig:
     long_blink_s: float = 0.4
     prolonged_closure_s: float = 0.5   # event from here ...
     prolonged_closure_alert_s: float = 1.0  # ... audible from here
-    microsleep_s: float = 3.0
-    eyes_closed_s: float = 6.0
+    microsleep_s: float = 1.5          # Euro NCAP microsleep 1-2 s, Seeing Machines 1.5 s
+    sleep_s: float = 3.0               # Euro NCAP sleep: continued closure >= 3 s
+    eyes_closed_s: float = 6.0         # Euro NCAP unresponsive: >= 6 s
     microsleep_repeat_s: float = 2.0
     closure_head_turn_deg: float = 45.0  # closures during a head turn beyond this are ignored
     blink_window_s: float = 60.0
@@ -225,6 +228,8 @@ class AlertConfig:
     driver_absent_alert_s: float = 10.0  # ... audible
     alert_cooldown_s: float = 4.0
     drowsiness_cooldown_s: float = 30.0
+    ack_suppress_s: float = 30.0       # driver acknowledged (button / key): the acknowledged alert type stays silent this long (Euro NCAP allows suppression after acknowledgment)
+    speed_gate_kmh: float = 10.0       # when the vehicle speed is known and below this, only DRIVER_NOT_VISIBLE and closure alerts are voiced (Euro NCAP: distraction warnings from 20 km/h, learning allowed below)
 
 
 @dataclass

@@ -92,6 +92,7 @@ class DrowsinessTracker:
         self.closure_prolonged_sent = False
         self.closure_alert_sent = False
         self.closure_microsleep_sent = False
+        self.closure_sleep_sent = False
         self.closure_next_repeat = 0.0
         self.closure_eyes_closed_sent = False
         self.microsleeps = EventCounter(d.score_window_s)
@@ -160,6 +161,7 @@ class DrowsinessTracker:
         self.closure_prolonged_sent = False
         self.closure_alert_sent = False
         self.closure_microsleep_sent = False
+        self.closure_sleep_sent = False
         self.closure_eyes_closed_sent = False
 
     # --- main update ---------------------------------------------------------------------
@@ -225,6 +227,9 @@ class DrowsinessTracker:
                 elif self.closure_microsleep_sent and duration >= self.closure_next_repeat:
                     self.closure_next_repeat += d.microsleep_repeat_s
                     events.append(Event(EventType.MICROSLEEP, t, self.closure_start, duration, "repeat"))
+                if duration >= d.sleep_s and not self.closure_sleep_sent:
+                    self.closure_sleep_sent = True
+                    events.append(Event(EventType.SLEEP, t, self.closure_start, duration))
                 if duration >= d.eyes_closed_s and not self.closure_eyes_closed_sent:
                     self.closure_eyes_closed_sent = True
                     events.append(Event(EventType.EYES_CLOSED, t, self.closure_start, duration))

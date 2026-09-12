@@ -26,9 +26,10 @@ class EventType(Enum):
     HEAD_DOWN = "HEAD_DOWN"                      # A6
     # drowsiness (§6)
     BLINK = "BLINK"                              # info (statistics)
-    PROLONGED_CLOSURE = "PROLONGED_CLOSURE"      # 0.5-3 s
-    MICROSLEEP = "MICROSLEEP"                    # >= 3 s
-    EYES_CLOSED = "EYES_CLOSED"                  # >= 6 s
+    PROLONGED_CLOSURE = "PROLONGED_CLOSURE"      # 0.5-1.5 s (audible from 1.0 s)
+    MICROSLEEP = "MICROSLEEP"                    # >= 1.5 s (Euro NCAP microsleep 1-2 s)
+    SLEEP = "SLEEP"                              # >= 3 s (Euro NCAP sleep)
+    EYES_CLOSED = "EYES_CLOSED"                  # >= 6 s (Euro NCAP unresponsive)
     SLOW_BLINKS = "SLOW_BLINKS"
     DROWSY = "DROWSY"                            # PERCLOS / score level 1
     SEVERE_DROWSY = "SEVERE_DROWSY"              # level 2
@@ -48,6 +49,7 @@ class EventType(Enum):
 # higher = more urgent; the arbiter voices the highest active audible alert
 PRIORITY: dict[EventType, int] = {
     EventType.EYES_CLOSED: 100,
+    EventType.SLEEP: 98,
     EventType.MICROSLEEP: 95,
     EventType.SEVERE_DROWSY: 90,
     EventType.PROLONGED_STARE: 85,
@@ -78,6 +80,7 @@ PRIORITY: dict[EventType, int] = {
 
 SEVERITY: dict[EventType, Severity] = {
     EventType.EYES_CLOSED: Severity.CRITICAL,
+    EventType.SLEEP: Severity.CRITICAL,
     EventType.MICROSLEEP: Severity.CRITICAL,
     EventType.SEVERE_DROWSY: Severity.CRITICAL,
     EventType.PROLONGED_STARE: Severity.CRITICAL,
@@ -119,7 +122,8 @@ MESSAGE: dict[EventType, str] = {
     EventType.HEAD_DOWN: "Head down",
     EventType.BLINK: "blink",
     EventType.PROLONGED_CLOSURE: "Eyes closing",
-    EventType.MICROSLEEP: "Microsleep - wake up!",
+    EventType.MICROSLEEP: "Microsleep - eyes open!",
+    EventType.SLEEP: "Asleep - WAKE UP!",
     EventType.EYES_CLOSED: "EYES CLOSED - WAKE UP!",
     EventType.SLOW_BLINKS: "Slow blinks",
     EventType.DROWSY: "Drowsiness detected - take a break",
@@ -139,7 +143,8 @@ MESSAGE: dict[EventType, str] = {
 # sound pattern names the apps map to tones / buzzer patterns
 SOUND: dict[EventType, str] = {
     EventType.EYES_CLOSED: "siren",
-    EventType.MICROSLEEP: "siren",
+    EventType.SLEEP: "siren",
+    EventType.MICROSLEEP: "triple_high",
     EventType.SEVERE_DROWSY: "triple_low",
     EventType.PROLONGED_STARE: "double_high",
     EventType.LONG_GLANCE: "double_high",

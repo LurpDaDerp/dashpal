@@ -66,8 +66,12 @@ divergence between the two implementations is a bug caught by `tests/test_c_pari
   updated on frames with the eyes open (aperture ratio ≥ 0.6 of the driver's open
   baseline) so blinks and closures do not move it.
 * Gaze network: `models/gaze_direct.onnx` (inputs `cloud (B,478,3)`, `context (B,7)`,
-  `validity (B,478)`; outputs `gaze (B,3)`, `rotation (B,3,3)`).  PC: one batch-2 call with
-  mirror TTA (cheap; `tta` config flag, default on).  ESP32: single pass, no TTA.
+  `validity (B,478)`; outputs `gaze (B,3)`, `rotation (B,3,3)`).  One pass, no mirror TTA on
+  the PC as on the ESP32 (`tta` config flag, default off): measured on the 121,805 single-pass
+  LBW frames, TTA changes the error by < 0.02° (6.704° without, 6.719° with on the protocol
+  rows), while single-pass extraction itself costs +0.25° against mirror-averaged landmarks
+  (6.45°).  The bounded statistic window equals the research's expanding median (6.699° vs
+  6.704°).
 * Per-frame gaze quality (`GazeQuality`): `face_present`, `in_frame_fraction` (share of
   the 478 landmarks inside the image), `eyes_open` (see §4), `eye_visibility` (the
   in-graph far-eye gate values), `head_speed_deg_s` (from consecutive head directions),
@@ -90,17 +94,20 @@ A frame enters with weight `w ∈ [0, 1]` when ALL of:
    near the centre of the aperture.  Per frame compute the mean iris offset in eye-local
    units (horizontal `iris_x_in_eye` = iris centre minus corner midpoint along the eye
    axis, in corner widths, left eye sign flipped so it is mirror-invariant; vertical
-   `iris_y_in_aperture` as in the subject statistic).  `w = exp(-(dx² / σx² + dy² / σy²) / 2)`
-   with `dx = iris_x_in_eye - median_x`, `dy = iris_y_in_aperture - median_y`, the medians
-   being the driver's running medians (the same decaying histograms), `σx = 0.06`,
-   `σy = 0.04`.  Frames with `w < 0.05` are not admitted.  This is the rule from the
-   original plan ("the most frequent gaze vector where the pupils are in the centres of
-   the eyes") made soft.  It keeps a 90-second stare at a phone in the lap (eyes rolled
-   down) or at the passenger (eyes/head turned) from becoming the reference, while road
-   scanning (small saccades, neutral eyes) enters with weight near 1.
+   `iris_y_in_aperture` as in the subject statistic).  The weight is flat inside a band
+   around the driver's running median iris position and Gaussian in the excess:
+   `w = exp(-½ ((|dx| − 0.03)₊ / 0.03)²) · exp(-½ ((|dy| − 0.02)₊ / 0.02)²)` with
+   `dx = iris_x_in_eye − median_x`, `dy = iris_y_in_aperture − median_y` (the medians are
+   decaying 120-s histograms fed by every open-eye frame at weight `max(w, 0.3)`, so a stare
+   cannot lock them and a wrong start cannot starve them).  Frames with `w < 0.05` are not
+   admitted.  Measured on the LBW drivers: road scanning has `|dy| < 0.006`, so the band
+   admits it at weight 1; a 12° eye-down stare (`dy −0.055`) enters at 0.22 and is blocked by
+   the replacement guards below (a plain Gaussian with σy 0.04 admitted it at 0.35 and let a
+   90-s stare replace the reference — measured, hence the band).
 4. head pose near the driver's resting head pose once known (§3.3): weight multiplied by
-   `exp(-d_head² / (2 · 12²))` with `d_head` the angle between the frame's head direction
-   and the head-pose mode.
+   `max(0.15, exp(-d_head² / (2 · 10²)))`.  The floor matters: with a hard gate a wrong early
+   head mode (one LBW driver looked 40° left for the first 75 s) starved the admission of the
+   real driving frames for the whole session.
 
 ### 3.2 Estimator
 * `GazeHistogram2D`: yaw ∈ [−70, 70], pitch ∈ [−50, 50], 1° bins (140 × 100 float32 =
@@ -110,9 +117,16 @@ A frame enters with weight `w ∈ [0, 1]` when ALL of:
   `long` with `τ_long = 300 s` (the reference) and `short` with `τ_short = 45 s`
   (the shift detector).  Mass = the sum of admitted weights (decayed), i.e. effective
   admitted seconds × frame rate.
-* Mode: the argmax of the histogram convolved with a 5 × 5 Gaussian kernel (σ = 1.5 bins),
-  refined to sub-bin precision by the intensity-weighted centroid of the 3 × 3
-  neighbourhood.  The reference is stored as a unit vector.
+* Mode: the DENSEST ROAD-SIZED REGION — the argmax of the histogram blurred with a σ = 4°
+  Gaussian — refined to the mass centroid of the raw counts within 5° of it (`robust_mode`
+  in `calibration.py`).  A small-kernel argmax (σ 1.5 bins) was measured to hand the
+  reference to any constant stare that out-peaks the road's ±5° scatter; the wide search
+  compares neighbourhood masses instead, and the centroid keeps sub-degree precision (0.40°
+  mean error on 25 sessions vs 0.56° for a two-stage coarse-then-fine argmax).  The
+  reference is stored as a unit vector and follows the long mode at ≤ 0.1°/s
+  (`max_reference_rate_deg_s`); if the long mode disagrees by more than 6° for 60 s the
+  reference JUMPS to it (`RECALIBRATED`, detail "long mode moved") — the fix for a wrong
+  bootstrap, which otherwise crawled for minutes.
 * Concentration `c` = mass within 5° of the mode / total mass (road-attending driving gives
   c ≈ 0.5–0.8; a wandering distribution gives < 0.3).
 * Confidence levels: `NONE` (mass < `calib_min_seconds_provisional` × fps_equiv),
@@ -121,7 +135,8 @@ A frame enters with weight `w ∈ [0, 1]` when ALL of:
 
 ### 3.3 Head-pose mode
 The same 2-D decayed histogram over the auxiliary head yaw / pitch (admission 1–3 only,
-τ = 300 s).  Its mode is the driver's resting head pose; it gates admission 4 and drives
+τ = 120 s: the resting head pose must adapt faster than the gaze reference so that a wrong
+first minute is forgotten).  Its mode is the driver's resting head pose; it gates admission 4 and drives
 the `HEAD_TURNED` / `HEAD_DOWN` rules, which work when the eyes are not readable
 (sunglasses, closed eyes).
 
@@ -134,18 +149,28 @@ the `HEAD_TURNED` / `HEAD_DOWN` rules, which work when the eyes are not readable
 * Persistent shift (camera bumped, seat moved, driver leaned for good): when the short
   mode differs from the reference by more than `recal_shift_deg` (6°) with short
   concentration ≥ 0.35 for longer than `recal_persist_s` (60 s), the reference is REPLACED
-  by the short mode (the long histogram is reset to the short one), state → `RECALIBRATED`
-  event logged, confidence → `PROVISIONAL` until the 60-s rule is met again.  A
-  distraction cannot trigger this: it fails admission (eyes / head not neutral) and
-  rarely lasts 60 s with a concentrated mode.
+  by the short mode (the long histogram is reset to the short one), `RECALIBRATED` logged,
+  confidence → `PROVISIONAL` until the 60-s rule is met again.  Three guards keep a
+  distraction from doing this (all three were needed, measured on real sessions with an
+  inserted 90-s stare): the short mass must be ≥ 60 % of the usable seconds in its window
+  (`recal_min_admitted_fraction`: a stare is admitted at low weight, a moved camera admits
+  everything), the persistence clock only runs while the recently admitted frames (10-s
+  window) sit within 8° of the short mode (a finished stare stops the clock instead of
+  firing after the driver is back on the road), and at least 18 s of admitted mass must
+  have been collected AT the new location.
 * Fast path (likely driver change or camera move): (a) face absent for more than
-  `absent_reset_s` (60 s) — the reference is kept but marked `STALE`; the first 20 s of
-  admitted frames after return must agree within 6° or the short mode replaces it as soon
-  as it holds 15 s of mass; (b) an abrupt persistent change of the face geometry —
-  interocular distance in frame units changes by > 25 % or the eye midpoint moves by
-  > 0.15 frame widths against their own 60-s medians and stays there > 10 s — same
-  fast re-validation; (c) the subject statistic median jumps (> 0.02 eye widths, a
-  different driver) → subject statistic tracker reset and fast re-validation.
+  `absent_stale_s` (60 s) — the reference is kept but marked `STALE`, the head-pose,
+  neutral-eye and face-geometry baselines are reset (whoever sits down now); after the
+  return, once the short histogram holds 15 s of concentrated mass, agreement within 6°
+  re-validates the reference (20 s of mass → `PROVISIONAL`, "revalidated") and
+  disagreement replaces it with the short mode (the admitted-fraction guard applies to the
+  replacement only); (b) an abrupt persistent change of the face geometry — interocular
+  distance in frame units changes by > 25 % or the eye midpoint moves by > 0.15 frame
+  widths against their own 60-s medians and stays there > 10 s — `CAMERA_MOVED`, same
+  re-validation; (c) after any face gap ≥ 5 s the first 20 s of open-eye frames are compared
+  with the pre-gap medians of the lid aperture and the iris rest position (a jump > 0.04 /
+  > 0.02 eye widths = a different driver) → `DRIVER_CHANGE`: the subject statistic and the
+  drowsiness baselines are reset and the calibration restarts from the post-gap frames.
 * Manual: `ForwardReference.reset()` (the demo's `C` key; a serial command on the ESP32).
 * Nothing is written to persistent storage by default; an optional `persist` hook lets a
   device store the last confirmed reference and reuse it as a `STALE` prior at boot.
@@ -172,8 +197,17 @@ by the interocular distance), so they are camera-distance invariant.
 ## 5. Attention rules (`dms/attention.py`)
 Inputs per frame: `t`, relative gaze `(left_deg, up_deg)` when usable, head deviation from
 the head mode, calibration confidence.  Rules are disabled while confidence is `NONE`
-(except head rules); with `PROVISIONAL` confidence only the far-off-road rules run with
-their thresholds widened by `provisional_margin_deg` (5°).
+(except head rules); with `PROVISIONAL` / `STALE` confidence only the far-off-road rules
+run with their thresholds widened by `provisional_margin_deg` (5°).
+
+**Measured effective gains (all 75 LBW sessions, 121,805 frames, single pass).**  Against
+the label-relative deviation, the deployed pipeline reads relative yaw at a gain of ≈ 0.74
+(a true 18° glance reads 13.5°, a true 46° reads 31°) and relative pitch at ≈ 0.10 (a true
+11° down reads 0.3°).  So vertical glances are detected from the HEAD (A6 `HEAD_DOWN`,
+the auxiliary rotation reads real head pitch), not from the gaze, and the road ellipse is
+effectively a yaw rule.  `rel_yaw_gain` / `rel_pitch_gain` (default 1.0) can rescale the
+relative angles for a camera with a known gain; a gain-compensating arm (yaw × 1.35) is in
+the sweep.
 
 Zones (driver terms, LHD defaults, `config.zones`):
 
@@ -200,20 +234,23 @@ Rules (all durations in seconds, all configurable):
   ≥ `far_glance_alert_s` = 1.0 s).  Quick glances are what the phone-texting pattern is
   made of: ≥ `phone_pattern_count` (3) far-off glances toward LAP / CENTER_STACK within
   `phone_pattern_window_s` (30 s) → `PHONE_PATTERN` (audible).
-* **A2 Long glance.**  Gaze outside ROAD for ≥ `long_glance_s` (2.0 s; NHTSA single-glance
-  limit) → `LONG_GLANCE`; in mirror / instrument zones the limit is
-  `long_glance_mirror_s` (3.0 s).  A return to ROAD shorter than `glance_gap_tolerance_s`
-  (0.3 s) does not end the glance (eyes passing through).  While it persists the alert
-  escalates every `escalation_s` (2 s); at ≥ `stare_s` (5 s) the event becomes
-  `PROLONGED_STARE`.
+* **A2 Long glance.**  Gaze outside ROAD for ≥ `long_glance_s` (3.0 s: the Euro NCAP
+  long-distraction glance is 3–4 s and EU ADDW warns at 3.5 s; NHTSA's 2.0 s marks where the
+  crash risk starts rising, and the measured 2.0-s alternative doubles the false alarms at
+  equal recall, see §9) → `LONG_GLANCE`; in mirror / instrument zones (driving-task targets)
+  the limit is `long_glance_mirror_s` (4.0 s).  A return to ROAD shorter than
+  `glance_gap_tolerance_s` (0.3 s) does not end the glance (eyes passing through) but no alert
+  fires during the return.  While it persists the alert escalates every `escalation_s` (2 s);
+  at ≥ `stare_s` (6 s: no return to the road within 3 s of the warning = the Euro NCAP
+  "unresponsive" case) the event becomes `PROLONGED_STARE`.
 * **A3 Accumulated eyes-off-road (VATS).**  Sliding 30-s window: if the off-ROAD_WIDE time
   is ≥ `vats_offroad_s` (10 s) → `VATS_DISTRACTION` (Euro NCAP short-distraction
   criterion).  Mirror glances shorter than 1 s do not count.
 * **A4 Attention buffer (AttenD).**  A buffer of `attend_buffer_s` (2.0 s): decreases at
-  1 s/s while off-road (mirror / cluster glances start decreasing only after 1 s),
-  increases at 1 s/s after 0.1 s back on the road; `ATTENTION_BUFFER_EMPTY` when it hits
-  0.  Displayed as the attention gauge; it is the continuous "how much attention is left"
-  signal.
+  1 s/s while off-road (a mirror / cluster glance starts decreasing only 1 s after entering
+  that zone), increases at 1 s/s after 0.1 s back on the road; `ATTENTION_BUFFER_EMPTY` when
+  it hits 0 — displayed and logged, NOT voiced (it coincides with `LONG_GLANCE` / `VATS`).
+  It is the continuous "how much attention is left" gauge.
 * **A5 Gaze concentration (cognitive).**  Over a 60-s window: percent road centre (share
   of usable frames inside a 8° cone around the reference) ≥ 0.92 AND gaze standard
   deviation < 3° → `GAZE_CONCENTRATION` (informational, no sound).  `NO_MIRROR_CHECK`:
@@ -251,8 +288,10 @@ Measured on the Look Both Ways release (75 awake drivers' sessions, single-pass 
   (hysteresis); its duration runs from the first closed frame to the first open one.
   60–500 ms → `BLINK`; longer closures are also counted into the blink statistics.
   `PROLONGED_CLOSURE` is emitted twice: at 0.5 s (value = duration) and again at 1.0 s
-  (`detail "alert"`) — the arbiter voices only the second.  `MICROSLEEP` at 3 s, repeated
-  every 2 s while the eyes stay closed (`detail "repeat"`); `EYES_CLOSED` once at 6 s.
+  (`detail "alert"`) — the arbiter voices only the second.  `MICROSLEEP` at 1.5 s (Euro NCAP
+  microsleep 1–2 s; Seeing Machines Guardian 1.5 s), repeated every 2 s while the eyes stay
+  closed (`detail "repeat"`); `SLEEP` once at 3 s (Euro NCAP sleep = continued closure ≥ 3 s);
+  `EYES_CLOSED` once at 6 s (Euro NCAP unresponsive).
   Closures while the head is turned more than 45° from its resting pose are ignored
   (the eyes may be hidden), and a closure that stops being measurable (face lost, both
   eyes gated out) is dropped without a blink.
@@ -282,14 +321,14 @@ Measured on the Look Both Ways release (75 awake drivers' sessions, single-pass 
 
 ## 7. Monitor, state machine and alerts (`dms/monitor.py`, `dms/alerts.py`)
 * Face-presence state: `NO_FACE` → `TRACKING` after the first detection; `NO_FACE` for
-  > `driver_absent_s` (5 s) after tracking → `DRIVER_NOT_VISIBLE` (audible after 10 s:
-  camera blocked or driver slumped).  A face-absent gap > 60 s marks the reference STALE
+  > `driver_absent_s` (5 s) after tracking → `DRIVER_NOT_VISIBLE` (logged at 5 s, audible
+  at 10 s, then repeated every 10 s: camera blocked or driver slumped).  A face-absent gap > 60 s marks the reference STALE
   (§3.4).
 * Driver change: the fast re-validation (§3.4) + reset of the subject statistic, EAR
   baselines and the drowsiness windows.
 * Alert arbitration: each rule emits `Event(type, t_start, t_end, severity, value)`;
   `AlertArbiter` keeps one active audible alert at a time by priority
-  (`EYES_CLOSED` > `MICROSLEEP` > `SEVERE_DROWSY` > `PROLONGED_STARE` > `LONG_GLANCE` >
+  (`EYES_CLOSED` > `SLEEP` > `MICROSLEEP` > `SEVERE_DROWSY` > `PROLONGED_STARE` > `LONG_GLANCE` >
   `PHONE_PATTERN` > `VATS_DISTRACTION` > `OFF_ROAD_GLANCE` > `HEAD_DOWN` > `HEAD_TURNED` >
   `DROWSY` > `FREQUENT_YAWNING` > `PROLONGED_CLOSURE` > `DRIVER_NOT_VISIBLE` > informational),
   a per-type cooldown (`alert_cooldown_s` 4 s, drowsiness alerts 30 s) and immediate
@@ -329,6 +368,41 @@ degrades resolution, not correctness.
   drivers with a face-absent gap; slow drift = a ramp; 90-s stare at the lap) — assert the
   calibrator's response (re-calibration time, no chase of the stare).
 * `tests/`: unit tests for every module; `tests/test_c_parity.py` for the C core.
+
+**Measured (2026-09-12, `artifacts/lbw_replay_eval.json`, 75 sessions / 28 drivers / 7.55 h
+of covered time at 5 Hz, single-pass landmarks, default config).**  Calibration reaches
+`PROVISIONAL` after a median 20 s (p90 26 s) and `CONFIRMED` after 109 s (p90 140 s) of
+covered time; 73 of 75 sessions confirm (the two others hold only 92 s / 129 s of frames).
+The reference's error against the predicted-space oracle (the mean prediction over the
+frames whose label lies within 5° of the label mode) is 0.51° mean / 0.38° median /
+0.96° p90 at the end of the session, 1.3° after 120 s, 3.0° after 60 s; its wander after
+confirmation is 1.1° (p90 1.8°); 5 `RECALIBRATED` events in 75 sessions (wrong bootstraps
+corrected by the long-mode jump).  The model's own DC bias against the label mode is 2.9°
+mean — invisible to the rules because reference and gaze live in the same predicted
+space.  Long-glance episodes (≥ 2 s off the 15° × 10° road ellipse): precision 0.85,
+recall 0.35 against the same rule on the labels (0.40 on the episodes visible in yaw; the
+rest are pitch-only glances the network reads at gain 0.1), audible false alarms
+2.5 per hour (2.7 % of audible events).  Synthetic scenarios (`tools/drift_scenarios.py`,
+all pass): an 8° camera bump is followed within 76 s and a 15° bump replaced within 108 s;
+a driver change after a 90-s gap re-validates / replaces from the new driver's frames;
+three 90-s lap stares (eyes down, eyes + head down, head down with neutral eyes) move the
+reference by ≤ 0.45°; a 0.02°/s drift is tracked within 2.6° (lag ≈ v × 130 s — real
+posture drift is far slower, and a faster persistent change goes through the shift path).
+
+**Knob sweep (`tools/lbw_replay_eval.py --sweep`, `artifacts/lbw_sweep.json`, 22 arms on
+all 75 sessions).**  The calibration is insensitive to `tau_short` (30–90 s identical: no
+in-session shift in LBW), to the iris σ (the band does the work) and to the head-speed gate
+(20 °/s: 60-s error 2.2° but slower confirmation).  `tau_long` 600 s confirms every session
+faster (97 s) with 0.48° error but wanders more (1.5°) and would double the drift lag;
+120 s leaves 15 % of sessions unconfirmed.  Raising the bootstrap concentration threshold
+0.35 → 0.5 (adopted: `provisional_min_concentration` 0.5, `confirmed` 0.55) halves the
+60-s error (3.0 → 1.8°) and cuts wrong bootstraps (5 → 1 `RECALIBRATED`) for +2.5 s to
+`PROVISIONAL`.  Rules: the road ellipse 12 × 8 raises long-glance precision to 0.92 and 18 × 12
+lowers it to 0.78 (15 × 10 kept as the forward-road-view size); glance gap tolerance 0
+loses recall (0.29) and 0.6 s over-merges (120 audible/h); `long_glance_s` 3.0 (the Euro NCAP
+long-distraction value, the shipped default) halves the false alarms (1.2/h) at recall 0.33
+against the 2.0-s NHTSA rule (2.4/h, recall 0.34); a yaw gain of 1.35 raises the
+yaw-visible recall to 0.44 but doubles false alarms against the uncompensated label rule.
 
 ## 10. Edge cases considered
 Sunglasses / iris hidden (eye visibility low → gaze unusable, head rules only); one eye
