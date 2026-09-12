@@ -1,0 +1,68 @@
+# Driver monitoring deployment stack
+
+The real-world deployment of the promoted landmark-gaze pipeline: one MediaPipe Face
+Landmarker pass per frame → the promoted gaze-direct network (`s38v18tw_474`, 867,069
+parameters) → a label-free forward-gaze calibration → distraction and drowsiness rules →
+alerts.  It runs on a PC (the Windows demo at `C:\Users\lurpd\Documents\dev\gaze-demo`, which
+vendors this package) and on a Seeed XIAO ESP32S3 Sense (`firmware/`).  This repository is
+separate from the research project: nothing here changes the research pipeline, its logs or
+its papers.
+
+```
+frame ─► MediaPipe Face Landmarker (single pass) ─► 478 landmarks
+      ─► weak3d cloud + camera context + validity + subject statistic ─► gaze network
+      ─► camera-frame gaze + head rotation
+      ─► forward-gaze calibration (rolling decayed 2-D histograms, stare-proof admission)
+      ─► attention rules (far-off glances, long glances, VATS, AttenD buffer, head pose)
+      ─► drowsiness rules (blinks, PERCLOS, microsleep / sleep, yawns, head nods)
+      ─► alert arbiter (priority, cooldown, acknowledgement, speed gate) ─► sound / LED / buzzer / JSON
+```
+
+## Layout
+
+| path | what |
+|---|---|
+| `dms/` | the Python reference implementation (config, front end, calibration, attention, drowsiness, monitor, replay) |
+| `models/` | the ONNX bundle exported from the promoted checkpoint + `face_landmarker.task` |
+| `tools/` | evaluation and generation tools (LBW replay evaluation, drift scenarios, config header, firmware weights, MediaPipe model extraction / quantization, demo sync) |
+| `tests/` | unit, parity and replay tests (`python -m unittest discover -s tests`) |
+| `firmware/components/dms_core/` | portable C99 twin: gaze network, front end, rule engine (built for the ESP32-S3 and for the host) |
+| `firmware/xiao_esp32s3_sense/` | the ESP-IDF application; `firmware/release/` the flashable binaries; `firmware/webflash/` the browser flasher |
+| `docs/` | `DESIGN.md` (the specification and measured results), `THRESHOLDS.md` (every value's provenance), `MCU_MODELS.md` (MediaPipe models on the MCU), `research/` (sourced memos) |
+
+## Quick start (PC)
+
+```
+# from this directory, any Python >= 3.10 with numpy + onnxruntime (+ mediapipe + opencv for a camera)
+python -m unittest discover -s tests                  # unit + parity tests
+python tools/lbw_replay_eval.py                       # the Look Both Ways replay table
+python tools/drift_scenarios.py                       # camera bump / driver change / stare / drift scenarios
+```
+
+The Windows demo (webcam + speaker) lives in the demo repository; `tools/sync_demo.py`
+copies `dms/` and `models/` there.
+
+## Measured behaviour (Look Both Ways, 75 sessions, 28 drivers, 7.5 h, single-pass landmarks)
+
+| quantity | value |
+|---|---|
+| single-pass gaze error (network, no TTA) | 6.70° (mirror-averaged protocol row: 6.4650°) |
+| calibration: median time to PROVISIONAL / CONFIRMED | 22 s / 109 s (96 % of sessions confirmed; the rest are shorter than 130 s) |
+| forward-reference error vs the oracle forward direction | 0.51° mean, 0.38° median, 0.96° p90 |
+| reference wander after confirmation | 1.0° mean maximum |
+| re-calibrations inside a session | 1 in 7.5 h |
+| long-glance events vs label-derived events | precision 0.85, recall 0.32 (recall is bounded by the model's relative-pitch gain of ≈ 0.10 on these drivers: pitch-only glances are invisible to the gaze rules and covered by the head-pose rule) |
+| audible false alarms | 1.2 per hour (2.0 % of audible events) |
+| drowsiness rules on the same awake drivers | 0 microsleep / sleep / drowsy alerts, 1 yawn, 6 prolonged closures (2 audible) in 6.8 h; PERCLOS maximum 0.07 |
+
+Synthetic scenarios (`tools/drift_scenarios.py`): an 8° camera bump is followed within 76 s,
+a 15° bump replaced within 108 s, a driver change after a 90-s gap is re-validated from the new
+driver's frames, three 90-s lap stares move the reference ≤ 0.45°, a 0.02°/s drift is tracked
+within 2.6°.
+
+## Conventions
+
+Camera `+x` image right, `+y` down, `+z` away from the camera; stored gaze
+`s = diag(1, 1, −1) p`; yaw `atan2(x, z)` (+ image right), pitch `atan2(−y, hypot)` (+ up).
+Zones are written in driver terms (driver's left / up) relative to the calibrated forward
+reference; `image_right_is_driver_left` and `driver_side` (LHD / RHD) map them to the camera.
