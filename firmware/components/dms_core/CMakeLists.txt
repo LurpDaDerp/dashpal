@@ -1,0 +1,15 @@
+# dms_core: the portable driver-monitoring core (C99, no platform headers).
+# Builds as an ESP-IDF component inside the firmware and as a plain static library on the host.
+if(ESP_PLATFORM)
+    idf_component_register(SRC_DIRS "src" INCLUDE_DIRS "include")
+    target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wall -Wextra)
+else()
+    cmake_minimum_required(VERSION 3.16)
+    project(dms_core C)
+    file(GLOB DMS_CORE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
+    add_library(dms_core STATIC ${DMS_CORE_SOURCES})
+    target_include_directories(dms_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_options(dms_core PRIVATE -O2 -Wall -Wextra -std=c99)
+    target_link_libraries(dms_core PUBLIC m)
+    set_target_properties(dms_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()

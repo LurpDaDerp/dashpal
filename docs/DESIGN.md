@@ -225,25 +225,60 @@ Rules (all durations in seconds, all configurable):
   before calibration (relative to the head mode as soon as it has 15 s of mass).
 
 ## 6. Drowsiness rules (`dms/drowsiness.py`)
+Measured on the Look Both Ways release (75 awake drivers' sessions, single-pass landmarks at
+5 Hz, `tests/test_drowsiness.py`) and on synthetic 30-Hz streams (`tools/synth_streams.py`).
+* **Closure read.**  `FrameFeatures.ear_near`: the 6-point EAR mean of both eyes while the
+  head is near frontal, the NEAR eye alone once the far eye's projected corner width falls
+  below 0.85 of the near eye's (`ear_near_ratio`).  Measured: during a shoulder check the
+  mesh hallucinates the far eye's lids (EAR 0.75 at 54° of head yaw) and the two-eye mean
+  swings by ±0.2, which read as closures.  `ear` (the plain mean) stays available.
+* **Baselines.**  `ear_open` = the running MEDIAN of the closure read over 120 s
+  (`ear_open_percentile` 50; the 95th percentile of the first draft was pulled to 0.49 by
+  one 10-s head turn and then classified every normal frame of that driver as a closure),
+  never below `ear_open_floor` 0.20 (eyes closed from the first frame stay closed), and
+  never below the population prior 0.30 during the first 2 s (`ear_seed_s`) so the very
+  first blink is caught.  Measured open EAR on the drivers: median 0.29–0.32, 95th
+  percentile 0.33–0.36.  `ear_closed` = 0.35 × `ear_open` until 5 frames of closure have
+  been observed, then the 2nd percentile of the closed-frame histogram (capped at 0.6 ×
+  open).  `openness = clip((read − closed) / (open − closed), 0, 1)`; `eyes_open` =
+  openness ≥ 0.5 (the gaze rules' usability flag); "≥ 80 % closed" = openness < 0.2.
+* **Stream gaps.**  A closure, a yawn or a nod is timed only across consecutive frames: a
+  gap longer than `max(stream_gap_s = 1 s, 3 × the typical frame period)` drops any running
+  episode without an event (the release streams have gaps up to 9 s, which otherwise
+  became "microsleeps"; the ESP32's low frame rate scales the limit through the typical
+  period).  PERCLOS integrates with `dt` clipped to 0.5 s.
 * **Blink detector**: closure starts when `openness < 0.3`, ends when `openness > 0.5`
-  (hysteresis).  Duration 60–500 ms → blink; 500 ms–3 s → `PROLONGED_CLOSURE` (audible
-  at ≥ 1.0 s); ≥ 3 s → `MICROSLEEP` (loud, repeating every 2 s); ≥ 6 s → `EYES_CLOSED`
-  (severe).  Closures during a head turn > 45° (the eyes may be hidden) are not counted.
-* **Blink statistics** over 60 s: rate (per minute), mean duration, count of long blinks
-  (> 400 ms).  `SLOW_BLINKS`: mean blink duration > 400 ms with ≥ 5 blinks → drowsiness
-  evidence.
-* **PERCLOS** (P80): share of the last `perclos_window_s` (60 s) with `openness < 0.2`,
-  over frames with a usable face (unusable frames are excluded from both numerator and
-  denominator).  ≥ `perclos_drowsy` (0.15) → `DROWSY`; ≥ `perclos_severe` (0.30) →
-  `SEVERE_DROWSY`.  Requires ≥ 30 s of usable frames in the window.
-* **Yawn**: `mar > yawn_mar` (0.6) continuously for ≥ `yawn_min_s` (1.5 s) → `YAWN` event
-  (ends when MAR < 0.4).  ≥ `yawn_count` (3) yawns within `yawn_window_s` (600 s) →
-  `FREQUENT_YAWNING` (audible).
-* **Head nod**: head pitch drops by ≥ 15° within 1 s relative to the head mode and
-  recovers within 3 s → `HEAD_NOD` event; 2 nods in 5 min → drowsiness evidence.
-* **Drowsiness score** 0–100 = clipped weighted sum: PERCLOS (×250, i.e. 0.15 → 37),
-  long-blink share, yawns in the last 10 min (×12 each), nods (×15 each), microsleeps
-  (×40).  ≥ 50 → `DROWSY` level, ≥ 75 → `SEVERE_DROWSY`.
+  (hysteresis); its duration runs from the first closed frame to the first open one.
+  60–500 ms → `BLINK`; longer closures are also counted into the blink statistics.
+  `PROLONGED_CLOSURE` is emitted twice: at 0.5 s (value = duration) and again at 1.0 s
+  (`detail "alert"`) — the arbiter voices only the second.  `MICROSLEEP` at 3 s, repeated
+  every 2 s while the eyes stay closed (`detail "repeat"`); `EYES_CLOSED` once at 6 s.
+  Closures while the head is turned more than 45° from its resting pose are ignored
+  (the eyes may be hidden), and a closure that stops being measurable (face lost, both
+  eyes gated out) is dropped without a blink.
+* **Blink statistics** over 60 s: rate per minute (reported after 10 s of tracking), mean
+  duration, count of long blinks (> 400 ms).  `SLOW_BLINKS` (info): mean > 400 ms with
+  ≥ 5 blinks, at most once per 60 s.  At 5 Hz most blinks are missed (the release streams
+  give ~1–3 per minute against 10–20 real); nothing else depends on the rate.
+* **PERCLOS** (P80): closed time / usable time over the last 60 s (unusable frames —
+  no face, EAR not measurable, head turned — count in neither), valid after 30 s of usable
+  time.  ≥ 0.15 → `DROWSY`; ≥ 0.30 → `SEVERE_DROWSY`.  Measured on the awake drivers:
+  the per-session maximum is 0.02 at the median and never reaches 0.15 (see the sweep in
+  the test output), so the alert margin is ≥ 6×.
+* **Yawn**: `mar > 0.6` on every frame for ≥ 1.5 s (a single frame at or below 0.6 before
+  confirmation restarts the timer — the talking guard) → `YAWN` (ends below 0.4 or when the
+  mouth is no longer measurable; an episode longer than 12 s is a held-open mouth, not a
+  yawn, and is dropped).  ≥ 3 yawns in 10 min → `FREQUENT_YAWNING` (at most once per
+  60 s).  Measured: talking on the drivers gives MAR runs above 0.6 of 1–4 frames
+  (≤ 0.8 s) and one run of 1.4 s; no session produced a yawn event.
+* **Head nod**: head pitch ≥ 15° below its running 30-s median while a frame within the last
+  1 s was within 5° of it (a fast drop), then back within 5° within 3 s → `HEAD_NOD`; a head
+  that stays down is `HEAD_DOWN` (attention rules).  2 nods in 5 min are drowsiness evidence.
+* **Drowsiness score** 0–100, clipped: `250 × PERCLOS` (0.15 → 37.5) + `20 × long-blink
+  share` (with ≥ 5 blinks) + `12` per yawn and `40` per microsleep in the last 10 min +
+  `15` per nod in the last 5 min.  ≥ 50 → `DROWSY`, ≥ 75 → `SEVERE_DROWSY` (either the
+  score or PERCLOS decides the level); the level's event is emitted on entry and repeated
+  every 30 s while it persists (`detail "repeat"`).
 
 ## 7. Monitor, state machine and alerts (`dms/monitor.py`, `dms/alerts.py`)
 * Face-presence state: `NO_FACE` → `TRACKING` after the first detection; `NO_FACE` for

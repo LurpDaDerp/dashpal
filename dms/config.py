@@ -73,15 +73,24 @@ class CalibrationConfig:
     yaw_range: tuple[float, float] = (-70.0, 70.0)
     pitch_range: tuple[float, float] = (-50.0, 50.0)
     bin_deg: float = 1.0               # histogram bin (the MCU uses 2.0)
-    smooth_sigma_bins: float = 1.5     # Gaussian smoothing before the mode search (5 x 5 kernel)
+    smooth_sigma_bins: float = 1.5     # Gaussian smoothing of the head-pose histogram before its mode search
+    search_sigma_deg: float = 4.0      # coarse search: the densest road-sized region (Gaussian sigma) ...
+    refine_radius_deg: float = 5.0     # ... refined by the mass centroid inside this radius
+    max_reference_rate_deg_s: float = 0.1  # the reference follows the long mode at most this fast (a shift replaces it instead)
     tau_long_s: float = 300.0          # decay time of the reference histogram
     tau_short_s: float = 45.0          # decay time of the shift-detector histogram
     max_head_speed_deg_s: float = 40.0  # admission: head must be still
     min_in_frame_fraction: float = 0.95
-    iris_sigma_x: float = 0.06         # admission weight: exp(-(dx^2/sx^2 + dy^2/sy^2)/2), eye widths
-    iris_sigma_y: float = 0.04
+    # admission weight from the eye-in-head neutrality: flat (w = 1) inside +-band around the driver's
+    # running median iris position, then Gaussian in the excess: w = exp(-0.5 * ((|dx| - band_x)+ / sigma_x)^2) * (same for y)
+    iris_band_x: float = 0.03          # eye widths; road scanning stays inside the band
+    iris_sigma_x: float = 0.03
+    iris_band_y: float = 0.02
+    iris_sigma_y: float = 0.02
     min_weight: float = 0.05           # frames below this weight are not admitted
-    head_sigma_deg: float = 12.0       # admission weight from the head-pose deviation once the head mode is known
+    head_sigma_deg: float = 15.0       # admission weight from the head-pose deviation once the head mode is known
+    head_weight_floor: float = 0.3     # the head gate only down-weights (a wrong early head mode must not starve admission)
+    tau_head_s: float = 120.0          # the resting head pose adapts faster than the gaze reference
     head_mode_min_s: float = 15.0      # head-pose mode usable after this much admitted mass
     concentration_radius_deg: float = 5.0
     provisional_min_s: float = 15.0    # admitted mass (seconds) for PROVISIONAL
@@ -92,6 +101,8 @@ class CalibrationConfig:
     recal_shift_deg: float = 6.0       # persistent shift that replaces the reference ...
     recal_persist_s: float = 60.0      # ... after this long
     recal_min_concentration: float = 0.35
+    recal_min_admitted_fraction: float = 0.6  # short mass / usable seconds: a stare admits little, a moved camera admits everything
+    recal_agree_deg: float = 8.0       # admitted frames within this angle of the short mode count as "at the new location"
     absent_stale_s: float = 60.0       # face absent this long -> reference STALE, fast re-validation
     stale_agree_deg: float = 6.0
     stale_revalidate_s: float = 20.0   # admitted mass after return that must agree, else replace
@@ -107,6 +118,12 @@ class AttentionConfig:
     image_right_is_driver_left: bool = True  # unmirrored capture of a driver facing the camera
     driver_side: str = "left"          # "left" (LHD) or "right" (RHD): mirrors every zone's left range
     provisional_margin_deg: float = 5.0  # widen far-off thresholds while the reference is only provisional
+    # Measured on the Look Both Ways drivers (single pass, 800 px frames, glasses): the pipeline reads
+    # relative yaw at a gain of ~0.74 and relative pitch at ~0.10, so a true 20 deg glance appears as
+    # ~15 deg and vertical glances are read from the HEAD pose (A6), not the gaze.  These factors
+    # multiply the relative angles before zone classification; 1.0 = trust the network as is.
+    rel_yaw_gain: float = 1.0
+    rel_pitch_gain: float = 1.0
     hard_left_deg: float = 60.0        # per-axis "definitely off road" limits (|left| > 60, up < -30, up > 30)
     hard_down_deg: float = -30.0
     hard_up_deg: float = 30.0
@@ -138,7 +155,7 @@ class AttentionConfig:
 
 @dataclass
 class DrowsinessConfig:
-    ear_open_percentile: float = 95.0  # running open-eye baseline over ear_window_s
+    ear_open_percentile: float = 50.0  # running open-eye baseline = the MEDIAN EAR over ear_window_s (the 95th percentile was pulled up by transients, see DESIGN §6)
     ear_window_s: float = 120.0
     ear_closed_ratio: float = 0.35     # ear_closed = ratio * ear_open until closures are observed
     ear_hist_lo: float = 0.0
@@ -177,6 +194,29 @@ class DrowsinessConfig:
     nod_window_s: float = 300.0
     score_drowsy: float = 50.0
     score_severe: float = 75.0
+    # --- baseline seeding and guards (measured on the LBW drivers: open EAR median 0.29-0.32,
+    # 95th percentile 0.33-0.36 across drivers; blink bottoms ~0.15 at 5 Hz) ---
+    ear_open_prior: float = 0.30       # population open-eye EAR, a lower bound for the first ear_seed_s
+    ear_near_ratio: float = 0.85       # closure read uses the near eye alone when the far/near corner-width ratio is below this
+    stream_gap_s: float = 1.0          # a frame gap longer than max(this, stream_gap_factor x typical dt) aborts closure / yawn / nod timing
+    stream_gap_factor: float = 3.0
+    ear_seed_s: float = 2.0
+    ear_open_floor: float = 0.20       # the open baseline never drops below this (eyes closed from frame 1)
+    ear_closed_window_s: float = 600.0  # decay of the closed-frame EAR histogram
+    ear_closed_min_mass: float = 5.0   # frames of observed closure before the 2nd percentile replaces the ratio
+    ear_closed_max_ratio: float = 0.6  # observed closed level is capped at this share of the open level
+    blink_rate_min_elapsed_s: float = 10.0  # blink rate reported after this much tracking
+    slow_blink_repeat_s: float = 60.0
+    frequent_yawn_repeat_s: float = 60.0
+    nod_baseline_window_s: float = 30.0  # running median window of the head pitch
+    nod_near_deg: float = 5.0          # 'near the baseline' band for the nod start / recovery
+    drowsy_repeat_s: float = 30.0      # DROWSY / SEVERE_DROWSY re-emitted while the level persists
+    score_window_s: float = 600.0      # yawns / microsleeps counted into the score over this window
+    score_perclos_gain: float = 250.0  # PERCLOS 0.15 -> 37.5 points
+    score_long_blink_share: float = 20.0
+    score_yawn: float = 12.0
+    score_nod: float = 15.0
+    score_microsleep: float = 40.0
 
 
 @dataclass

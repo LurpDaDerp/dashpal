@@ -113,18 +113,20 @@ def row_statistics(cloud: np.ndarray) -> np.ndarray:
 
 
 def iris_x_in_eye(cloud: np.ndarray) -> float:
-    """Mirror-invariant mean horizontal iris offset: iris centre minus corner midpoint along
-    the eye axis (outer -> inner corner), in corner widths; positive = toward the nose."""
+    """Mean horizontal iris offset along each eye's axis (outer -> inner corner) in corner
+    widths, the LEFT eye's sign flipped so that both eyes add up for a lateral gaze instead of
+    cancelling (without the flip the mean measures vergence).  Positive = irises toward image
+    right (the subject's left); zero = eyes centred in their apertures."""
 
     c = _check(cloud)
     total = 0.0
-    for (a, b), iris in (((33, 133), 468), ((263, 362), 473)):
+    for (a, b), iris, sign in (((33, 133), 468, 1.0), ((263, 362), 473, -1.0)):
         u = c[b, :2] - c[a, :2]
         width = float(np.linalg.norm(u))
         if width < 1e-8:
             return float("nan")
         centre = 0.5 * (c[a, :2] + c[b, :2])
-        total += float(np.dot(c[iris, :2] - centre, u / width)) / width
+        total += sign * float(np.dot(c[iris, :2] - centre, u / width)) / width
     return 0.5 * total
 
 
