@@ -1,4 +1,5 @@
 dependencies:
   idf: ">=5.3"
-  espressif/esp-tflite-micro: "*"
-  espressif/esp32-camera: "^2.0.0"
+  # pinned to the versions the release image was built and host-verified with
+  espressif/esp-tflite-micro: "~1.4.0"
+  espressif/esp32-camera: "~2.1.7"

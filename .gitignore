@@ -5,7 +5,6 @@ build*/
 sdkconfig
 sdkconfig.old
 managed_components/
-dependencies.lock
 *.log
 .pytest_cache/
 tests/data/lbw_*.npz
