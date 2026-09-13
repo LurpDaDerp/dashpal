@@ -93,6 +93,8 @@ class DrowsinessTracker:
         self.closure_alert_sent = False
         self.closure_microsleep_sent = False
         self.closure_sleep_sent = False
+        self.closure_frames = 0
+        self.closure_reads: list[float] = []
         self.closure_next_repeat = 0.0
         self.closure_eyes_closed_sent = False
         self.microsleeps = EventCounter(d.score_window_s)
@@ -153,6 +155,10 @@ class DrowsinessTracker:
             if d.blink_min_s <= duration <= d.blink_max_s:
                 self.blinks.append((t, duration))
                 events.append(Event(EventType.BLINK, t, self.closure_start, duration))
+                # the closed-eye level is learned from blinks only: a new driver's open eyes misread
+                # as "closed" against a stale baseline must not teach the closed level
+                for v in self.closure_reads:
+                    self.closed_hist.add(v, t)
             elif duration > d.blink_max_s:
                 # a prolonged closure also counts as a (long) blink for the statistics
                 self.blinks.append((t, duration))
@@ -209,17 +215,23 @@ class DrowsinessTracker:
             elif openness < d.close_enter:
                 self.closure_active = True
                 self.closure_start = t
+                self.closure_frames = 0
+                self.closure_reads = []
                 self.closure_ignored = False
                 self.closure_next_repeat = d.microsleep_s + d.microsleep_repeat_s
             if self.closure_active:
-                self.closed_hist.add(ear_read, t)
+                self.closure_reads.append(ear_read)
+                self.closure_frames += 1
                 duration = t - self.closure_start
+                low_rate = self.dt_typical is not None and self.dt_typical > d.blink_max_s
+                if low_rate and self.closure_frames < d.closure_min_frames_low_rate:
+                    duration = 0.0  # one or two closed frames seconds apart are blinks, not evidence of sleep
                 if duration >= d.prolonged_closure_s and not self.closure_prolonged_sent:
                     self.closure_prolonged_sent = True
                     events.append(Event(EventType.PROLONGED_CLOSURE, t, self.closure_start, duration))
                 if duration >= d.prolonged_closure_alert_s and not self.closure_alert_sent:
                     self.closure_alert_sent = True
-                    events.append(Event(EventType.PROLONGED_CLOSURE, t, self.closure_start, duration, "alert"))
+                    events.append(Event(EventType.PROLONGED_CLOSURE, t, self.closure_start, duration, "alert", extra={"audible": False}))
                 if duration >= d.microsleep_s and not self.closure_microsleep_sent:
                     self.closure_microsleep_sent = True
                     self.microsleeps.push(t)
@@ -240,6 +252,8 @@ class DrowsinessTracker:
             self._end_closure(t, events, counted=False)
 
         rate, mean_dur, long_count = self._blink_stats(t)
+        if self.dt_typical is not None and self.dt_typical > d.blink_max_s:
+            rate, mean_dur, long_count = 0.0, 0.0, 0  # a frame period longer than a blink cannot measure blinks
         if (len(self.blinks) >= d.slow_blink_min_count and mean_dur > d.slow_blink_mean_s
                 and t - self.slow_blink_last >= d.slow_blink_repeat_s):
             self.slow_blink_last = t
@@ -274,7 +288,8 @@ class DrowsinessTracker:
                 events.append(Event(EventType.YAWN, t, self.yawn_start, duration))
                 if self.yawns.count(t) >= d.yawn_count and t - self.frequent_yawn_last >= d.frequent_yawn_repeat_s:
                     self.frequent_yawn_last = t
-                    events.append(Event(EventType.FREQUENT_YAWNING, t, self.yawn_start, float(self.yawns.count(t))))
+                    events.append(Event(EventType.FREQUENT_YAWNING, t, self.yawn_start, float(self.yawns.count(t)),
+                                        extra={"audible": self.state.level != "ALERT"}))  # singers yawn-count too: audible only with other evidence
 
         # ---- head nods ---------------------------------------------------------------
         if feat.face_present and math.isfinite(feat.head_pitch):
@@ -309,7 +324,7 @@ class DrowsinessTracker:
         score += d.score_long_blink_share * long_share
         score += d.score_yawn * self.yawns_score.count(t)
         score += d.score_nod * self.nods.count(t)
-        score += d.score_microsleep * self.microsleeps.count(t)
+        score += d.score_microsleep * max(0, self.microsleeps.count(t) - 1)  # the first episode has its own alert; the score needs a second one
         score = _clip(score, 0.0, 100.0)
         level = "ALERT"
         if (perclos_valid and perclos is not None and perclos >= d.perclos_drowsy) or score >= d.score_drowsy:

@@ -93,6 +93,7 @@ class AttentionRules:
         self.cfg = config.attention
         self.zones = list(config.zones)
         self.max_dt = config.front_end.max_dt_s
+        self._usable = False
         self.reset()
 
     def reset(self) -> None:
@@ -158,6 +159,7 @@ class AttentionRules:
             self.enabled_since = None
 
         # ---- A6 head rules (independent of the gaze) -----------------------------------
+        self._usable = bool(usable)
         self._head_rules(t, dt, head_dev_deg, head_pitch_dev, events, st)
 
         gaze_ok = calibrated and usable and rel_angles is not None and all(math.isfinite(v) for v in rel_angles)
@@ -356,9 +358,11 @@ class AttentionRules:
                 self.head_turn_since = t
             dur = t - self.head_turn_since
             st.head_turned_s = dur
-            if dur >= c.head_rule_s and (self.head_turn_last_emit is None or t - self.head_turn_last_emit >= c.escalation_s):
+            need = c.head_rule_s if self._usable else max(c.head_rule_s, c.head_rule_audible_s)
+            if dur >= need and (self.head_turn_last_emit is None or t - self.head_turn_last_emit >= c.escalation_s):
                 self.head_turn_last_emit = t
-                events.append(Event(EventType.HEAD_TURNED, t, self.head_turn_since, value=dur))
+                # audible only as the eyes-unreadable fallback: with a readable gaze the gaze rules decide
+                events.append(Event(EventType.HEAD_TURNED, t, self.head_turn_since, value=dur, extra={"audible": not self._usable}))
         else:
             self.head_turn_since, self.head_turn_last_emit = None, None
         if pitch_dev is not None and math.isfinite(pitch_dev) and pitch_dev <= -c.head_down_deg:
@@ -366,8 +370,9 @@ class AttentionRules:
                 self.head_down_since = t
             dur = t - self.head_down_since
             st.head_down_s = dur
-            if dur >= c.head_rule_s and (self.head_down_last_emit is None or t - self.head_down_last_emit >= c.escalation_s):
+            need = c.head_rule_s if self._usable else max(c.head_rule_s, c.head_rule_audible_s)
+            if dur >= need and (self.head_down_last_emit is None or t - self.head_down_last_emit >= c.escalation_s):
                 self.head_down_last_emit = t
-                events.append(Event(EventType.HEAD_DOWN, t, self.head_down_since, value=dur))
+                events.append(Event(EventType.HEAD_DOWN, t, self.head_down_since, value=dur, extra={"audible": not self._usable}))
         else:
             self.head_down_since, self.head_down_last_emit = None, None

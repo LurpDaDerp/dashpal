@@ -117,6 +117,7 @@ class ForwardReference:
         self.cfg = config
         self.cc = config.calibration
         self.fe = config.front_end
+        self.max_dt = float(self.fe.max_dt_s)  # the monitor raises it to dt_clip_period_factor x the frame period
         self.reset()
 
     # ------------------------------------------------------------------ state
@@ -210,7 +211,7 @@ class ForwardReference:
     def update(self, t: float, gaze_vec: np.ndarray | None, quality, feat) -> ReferenceState:
         events: list[Event] = []
         cc = self.cc
-        dt = 0.0 if self.t_last is None else min(max(0.0, t - self.t_last), self.fe.max_dt_s)
+        dt = 0.0 if self.t_last is None else min(max(0.0, t - self.t_last), self.max_dt)
         self.t_last = t
         self.last_weight = 0.0
         face_present = bool(getattr(quality, "face_present", False))

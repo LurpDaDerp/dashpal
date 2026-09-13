@@ -142,21 +142,23 @@ MESSAGE: dict[EventType, str] = {
 
 # sound pattern names the apps map to tones / buzzer patterns
 SOUND: dict[EventType, str] = {
+    # four sound classes a driver can learn (Euro NCAP asks only that microsleep / sleep be
+    # distinct and more urgent than distraction): critical = siren, distraction = double high,
+    # drowsiness = double low, system = single low
     EventType.EYES_CLOSED: "siren",
     EventType.SLEEP: "siren",
-    EventType.MICROSLEEP: "triple_high",
-    EventType.SEVERE_DROWSY: "triple_low",
+    EventType.MICROSLEEP: "siren",
+    EventType.SEVERE_DROWSY: "double_low",
+    EventType.DROWSY: "double_low",
+    EventType.FREQUENT_YAWNING: "double_low",
     EventType.PROLONGED_STARE: "double_high",
     EventType.LONG_GLANCE: "double_high",
     EventType.PHONE_PATTERN: "double_high",
-    EventType.VATS_DISTRACTION: "single_high",
-    EventType.ATTENTION_BUFFER_EMPTY: "single_high",
-    EventType.OFF_ROAD_GLANCE: "single_mid",
-    EventType.HEAD_DOWN: "single_mid",
-    EventType.HEAD_TURNED: "single_mid",
-    EventType.DROWSY: "double_low",
-    EventType.FREQUENT_YAWNING: "double_low",
-    EventType.PROLONGED_CLOSURE: "single_low",
+    EventType.VATS_DISTRACTION: "double_high",
+    EventType.ATTENTION_BUFFER_EMPTY: "double_high",
+    EventType.OFF_ROAD_GLANCE: "double_high",
+    EventType.HEAD_DOWN: "double_high",
+    EventType.HEAD_TURNED: "double_high",
     EventType.DRIVER_NOT_VISIBLE: "single_low",
 }
 

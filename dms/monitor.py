@@ -111,12 +111,19 @@ class AlertArbiter:
         self.last_seen: dict[EventType, float] = {}
         self.suppressed_until: dict[EventType, float] = {}
         self.vehicle_speed_kmh: float | None = None
+        self.ack_times: list[float] = []
 
     def acknowledge(self, t: float) -> list[str]:
         """The driver acknowledged the current alert(s): every type voiced or seen within the
         active hold stays silent for ``ack_suppress_s`` (it keeps being logged)."""
 
-        acked = [k for k, ts in self.last_seen.items() if t - ts <= self.ACTIVE_HOLD_S]
+        self.ack_times = [x for x in getattr(self, "ack_times", []) if t - x <= self.cfg.ack_abuse_window_s]
+        if len(self.ack_times) >= self.cfg.ack_abuse_count:
+            return []  # repeated presses do not silence the device
+        self.ack_times.append(t)
+        # the critical family (closed eyes) and a blinded camera can never be acknowledged away
+        acked = [k for k, ts in self.last_seen.items() if t - ts <= self.ACTIVE_HOLD_S
+                 and k not in FAST_REPEAT_TYPES and k != EventType.DRIVER_NOT_VISIBLE]
         for k in acked:
             self.suppressed_until[k] = t + self.cfg.ack_suppress_s
         return [k.value for k in acked]
@@ -196,6 +203,8 @@ class DriverMonitor:
         self.reset_runtime()
 
     def reset_runtime(self) -> None:
+        self.t_prev_step: float | None = None
+        self.dt_typical: float | None = None
         self.t_last: float | None = None
         self.last_face_t: float | None = None
         self.absent_last_emit: float | None = None
@@ -280,6 +289,15 @@ class DriverMonitor:
         return angles_to_vector(my, mp)
 
     def _step(self, t: float, gaze: np.ndarray | None, rotation, feat) -> MonitorOutput:
+        # frame-period-proof accumulators: every tracker clips dt to max(max_dt_s, factor x the
+        # typical period) so a 0.2-fps device still accumulates real seconds (review P0-1)
+        fe = self.cfg.front_end
+        raw_dt = 0.0 if self.t_prev_step is None else max(0.0, t - self.t_prev_step)
+        if raw_dt > 0.0 and (self.dt_typical is None or raw_dt <= max(1.0, 3.0 * self.dt_typical)):
+            self.dt_typical = raw_dt if self.dt_typical is None else 0.9 * self.dt_typical + 0.1 * raw_dt
+        self.t_prev_step = t
+        eff_dt = max(fe.max_dt_s, fe.dt_clip_period_factor * (self.dt_typical or 0.0))
+        self.calibration.max_dt = self.attention.max_dt = self.drowsiness.max_dt = eff_dt
         cfg = self.cfg
         events: list[Event] = []
         face_present = bool(getattr(feat, "face_present", False))
@@ -323,6 +341,10 @@ class DriverMonitor:
                 self.drowsiness.reset()
                 self.attention.reset()
             elif e.type == EventType.CAMERA_MOVED:
+                # a seat / camera move may be a driver swap without a face gap: the eye baselines
+                # and the subject statistic belong to whoever sat there before
+                self.stats.reset()
+                self.drowsiness.reset()
                 self.attention.reset()
 
         rel = None
@@ -345,13 +367,17 @@ class DriverMonitor:
             absent = t - self.last_face_t
             due = (self.absent_last_emit is None and absent >= cfg.alerts.driver_absent_s) \
                 or (self.absent_last_emit is not None and not self.absent_voiced and absent >= cfg.alerts.driver_absent_alert_s) \
-                or (self.absent_voiced and t - self.absent_last_emit >= 10.0)
+                or (self.absent_voiced and t - self.absent_last_emit >= cfg.alerts.driver_absent_repeat_s)
             if due:
                 self.absent_last_emit = t
                 audible = absent >= cfg.alerts.driver_absent_alert_s
                 self.absent_voiced = self.absent_voiced or audible
                 events.append(Event(EventType.DRIVER_NOT_VISIBLE, t, self.last_face_t, value=absent, extra={"audible": audible}))
 
+        if self.cfg.alerts.microsleep_needs_calibration and rstate.confidence == "NONE":
+            for e in events:
+                if e.type == EventType.MICROSLEEP:
+                    e.extra["audible"] = False  # not yet driving as far as we can tell (no speed input)
         voiced, active = self.arbiter.update(t, events)
 
         # assemble

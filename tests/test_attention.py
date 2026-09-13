@@ -138,12 +138,26 @@ class RulesTest(unittest.TestCase):
         self.assertAlmostEqual(st[-1].buffer_s, 0.9, delta=0.1)   # refill after 0.1 s latency
 
     def test_head_rules_without_gaze(self):
-        t, ev, _ = run(self.rules, 0.0, 2.5, 0, 0, usable=False, confidence="NONE", head_dev=40.0, head_pitch=-5.0)
-        self.assertTrue([e for e in ev if e.type == EventType.HEAD_TURNED])
-        t, ev, _ = run(self.rules, t, 2.5, 0, 0, usable=False, confidence="NONE", head_dev=25.0, head_pitch=-25.0)
+        # eyes unreadable: the head rules are the fallback and become audible after head_rule_audible_s (4 s)
+        t, ev, _ = run(self.rules, 0.0, 3.0, 0, 0, usable=False, confidence="NONE", head_dev=40.0, head_pitch=-5.0)
+        self.assertFalse([e for e in ev if e.type == EventType.HEAD_TURNED])
+        t, ev, _ = run(self.rules, t, 1.5, 0, 0, usable=False, confidence="NONE", head_dev=40.0, head_pitch=-5.0)
+        turned = [e for e in ev if e.type == EventType.HEAD_TURNED]
+        self.assertTrue(turned)
+        self.assertTrue(turned[0].extra.get("audible", True))
+        t, ev, _ = run(self.rules, t, 4.5, 0, 0, usable=False, confidence="NONE", head_dev=25.0, head_pitch=-25.0)
         types = [e.type for e in ev]
         self.assertIn(EventType.HEAD_DOWN, types)
         self.assertNotIn(EventType.HEAD_TURNED, types)
+
+    def test_head_rules_silent_while_gaze_is_readable(self):
+        # a normal mirror check turns the head 45 deg with a readable gaze: logged at 2 s, never voiced
+        self.rules.reset()
+        t, ev, _ = run(self.rules, 0.0, 5.0, 0, 0)
+        t, ev, _ = run(self.rules, t, 2.5, -30, 15, head_dev=45.0, head_pitch=0.0)
+        turned = [e for e in ev if e.type == EventType.HEAD_TURNED]
+        self.assertTrue(turned)
+        self.assertFalse(turned[0].extra.get("audible", True))
 
     def test_unusable_gaze_holds_then_resets(self):
         t, ev, _ = run(self.rules, 0.0, 3.0, 0, 0)

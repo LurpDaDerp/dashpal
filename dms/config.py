@@ -66,6 +66,7 @@ class FrontEndConfig:
     stat_hist_bin: float = 0.0025
     gaze_median_window_s: float = 0.15  # causal median over the last frames of the gaze angles (outlier guard)
     gaze_max_age_s: float = 1.0        # a reused gaze prediction (ESP32 skips the network on some frames) is unusable beyond this age
+    dt_clip_period_factor: float = 2.5  # every accumulator clips dt to max(max_dt_s, factor x the typical frame period) so a slow device (0.2 fps) still accumulates real time
     max_dt_s: float = 0.5              # time step clip for every accumulator (frame drops, timestamp jumps)
 
 
@@ -151,7 +152,8 @@ class AttentionConfig:
     mirror_check_s: float = 300.0      # A5: no mirror glance for this long -> NO_MIRROR_CHECK (info)
     head_turn_deg: float = 35.0        # A6
     head_down_deg: float = 20.0
-    head_rule_s: float = 2.0
+    head_rule_s: float = 2.0           # head events are logged from here; audible only while the gaze is unreadable ...
+    head_rule_audible_s: float = 4.0   # ... and from here (a normal mirror check turns the head 45 deg for < 4 s)
     head_mode_min_s: float = 15.0
 
 
@@ -177,6 +179,7 @@ class DrowsinessConfig:
     eyes_closed_s: float = 6.0         # Euro NCAP unresponsive: >= 6 s
     microsleep_repeat_s: float = 2.0
     closure_head_turn_deg: float = 45.0  # closures during a head turn beyond this are ignored
+    closure_min_frames_low_rate: int = 3  # when the frame period exceeds blink_max_s, a closure needs this many consecutive closed frames before any event (one closed frame 5 s apart is a blink, not a sleep)
     blink_window_s: float = 60.0
     slow_blink_mean_s: float = 0.4
     slow_blink_min_count: int = 5
@@ -229,6 +232,10 @@ class AlertConfig:
     alert_cooldown_s: float = 4.0
     drowsiness_cooldown_s: float = 30.0
     ack_suppress_s: float = 30.0       # driver acknowledged (button / key): the acknowledged alert type stays silent this long (Euro NCAP allows suppression after acknowledgment)
+    ack_abuse_count: int = 3           # acknowledgements beyond this many within ack_abuse_window_s are ignored
+    ack_abuse_window_s: float = 120.0
+    driver_absent_repeat_s: float = 30.0  # DRIVER_NOT_VISIBLE re-voiced at this interval while the face stays absent
+    microsleep_needs_calibration: bool = True  # MICROSLEEP is voiced only once the forward reference is at least PROVISIONAL (a proxy for "driving" when the speed is unknown); SLEEP / EYES_CLOSED always
     speed_gate_kmh: float = 10.0       # when the vehicle speed is known and below this, only DRIVER_NOT_VISIBLE and closure alerts are voiced (Euro NCAP: distraction warnings from 20 km/h, learning allowed below)
 
 
