@@ -159,8 +159,10 @@ def eye_visibility(cloud: np.ndarray, low: float = 0.45, high: float = 0.65) -> 
     c = _check(cloud)
     wr = float(np.linalg.norm(c[33, :2] - c[133, :2]))
     wl = float(np.linalg.norm(c[263, :2] - c[362, :2]))
-    if high <= low or wr < 1e-8 or wl < 1e-8:
+    if high <= low:
         return 1.0, 1.0
+    if wr < 1e-8 or wl < 1e-8:
+        return 0.0, 0.0   # a degenerate eye is not visible
     span = high - low
     return float(np.clip((wr / wl - low) / span, 0.0, 1.0)), float(np.clip((wl / wr - low) / span, 0.0, 1.0))
 

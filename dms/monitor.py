@@ -112,6 +112,7 @@ class AlertArbiter:
         self.suppressed_until: dict[EventType, float] = {}
         self.vehicle_speed_kmh: float | None = None
         self.ack_times: list[float] = []
+        self.last_voiced_any: tuple[int, float] | None = None   # (priority, t) of the last voiced alert
 
     def acknowledge(self, t: float) -> list[str]:
         """The driver acknowledged the current alert(s): every type voiced or seen within the
@@ -136,7 +137,7 @@ class AlertArbiter:
 
         if self.vehicle_speed_kmh is None or self.vehicle_speed_kmh >= self.cfg.speed_gate_kmh:
             return False
-        return event_type not in (EventType.DRIVER_NOT_VISIBLE, EventType.MICROSLEEP, EventType.SLEEP, EventType.EYES_CLOSED)
+        return event_type not in (EventType.DRIVER_NOT_VISIBLE, EventType.PROLONGED_CLOSURE, EventType.MICROSLEEP, EventType.SLEEP, EventType.EYES_CLOSED)
 
     def cooldown(self, event_type: EventType) -> float:
         if event_type in FAST_REPEAT_TYPES:
@@ -157,9 +158,14 @@ class AlertArbiter:
                 last = self.last_voiced.get(e.type)
                 if t < self.suppressed_until.get(e.type, -1.0) or self.speed_gated(e.type):
                     continue
+                # one audible alert at a time: a lower-priority alert waits while a higher one was just voiced
+                if self.last_voiced_any is not None and e.priority < self.last_voiced_any[0] \
+                        and t - self.last_voiced_any[1] < self.ACTIVE_HOLD_S:
+                    continue
                 if last is None or t - last >= self.cooldown(e.type):
                     voiced = e
                     self.last_voiced[e.type] = t
+                    self.last_voiced_any = (e.priority, t)
         active = [k.value for k, ts in self.last_seen.items() if t - ts <= self.ACTIVE_HOLD_S]
         from .alerts import PRIORITY
         active.sort(key=lambda name: -PRIORITY.get(EventType(name), 0))
@@ -292,6 +298,8 @@ class DriverMonitor:
         # frame-period-proof accumulators: every tracker clips dt to max(max_dt_s, factor x the
         # typical period) so a 0.2-fps device still accumulates real seconds (review P0-1)
         fe = self.cfg.front_end
+        if self.t_prev_step is not None and t < self.t_prev_step - 1.0:
+            self.reset()   # the clock went backwards: a stream restart, every tracker starts over
         raw_dt = 0.0 if self.t_prev_step is None else max(0.0, t - self.t_prev_step)
         if raw_dt > 0.0 and (self.dt_typical is None or raw_dt <= max(1.0, 3.0 * self.dt_typical)):
             self.dt_typical = raw_dt if self.dt_typical is None else 0.9 * self.dt_typical + 0.1 * raw_dt

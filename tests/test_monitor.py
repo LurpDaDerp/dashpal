@@ -59,18 +59,20 @@ class MonitorTest(unittest.TestCase):
         self.assertIn("LONG_GLANCE", active)
         self.assertNotIn("BLINK", active)
         voiced, _ = arb.update(11.0, [Event(EventType.LONG_GLANCE, 11.0, 8.0)])
+        self.assertIsNone(voiced)                       # a lower-priority alert waits 3 s after the siren
+        voiced, _ = arb.update(13.5, [Event(EventType.LONG_GLANCE, 13.5, 8.0)])
         self.assertEqual(voiced.type, EventType.LONG_GLANCE)
-        voiced, _ = arb.update(12.0, [Event(EventType.LONG_GLANCE, 12.0, 8.0)])
+        voiced, _ = arb.update(14.5, [Event(EventType.LONG_GLANCE, 14.5, 8.0)])
         self.assertIsNone(voiced)                       # 4 s cooldown
-        voiced, _ = arb.update(15.5, [Event(EventType.LONG_GLANCE, 15.5, 8.0)])
+        voiced, _ = arb.update(17.6, [Event(EventType.LONG_GLANCE, 17.6, 8.0)])
         self.assertEqual(voiced.type, EventType.LONG_GLANCE)
-        voiced, _ = arb.update(16.0, [Event(EventType.OFF_ROAD_GLANCE, 16.0, 15.0, extra={"audible": False})])
+        voiced, _ = arb.update(18.0, [Event(EventType.OFF_ROAD_GLANCE, 18.0, 17.0, extra={"audible": False})])
         self.assertIsNone(voiced)
-        voiced, _ = arb.update(16.5, [Event(EventType.MICROSLEEP, 16.5, 13.0)])
-        self.assertEqual(voiced.type, EventType.MICROSLEEP)
-        voiced, _ = arb.update(17.0, [Event(EventType.MICROSLEEP, 17.0, 13.0)])
+        voiced, _ = arb.update(18.2, [Event(EventType.MICROSLEEP, 18.2, 16.7)])
+        self.assertEqual(voiced.type, EventType.MICROSLEEP)   # a higher priority interrupts at once
+        voiced, _ = arb.update(18.7, [Event(EventType.MICROSLEEP, 18.7, 16.7)])
         self.assertIsNone(voiced)
-        voiced, _ = arb.update(18.1, [Event(EventType.MICROSLEEP, 18.1, 13.0)])
+        voiced, _ = arb.update(19.8, [Event(EventType.MICROSLEEP, 19.8, 16.7)])
         self.assertEqual(voiced.type, EventType.MICROSLEEP)   # critical repeats every 1.5 s
 
     def test_jsonl_round_trip(self):

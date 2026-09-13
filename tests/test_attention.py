@@ -161,9 +161,11 @@ class RulesTest(unittest.TestCase):
 
     def test_unusable_gaze_holds_then_resets(self):
         t, ev, _ = run(self.rules, 0.0, 3.0, 0, 0)
-        t, ev, _ = run(self.rules, t, 1.5, -25, -20)
-        t, ev, _ = run(self.rules, t, 1.0, 0, 0, usable=False)   # hold
-        t, ev, st = run(self.rules, t, 0.7, -25, -20)
+        t, ev, _ = run(self.rules, t, 2.5, -25, -20)
+        t, ev, _ = run(self.rules, t, 1.0, 0, 0, usable=False)   # hold: unreadable time counts neither way
+        t, ev, st = run(self.rules, t, 0.3, -25, -20)              # 2.8 s observed: not yet
+        self.assertFalse([e for e in ev if e.type == EventType.LONG_GLANCE])
+        t, ev, st = run(self.rules, t, 0.4, -25, -20)              # 3.2 s observed -> long glance
         self.assertTrue([e for e in ev if e.type == EventType.LONG_GLANCE])
         t, ev, _ = run(self.rules, t, 2.5, 0, 0, usable=False)   # > 2 s unusable: reset
         t, ev, _ = run(self.rules, t, 1.0, -25, -20)

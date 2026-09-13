@@ -202,7 +202,8 @@ class DrowsinessTracker:
         ear_open: float | None = None
         ear_closed: float | None = None
         if ear_ok:
-            self.ear_hist.add(ear_read, t)
+            if not self.closure_active:   # a long closure must not drag the open-eye baseline down
+                self.ear_hist.add(ear_read, t)
             self.ear_seen_s += dt
             ear_open, ear_closed = self._baselines()
             openness = _clip((ear_read - ear_closed) / max(ear_open - ear_closed, 1e-6), 0.0, 1.0)
@@ -228,7 +229,7 @@ class DrowsinessTracker:
                     duration = 0.0  # one or two closed frames seconds apart are blinks, not evidence of sleep
                 if duration >= d.prolonged_closure_s and not self.closure_prolonged_sent:
                     self.closure_prolonged_sent = True
-                    events.append(Event(EventType.PROLONGED_CLOSURE, t, self.closure_start, duration))
+                    events.append(Event(EventType.PROLONGED_CLOSURE, t, self.closure_start, duration, extra={"audible": False}))
                 if duration >= d.prolonged_closure_alert_s and not self.closure_alert_sent:
                     self.closure_alert_sent = True
                     events.append(Event(EventType.PROLONGED_CLOSURE, t, self.closure_start, duration, "alert", extra={"audible": False}))

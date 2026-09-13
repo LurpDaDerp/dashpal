@@ -260,7 +260,11 @@ class ForwardReference:
         # --- geometry (camera / seat moved) ------------------------------------------
         iod = float(getattr(feat, "iod", math.nan))
         center = getattr(feat, "eye_center", None)
-        if math.isfinite(iod) and center is not None and np.all(np.isfinite(center)):
+        head_turned = False
+        if head_dir is not None:
+            hd = self.head_deviation(head_dir)
+            head_turned = hd is not None and math.isfinite(hd[0]) and hd[0] >= 20.0   # the projected IOD shrinks with yaw
+        if math.isfinite(iod) and center is not None and np.all(np.isfinite(center)) and not head_turned:
             self.iod_hist.add(iod, t, dt)
             self.cx_hist.add(float(center[0]), t, dt)
             self.cy_hist.add(float(center[1]), t, dt)
@@ -403,6 +407,26 @@ class ForwardReference:
                         events.append(Event(EventType.CALIBRATION_PROVISIONAL, t, t, value=mass_short, detail="revalidated"))
                 elif admitted_fraction >= cc.recal_min_admitted_fraction:
                     self._replace_with_short(t, events, "stale reference disagreed")
+            # the long histogram is the exit when the short mode never concentrates (wide scanning)
+            if self.confidence == Confidence.STALE and long_vec is not None and mass_long >= cc.provisional_min_s:
+                d_long = angular_distance_deg(long_vec, self.reference)
+                if d_long <= cc.stale_agree_deg:
+                    self.confidence = Confidence.PROVISIONAL
+                    self._t_ref_move = t
+                    self.long_jump_since = None
+                    events.append(Event(EventType.CALIBRATION_PROVISIONAL, t, t, value=mass_long, detail="revalidated (long mode)"))
+                elif d_long > cc.recal_shift_deg:
+                    if self.long_jump_since is None:
+                        self.long_jump_since = t
+                    elif t - self.long_jump_since >= cc.long_jump_persist_s:
+                        self.reference = long_vec
+                        self.long_jump_since = None
+                        self.confidence = Confidence.PROVISIONAL
+                        self._t_ref_move = t
+                        events.append(Event(EventType.RECALIBRATED, t, t - cc.long_jump_persist_s, value=d_long, detail="stale: long mode moved",
+                                            extra={"yaw": round(long_mode[0], 2), "pitch": round(long_mode[1], 2)}))
+                else:
+                    self.long_jump_since = None
             return
 
         # PROVISIONAL / CONFIRMED: the reference follows the long mode (slow drift) at a limited rate;

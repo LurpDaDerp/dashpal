@@ -172,6 +172,13 @@ class AttentionRules:
                 self._reset_glances()
             st.events = events
             return st
+        if self.unusable_since is not None:
+            # the gaze was unreadable for a while: that time is neither on-road nor off-road (the
+            # spec's "hold"), so every running dwell clock is moved forward by it
+            shift = t - self.unusable_since
+            for attr in ("far_since", "glance_since", "road_since", "mirror_dwell_since", "delay_zone_since"):
+                if getattr(self, attr, None) is not None:
+                    setattr(self, attr, getattr(self, attr) + shift)
         self.unusable_since = None
 
         left, up = driver_relative(rel_angles[0], rel_angles[1], c)
@@ -179,7 +186,8 @@ class AttentionRules:
         st.zone, st.zone_kind, st.left_deg, st.up_deg = zone.name, zone.kind, left, up
         on_road = zone.kind == "road"
         on_road_wide = zone.kind in ON_ROAD_KINDS
-        beyond_axis = (abs(left) > c.hard_left_deg + margin or up < c.hard_down_deg - margin or up > c.hard_up_deg + margin)
+        beyond_axis = zone.kind not in ("mirror", "instrument") and (
+            abs(left) > c.hard_left_deg + margin or up < c.hard_down_deg - margin or up > c.hard_up_deg + margin)
         far = zone.kind == "far" or beyond_axis
 
         # ---- A1 far-off glances ---------------------------------------------------------
@@ -285,7 +293,7 @@ class AttentionRules:
             if on_road_wide:
                 self.delay_zone_since = None
             st.buffer_s = self.buffer
-            if self.buffer <= 1e-9:
+            if self.buffer <= 1e-4:   # "empty" up to float accumulation error (float32 timestamps: ESP32 and webcam clocks)
                 if self.buffer_last_emit is None or t - self.buffer_last_emit >= c.escalation_s:
                     self.buffer_last_emit = t
                     # displayed, not voiced: LONG_GLANCE / VATS voice the same situations

@@ -269,6 +269,8 @@ class DmsConfig:
             raise ValueError("attention.driver_side must be 'left' or 'right'")
         if not (0.0 < d.close_enter < d.close_exit <= 1.0):
             raise ValueError("drowsiness.close_enter < close_exit in (0, 1]")
+        if not (self.front_end.focal_scale > 0.0 and self.front_end.max_dt_s > 0.0):
+            raise ValueError("front_end.focal_scale and max_dt_s must be positive")
         if c.tau_short_s >= c.tau_long_s:
             raise ValueError("calibration.tau_short_s must be shorter than tau_long_s")
         if a.long_glance_s <= a.glance_gap_tolerance_s:

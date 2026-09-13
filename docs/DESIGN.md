@@ -130,7 +130,7 @@ A frame enters with weight `w ∈ [0, 1]` when ALL of:
 * Concentration `c` = mass within 5° of the mode / total mass (road-attending driving gives
   c ≈ 0.5–0.8; a wandering distribution gives < 0.3).
 * Confidence levels: `NONE` (mass < `calib_min_seconds_provisional` × fps_equiv),
-  `PROVISIONAL` (≥ 15 s admitted mass and c ≥ 0.35), `CONFIRMED` (≥ 60 s and c ≥ 0.4 and
+  `PROVISIONAL` (≥ 15 s admitted mass and c ≥ 0.5), `CONFIRMED` (≥ 60 s and c ≥ 0.55 and
   the short mode within 3° of the long mode).
 
 ### 3.3 Head-pose mode
@@ -183,7 +183,7 @@ by the interocular distance), so they are camera-distance invariant.
   `(|p2−p6| + |p3−p5|) / (2 |p1−p4|)`.  `ear = mean` of the two visible eyes (an eye with
   visibility < 0.5 under the far-eye gate is dropped).
 * `openness ∈ [0, 1]` = `(ear − ear_closed) / (ear_open − ear_closed)`, clipped, with
-  `ear_open` the driver's running 95th percentile of `ear` over 120 s (decaying histogram)
+  `ear_open` the driver's running MEDIAN of `ear` over 120 s (decaying histogram; a 95th percentile is pulled up by far-eye hallucination during head turns)
   and `ear_closed = 0.35 · ear_open` until real closures are seen, then the 2nd percentile
   of `ear` during closures.  `eyes_open = openness ≥ 0.5`; "≥ 80 % closed" = `openness < 0.2`.
 * `mar`: mouth aspect ratio `|13−14| / |78−308|` (inner lips over mouth width) — the yawn

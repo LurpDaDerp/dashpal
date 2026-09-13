@@ -16,8 +16,8 @@ class EventType(Enum):
     # attention (docs/DESIGN.md §5)
     OFF_ROAD_GLANCE = "OFF_ROAD_GLANCE"          # A1: far-off zone or beyond the per-axis limits
     PHONE_PATTERN = "PHONE_PATTERN"              # A1: repeated quick glances toward the lap / centre stack
-    LONG_GLANCE = "LONG_GLANCE"                  # A2: single glance off the road >= 2 s
-    PROLONGED_STARE = "PROLONGED_STARE"          # A2: >= 5 s
+    LONG_GLANCE = "LONG_GLANCE"                  # A2: single glance off the road >= 3 s (4 s at mirrors / cluster)
+    PROLONGED_STARE = "PROLONGED_STARE"          # A2: >= 6 s
     VATS_DISTRACTION = "VATS_DISTRACTION"        # A3: >= 10 s off road within 30 s
     ATTENTION_BUFFER_EMPTY = "ATTENTION_BUFFER_EMPTY"  # A4: AttenD buffer reached 0
     GAZE_CONCENTRATION = "GAZE_CONCENTRATION"    # A5: cognitive-load proxy (info)

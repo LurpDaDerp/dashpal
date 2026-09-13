@@ -22,7 +22,7 @@ from dms.util import angles_to_vector  # noqa: E402
 import synth_streams as S  # noqa: E402
 
 DENSE = Path("/home/lurpd/DevelopmentWSL2/distracted-driving-research/gaze-direct/artifacts/lbw_dense/lbw_dense_mponly_v10_avg.npz")
-FIXTURE = Path("/tmp/claude-1000/-home-lurpd-DevelopmentWSL2-distracted-driving-research/8c9b323f-0158-4490-90ce-87df08aedfb8/scratchpad/baseline/lbw_single_pass_fixture.npz")
+FIXTURE = Path(__file__).resolve().parents[1] / "tests/data/lbw_single_pass_fixture.npz"
 AUDIBLE = (Severity.WARNING, Severity.CRITICAL)
 
 

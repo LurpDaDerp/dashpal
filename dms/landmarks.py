@@ -48,6 +48,7 @@ class SinglePassLandmarker:
         if mode not in ("video", "live", "image"):
             raise ValueError("mode must be 'video', 'live' or 'image'")
         self.mode = mode
+        self._last_ms: int | None = None
         running = {"video": vision.RunningMode.VIDEO, "live": vision.RunningMode.LIVE_STREAM, "image": vision.RunningMode.IMAGE}[mode]
         self._lock = threading.Lock()
         self._latest: LandmarkFrame | None = None
@@ -86,6 +87,15 @@ class SinglePassLandmarker:
         """``frame_rgb`` ``(H, W, 3)`` uint8 RGB; ``t_ms`` monotonically increasing milliseconds."""
 
         height, width = frame_rgb.shape[:2]
+        t_ms = int(t_ms)
+        if self._last_ms is not None and t_ms <= self._last_ms:
+            if self.mode == "live":
+                # the same frame again (the render loop lapped the camera): nothing new to submit
+                with self._lock:
+                    latest = self._latest
+                return latest if latest is not None else LandmarkFrame(t_ms / 1000.0, None, width, height, False, 0.0)
+            t_ms = self._last_ms + 1   # MediaPipe requires strictly increasing timestamps
+        self._last_ms = t_ms
         image = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(frame_rgb))
         if self.mode == "video":
             return self._to_frame(self.landmarker.detect_for_video(image, int(t_ms)), int(t_ms), width, height)
