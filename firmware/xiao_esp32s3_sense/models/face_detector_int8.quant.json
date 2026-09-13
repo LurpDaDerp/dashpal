@@ -7,8 +7,9 @@
     1.0
   ],
   "float_ops": 10,
+  "int16_ops": [],
   "scheme": "int8",
-  "range_mode": "minmax",
+  "range_mode": "mse",
   "int_ops": 63,
   "dequantize_inserted": 2,
   "weights_int8": 86418,
@@ -18,8 +19,8 @@
     "zero_point": 0
   },
   "relu_fused": 17,
-  "bytes": 783320,
-  "sha256": "25f78493c8c367cf74831112ca2b9addedbd5a82fc5cec5512e1a6db891af6aa",
+  "bytes": 222840,
+  "sha256": "666c3dbd34f34783854a86730dbfd5a2d5f2531a473a599531608382848951b7",
   "ops": {
     "CONV_2D[int8]": 17,
     "DEPTHWISE_CONV_2D[int8]": 16,

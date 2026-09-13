@@ -160,7 +160,10 @@ spread over all sessions (image mode) and 25 runs of 80 consecutive frames (trac
 | QAT C int8, float head | 7.365° | 2.04 / 2.88 |
 | QAT E = B recipe + head fake-quantized, 16x8 head | 7.068° | 2.13 / 2.33 |
 | QAT E, float head | 6.946° | 2.19 / 2.60 |
-| QAT D / F (1200-crop sets, head fake-quantized; D eye-weighted, F half tracking-ROI crops) | see §4 |
+| QAT D (1200 crops, eye-weighted, head fake-quantized, lr 1e-5, 10000 steps), float head | 7.159° | 2.00 / 2.64 |
+| QAT E, float head, 2000-frame validation | 7.117° image / 7.655° tracking | 2.17 / 2.69 image |
+| QAT D, float head, 2000-frame validation | 7.166° image / 7.485° tracking | 2.05 / 2.69 image |
+| QAT F (1200 crops, half from tracking ROIs, head fake-quantized, lr 1e-5, 8000 steps), float head, 2000-frame validation | 7.173° image / 7.679° tracking | 2.06 / 2.76 image |
 
 ## 4. Decision
 
@@ -183,8 +186,10 @@ float32 regression heads).**  Reasons, all measured on the 2000-frame LBW valida
 * Tracking mode is the deployment path on the MCU.  The tracked degradation is not a
   re-detection cascade (re-detecting every 2 / 5 / never: 7.43 / 7.43 / 7.46°); it is the
   int8 mesh's sensitivity to the landmark-derived ROI framing, which the calibration and QAT
-  crops (detector ROIs) did not cover.  QAT-F (half of its crops from tracking ROIs) targets
-  exactly this; if it beats QAT-B on the tracked validation it replaces it (§3 table).
+  crops (detector ROIs) did not cover.  QAT-F (half of its crops from tracking ROIs) targeted
+  exactly this and did NOT help (7.679° tracked vs QAT-B's 7.456°; the head fake-quantization
+  it shares with D / E costs iris precision): QAT-B stays shipped.  Every other export
+  (D 7.485°, E 7.655° tracked) is behind it on both validations (§3 table).
 * Re-detection every 5 frames stays on (`REDETECT_EVERY`): neutral on accuracy, bounds the
   damage of a lost track at the MCU's low frame rate.
 

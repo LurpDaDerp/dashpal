@@ -1,5 +1,5 @@
 {
-  "source": "firmware/xiao_esp32s3_sense/models/face_landmarks_detector_f32.tflite",
+  "source": "/tmp/claude-1000/-home-lurpd-DevelopmentWSL2-distracted-driving-research/8c9b323f-0158-4490-90ce-87df08aedfb8/scratchpad/mesh_qatB_f32.tflite",
   "calib": "tests/data/calib_crops.npz",
   "calib_key": "mesh_u8",
   "float_range": [
@@ -7,6 +7,7 @@
     1.0
   ],
   "float_ops": 5,
+  "int16_ops": [],
   "scheme": "int8",
   "range_mode": "minmax",
   "int_ops": 215,
@@ -18,8 +19,8 @@
     "zero_point": -128
   },
   "relu_fused": 0,
-  "bytes": 7981440,
-  "sha256": "af79a695482d4200cf920a827dd8f2454c6c15cf6ddf08e6c9935a958a87fc73",
+  "bytes": 3712840,
+  "sha256": "b2a997c26c7dae199e77106f07167dedcb9dd8152a51a838175250546522a848",
   "ops": {
     "CONV_2D[int8]": 69,
     "PRELU[int8]": 69,

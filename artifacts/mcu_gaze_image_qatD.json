@@ -1,0 +1,22 @@
+{
+  "release (MediaPipe IMAGE mode)": {
+    "gaze_mae": 6.650736680272479,
+    "frames": 2000
+  },
+  "int8+qatdfh": {
+    "gaze_mae": 7.166142773447679,
+    "frames": 1994,
+    "missed": 6,
+    "ms_per_frame_host": 45.659183382987976,
+    "vs_release": {
+      "all_mean": 2.04524899813983,
+      "all_p95": 4.858481810982327,
+      "all_max": 49.76311569769212,
+      "iris_mean": 2.693338402082174,
+      "iris_p95": 5.965507349448278,
+      "iris_max": 21.889749522217798,
+      "z_mean": 1.3515141729958766,
+      "frames": 1994
+    }
+  }
+}

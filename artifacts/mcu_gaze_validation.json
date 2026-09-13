@@ -1,0 +1,292 @@
+{
+  "protocol": "2000 LBW frames (seed 5) spread over the 75 sessions in image mode; 25 runs of 80 consecutive frames in tracking mode; per-session median subject statistic; gaze network single pass; labels = LBW gaze_camera",
+  "image_mode": {
+    "release_landmarks": {
+      "gaze_mae": 6.650736680272479,
+      "frames": 2000
+    },
+    "float_detector+float_mesh": {
+      "gaze_mae": 6.650133543069298,
+      "frames": 2000,
+      "missed": 0,
+      "ms_per_frame_host": 30.325218081474304,
+      "vs_release": {
+        "all_mean": 0.012759512695099187,
+        "all_p95": 0.03903944574394015,
+        "all_max": 0.719320568697811,
+        "iris_mean": 0.011056820443856323,
+        "iris_p95": 0.032023608862389634,
+        "iris_max": 0.3187205386747139,
+        "z_mean": 0.01053707782987716,
+        "frames": 2000
+      }
+    },
+    "int8_detector+float_mesh": {
+      "gaze_mae": 6.561837331633097,
+      "frames": 1992,
+      "missed": 8,
+      "ms_per_frame_host": 31.526764154434204,
+      "vs_release": {
+        "all_mean": 0.8494592256524108,
+        "all_p95": 2.4427310531464763,
+        "all_max": 27.313103265822946,
+        "iris_mean": 0.7378854645242869,
+        "iris_p95": 1.886298496484962,
+        "iris_max": 10.842943531193246,
+        "z_mean": 0.6070212725980118,
+        "frames": 1992
+      },
+      "vs_float": {
+        "all_mean": 0.8493389684577588,
+        "all_p95": 2.44322075661701,
+        "all_max": 27.25951650778976,
+        "iris_mean": 0.7380630613748445,
+        "iris_p95": 1.8882260641978097,
+        "iris_max": 10.861396628761714,
+        "z_mean": 0.6069783168308921,
+        "frames": 1992
+      },
+      "gaze_mae_paired_delta_vs_float": -0.014194462441763953
+    },
+    "int8_detector+int8_mesh(QAT-B, float head)": {
+      "gaze_mae": 6.82128929010465,
+      "frames": 1993,
+      "missed": 7,
+      "ms_per_frame_host": 45.69103765487671,
+      "vs_release": {
+        "all_mean": 2.099420797685306,
+        "all_p95": 5.1281375322434135,
+        "all_max": 46.27270756540044,
+        "iris_mean": 1.8419641041785297,
+        "iris_p95": 4.083908942838954,
+        "iris_max": 22.285748337281454,
+        "z_mean": 1.5377382839044362,
+        "frames": 1993
+      },
+      "vs_float": {
+        "all_mean": 2.0993421174365583,
+        "all_p95": 5.127347249587984,
+        "all_max": 46.28322964870463,
+        "iris_mean": 1.8419930237991502,
+        "iris_p95": 4.080528018917156,
+        "iris_max": 22.30023356452273,
+        "z_mean": 1.5378451530310677,
+        "frames": 1993
+      },
+      "gaze_mae_paired_delta_vs_float": 0.22556932294780502
+    },
+    "int8_detector+int8_mesh(QAT-D, float head, not shipped)": {
+      "gaze_mae": 7.166142773447679,
+      "frames": 1994,
+      "missed": 6,
+      "ms_per_frame_host": 45.659183382987976,
+      "vs_release": {
+        "all_mean": 2.04524899813983,
+        "all_p95": 4.858481810982327,
+        "all_max": 49.76311569769212,
+        "iris_mean": 2.693338402082174,
+        "iris_p95": 5.965507349448278,
+        "iris_max": 21.889749522217798,
+        "z_mean": 1.3515141729958766,
+        "frames": 1994
+      }
+    },
+    "int8_detector+int8_mesh(QAT-E, float head, not shipped)": {
+      "gaze_mae": 7.116619132098902,
+      "frames": 1998,
+      "missed": 2,
+      "ms_per_frame_host": 38.96817970275879,
+      "vs_release": {
+        "all_mean": 2.1737240718949042,
+        "all_p95": 5.195936231359957,
+        "all_max": 53.03229617104065,
+        "iris_mean": 2.685963081631243,
+        "iris_p95": 5.689419947856991,
+        "iris_max": 24.114993096785955,
+        "z_mean": 1.52790732199371,
+        "frames": 1998
+      }
+    },
+    "int8_detector+int8_mesh(QAT-F, float head, not shipped)": {
+      "gaze_mae": 7.173493976937812,
+      "frames": 1992,
+      "missed": 8,
+      "ms_per_frame_host": 39.679697155952454,
+      "vs_release": {
+        "all_mean": 2.060791182879685,
+        "all_p95": 4.899764652949064,
+        "all_max": 49.93897213524242,
+        "iris_mean": 2.762950332687123,
+        "iris_p95": 6.241687020717772,
+        "iris_max": 19.564086521068887,
+        "z_mean": 1.3968579426578867,
+        "frames": 1992
+      }
+    }
+  },
+  "tracking_mode": {
+    "release_landmarks": {
+      "gaze_mae": 6.930478567336981,
+      "frames": 2000
+    },
+    "float_detector+float_mesh": {
+      "gaze_mae": 6.945419566577155,
+      "frames": 2000,
+      "missed": 0,
+      "ms_per_frame_host": 24.69336235523224,
+      "vs_release": {
+        "all_mean": 2.086237855625958,
+        "all_p95": 6.286283601494059,
+        "all_max": 46.268870805256114,
+        "iris_mean": 1.5550694391973805,
+        "iris_p95": 3.9403718186818644,
+        "iris_max": 25.152076252131724,
+        "z_mean": 1.2229892118303234,
+        "frames": 2000
+      }
+    },
+    "int8_detector+float_mesh": {
+      "gaze_mae": 6.945466997346915,
+      "frames": 2000,
+      "missed": 0,
+      "ms_per_frame_host": 27.711368322372437,
+      "vs_release": {
+        "all_mean": 2.0875773287055255,
+        "all_p95": 6.218968766144417,
+        "all_max": 46.49426913055862,
+        "iris_mean": 1.5607868656561215,
+        "iris_p95": 3.962540744799607,
+        "iris_max": 24.830412542807778,
+        "z_mean": 1.2270711616956462,
+        "frames": 2000
+      },
+      "vs_float": {
+        "all_mean": 0.19093235788212035,
+        "all_p95": 0.6996860415307162,
+        "all_max": 27.143149331163446,
+        "iris_mean": 0.17432601861028807,
+        "iris_p95": 0.6686116731803832,
+        "iris_max": 7.577118992732308,
+        "z_mean": 0.1381985169329316,
+        "frames": 2000
+      },
+      "gaze_mae_paired_delta_vs_float": 4.74307697593761e-05
+    },
+    "int8_detector+int8_mesh(QAT-B, float head)": {
+      "gaze_mae": 7.455539122847129,
+      "frames": 2000,
+      "missed": 0,
+      "ms_per_frame_host": 40.063761472702026,
+      "vs_release": {
+        "all_mean": 3.06505851294412,
+        "all_p95": 9.07658608540825,
+        "all_max": 83.53938635395839,
+        "iris_mean": 2.550230276126787,
+        "iris_p95": 6.752131114380742,
+        "iris_max": 60.530725014368045,
+        "z_mean": 1.9184828249392187,
+        "frames": 2000
+      },
+      "vs_float": {
+        "all_mean": 2.299348696831002,
+        "all_p95": 5.853883650070791,
+        "all_max": 85.76259278784973,
+        "iris_mean": 2.2041604129070635,
+        "iris_p95": 5.642355987879678,
+        "iris_max": 55.27684989806031,
+        "z_mean": 1.5372924912063213,
+        "frames": 2000
+      },
+      "gaze_mae_paired_delta_vs_float": 0.5101195562699733
+    },
+    "redetect_every_sweep_int8": {
+      "0": {
+        "gaze_mae": 7.455539122847129,
+        "vs_release": {
+          "all_mean": 3.06505851294412,
+          "all_p95": 9.07658608540825,
+          "all_max": 83.53938635395839,
+          "iris_mean": 2.550230276126787,
+          "iris_p95": 6.752131114380742,
+          "iris_max": 60.530725014368045,
+          "z_mean": 1.9184828249392187,
+          "frames": 2000
+        }
+      },
+      "2": {
+        "gaze_mae": 7.426383238665768,
+        "vs_release": {
+          "all_mean": 2.560899381401885,
+          "all_p95": 7.018237178406754,
+          "all_max": 50.603023078491766,
+          "iris_mean": 2.272746024564031,
+          "iris_p95": 5.629268162248681,
+          "iris_max": 35.87744127827592,
+          "z_mean": 1.7348297283891179,
+          "frames": 2000
+        }
+      },
+      "5": {
+        "gaze_mae": 7.428857254997534,
+        "vs_release": {
+          "all_mean": 2.7774765072114973,
+          "all_p95": 7.830916359451485,
+          "all_max": 52.52495788443688,
+          "iris_mean": 2.3880543701646695,
+          "iris_p95": 5.988301636347029,
+          "iris_max": 35.87744127827592,
+          "z_mean": 1.832863474760601,
+          "frames": 2000
+        }
+      }
+    },
+    "int8_detector+int8_mesh(QAT-D, float head, not shipped)": {
+      "gaze_mae": 7.485166791057597,
+      "frames": 2000,
+      "missed": 0,
+      "ms_per_frame_host": 41.546087861061096,
+      "vs_release": {
+        "all_mean": 2.6577867664547306,
+        "all_p95": 6.95396892238232,
+        "all_max": 44.34087926845371,
+        "iris_mean": 3.1208104544683613,
+        "iris_p95": 6.839630876713228,
+        "iris_max": 28.96554650541492,
+        "z_mean": 1.5999691116583084,
+        "frames": 2000
+      }
+    },
+    "int8_detector+int8_mesh(QAT-E, float head, not shipped)": {
+      "gaze_mae": 7.6554783671340845,
+      "frames": 1999,
+      "missed": 1,
+      "ms_per_frame_host": 35.825355768203735,
+      "vs_release": {
+        "all_mean": 2.8440818651132136,
+        "all_p95": 7.836643228436642,
+        "all_max": 48.56176401237438,
+        "iris_mean": 3.00756995785344,
+        "iris_p95": 6.817376509220469,
+        "iris_max": 35.151328723777084,
+        "z_mean": 1.8126603674594652,
+        "frames": 1999
+      }
+    },
+    "int8_detector+int8_mesh(QAT-F, float head, not shipped)": {
+      "gaze_mae": 7.679239174241174,
+      "frames": 1999,
+      "missed": 1,
+      "ms_per_frame_host": 36.77551054954529,
+      "vs_release": {
+        "all_mean": 2.6657532134943343,
+        "all_p95": 7.010492826655885,
+        "all_max": 44.332071589254795,
+        "iris_mean": 3.174048646828142,
+        "iris_p95": 7.116914713995684,
+        "iris_max": 32.34458657664406,
+        "z_mean": 1.611500921125191,
+        "frames": 1999
+      }
+    }
+  }
+}
