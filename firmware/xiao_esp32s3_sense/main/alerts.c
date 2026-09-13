@@ -38,13 +38,9 @@ static pattern_t pattern_for(dms_sound_t sound, int priority)
 {
     pattern_t p = {{{0, 0}}, 0, priority};
 #define STEP(h, m) do { if (p.n < MAX_STEPS) { p.steps[p.n].hz = (h); p.steps[p.n].ms = (m); p.n++; } } while (0)
-    switch (sound) {
+    switch (sound) {   /* four sound classes (dms/alerts.py SOUND): siren = closed eyes, double high = distraction, double low = drowsiness, single low = system */
     case DMS_SOUND_SIREN:       for (int i = 0; i < 4; i++) { STEP(900, 150); STEP(1200, 150); } break;
-    case DMS_SOUND_TRIPLE_HIGH: STEP(2000, 120); STEP(0, 80); STEP(2000, 120); STEP(0, 80); STEP(2000, 120); break;
     case DMS_SOUND_DOUBLE_HIGH: STEP(2000, 150); STEP(0, 100); STEP(2000, 150); break;
-    case DMS_SOUND_SINGLE_HIGH: STEP(2000, 250); break;
-    case DMS_SOUND_SINGLE_MID:  STEP(1400, 250); break;
-    case DMS_SOUND_TRIPLE_LOW:  STEP(800, 150); STEP(0, 80); STEP(800, 150); STEP(0, 80); STEP(800, 150); break;
     case DMS_SOUND_DOUBLE_LOW:  STEP(800, 200); STEP(0, 100); STEP(800, 200); break;
     case DMS_SOUND_SINGLE_LOW:  STEP(800, 300); break;
     default: break;

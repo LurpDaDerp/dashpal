@@ -1,0 +1,33 @@
+{
+  "flash_mode": "dio",
+  "flash_freq": "80m",
+  "flash_size": "8MB",
+  "images": {
+    "bootloader.bin": {
+      "offset": "0x0",
+      "bytes": 21920,
+      "sha256": "389287e345435cc055c767bf1eaa20ed33520127a4df5a341cd214498b2d1999"
+    },
+    "partition-table.bin": {
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "01c017f4ca2d87630b9e2dfd1616d13d5a385e12b78c9fc3713c508c43bb0426"
+    },
+    "dms_xiao_esp32s3_sense.bin": {
+      "offset": "0x10000",
+      "bytes": 522272,
+      "sha256": "c3ca2a9ce1a0927901dd8f487cce77115125ab4399cede28626a4b3ec59b49b6"
+    },
+    "models_partition.bin": {
+      "offset": "0x210000",
+      "bytes": 5674336,
+      "sha256": "f391d8ac10183e0e53a65982c96eddc101fdbef491a1618d38d9c63319adddbf"
+    }
+  },
+  "merged": {
+    "file": "dms_xiao_esp32s3_sense_merged.bin",
+    "offset": "0x0",
+    "bytes": 7837024,
+    "sha256": "508bea7820bb4d1195c626db03d914880dca8c51b1dc935df63575714de39f42"
+  }
+}

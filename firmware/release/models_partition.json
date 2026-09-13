@@ -1,0 +1,26 @@
+{
+  "partition_offset": "0x210000",
+  "partition_size": 6160384,
+  "image_bytes": 5674336,
+  "image_sha256": "f391d8ac10183e0e53a65982c96eddc101fdbef491a1618d38d9c63319adddbf",
+  "entries": [
+    {
+      "name": "face_detector_int8.tflite",
+      "offset": 256,
+      "size": 222840,
+      "sha256": "666c3dbd34f34783854a86730dbfd5a2d5f2531a473a599531608382848951b7"
+    },
+    {
+      "name": "face_landmarks_detector_int8.tflite",
+      "offset": 223104,
+      "size": 3712840,
+      "sha256": "b2a997c26c7dae199e77106f07167dedcb9dd8152a51a838175250546522a848"
+    },
+    {
+      "name": "gazenet_weights_f16.bin",
+      "offset": 3935952,
+      "size": 1738384,
+      "sha256": "0908fc1254232e5bf5167694af3bd931c2be2b28bc9d35b8afba7eacec308801"
+    }
+  ]
+}

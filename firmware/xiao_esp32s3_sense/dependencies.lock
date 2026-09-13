@@ -55,6 +55,6 @@ direct_dependencies:
 - espressif/esp-tflite-micro
 - espressif/esp32-camera
 - idf
-manifest_hash: 8f4dc6a653a0bf08687b9fbef79f6ff9b7229f569ceae8645a94089c7d4b3c3b
+manifest_hash: 037ddc93c8cf1d8d25b7def57016fed9ea575863c38f4600229e070ccfca5e6b
 target: esp32s3
 version: 2.0.0
