@@ -74,6 +74,19 @@ typedef struct {
     int n_events;
     dms_event_t events[DMS_MAX_EVENTS_PER_FRAME];
     int voiced;                    /* dms_event_type_t of the alert voiced this frame, or -1 */
+    /* --- appended fields (the C port; append-only) --- */
+    int zone_kind;                 /* dms_zone_kind_t of ``zone``; DMS_ZONE_KIND_OTHER when zone == -1 and the gaze was usable; -1 unknown */
+    const char *zone_name;         /* "UNKNOWN", "OTHER" or DMS_ZONES[zone].name */
+    uint32_t active_mask;          /* bit (1 << dms_event_type_t) for every alert type heard from in the last 3 s */
+    float head_dev_deg;            /* head direction vs the resting head pose (NaN unknown) */
+    float calib_weight;            /* admission weight of this frame into the calibration */
+    float prc;                     /* percent road centre over the window (< 0 when not yet valid) */
+    float gaze_sd_deg;
+    float blink_mean_duration_s;
+    int yawn_active;
+    float closure_s;               /* current eye-closure duration */
+    float head_mode_s;             /* admitted seconds behind the resting head pose */
+    int gaze_stale;                /* 1 when a reused gaze prediction was older than DMS_FRONT_END_GAZE_MAX_AGE_S */
 } dms_output_t;
 
 typedef struct dms_monitor dms_monitor_t;   /* opaque; allocate dms_monitor_sizeof() bytes (PSRAM ok) */
@@ -89,6 +102,18 @@ int dms_monitor_process(dms_monitor_t *m, const dms_frame_t *frame, dms_output_t
 /* Rules only, with a gaze vector + head rotation computed elsewhere (parity tests, replays). */
 int dms_monitor_process_prediction(dms_monitor_t *m, const dms_frame_t *frame,
                                    const float gaze[3], const float rotation[9], dms_output_t *out);
+/* Rules only, from precomputed features (synthetic streams, tests): ``feat`` must be a
+ * dms_features_t (dms_features.h); ``gaze`` / ``rotation`` NULL = none this frame. */
+struct dms_features;   /* forward declaration; the concrete type is dms_features_t */
+int dms_monitor_process_features(dms_monitor_t *m, double t, const void *feat, const float *gaze, const float *rotation,
+                                 float vehicle_speed_kmh, dms_output_t *out);
+/* The training-population mean of the four subject statistics (the network context before the
+ * driver's median exists).  Taken from the network blob in dms_monitor_init when ``net`` is
+ * given; set it explicitly otherwise (the rules do not depend on it). */
+void dms_monitor_set_training_mean(dms_monitor_t *m, const float mean[4]);
+void dms_monitor_set_vehicle_speed(dms_monitor_t *m, float kmh);   /* < 0 = unknown */
+size_t dms_output_sizeof(void);      /* sizeof(dms_output_t), for ctypes mirrors */
+size_t dms_frame_sizeof(void);
 
 #ifdef __cplusplus
 }

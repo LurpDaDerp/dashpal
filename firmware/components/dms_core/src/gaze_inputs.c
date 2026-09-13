@@ -98,8 +98,12 @@ int gaze_inputs_compute(const float *lm, int width, int height, float focal_scal
     if (wr < 1e-6f) wr = 1e-6f;
     if (wl < 1e-6f) wl = 1e-6f;
     const float low = 0.45f, span = 0.65f - 0.45f;
-    out->vis_right = dms_clampf((wr / wl - low) / span, 0.0f, 1.0f);
-    out->vis_left = dms_clampf((wl / wr - low) / span, 0.0f, 1.0f);
+    if (wr < 1e-8f || wl < 1e-8f) {        /* a degenerate eye is not visible (gaze_inputs.eye_visibility) */
+        out->vis_right = out->vis_left = 0.0f;
+    } else {
+        out->vis_right = dms_clampf((wr / wl - low) / span, 0.0f, 1.0f);
+        out->vis_left = dms_clampf((wl / wr - low) / span, 0.0f, 1.0f);
+    }
     /* lateral iris cue: iris centre along the eye axis (outer -> inner corner), left eye sign flipped */
     {
         float centre[2], u[2], v[2], acc = 0.0f;
