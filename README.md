@@ -51,8 +51,8 @@ copies `dms/` and `models/` there.
 | forward-reference error vs the oracle forward direction | 0.52° mean, 0.97° p90 |
 | reference wander after confirmation | 1.1° mean maximum |
 | re-calibrations inside a session | 1 in 7.5 h |
-| long-glance events (3-s rule) vs label-derived events | precision 0.85, recall 0.32 (recall is bounded by the model's relative-pitch gain of ≈ 0.10 on these drivers: pitch-only glances are invisible to the gaze rules and covered by the head-pose rule) |
-| audible false alarms | 1.2 per hour (2.0 % of audible events) |
+| long-glance events (3-s rule) vs label-derived events | precision 0.87, recall 0.32 (recall is bounded by the model's relative-pitch gain of ≈ 0.10 on these drivers: pitch-only glances are invisible to the gaze rules and covered by the head-pose rule) |
+| audible false alarms | 1.1 per hour (1.8 % of audible events) |
 | drowsiness rules on the same awake drivers | 0 microsleep / sleep / drowsy alerts, 1 yawn, 6 prolonged closures (2 audible) in 6.8 h; PERCLOS maximum 0.07 |
 
 Synthetic scenarios (`tools/drift_scenarios.py`): an 8° camera bump is followed within 76 s,
