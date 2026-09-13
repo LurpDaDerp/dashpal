@@ -102,7 +102,6 @@ static void pipeline_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
-        esp_camera_fb_return(fb);   /* the landmarks are extracted; free the buffer before the slow stages */
         result.times.capture_ms = cap_ms;
         handle_commands(t);
 
@@ -127,6 +126,10 @@ static void pipeline_task(void *arg)
         /* the monitor runs the gaze network inside dms_monitor_process: "gaze" = its time on frames
          * where the network ran, "rules" = the same call on skip / no-face frames (rules only) */
         serial_io_print_frame(&out, &result, gaze_ran ? monitor_ms : 0.0f, gaze_ran ? 0.0f : monitor_ms, gaze_ran);
+        /* the single frame buffer is returned only now: with CAMERA_GRAB_WHEN_EMPTY the driver
+         * captures the next frame right after this call, so the next iteration starts on a frame
+         * at most two camera periods old and nothing is copied into PSRAM while inference runs */
+        esp_camera_fb_return(fb);
         frame_index++;
         vTaskDelay(1);
     }

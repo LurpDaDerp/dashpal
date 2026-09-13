@@ -5,6 +5,7 @@
 #include <math.h>
 #include <string.h>
 
+#define MP_CROP_MAX_SIDE 256   /* the largest crop side (the mesh input) */
 #define INTER_BITS 5
 #define INTER_TAB_SIZE (1 << INTER_BITS)
 #define INTER_REMAP_COEF_BITS 15
@@ -86,6 +87,19 @@ void mp_rotated_rect_corners(const mp_roi_t *roi, double c[4][2])
     c[3][0] = 2 * roi->cx - c[1][0];             c[3][1] = 2 * roi->cy - c[1][1];
 }
 
+static inline void unpack_pixel(const mp_image_t *img, const uint8_t *p, int rgb[3])
+{
+    if (img->format == MP_PIX_RGB888) {
+        rgb[0] = p[0]; rgb[1] = p[1]; rgb[2] = p[2];
+    } else {
+        /* esp32-camera RGB565: high byte first; expansion exactly as its fmt2rgb888 (no low-bit replication) */
+        int hb = p[0], lb = p[1];
+        rgb[0] = hb & 0xF8;
+        rgb[1] = ((hb & 0x07) << 5) | ((lb & 0xE0) >> 3);
+        rgb[2] = (lb & 0x1F) << 3;
+    }
+}
+
 static inline void fetch_pixel(const mp_image_t *img, int x, int y, int rgb[3])
 {
     if (x < 0 || y < 0 || x >= img->width || y >= img->height) { rgb[0] = rgb[1] = rgb[2] = 0; return; }
@@ -110,22 +124,41 @@ void mp_crop_rotated_rect(const mp_image_t *img, const mp_roi_t *roi, int out_w,
     mp_rotated_rect_corners(roi, c);
     const double p0x = c[0][0], p0y = c[0][1], p1x = c[1][0], p1y = c[1][1], p2x = c[2][0], p2y = c[2][1];
     const double dux = p2x - p1x, duy = p2y - p1y, dvx = p0x - p1x, dvy = p0y - p1y;
+    /* The source coordinate is ((p1 + fu*du) + fv*dv) * 32 in double.  Scaling by 32 is exact and
+     * commutes with the rounding of the addition, so per pixel one double add + lrint reproduces
+     * the original bit for bit while the (p1 + fu*du) * 32 column terms are computed once per
+     * crop (the per-pixel form cost ~11 libgcc double calls on the FPU-less-for-double Xtensa). */
+    static double ax32[MP_CROP_MAX_SIDE], ay32[MP_CROP_MAX_SIDE];
+    if (out_w > MP_CROP_MAX_SIDE) out_w = MP_CROP_MAX_SIDE;
+    for (int u = 0; u < out_w; u++) {
+        double fu = (double)u / out_w;
+        ax32[u] = (p1x + fu * dux) * INTER_TAB_SIZE;
+        ay32[u] = (p1y + fu * duy) * INTER_TAB_SIZE;
+    }
+    const int interior_w = img->width - 1, interior_h = img->height - 1;
+    const size_t bpp = img->format == MP_PIX_RGB888 ? 3 : 2;
     size_t o = 0;
     for (int v = 0; v < out_h; v++) {
         double fv = (double)v / out_h;
+        double bx32 = fv * dvx * INTER_TAB_SIZE, by32 = fv * dvy * INTER_TAB_SIZE;
         for (int u = 0; u < out_w; u++) {
-            double fu = (double)u / out_w;
-            double sx = p1x + fu * dux + fv * dvx;
-            double sy = p1y + fu * duy + fv * dvy;
-            long X = lrint(sx * INTER_TAB_SIZE), Y = lrint(sy * INTER_TAB_SIZE);
+            long X = lrint(ax32[u] + bx32), Y = lrint(ay32[u] + by32);
             int x0 = (int)(X >> INTER_BITS), y0 = (int)(Y >> INTER_BITS);   /* arithmetic shift = floor */
             int fx = (int)(X & (INTER_TAB_SIZE - 1)), fy = (int)(Y & (INTER_TAB_SIZE - 1));
             const int16_t *w = s_bilinear[fy][fx];
             int p00[3], p01[3], p10[3], p11[3];
-            fetch_pixel(img, x0, y0, p00);
-            fetch_pixel(img, x0 + 1, y0, p01);
-            fetch_pixel(img, x0, y0 + 1, p10);
-            fetch_pixel(img, x0 + 1, y0 + 1, p11);
+            if (x0 >= 0 && y0 >= 0 && x0 < interior_w && y0 < interior_h) {
+                /* interior: no bounds checks (99 % of the pixels) */
+                const uint8_t *row0 = img->data + ((size_t)y0 * img->width + x0) * bpp;
+                const uint8_t *row1 = row0 + (size_t)img->width * bpp;
+                unpack_pixel(img, row0, p00); unpack_pixel(img, row0 + bpp, p01);
+                unpack_pixel(img, row1, p10); unpack_pixel(img, row1 + bpp, p11);
+            } else {
+                fetch_pixel(img, x0, y0, p00);
+                fetch_pixel(img, x0 + 1, y0, p01);
+                fetch_pixel(img, x0, y0 + 1, p10);
+                fetch_pixel(img, x0 + 1, y0 + 1, p11);
+            }
             for (int ch = 0; ch < 3; ch++) {
                 int acc = p00[ch] * w[0] + p01[ch] * w[1] + p10[ch] * w[2] + p11[ch] * w[3];
                 int val = (acc + (1 << (INTER_REMAP_COEF_BITS - 1))) >> INTER_REMAP_COEF_BITS;

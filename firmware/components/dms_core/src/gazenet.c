@@ -36,7 +36,7 @@ static size_t partition(gazenet_t *net, uint8_t *base, int kv_mode)
     TAKE(qblock, (size_t)TB * MAX_D * sizeof(float));
     TAKE(hidden, (size_t)TB * MAX_MLP * sizeof(float));
     TAKE(rowbuf, (size_t)MAX_IN * sizeof(float));
-    TAKE(scores, (size_t)T_FACE * sizeof(float));
+    TAKE(scores, (size_t)(GAZENET_ATTN_BLOCKED ? TB : 1) * T_FACE * sizeof(float));
     TAKE(vecs, (size_t)N_VECS * sizeof(float));
 #undef TAKE
     return off;
@@ -220,8 +220,7 @@ static void token_features(const feature_ctx_t *f, int i, float out[FEAT])
 /* ------------------------------------------------------------------ transformer ---- */
 static inline uint16_t f32_to_bf16(float f)
 {
-    uint32_t x;
-    memcpy(&x, &f, sizeof x);
+    uint32_t x = dms_f32_to_bits(f);
     /* round to nearest even on the dropped 16 bits */
     uint32_t lsb = (x >> 16) & 1u;
     x += 0x7fffu + lsb;
@@ -230,10 +229,7 @@ static inline uint16_t f32_to_bf16(float f)
 
 static inline float bf16_to_f32(uint16_t h)
 {
-    uint32_t x = (uint32_t)h << 16;
-    float f;
-    memcpy(&f, &x, sizeof f);
-    return f;
+    return dms_bits_to_f32((uint32_t)h << 16);   /* one shift + one register move */
 }
 
 /* q . k over 16-bit keys and out += p * v over 16-bit values, two accumulators each so the
@@ -279,6 +275,7 @@ static inline void kv_store(const gazenet_t *g, void *buf, int t, int d, const f
     }
 }
 
+#if !GAZENET_ATTN_BLOCKED
 static void attention_row(const gazenet_t *g, float *q_row, int T, int d, int heads, int hd)
 {
     float scale = 1.0f / sqrtf((float)hd);
@@ -327,6 +324,90 @@ static void attention_row(const gazenet_t *g, float *q_row, int T, int d, int he
         for (int i = 0; i < hd; ++i) q[i] = tmp[i];   /* the head's output overwrites its query */
     }
 }
+#endif
+
+#if GAZENET_ATTN_BLOCKED
+/* Two-accumulator dot product over decoded keys: the same arithmetic as dot_bf16 / dot_f16
+ * (even terms in s0, odd terms in s1), so a key decoded once per block gives bit-identical
+ * scores. */
+static inline float dot2(const float *q, const float *k, int n)
+{
+    float s0 = 0.0f, s1 = 0.0f;
+    int i = 0;
+    for (; i + 2 <= n; i += 2) { s0 += q[i] * k[i]; s1 += q[i + 1] * k[i + 1]; }
+    for (; i < n; ++i) s0 += q[i] * k[i];
+    return s0 + s1;
+}
+
+#define ATTN_MAX_HD 16   /* face 64 / 4 = 16, eye 112 / 8 = 14 */
+
+/* attention_row for ``n`` query rows at once (rows at stride d): keys and values are decoded
+ * and streamed ONCE per block instead of once per row.  Bit-exact with attention_row. */
+static void attention_block(const gazenet_t *g, float *q_rows, int n, int T, int d, int heads, int hd)
+{
+    float scale = 1.0f / sqrtf((float)hd);
+    float *S = g->scores;                 /* n x T */
+    float m[TB], inv[TB];
+    float acc[TB][ATTN_MAX_HD];
+    float kd[ATTN_MAX_HD];
+    for (int h = 0; h < heads; ++h) {
+        for (int r = 0; r < n; ++r) m[r] = -3.4e38f;
+        if (g->kv_mode == GAZENET_KV_F32) {
+            const float *K = (const float *)g->kbuf + h * hd;
+            for (int j = 0; j < T; ++j) {
+                const float *kj = K + (size_t)j * d;
+                for (int r = 0; r < n; ++r) {
+                    float v = scale * dms_dot(q_rows + (size_t)r * d + h * hd, kj, hd);
+                    S[(size_t)r * T + j] = v;
+                    if (v > m[r]) m[r] = v;
+                }
+            }
+        } else {
+            const uint16_t *K = (const uint16_t *)g->kbuf + h * hd;
+            for (int j = 0; j < T; ++j) {
+                const uint16_t *kj = K + (size_t)j * d;
+                if (g->kv_mode == GAZENET_KV_BF16) { for (int i = 0; i < hd; ++i) kd[i] = bf16_to_f32(kj[i]); }
+                else { for (int i = 0; i < hd; ++i) kd[i] = dms_f16_to_f32(kj[i]); }
+                for (int r = 0; r < n; ++r) {
+                    float v = scale * dot2(q_rows + (size_t)r * d + h * hd, kd, hd);
+                    S[(size_t)r * T + j] = v;
+                    if (v > m[r]) m[r] = v;
+                }
+            }
+        }
+        for (int r = 0; r < n; ++r) {
+            float *s = S + (size_t)r * T;
+            float sum = 0.0f;
+            for (int j = 0; j < T; ++j) { s[j] = dms_expf(s[j] - m[r]); sum += s[j]; }
+            inv[r] = 1.0f / sum;
+            for (int i = 0; i < hd; ++i) acc[r][i] = 0.0f;
+        }
+        if (g->kv_mode == GAZENET_KV_F32) {
+            const float *V = (const float *)g->vbuf + h * hd;
+            for (int j = 0; j < T; ++j) {
+                const float *vj = V + (size_t)j * d;
+                for (int r = 0; r < n; ++r) {
+                    float p = S[(size_t)r * T + j] * inv[r];
+                    for (int i = 0; i < hd; ++i) acc[r][i] += p * vj[i];
+                }
+            }
+        } else {
+            const uint16_t *V = (const uint16_t *)g->vbuf + h * hd;
+            for (int j = 0; j < T; ++j) {
+                const uint16_t *vj = V + (size_t)j * d;
+                if (g->kv_mode == GAZENET_KV_BF16) { for (int i = 0; i < hd; ++i) kd[i] = bf16_to_f32(vj[i]); }
+                else { for (int i = 0; i < hd; ++i) kd[i] = dms_f16_to_f32(vj[i]); }
+                for (int r = 0; r < n; ++r) {
+                    float p = S[(size_t)r * T + j] * inv[r];
+                    for (int i = 0; i < hd; ++i) acc[r][i] += p * kd[i];
+                }
+            }
+        }
+        for (int r = 0; r < n; ++r)
+            for (int i = 0; i < hd; ++i) q_rows[(size_t)r * d + h * hd + i] = acc[r][i];
+    }
+}
+#endif
 
 /* ``depth`` pre-norm blocks over x (T x d) in place: x += proj(attn(LN1 x)); x += MLP(LN2 x). */
 static void run_blocks(gazenet_t *g, float *x, int T, int d, int heads, int mlp, int block0, int depth)
@@ -354,7 +435,11 @@ static void run_blocks(gazenet_t *g, float *x, int T, int d, int heads, int mlp,
             float *xb = x + (size_t)t0 * d;
             for (int t = 0; t < n; ++t) dms_layernorm(xb + (size_t)t * d, d, w_ln1, b_ln1, GAZENET_LAYERNORM_EPS, g->hblock + (size_t)t * d);
             linear_block(g, g->hblock, d, n, d, b + GZF_QKV_W, 0, b_qkv, g->qblock, d, d, 0);
+#if GAZENET_ATTN_BLOCKED
+            attention_block(g, g->qblock, n, T, d, heads, hd);
+#else
             for (int t = 0; t < n; ++t) attention_row(g, g->qblock + (size_t)t * d, T, d, heads, hd);
+#endif
             linear_block(g, g->qblock, d, n, d, b + GZF_PROJ_W, 0, b_proj, xb, d, d, 1);
             for (int t = 0; t < n; ++t) dms_layernorm(xb + (size_t)t * d, d, w_ln2, b_ln2, GAZENET_LAYERNORM_EPS, g->hblock + (size_t)t * d);
             linear_block(g, g->hblock, d, n, d, b + GZF_MLP1_W, 0, b_mlp1, g->hidden, mlp, mlp, 0);

@@ -301,7 +301,7 @@ class DriverMonitor:
         if self.t_prev_step is not None and t < self.t_prev_step - 1.0:
             self.reset()   # the clock went backwards: a stream restart, every tracker starts over
         raw_dt = 0.0 if self.t_prev_step is None else max(0.0, t - self.t_prev_step)
-        if raw_dt > 0.0 and (self.dt_typical is None or raw_dt <= max(1.0, 3.0 * self.dt_typical)):
+        if raw_dt > 0.0 and (self.dt_typical is None or raw_dt <= max(1.0, fe.dt_gap_factor * self.dt_typical)):
             self.dt_typical = raw_dt if self.dt_typical is None else 0.9 * self.dt_typical + 0.1 * raw_dt
         self.t_prev_step = t
         eff_dt = max(fe.max_dt_s, fe.dt_clip_period_factor * (self.dt_typical or 0.0))

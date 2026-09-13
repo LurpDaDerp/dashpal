@@ -280,7 +280,7 @@ static void step(dms_monitor_t *m, double t, const float *gaze, const float *rot
     {
         double raw_dt = m->has_t_prev_step ? t - m->t_prev_step : 0.0;
         if (raw_dt < 0.0) raw_dt = 0.0;
-        if (raw_dt > 0.0 && (!m->has_dt_typical || raw_dt <= dms_maxf(1.0f, 3.0f * m->dt_typical))) {
+        if (raw_dt > 0.0 && (!m->has_dt_typical || raw_dt <= dms_maxf(1.0f, DMS_FRONT_END_DT_GAP_FACTOR * m->dt_typical))) {
             m->dt_typical = m->has_dt_typical ? 0.9f * m->dt_typical + 0.1f * (float)raw_dt : (float)raw_dt;
             m->has_dt_typical = 1;
         }

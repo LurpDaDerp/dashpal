@@ -11,8 +11,8 @@ Files (`firmware/xiao_esp32s3_sense/models/`):
 |---|---|---|---|
 | `face_detector.tflite` | original bundle model (float16 weights) — reference only, TFLM cannot load it | 229,746 | float16 DEQUANTIZE + float32 |
 | `face_landmarks_detector.tflite` | original bundle model (float16) — reference only | 2,553,590 | float16 DEQUANTIZE + float32 |
-| `face_detector_int8.tflite` | **ships**: int8 backbone (ESP-NN), float32 regression heads | 222,840 | CONV/DWCONV/ADD/PAD/MAXPOOL int8 + 4 float convs |
-| `face_landmarks_detector_int8.tflite` | **ships**: equalized + QAT int8 backbone (QAT-B), float32 regression heads | 3,712,840 | 103 int8 layers + 3 float convs |
+| `face_detector_int8.tflite` | **ships**: int8 backbone (ESP-NN), float32 regression heads, dangling tensors pruned | 217,360 | CONV/DWCONV/ADD/PAD/MAXPOOL int8 + 4 float convs |
+| `face_landmarks_detector_int8.tflite` | **ships**: equalized + QAT int8 backbone (QAT-B), float32 regression heads, dangling tensors pruned | 3,675,336 | 103 int8 layers + 3 float convs |
 | `mcu_models_manifest.json` | sizes, sha256, op mix, MACs, input/output tensors with scale / zero point, validation numbers | | |
 | `*.quant.json` | the exact quantizer invocation and statistics of each shipped model | | |
 
@@ -219,3 +219,14 @@ $PY tools/mcu_pipeline_validate.py gaze --frames 2000 --seed 5 --session-stat --
 $PY tools/mcu_pipeline_validate.py manifest
 $PY -m unittest tests.test_mcu_pipeline
 ```
+
+## Pruning (2026-09-12, after the optimization review)
+
+`tools/quantize_tflite.py` rewrites weights in place and garbage-collects the old float buffers,
+but the TENSOR entries of the pre-quantization float activations (and the original float16 head
+weight) stayed in the subgraph; TensorFlow Lite Micro's planner gives a tensor that no operator
+uses a whole-graph lifetime, so they inflated the arenas 4–5×.  `tools/prune_tflite.py` keeps only
+the tensors referenced by an operator or the subgraph I/O: detector 252 → 161 tensors, mesh 728 →
+477; outputs bit-identical in LiteRT (320 / 120 calibration crops) and in host TFLM; arenas
+2,474,608 → **475,488 B** (detector) and 2,509,024 → **890,768 B** (mesh); files 222,840 → 217,360 B
+and 3,712,840 → 3,675,336 B (the 2.9 MB float32 regression head is real weight and stays).

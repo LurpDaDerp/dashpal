@@ -67,6 +67,7 @@ class FrontEndConfig:
     gaze_median_window_s: float = 0.15  # causal median over the last frames of the gaze angles (outlier guard)
     gaze_max_age_s: float = 1.0        # a reused gaze prediction (ESP32 skips the network on some frames) is unusable beyond this age
     dt_clip_period_factor: float = 2.5  # every accumulator clips dt to max(max_dt_s, factor x the typical frame period) so a slow device (0.2 fps) still accumulates real time
+    dt_gap_factor: float = 6.0         # a frame period beyond max(1 s, factor x typical) is a stream gap and does not enter the typical-period estimate; 6 (not 3) keeps an alternating short/long cadence (skip_gaze duty cycling) inside the estimate
     max_dt_s: float = 0.5              # time step clip for every accumulator (frame drops, timestamp jumps)
 
 

@@ -1,24 +1,24 @@
 {
   "partition_offset": "0x210000",
   "partition_size": 6160384,
-  "image_bytes": 5674336,
-  "image_sha256": "f391d8ac10183e0e53a65982c96eddc101fdbef491a1618d38d9c63319adddbf",
+  "image_bytes": 5631344,
+  "image_sha256": "d7b4b6b40fb018aca8286b2304314d0ad7454dc76cd45e382a5a4fa70d7f2629",
   "entries": [
     {
       "name": "face_detector_int8.tflite",
       "offset": 256,
-      "size": 222840,
-      "sha256": "666c3dbd34f34783854a86730dbfd5a2d5f2531a473a599531608382848951b7"
+      "size": 217360,
+      "sha256": "2eb95beab9dfe24b2bc22ad3bb4d6f11365b4cf85bf67ec66968273ffe95612c"
     },
     {
       "name": "face_landmarks_detector_int8.tflite",
-      "offset": 223104,
-      "size": 3712840,
-      "sha256": "b2a997c26c7dae199e77106f07167dedcb9dd8152a51a838175250546522a848"
+      "offset": 217616,
+      "size": 3675336,
+      "sha256": "5679c98367795693b3b2b921daa8f4562b517090f541db4eb3dd1720bd13e26e"
     },
     {
       "name": "gazenet_weights_f16.bin",
-      "offset": 3935952,
+      "offset": 3892960,
       "size": 1738384,
       "sha256": "0908fc1254232e5bf5167694af3bd931c2be2b28bc9d35b8afba7eacec308801"
     }

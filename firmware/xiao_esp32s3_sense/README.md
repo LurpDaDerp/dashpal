@@ -87,22 +87,42 @@ Commands (type a line into the serial monitor): `reset` (new journey: everything
 
 | stage | what runs | memory | time per frame |
 |---|---|---|---|
-| capture | esp32-camera, RGB565 640×480, 2 buffers | 1.2 MB PSRAM | a few ms (frames are captured continuously on core 0) |
-| detector | BlazeFace short-range int8 (ESP-NN), 128×128 letterbox crop, 30.8 M MACs; anchors / decode / weighted NMS in C | arena 2,474,608 B (PSRAM) | **estimate** 0.1–0.2 s (person_detection 96×96 int8 = 54 ms on the S3 with ESP-NN) |
-| crop | rotated-square bilinear resample to 256×256, OpenCV-exact fixed point | in the mesh arena | **estimate** 20–40 ms |
-| mesh | Face Mesh V2 int8 body + float 1434-wide head, 112.9 M MACs | arena 2,509,024 B (PSRAM) | **estimate** 0.4–0.8 s |
-| gaze network | 867,069 parameters, 229.6 M MACs, float32 arithmetic from float16 weights memory-mapped in flash, bf16 keys/values | 305 KB workspace (internal RAM when free, else PSRAM) | **estimate** 3–4 s single core (the slow stage: `APP_GAZE_EVERY_N_FRAMES` in `app_config.h` runs it on every Nth mesh frame and the rules reuse the last gaze until it is 1 s old) |
-| rules | calibration histograms + rules (`dms_core`) | `dms_monitor_sizeof()` in PSRAM | < 5 ms |
+| capture | esp32-camera, RGB565 640×480, ONE buffer + `CAMERA_GRAB_WHEN_EMPTY` (the buffer is returned at the end of the iteration; no background copies into PSRAM while inference runs) | 614 KB PSRAM | a few ms |
+| detector | BlazeFace short-range int8 (ESP-NN), 128×128 letterbox crop, 30.8 M MACs; anchors / decode / weighted NMS in C | arena 475,488 B used (576 KB allocated, PSRAM) | **estimate** 0.27 s |
+| crops | rotated-square bilinear resample (OpenCV-exact fixed point; per-pixel one double add + `lrint`, interior fast path) | in the arenas | **estimate** 0.04 s |
+| mesh | Face Mesh V2 int8 body (ESP-NN) + PReLU (TFLM reference kernel) + float 1434-wide head, 112.9 M MACs | arena 890,768 B used (1088 KB allocated, PSRAM) | **estimate** 2.1 s (of which PReLU ≈ 0.9 s, PSRAM-resident activations ≈ 0.4 s) |
+| gaze network | 867,069 parameters, 229.6 M MACs, float32 arithmetic from float16 weights memory-mapped in flash, bf16 keys/values streamed once per 32-row block (`GAZENET_ATTN_BLOCKED`), inlined `wfr`/`rfr` bit casts, `GAZENET_TOKEN_BLOCK` 32 | 407 KB workspace (PSRAM: it does not fit the ~218 KB of free internal SRAM) | **estimate** 4–6 s single core |
+| rules | calibration histograms + rules (`dms_core`) | `dms_monitor_sizeof()` ≈ 596 KB in PSRAM | ≈ 30 ms |
 
-Sources for the estimates: Espressif's person_detection benchmark (54 ms with ESP-NN vs
-2.3 s without), the XIAO Edge-Impulse MobileNetV2-0.35 96×96 numbers (135–219 ms) and the
-FTerViT transformer measurement (docs/research/xiao_esp32s3_platform.md).  Expect roughly one
-gaze update every 4–5 s with `APP_GAZE_EVERY_N_FRAMES 1`, or landmark-only rules (blinks,
-PERCLOS, yawns, head pose) at ~1 frame/s with the gaze network on every 4th frame.  All rules are
-time-based (seconds from the frame timestamps), so a low frame rate degrades the time resolution
-of the glance timers, not the correctness of the calibration or the drowsiness statistics;
-blinks shorter than the frame period are simply not observed (PERCLOS and prolonged closures
-still are).
+**These are cycle-count estimates, not measurements — no board was attached during development.**
+They come from the optimization review (`docs/review_optimization.md`, §9: the instruction mix of
+the linked ELF, ESP-NN's published int8 rates, 25–35 MB/s flash and 50–57 MB/s PSRAM line-fill
+bandwidth).  History: the build BEFORE that review compiled every bf16 / f16 → float32 decode as a
+real `memcpy` call on Xtensa (≈ 30 cycles per decoded element, ≈ 100 M decodes per frame) and
+scanned the keys / values once per query row from PSRAM, which put the gaze network at ≈ 20 s and
+the frame at ≈ 23 s (range 15–32 s).  This build (inlined casts, K/V-outer blocked attention, token
+block 32, pruned arenas, single frame buffer, cheap crop coordinates — all bit-exact, parity
+proven on the host) is estimated at **≈ 7–8 s per frame (range 5.5–10 s)**; splitting the gaze
+network's token blocks over both cores (not done) would bring it to ≈ 5.5 s, the remaining float
+items (PReLU lookup-table kernel ≈ −0.8 s, faster exp/erf, a 2×2 linear micro-kernel) to ≈ 3.6 s,
+and an int16 PIE matmul path (not exact; needs the accuracy protocol in the review) to ≈ 2.2–2.5 s.
+The serial JSON prints the measured per-stage milliseconds on every frame: compare the first
+numbers the board prints with this table.
+
+Expect roughly one gaze update every 7–8 s with `APP_GAZE_EVERY_N_FRAMES 1`; landmark-only frames
+(`skip_gaze`, blinks / PERCLOS / yawns / head pose) take ≈ 2.5 s.  All rules are time-based (seconds
+from the frame timestamps), so a low frame rate degrades the time resolution of the glance timers,
+not the correctness of the calibration or the drowsiness statistics; blinks shorter than the frame
+period are simply not observed (PERCLOS and prolonged closures still are; a closure needs three
+consecutive closed frames when the period exceeds a blink).  `dt_gap_factor` (6, `dms/config.py`)
+keeps an alternating short / long cadence (`APP_GAZE_EVERY_N_FRAMES` > 1) inside the monitor's
+frame-period estimate so no accumulated time is lost on the gaze frames.
+
+Future work, not exact or not done (numbers from the review): PReLU as a per-layer 256 × C
+lookup-table kernel registered in place of `AddPrelu` (bit-exact by construction, −0.8 s); the
+dual-core split of `run_blocks`; an int16 (w16a16) PIE matmul path for the linears and the
+attention products (8 MACs per instruction; NOT exact — needs the five-gate accuracy protocol of
+review §2.9 before it may ship).
 
 Detector policy: the shipped default re-runs the detector on **every** frame
 (`APP_REDETECT_EVERY_N_FRAMES 1`, MediaPipe IMAGE-mode behaviour).  Measured on 2,000 labelled

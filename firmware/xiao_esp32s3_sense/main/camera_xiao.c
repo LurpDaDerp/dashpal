@@ -32,7 +32,7 @@ int camera_xiao_init(void)
     config.jpeg_quality = 12;
     config.fb_count = APP_CAM_FB_COUNT;
     config.fb_location = CAMERA_FB_IN_PSRAM;
-    config.grab_mode = CAMERA_GRAB_LATEST;
+    config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;   /* with fb_count 1 the driver only captures when the application has returned the buffer */
     esp_err_t err = esp_camera_init(&config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_camera_init failed: %s (check the Sense board is seated and PSRAM is enabled)", esp_err_to_name(err));

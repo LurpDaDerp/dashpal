@@ -15,6 +15,37 @@ static inline float dms_clampf(float x, float lo, float hi) { return x < lo ? lo
 static inline float dms_maxf(float a, float b) { return a > b ? a : b; }
 
 /* IEEE-754 binary16 <-> binary32 (round to nearest even on encode; subnormals handled). */
+/* int <-> float reinterpretation that the compiler inlines.  Xtensa GCC turns a 4-byte
+ * memcpy-based cast into a real call inside the attention / weight-decode loops (measured:
+ * ~30 cycles per decoded element, the dominant cost of the gaze network on the ESP32-S3);
+ * wfr / rfr move a value between the integer and the float register file in one instruction
+ * and produce the identical 32-bit pattern. */
+static inline float dms_bits_to_f32(uint32_t u)
+{
+#if defined(__XTENSA__) && defined(__XTENSA_FP__)
+    float f;
+    __asm__ __volatile__("wfr %0, %1" : "=f"(f) : "a"(u));
+    return f;
+#else
+    union { uint32_t u; float f; } v;
+    v.u = u;
+    return v.f;
+#endif
+}
+
+static inline uint32_t dms_f32_to_bits(float f)
+{
+#if defined(__XTENSA__) && defined(__XTENSA_FP__)
+    uint32_t u;
+    __asm__ __volatile__("rfr %0, %1" : "=a"(u) : "f"(f));
+    return u;
+#else
+    union { uint32_t u; float f; } v;
+    v.f = f;
+    return v.u;
+#endif
+}
+
 static inline float dms_f16_to_f32(uint16_t h)
 {
     uint32_t sign = (uint32_t)(h & 0x8000u) << 16;
@@ -35,15 +66,12 @@ static inline float dms_f16_to_f32(uint16_t h)
     } else {
         bits = sign | ((exp + 112u) << 23) | (mant << 13);
     }
-    float f;
-    memcpy(&f, &bits, sizeof f);
-    return f;
+    return dms_bits_to_f32(bits);
 }
 
 static inline uint16_t dms_f32_to_f16(float f)
 {
-    uint32_t x;
-    memcpy(&x, &f, sizeof x);
+    uint32_t x = dms_f32_to_bits(f);
     uint32_t sign = (x >> 16) & 0x8000u;
     uint32_t exp = (x >> 23) & 0xffu;
     uint32_t mant = x & 0x7fffffu;
@@ -80,10 +108,7 @@ static inline float dms_expf(float x)
     int32_t e = (int32_t)n + 127;
     if (e <= 0) return 0.0f;
     if (e >= 255) e = 254;
-    uint32_t bits = (uint32_t)e << 23;
-    float scale;
-    memcpy(&scale, &bits, sizeof scale);
-    return p * scale;
+    return p * dms_bits_to_f32((uint32_t)e << 23);
 }
 
 /* erf(x), Abramowitz & Stegun 7.1.26 (|error| <= 1.5e-7), odd extension. */

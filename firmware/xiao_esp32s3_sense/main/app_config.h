@@ -32,7 +32,7 @@
 #define APP_FRAME_W 320
 #define APP_FRAME_H 240
 #endif
-#define APP_CAM_FB_COUNT 2
+#define APP_CAM_FB_COUNT 1             /* one buffer + CAMERA_GRAB_WHEN_EMPTY: no background copies into PSRAM while the pipeline runs; the buffer is returned at the END of the iteration so the next capture is fresh */
 #define APP_CAM_HMIRROR 0              /* 1 if the mount mirrors the driver (the rules use driver-relative zones) */
 #define APP_CAM_VFLIP 0
 
@@ -56,7 +56,7 @@
 #define APP_ALERT_LED_HOLD_MS 1500
 
 /* --- memory --- */
-#define APP_DETECTOR_ARENA_BYTES  (2560 * 1024)   /* host TFLM (same planner): 2,474,608 bytes used (tools/tflm_host_check.py) */
-#define APP_MESH_ARENA_BYTES      (2624 * 1024)   /* host TFLM: 2,509,024 bytes used */
+#define APP_DETECTOR_ARENA_BYTES  (576 * 1024)    /* host TFLM (same planner): 475,488 bytes used after tools/prune_tflite.py (was 2,474,608 with dangling tensors) + 20 % */
+#define APP_MESH_ARENA_BYTES      (1088 * 1024)   /* host TFLM: 890,768 bytes used after pruning (was 2,509,024) + 20 % */
 
 #endif /* APP_CONFIG_H */

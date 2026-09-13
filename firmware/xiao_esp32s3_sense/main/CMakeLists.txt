@@ -19,4 +19,4 @@ idf_component_register(SRCS ${app_srcs}
                        INCLUDE_DIRS "." "glue"
                        REQUIRES dms_core esp_timer esp_partition driver)
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wall -Wextra -Wno-missing-field-initializers)
-target_compile_definitions(${COMPONENT_LIB} PRIVATE GAZENET_TOKEN_BLOCK=8 ${app_defs})
+target_compile_definitions(${COMPONENT_LIB} PRIVATE ${app_defs})

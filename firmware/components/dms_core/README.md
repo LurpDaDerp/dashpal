@@ -84,11 +84,11 @@ The face stream has 480 tokens × 64 channels; the eye stream 101 × 112.  Nothi
 * the MLP hidden layer exists only for one block of tokens (`GAZENET_TOKEN_BLOCK × 448` floats);
 * the eye stream reuses the face stream's memory (only the pooled CLS state survives).
 
-| `kv_mode` | keys / values | workspace (`GAZENET_TOKEN_BLOCK` 16) | host time per frame (1 core, -O2) |
+| `kv_mode` | keys / values | workspace (`GAZENET_TOKEN_BLOCK` 32, blocked attention) | host time per frame (1 core, -O2) |
 |---|---|---|---|
 | `GAZENET_KV_F32` | float32 | 427,536 B | 46 ms (f32 weights), 51–54 ms (f16 weights) |
-| `GAZENET_KV_BF16` | bfloat16 (decode = one shift) | 304,656 B | 61–65 ms (f16 weights) |
-| `GAZENET_KV_F16` | IEEE float16 | 304,656 B | 116–121 ms (decode-bound: 97 M decodes per frame) |
+| `GAZENET_KV_BF16` | bfloat16 (decode = one shift) | 407,184 B | ≈ 58 ms (f16 weights) |
+| `GAZENET_KV_F16` | IEEE float16 | 407,184 B | ≈ 105 ms (decode-bound) |
 
 Breakdown at 304,656 B: residual stream 122,880 + keys 61,440 + values 61,440 + eye98 features
 2,744 + block scratch (h 7,168 + q 7,168 + hidden 28,672) + row buffer 2,744 + scores 1,920 +
@@ -173,3 +173,18 @@ Two deliberate deviations, both in the Python reference to match the C port: the
 "buffer empty" test uses a 0.1 ms tolerance (was 1e-9 s; float32 timestamps on the ESP32 and
 webcam clocks make the exact-zero test unreliable), and the test harness feeds both sides
 float32-representable timestamps because `dms_frame_t.t` is a float.
+
+## Optimizations applied after the review (2026-09-12, all bit-exact, parity re-proven)
+
+* `dms_bits_to_f32` / `dms_f32_to_bits` (`dms_math.h`): the int ↔ float reinterpretation is a
+  `wfr` / `rfr` register move on Xtensa (a union elsewhere).  The previous `memcpy` form compiled
+  to a real call per decoded key / value / weight element on the ESP32-S3 (≈ 30 cycles each,
+  ≈ 100 M per frame); the Xtensa object now contains no `memcpy` reference at all.
+* `GAZENET_ATTN_BLOCKED` (default 1): keys and values are streamed once per block of
+  `GAZENET_TOKEN_BLOCK` query rows (`attention_block`) instead of once per row — the same dot
+  products in the same order (two-accumulator `dot2` on the decoded key = `dot_bf16`), the same
+  j-ordered output accumulation: outputs bit-identical to `attention_row` on 104 inputs in all
+  three K/V modes.  The score buffer becomes `GAZENET_TOKEN_BLOCK × 480` floats.
+* `GAZENET_TOKEN_BLOCK` 32 (was 16; the firmware's `-D…=8` never reached this component): halves
+  the float16 weight-row decodes and the flash traffic; bit-exact for any value.
+* Host timing (one x86 core, -O2): f32 weights 45.3 → 41.5 ms, f16 weights + bf16 K/V ≈ 58 ms.

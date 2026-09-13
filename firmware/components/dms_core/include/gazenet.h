@@ -17,14 +17,21 @@ extern "C" {
 
 /* Tokens processed per block by the blocked matmuls (a float16 weight row is decoded once
  * per block).  16 on the host; 8 halves the block scratch (~21 KB less) on the MCU. */
+/* 1: attention as a key/value-outer, query-block-inner scan (keys and values are streamed once
+ * per block of GAZENET_TOKEN_BLOCK query rows instead of once per row; bit-exact with the
+ * per-row form: every score is the same dot product in the same order and every output the same
+ * j-ordered accumulation).  0: the original per-row scan (a 480-float score buffer). */
+#ifndef GAZENET_ATTN_BLOCKED
+#define GAZENET_ATTN_BLOCKED 1
+#endif
 #ifndef GAZENET_TOKEN_BLOCK
-#define GAZENET_TOKEN_BLOCK 16
+#define GAZENET_TOKEN_BLOCK 32   /* rows per weight-row decode (bit-exact for any value); 32 halves the f16 decodes and the flash traffic of 16 */
 #endif
 
 typedef enum {
-    GAZENET_KV_F32 = 0,   /* exact: keys / values kept as float32 (~428 KB workspace) */
-    GAZENET_KV_F16 = 1,   /* keys / values stored as IEEE float16 (~305 KB; ~1e-3 deg effect; slow decode) */
-    GAZENET_KV_BF16 = 2   /* keys / values stored as bfloat16 (~305 KB; ~5e-3 deg effect; decode = one shift: the MCU choice) */
+    GAZENET_KV_F32 = 0,   /* exact: keys / values kept as float32 (~530 KB workspace at token block 32) */
+    GAZENET_KV_F16 = 1,   /* keys / values stored as IEEE float16 (~407 KB; ~1e-3 deg effect; slow decode) */
+    GAZENET_KV_BF16 = 2   /* keys / values stored as bfloat16 (~407 KB; ~5e-3 deg effect; decode = one shift: the MCU choice) */
 } gazenet_kv_mode_t;
 
 enum {
