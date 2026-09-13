@@ -415,3 +415,35 @@ config option for the ESP camera); camera exposure blackout (no face → DRIVER_
 very low frame rate (all rules time-based; glance confirm needs ≥ 2 frames); frame
 timestamp jumps (dt clipped to 0.5 s for accumulators); calibration never uses labels;
 RHD / mirrored capture handled by config flags.
+
+
+## 11. Review-driven changes (2026-09-12, after the edge-case review — `docs/review_edge_cases.md`)
+
+* **Frame-period-proof accumulators.**  The monitor tracks the typical frame period and every
+  tracker clips `dt` to `max(max_dt_s, 2.5 × period)`; without it a 0.2-fps device could
+  never reach CONFIRMED and the long-glance rules were silently disabled.  Re-measured on LBW:
+  98.7 % of sessions confirm (was 96 %), provisional 20 s, confirmed 105 s, reference error
+  0.52°, false alarms 1.2/h — unchanged otherwise.
+* **Driver swap without a face gap.**  `CAMERA_MOVED` now resets the subject statistic, the
+  eye baselines and the attention state like `DRIVER_CHANGE`; the closed-eye level is learned
+  only from closures that were blinks, so a new driver's open eyes misread against a stale
+  baseline cannot teach the closed level.
+* **Low frame rate closures.**  When the frame period exceeds a blink, a closure needs three
+  consecutive closed frames before its duration counts; blink statistics are reported as 0.
+* **Acknowledgement limits.**  At most three acknowledgements per 120 s; the closed-eye family
+  (`MICROSLEEP`, `SLEEP`, `EYES_CLOSED`) and `DRIVER_NOT_VISIBLE` can never be acknowledged away.
+* **Head rules are the eyes-unreadable fallback.**  `HEAD_TURNED` / `HEAD_DOWN` are logged at
+  2 s but voiced only while the gaze is unusable, and then from 4 s (a normal mirror check
+  turns the head 45° for less than that).
+* **Stationary driver without a speed input.**  `MICROSLEEP` is voiced only once the forward
+  reference is at least PROVISIONAL (≈ 20 s of road-attending driving); `SLEEP` and
+  `EYES_CLOSED` always.  With a speed feed (`set_vehicle_speed`), everything but the closed-eye
+  family and `DRIVER_NOT_VISIBLE` is silent below 10 km/h.
+* **Alert vocabulary.**  Four sound classes (siren = closed eyes, double high = distraction,
+  double low = drowsiness, single low = system); `PROLONGED_CLOSURE` is the silent pre-alarm of
+  the microsleep; `FREQUENT_YAWNING` is voiced only with other drowsiness evidence; a single
+  microsleep no longer scores (its own alert fired); `DRIVER_NOT_VISIBLE` repeats every 30 s.
+* **Known gaps (documented, not solved):** no vehicle-speed source on the ESP32 (parking
+  manoeuvres and red lights can trigger the time rules); sunglasses / a hallucinated iris have no
+  detection path (the gaze stays "usable"); two faces in the frame: MediaPipe picks the most
+  confident face, not the driver's seat; no persistence of the reference across power cycles.

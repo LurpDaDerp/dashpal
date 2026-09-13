@@ -47,11 +47,11 @@ copies `dms/` and `models/` there.
 | quantity | value |
 |---|---|
 | single-pass gaze error (network, no TTA) | 6.70° (mirror-averaged protocol row: 6.4650°) |
-| calibration: median time to PROVISIONAL / CONFIRMED | 22 s / 109 s (96 % of sessions confirmed; the rest are shorter than 130 s) |
-| forward-reference error vs the oracle forward direction | 0.51° mean, 0.38° median, 0.96° p90 |
-| reference wander after confirmation | 1.0° mean maximum |
+| calibration: median time to PROVISIONAL / CONFIRMED | 20 s / 105 s (98.7 % of sessions confirmed; the one exception is a 92-s session) |
+| forward-reference error vs the oracle forward direction | 0.52° mean, 0.97° p90 |
+| reference wander after confirmation | 1.1° mean maximum |
 | re-calibrations inside a session | 1 in 7.5 h |
-| long-glance events vs label-derived events | precision 0.85, recall 0.32 (recall is bounded by the model's relative-pitch gain of ≈ 0.10 on these drivers: pitch-only glances are invisible to the gaze rules and covered by the head-pose rule) |
+| long-glance events (3-s rule) vs label-derived events | precision 0.85, recall 0.32 (recall is bounded by the model's relative-pitch gain of ≈ 0.10 on these drivers: pitch-only glances are invisible to the gaze rules and covered by the head-pose rule) |
 | audible false alarms | 1.2 per hour (2.0 % of audible events) |
 | drowsiness rules on the same awake drivers | 0 microsleep / sleep / drowsy alerts, 1 yawn, 6 prolonged closures (2 audible) in 6.8 h; PERCLOS maximum 0.07 |
 
