@@ -1,0 +1,14 @@
+{
+  "anchors_max_abs": 0.0,
+  "frames": 20,
+  "crop565_max": 0,
+  "crop888_max": 0,
+  "crop565_mean": 0.0,
+  "decode_max": 6.962009135857983e-08,
+  "nms_count_mismatch": 0,
+  "nms_max": 4.114076612715678e-08,
+  "roi_max": 3.8700779441569466e-05,
+  "proj_max_px": 2.3840240359618292e-05,
+  "track_roi_max": 4.284591847181218e-05,
+  "no_face": 0
+}

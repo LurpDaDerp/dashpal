@@ -24,3 +24,9 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
+# the pipeline task hogs core 1 for seconds per frame: do not watch IDLE1
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+# camera driver task on core 0, the pipeline on core 1
+CONFIG_CAMERA_CORE0=y
+# ESP-NN assembly kernels for the int8 layers
+CONFIG_NN_OPTIMIZED=y

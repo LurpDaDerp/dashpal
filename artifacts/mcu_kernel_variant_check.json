@@ -1,0 +1,12 @@
+{
+  "optimized": {
+    "gaze_mae": 7.3389171973992005,
+    "frames": 499,
+    "missed": 1
+  },
+  "reference": {
+    "gaze_mae": 7.308316309749162,
+    "frames": 500,
+    "missed": 0
+  }
+}

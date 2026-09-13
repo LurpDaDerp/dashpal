@@ -12,3 +12,4 @@ tests/data/lbw_*.npz
 artifacts/*.npz
 artifacts/*.jsonl
 firmware/xiao_esp32s3_sense/models/*_f32.*
+artifacts/tflm_scratch/

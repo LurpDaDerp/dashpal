@@ -1,0 +1,37 @@
+{
+  "frame": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00000547_face.png",
+  "detector": {
+    "ok": 1,
+    "arena_used": 2474608,
+    "input_bytes": 49152,
+    "input_type": 9,
+    "outputs": 2,
+    "output_sizes": [
+      14336,
+      896
+    ],
+    "returncode": 0,
+    "max_abs_diff_regressors": 26.23836326599121,
+    "max_abs_diff_scores": 13.62179183959961,
+    "detections": 1
+  },
+  "mesh": {
+    "ok": 1,
+    "arena_used": 2509024,
+    "input_bytes": 196608,
+    "input_type": 9,
+    "outputs": 3,
+    "output_sizes": [
+      1434,
+      1,
+      1
+    ],
+    "returncode": 0,
+    "max_abs_diff_landmarks_px": 2.1300201416015625,
+    "mean_abs_diff_landmarks_px": 0.5267255902290344,
+    "iris_centre_px": [
+      328.5954843937619,
+      394.7919020654374
+    ]
+  }
+}
