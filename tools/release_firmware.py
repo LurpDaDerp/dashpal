@@ -42,6 +42,7 @@ def partition_offset(name: str) -> int:
 
 
 def main() -> int:
+    esptool = esptool_cmd()   # fail BEFORE touching the release directory (a stale merged image must never survive a failed run)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, default=FW / "build")
     args = parser.parse_args()
@@ -60,10 +61,12 @@ def main() -> int:
         if src.resolve() != (RELEASE / name).resolve():
             shutil.copy2(src, RELEASE / name)
     merged = RELEASE / f"{APP_NAME}_merged.bin"
+    if merged.exists():
+        merged.unlink()
     parts = []
     for name, (offset, _) in images.items():
         parts += [f"0x{offset:X}", str(RELEASE / name)]
-    cmd = esptool_cmd() + ["--chip", "esp32s3", "merge_bin", "-o", str(merged), "--flash_mode", FLASH_MODE, "--flash_freq", FLASH_FREQ, "--flash_size", FLASH_SIZE] + parts
+    cmd = esptool + ["--chip", "esp32s3", "merge_bin", "-o", str(merged), "--flash_mode", FLASH_MODE, "--flash_freq", FLASH_FREQ, "--flash_size", FLASH_SIZE] + parts
     subprocess.run(cmd, check=True)
     manifest = {"flash_mode": FLASH_MODE, "flash_freq": FLASH_FREQ, "flash_size": FLASH_SIZE, "images": {}}
     lines = [f"--chip esp32s3 --before default_reset --after hard_reset write_flash --flash_mode {FLASH_MODE} --flash_freq {FLASH_FREQ} --flash_size {FLASH_SIZE}"]
