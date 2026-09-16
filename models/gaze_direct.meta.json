@@ -1,8 +1,8 @@
 {
   "checkpoint": "checkpoints/gaze_direct_promoted.pt",
   "module1": null,
-  "checkpoint_sha256": "79267675d36e4474e2fbef12f1085951564055b9c32960b585210e867636132b",
-  "onnx_sha256": "da3a8b4fecb8eb02d764a208dd090290743b00bf632be6358f319f48c5348b05",
+  "checkpoint_sha256": "51bb5c969a2da9228e01d02af430671ff48a8c9436b41e73efe594e0e3f63a34",
+  "onnx_sha256": "a3228f96037b6684eb8cabdd032996da507ddbb0f1c55d26585b8198d8f2e02f",
   "parameters": 867069,
   "model_config": {
     "token_subset": "all478",
@@ -75,19 +75,19 @@
     ],
     "mode": "linear",
     "training_mean": [
-      0.314825177192688,
-      -0.02144768089056015,
-      -0.21198900043964386,
-      -0.9026849865913391
+      0.3145948052406311,
+      -0.022462697699666023,
+      -0.21199138462543488,
+      -0.9008664488792419
     ],
     "training_scale": [
-      0.02992194890975952,
-      0.007852493785321712,
-      0.02466440200805664,
-      0.10423659533262253
+      0.032676149159669876,
+      0.00813260767608881,
+      0.02498600259423256,
+      0.1125095784664154
     ],
     "how": "per frame: eye-local (aperture / width, iris centre minus lid-aperture centre along the eye vertical, upper-lid level, brow level), mean of both eyes (left eye's signed axes flipped); the context carries the driver's expanding causal MEDIAN over the frames seen so far (raw units; the graph centres / scales them).  For the first 30 frames pass training_mean (a zero offset)."
   },
   "mirror_tta": "run on [cloud; mirror(cloud)] with context x negated; average after negating the mirrored gaze x",
-  "parity_max_abs_gaze": 2.1979212760925293e-07
+  "parity_max_abs_gaze": 1.6391277313232422e-07
 }

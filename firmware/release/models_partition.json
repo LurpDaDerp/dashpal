@@ -2,7 +2,7 @@
   "partition_offset": "0x210000",
   "partition_size": 6160384,
   "image_bytes": 5631344,
-  "image_sha256": "d7b4b6b40fb018aca8286b2304314d0ad7454dc76cd45e382a5a4fa70d7f2629",
+  "image_sha256": "884a045f9e668cf317ca695eb64b1150ea5370d027691151276e4caa234b4e6c",
   "entries": [
     {
       "name": "face_detector_int8.tflite",
@@ -20,7 +20,7 @@
       "name": "gazenet_weights_f16.bin",
       "offset": 3892960,
       "size": 1738384,
-      "sha256": "0908fc1254232e5bf5167694af3bd931c2be2b28bc9d35b8afba7eacec308801"
+      "sha256": "4749161d79cc79ec0f02afa24093d4e1d019833ffcd1079d9dd3a3b1505e279a"
     }
   ]
 }
