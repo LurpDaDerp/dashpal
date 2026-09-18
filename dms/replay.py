@@ -20,7 +20,10 @@ from .monitor import DriverMonitor, MonitorOutput, FrameFeatures, compute_featur
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests" / "data"
-LBW_DENSE = Path("/home/lurpd/DevelopmentWSL2/distracted-driving-research/gaze-direct/artifacts/lbw_dense/lbw_dense_mponly_v10_avg.npz")
+# gaze-direct log §46: the stream the product now extracts - the ROI-framed mesh, mirror-averaged, framed
+# from the PREVIOUS frame (dms/mesh_roi.py).  The pre-§46 single task-graph pass is the *_mponly_* archive.
+LBW_DENSE = Path("/home/lurpd/DevelopmentWSL2/distracted-driving-research/gaze-direct/artifacts/module1/lbw_dense_mesh15_track.npz")
+LBW_DENSE_TASK_GRAPH = Path("/home/lurpd/DevelopmentWSL2/distracted-driving-research/gaze-direct/artifacts/lbw_dense/lbw_dense_mponly_v10_avg.npz")
 LBW_FIXTURE = DATA / "lbw_single_pass_fixture.npz"
 LBW_FOCAL = 1.1614
 LBW_SIDE = 800

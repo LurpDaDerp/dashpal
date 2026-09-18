@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vendor the deployment stack into the Windows demo repository.
 
-Copies ``dms/`` (the package only: no tests, no caches) and ``models/`` (the s38 ONNX bundle,
+Copies ``dms/`` (the package only: no tests, no caches) and ``models/`` (the ONNX gaze bundle,
 the MediaPipe task file and the mirror permutation) into the demo repo and writes
 ``VENDORED.md`` with the deployment-stack commit the copy was taken from.  The demo never
 imports from this repository directly (it is Windows-native and self-contained); re-run this
@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEMO = Path("/mnt/c/Users/lurpd/Documents/dev/gaze-demo")
 MODEL_FILES = ("gaze_direct.onnx", "gaze_direct.meta.json", "gaze_direct.parity.npz",
-               "face_landmarker.task", "mediapipe_mirror_permutation_478.npy")
+               "face_landmarker.task", "face_landmarks_detector.tflite", "mediapipe_mirror_permutation_478.npy")
 
 
 def sha256(path: Path) -> str:
