@@ -1,8 +1,8 @@
 {
   "checkpoint": "checkpoints/gaze_direct_promoted.pt",
   "module1": null,
-  "checkpoint_sha256": "51bb5c969a2da9228e01d02af430671ff48a8c9436b41e73efe594e0e3f63a34",
-  "onnx_sha256": "a3228f96037b6684eb8cabdd032996da507ddbb0f1c55d26585b8198d8f2e02f",
+  "checkpoint_sha256": "b0d3622a51d30a76369b7ab95b281a255f2329db9d1a9747fbabe8b781eacd74",
+  "onnx_sha256": "4aa9661091efbdc28b20927f905c78097b9a7b5b787401f74ce6259f8f7666c8",
   "parameters": 867069,
   "model_config": {
     "token_subset": "all478",
@@ -26,6 +26,7 @@
     "z_masked": false,
     "canonical_channels": false,
     "eye_confidence_channels": false,
+    "vertical_invariant_channels": false,
     "subject_conditioning": false,
     "conditioning_dropout": 0.3,
     "eye_gaze_head": false,
@@ -89,5 +90,5 @@
     "how": "per frame: eye-local (aperture / width, iris centre minus lid-aperture centre along the eye vertical, upper-lid level, brow level), mean of both eyes (left eye's signed axes flipped); the context carries the driver's expanding causal MEDIAN over the frames seen so far (raw units; the graph centres / scales them).  For the first 30 frames pass training_mean (a zero offset)."
   },
   "mirror_tta": "run on [cloud; mirror(cloud)] with context x negated; average after negating the mirrored gaze x",
-  "parity_max_abs_gaze": 1.6391277313232422e-07
+  "parity_max_abs_gaze": 1.341104507446289e-07
 }

@@ -1,6 +1,6 @@
 {
  "checkpoint": "/home/lurpd/DevelopmentWSL2/distracted-driving-research/gaze-direct/checkpoints/gaze_direct_promoted.pt",
- "checkpoint_sha256": "51bb5c969a2da9228e01d02af430671ff48a8c9436b41e73efe594e0e3f63a34",
+ "checkpoint_sha256": "b0d3622a51d30a76369b7ab95b281a255f2329db9d1a9747fbabe8b781eacd74",
  "parameters": 867069,
  "model_config": {
   "token_subset": "all478",
@@ -24,6 +24,7 @@
   "z_masked": false,
   "canonical_channels": false,
   "eye_confidence_channels": false,
+  "vertical_invariant_channels": false,
   "subject_conditioning": false,
   "conditioning_dropout": 0.3,
   "eye_gaze_head": false,
@@ -49,12 +50,12 @@
   "f32": {
    "path": "firmware/xiao_esp32s3_sense/models/gazenet_weights_f32.bin",
    "bytes": 3472512,
-   "sha256": "4837c7af1441341b024df5d0c5451b4ebd544448955b44764be0c77390c0804c"
+   "sha256": "bc95289e023ecc162ae74ca56170297b87b392c2a734709c9865aee46d2307bd"
   },
   "f16": {
    "path": "firmware/xiao_esp32s3_sense/models/gazenet_weights_f16.bin",
    "bytes": 1738384,
-   "sha256": "4749161d79cc79ec0f02afa24093d4e1d019833ffcd1079d9dd3a3b1505e279a"
+   "sha256": "8eba4351d8e3de0fc86a9331edc3577d7296b1d15bddc2d9a51f8a93b81b5f1a"
   }
  },
  "tensors": [

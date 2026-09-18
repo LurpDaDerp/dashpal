@@ -21,13 +21,13 @@
     "models_partition.bin": {
       "offset": "0x210000",
       "bytes": 5631344,
-      "sha256": "884a045f9e668cf317ca695eb64b1150ea5370d027691151276e4caa234b4e6c"
+      "sha256": "81ffdb033fdc9b3517752804174b044653f5a185f099fe3290e9a75f2918e9aa"
     }
   },
   "merged": {
     "file": "dms_xiao_esp32s3_sense_merged.bin",
     "offset": "0x0",
     "bytes": 7794032,
-    "sha256": "f8c67fb8264c70744a2574cca6b05f5a5bb7912d50f05f3a3520317ce42b87a8"
+    "sha256": "ef81044b5f20057484e75cab18dfcba8301fa3b1ccf3958e713ecb62598d7e6f"
   }
 }
