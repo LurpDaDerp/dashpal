@@ -1,142 +1,140 @@
-"""Per-frame landmark features for the rule engines (docs/DESIGN.md §4).
+"""The per-frame feature record: what the engine (dms-core) consumes, and how it is computed
+from one frame's landmarks (spec "Per-frame features").
 
-Everything eye-related is computed on the weak3d cloud (aspect-corrected, unit interocular
-distance) so it is camera-distance invariant; the eye midpoint and the interocular distance
-are reported in frame-width units for the geometry-shift detector.  The C twin lives in
-``firmware/components/dms_core/src/gaze_inputs.c``.
+The engine never sees pixels: a ``FrameInput`` holds the gaze (camera frame, from the gaze
+network), the head pose (landmark Procrustes, ``face_geometry``), both eyes' aspect ratios and
+projected widths, the mouth opening and width, the face position and size, optional image
+quality numbers, the face-shape signature and the vehicle context.  The same record is the CSV
+row of the feature log (``FIELDS``), so logged or synthetic streams replay through the engine
+exactly (``dms/replay.py``).  The C twin is ``dms_features.c`` / ``dms_frame_input_t``.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import math
+from dataclasses import dataclass, field, fields
 
 import numpy as np
 
-from .gaze_inputs import (
-    eye_aspect_ratios,
-    eye_center_and_iod,
-    eye_visibility,
-    iris_x_in_eye,
-    mouth_aspect_ratio,
-    row_statistics,
-)
-from .util import angular_distance_deg, head_direction, vector_to_angles
+from .face_geometry import SIGNATURE_LEN, head_rotation, signature
+from .gaze_inputs import eye_aspect_ratios, eye_center_and_iod, eye_visibility, landmark_validity, weak3d_cloud
+from .util import head_direction, vector_to_angles
 
-NAN = float("nan")
+NAN = math.nan
+MOUTH_INNER = (13, 14)
+MOUTH_CORNERS = (61, 291)
 
 
 @dataclass
-class FrameFeatures:
-    """Landmark-derived measurements of one frame (all angles in degrees).
-
-    ``ear`` is the mean eye aspect ratio over the eyes the far-eye gate still reads
-    (visibility >= 0.5); NaN when neither eye is readable.  ``ear_near`` is the closure read
-    used by the drowsiness rules: the same mean while the head is near frontal, but the
-    NEAR eye alone once the far eye's projected corner width falls below ``near_ratio`` of
-    the near eye's (a hallucinated far eye reads EAR up to 0.75 during shoulder checks).  ``head_roll`` is the tilt of the
-    head's up axis in the image plane, positive when the top of the head leans toward image
-    right (see ``head_angles``).  NaN marks a quantity that could not be computed."""
-
+class FrameInput:
     t: float
-    face_present: bool
-    ear_right: float = NAN
-    ear_left: float = NAN
-    ear: float = NAN
-    ear_near: float = NAN
-    mar: float = NAN
-    iris_x_in_eye: float = NAN
-    iris_y_in_aperture: float = NAN
-    aperture: float = NAN
-    stats: np.ndarray = field(default_factory=lambda: np.full(4, NAN))
-    eye_visibility: tuple[float, float] = (0.0, 0.0)
-    in_frame_fraction: float = 0.0
-    eye_center: np.ndarray = field(default_factory=lambda: np.full(2, NAN))
-    iod: float = NAN
-    head_dir: np.ndarray | None = None
-    head_yaw: float = NAN
+    face: bool = False
+    det_score: float = NAN        # face-presence confidence (0-1)
+    in_frame: float = NAN         # share of the 478 landmarks inside the image
+    gaze_yaw: float = NAN         # camera frame, degrees (+ image right)
+    gaze_pitch: float = NAN       # (+ up); NaN = no gaze this frame
+    gaze_age: float = 0.0         # seconds since the gaze network produced this gaze (ESP32 skip frames)
+    head_yaw: float = NAN         # camera frame (+ face toward image right)
     head_pitch: float = NAN
     head_roll: float = NAN
+    ear_r: float = NAN            # 6-point eye aspect ratios on the weak3d cloud (subject's right / left eye)
+    ear_l: float = NAN
+    eye_w_r: float = NAN          # projected eye widths (the nearer eye is the wider one)
+    eye_w_l: float = NAN
+    vis_r: float = NAN            # far-eye gate visibility (1 readable, 0 hidden)
+    vis_l: float = NAN
+    mar: float = NAN              # inner-lip gap (13-14) / mouth width (61-291)
+    mouth_w: float = NAN          # mouth width / outer-eye-corner distance (3-D): the smile cue
+    iod: float = NAN              # projected interocular distance, frame widths
+    box_x: float = NAN            # eye midpoint, aspect-corrected frame-width units
+    box_y: float = NAN
+    brightness: float = NAN       # mean face luma 0-255 (NaN = unknown)
+    sharpness: float = NAN        # Laplacian variance of the face region (NaN = unknown)
+    sig: list = field(default_factory=lambda: [NAN] * SIGNATURE_LEN)
+    speed_kmh: float = NAN        # NaN = no speed source
+    yaw_rate_dps: float = NAN     # + = turning left; NaN = unknown
+    local_min: float = NAN        # local minutes since midnight; NaN = unknown
 
 
-def head_angles(rotation: np.ndarray) -> tuple[np.ndarray, float, float, float]:
-    """``(head_dir, yaw, pitch, roll)`` of the auxiliary head rotation ``R`` (column-vector,
-    source-to-camera, OpenCV axes).
+SCALAR_FIELDS = [f.name for f in fields(FrameInput) if f.name != "sig"]
+FIELDS = SCALAR_FIELDS[:SCALAR_FIELDS.index("sharpness") + 1] + [f"sig{k}" for k in range(SIGNATURE_LEN)] + SCALAR_FIELDS[SCALAR_FIELDS.index("sharpness") + 1:]
 
-    Yaw / pitch come from the face-forward direction ``diag(1,1,-1) R diag(1,1,-1) e_z``
-    (stored convention, ``util.head_direction``): yaw + = the face turned toward image right,
-    pitch + = the face turned up.  Roll: the head's physical up axis is ``(0, -1, 0)`` in the
-    source frame (image y points down), so ``up = R @ (0, -1, 0) = -R[:, 1]``; its image-plane
-    tilt is ``roll = atan2(up_x, -up_y) = atan2(-R[0, 1], R[1, 1])`` — a rotation about the
-    camera axis by +θ gives roll +θ, i.e. the top of the head leaning toward image right."""
+
+def to_row(x: FrameInput) -> list[float]:
+    out: list[float] = []
+    for name in FIELDS:
+        if name.startswith("sig") and name[3:].isdigit():
+            out.append(float(x.sig[int(name[3:])]))
+        else:
+            v = getattr(x, name)
+            out.append(float(v))
+    return out
+
+
+def from_row(row) -> FrameInput:
+    x = FrameInput(t=float(row[0]))
+    sig = [NAN] * SIGNATURE_LEN
+    for name, v in zip(FIELDS, row):
+        v = float(v)
+        if name.startswith("sig") and name[3:].isdigit():
+            sig[int(name[3:])] = v
+        elif name == "face":
+            x.face = bool(v >= 0.5)
+        else:
+            setattr(x, name, v)
+    x.sig = sig
+    return x
+
+
+def head_angles(rotation: np.ndarray) -> tuple[float, float, float]:
+    """(yaw, pitch, roll) of a head rotation ``R`` (column-vector, head-to-camera): yaw / pitch of
+    the face-forward direction ``diag(1,1,-1) R diag(1,1,-1) e_z`` (+ = image right / up), roll =
+    ``atan2(-R01, R11)`` (+ = the top of the head leaning toward image right)."""
 
     r = np.asarray(rotation, dtype=np.float64).reshape(3, 3)
-    direction = head_direction(r)
-    yaw, pitch = vector_to_angles(direction)
+    yaw, pitch = vector_to_angles(head_direction(r))
     roll = math.degrees(math.atan2(-r[0, 1], r[1, 1]))
-    return direction, yaw, pitch, roll
+    return yaw, pitch, roll
 
 
-def compute_features(
-    t: float,
-    landmarks: np.ndarray,
-    width: int,
-    height: int,
-    cloud: np.ndarray,
-    validity: np.ndarray,
-    rotation: np.ndarray | None = None,
-    eye_gate: tuple[float, float] = (0.45, 0.65),
-    near_ratio: float = 0.85,
-) -> FrameFeatures:
-    """Features of a frame with a detected face.  ``landmarks`` are MediaPipe normalized
-    ``(478, 3)``, ``cloud`` the weak3d cloud of the same frame, ``validity`` the ``(478,)``
-    in-frame flags, ``rotation`` the network's auxiliary head rotation (optional)."""
+def extract(t: float, landmarks: np.ndarray | None, width: int, height: int, gaze_vec=None, det_score: float = 1.0,
+            gaze_age: float = 0.0, brightness: float = NAN, sharpness: float = NAN, speed_kmh: float = NAN,
+            yaw_rate_dps: float = NAN, local_min: float = NAN, eye_gate: tuple[float, float] = (0.45, 0.65),
+            cloud: np.ndarray | None = None) -> FrameInput:
+    """One frame's record.  ``landmarks`` MediaPipe-normalized (478, 3) or None (no face);
+    ``gaze_vec`` the network's stored-convention unit gaze (None = no gaze this frame)."""
 
-    ear_r, ear_l = eye_aspect_ratios(cloud)
-    vis = eye_visibility(cloud, eye_gate[0], eye_gate[1])
-    readable = [e for e, v in ((ear_r, vis[0]), (ear_l, vis[1])) if v >= 0.5 and math.isfinite(e)]
-    ear = float(np.mean(readable)) if readable else NAN
-    c = np.asarray(cloud, dtype=np.float64)
-    wr = float(np.linalg.norm(c[33, :2] - c[133, :2]))
-    wl = float(np.linalg.norm(c[263, :2] - c[362, :2]))
-    ear_near = ear
-    if wr > 1e-8 and wl > 1e-8 and min(wr, wl) / max(wr, wl) < near_ratio:
-        near = ear_r if wr >= wl else ear_l
-        ear_near = float(near) if math.isfinite(near) else NAN
-    stats = row_statistics(cloud)
-    center, iod = eye_center_and_iod(landmarks, width, height)
-    feat = FrameFeatures(
-        t=float(t),
-        face_present=True,
-        ear_right=float(ear_r),
-        ear_left=float(ear_l),
-        ear=ear,
-        ear_near=ear_near,
-        mar=float(mouth_aspect_ratio(cloud)),
-        iris_x_in_eye=float(iris_x_in_eye(cloud)),
-        iris_y_in_aperture=float(stats[1]),
-        aperture=float(stats[0]),
-        stats=np.asarray(stats, dtype=np.float64),
-        eye_visibility=(float(vis[0]), float(vis[1])),
-        in_frame_fraction=float(np.mean(np.asarray(validity, dtype=np.float64))),
-        eye_center=np.asarray(center, dtype=np.float64),
-        iod=float(iod),
-    )
-    if rotation is not None:
-        feat.head_dir, feat.head_yaw, feat.head_pitch, feat.head_roll = head_angles(rotation)
-    return feat
+    x = FrameInput(t=float(t), speed_kmh=speed_kmh, yaw_rate_dps=yaw_rate_dps, local_min=local_min,
+                   brightness=brightness, sharpness=sharpness)
+    if landmarks is None:
+        return x
+    lm = np.asarray(landmarks, dtype=np.float64)
+    try:
+        c = weak3d_cloud(lm, width, height) if cloud is None else np.asarray(cloud, dtype=np.float64)
+    except ValueError:
+        return x
+    x.face = True
+    x.det_score = float(det_score)
+    x.in_frame = float(np.mean(landmark_validity(lm)))
+    if gaze_vec is not None:
+        x.gaze_yaw, x.gaze_pitch = vector_to_angles(np.asarray(gaze_vec, dtype=np.float64))
+        x.gaze_age = float(gaze_age)
+    x.head_yaw, x.head_pitch, x.head_roll = head_angles(head_rotation(c))
+    x.ear_r, x.ear_l = (float(v) for v in eye_aspect_ratios(c))
+    x.eye_w_r = math.hypot(c[33, 0] - c[133, 0], c[33, 1] - c[133, 1])
+    x.eye_w_l = math.hypot(c[263, 0] - c[362, 0], c[263, 1] - c[362, 1])
+    vis = eye_visibility(c, eye_gate[0], eye_gate[1])
+    x.vis_r, x.vis_l = float(vis[0]), float(vis[1])
+    width3 = math.sqrt(sum((c[MOUTH_CORNERS[0], k] - c[MOUTH_CORNERS[1], k]) ** 2 for k in range(3)))
+    gap = math.sqrt(sum((c[MOUTH_INNER[0], k] - c[MOUTH_INNER[1], k]) ** 2 for k in range(3)))
+    eyes3 = math.sqrt(sum((c[33, k] - c[263, k]) ** 2 for k in range(3)))
+    x.mar = gap / width3 if width3 > 1e-9 else NAN
+    x.mouth_w = width3 / eyes3 if eyes3 > 1e-9 else NAN
+    centre, iod = eye_center_and_iod(lm, width, height)
+    x.iod, x.box_x, x.box_y = float(iod), float(centre[0]), float(centre[1])
+    x.sig = [float(v) for v in signature(c)]
+    return x
 
 
-def empty_features(t: float) -> FrameFeatures:
-    """The features of a frame without a face (everything NaN, ``face_present`` False)."""
-
-    return FrameFeatures(t=float(t), face_present=False)
-
-
-def head_turn_deg(feat: FrameFeatures, head_mode_dir: np.ndarray | None) -> float | None:
-    """Angle between the frame's head direction and a reference direction (the driver's
-    resting head pose); ``None`` when either is unknown."""
-
-    if feat.head_dir is None or head_mode_dir is None:
-        return None
-    return angular_distance_deg(feat.head_dir, head_mode_dir)
+def empty(t: float, **context) -> FrameInput:
+    return FrameInput(t=float(t), **context)

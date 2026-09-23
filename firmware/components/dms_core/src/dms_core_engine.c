@@ -1,0 +1,637 @@
+/* dms-core: the decision engine (dms_core.h) - the twin of dms/engine.py.
+ *
+ * Per frame: timing (frame period, dt clip, stream gaps) -> vehicle context -> quality state ->
+ * eye closure -> gaze pipeline (median filter, blink hold, head-pose fallback, look-back) ->
+ * calibration (Stage 1, EMA, camera bump, driver change, profile warm start) -> driver-relative
+ * gaze and zone -> distraction -> drowsiness -> fatigue -> monitoring-limited notice -> alert
+ * manager -> zone learning -> trip statistics. */
+#include <stdio.h>
+
+#include "dms_core_internal.h"
+#include "dms_geometry.h"
+
+#define HEAD_SPEED_WINDOW_S 0.5
+
+size_t dms_core_sizeof(void) { return sizeof(dms_core_t); }
+size_t dms_input_sizeof(void) { return sizeof(dms_input_t); }
+size_t dms_output_sizeof(void) { return sizeof(dms_output_t); }
+size_t dms_profile_sizeof(void) { return sizeof(dms_profile_t); }
+size_t dms_summary_sizeof(void) { return sizeof(dms_summary_t); }
+size_t dms_config_sizeof(void) { return sizeof(dms_config_t); }
+
+const dms_config_t *dms_core_config(const dms_core_t *core) { return &core->cfg; }
+
+/* ------------------------------------------------------------------ trip control */
+static void reset_gaze(dms_core_t *c)
+{
+    dms_ring_init(&c->med_r, DMS_CAP_MEDIAN);
+    c->has_held = 0;
+    c->held_yaw = c->held_pitch = NAN;
+    c->held_zone = -1;
+    c->zone = -1;
+    c->look_back_until = NAN;
+    c->look_back_zone = -1;
+    c->last_rel_pitch = NAN;
+}
+
+static void apply_profile(dms_core_t *c, int index)
+{
+    const dms_profile_t *p = &c->profiles[index];
+    c->profile = index;
+    dms_calib_apply_profile(&c->cal, &c->cfg, p->yaw, p->pitch, p->radius, p->head_yaw, p->head_pitch, p->ear_open,
+                            p->mar_neutral, p->mouth_w_neutral);
+    dms_zones_reset_learned(&c->zm);
+    for (int k = 0; k < p->n_learned && k < DMS_MAX_LEARNED; ++k) {
+        int z = p->learned[k].zone;
+        if (z >= 0 && z < c->zm.n)
+            dms_zones_set_learned(&c->zm, z, p->learned[k].yaw_c, p->learned[k].pitch_c, p->learned[k].yaw_r, p->learned[k].pitch_r);
+    }
+    dms_ring_init(&c->lrn.fix_r, DMS_CAP_FIXATIONS);   /* the profile's list as is (no max_points trim) */
+    for (int k = 0; k < p->n_fixations && k < DMS_CAP_FIXATIONS; ++k) {
+        double *f = c->lrn.fix[dms_ring_push(&c->lrn.fix_r)];
+        f[0] = p->fixations[k][0];
+        f[1] = p->fixations[k][1];
+        f[2] = p->fixations[k][2];
+        f[3] = (double)(int)p->fixations[k][3];
+    }
+    c->lrn.drive = p->drives + 1;
+}
+
+void dms_core_reset(dms_core_t *c)
+{
+    const dms_config_t *cfg = &c->cfg;
+    dms_context_reset(&c->ctx);
+    dms_calib_reset(&c->cal, cfg);
+    dms_distraction_init(&c->dis, cfg);      /* a new trip: the trip statistics too */
+    dms_drowsiness_reset(&c->drw, cfg);
+    dms_fatigue_reset(&c->fat, cfg);
+    dms_alerts_reset(&c->al);
+    dms_zones_reset_learned(&c->zm);
+    memset(c->counts, 0, sizeof c->counts);
+    memset(c->audible, 0, sizeof c->audible);
+    memset(c->tags, 0, sizeof c->tags);
+    c->first_calibrated_t = NAN;
+    c->critical = c->warnings = 0;
+    c->t_prev = NAN;
+    c->period = 0.0;
+    c->pending.n = 0;
+    c->frame.n = 0;
+    reset_gaze(c);
+    c->last_face_t = NAN;
+    c->last_face_head_yaw = c->last_face_head_pitch = NAN;
+    dms_ring_init(&c->head_r, DMS_CAP_HEAD_SPEED);
+    c->has_prev_head = 0;
+    c->unmonitored_s = 0.0;
+    c->limited_emitted = 0;
+    c->monitored_run = 0.0;
+    c->profile = -1;
+    c->match_done = 0;
+    dms_learner_clear(&c->lrn);
+    dms_learner_reset_candidate(&c->lrn);
+    c->lrn.last_run_t = NAN;
+    if (c->n_profiles > 0) {
+        int best = 0;
+        for (int i = 1; i < c->n_profiles; ++i)
+            if (c->profiles[i].last_used > c->profiles[best].last_used) best = i;
+        apply_profile(c, best);
+    }
+}
+
+int dms_core_init(dms_core_t *c, const dms_config_t *cfg)
+{
+    if (dms_config_validate(cfg) != 0 || dms_calib_check_config(cfg) != 0) return -1;
+    memset(c, 0, sizeof *c);
+    c->cfg = *cfg;
+    c->sign = dms_driver_frame_sign(cfg);
+    c->left_sign = dms_vehicle_left_sign(cfg);
+    c->road_centre = 0;
+    for (int i = cfg->n_zones - 1; i >= 0; --i)
+        if (cfg->zones[i].shape == DMS_SHAPE_CIRCLE) c->road_centre = i;
+    dms_zones_init(&c->zm, cfg);
+    c->n_profiles = 0;
+    dms_core_reset(c);
+    return 0;
+}
+
+int dms_core_set_profiles(dms_core_t *c, const dms_profile_t *profiles, int n)
+{
+    int k = n < 0 ? 0 : (n > DMS_MAX_PROFILES ? DMS_MAX_PROFILES : n);
+    for (int i = 0; i < k; ++i) c->profiles[i] = profiles[i];
+    c->n_profiles = k;
+    c->profile = -1;
+    return k == n ? 0 : -1;
+}
+
+void dms_core_force_recalibration(dms_core_t *c, double t)
+{
+    dms_calib_force_restart(&c->cal, &c->cfg);
+    dms_ev_push(&c->pending, DMS_EV_CALIBRATION_RESET, t, t, 0.0, "", 0, 0);
+}
+
+int dms_core_tag_last_alert(dms_core_t *c, double t)
+{
+    if (!c->al.has_last_voiced) return 0;
+    dms_ev_push(&c->pending, DMS_EV_NUISANCE_TAG, t, c->al.last_voiced_t, t - c->al.last_voiced_t,
+                DMS_EVENT_NAMES[c->al.last_voiced_type], 0, 0);
+    return 1;
+}
+
+int dms_core_export_profile(const dms_core_t *c, double now, dms_profile_t *out)
+{
+    const dms_calib_t *cs = &c->cal;
+    if (cs->status != DMS_CAL_CALIBRATED) {
+        if (c->profile < 0) return -1;
+        *out = c->profiles[c->profile];
+        return 0;
+    }
+    memset(out, 0, sizeof *out);
+    double sig[DMS_SIGNATURE_LEN];
+    if (dms_calib_signature(&c->cal, &c->cfg, sig)) {
+        memcpy(out->signature, sig, sizeof sig);
+    } else {
+        for (int k = 0; k < DMS_SIGNATURE_LEN; ++k) out->signature[k] = c->profile >= 0 ? c->profiles[c->profile].signature[k] : NAN;
+    }
+    if (c->profile >= 0) {
+        out->id = c->profiles[c->profile].id;
+    } else {
+        int top = 0;
+        for (int i = 0; i < c->n_profiles; ++i)
+            if (i == 0 || c->profiles[i].id > top) top = c->profiles[i].id;
+        out->id = top + 1;
+    }
+    out->yaw = cs->yaw;
+    out->pitch = cs->pitch;
+    out->radius = cs->radius;
+    out->head_yaw = cs->head_yaw;
+    out->head_pitch = cs->head_pitch;
+    out->ear_open = cs->ear_open;
+    out->mar_neutral = cs->mar_neutral;
+    out->mouth_w_neutral = cs->mouth_w_neutral;
+    for (int i = 0; i < c->zm.n && out->n_learned < DMS_MAX_LEARNED; ++i) {
+        const dms_zone_def_t *z = &c->zm.zones[i];
+        if (z->shape != DMS_SHAPE_ELLIPSE) continue;
+        int k = out->n_learned++;
+        out->learned[k].zone = i;
+        out->learned[k].yaw_c = z->yaw_c;
+        out->learned[k].pitch_c = z->pitch_c;
+        out->learned[k].yaw_r = z->yaw_r;
+        out->learned[k].pitch_r = z->pitch_r;
+    }
+    const dms_ring_t *fr = &c->lrn.fix_r;
+    for (int k = 0; k < fr->n; ++k) {
+        const double *f = c->lrn.fix[dms_ring_at(fr, k)];
+        for (int j = 0; j < 4; ++j) out->fixations[k][j] = (float)f[j];
+    }
+    out->n_fixations = fr->n;
+    out->drives = c->lrn.drive;
+    out->last_used = now;
+    return 0;
+}
+
+static void copy_events(const dms_evlist_t *ev, dms_output_t *out)
+{
+    out->n_events = ev->n;
+    memcpy(out->events, ev->ev, (size_t)ev->n * sizeof ev->ev[0]);
+}
+
+int dms_core_end_trip(dms_core_t *c, double t, dms_output_t *out)
+{
+    memset(out, 0, sizeof *out);
+    out->t = t;
+    c->frame.n = 0;
+    dms_learner_run(&c->lrn, &c->cfg, t, &c->zm, &c->frame);
+    copy_events(&c->frame, out);
+    return out->n_events;
+}
+
+void dms_core_summary(const dms_core_t *c, dms_summary_t *out)
+{
+    const dms_distraction_t *ds = &c->dis;
+    memset(out, 0, sizeof *out);
+    double hours = dms_py_max(c->ctx.drive_s, 1.0) / 3600.0;
+    double minutes = dms_py_max(c->ctx.drive_s, 1.0) / 60.0;
+    int glances = ds->glances_over_2s;
+    int warnings = c->audible[DMS_EV_LONG_GLANCE] + c->audible[DMS_EV_VATS];
+    double score = 100.0 - (5.0 * warnings + 15.0 * c->critical + 2.0 * glances) / hours;
+    out->trip_s = c->ctx.trip_s;
+    out->drive_s = c->ctx.drive_s;
+    out->calibrated_after_s = c->first_calibrated_t;
+    memcpy(out->counts, c->counts, sizeof out->counts);
+    memcpy(out->audible, c->audible, sizeof out->audible);
+    memcpy(out->tags, c->tags, sizeof out->tags);
+    out->longest_glance_s = ds->longest_glance_s;
+    out->longest_glance_zone = ds->longest_glance_zone;
+    out->glances_over_2s = glances;
+    out->eyes_off_road_share = ds->valid_s > 0 ? ds->offroad_s / ds->valid_s : NAN;
+    out->non_driving_share = ds->valid_s > 0 ? ds->nondriving_s / ds->valid_s : NAN;
+    out->mirror_checks_per_min = ds->mirror_checks / minutes;
+    memcpy(out->zone_s, ds->zone_s, sizeof out->zone_s);
+    out->attention_score = dms_py_min(100.0, dms_py_max(0.0, score));
+}
+
+/* ------------------------------------------------------------------ helpers */
+static void median_push(dms_core_t *c, double t, double yaw, double pitch, double *gy, double *gp)
+{
+    const double window = c->cfg.smoothing.median_window_s, max_n = c->cfg.smoothing.median_max_samples;
+    double *m = c->med[dms_ring_push(&c->med_r)];
+    m[0] = t;
+    m[1] = yaw;
+    m[2] = pitch;
+    while (c->med_r.n > 0 && (c->med[c->med_r.head][0] < t - window || c->med_r.n > max_n)) dms_ring_pop(&c->med_r);
+    double ys[DMS_CAP_MEDIAN], ps[DMS_CAP_MEDIAN];
+    int n = c->med_r.n;
+    for (int k = 0; k < n; ++k) {
+        ys[k] = c->med[dms_ring_at(&c->med_r, k)][1];
+        ps[k] = c->med[dms_ring_at(&c->med_r, k)][2];
+    }
+    dms_sort(ys, n);
+    dms_sort(ps, n);
+    if (n % 2) {
+        *gy = ys[n / 2];
+        *gp = ps[n / 2];
+    } else {
+        *gy = 0.5 * (ys[n / 2 - 1] + ys[n / 2]);
+        *gp = 0.5 * (ps[n / 2 - 1] + ps[n / 2]);
+    }
+}
+
+static double timing(dms_core_t *c, double t, int *gap)
+{
+    const double max_dt = c->cfg.timing.max_dt_s, clip_f = c->cfg.timing.dt_clip_period_factor;
+    *gap = 0;
+    if (!isfinite(c->t_prev)) {
+        c->t_prev = t;
+        return 0.0;
+    }
+    double raw = dms_py_max(0.0, t - c->t_prev);
+    c->t_prev = t;
+    if (raw > 0.0 && (c->period <= 0.0 || raw <= dms_py_max(1.0, c->cfg.timing.dt_gap_factor * c->period)))
+        c->period = c->period <= 0.0 ? raw : 0.9 * c->period + 0.1 * raw;
+    double clip = dms_py_max(max_dt, clip_f * c->period);
+    *gap = raw > clip && raw >= c->cfg.timing.gap_reset_s;
+    return dms_py_min(raw, clip);
+}
+
+static void driver_change(dms_core_t *c)
+{
+    dms_calib_reset(&c->cal, &c->cfg);
+    dms_drowsiness_reset(&c->drw, &c->cfg);
+    dms_fatigue_reset(&c->fat, &c->cfg);
+    dms_distraction_reset(&c->dis, &c->cfg);
+    dms_zones_reset_learned(&c->zm);
+    dms_learner_clear(&c->lrn);
+    c->profile = -1;
+    c->match_done = 0;
+    reset_gaze(c);
+}
+
+static void match_profile(dms_core_t *c, double t, dms_evlist_t *ev)
+{
+    if (c->match_done) return;
+    double sig[DMS_SIGNATURE_LEN];
+    if (!dms_calib_signature(&c->cal, &c->cfg, sig)) return;
+    c->match_done = 1;
+    int best = -1;
+    double best_d = INFINITY;
+    for (int i = 0; i < c->n_profiles; ++i) {
+        double dd = dms_signature_distance(c->profiles[i].signature, sig);
+        if (isfinite(dd) && dd < best_d) {
+            best = i;
+            best_d = dd;
+        }
+    }
+    if (best >= 0 && best_d <= c->cfg.calibration.profile_match) {
+        if (c->profile < 0 || c->profiles[best].id != c->profiles[c->profile].id) apply_profile(c, best);
+        char id[24];
+        snprintf(id, sizeof id, "%d", c->profiles[best].id);
+        dms_ev_push(ev, DMS_EV_PROFILE_MATCHED, t, t, best_d, id, 0, 0);
+        return;
+    }
+    if (c->profile >= 0) {
+        dms_calib_drop_warm(&c->cal, &c->cfg);
+        dms_zones_reset_learned(&c->zm);
+        dms_learner_clear(&c->lrn);
+        c->profile = -1;
+    }
+}
+
+static void stats_add(dms_core_t *c, const dms_event_t *e)
+{
+    c->counts[e->type]++;
+    if (e->audible) {
+        c->audible[e->type]++;
+        if (e->tier == 3)
+            c->critical++;
+        else if (e->tier == 2)
+            c->warnings++;
+    }
+    if (e->type == DMS_EV_NUISANCE_TAG)
+        for (int i = 0; i < DMS_EVENT_COUNT; ++i)
+            if (strcmp(DMS_EVENT_NAMES[i], e->detail) == 0) c->tags[i]++;
+}
+
+static void output_defaults(dms_output_t *out, double t)
+{
+    memset(out, 0, sizeof *out);
+    out->t = t;
+    out->quality = DMS_Q_LOST;
+    out->gaze_mode = DMS_G_NONE;
+    out->gaze_yaw = out->gaze_pitch = NAN;
+    out->head_yaw = out->head_pitch = out->head_roll = NAN;
+    out->head_rel_yaw = out->head_rel_pitch = NAN;
+    out->rel_yaw = out->rel_pitch = NAN;
+    out->zone = out->zone_category = -1;
+    out->centre_yaw = out->centre_pitch = out->radius = NAN;
+    out->warmup = 1;
+    out->prc = out->openness = out->perclos = NAN;
+}
+
+/* ------------------------------------------------------------------ the step */
+int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
+{
+    const dms_config_t *cfg = &c->cfg;
+    double t = x->t;
+    if (isfinite(c->t_prev) && t < c->t_prev - 1.0) dms_core_reset(c);   /* the clock went backwards: a new stream */
+    int gap;
+    double dt = timing(c, t, &gap);
+    output_defaults(out, t);
+    dms_evlist_t *ev = &c->frame;
+    *ev = c->pending;
+    c->pending.n = 0;
+    dms_context_update(&c->ctx, cfg, t, dt, x->speed_kmh, x->yaw_rate_dps, x->local_min);
+    const dms_context_t *ctx = &c->ctx;
+    out->speed_kmh = ctx->speed_kmh;
+    out->speed_known = ctx->speed_known;
+    out->fps = c->period > 0.0 ? 1.0 / c->period : 0.0;
+    dms_calib_t *cs = &c->cal;
+    const double min_vis = cfg->quality.min_eye_visibility;
+
+    /* --- quality state */
+    int face = x->face && isfinite(x->head_yaw);
+    int quality;
+    if (!face || !(x->det_score >= cfg->quality.min_detector_score) || !(x->in_frame >= cfg->quality.lost_in_frame_fraction)) {
+        quality = DMS_Q_LOST;
+    } else {
+        int eyes_ok = (isfinite(x->ear_r) && x->vis_r >= min_vis) || (isfinite(x->ear_l) && x->vis_l >= min_vis);
+        int gaze_ok = isfinite(x->gaze_yaw) && isfinite(x->gaze_pitch) && x->gaze_age <= cfg->quality.gaze_max_age_s;
+        int light_ok = !(x->brightness < cfg->quality.min_brightness) &&
+                       !(cfg->quality.min_sharpness > 0.0 && x->sharpness < cfg->quality.min_sharpness);
+        quality = fabs(x->head_yaw) <= cfg->quality.max_head_yaw_deg && eyes_ok && gaze_ok && light_ok &&
+                  x->in_frame >= cfg->quality.min_in_frame_fraction ? DMS_Q_TRACKING : DMS_Q_HEAD_ONLY;
+    }
+    out->quality = quality;
+
+    /* --- head pose: relative to the resting pose, angular speed */
+    double head_rel_yaw = NAN, head_rel_pitch = NAN;
+    if (face) {
+        out->head_yaw = x->head_yaw;
+        out->head_pitch = x->head_pitch;
+        out->head_roll = x->head_roll;
+        if (isfinite(cs->head_yaw)) {
+            head_rel_yaw = c->sign * (x->head_yaw - cs->head_yaw);
+            head_rel_pitch = x->head_pitch - cs->head_pitch;
+        }
+        if (c->has_prev_head && t - c->prev_head[0] > 1e-6) {
+            double a[3], b[3];
+            dms_angles_to_vector(x->head_yaw, x->head_pitch, a);
+            dms_angles_to_vector(c->prev_head[1], c->prev_head[2], b);
+            double dot = dms_py_min(1.0, dms_py_max(-1.0, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+            double *h = c->head_hist[dms_ring_push(&c->head_r)];
+            h[0] = t;
+            h[1] = dms_degrees(acos(dot)) / (t - c->prev_head[0]);
+        }
+        c->has_prev_head = 1;
+        c->prev_head[0] = t;
+        c->prev_head[1] = x->head_yaw;
+        c->prev_head[2] = x->head_pitch;
+        c->last_face_t = t;
+        c->last_face_head_yaw = head_rel_yaw;
+        c->last_face_head_pitch = head_rel_pitch;
+    } else {
+        c->has_prev_head = 0;
+    }
+    while (c->head_r.n > 0 && c->head_hist[c->head_r.head][0] < t - HEAD_SPEED_WINDOW_S) dms_ring_pop(&c->head_r);
+    double head_speed = 0.0;
+    for (int k = 0; k < c->head_r.n; ++k) {
+        double v = c->head_hist[dms_ring_at(&c->head_r, k)][1];
+        if (v > head_speed) head_speed = v;
+    }
+    out->head_rel_yaw = head_rel_yaw;
+    out->head_rel_pitch = head_rel_pitch;
+
+    /* --- eyes (before the gaze: a closed eye holds or voids the gaze) */
+    const double ld = cfg->drowsiness.look_down_deg;
+    int look_down = (isfinite(head_rel_pitch) && head_rel_pitch < -ld) || (isfinite(c->last_rel_pitch) && c->last_rel_pitch < -ld);
+    const dms_eye_view_t eview = {t, dt, quality, x->ear_r, x->ear_l, x->eye_w_r, x->eye_w_l, x->vis_r, x->vis_l,
+                                  x->head_yaw, cs->ear_open, look_down, c->period, gap};
+    dms_drowsiness_eyes(&c->drw, cfg, &eview, ctx, ev);
+    /* the engine keeps this frame's eye read even if a driver change resets the module below */
+    const int eye_closed = c->drw.closed, eye_look_down = c->drw.look_down;
+    const double eye_closure_s = c->drw.closure_s;
+    out->openness = c->drw.openness;
+    out->eyes_closed = eye_closed;
+    out->closure_s = eye_closure_s;
+
+    /* --- gaze pipeline */
+    int mode = DMS_G_NONE, fresh = 0;
+    double gy = NAN, gp = NAN;
+    if (gap) reset_gaze(c);
+    if (quality == DMS_Q_TRACKING) {
+        if (eye_closed) {
+            dms_ring_clear(&c->med_r);
+            if (eye_closure_s < cfg->smoothing.blink_hold_s && c->has_held)
+                mode = DMS_G_VALID;
+            else if (eye_look_down && isfinite(head_rel_yaw) && cs->has_centre)
+                mode = DMS_G_HEAD;   /* lowered lids while looking down: the head still says where */
+        } else {
+            median_push(c, t, x->gaze_yaw, x->gaze_pitch, &gy, &gp);
+            mode = DMS_G_VALID;
+            fresh = 1;
+        }
+    } else {
+        dms_ring_clear(&c->med_r);
+        if (quality == DMS_Q_HEAD_ONLY && isfinite(head_rel_yaw) && cs->has_centre) {
+            mode = DMS_G_HEAD;
+        } else if (quality == DMS_Q_LOST) {
+            if (isfinite(c->last_face_t) && t - c->last_face_t <= cfg->quality.lost_turn_window_s && !isfinite(c->look_back_until)) {
+                double ly = c->last_face_head_yaw;
+                if (head_speed >= cfg->quality.lost_turn_speed_dps || (isfinite(ly) && fabs(ly) >= cfg->quality.lost_turn_yaw_deg)) {
+                    c->look_back_until = t + cfg->quality.lost_turn_max_s;
+                    double side = isfinite(ly) ? ly : 0.0;
+                    c->look_back_zone = dms_zones_index_of(&c->zm, side > 0.0 ? "FAR_LATERAL_PASSENGER" : "FAR_LATERAL_DRIVER");
+                    dms_ev_push(ev, DMS_EV_LOOK_BACK, t, c->last_face_t, head_speed, "", 0, 0);
+                }
+            }
+            if (isfinite(c->look_back_until) && t <= c->look_back_until && cs->has_centre) mode = DMS_G_LOOK_BACK;
+        }
+    }
+    if (quality != DMS_Q_LOST) c->look_back_until = NAN;
+    out->gaze_yaw = gy;
+    out->gaze_pitch = gp;
+
+    /* --- calibration */
+    int frontal = isfinite(x->head_yaw) && fabs(x->head_yaw) <= cfg->calibration.frontal_head_yaw_deg;
+    double ear_read = NAN;
+    if (frontal) {
+        double sum = 0.0;
+        int n = 0;
+        if (isfinite(x->ear_r) && x->vis_r >= min_vis) {
+            sum += x->ear_r;
+            n++;
+        }
+        if (isfinite(x->ear_l) && x->vis_l >= min_vis) {
+            sum += x->ear_l;
+            n++;
+        }
+        if (n) ear_read = sum / n;
+    }
+    int sig_ok = x->face;
+    for (int k = 0; k < DMS_SIGNATURE_LEN && sig_ok; ++k) sig_ok = isfinite(x->sig[k]);
+    const dms_calib_frame_t cf = {t, dt, face, quality == DMS_Q_TRACKING, fresh, gy, gp, x->head_yaw, x->head_pitch, frontal,
+                                  ear_read, x->mar, x->mouth_w, sig_ok ? x->sig : NULL, x->iod, x->box_x, x->box_y,
+                                  ctx->calib_ok, ctx->straight, ctx->stationary, ctx->speed_known, c->period};
+    int n0 = ev->n;
+    dms_calib_update(cs, cfg, &cf, ev);
+    for (int i = n0; i < ev->n; ++i) {
+        int type = ev->ev[i].type;
+        if (type == DMS_EV_DRIVER_CHANGE)
+            driver_change(c);
+        else if (type == DMS_EV_CAMERA_BUMP)
+            reset_gaze(c);
+        else if (type == DMS_EV_CALIBRATED && !isfinite(c->first_calibrated_t))
+            c->first_calibrated_t = ctx->trip_s;
+    }
+    match_profile(c, t, ev);
+
+    /* --- driver-relative direction and zone */
+    int calibrated = cs->status == DMS_CAL_CALIBRATED;
+    int warmup = ctx->drive_s < cfg->alerts.warmup_s;
+    out->calibrated = calibrated;
+    out->warmup = warmup;
+    double ry = NAN, rp = NAN;
+    int zone = -1;
+    if (cs->has_centre) {
+        const double uw = cfg->calibration.uncalibrated_widen_deg;
+        double widen = !calibrated || warmup ? uw : 0.0;
+        if (mode == DMS_G_HEAD) widen += uw;
+        double ext_pos = c->left_sign > 0 ? ctx->ext_left_deg : ctx->ext_right_deg;
+        double ext_neg = c->left_sign > 0 ? ctx->ext_right_deg : ctx->ext_left_deg;
+        if (mode == DMS_G_VALID && fresh) {
+            double cv[3], gv[3], R[9], rel[3], a, b;
+            dms_angles_to_vector(cs->yaw, cs->pitch, cv);
+            dms_reference_rotation(cv, R);
+            dms_angles_to_vector(gy, gp, gv);
+            for (int i = 0; i < 3; ++i) rel[i] = R[0 * 3 + i] * gv[0] + R[1 * 3 + i] * gv[1] + R[2 * 3 + i] * gv[2];   /* R^T g */
+            dms_vector_to_angles(rel, &a, &b);
+            ry = c->sign * a;
+            rp = b;
+            c->last_rel_pitch = rp;
+            const double gain = cfg->distraction.head_pitch_gaze_gain;
+            if (gain > 0.0 && isfinite(head_rel_pitch) && head_rel_pitch <= -cfg->distraction.head_pitch_fuse_deg &&
+                rp <= -cfg->distraction.head_pitch_fuse_gaze_deg && gain * head_rel_pitch < rp)
+                rp = gain * head_rel_pitch;
+            zone = dms_zones_classify(&c->zm, cfg, ry, rp, cs->radius, widen, ext_pos, ext_neg, c->zone);
+            c->has_held = 1;
+            c->held_yaw = ry;
+            c->held_pitch = rp;
+            c->held_zone = zone;
+        } else if (mode == DMS_G_VALID) {
+            if (c->has_held) {
+                ry = c->held_yaw;
+                rp = c->held_pitch;
+                zone = c->held_zone;
+            } else {
+                mode = DMS_G_NONE;   /* the held gaze was just dropped (camera bump): Python would raise here */
+            }
+        } else if (mode == DMS_G_HEAD) {
+            ry = cfg->quality.head_only_gain * head_rel_yaw;
+            rp = cfg->quality.head_only_gain * head_rel_pitch;
+            zone = dms_zones_classify(&c->zm, cfg, ry, rp, cs->radius, widen, ext_pos, ext_neg, c->zone);
+        } else if (mode == DMS_G_LOOK_BACK) {
+            zone = c->look_back_zone;
+        }
+    } else {
+        mode = DMS_G_NONE;
+    }
+    if (mode == DMS_G_NONE) zone = -1;
+    if (zone >= 0) c->zone = zone;
+    int category = zone >= 0 ? dms_zones_category(&c->zm, zone) : -1;
+    out->gaze_mode = mode;
+    out->rel_yaw = ry;
+    out->rel_pitch = rp;
+    out->zone = zone;
+    out->zone_category = category;
+    out->calib_status = cs->status;
+    out->calib_source = cs->source;
+    out->centre_yaw = cs->has_centre ? cs->yaw : NAN;
+    out->centre_pitch = cs->has_centre ? cs->pitch : NAN;
+    out->radius = cs->radius;
+    out->calib_progress = calibrated ? 1.0 : dms_py_min(1.0, cs->qual_s / cfg->calibration.collect_s);
+
+    /* --- distraction */
+    const dms_gaze_view_t gview = {t, dt, mode, zone, category, zone >= 0 ? dms_zones_drain(&c->zm, zone) : DMS_DRAIN_NONE,
+                                   ry, rp, head_speed, calibrated, gap};
+    dms_distraction_update(&c->dis, cfg, &c->zm, &gview, ctx, ev);
+    out->buffer_s = c->dis.buffer_s;
+    out->buffer_max_s = c->dis.buffer_max_s;
+    out->glance_s = c->dis.glance_s;
+    out->vats_s = c->dis.vats_s;
+    out->prc = c->dis.prc;
+
+    /* --- drowsiness (rest) and fatigue */
+    dms_drowsiness_rules(&c->drw, cfg, t, dt, quality, x->mar, x->mouth_w, cs->mar_neutral, cs->mouth_w_neutral,
+                         head_rel_pitch, c->period, gap, ctx, ev);
+    out->perclos = c->drw.perclos;
+    out->blink_rate_pm = c->drw.blink_rate_pm;
+    out->yawns_15min = c->drw.yawns_15min;
+    dms_fatigue_update(&c->fat, cfg, t, ctx, c->drw.perclos, &c->drw, mode == DMS_G_VALID && fresh && calibrated, ry, rp,
+                       out->fps, ev);
+    dms_ring_clear(&c->drw.new_blinks_r);
+    out->fatigue_score = c->fat.score;
+    out->fatigue_level = c->fat.level;
+    out->fatigue_active = c->fat.active;
+
+    /* --- monitoring-limited notice (quality gate, Euro NCAP 10-s notice) */
+    int unmonitored = quality == DMS_Q_HEAD_ONLY || (quality == DMS_Q_LOST && mode != DMS_G_LOOK_BACK);
+    if (unmonitored && ctx->alert_ok) {
+        c->unmonitored_s += dt;
+        c->monitored_run = 0.0;
+        if (c->unmonitored_s >= cfg->quality.occlusion_notice_s && !c->limited_emitted) {
+            c->limited_emitted = 1;
+            dms_ev_push(ev, DMS_EV_MONITORING_LIMITED, t, t - c->unmonitored_s, c->unmonitored_s,
+                        quality == DMS_Q_HEAD_ONLY ? "HEAD_ONLY" : "LOST", 1, 0);
+        }
+    } else if (quality == DMS_Q_TRACKING) {
+        c->monitored_run += dt;
+        if (c->monitored_run >= 2.0) {
+            if (c->limited_emitted) dms_ev_push(ev, DMS_EV_MONITORING_RESTORED, t, t - c->monitored_run, 0.0, "", 0, 0);
+            c->unmonitored_s = 0.0;
+            c->limited_emitted = 0;
+        }
+    }
+
+    /* --- alerts */
+    int forward_ok = (mode == DMS_G_VALID || mode == DMS_G_HEAD) && zone >= 0 && category == DMS_CAT_ON_ROAD;
+    int eyes_open = quality != DMS_Q_LOST && !eye_closed;
+    dms_alert_out_t ao;
+    dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ctx, &ao);
+    out->sound = ao.sound;
+    out->chime = ao.chime;
+    out->critical_level = ao.critical_level;
+
+    /* --- zone learning (fresh tracked gaze only) */
+    if (calibrated && cfg->zone_learning.enabled != 0.0) {
+        if (mode == DMS_G_VALID && fresh)
+            dms_learner_observe(&c->lrn, cfg, t, dt, 1, ry, rp, zone == c->road_centre);
+        else
+            dms_learner_observe(&c->lrn, cfg, t, dt, 0, 0.0, 0.0, 0);
+        if (!isfinite(c->lrn.last_run_t))
+            c->lrn.last_run_t = t;
+        else if (t - c->lrn.last_run_t >= cfg->zone_learning.run_interval_s)
+            dms_learner_run(&c->lrn, cfg, t, &c->zm, ev);
+    }
+
+    for (int i = 0; i < ev->n; ++i) stats_add(c, &ev->ev[i]);
+    copy_events(ev, out);
+    return out->n_events;
+}

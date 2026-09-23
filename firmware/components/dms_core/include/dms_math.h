@@ -169,12 +169,4 @@ static inline void dms_vector_to_angles_deg(const float v[3], float *yaw_deg, fl
     *pitch_deg = DMS_DEG(atan2f(-v[1], sqrtf(v[0] * v[0] + v[2] * v[2])));
 }
 
-static inline void dms_angles_to_vector(float yaw_deg, float pitch_deg, float v[3])
-{
-    float y = DMS_RAD(yaw_deg), p = DMS_RAD(pitch_deg);
-    v[0] = cosf(p) * sinf(y);
-    v[1] = -sinf(p);
-    v[2] = cosf(p) * cosf(y);
-}
-
 #endif /* DMS_MATH_H */

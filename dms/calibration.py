@@ -1,500 +1,534 @@
-"""Forward-gaze calibration: the camera-frame direction of "eyes on the road ahead", found
-label-free from the gaze stream (docs/DESIGN.md §3).
+"""Road-centre calibration (spec "Calibration").
 
-Two exponentially forgetting 2-D histograms over the camera-frame gaze angles receive the
-frames that pass the admission gates (eyes open, face in frame, head still, eyes neutral
-in the head, head near its resting pose).  The long one (τ 300 s) is the reference, the
-short one (τ 45 s) is the shift detector.  Every weight is ``w · dt`` seconds, so the
-histogram mass is "admitted seconds" and nothing depends on the frame rate.
+Stage 1 (every drive): gaze samples taken while the quality is TRACKING and the vehicle drives
+straight at >= 20 km/h fill a 1-deg 2-D histogram of camera-frame gaze yaw / pitch; the road
+centre is the peak of the histogram smoothed with a sigma = 2 deg Gaussian (the MODE, never the
+mean), refined to the sample mean within 4 deg of the peak; the road-centre radius is the 85th
+percentile of the sample distances inside the 15-deg main cluster, clamped to 8-15 deg; the
+calibration passes after 60 qualifying seconds once >= 70 % of the samples lie within 15 deg of
+the mode.  Until then the rules run on a provisional centre (a warm-start profile, the install
+seed, or the running mode after 15 s) with the on-road zones widened by 5 deg; after 3 min
+without a pass the centre is used in low-confidence mode and the window slides.
+
+Staying calibrated: an EMA (tau 3 min) of straight-driving on-road samples moves the centre at
+most 0.5 deg per minute.  A camera bump (head pose and face box shift together, as a camera
+rotation predicts) shifts the centre by the measured rotation and restarts Stage 1; a driver
+change (a face gap at a stop, then a different face shape or seat position) restarts everything.
+
+Everything the rules compare against the driver lives here too: the open-eye EAR (90th
+percentile), the neutral mouth openness and width (medians), the resting head pose and the
+face-shape signature.  The C twin is ``dms_calibration.c``; operation order matters for the
+parity test (sums are sequential in sample order; only the histogram smoothing is vectorised,
+tap by tap, in the order the C loop uses).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from enum import Enum
 import math
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from .alerts import Event, EventType
 from .config import DmsConfig
-from .util import DecayingHistogram1D, DecayingHistogram2D, angles_to_vector, angular_distance_deg, unit, vector_to_angles
+from .face_geometry import SIGNATURE_LEN, signature_distance
+from .windows import CAP_POST_GAP, capped_append
+
+NONE, PROVISIONAL, CALIBRATED, LOW_CONFIDENCE = "NONE", "PROVISIONAL", "CALIBRATED", "LOW_CONFIDENCE"
+STATUSES = (NONE, PROVISIONAL, CALIBRATED, LOW_CONFIDENCE)
+SOURCES = ("none", "warm", "seed", "running", "stage1", "bump")
+
+STAGE1_CAP = 1800            # 180 s at 10 Hz
+BASELINE_CAP = 600           # 10 min at 1 Hz
+SIGNATURE_CAP = 64
+MOTION_CAP = 160             # 80 s at 2 Hz
 
 
-class Confidence(Enum):
-    NONE = "NONE"
-    PROVISIONAL = "PROVISIONAL"
-    CONFIRMED = "CONFIRMED"
-    STALE = "STALE"
+def percentile(sorted_vals: list[float], q: float) -> float:
+    """Linear-interpolation percentile of an ascending list (numpy's default definition)."""
+
+    n = len(sorted_vals)
+    if n == 0:
+        return math.nan
+    pos = (n - 1) * q / 100.0
+    lo = int(math.floor(pos))
+    hi = lo + 1 if lo + 1 < n else n - 1
+    frac = pos - lo
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * frac
 
 
-def _gaussian_kernel(sigma_bins: float) -> np.ndarray:
-    r = max(1, int(math.ceil(2.5 * sigma_bins)))
-    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma_bins) ** 2)
-    return k / k.sum()
-
-
-def _separable_blur(c: np.ndarray, k: np.ndarray) -> np.ndarray:
-    r = len(k) // 2
-    tmp = np.zeros_like(c)
-    for d, kv in zip(range(-r, r + 1), k):
-        tmp[max(0, d): c.shape[0] - max(0, -d)] += kv * c[max(0, -d): c.shape[0] - max(0, d)]
-    out = np.zeros_like(c)
-    for d, kv in zip(range(-r, r + 1), k):
-        out[:, max(0, d): c.shape[1] - max(0, -d)] += kv * tmp[:, max(0, -d): c.shape[1] - max(0, d)]
-    return out
-
-
-def robust_mode(counts: np.ndarray, x0: float, y0: float, bin_deg: float, search_sigma_deg: float, refine_radius_deg: float):
-    """``(x, y, share)``: the centre of the densest region of size ~``search_sigma_deg`` (argmax of
-    the histogram blurred with that Gaussian), refined to the mass centroid of the raw counts
-    within ``refine_radius_deg``; ``share`` is that neighbourhood's share of the total mass."""
-
-    total = float(counts.sum())
-    if total <= 0.0:
-        return None
-    blurred = _separable_blur(counts, _gaussian_kernel(search_sigma_deg / bin_deg))
-    i, j = np.unravel_index(int(np.argmax(blurred)), blurred.shape)
-    r = int(math.ceil(refine_radius_deg / bin_deg))
-    i0, i1 = max(0, i - r), min(counts.shape[0], i + r + 1)
-    j0, j1 = max(0, j - r), min(counts.shape[1], j + r + 1)
-    block = counts[i0:i1, j0:j1]
-    ii, jj = np.meshgrid(np.arange(i0, i1), np.arange(j0, j1), indexing="ij")
-    inside = ((ii - i) ** 2 + (jj - j) ** 2) * bin_deg * bin_deg <= refine_radius_deg ** 2
-    w = block * inside
-    ws = float(w.sum())
-    if ws <= 0.0:
-        return None
-    ci, cj = float((w * ii).sum() / ws), float((w * jj).sum() / ws)
-    return x0 + (ci + 0.5) * bin_deg, y0 + (cj + 0.5) * bin_deg, ws / total
-
-
-class _DecayingScalar:
-    """``sum(dt · exp(-(t_now - t) / tau))``: the decayed seconds of some condition."""
-
-    def __init__(self, tau_s: float) -> None:
-        self.tau = float(tau_s)
-        self.value = 0.0
-        self.t_last: float | None = None
-
-    def reset(self) -> None:
-        self.value = 0.0
-        self.t_last = None
-
-    def add(self, t: float, amount: float) -> None:
-        if self.t_last is not None and self.tau > 0:
-            self.value *= math.exp(-max(0.0, t - self.t_last) / self.tau)
-        self.t_last = t
-        self.value += max(0.0, amount)
+def median(vals: list[float]) -> float:
+    return percentile(sorted(vals), 50.0)
 
 
 @dataclass
-class ReferenceState:
-    reference: np.ndarray | None
+class ModeResult:
     yaw: float
     pitch: float
-    confidence: str
-    admitted_s: float
-    concentration: float
-    short_distance_deg: float | None
-    head_mode: tuple[float, float] | None
-    head_mode_s: float
-    weight: float
-    events: list[Event] = field(default_factory=list)
+    fraction: float         # share of samples within cluster_deg of the mode
+    radius: float           # clamped p85 distance inside the cluster
+    n: int
 
 
-class ForwardReference:
-    """See the module docstring and docs/DESIGN.md §3."""
+def histogram_mode(yaws: list[float], pitches: list[float], cfg: DmsConfig) -> ModeResult | None:
+    c = cfg.calibration
+    ny = int(math.floor((c.yaw_hi - c.yaw_lo) / c.bin_deg + 0.5))
+    npit = int(math.floor((c.pitch_hi - c.pitch_lo) / c.bin_deg + 0.5))
+    bins: list[tuple[int, int]] = []
+    for y, p in zip(yaws, pitches):
+        bx = int(math.floor((y - c.yaw_lo) / c.bin_deg))
+        by = int(math.floor((p - c.pitch_lo) / c.bin_deg))
+        if 0 <= bx < ny and 0 <= by < npit:
+            bins.append((by, bx))
+    if not bins:
+        return None
+    r = int(math.ceil(3.0 * c.smooth_sigma_deg / c.bin_deg))
+    y0 = max(0, min(b[1] for b in bins) - r)
+    y1 = min(ny - 1, max(b[1] for b in bins) + r)
+    p0 = max(0, min(b[0] for b in bins) - r)
+    p1 = min(npit - 1, max(b[0] for b in bins) + r)
+    h = np.zeros((p1 - p0 + 1, y1 - y0 + 1))
+    for by, bx in bins:
+        h[by - p0, bx - y0] += 1.0
+    w = [math.exp(-0.5 * (k * c.bin_deg / c.smooth_sigma_deg) ** 2) for k in range(-r, r + 1)]
+    rows, cols = h.shape
+    tmp = np.zeros_like(h)
+    for j, k in enumerate(range(-r, r + 1)):
+        if k >= 0:
+            if k < cols:
+                tmp[:, :cols - k] += w[j] * h[:, k:]
+        elif -k < cols:
+            tmp[:, -k:] += w[j] * h[:, :cols + k]
+    sm = np.zeros_like(h)
+    for j, k in enumerate(range(-r, r + 1)):
+        if k >= 0:
+            if k < rows:
+                sm[:rows - k, :] += w[j] * tmp[k:, :]
+        elif -k < rows:
+            sm[-k:, :] += w[j] * tmp[:rows + k, :]
+    flat = int(np.argmax(sm))
+    row, col = divmod(flat, cols)
+    peak_y = c.yaw_lo + (y0 + col + 0.5) * c.bin_deg
+    peak_p = c.pitch_lo + (p0 + row + 0.5) * c.bin_deg
+    sy = sp = 0.0
+    m = 0
+    for y, p in zip(yaws, pitches):
+        dy, dp = y - peak_y, p - peak_p
+        if dy * dy + dp * dp <= c.refine_deg * c.refine_deg:
+            sy += y
+            sp += p
+            m += 1
+    my, mp = (sy / m, sp / m) if m else (peak_y, peak_p)
+    dists: list[float] = []
+    for y, p in zip(yaws, pitches):
+        d = math.sqrt((y - my) ** 2 + (p - mp) ** 2)
+        if d <= c.cluster_deg:
+            dists.append(d)
+    n = len(yaws)
+    frac = len(dists) / n
+    radius = percentile(sorted(dists), c.radius_percentile) if dists else c.default_radius_deg
+    radius = min(c.radius_max_deg, max(c.radius_min_deg, radius))
+    return ModeResult(my, mp, frac, radius, n)
 
-    GAP_CHECK_MIN_S = 5.0          # a face gap at least this long triggers the post-gap driver check
-    GAP_CHECK_COLLECT_S = 20.0     # seconds of post-gap frames compared against the pre-gap medians
-    GAP_APERTURE_JUMP = 0.04       # eye widths: a different lid geometry
-    MODE_INTERVAL_S = 0.5          # how often the histogram modes are recomputed
-    SHORT_MIN_MASS_S = 10.0        # short mode needs this much mass before it is trusted
-    RECENT_TAU_S = 10.0            # window of the "recently admitted frames agree with the short mode" test
 
-    def __init__(self, config: DmsConfig) -> None:
-        self.cfg = config
-        self.cc = config.calibration
-        self.fe = config.front_end
-        self.max_dt = float(self.fe.max_dt_s)  # the monitor raises it to dt_clip_period_factor x the frame period
+@dataclass
+class CalibFrame:
+    """What the calibration sees of one frame (assembled by the engine)."""
+
+    t: float
+    dt: float
+    face: bool
+    tracking: bool
+    gaze_valid: bool                 # smoothed gaze, eyes open, not held
+    gaze_yaw: float = math.nan       # camera frame
+    gaze_pitch: float = math.nan
+    head_yaw: float = math.nan       # camera frame
+    head_pitch: float = math.nan
+    frontal: bool = False            # |head yaw vs the resting pose| small enough for eye / mouth / face-shape baselines
+    ear: float = math.nan            # closure read (mean of readable eyes, frontal)
+    mar: float = math.nan
+    mouth_w: float = math.nan
+    signature: list[float] | None = None
+    iod: float = math.nan
+    box_x: float = math.nan
+    box_y: float = math.nan
+    calib_ok: bool = False           # context: may learn (speed, steady yaw)
+    straight: bool = False
+    stationary: bool = False
+    speed_known: bool = False
+    period: float = 0.0              # typical frame period
+
+
+@dataclass
+class CalibState:
+    status: str = NONE
+    source: str = "none"
+    has_centre: bool = False
+    yaw: float = math.nan
+    pitch: float = math.nan
+    radius: float = 10.0
+    qual_s: float = 0.0
+    fraction: float = 0.0
+    head_yaw: float = math.nan       # resting head pose (camera frame)
+    head_pitch: float = math.nan
+    ear_open: float = math.nan
+    mar_neutral: float = math.nan
+    mouth_w_neutral: float = math.nan
+
+    @property
+    def calibrated(self) -> bool:
+        return self.status == CALIBRATED
+
+
+class Calibration:
+    def __init__(self, cfg: DmsConfig) -> None:
+        self.cfg = cfg
         self.reset()
 
-    # ------------------------------------------------------------------ state
+    # ------------------------------------------------------------------ resets
     def reset(self) -> None:
-        cc, fe = self.cc, self.fe
-        self.hist_long = DecayingHistogram2D(cc.yaw_range, cc.pitch_range, cc.bin_deg, cc.tau_long_s)
-        self.hist_short = DecayingHistogram2D(cc.yaw_range, cc.pitch_range, cc.bin_deg, cc.tau_short_s)
-        self.head_hist = DecayingHistogram2D(cc.yaw_range, cc.pitch_range, cc.bin_deg, cc.tau_head_s)
-        self.iris_x_hist = DecayingHistogram1D(-0.3, 0.3, 0.0025, fe.stat_window_s)
-        self.iris_y_hist = DecayingHistogram1D(-0.3, 0.3, 0.0025, fe.stat_window_s)
-        self.aperture_hist = DecayingHistogram1D(0.0, 0.8, 0.0025, fe.stat_window_s)
-        self.iod_hist = DecayingHistogram1D(0.0, 1.0, 0.002, 60.0)
-        self.cx_hist = DecayingHistogram1D(-0.5, 1.5, 0.005, 60.0)
-        self.cy_hist = DecayingHistogram1D(-0.5, 1.5, 0.005, 60.0)
-        self.usable_short = _DecayingScalar(cc.tau_short_s)
-        self.recent_admitted = _DecayingScalar(self.RECENT_TAU_S)
-        self.recent_agree = _DecayingScalar(self.RECENT_TAU_S)
-        self.shift_mass = 0.0
-        self.reference: np.ndarray | None = None
-        self.confidence = Confidence.NONE
-        self.t_last: float | None = None
-        self.t_mode: float | None = None
-        self.prev_head_dir: np.ndarray | None = None
-        self.prev_head_t: float | None = None
-        self.absent_since: float | None = None
-        self.stale_marked = False
-        self.shift_since: float | None = None
-        self.geometry_off_since: float | None = None
-        self.pre_gap: tuple[float, float] | None = None
-        self.post_gap: list | None = None       # [t_start, sum_aperture, sum_iris_y, n]
-        self.long_mode: tuple[float, float, float] | None = None
-        self.short_mode: tuple[float, float, float] | None = None
-        self.head_mode_xy: tuple[float, float] | None = None
-        self.head_mode_vec: np.ndarray | None = None
-        self.concentration = 0.0
-        self.short_concentration = 0.0
-        self._t_ref_move: float | None = None
-        self.long_jump_since: float | None = None
-        self.short_distance: float | None = None
-        self.last_weight = 0.0
+        """New drive / new driver: everything, including the driver baselines."""
 
-    # ------------------------------------------------------------------ helpers
-    def _state(self, events: list[Event]) -> ReferenceState:
-        yaw, pitch = vector_to_angles(self.reference) if self.reference is not None else (math.nan, math.nan)
-        return ReferenceState(
-            reference=None if self.reference is None else self.reference.copy(), yaw=yaw, pitch=pitch,
-            confidence=self.confidence.value, admitted_s=self.hist_long.mass(), concentration=self.concentration,
-            short_distance_deg=self.short_distance, head_mode=self.head_mode_xy, head_mode_s=self.head_hist.mass(),
-            weight=self.last_weight, events=events,
-        )
+        c = self.cfg.calibration
+        self.state = CalibState(radius=c.default_radius_deg)
+        self.warm_yaw = self.warm_pitch = math.nan
+        self.warm_radius = c.default_radius_deg
+        self.reset_baselines()
+        self.reset_signature()
+        self.reset_motion()
+        self._restart_stage1()
+        self.last_ema_t = math.nan
+        self.change_pending = False
+        self.gap_start_t = math.nan
+        self.last_face_t = math.nan
+        self.pre_gap: tuple[float, float, float, list[float] | None] | None = None
+        self.post_gap_s = 0.0
+        self.post_iod: list[float] = []
+        self.post_bx: list[float] = []
+        self.post_by: list[float] = []
+        self.post_sig: list[list[float]] = []
+        self.gap_stationary = False
+        self.gap_known_stop = False
+        self.recent_iod = self.recent_bx = self.recent_by = math.nan
+        self._apply_seed()
 
-    def _mode_of(self, hist: DecayingHistogram2D):
-        """Densest road-sized region of the histogram (a wide Gaussian search kernel, so a
-        concentrated stare cannot out-peak the spread of road scanning) refined by the mass
-        centroid inside ``refine_radius_deg``; returns ``((x, y, share), concentration)``."""
+    def _apply_seed(self) -> None:
+        v = self.cfg.vehicle
+        if math.isfinite(v.seed_yaw_deg) and math.isfinite(v.seed_pitch_deg) and not self.state.has_centre:
+            self._set_centre(v.seed_yaw_deg, v.seed_pitch_deg, self.cfg.calibration.default_radius_deg, PROVISIONAL, "seed")
 
-        mass = hist.mass()
-        if mass <= 0.0:
-            return None, 0.0
-        m = robust_mode(hist.counts, hist.x0, hist.y0, hist.bin, self.cc.search_sigma_deg, self.cc.refine_radius_deg)
-        if m is None:
-            return None, 0.0
-        conc = hist.mass_within(m[0], m[1], self.cc.concentration_radius_deg) / mass
-        return m, conc
+    def reset_baselines(self) -> None:
+        self.base_t = math.nan            # last 1-Hz baseline sample
+        self.base_update_t = math.nan
+        self.ear_ring: list[float] = []
+        self.mar_ring: list[float] = []
+        self.mw_ring: list[float] = []
+        self.state.ear_open = self.state.mar_neutral = self.state.mouth_w_neutral = math.nan
+        self.state.head_yaw = self.state.head_pitch = math.nan
 
-    def _replace_with_short(self, t: float, events: list[Event], detail: str) -> None:
-        m, conc = self._mode_of(self.hist_short)
-        if m is None:
-            return
-        self.hist_long.copy_from(self.hist_short)
-        self.reference = angles_to_vector(m[0], m[1])
-        self.long_mode, self.concentration = m, conc
-        self.confidence = Confidence.PROVISIONAL
-        self.shift_since = None
-        self.long_jump_since = None
-        self.stale_marked = False
-        self._t_ref_move = t
-        events.append(Event(EventType.RECALIBRATED, t, t, value=0.0, detail=detail,
-                            extra={"yaw": round(m[0], 2), "pitch": round(m[1], 2)}))
+    def reset_signature(self) -> None:
+        self.sig_ring: list[tuple[float, list[float]]] = []
+        self.sig_t = math.nan
 
-    def _enter_revalidation(self, t: float) -> None:
-        """Keep the reference but demand that fresh frames agree with it (STALE)."""
+    def reset_motion(self) -> None:
+        self.motion: list[tuple[float, float, float, float, float]] = []   # (t, head yaw, head pitch, box x, box y)
+        self.motion_t = math.nan
+        self.bump_since = math.nan
 
-        if self.confidence in (Confidence.PROVISIONAL, Confidence.CONFIRMED):
-            self.confidence = Confidence.STALE
-        self.hist_short.reset()
-        self.usable_short.reset()
-        self.shift_since = None
+    def _restart_stage1(self) -> None:
+        self.samples: list[tuple[float, float, float, float, float]] = []   # (qual_s, yaw, pitch, head yaw, head pitch)
+        self.state.qual_s = 0.0
+        self.sample_t = math.nan
+        self.last_check_qs = -1e9
+        self.low_conf_emitted = False
+        self.state.fraction = 0.0
 
-    # ------------------------------------------------------------------ update
-    def update(self, t: float, gaze_vec: np.ndarray | None, quality, feat) -> ReferenceState:
+    def force_restart(self) -> None:
+        """Manual recalibration (button long press / app): Stage 1 from scratch, baselines kept."""
+
+        self.state.status, self.state.source, self.state.has_centre = NONE, "none", False
+        self.state.yaw = self.state.pitch = math.nan
+        self.state.radius = self.cfg.calibration.default_radius_deg
+        self.warm_yaw = self.warm_pitch = math.nan
+        self._restart_stage1()
+        self.reset_motion()
+        self._apply_seed()
+
+    def apply_profile(self, yaw: float, pitch: float, radius: float, head_yaw: float, head_pitch: float,
+                      ear_open: float, mar_neutral: float, mouth_w_neutral: float) -> None:
+        """Warm start: the stored centre is provisional until Stage 1 agrees (spec Stage 1 step 1)."""
+
+        c = self.cfg.calibration
+        radius = min(c.radius_max_deg, max(c.radius_min_deg, radius)) if math.isfinite(radius) else c.default_radius_deg
+        self.warm_yaw, self.warm_pitch, self.warm_radius = yaw, pitch, radius
+        if self.state.status != CALIBRATED:
+            self._set_centre(yaw, pitch, radius, PROVISIONAL, "warm")
+        s = self.state
+        if not math.isfinite(s.head_yaw) and math.isfinite(head_yaw):
+            s.head_yaw, s.head_pitch = head_yaw, head_pitch
+        if not math.isfinite(s.ear_open) and math.isfinite(ear_open):
+            s.ear_open = ear_open
+        if not math.isfinite(s.mar_neutral) and math.isfinite(mar_neutral):
+            s.mar_neutral = mar_neutral
+        if not math.isfinite(s.mouth_w_neutral) and math.isfinite(mouth_w_neutral):
+            s.mouth_w_neutral = mouth_w_neutral
+
+    def drop_warm(self) -> None:
+        """The warm-start profile turned out to belong to someone else."""
+
+        self.warm_yaw = self.warm_pitch = math.nan
+        if self.state.source == "warm" and self.state.status != CALIBRATED:
+            self.state.status, self.state.source, self.state.has_centre = NONE, "none", False
+            self.state.yaw = self.state.pitch = math.nan
+            self._apply_seed()
+
+    def _set_centre(self, yaw: float, pitch: float, radius: float, status: str, source: str) -> None:
+        s = self.state
+        s.yaw, s.pitch, s.radius, s.status, s.source, s.has_centre = yaw, pitch, radius, status, source, True
+
+    # ------------------------------------------------------------------ signature / baselines
+    def signature(self) -> list[float] | None:
+        c = self.cfg.calibration
+        if len(self.sig_ring) < 5 or self.sig_ring[-1][0] - self.sig_ring[0][0] < c.signature_min_s:
+            return None
+        return [median([s[1][k] for s in self.sig_ring]) for k in range(SIGNATURE_LEN)]
+
+    def _update_baselines(self, f: CalibFrame) -> None:
+        c = self.cfg.calibration
+        s = self.state
+        if f.tracking and f.frontal and f.gaze_valid and (not math.isfinite(self.base_t) or f.t - self.base_t >= self.cfg.drowsiness.ear_open_sample_s):
+            on_road = True
+            if s.has_centre and math.isfinite(f.gaze_yaw):
+                dy, dp = f.gaze_yaw - s.yaw, f.gaze_pitch - s.pitch
+                on_road = dy * dy + dp * dp <= s.radius * s.radius
+            if on_road:
+                self.base_t = f.t
+                cap = self.cfg.drowsiness.ear_open_window
+                for ring, v in ((self.ear_ring, f.ear), (self.mar_ring, f.mar), (self.mw_ring, f.mouth_w)):
+                    if math.isfinite(v):
+                        ring.append(v)
+                        if len(ring) > cap:
+                            del ring[0]
+        if len(self.ear_ring) >= 10 and (not math.isfinite(self.base_update_t) or f.t - self.base_update_t >= 10.0):
+            self.base_update_t = f.t
+            s.ear_open = percentile(sorted(self.ear_ring), c.ear_open_percentile)
+            if len(self.mar_ring) >= 10:
+                s.mar_neutral = percentile(sorted(self.mar_ring), c.mar_neutral_percentile)
+            if len(self.mw_ring) >= 10:
+                s.mouth_w_neutral = percentile(sorted(self.mw_ring), 50.0)
+        if f.tracking and f.frontal and f.signature is not None and (not math.isfinite(self.sig_t) or f.t - self.sig_t >= 0.5):
+            self.sig_t = f.t
+            self.sig_ring.append((f.t, list(f.signature)))
+            if len(self.sig_ring) > SIGNATURE_CAP:
+                del self.sig_ring[0]
+
+    # ------------------------------------------------------------------ the step
+    def update(self, f: CalibFrame) -> list[Event]:
         events: list[Event] = []
-        cc = self.cc
-        dt = 0.0 if self.t_last is None else min(max(0.0, t - self.t_last), self.max_dt)
-        self.t_last = t
-        self.last_weight = 0.0
-        face_present = bool(getattr(quality, "face_present", False))
+        c = self.cfg.calibration
+        s = self.state
+        self._update_baselines(f)
+        events.extend(self._driver_change(f))
+        if self.change_pending:
+            return events
+        events.extend(self._bump(f))
 
-        # --- face gaps: STALE after a long absence, driver check after a short one -------
-        if not face_present:
-            if self.absent_since is None:
-                self.absent_since = t
-                mass = self.aperture_hist.mass()
-                if mass >= 30.0:
-                    ap, iy = self.aperture_hist.median(), self.iris_y_hist.median()
-                    self.pre_gap = (ap, iy) if ap is not None and iy is not None else None
-            elif (t - self.absent_since) >= cc.absent_stale_s and not self.stale_marked:
-                self.stale_marked = True
-                if self.confidence in (Confidence.PROVISIONAL, Confidence.CONFIRMED):
-                    self._enter_revalidation(t)
-                    events.append(Event(EventType.REFERENCE_STALE, t, self.absent_since, value=t - self.absent_since, detail="face absent"))
-            return self._state(events)
-        if self.absent_since is not None:
-            gap = t - self.absent_since
-            self.absent_since = None
-            if gap >= self.GAP_CHECK_MIN_S and self.pre_gap is not None:
-                self.post_gap = [t, 0.0, 0.0, 0]
-            if gap >= cc.absent_stale_s:
-                # whoever sits down now: new resting head pose, new neutral-eye medians, new face geometry baseline
-                self.head_hist.reset()
-                self.iris_x_hist.reset()
-                self.iris_y_hist.reset()
-                self.head_mode_vec, self.head_mode_xy = None, None
-                for h in (self.iod_hist, self.cx_hist, self.cy_hist):
-                    h.reset()
-                self.geometry_off_since = None
-            self.prev_head_dir = None
-        self.stale_marked = False
-
-        # --- head speed ------------------------------------------------------------
-        head_dir = getattr(feat, "head_dir", None)
-        head_speed = 0.0
-        if head_dir is not None and self.prev_head_dir is not None and self.prev_head_t is not None:
-            hdt = t - self.prev_head_t
-            if hdt > 1e-3:
-                head_speed = angular_distance_deg(head_dir, self.prev_head_dir) / hdt
-        if head_dir is not None:
-            self.prev_head_dir, self.prev_head_t = np.asarray(head_dir, dtype=np.float64), t
-
-        # --- geometry (camera / seat moved) ------------------------------------------
-        iod = float(getattr(feat, "iod", math.nan))
-        center = getattr(feat, "eye_center", None)
-        head_turned = False
-        if head_dir is not None:
-            hd = self.head_deviation(head_dir)
-            head_turned = hd is not None and math.isfinite(hd[0]) and hd[0] >= 20.0   # the projected IOD shrinks with yaw
-        if math.isfinite(iod) and center is not None and np.all(np.isfinite(center)) and not head_turned:
-            self.iod_hist.add(iod, t, dt)
-            self.cx_hist.add(float(center[0]), t, dt)
-            self.cy_hist.add(float(center[1]), t, dt)
-            if self.iod_hist.mass() >= 20.0:
-                iod_med, cx_med, cy_med = self.iod_hist.median(), self.cx_hist.median(), self.cy_hist.median()
-                off = (abs(iod / max(iod_med, 1e-6) - 1.0) > cc.geometry_iod_change
-                       or math.hypot(float(center[0]) - cx_med, float(center[1]) - cy_med) > cc.geometry_center_shift)
-                if off:
-                    if self.geometry_off_since is None:
-                        self.geometry_off_since = t
-                    elif t - self.geometry_off_since >= cc.geometry_persist_s:
-                        events.append(Event(EventType.CAMERA_MOVED, t, self.geometry_off_since, value=t - self.geometry_off_since))
-                        self.geometry_off_since = None
-                        for h in (self.iod_hist, self.cx_hist, self.cy_hist):
-                            h.reset()
-                        self.head_hist.reset()
-                        self._enter_revalidation(t)
+        qualifies = f.tracking and f.gaze_valid and f.calib_ok and math.isfinite(f.gaze_yaw)
+        if qualifies:
+            s.qual_s += f.dt
+            if not math.isfinite(self.sample_t) or f.t - self.sample_t >= c.sample_interval_s:
+                self.sample_t = f.t
+                if s.status != CALIBRATED:
+                    self.samples.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch))
+                    while self.samples and (self.samples[0][0] < s.qual_s - c.max_collect_s or len(self.samples) > STAGE1_CAP):
+                        del self.samples[0]
                 else:
-                    self.geometry_off_since = None
+                    self._ema(f)
+        if s.status != CALIBRATED and qualifies and s.qual_s - self.last_check_qs >= c.check_interval_s:
+            self.last_check_qs = s.qual_s
+            events.extend(self._check(f.t))
+        # resting head pose before calibration: median of the Stage-1 samples
+        if s.status != CALIBRATED and len(self.samples) >= 3 and s.qual_s >= 3.0:
+            s.head_yaw = median([x[3] for x in self.samples])
+            s.head_pitch = median([x[4] for x in self.samples])
+        return events
 
-        # --- admission -----------------------------------------------------------------
-        usable = bool(getattr(quality, "usable", False)) and bool(getattr(quality, "eyes_open", False))
-        in_frame = float(getattr(quality, "in_frame_fraction", 0.0))
-        ix = float(getattr(feat, "iris_x_in_eye", math.nan))
-        iy = float(getattr(feat, "iris_y_in_aperture", math.nan))
-        ap = float(getattr(feat, "aperture", math.nan))
-        eyes_open = bool(getattr(quality, "eyes_open", False))
-        if eyes_open and math.isfinite(ap):
-            self.aperture_hist.add(ap, t, dt)
-        # post-gap driver check (a different lid geometry / iris rest position after a face gap)
-        if self.post_gap is not None and eyes_open and math.isfinite(ap) and math.isfinite(iy):
-            self.post_gap[1] += ap
-            self.post_gap[2] += iy
-            self.post_gap[3] += 1
-            if t - self.post_gap[0] >= self.GAP_CHECK_COLLECT_S and self.post_gap[3] >= 10:
-                ap_new, iy_new = self.post_gap[1] / self.post_gap[3], self.post_gap[2] / self.post_gap[3]
-                ap_old, iy_old = self.pre_gap
-                self.post_gap = None
-                if abs(ap_new - ap_old) > self.GAP_APERTURE_JUMP or abs(iy_new - iy_old) > cc.stat_jump_eye_widths:
-                    events.append(Event(EventType.DRIVER_CHANGE, t, t - self.GAP_CHECK_COLLECT_S,
-                                        value=max(abs(ap_new - ap_old), abs(iy_new - iy_old)), detail="statistics jump"))
-                    self._driver_change(t)
-        admitted = False
-        w = 0.0
-        if (gaze_vec is not None and usable and in_frame >= cc.min_in_frame_fraction and head_speed <= cc.max_head_speed_deg_s
-                and math.isfinite(ix) and math.isfinite(iy) and dt > 0.0):
-            w = 1.0
-            if self.iris_x_hist.mass() >= 10.0:
-                mx, my = self.iris_x_hist.median(), self.iris_y_hist.median()
-                ex = max(0.0, abs(ix - mx) - cc.iris_band_x) / cc.iris_sigma_x
-                ey = max(0.0, abs(iy - my) - cc.iris_band_y) / cc.iris_sigma_y
-                w = math.exp(-0.5 * (ex * ex + ey * ey))
-            # the neutral-eye medians follow every open-eye frame with a floor weight, so a
-            # stare cannot lock them (a 90-s stare is 30 % of a 120-s window at most)
-            floor = max(w, 0.3) * dt
-            self.iris_x_hist.add(ix, t, floor)
-            self.iris_y_hist.add(iy, t, floor)
-            w3 = w
-            if self.head_mode_vec is not None and head_dir is not None and self.head_hist.mass() >= cc.head_mode_min_s:
-                d_head = angular_distance_deg(head_dir, self.head_mode_vec)
-                w *= max(cc.head_weight_floor, math.exp(-0.5 * (d_head / cc.head_sigma_deg) ** 2))
-            if w3 >= cc.min_weight and head_dir is not None:
-                hy, hp = vector_to_angles(head_dir)
-                self.head_hist.add(hy, hp, t, w3 * dt)
-            if w >= cc.min_weight:
-                gy, gp = vector_to_angles(gaze_vec)
-                self.hist_long.add(gy, gp, t, w * dt)
-                self.hist_short.add(gy, gp, t, w * dt)
-                admitted = True
-                agree = 0.0
-                if self.short_mode is not None:
-                    at_short = angular_distance_deg(gaze_vec, angles_to_vector(self.short_mode[0], self.short_mode[1])) <= cc.recal_agree_deg
-                    agree = w * dt if at_short else 0.0
-                self.recent_admitted.add(t, w * dt)
-                self.recent_agree.add(t, agree)
-                if self.shift_since is not None:
-                    self.shift_mass += agree
-        elif eyes_open and math.isfinite(ix) and math.isfinite(iy) and dt > 0.0:
-            self.iris_x_hist.add(ix, t, 0.3 * dt)
-            self.iris_y_hist.add(iy, t, 0.3 * dt)
-        if usable and dt > 0.0:
-            self.usable_short.add(t, dt)
-        if not admitted and dt > 0.0:
-            self.recent_admitted.add(t, 0.0)
-            self.recent_agree.add(t, 0.0)
-        self.last_weight = w if admitted else 0.0
+    def _check(self, t: float) -> list[Event]:
+        c = self.cfg.calibration
+        s = self.state
+        if s.qual_s < min(c.provisional_min_s, c.warm_confirm_s) or len(self.samples) < 3:
+            return []
+        m = histogram_mode([x[1] for x in self.samples], [x[2] for x in self.samples], self.cfg)
+        if m is None:
+            return []
+        s.fraction = m.fraction
+        events: list[Event] = []
+        warm = math.isfinite(self.warm_yaw)
+        warm_ok = (warm and s.qual_s >= c.warm_confirm_s and m.fraction >= c.confidence_fraction
+                   and math.hypot(m.yaw - self.warm_yaw, m.pitch - self.warm_pitch) <= c.warm_agree_deg)
+        if (s.qual_s >= c.collect_s and m.fraction >= c.confidence_fraction) or warm_ok:
+            self._set_centre(m.yaw, m.pitch, m.radius, CALIBRATED, "stage1" if not warm_ok else "warm")
+            yaws = [x[3] for x in self.samples if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
+            pits = [x[4] for x in self.samples if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
+            if yaws:
+                s.head_yaw, s.head_pitch = median(yaws), median(pits)
+            self.samples = []
+            self.last_ema_t = t
+            events.append(Event(EventType.CALIBRATED, t, t, value=m.radius, detail=s.source,
+                                extra={"yaw": round(m.yaw, 2), "pitch": round(m.pitch, 2), "fraction": round(m.fraction, 3)}))
+            return events
+        if s.qual_s >= c.max_collect_s:
+            if not self.low_conf_emitted:
+                self.low_conf_emitted = True
+                events.append(Event(EventType.CALIBRATION_LOW_CONFIDENCE, t, t, value=m.fraction))
+            if warm:
+                self._set_centre(self.warm_yaw, self.warm_pitch, self.warm_radius, LOW_CONFIDENCE, "warm")
+            elif s.source == "seed":
+                s.status = LOW_CONFIDENCE
+            else:
+                self._set_centre(m.yaw, m.pitch, m.radius, LOW_CONFIDENCE, "running")
+        elif s.qual_s >= c.provisional_min_s and s.source in ("none", "running"):
+            self._set_centre(m.yaw, m.pitch, c.default_radius_deg, PROVISIONAL, "running")
+        return events
 
-        # --- modes and confidence (rate limited) ----------------------------------------
-        if self.t_mode is None or t - self.t_mode >= self.MODE_INTERVAL_S:
-            self.t_mode = t
-            self._update_modes(t, events)
-        return self._state(events)
-
-    def _driver_change(self, t: float) -> None:
-        """A different driver: keep only what the new driver's frames produced so far."""
-
-        short = self.hist_short
-        self.reset()
-        self.t_last = t
-        self.hist_short = short
-        self.hist_long.copy_from(short)
-
-    def _update_modes(self, t: float, events: list[Event]) -> None:
-        cc = self.cc
-        hm = self.head_hist.mode(cc.smooth_sigma_bins) if self.head_hist.mass() >= cc.head_mode_min_s else None
-        if hm is not None:
-            self.head_mode_xy = (hm[0], hm[1])
-            self.head_mode_vec = angles_to_vector(hm[0], hm[1])
-        long_mode, c_long = self._mode_of(self.hist_long)
-        short_mode, c_short = self._mode_of(self.hist_short)
-        self.long_mode, self.short_mode = long_mode, short_mode
-        self.concentration, self.short_concentration = c_long, c_short
-        mass_long, mass_short = self.hist_long.mass(), self.hist_short.mass()
-        self.short_distance = None
-        if long_mode is None:
+    def _ema(self, f: CalibFrame) -> None:
+        c = self.cfg.calibration
+        s = self.state
+        if not f.straight:
             return
-        long_vec = angles_to_vector(long_mode[0], long_mode[1])
-        short_vec = angles_to_vector(short_mode[0], short_mode[1]) if short_mode is not None else None
-        if short_vec is not None and self.reference is not None and mass_short >= self.SHORT_MIN_MASS_S:
-            self.short_distance = angular_distance_deg(short_vec, self.reference)
-        admitted_fraction = mass_short / max(self.usable_short.value, 1e-6)
-
-        if self.confidence == Confidence.NONE:
-            if mass_long >= cc.provisional_min_s and c_long >= cc.provisional_min_concentration:
-                self.reference = long_vec
-                self.confidence = Confidence.PROVISIONAL
-                events.append(Event(EventType.CALIBRATION_PROVISIONAL, t, t, value=mass_long,
-                                    extra={"yaw": round(long_mode[0], 2), "pitch": round(long_mode[1], 2)}))
+        dy, dp = f.gaze_yaw - s.yaw, f.gaze_pitch - s.pitch
+        if dy * dy + dp * dp > s.radius * s.radius:
             return
-
-        if self.confidence == Confidence.STALE:
-            # fresh frames must agree with the kept reference (no guard: agreeing is safe), else the
-            # short mode takes over once it is a real road distribution (concentrated, mostly admitted)
-            if short_vec is not None and mass_short >= cc.fast_replace_min_s and c_short >= cc.recal_min_concentration:
-                d = angular_distance_deg(short_vec, self.reference)
-                if d <= cc.stale_agree_deg:
-                    if mass_short >= cc.stale_revalidate_s:
-                        self.confidence = Confidence.PROVISIONAL
-                        self._t_ref_move = t
-                        events.append(Event(EventType.CALIBRATION_PROVISIONAL, t, t, value=mass_short, detail="revalidated"))
-                elif admitted_fraction >= cc.recal_min_admitted_fraction:
-                    self._replace_with_short(t, events, "stale reference disagreed")
-            # the long histogram is the exit when the short mode never concentrates (wide scanning)
-            if self.confidence == Confidence.STALE and long_vec is not None and mass_long >= cc.provisional_min_s:
-                d_long = angular_distance_deg(long_vec, self.reference)
-                if d_long <= cc.stale_agree_deg:
-                    self.confidence = Confidence.PROVISIONAL
-                    self._t_ref_move = t
-                    self.long_jump_since = None
-                    events.append(Event(EventType.CALIBRATION_PROVISIONAL, t, t, value=mass_long, detail="revalidated (long mode)"))
-                elif d_long > cc.recal_shift_deg:
-                    if self.long_jump_since is None:
-                        self.long_jump_since = t
-                    elif t - self.long_jump_since >= cc.long_jump_persist_s:
-                        self.reference = long_vec
-                        self.long_jump_since = None
-                        self.confidence = Confidence.PROVISIONAL
-                        self._t_ref_move = t
-                        events.append(Event(EventType.RECALIBRATED, t, t - cc.long_jump_persist_s, value=d_long, detail="stale: long mode moved",
-                                            extra={"yaw": round(long_mode[0], 2), "pitch": round(long_mode[1], 2)}))
-                else:
-                    self.long_jump_since = None
+        step = 0.0 if not math.isfinite(self.last_ema_t) else min(1.0, max(0.0, f.t - self.last_ema_t))
+        self.last_ema_t = f.t
+        if step <= 0.0:
             return
+        alpha = min(1.0, step / c.ema_tau_s)
+        cap = c.max_drift_deg_per_min / 60.0 * step
+        for kind in (0, 1):
+            if kind == 0:
+                ey, ep = alpha * dy, alpha * dp
+            else:
+                if not (math.isfinite(f.head_yaw) and math.isfinite(s.head_yaw)):
+                    continue
+                ey, ep = alpha * (f.head_yaw - s.head_yaw), alpha * (f.head_pitch - s.head_pitch)
+            norm = math.sqrt(ey * ey + ep * ep)
+            if norm > cap:
+                ey, ep = ey * cap / norm, ep * cap / norm
+            if kind == 0:
+                s.yaw += ey
+                s.pitch += ep
+            else:
+                s.head_yaw += ey
+                s.head_pitch += ep
 
-        # PROVISIONAL / CONFIRMED: the reference follows the long mode (slow drift) at a limited rate;
-        # a persistent large disagreement (the robust long mode moved for good) makes it jump
-        d_long = angular_distance_deg(self.reference, long_vec)
-        if d_long > cc.recal_shift_deg:
-            if self.long_jump_since is None:
-                self.long_jump_since = t
-            elif t - self.long_jump_since >= cc.long_jump_persist_s:
-                self.reference = long_vec
-                self.long_jump_since = None
-                self.confidence = Confidence.PROVISIONAL
-                events.append(Event(EventType.RECALIBRATED, t, t - cc.long_jump_persist_s, value=d_long, detail="long mode moved",
-                                    extra={"yaw": round(long_mode[0], 2), "pitch": round(long_mode[1], 2)}))
+    # ------------------------------------------------------------------ camera bump
+    def _bump(self, f: CalibFrame) -> list[Event]:
+        c = self.cfg.calibration
+        s = self.state
+        if not (f.tracking and math.isfinite(f.head_yaw) and math.isfinite(f.box_x)):
+            return []
+        if math.isfinite(self.motion_t) and f.t - self.motion_t < 0.5:
+            return []
+        self.motion_t = f.t
+        self.motion.append((f.t, f.head_yaw, f.head_pitch, f.box_x, f.box_y))
+        while self.motion and (self.motion[0][0] < f.t - c.bump_long_s - c.bump_short_s * 2.0 or len(self.motion) > MOTION_CAP):
+            del self.motion[0]
+        short_s = max(c.bump_short_s, 3.0 * f.period)
+        short = [m for m in self.motion if m[0] > f.t - short_s]
+        long_ = [m for m in self.motion if f.t - short_s - c.bump_long_s <= m[0] <= f.t - short_s]
+        if len(short) < 3 or len(long_) < 4 or long_[-1][0] - long_[0][0] < c.bump_min_long_s or not s.has_centre:
+            self.bump_since = math.nan
+            return []
+        d = [median([m[k] for m in short]) - median([m[k] for m in long_]) for k in (1, 2, 3, 4)]
+        dh = math.sqrt(d[0] * d[0] + d[1] * d[1])
+        k = self.cfg.front_end.focal_scale * math.pi / 180.0
+        px, py = k * d[0], -k * d[1]
+        pred = math.sqrt(px * px + py * py)
+        obs = math.sqrt(d[2] * d[2] + d[3] * d[3])
+        cos = (px * d[2] + py * d[3]) / (pred * obs) if pred > 0.0 and obs > 0.0 else 0.0
+        if dh >= c.bump_head_deg and obs >= c.bump_box_ratio * pred and cos >= c.bump_cos:
+            if not math.isfinite(self.bump_since):
+                self.bump_since = f.t
+            if f.t - self.bump_since >= c.bump_persist_s:
+                # a camera rotation moves the gaze read exactly as it moves the head read
+                ny, np_ = s.yaw + d[0], s.pitch + d[1]
+                if math.isfinite(s.head_yaw):
+                    s.head_yaw += d[0]
+                    s.head_pitch += d[1]
+                if math.isfinite(self.warm_yaw):
+                    self.warm_yaw = self.warm_pitch = math.nan
+                self._set_centre(ny, np_, s.radius, PROVISIONAL, "bump")
+                self._restart_stage1()
+                self.reset_motion()
+                return [Event(EventType.CAMERA_BUMP, f.t, f.t - c.bump_persist_s, value=dh,
+                              extra={"dyaw": round(d[0], 2), "dpitch": round(d[1], 2)})]
         else:
-            self.long_jump_since = None
-        self.reference = self._toward(self.reference, long_vec, cc.max_reference_rate_deg_s * (t - self._t_ref_move) if self._t_ref_move is not None else None)
-        self._t_ref_move = t
-        if (self.confidence == Confidence.PROVISIONAL and mass_long >= cc.confirmed_min_s and c_long >= cc.confirmed_min_concentration
-                and short_vec is not None and mass_short >= self.SHORT_MIN_MASS_S
-                and angular_distance_deg(short_vec, long_vec) <= cc.confirmed_agreement_deg):
-            self.confidence = Confidence.CONFIRMED
-            events.append(Event(EventType.CALIBRATION_CONFIRMED, t, t, value=mass_long,
-                                extra={"yaw": round(long_mode[0], 2), "pitch": round(long_mode[1], 2)}))
-        # persistent shift of the short mode -> replace, but only while the driver keeps producing
-        # neutral frames AT the new location (a stare admits little; a finished stare stops the clock)
-        shifted = (short_vec is not None and mass_short >= cc.fast_replace_min_s and c_short >= cc.recal_min_concentration
-                   and admitted_fraction >= cc.recal_min_admitted_fraction
-                   and angular_distance_deg(short_vec, self.reference) > cc.recal_shift_deg)
-        recent = self.recent_admitted.value
-        recent_agree_fraction = self.recent_agree.value / recent if recent > 1e-6 else 0.0
-        if shifted:
-            if self.shift_since is None:
-                self.shift_since = t
-                self.shift_mass = 0.0
-            elif recent >= 2.0 and recent_agree_fraction < 0.3:
-                self.shift_since = None      # the driver is no longer producing neutral frames there
-            elif t - self.shift_since >= cc.recal_persist_s and self.shift_mass >= 0.3 * cc.recal_persist_s:
-                self._replace_with_short(t, events, "persistent shift")
-        else:
-            self.shift_since = None
+            self.bump_since = math.nan
+        return []
 
-    @staticmethod
-    def _toward(current: np.ndarray | None, target: np.ndarray, max_deg: float | None) -> np.ndarray:
-        """Rotate ``current`` toward ``target`` by at most ``max_deg`` (None = jump)."""
+    # ------------------------------------------------------------------ driver change
+    def _driver_change(self, f: CalibFrame) -> list[Event]:
+        """A face gap of >= change_gap_s at a stop, then a different face or seat position."""
 
-        if current is None or max_deg is None:
-            return target
-        d = angular_distance_deg(current, target)
-        if d <= max_deg or d < 1e-9:
-            return target
-        f = max_deg / d
-        return unit((1.0 - f) * unit(current) + f * unit(target))
+        c = self.cfg.calibration
+        events: list[Event] = []
+        if not f.face:
+            if not math.isfinite(self.gap_start_t) and math.isfinite(self.last_face_t):
+                self.gap_start_t = self.last_face_t
+                self.pre_gap = (self.recent_iod, self.recent_bx, self.recent_by, self.signature()) if math.isfinite(self.recent_iod) else None
+                self.gap_stationary = f.stationary or not f.speed_known
+                self.gap_known_stop = f.stationary and f.speed_known
+            elif math.isfinite(self.gap_start_t) and (f.stationary or not f.speed_known):
+                self.gap_stationary = True
+                self.gap_known_stop = self.gap_known_stop or (f.stationary and f.speed_known)
+            return events
+        # face present
+        if math.isfinite(self.gap_start_t):
+            gap = f.t - self.gap_start_t
+            self.gap_start_t = math.nan
+            need = c.change_gap_s if self.gap_known_stop else c.change_gap_unknown_speed_s
+            if gap >= need and self.gap_stationary and self.pre_gap is not None:
+                self.change_pending = True
+                self.post_gap_s = 0.0
+                self.post_iod, self.post_bx, self.post_by, self.post_sig = [], [], [], []
+        self.last_face_t = f.t
+        if f.tracking and math.isfinite(f.iod):
+            self._recent_track(f)
+        if self.change_pending and f.tracking:
+            self.post_gap_s += f.dt
+            capped_append(self.post_iod, f.iod, CAP_POST_GAP)
+            capped_append(self.post_bx, f.box_x, CAP_POST_GAP)
+            capped_append(self.post_by, f.box_y, CAP_POST_GAP)
+            if f.frontal and f.signature is not None:
+                capped_append(self.post_sig, list(f.signature), CAP_POST_GAP)
+            if self.post_gap_s >= c.change_compare_s:
+                self.change_pending = False
+                iod0, bx0, by0, sig0 = self.pre_gap
+                iod1, bx1, by1 = median(self.post_iod), median(self.post_bx), median(self.post_by)
+                reasons = []
+                if abs(iod1 / iod0 - 1.0) > c.change_iod_ratio:
+                    reasons.append("seat")
+                if math.hypot(bx1 - bx0, by1 - by0) > c.change_box_shift:
+                    reasons.append("position")
+                dist = math.nan
+                if sig0 is not None and len(self.post_sig) >= 5:
+                    sig1 = [median([s[k] for s in self.post_sig]) for k in range(SIGNATURE_LEN)]
+                    dist = signature_distance(sig0, sig1)
+                    if dist > c.change_signature:
+                        reasons.append("face")
+                if reasons:
+                    events.append(Event(EventType.DRIVER_CHANGE, f.t, f.t - self.post_gap_s, value=dist if math.isfinite(dist) else 0.0,
+                                        detail="+".join(reasons)))
+        return events
 
-    # ------------------------------------------------------------------ queries
-    def relative_angles(self, gaze_vec: np.ndarray) -> tuple[float, float] | None:
-        from .util import relative_angles
+    def _recent_track(self, f: CalibFrame) -> None:
+        """Slow EMA (tau 10 s) of the tracked face geometry: the pre-gap reference of the driver-change test."""
 
-        if self.reference is None:
-            return None
-        return relative_angles(gaze_vec, self.reference)
-
-    def head_deviation(self, head_dir: np.ndarray | None) -> tuple[float, float] | None:
-        """``(angle_deg, pitch_dev_deg)`` of the head direction against the head mode (None if unknown)."""
-
-        if head_dir is None or self.head_mode_vec is None or self.head_hist.mass() < self.cc.head_mode_min_s:
-            return None
-        from .util import relative_angles
-
-        dyaw, dpitch = relative_angles(head_dir, self.head_mode_vec)
-        return angular_distance_deg(head_dir, self.head_mode_vec), dpitch
+        if not math.isfinite(self.recent_iod):
+            self.recent_iod, self.recent_bx, self.recent_by = f.iod, f.box_x, f.box_y
+            return
+        a = min(1.0, f.dt / 10.0)
+        self.recent_iod += a * (f.iod - self.recent_iod)
+        self.recent_bx += a * (f.box_x - self.recent_bx)
+        self.recent_by += a * (f.box_y - self.recent_by)

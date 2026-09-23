@@ -27,6 +27,8 @@ typedef struct {
 
 int pipeline_init(void);
 void pipeline_reset(void);
+/* Detector cadence: 1 = every frame (MediaPipe IMAGE mode), N > 1 = landmark tracking with a re-detection every N frames, 0 = never. */
+void pipeline_set_redetect_every(int n);
 /* Process one captured frame (the frame buffer is not returned here). */
 int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out);
 

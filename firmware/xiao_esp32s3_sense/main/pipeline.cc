@@ -25,6 +25,10 @@ extern "C" int pipeline_init(void)
     return 0;
 }
 
+static int s_redetect_every = APP_REDETECT_EVERY_N_FRAMES;
+
+extern "C" void pipeline_set_redetect_every(int n) { s_redetect_every = n < 0 ? 0 : n; }
+
 extern "C" void pipeline_reset(void)
 {
     s_have_prev = 0;
@@ -85,7 +89,7 @@ extern "C" int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out)
     mp_image_t img = {fb->buf, (int)fb->width, (int)fb->height, MP_PIX_RGB565_BE};
 
     /* 1 = detector every frame; N > 1 = MediaPipe tracking with a re-detection after N tracked frames; 0 = never */
-    int stale = (APP_REDETECT_EVERY_N_FRAMES == 1) || (APP_REDETECT_EVERY_N_FRAMES > 1 && s_frames_since_detect >= APP_REDETECT_EVERY_N_FRAMES);
+    int stale = (s_redetect_every == 1) || (s_redetect_every > 1 && s_frames_since_detect >= s_redetect_every);
     int attempts = 0;
     for (;;) {
         attempts++;

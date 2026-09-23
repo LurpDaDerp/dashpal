@@ -1,366 +1,551 @@
-"""Single source of truth for every threshold of the driver monitoring stack.
+"""Single source of truth for every threshold of the driver monitoring system.
 
-Every value is in SI units (seconds, degrees, unit-less ratios).  The C firmware header
-``firmware/components/dms_core/include/dms_config_gen.h`` is GENERATED from this file by
-``tools/gen_config_header.py``; do not edit thresholds anywhere else.  See
-``docs/DESIGN.md`` for what each rule does and where each value comes from.
+All values are SI (seconds, degrees, km/h, unit-less ratios) and trace to the design spec
+("Driver Monitoring System (DMS) Design Spec", summarised in docs/DESIGN.md) section named in
+the comment.  Every value can be overridden at run time from JSON (``DmsConfig.from_json`` on
+the PC, the microSD ``config.json`` on the ESP32) without rebuilding anything: the C engine
+reads the same dotted keys (``distraction.buffer_highway_s``) through the table that
+``tools/gen_config_header.py`` generates from this file into ``dms_config_gen.h``.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
+NAN = float("nan")
+
+# --------------------------------------------------------------------------- zones
+
+# zone categories (spec "The zones built from the road centre")
+ON_ROAD = "on_road"
+DRIVING = "driving"            # driving-related glance targets: mirrors, instrument cluster
+NON_DRIVING = "non_driving"
+CATEGORIES = (ON_ROAD, DRIVING, NON_DRIVING)
+
+# drain groups of the attention buffer (spec Rule D1 table)
+DRAIN_NONE = "none"            # on-road: refills
+DRAIN_DRIVING = "driving"      # mirrors / cluster: 1 s grace, 1.0x
+DRAIN_STANDARD = "standard"    # centre stack, passenger, other: 1.0x
+DRAIN_LAP = "lap"              # lap / phone: 1.25x
+DRAIN_FAR = "far"              # far lateral / behind: 1.5x (shoulder check: 1 s grace)
+DRAIN_GROUPS = (DRAIN_NONE, DRAIN_DRIVING, DRAIN_STANDARD, DRAIN_LAP, DRAIN_FAR)
+
+SHAPE_RECT = "rect"
+SHAPE_CIRCLE = "circle"
+SHAPE_ELLIPSE = "ellipse"
+SHAPES = (SHAPE_RECT, SHAPE_CIRCLE, SHAPE_ELLIPSE)
+
+UNBOUNDED = 1000.0             # a rectangle side at +-UNBOUNDED degrees is open
+
 
 @dataclass
 class Zone:
-    """A gaze zone in driver terms relative to the forward reference.
+    """A gaze zone relative to the calibrated road centre.
 
-    ``left`` and ``up`` are inclusive degree ranges (driver's left positive, up positive);
-    ``None`` means unbounded on that side.  ``kind`` is one of ``road``, ``road_wide``,
-    ``mirror``, ``instrument``, ``secondary``, ``far`` (definitely off-road), ``other``.
-    Ellipse zones (``ellipse=True``) use ``left``/``up`` as semi-axes centred on the
-    reference (``center_up`` shifts the centre vertically).
-    """
+    Coordinates: ``yaw`` degrees POSITIVE TOWARD THE PASSENGER (the spec's convention; the
+    driver-side setting maps the camera read into it, so the table never changes), ``pitch``
+    degrees positive up.  ``rect``: ``yaw_lo..yaw_hi`` x ``pitch_lo..pitch_hi`` (+-UNBOUNDED =
+    open side).  ``circle``: centred on the road centre with the calibrated radius.
+    ``ellipse``: centre ``(yaw_c, pitch_c)``, semi-axes ``(yaw_r, pitch_r)`` (learned mirror
+    clusters).  ``widen``: grows with the uncalibrated / head-only margin and the turn / curve
+    extension.  ``learnable``: DBSCAN zone learning may reshape it (the mirrors)."""
 
     name: str
-    kind: str
-    left: tuple[float | None, float | None] = (None, None)
-    up: tuple[float | None, float | None] = (None, None)
-    ellipse: bool = False
-    center_up: float = 0.0
+    category: str
+    drain: str
+    shape: str = SHAPE_RECT
+    yaw_lo: float = -UNBOUNDED
+    yaw_hi: float = UNBOUNDED
+    pitch_lo: float = -UNBOUNDED
+    pitch_hi: float = UNBOUNDED
+    yaw_c: float = 0.0
+    pitch_c: float = 0.0
+    yaw_r: float = 0.0
+    pitch_r: float = 0.0
+    widen: bool = False
+    learnable: bool = False
 
 
 def default_zones() -> list[Zone]:
-    """Left-hand-drive passenger car, camera facing the driver (docs/DESIGN.md §5).
-
-    Order matters: the first matching zone wins, so the road ellipses come first, then the
-    specific targets, then the catch-all far-off bands."""
+    """The spec's default zone map in priority order (the first matching zone wins; anything
+    that matches none is OTHER: non-driving, standard drain)."""
 
     return [
-        Zone("ROAD", "road", left=(15.0, 15.0), up=(10.0, 10.0), ellipse=True),
-        Zone("ROAD_WIDE", "road_wide", left=(22.0, 22.0), up=(14.0, 14.0), ellipse=True),
-        Zone("REARVIEW_MIRROR", "mirror", left=(-45.0, -15.0), up=(5.0, 25.0)),
-        Zone("LEFT_MIRROR", "mirror", left=(35.0, 75.0), up=(-15.0, 5.0)),
-        Zone("RIGHT_MIRROR", "mirror", left=(-80.0, -40.0), up=(-15.0, 5.0)),
-        Zone("CLUSTER", "instrument", left=(-20.0, 20.0), up=(-32.0, -12.0)),
-        Zone("CENTER_STACK", "secondary", left=(-55.0, -15.0), up=(-40.0, -12.0)),
-        Zone("LAP", "far", left=(-30.0, 30.0), up=(None, -32.0)),
-        Zone("PASSENGER", "far", left=(-95.0, -40.0), up=(-12.0, 15.0)),
-        Zone("DRIVER_WINDOW", "far", left=(75.0, None), up=(-20.0, 20.0)),
-        Zone("UP", "far", left=(None, None), up=(25.0, None)),
+        Zone("ROAD_CENTRE", ON_ROAD, DRAIN_NONE, SHAPE_CIRCLE, widen=True),
+        Zone("REARVIEW_MIRROR", DRIVING, DRAIN_DRIVING, yaw_lo=20.0, yaw_hi=35.0, pitch_lo=5.0, pitch_hi=15.0, learnable=True),
+        Zone("DRIVER_MIRROR", DRIVING, DRAIN_DRIVING, yaw_lo=-60.0, yaw_hi=-30.0, pitch_lo=-12.0, pitch_hi=8.0, learnable=True),
+        Zone("PASSENGER_MIRROR", DRIVING, DRAIN_DRIVING, yaw_lo=45.0, yaw_hi=60.0, pitch_lo=-12.0, pitch_hi=5.0, learnable=True),
+        Zone("CLUSTER", DRIVING, DRAIN_DRIVING, yaw_lo=-15.0, yaw_hi=15.0, pitch_lo=-25.0, pitch_hi=-10.0),
+        Zone("FORWARD_ROAD", ON_ROAD, DRAIN_NONE, yaw_lo=-25.0, yaw_hi=30.0, pitch_lo=-10.0, pitch_hi=12.0, widen=True),
+        Zone("FAR_LATERAL_DRIVER", NON_DRIVING, DRAIN_FAR, yaw_hi=-60.0),
+        Zone("FAR_LATERAL_PASSENGER", NON_DRIVING, DRAIN_FAR, yaw_lo=60.0),
+        Zone("LAP", NON_DRIVING, DRAIN_LAP, pitch_hi=-30.0),
+        Zone("CENTRE_STACK", NON_DRIVING, DRAIN_STANDARD, yaw_lo=15.0, yaw_hi=45.0, pitch_hi=-10.0),
     ]
 
 
+# --------------------------------------------------------------------------- sections
+
 @dataclass
 class FrontEndConfig:
-    focal_scale: float = 0.75          # fx / image width of the camera (1.1614 for the LBW replay)
-    tta: bool = False                  # network mirror TTA: measured worth <0.02 deg on single-pass landmarks; off = identical to the ESP32 path
-    # Module 1 (gaze-direct log section 46).  "mesh_roi" = the attention mesh on a landmark-derived ROI,
-    # each frame read as captured and flipped and the clouds averaged (dms/mesh_roi.py): 6.303 deg on the
-    # LBW replay against 6.583 for one task-graph pass, at 5.9 ms against 5.3 per 800 px frame.
-    # "task_graph" = the pre-section-46 single FaceLandmarker pass.
-    extraction: str = "mesh_roi"
-    min_in_frame_fraction: float = 0.9  # share of the 478 landmarks inside the image for a usable gaze
-    stat_warmup_frames: int = 30       # frames before the subject statistic replaces the training mean
-    stat_window_s: float = 120.0       # effective window (decaying histogram) of the running medians
-    stat_hist_lo: float = -0.2         # iris_y_in_aperture histogram range (eye widths)
+    """Per-frame perception on the PC (the ESP32 has its own constants in app_config.h)."""
+
+    focal_scale: float = 0.75           # fx / image width (1.1614 for the LBW replay, 0.770 for the XIAO OV2640)
+    tta: bool = False                   # network mirror TTA (measured worth < 0.02 deg on single-pass landmarks)
+    extraction: str = "mesh_roi"        # "mesh_roi" (gaze-direct log §46, mirror-averaged) | "task_graph" (one pass)
+    stat_warmup_frames: int = 30        # frames before the subject statistic replaces the training mean
+    stat_window_s: float = 120.0
+    stat_hist_lo: float = -0.2
     stat_hist_hi: float = 0.2
     stat_hist_bin: float = 0.0025
-    gaze_median_window_s: float = 0.15  # causal median over the last frames of the gaze angles (outlier guard)
-    gaze_max_age_s: float = 1.0        # a reused gaze prediction (ESP32 skips the network on some frames) is unusable beyond this age
-    dt_clip_period_factor: float = 2.5  # every accumulator clips dt to max(max_dt_s, factor x the typical frame period) so a slow device (0.2 fps) still accumulates real time
-    dt_gap_factor: float = 6.0         # a frame period beyond max(1 s, factor x typical) is a stream gap and does not enter the typical-period estimate; 6 (not 3) keeps an alternating short/long cadence (skip_gaze duty cycling) inside the estimate
-    max_dt_s: float = 0.5              # time step clip for every accumulator (frame drops, timestamp jumps)
+    stat_min_openness: float = 0.6      # the subject statistic learns only from open-eye frames
+
+
+@dataclass
+class VehicleConfig:
+    """Install-time settings (spec "Stage 0: install" and "Setup without an app")."""
+
+    driver_side: str = "LHD"            # "LHD" | "RHD": mirrors every left/right zone
+    camera_mirrored: bool = False       # True when the frames are mirrored (image right = the driver's right)
+    sensitivity: str = "normal"         # "low" | "normal" | "high": scales the look-away budget (anti-annoyance 9)
+    assumed_speed_kmh: float = 50.0     # speed used while NO speed source reports (< 0: treat as stationary)
+    tz_offset_min: float = 0.0          # local time = UTC + offset (ESP32 GPS clock)
+    units: str = "kmh"                  # "kmh" | "mph" (display / logs only)
+    seed_yaw_deg: float = NAN           # optional install seed of the road centre, camera-frame yaw ...
+    seed_pitch_deg: float = NAN         # ... and pitch (NaN = none)
+
+
+@dataclass
+class QualityConfig:
+    """Per-frame quality state TRACKING / HEAD_ONLY / LOST (spec "Quality states")."""
+
+    min_detector_score: float = 0.5
+    min_in_frame_fraction: float = 0.9     # below: HEAD_ONLY ...
+    lost_in_frame_fraction: float = 0.5    # ... below this: LOST
+    max_head_yaw_deg: float = 40.0         # head yaw against the camera axis beyond this: eyes unreliable
+    min_eye_visibility: float = 0.5        # far-eye gate value for an eye to count as readable
+    min_brightness: float = 20.0           # mean face luma (0-255) below this: HEAD_ONLY (NaN input = unknown = pass)
+    min_sharpness: float = 0.0             # Laplacian variance of the face region (0 = test off: camera dependent)
+    gaze_max_age_s: float = 1.0            # a reused gaze prediction (ESP32 skip frames) older than this is no gaze
+    head_only_gain: float = 1.25           # HEAD_ONLY: gaze ~ this x the head turn (the head carries ~80 % of a large gaze shift)
+    lost_turn_window_s: float = 0.6        # a face lost within this after ...
+    lost_turn_speed_dps: float = 60.0      # ... a head turn this fast, or ...
+    lost_turn_yaw_deg: float = 35.0        # ... with the head already this far from its resting pose, is a look back
+    lost_turn_max_s: float = 8.0           # a look-back lasts at most this long; after it the loss counts as occlusion
+    occlusion_notice_s: float = 10.0       # no usable face this long at speed -> MONITORING_LIMITED (Euro NCAP 10 s)
+
+
+@dataclass
+class TimingConfig:
+    """Frame-period handling: every rule works in seconds from the frame timestamps."""
+
+    max_dt_s: float = 0.5                  # accumulator step clip (frame drops, timestamp jumps) ...
+    dt_clip_period_factor: float = 2.5     # ... raised to factor x the typical frame period on a slow device
+    dt_gap_factor: float = 6.0             # a step beyond max(1 s, factor x typical) is a stream gap
+    gap_reset_s: float = 2.0               # a stream gap this long ends any running glance / closure
+    single_sample_s: float = 0.5           # an off-road sample after an on-road / unknown one counts at most this long (at 0.15 fps one frame cannot prove a 7-s glance)
+    low_rate_period_s: float = 0.25        # typical frame period above which ...
+    low_rate_min_closed_frames: int = 3    # ... a closure needs this many consecutive closed frames
+    blink_stats_min_fps: float = 15.0      # blink-duration features need this rate (spec "Frame-rate needs")
+
+
+@dataclass
+class SmoothingConfig:
+    """Spec "Smoothing and debouncing"."""
+
+    median_window_s: float = 0.3           # causal median over <= median_max_samples inside this window (lag < 150 ms)
+    median_max_samples: int = 5
+    zone_hysteresis_deg: float = 2.5       # a zone is left only this far beyond its boundary
+    glance_end_s: float = 0.1              # a glance ends after this long back on the road
+    blink_hold_s: float = 0.5              # the last valid gaze is held through closures shorter than this
+
+
+@dataclass
+class ContextConfig:
+    """Vehicle context (spec "Vehicle context" and "Context adjustments")."""
+
+    alert_min_speed_kmh: float = 20.0      # nothing audible below (anti-annoyance 4) ...
+    critical_min_speed_kmh: float = 10.0   # ... except Tier 3 above this
+    highway_speed_kmh: float = 50.0        # the 3-s budget from here, 6 s below
+    stationary_kmh: float = 10.0           # distraction logging only below
+    straight_max_yaw_rate_dps: float = 2.0  # straight-driving flag: yaw rate under this ...
+    straight_hold_s: float = 3.0           # ... for this long ...
+    straight_min_speed_kmh: float = 30.0   # ... at or above this speed
+    turn_yaw_rate_dps: float = 8.0         # junction turn: yaw rate over this ...
+    turn_max_speed_kmh: float = 40.0       # ... below this speed ...
+    turn_extend_deg: float = 30.0          # ... extends the forward road toward the turn ...
+    turn_hold_s: float = 2.0               # ... until this long after the yaw rate dropped
+    curve_yaw_rate_dps: float = 2.5        # a curve at speed: sustained yaw rate over this ...
+    curve_hold_s: float = 2.0              # ... for this long ...
+    curve_extend_deg_per_dps: float = 2.5  # ... extends the forward road toward the inside by this x rate ...
+    curve_max_extend_deg: float = 15.0     # ... up to this
+    lane_change_min_dps: float = 1.0       # lane-change yaw pulse: |yaw rate| between these ...
+    lane_change_max_dps: float = 8.0
+    lane_change_min_speed_kmh: float = 40.0
+    lane_change_window_s: float = 3.0      # ... within this of a far-lateral glance's start
 
 
 @dataclass
 class CalibrationConfig:
-    yaw_range: tuple[float, float] = (-70.0, 70.0)
-    pitch_range: tuple[float, float] = (-50.0, 50.0)
-    bin_deg: float = 1.0               # histogram bin (the MCU uses 2.0)
-    smooth_sigma_bins: float = 1.5     # Gaussian smoothing of the head-pose histogram before its mode search
-    search_sigma_deg: float = 4.0      # coarse search: the densest road-sized region (Gaussian sigma) ...
-    refine_radius_deg: float = 5.0     # ... refined by the mass centroid inside this radius
-    max_reference_rate_deg_s: float = 0.1  # the reference follows the long mode at most this fast within recal_shift_deg;
-    long_jump_persist_s: float = 60.0  # ... a larger disagreement that persists this long makes it jump to the long mode
-    tau_long_s: float = 300.0          # decay time of the reference histogram
-    tau_short_s: float = 45.0          # decay time of the shift-detector histogram
-    max_head_speed_deg_s: float = 40.0  # admission: head must be still
-    min_in_frame_fraction: float = 0.95
-    # admission weight from the eye-in-head neutrality: flat (w = 1) inside +-band around the driver's
-    # running median iris position, then Gaussian in the excess: w = exp(-0.5 * ((|dx| - band_x)+ / sigma_x)^2) * (same for y)
-    iris_band_x: float = 0.03          # eye widths; road scanning stays inside the band
-    iris_sigma_x: float = 0.03
-    iris_band_y: float = 0.02
-    iris_sigma_y: float = 0.02
-    min_weight: float = 0.05           # frames below this weight are not admitted
-    head_sigma_deg: float = 10.0       # admission weight from the head-pose deviation once the head mode is known
-    head_weight_floor: float = 0.15    # the head gate only down-weights (a wrong early head mode must not starve admission)
-    tau_head_s: float = 120.0          # the resting head pose adapts faster than the gaze reference
-    head_mode_min_s: float = 15.0      # head-pose mode usable after this much admitted mass
-    concentration_radius_deg: float = 5.0
-    provisional_min_s: float = 15.0    # admitted mass (seconds) for PROVISIONAL
-    provisional_min_concentration: float = 0.5   # sweep: 0.35 -> 0.5 halves the 60-s reference error (3.0 -> 1.8 deg), +2.5 s to PROVISIONAL
-    confirmed_min_s: float = 60.0      # admitted mass (seconds) for CONFIRMED
-    confirmed_min_concentration: float = 0.55
-    confirmed_agreement_deg: float = 3.0  # short mode must agree with the long mode
-    recal_shift_deg: float = 6.0       # persistent shift that replaces the reference ...
-    recal_persist_s: float = 60.0      # ... after this long
-    recal_min_concentration: float = 0.35
-    recal_min_admitted_fraction: float = 0.6  # short mass / usable seconds: a stare admits little, a moved camera admits everything
-    recal_agree_deg: float = 8.0       # admitted frames within this angle of the short mode count as "at the new location"
-    absent_stale_s: float = 60.0       # face absent this long -> reference STALE, fast re-validation
-    stale_agree_deg: float = 6.0
-    stale_revalidate_s: float = 20.0   # admitted mass after return that must agree, else replace
-    fast_replace_min_s: float = 15.0   # mass the short mode needs to replace a STALE reference
-    geometry_iod_change: float = 0.25  # |IOD / median - 1| beyond this ...
-    geometry_center_shift: float = 0.15  # ... or eye midpoint moved this many frame widths ...
-    geometry_persist_s: float = 10.0   # ... for this long -> camera / driver moved
-    stat_jump_eye_widths: float = 0.02  # subject statistic jump = a different driver
+    """Road-centre calibration (spec "Calibration")."""
+
+    yaw_lo: float = -70.0                  # histogram range, camera-frame degrees
+    yaw_hi: float = 70.0
+    pitch_lo: float = -50.0
+    pitch_hi: float = 50.0
+    bin_deg: float = 1.0                   # Stage 1 step 3
+    smooth_sigma_deg: float = 2.0
+    refine_deg: float = 4.0                # the peak is refined to the sample mean within this (sub-bin precision)
+    sample_interval_s: float = 0.1         # samples at most at 10 Hz
+    min_speed_kmh: float = 20.0            # Stage 1 learns at or above this speed
+    collect_s: float = 60.0                # qualifying seconds before the first check (Euro NCAP / ADDW 1-minute allowance)
+    max_collect_s: float = 180.0           # no pass by then: low-confidence mode; the sample window slides
+    check_interval_s: float = 1.0
+    cluster_deg: float = 15.0              # main cluster and confidence radius
+    confidence_fraction: float = 0.7
+    radius_percentile: float = 85.0
+    radius_min_deg: float = 8.0
+    radius_max_deg: float = 15.0
+    default_radius_deg: float = 10.0
+    provisional_min_s: float = 15.0        # a provisional centre from the running histogram after this much (no warm start / seed)
+    ema_tau_s: float = 180.0               # staying calibrated: EMA of on-road straight-driving samples ...
+    max_drift_deg_per_min: float = 0.5     # ... moving the centre at most this fast
+    uncalibrated_widen_deg: float = 5.0    # on-road zones widened by this until calibrated
+    ear_open_percentile: float = 90.0      # open-eye EAR = this percentile of the on-road EAR during calibration
+    mar_neutral_percentile: float = 50.0
+    frontal_head_yaw_deg: float = 20.0     # eye / mouth / signature baselines learn only while the head is this frontal
+    warm_agree_deg: float = 4.0            # a warm-start centre is confirmed by this agreement ...
+    warm_confirm_s: float = 20.0           # ... after this many qualifying seconds
+    bump_short_s: float = 10.0             # camera bump: short medians of head pose and face box ...
+    bump_long_s: float = 60.0              # ... against long ones
+    bump_head_deg: float = 6.0             # head-pose shift that starts a bump test ...
+    bump_box_ratio: float = 0.5            # ... the box must move >= this share of what a camera rotation predicts ...
+    bump_cos: float = 0.7                  # ... in the predicted direction ...
+    bump_persist_s: float = 20.0           # ... for this long (a camera bump is permanent; a look out of the side window is not)
+    bump_min_long_s: float = 30.0          # tracked seconds the long baseline needs
+    change_gap_s: float = 5.0              # driver change: a face gap this long at a stop ...
+    change_gap_unknown_speed_s: float = 30.0  # ... (this long when no speed source says the car stopped) ...
+    change_compare_s: float = 8.0          # ... then this many tracked seconds compared with before:
+    change_iod_ratio: float = 0.25         # seat / head position jump |IOD ratio - 1| ...
+    change_box_shift: float = 0.15         # ... or face box moved this many frame widths ...
+    change_signature: float = 4.0          # ... or the face-shape signature distance above this (within-driver sd; tools/signature_eval.py: 3 % of same-driver sessions exceed it)
+    profile_match: float = 2.0             # a stored profile is the same driver below this (84 % of same-driver sessions, 1 % of other drivers)
+    signature_min_s: float = 8.0           # frontal tracked seconds before a signature is trusted
 
 
 @dataclass
-class AttentionConfig:
-    image_right_is_driver_left: bool = True  # unmirrored capture of a driver facing the camera
-    driver_side: str = "left"          # "left" (LHD) or "right" (RHD): mirrors every zone's left range
-    provisional_margin_deg: float = 5.0  # widen far-off thresholds while the reference is only provisional
-    # Measured on the Look Both Ways drivers (single pass, 800 px frames, glasses): the pipeline reads
-    # relative yaw at a gain of ~0.74 and relative pitch at ~0.10, so a true 20 deg glance appears as
-    # ~15 deg and vertical glances are read from the HEAD pose (A6), not the gaze.  These factors
-    # multiply the relative angles before zone classification; 1.0 = trust the network as is.
-    rel_yaw_gain: float = 1.0
-    rel_pitch_gain: float = 1.0
-    hard_left_deg: float = 60.0        # per-axis "definitely off road" limits (|left| > 60, up < -30, up > 30)
-    hard_down_deg: float = -30.0
-    hard_up_deg: float = 30.0
-    far_glance_confirm_s: float = 0.4  # A1: far-off zone dwell that becomes an OFF_ROAD_GLANCE event (info: statistics only)
-    phone_pattern_count: int = 3       # A1: glances into LAP / LOOK_DOWN ...
-    phone_glance_min_s: float = 0.6    # ... each lasting at least this long ...
-    phone_pattern_window_s: float = 30.0  # ... within this window -> PHONE_PATTERN (Euro NCAP phone use = a VATS pattern toward the phone)
-    # A2 glance classes (docs/DESIGN.md §5): forward (ROAD / ROAD_WIDE = the windshield) never alerts;
-    # driving_task (instruments), lateral (outside-world gaze through the side glass, mirrors: the gaze pitch
-    # reads at gain ~0.1, so the mirror boxes also hold level side gaze at the road scene) and cabin
-    # (secondary, far zones, LOOK_DOWN / LOOK_UP, beyond the hard limits) each have their own limit.
-    long_glance_s: float = 3.0         # A2 cabin: Euro NCAP long distraction 3-4 s, EU ADDW 3.5 s (NHTSA: risk rises once total eyes-off-road exceeds 2 s in 6 s)
-    long_glance_mirror_s: float = 4.0  # A2 driving_task: instrument zones (mirrors are lateral)
-    lateral_glance_s: float = 12.0     # A2 lateral, speed unknown or slow: LBW road-scene side gaze lasts >= 12 s only 0.26 / h (intersections); NHTSA 12 s total eyes-off-road per task
-    lateral_glance_moving_s: float = 4.0  # A2 lateral when the vehicle speed is known >= lateral_speed_kmh
-    lateral_speed_kmh: float = 30.0
-    glance_gap_tolerance_s: float = 0.3  # A2: a shorter return to the forward view does not end the glance (ADDW: no reset on in-out-in)
-    escalation_s: float = 2.0          # A2: repeat the alert while it persists
-    stare_after_s: float = 3.0         # A2: PROLONGED_STARE at the class limit + this (Euro NCAP unresponsive: no return within 3 s of the warning)
-    # head-pitch vertical override: the gaze reads relative pitch at gain ~0.1 on real drivers (no gaze cue
-    # predicts true pitch, LBW R^2 <= 0.04), the head pitch is read directly.  LBW awake drivers never hold
-    # the head <= -10.5 deg from the resting pose for 1 s.
-    look_down_deg: float = 12.0        # head pitch dev <= -this -> LOOK_DOWN (cabin); the drowsiness closure guard uses it too
-    look_down_exit_deg: float = 9.0    # ... until the pitch dev is back above -this
-    look_up_deg: float = 20.0          # head pitch dev >= this -> LOOK_UP (cabin)
-    look_up_exit_deg: float = 15.0
-    look_filter_s: float = 1.0         # causal median window of the head pitch dev feeding LOOK_DOWN / LOOK_UP (the aux head pitch jumps 5-28 deg frame to frame on some LBW drivers)
-    # eye-head coupling: a lateral glance's LONG_GLANCE / PROLONGED_STARE needs this mean head deviation over
-    # the glance (a sustained eccentric look turns the head; a "lateral" glance with the head at rest is a
-    # reference offset, LBW Subject17_3: 3-8 deg; true LBW side looks >= 24 deg, synthetic side stares ~21 deg)
-    lateral_head_min_deg: float = 10.0
-    # display-only exposure (severity-weighted off-road seconds over exposure_window_s)
-    exposure_window_s: float = 60.0
-    exposure_w_driving_task: float = 0.25
-    exposure_w_lateral: float = 0.5
-    exposure_w_cabin: float = 1.0
-    exposure_long_factor: float = 2.0  # weight multiplier for the part of a glance beyond exposure_long_after_s
-    exposure_long_after_s: float = 2.0
-    glance_count_min_s: float = 0.3    # a non-forward excursion shorter than this is not counted in offroad_glances_60s
-    vats_window_s: float = 30.0        # A3: Euro NCAP short distraction (VATS)
-    vats_offroad_s: float = 10.0
-    vats_mirror_ignore_s: float = 1.0  # A3: mirror glances shorter than this do not count
-    attend_buffer_s: float = 2.0       # A4: AttenD buffer
-    attend_mirror_delay_s: float = 1.0
-    attend_refill_latency_s: float = 0.1
-    prc_window_s: float = 60.0         # A5: percent road centre window
-    prc_cone_deg: float = 8.0
-    prc_concentration: float = 0.92
-    prc_max_sd_deg: float = 3.0
-    mirror_check_s: float = 300.0      # A5: no mirror glance for this long -> NO_MIRROR_CHECK (info)
-    head_turn_deg: float = 35.0        # A6
-    head_down_deg: float = 20.0
-    head_rule_s: float = 2.0           # head events are logged from here; audible only while the gaze is unreadable ...
-    head_rule_audible_s: float = 4.0   # ... and from here (a normal mirror check turns the head 45 deg for < 4 s)
-    head_mode_min_s: float = 15.0
+class ZoneLearningConfig:
+    """Zone learning: DBSCAN on off-road fixations (spec "Zone learning")."""
+
+    enabled: bool = True
+    fixation_min_s: float = 0.2            # gaze stable this long ...
+    fixation_max_dev_deg: float = 2.0      # ... within this of the running fixation centre
+    max_points: int = 400                  # fixation ring kept in the profile (across drives)
+    eps_deg: float = 3.5
+    min_pts: int = 6
+    min_cluster_points: int = 10
+    min_drives: int = 2                    # a cluster must recur across this many drives
+    max_median_s: float = 1.0              # mirror glances are brief
+    anchor_deg: float = 12.0               # cluster centre within this of the default mirror box centre
+    min_axis_deg: float = 3.0              # learned ellipse semi-axis floor, else ...
+    axis_sd: float = 2.0                   # ... this many standard deviations ...
+    margin_deg: float = 1.5                # ... plus this
+    run_interval_s: float = 300.0
+
+
+@dataclass
+class DistractionConfig:
+    """Spec "Distraction detection rules" D1-D4."""
+
+    buffer_highway_s: float = 3.0          # D1 buffer at >= highway speed
+    buffer_city_s: float = 6.0             # D1 buffer at 20-50 km/h (and the logging buffer below 20)
+    sensitivity_low: float = 1.15
+    sensitivity_high: float = 0.85
+    low_cap_highway_s: float = 3.5         # Low is capped at ADDW's limits
+    low_cap_city_s: float = 6.0
+    refill_rate: float = 1.0               # s per s after ...
+    refill_delay_s: float = 0.1            # ... this long back on the road
+    rearm_fraction: float = 0.5            # D1 re-alerts only after the buffer refilled to this share (anti-annoyance 2)
+    grace_driving_s: float = 1.0           # mirrors / cluster
+    grace_shoulder_s: float = 1.0          # far lateral that looks like a shoulder check
+    drain_driving: float = 1.0
+    drain_standard: float = 1.0
+    drain_lap: float = 1.25
+    drain_far: float = 1.5
+    shoulder_head_speed_dps: float = 100.0  # shoulder check: a head turn this fast ...
+    shoulder_after_mirror_s: float = 3.0   # ... or a glance following a mirror glance within this, or a lane-change yaw pulse
+    head_pitch_gaze_gain: float = 1.5      # downward gaze from the head: pitch = min(gaze, gain x head pitch) ...
+    head_pitch_fuse_deg: float = 20.0      # ... once the head is this far below its resting pitch (a phone in the lap; LBW drivers hold -16 deg on the road)
+    head_pitch_fuse_gaze_deg: float = 5.0  # ... and the eyes read at least this far down too (the head alone drifts: one LBW driver holds -20 deg watching the road)
+    vats_window_s: float = 30.0            # D2
+    vats_threshold_s: float = 10.0
+    vats_rearm_fraction: float = 0.5
+    phone_glance_s: float = 1.0            # D3: lap glances of >= this ...
+    phone_count: int = 3                   # ... this many ...
+    phone_window_s: float = 30.0           # ... within this
+    phone_repeat_s: float = 600.0
+    unresponsive_s: float = 3.0            # D4: no forward-road gaze this long after a D1 / D2 warning
+    repeat_count: int = 3                  # anti-annoyance 8: this many Tier-2 distraction warnings ...
+    repeat_window_s: float = 600.0         # ... in this window give one Tier-1 voice line
+    log_glance_s: float = 2.0              # logged only: single off-road glances longer than this (NHTSA)
+    mirror_check_min_s: float = 0.2        # a mirror check lasts at least this
+    prc_radius_deg: float = 8.0            # cognitive indicators (logged only): percent road centre cone ...
+    prc_window_s: float = 60.0             # ... over this window ...
+    prc_high: float = 0.92                 # ... concentration when PRC >= this ...
+    prc_max_sd_deg: float = 3.0            # ... and the gaze SD < this
+    no_scan_s: float = 15.0                # no glance outside the road centre this long at speed
 
 
 @dataclass
 class DrowsinessConfig:
-    ear_open_percentile: float = 50.0  # running open-eye baseline = the MEDIAN EAR over ear_window_s (the 95th percentile was pulled up by transients, see DESIGN §6)
-    ear_window_s: float = 120.0
-    ear_closed_ratio: float = 0.35     # ear_closed = ratio * ear_open until closures are observed
-    ear_hist_lo: float = 0.0
-    ear_hist_hi: float = 0.8
-    ear_hist_bin: float = 0.005
-    close_enter: float = 0.3           # openness below -> closure starts
-    close_exit: float = 0.5            # openness above -> closure ends
-    eyes_open_threshold: float = 0.5   # gaze usable
-    perclos_closed: float = 0.2        # P80: openness below this counts as closed
-    blink_min_s: float = 0.06
-    blink_max_s: float = 0.5
-    long_blink_s: float = 0.4
-    prolonged_closure_s: float = 0.5   # event from here ...
-    prolonged_closure_alert_s: float = 1.0  # ... audible from here
-    microsleep_s: float = 1.5          # Euro NCAP microsleep 1-2 s, Seeing Machines 1.5 s
-    sleep_s: float = 3.0               # Euro NCAP sleep: continued closure >= 3 s
-    eyes_closed_s: float = 6.0         # Euro NCAP unresponsive: >= 6 s
-    microsleep_repeat_s: float = 2.0
-    closure_head_turn_deg: float = 45.0  # closures during a head turn beyond this are ignored
-    closure_min_frames_low_rate: int = 3  # when the frame period exceeds blink_max_s, a closure needs this many consecutive closed frames before any event (one closed frame 5 s apart is a blink, not a sleep)
-    blink_window_s: float = 60.0
-    slow_blink_mean_s: float = 0.4
-    slow_blink_min_count: int = 5
+    """Spec "Drowsiness detection rules": eye closure, fast rules F1-F4, yawns, nods."""
+
+    closed_openness: float = 0.3           # closed below ...
+    open_openness: float = 0.45            # ... open again above (hysteresis)
+    near_eye_yaw_deg: float = 25.0         # past this head yaw only the eye nearer the camera is read
+    closed_ear_prior: float = 0.25         # closed-eye EAR as a share of the open EAR (MediaPipe lids never meet; LBW blink minima 0.14-0.28)
+    closed_ear_min: float = 0.15           # the learned closed level is clamped to this ...
+    closed_ear_max: float = 0.6            # ... and this share of the open EAR
+    closed_learn_count: int = 3            # closures before the learned closed level replaces the prior
+    ear_open_prior: float = 0.30           # MediaPipe open-eye EAR before any baseline
+    ear_open_window: int = 600             # open-eye baseline samples kept (1 Hz)
+    ear_open_sample_s: float = 1.0
+    look_down_deg: float = 15.0            # gaze or head this far below centre: the lids drop naturally ...
+    look_down_openness: float = 0.15       # ... so a closure needs openness < this ...
+    look_down_open_openness: float = 0.225  # ... (open again above this: the normal 1.5x hysteresis) ...
+    look_down_min_s: float = 1.5           # ... and this long before it counts
+    deep_share: float = 0.5                # F1-F3 need this share of the closure's frames >= 80 % closed (squints stay out)
+    microsleep_s: float = 1.0              # F1
+    sleep_s: float = 3.0                   # F2
+    unresponsive_s: float = 6.0            # F3 (eyes closed)
+    critical_return_s: float = 3.0         # F3 (no on-road gaze this long after a critical alert)
+    repeat_count: int = 2                  # F4: this many F1 ...
+    repeat_window_s: float = 600.0         # ... in this window force Severe fatigue
+    microsleep_hold_s: float = 900.0       # a single F1 holds fatigue >= Drowsy this long
+    long_blink_s: float = 0.5
+    min_blink_s: float = 0.05
+    perclos_openness: float = 0.2          # P80: >= 80 % closed
     perclos_window_s: float = 60.0
-    perclos_min_usable_s: float = 30.0
-    perclos_drowsy: float = 0.15
-    perclos_severe: float = 0.30
-    yawn_mar: float = 0.6
-    yawn_mar_exit: float = 0.4
-    yawn_min_s: float = 1.5
-    yawn_max_s: float = 12.0
-    yawn_count: int = 3
-    yawn_window_s: float = 600.0
-    nod_drop_deg: float = 15.0
-    nod_drop_s: float = 1.0
-    nod_recover_s: float = 3.0
-    nod_count: int = 2
-    nod_window_s: float = 300.0
-    score_drowsy: float = 50.0
-    score_severe: float = 75.0
-    # --- baseline seeding and guards (measured on the LBW drivers: open EAR median 0.29-0.32,
-    # 95th percentile 0.33-0.36 across drivers; blink bottoms ~0.15 at 5 Hz) ---
-    ear_open_prior: float = 0.30       # population open-eye EAR, a lower bound for the first ear_seed_s
-    ear_near_ratio: float = 0.85       # closure read uses the near eye alone when the far/near corner-width ratio is below this
-    stream_gap_s: float = 1.0          # a frame gap longer than max(this, stream_gap_factor x typical dt) aborts closure / yawn / nod timing
-    stream_gap_factor: float = 3.0
-    ear_seed_s: float = 2.0
-    ear_open_floor: float = 0.20       # the open baseline never drops below this (eyes closed from frame 1)
-    ear_closed_window_s: float = 600.0  # decay of the closed-frame EAR histogram
-    ear_closed_min_mass: float = 5.0   # frames of observed closure before the 2nd percentile replaces the ratio
-    ear_closed_max_ratio: float = 0.6  # observed closed level is capped at this share of the open level
-    blink_rate_min_elapsed_s: float = 10.0  # blink rate reported after this much tracking
-    slow_blink_repeat_s: float = 60.0
-    frequent_yawn_repeat_s: float = 60.0
-    nod_baseline_window_s: float = 30.0  # running median window of the head pitch
-    nod_near_deg: float = 5.0          # 'near the baseline' band for the nod start / recovery
-    drowsy_repeat_s: float = 30.0      # DROWSY / SEVERE_DROWSY re-emitted while the level persists
-    score_window_s: float = 600.0      # yawns / microsleeps counted into the score over this window
-    score_perclos_gain: float = 250.0  # PERCLOS 0.15 -> 37.5 points
-    score_long_blink_share: float = 20.0
-    score_yawn: float = 12.0
-    score_nod: float = 15.0
-    score_microsleep: float = 40.0
-    # --- behaviour rework (docs/DESIGN.md §6) ---
-    closure_deep_fraction: float = 0.5  # MICROSLEEP / SLEEP / EYES_CLOSED need this share of the closure's frames >= 80 % closed (openness < perclos_closed): lowered lids (looking down) do not escalate
-    perclos_long_window_s: float = 180.0  # long-window PERCLOS (Dinges & Grace: 1-min PERCLOS is the least reliable; VTTI: > 10 % over 150 s = drowsy)
-    perclos_long_bucket_s: float = 1.0    # accumulated in 1-s buckets (bounded memory on the MCU)
-    perclos_long_min_usable_s: float = 90.0
-    perclos_long_drowsy: float = 0.10     # DROWSY from PERCLOS needs the 60-s value >= perclos_drowsy AND the long value >= this
-    perclos_recover: float = 0.08         # DROWSY -> ALERT needs the long PERCLOS below this (or invalid) ...
-    perclos_severe_exit: float = 0.20     # SEVERE -> DROWSY needs the 60-s PERCLOS below this ...
-    score_drowsy_exit: float = 40.0       # ... and the score below these ...
-    score_severe_exit: float = 65.0
-    level_recovery_s: float = 60.0        # ... after the level's entry condition has been false this long (hysteresis)
-    nod_min_closed_s: float = 0.3         # a HEAD_NOD needs this much closed-eye time during the dip (a normal blink inside an open-eye dip is not a nod)
+    perclos_min_fps: float = 4.0           # below this frame rate PERCLOS is not reported (12 samples a minute at 0.2 fps are noise)
+    yawn_ratio: float = 2.5                # yawn: mouth openness >= this x neutral ...
+    yawn_hold_s: float = 2.0               # ... held this long ...
+    yawn_max_s: float = 12.0               # ... but not longer (a held-open mouth)
+    yawn_neutral_floor: float = 0.2        # neutral MAR floor (a closed mouth's inner-lip gap is ~0)
+    yawn_neutral_prior: float = 0.05
+    yawn_slow_ratio: float = 1.5           # slow open / close: from this ratio to yawn_ratio takes >= ...
+    yawn_slow_s: float = 0.25              # ... this long (checked at >= yawn_slow_min_fps)
+    yawn_slow_min_fps: float = 10.0
+    speech_min_fps: float = 12.0           # the talking test needs this rate (3-8 Hz syllables)
+    speech_rate_hz: float = 3.0            # ratio reversals per second at or above this: speech
+    speech_swing: float = 0.4              # a reversal must swing this much (ratio units)
+    smile_width_ratio: float = 1.12        # mouth corners this much wider than neutral during the opening: laughing
+    half_yawn_pitch_deg: float = 10.0      # hand over mouth: head tilted back this much ...
+    half_yawn_openness_lo: float = 0.2     # ... with squinting eyes ...
+    half_yawn_openness_hi: float = 0.6
+    half_yawn_hold_s: float = 2.0          # ... this long counts half a yawn
+    nod_drop_deg: float = 15.0             # head nod: pitch this far below the on-road baseline ...
+    nod_drop_s: float = 1.0                # ... reached within this ...
+    nod_openness: float = 0.5              # ... with the eyes below this openness ...
+    nod_recover_dps: float = 30.0          # ... then an upward pitch speed over this ...
+    nod_recover_s: float = 2.0             # ... within this
+    nod_closure_s: float = 0.5             # a nod with a closure this long is a microsleep (nod + closure = alert)
+
+
+@dataclass
+class FatigueConfig:
+    """Spec "Fatigue score"."""
+
+    min_speed_kmh: float = 20.0
+    learn_s: float = 600.0                 # driving seconds of personal baseline before the score is active
+    update_s: float = 60.0
+    perclos_target: float = 0.15
+    perclos_weight: float = 0.30
+    long_blink_window_s: float = 300.0
+    long_blink_target_pm: float = 3.0
+    long_blink_weight: float = 0.20
+    blink_duration_window_s: float = 300.0
+    blink_duration_target: float = 1.5     # x baseline
+    blink_duration_weight: float = 0.15
+    nod_window_s: float = 600.0
+    nod_target: float = 2.0
+    nod_weight: float = 0.15
+    yawn_window_s: float = 900.0
+    yawn_target: float = 3.0
+    yawn_weight: float = 0.10
+    dispersion_window_s: float = 300.0
+    dispersion_target: float = 0.5         # x baseline (reduced scanning)
+    dispersion_weight: float = 0.10
+    dispersion_sample_s: float = 0.5
+    long_trip_s: float = 7200.0
+    long_trip_factor: float = 1.15
+    night_start_min: float = 0.0           # local minutes since midnight
+    night_end_min: float = 360.0
+    night_factor: float = 1.15
+    early_score: float = 40.0
+    drowsy_score: float = 60.0
+    severe_score: float = 80.0
+    early_repeat_s: float = 1200.0
+    drowsy_repeat_s: float = 300.0
+    severe_repeat_s: float = 120.0
 
 
 @dataclass
 class AlertConfig:
-    driver_absent_s: float = 5.0       # DRIVER_NOT_VISIBLE event ...
-    driver_absent_alert_s: float = 10.0  # ... audible
-    alert_cooldown_s: float = 4.0
-    drowsiness_cooldown_s: float = 30.0
-    ack_suppress_s: float = 30.0       # driver acknowledged (button / key): the acknowledged alert type stays silent this long (Euro NCAP allows suppression after acknowledgment)
-    ack_abuse_count: int = 3           # acknowledgements beyond this many within ack_abuse_window_s are ignored
-    ack_abuse_window_s: float = 120.0
-    driver_absent_repeat_s: float = 30.0  # DRIVER_NOT_VISIBLE re-voiced at this interval while the face stays absent
-    microsleep_needs_calibration: bool = True  # MICROSLEEP is voiced only once the forward reference is at least PROVISIONAL (a proxy for "driving" when the speed is unknown); SLEEP / EYES_CLOSED always
-    speed_gate_kmh: float = 10.0       # when the vehicle speed is known and below this, only DRIVER_NOT_VISIBLE and closure alerts are voiced (Euro NCAP: distraction warnings from 20 km/h, learning allowed below)
-    eyes_unreadable_s: float = 10.0    # face present but the eyes unmeasurable this long -> EYES_UNREADABLE (info, once per episode)
+    """Spec "Alert policy" and "Anti-annoyance rules"."""
+
+    warning_beeps_s: float = 3.0           # a fatigue warning plays its two-tone pattern this long
+    critical_step_s: float = 2.0           # Tier 3 gets louder every this ...
+    critical_levels: int = 4               # ... over this many steps
+    critical_clear_s: float = 1.0          # Tier 3 stops after eyes open + on-road this long
+    advisory_repeat_s: float = 600.0       # Tier 1: at most one per type in this
+    warmup_s: float = 60.0                 # first minute of a drive: only Tier 3 and D1 (zones widened)
+    shadow_mode: bool = False              # alerts computed and logged, never sounded (validation stage 3)
+
+
+@dataclass
+class LogConfig:
+    feature_rate_hz: float = 10.0          # feature records logged at most this often
+    fatigue_timeline_s: float = 60.0
+
+
+SECTIONS = ("front_end", "vehicle", "quality", "timing", "smoothing", "context", "calibration", "zone_learning",
+            "distraction", "drowsiness", "fatigue", "alerts", "log")
 
 
 @dataclass
 class DmsConfig:
     front_end: FrontEndConfig = field(default_factory=FrontEndConfig)
+    vehicle: VehicleConfig = field(default_factory=VehicleConfig)
+    quality: QualityConfig = field(default_factory=QualityConfig)
+    timing: TimingConfig = field(default_factory=TimingConfig)
+    smoothing: SmoothingConfig = field(default_factory=SmoothingConfig)
+    context: ContextConfig = field(default_factory=ContextConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
-    attention: AttentionConfig = field(default_factory=AttentionConfig)
+    zone_learning: ZoneLearningConfig = field(default_factory=ZoneLearningConfig)
+    distraction: DistractionConfig = field(default_factory=DistractionConfig)
     drowsiness: DrowsinessConfig = field(default_factory=DrowsinessConfig)
+    fatigue: FatigueConfig = field(default_factory=FatigueConfig)
     alerts: AlertConfig = field(default_factory=AlertConfig)
+    log: LogConfig = field(default_factory=LogConfig)
     zones: list[Zone] = field(default_factory=default_zones)
 
-    # --- serialisation -------------------------------------------------------------
+    # ------------------------------------------------------------------ validation
+    def validate(self) -> "DmsConfig":
+        v = self.vehicle
+        if v.driver_side not in ("LHD", "RHD"):
+            raise ValueError(f"vehicle.driver_side must be LHD or RHD, got {v.driver_side!r}")
+        if v.sensitivity not in ("low", "normal", "high"):
+            raise ValueError(f"vehicle.sensitivity must be low / normal / high, got {v.sensitivity!r}")
+        if v.units not in ("kmh", "mph"):
+            raise ValueError(f"vehicle.units must be kmh or mph, got {v.units!r}")
+        if self.front_end.extraction not in ("mesh_roi", "task_graph"):
+            raise ValueError("front_end.extraction must be mesh_roi or task_graph")
+        d = self.drowsiness
+        if not 0.0 < d.closed_openness < d.open_openness < 1.0:
+            raise ValueError("drowsiness: need 0 < closed_openness < open_openness < 1")
+        if not d.microsleep_s < d.sleep_s < d.unresponsive_s:
+            raise ValueError("drowsiness: need microsleep_s < sleep_s < unresponsive_s")
+        c = self.calibration
+        if not c.radius_min_deg <= c.default_radius_deg <= c.radius_max_deg:
+            raise ValueError("calibration: default_radius_deg must lie within [radius_min_deg, radius_max_deg]")
+        if not c.collect_s <= c.max_collect_s:
+            raise ValueError("calibration: collect_s must not exceed max_collect_s")
+        f = self.fatigue
+        if not f.early_score < f.drowsy_score < f.severe_score:
+            raise ValueError("fatigue: need early < drowsy < severe scores")
+        if self.smoothing.median_max_samples < 1 or self.smoothing.median_max_samples > 16:
+            raise ValueError("smoothing.median_max_samples must be 1..16")
+        names = [z.name for z in self.zones]
+        if len(set(names)) != len(names) or "OTHER" in names:
+            raise ValueError("zone names must be unique and OTHER is reserved")
+        for z in self.zones:
+            if z.category not in CATEGORIES or z.drain not in DRAIN_GROUPS or z.shape not in SHAPES:
+                raise ValueError(f"zone {z.name}: bad category / drain / shape")
+            if (z.category == ON_ROAD) != (z.drain == DRAIN_NONE):
+                raise ValueError(f"zone {z.name}: on-road zones (and only they) have drain 'none'")
+            if len(z.name) > 23:
+                raise ValueError(f"zone {z.name}: names are at most 23 characters")
+        circles = [z for z in self.zones if z.shape == SHAPE_CIRCLE]
+        if len(circles) != 1 or circles[0].category != ON_ROAD:
+            raise ValueError("exactly one circle zone (the on-road road centre) is required")
+        if len(self.zones) > 15:
+            raise ValueError("at most 15 zones (+ OTHER: the C engine's fixed table)")
+        return self
+
+    # ------------------------------------------------------------------ JSON
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
-    def to_json(self, path: Path | str) -> None:
-        Path(path).write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+    def to_json(self, path: str | Path | None = None) -> str:
+        text = json.dumps(self.to_dict(), indent=2)
+        if path is not None:
+            Path(path).write_text(text + "\n", encoding="utf-8")
+        return text
 
     @classmethod
-    def from_dict(cls, value: dict[str, Any]) -> "DmsConfig":
-        return _from_dict(cls, value)
+    def from_dict(cls, data: dict[str, Any]) -> "DmsConfig":
+        return cls().update(data).validate()
 
     @classmethod
-    def from_json(cls, path: Path | str) -> "DmsConfig":
+    def from_json(cls, path: str | Path) -> "DmsConfig":
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
-    def validate(self) -> None:
-        a, c, d = self.attention, self.calibration, self.drowsiness
-        if a.driver_side not in ("left", "right"):
-            raise ValueError("attention.driver_side must be 'left' or 'right'")
-        if not (0.0 < d.close_enter < d.close_exit <= 1.0):
-            raise ValueError("drowsiness.close_enter < close_exit in (0, 1]")
-        if not (self.front_end.focal_scale > 0.0 and self.front_end.max_dt_s > 0.0):
-            raise ValueError("front_end.focal_scale and max_dt_s must be positive")
-        if self.front_end.extraction not in ("mesh_roi", "task_graph"):
-            raise ValueError("front_end.extraction must be 'mesh_roi' or 'task_graph'")
-        if c.tau_short_s >= c.tau_long_s:
-            raise ValueError("calibration.tau_short_s must be shorter than tau_long_s")
-        if a.long_glance_s <= a.glance_gap_tolerance_s:
-            raise ValueError("attention.long_glance_s must exceed glance_gap_tolerance_s")
-        if not (0.0 < a.look_down_exit_deg <= a.look_down_deg and 0.0 < a.look_up_exit_deg <= a.look_up_deg):
-            raise ValueError("attention: 0 < look_*_exit_deg <= look_*_deg")
-        if not (0.0 <= a.look_filter_s <= 5.0 and a.lateral_head_min_deg >= 0.0):
-            raise ValueError("attention: look_filter_s in [0, 5] and lateral_head_min_deg >= 0")
-        if not (a.long_glance_s <= a.long_glance_mirror_s and a.lateral_glance_moving_s <= a.lateral_glance_s):
-            raise ValueError("attention: long_glance_s <= long_glance_mirror_s and lateral_glance_moving_s <= lateral_glance_s")
-        if not (0.0 <= d.closure_deep_fraction <= 1.0 and d.perclos_long_window_s > d.perclos_window_s and d.perclos_long_bucket_s > 0.0):
-            raise ValueError("drowsiness: closure_deep_fraction in [0, 1], perclos_long_window_s > perclos_window_s, bucket > 0")
-        if not (d.score_drowsy_exit < d.score_drowsy <= d.score_severe_exit < d.score_severe and d.perclos_severe_exit < d.perclos_severe):
-            raise ValueError("drowsiness: exit thresholds must sit below the entry thresholds")
-        names = [z.name for z in self.zones]
-        if len(names) != len(set(names)):
-            raise ValueError("zone names must be unique")
-        if not any(z.kind == "road" for z in self.zones):
-            raise ValueError("a 'road' zone is required")
+    def update(self, data: dict[str, Any]) -> "DmsConfig":
+        """Apply a partial override: nested sections or dotted keys.  Unknown keys raise."""
 
-
-def _from_dict(cls, value):
-    if is_dataclass(cls) and isinstance(value, dict):
-        kwargs = {}
-        for f in fields(cls):
-            if f.name not in value:
-                continue
-            v = value[f.name]
-            if f.name == "zones":
-                kwargs[f.name] = [Zone(**{k: (tuple(x) if isinstance(x, list) else x) for k, x in z.items()}) for z in v]
-            elif is_dataclass(f.type) if isinstance(f.type, type) else False:
-                kwargs[f.name] = _from_dict(f.type, v)
-            elif isinstance(v, dict):
-                sub = {"front_end": FrontEndConfig, "calibration": CalibrationConfig, "attention": AttentionConfig,
-                       "drowsiness": DrowsinessConfig, "alerts": AlertConfig}.get(f.name)
-                kwargs[f.name] = _from_dict(sub, v) if sub is not None else v
-            elif isinstance(v, list) and not isinstance(v, str):
-                kwargs[f.name] = tuple(v)
+        for key, value in data.items():
+            if key == "zones":
+                self.zones = [Zone(**z) if isinstance(z, dict) else z for z in value]
+            elif "." in key:
+                self.set(key, value)
             else:
-                kwargs[f.name] = v
-        return cls(**kwargs)
-    return value
+                section = getattr(self, key, None) if key in SECTIONS else None
+                if section is None:
+                    raise KeyError(f"unknown config section {key!r}")
+                if not isinstance(value, dict):
+                    raise TypeError(f"config section {key!r} must be an object")
+                for k, v in value.items():
+                    self.set(f"{key}.{k}", v)
+        return self
+
+    def set(self, dotted: str, value: Any) -> None:
+        section_name, _, name = dotted.partition(".")
+        section = getattr(self, section_name, None) if section_name in SECTIONS else None
+        if section is None or name not in {f.name for f in fields(section)}:
+            raise KeyError(f"unknown config key {dotted!r}")
+        current = getattr(section, name)
+        if isinstance(current, bool):
+            value = bool(value)
+        elif isinstance(current, int):
+            value = int(value)
+        elif isinstance(current, float):
+            value = NAN if value is None else float(value)
+        elif isinstance(current, str):
+            value = str(value)
+        setattr(section, name, value)
+
+    def numeric_items(self) -> list[tuple[str, float]]:
+        """Every numeric / boolean leaf as ``(dotted key, value)``: the C engine's runtime table."""
+
+        out: list[tuple[str, float]] = []
+        for name in SECTIONS:
+            section = getattr(self, name)
+            for g in fields(section):
+                v = getattr(section, g.name)
+                if isinstance(v, (bool, int, float)):
+                    out.append((f"{name}.{g.name}", float(v)))
+        return out
+
+    # ------------------------------------------------------------------ derived
+    def budget_scale(self) -> float:
+        s = self.vehicle.sensitivity
+        d = self.distraction
+        return d.sensitivity_low if s == "low" else d.sensitivity_high if s == "high" else 1.0
 
 
-DEFAULT = DmsConfig()
+def finite(x: float | None) -> bool:
+    return x is not None and math.isfinite(x)

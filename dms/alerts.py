@@ -1,206 +1,127 @@
-"""Event and alert vocabulary shared by every rule module and the alert arbiter."""
+"""Event vocabulary and alert tiers (spec "Alert policy").
+
+Every rule emits ``Event`` records; the alert manager (``dms/alert_manager.py``) decides what
+the driver hears.  The order of ``EventType`` is the C enum's order (``dms_config_gen.h`` is
+generated from this file by ``tools/gen_config_header.py``).
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import Enum, IntEnum
 
 
-class Severity(Enum):
-    INFO = 0        # logged / displayed, never audible
-    WARNING = 1     # audible once (short tone)
-    CRITICAL = 2    # audible, repeating while it persists
+class Tier(IntEnum):
+    LOG = 0         # trip summary / event log only
+    ADVISORY = 1    # one soft chime (+ a voice / text line in the app), plays once
+    WARNING = 2     # two-tone beep repeating every 1 s
+    CRITICAL = 3    # loud rising tone, continuous, louder every 2 s
 
 
 class EventType(Enum):
-    # attention (docs/DESIGN.md §5)
-    OFF_ROAD_GLANCE = "OFF_ROAD_GLANCE"          # A1: far-off zone or beyond the per-axis limits
-    PHONE_PATTERN = "PHONE_PATTERN"              # A1: repeated quick glances toward the lap / centre stack
-    LONG_GLANCE = "LONG_GLANCE"                  # A2: single glance off the road >= 3 s (4 s at mirrors / cluster)
-    PROLONGED_STARE = "PROLONGED_STARE"          # A2: >= 6 s
-    VATS_DISTRACTION = "VATS_DISTRACTION"        # A3: >= 10 s off road within 30 s
-    ATTENTION_BUFFER_EMPTY = "ATTENTION_BUFFER_EMPTY"  # A4: AttenD buffer reached 0
-    GAZE_CONCENTRATION = "GAZE_CONCENTRATION"    # A5: cognitive-load proxy (info)
-    NO_MIRROR_CHECK = "NO_MIRROR_CHECK"          # A5: info
-    HEAD_TURNED = "HEAD_TURNED"                  # A6
-    HEAD_DOWN = "HEAD_DOWN"                      # A6
-    # drowsiness (§6)
-    BLINK = "BLINK"                              # info (statistics)
-    PROLONGED_CLOSURE = "PROLONGED_CLOSURE"      # 0.5-1.5 s (audible from 1.0 s)
-    MICROSLEEP = "MICROSLEEP"                    # >= 1.5 s (Euro NCAP microsleep 1-2 s)
-    SLEEP = "SLEEP"                              # >= 3 s (Euro NCAP sleep)
-    EYES_CLOSED = "EYES_CLOSED"                  # >= 6 s (Euro NCAP unresponsive)
-    SLOW_BLINKS = "SLOW_BLINKS"
-    DROWSY = "DROWSY"                            # PERCLOS / score level 1
-    SEVERE_DROWSY = "SEVERE_DROWSY"              # level 2
-    YAWN = "YAWN"
-    FREQUENT_YAWNING = "FREQUENT_YAWNING"
+    # Tier 3 (spec F1-F3, D4)
+    MICROSLEEP = "MICROSLEEP"                    # F1: both eyes closed >= 1 s (detail "nod": a nod with closed eyes)
+    SLEEP = "SLEEP"                              # F2: closed >= 3 s
+    UNRESPONSIVE = "UNRESPONSIVE"                # F3 / D4: closed >= 6 s ("eyes_closed") or no on-road gaze 3 s after an alert ("no_return")
+    # Tier 2
+    LONG_GLANCE = "LONG_GLANCE"                  # D1: attention buffer empty (detail = zone)
+    VATS = "VATS"                                # D2: >= 10 s non-driving gaze within 30 s
+    FATIGUE_DROWSY = "FATIGUE_DROWSY"            # fatigue score 60-79 (repeats every 5 min)
+    FATIGUE_SEVERE = "FATIGUE_SEVERE"            # fatigue score >= 80 or F4 (repeats every 2 min)
+    # Tier 1
+    FATIGUE_EARLY = "FATIGUE_EARLY"              # fatigue score 40-59 (once per 20 min)
+    PHONE_PATTERN = "PHONE_PATTERN"              # D3: >= 3 lap glances of >= 1 s within 30 s
+    REPEATED_DISTRACTION = "REPEATED_DISTRACTION"  # anti-annoyance 8: 3 Tier-2 distraction warnings in 10 min
+    MONITORING_LIMITED = "MONITORING_LIMITED"    # quality gate: no usable face for 10 s at speed (Euro NCAP notice)
+    # Tier 0 (logged only)
+    GLANCE = "GLANCE"                            # an off-road glance longer than 2 s ended (detail = zone, value = s)
+    LOOK_BACK = "LOOK_BACK"                      # the face was lost right after a fast head turn: counted as far lateral
+    YAWN = "YAWN"                                # value = count added (1, or 0.5 for a covered yawn)
     HEAD_NOD = "HEAD_NOD"
-    # system (§7)
-    DRIVER_NOT_VISIBLE = "DRIVER_NOT_VISIBLE"
-    CALIBRATION_PROVISIONAL = "CALIBRATION_PROVISIONAL"
-    CALIBRATION_CONFIRMED = "CALIBRATION_CONFIRMED"
-    RECALIBRATED = "RECALIBRATED"
-    REFERENCE_STALE = "REFERENCE_STALE"
-    DRIVER_CHANGE = "DRIVER_CHANGE"
-    CAMERA_MOVED = "CAMERA_MOVED"
-    # appended (the C enum mirrors this order; keep <= 32 types: the C active_mask is a uint32)
-    EYES_UNREADABLE = "EYES_UNREADABLE"          # face present, eyes not measurable (sunglasses): head-only mode (info)
-    DROWSINESS_RECOVERED = "DROWSINESS_RECOVERED"  # the drowsiness level returned to ALERT after sustained recovery (info)
+    REPEAT_MICROSLEEP = "REPEAT_MICROSLEEP"      # F4
+    GAZE_CONCENTRATION = "GAZE_CONCENTRATION"    # cognitive indicator: PRC high and gaze SD low over 60 s
+    NO_SCANNING = "NO_SCANNING"                  # cognitive indicator: no glance off the road centre for 15 s at speed
+    FATIGUE_LEVEL = "FATIGUE_LEVEL"              # the fatigue level changed (detail = new level, value = score)
+    CALIBRATED = "CALIBRATED"                    # Stage 1 passed (value = radius)
+    CALIBRATION_LOW_CONFIDENCE = "CALIBRATION_LOW_CONFIDENCE"  # 3 min without a confident mode
+    CALIBRATION_RESET = "CALIBRATION_RESET"      # manual / button recalibration
+    CAMERA_BUMP = "CAMERA_BUMP"                  # head pose and face box jumped together: Stage 1 restarts
+    DRIVER_CHANGE = "DRIVER_CHANGE"              # a different face / seat position after a gap: fresh calibration
+    PROFILE_MATCHED = "PROFILE_MATCHED"          # warm start from a stored profile (detail = profile id)
+    ZONE_LEARNED = "ZONE_LEARNED"                # a mirror zone was reshaped from the driver's fixations
+    NUISANCE_TAG = "NUISANCE_TAG"                # the driver tagged the last alert as wrong (detail = its type)
+    MONITORING_RESTORED = "MONITORING_RESTORED"
 
 
-# higher = more urgent; the arbiter voices the highest active audible alert
-PRIORITY: dict[EventType, int] = {
-    EventType.EYES_CLOSED: 100,
-    EventType.SLEEP: 98,
-    EventType.MICROSLEEP: 95,
-    EventType.SEVERE_DROWSY: 90,
-    EventType.PROLONGED_STARE: 85,
-    EventType.LONG_GLANCE: 80,
-    EventType.PHONE_PATTERN: 75,
-    EventType.VATS_DISTRACTION: 70,
-    EventType.ATTENTION_BUFFER_EMPTY: 68,
-    EventType.OFF_ROAD_GLANCE: 65,
-    EventType.HEAD_DOWN: 60,
-    EventType.HEAD_TURNED: 55,
-    EventType.DROWSY: 50,
-    EventType.FREQUENT_YAWNING: 45,
-    EventType.PROLONGED_CLOSURE: 40,
-    EventType.SLOW_BLINKS: 35,
-    EventType.DRIVER_NOT_VISIBLE: 30,
-    EventType.HEAD_NOD: 20,
-    EventType.YAWN: 15,
-    EventType.GAZE_CONCENTRATION: 10,
-    EventType.NO_MIRROR_CHECK: 8,
-    EventType.RECALIBRATED: 5,
-    EventType.CAMERA_MOVED: 5,
-    EventType.DRIVER_CHANGE: 5,
-    EventType.REFERENCE_STALE: 4,
-    EventType.CALIBRATION_CONFIRMED: 3,
-    EventType.CALIBRATION_PROVISIONAL: 2,
-    EventType.EYES_UNREADABLE: 6,
-    EventType.DROWSINESS_RECOVERED: 3,
-    EventType.BLINK: 0,
+TIER: dict[EventType, Tier] = {
+    EventType.MICROSLEEP: Tier.CRITICAL,
+    EventType.SLEEP: Tier.CRITICAL,
+    EventType.UNRESPONSIVE: Tier.CRITICAL,
+    EventType.LONG_GLANCE: Tier.WARNING,
+    EventType.VATS: Tier.WARNING,
+    EventType.FATIGUE_DROWSY: Tier.WARNING,
+    EventType.FATIGUE_SEVERE: Tier.WARNING,
+    EventType.FATIGUE_EARLY: Tier.ADVISORY,
+    EventType.PHONE_PATTERN: Tier.ADVISORY,
+    EventType.REPEATED_DISTRACTION: Tier.ADVISORY,
+    EventType.MONITORING_LIMITED: Tier.ADVISORY,
 }
 
-SEVERITY: dict[EventType, Severity] = {
-    EventType.EYES_CLOSED: Severity.CRITICAL,
-    EventType.SLEEP: Severity.CRITICAL,
-    EventType.MICROSLEEP: Severity.CRITICAL,
-    EventType.SEVERE_DROWSY: Severity.CRITICAL,
-    EventType.PROLONGED_STARE: Severity.CRITICAL,
-    EventType.LONG_GLANCE: Severity.WARNING,
-    EventType.PHONE_PATTERN: Severity.WARNING,
-    EventType.VATS_DISTRACTION: Severity.WARNING,
-    EventType.ATTENTION_BUFFER_EMPTY: Severity.WARNING,
-    EventType.OFF_ROAD_GLANCE: Severity.INFO,      # statistics only: the audible single-glance alert is LONG_GLANCE
-    EventType.HEAD_DOWN: Severity.WARNING,
-    EventType.HEAD_TURNED: Severity.WARNING,
-    EventType.DROWSY: Severity.WARNING,
-    EventType.FREQUENT_YAWNING: Severity.WARNING,
-    EventType.PROLONGED_CLOSURE: Severity.WARNING,
-    EventType.SLOW_BLINKS: Severity.INFO,
-    EventType.DRIVER_NOT_VISIBLE: Severity.WARNING,
-    EventType.HEAD_NOD: Severity.INFO,
-    EventType.YAWN: Severity.INFO,
-    EventType.GAZE_CONCENTRATION: Severity.INFO,
-    EventType.NO_MIRROR_CHECK: Severity.INFO,
-    EventType.RECALIBRATED: Severity.INFO,
-    EventType.CAMERA_MOVED: Severity.INFO,
-    EventType.DRIVER_CHANGE: Severity.INFO,
-    EventType.REFERENCE_STALE: Severity.INFO,
-    EventType.CALIBRATION_CONFIRMED: Severity.INFO,
-    EventType.CALIBRATION_PROVISIONAL: Severity.INFO,
-    EventType.EYES_UNREADABLE: Severity.INFO,
-    EventType.DROWSINESS_RECOVERED: Severity.INFO,
-    EventType.BLINK: Severity.INFO,
-}
+DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS})
+FATIGUE_WARNINGS = frozenset({EventType.FATIGUE_DROWSY, EventType.FATIGUE_SEVERE})
 
+# the voice / text line the app plays after the tone (the ESP32 only has the buzzer)
 MESSAGE: dict[EventType, str] = {
-    EventType.OFF_ROAD_GLANCE: "Eyes far off the road",
-    EventType.PHONE_PATTERN: "Repeated glances down - phone use?",
-    EventType.LONG_GLANCE: "Eyes off the road too long",
-    EventType.PROLONGED_STARE: "Look back at the road!",
-    EventType.VATS_DISTRACTION: "Too much time looking away",
-    EventType.ATTENTION_BUFFER_EMPTY: "Attention buffer empty",
-    EventType.GAZE_CONCENTRATION: "Fixed stare - stay engaged",
-    EventType.NO_MIRROR_CHECK: "No mirror check for a while",
-    EventType.HEAD_TURNED: "Head turned away from the road",
-    EventType.HEAD_DOWN: "Head down",
-    EventType.BLINK: "blink",
-    EventType.PROLONGED_CLOSURE: "Eyes closing",
-    EventType.MICROSLEEP: "Microsleep - eyes open!",
-    EventType.SLEEP: "Asleep - WAKE UP!",
-    EventType.EYES_CLOSED: "EYES CLOSED - WAKE UP!",
-    EventType.SLOW_BLINKS: "Slow blinks",
-    EventType.DROWSY: "Drowsiness detected - take a break",
-    EventType.SEVERE_DROWSY: "Severe drowsiness - stop driving",
-    EventType.YAWN: "Yawn",
-    EventType.FREQUENT_YAWNING: "Frequent yawning - take a break",
-    EventType.HEAD_NOD: "Head nod",
-    EventType.DRIVER_NOT_VISIBLE: "Driver not visible",
-    EventType.CALIBRATION_PROVISIONAL: "Forward reference provisional",
-    EventType.CALIBRATION_CONFIRMED: "Forward reference confirmed",
-    EventType.RECALIBRATED: "Forward reference re-calibrated",
-    EventType.REFERENCE_STALE: "Forward reference stale",
-    EventType.DRIVER_CHANGE: "Driver change suspected",
-    EventType.CAMERA_MOVED: "Camera or seat moved",
-    EventType.EYES_UNREADABLE: "Eyes not visible - head-only monitoring",
-    EventType.DROWSINESS_RECOVERED: "Alertness recovered",
+    EventType.MICROSLEEP: "Wake up! Your eyes closed.",
+    EventType.SLEEP: "Wake up! Eyes closed.",
+    EventType.UNRESPONSIVE: "Wake up! Look at the road!",
+    EventType.LONG_GLANCE: "Eyes on the road.",
+    EventType.VATS: "Too much time looking away from the road.",
+    EventType.FATIGUE_DROWSY: "You seem drowsy. Stop for a break at the next safe place.",
+    EventType.FATIGUE_SEVERE: "You are very drowsy. Stop driving as soon as it is safe.",
+    EventType.FATIGUE_EARLY: "Signs of tiredness. Consider a break.",
+    EventType.PHONE_PATTERN: "Looks like phone use. Keep your eyes on the road.",
+    EventType.REPEATED_DISTRACTION: "Several long glances away. Keep your eyes on the road.",
+    EventType.MONITORING_LIMITED: "Driver monitoring is blocked. Check the camera view.",
 }
 
-# sound pattern names the apps map to tones / buzzer patterns
-SOUND: dict[EventType, str] = {
-    # four sound classes a driver can learn (Euro NCAP asks only that microsleep / sleep be
-    # distinct and more urgent than distraction): critical = siren, distraction = double high,
-    # drowsiness = double low, system = single low
-    EventType.EYES_CLOSED: "siren",
-    EventType.SLEEP: "siren",
-    EventType.MICROSLEEP: "siren",
-    EventType.SEVERE_DROWSY: "double_low",
-    EventType.DROWSY: "double_low",
-    EventType.FREQUENT_YAWNING: "double_low",
-    EventType.PROLONGED_STARE: "double_high",
-    EventType.LONG_GLANCE: "double_high",
-    EventType.PHONE_PATTERN: "double_high",
-    EventType.VATS_DISTRACTION: "double_high",
-    EventType.ATTENTION_BUFFER_EMPTY: "double_high",
-    EventType.OFF_ROAD_GLANCE: "double_high",
-    EventType.HEAD_DOWN: "double_high",
-    EventType.HEAD_TURNED: "double_high",
-    EventType.DRIVER_NOT_VISIBLE: "single_low",
-}
+SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL = 0, 1, 2, 3
+SOUND_NAMES = ("none", "chime", "warning", "critical")
+
+
+def tier_of(event_type: EventType) -> Tier:
+    return TIER.get(event_type, Tier.LOG)
 
 
 @dataclass
 class Event:
-    """One rule outcome.  ``t_start`` is when the condition began, ``t`` when the event was
-    emitted (usually when the threshold was crossed), ``value`` a rule-specific number
-    (duration in seconds, PERCLOS, count ...), ``detail`` a short label (zone name ...)."""
+    """One rule outcome.  ``t`` is when it was emitted, ``t_start`` when its condition began,
+    ``value`` a rule-specific number (seconds, count, score ...), ``detail`` a short label
+    (zone name, level ...).  ``audible`` is set by the alert manager; ``clip`` asks the
+    device to save an event clip (Warning / Critical)."""
 
     type: EventType
     t: float
     t_start: float
     value: float = 0.0
     detail: str = ""
+    audible: bool = False
+    clip: bool = False
     extra: dict = field(default_factory=dict)
 
     @property
-    def severity(self) -> Severity:
-        return SEVERITY.get(self.type, Severity.INFO)
-
-    @property
-    def priority(self) -> int:
-        return PRIORITY.get(self.type, 0)
+    def tier(self) -> Tier:
+        return tier_of(self.type)
 
     @property
     def message(self) -> str:
-        return MESSAGE.get(self.type, self.type.value)
-
-    @property
-    def sound(self) -> str | None:
-        return SOUND.get(self.type)
+        return MESSAGE.get(self.type, "")
 
     def to_dict(self) -> dict:
-        return {"type": self.type.value, "t": round(self.t, 3), "t_start": round(self.t_start, 3),
-                "value": round(float(self.value), 4), "detail": self.detail, "severity": self.severity.name, **self.extra}
+        d = {"type": self.type.value, "t": round(self.t, 3), "t_start": round(self.t_start, 3),
+             "value": round(float(self.value), 4), "detail": self.detail, "tier": int(self.tier),
+             "audible": bool(self.audible)}
+        if self.clip:
+            d["clip"] = True
+        d.update(self.extra)
+        return d

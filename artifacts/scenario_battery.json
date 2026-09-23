@@ -1,0 +1,831 @@
+[
+ {
+  "scenario": "normal driving 10 min (blinks, scanning)",
+  "expected": "no audible alert",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": []
+   },
+   "15.0": {
+    "pass": true,
+    "audible": []
+   },
+   "10.0": {
+    "pass": true,
+    "audible": []
+   },
+   "5.0": {
+    "pass": true,
+    "audible": []
+   },
+   "2.0": {
+    "pass": true,
+    "audible": []
+   },
+   "1.0": {
+    "pass": true,
+    "audible": []
+   },
+   "0.5": {
+    "pass": true,
+    "audible": []
+   },
+   "0.2": {
+    "pass": true,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "mirror check 1.5 s x 20",
+  "expected": "no audible alert",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": []
+   },
+   "15.0": {
+    "pass": true,
+    "audible": []
+   },
+   "10.0": {
+    "pass": true,
+    "audible": []
+   },
+   "5.0": {
+    "pass": true,
+    "audible": []
+   },
+   "2.0": {
+    "pass": true,
+    "audible": []
+   },
+   "1.0": {
+    "pass": true,
+    "audible": []
+   },
+   "0.5": {
+    "pass": true,
+    "audible": []
+   },
+   "0.2": {
+    "pass": true,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "instrument cluster 2 s x 10",
+  "expected": "no audible alert",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": []
+   },
+   "15.0": {
+    "pass": true,
+    "audible": []
+   },
+   "10.0": {
+    "pass": true,
+    "audible": []
+   },
+   "5.0": {
+    "pass": true,
+    "audible": []
+   },
+   "2.0": {
+    "pass": true,
+    "audible": []
+   },
+   "1.0": {
+    "pass": true,
+    "audible": []
+   },
+   "0.5": {
+    "pass": true,
+    "audible": []
+   },
+   "0.2": {
+    "pass": true,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "infotainment glance 2.0 s",
+  "expected": "no audible alert",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": []
+   },
+   "15.0": {
+    "pass": true,
+    "audible": []
+   },
+   "10.0": {
+    "pass": true,
+    "audible": []
+   },
+   "5.0": {
+    "pass": true,
+    "audible": []
+   },
+   "2.0": {
+    "pass": true,
+    "audible": []
+   },
+   "1.0": {
+    "pass": true,
+    "audible": []
+   },
+   "0.5": {
+    "pass": true,
+    "audible": []
+   },
+   "0.2": {
+    "pass": true,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "infotainment glance 3.5 s",
+  "expected": "LONG_GLANCE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.5": {
+    "pass": false,
+    "audible": []
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "infotainment glance 4.5 s",
+  "expected": "LONG_GLANCE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.5": {
+    "pass": false,
+    "audible": []
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "lap / phone glance 3.0 s",
+  "expected": "LONG_GLANCE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.5": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "texting: 5 lap glances of 1.5 s within 30 s",
+  "expected": "PHONE_PATTERN",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "PHONE_PATTERN"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "PHONE_PATTERN"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "PHONE_PATTERN"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "PHONE_PATTERN"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "PHONE_PATTERN"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "PHONE_PATTERN"
+    ]
+   },
+   "0.5": {
+    "pass": false,
+    "audible": []
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "passenger look 5 s",
+  "expected": "LONG_GLANCE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.5": {
+    "pass": false,
+    "audible": []
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "long stare at the centre stack 8 s (no return)",
+  "expected": "UNRESPONSIVE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "0.5": {
+    "pass": false,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.2": {
+    "pass": false,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   }
+  }
+ },
+ {
+  "scenario": "eye closure 0.4 s x 20 (slow blinks)",
+  "expected": "no audible alert",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": []
+   },
+   "15.0": {
+    "pass": true,
+    "audible": []
+   },
+   "10.0": {
+    "pass": true,
+    "audible": []
+   },
+   "5.0": {
+    "pass": true,
+    "audible": []
+   },
+   "2.0": {
+    "pass": true,
+    "audible": []
+   },
+   "1.0": {
+    "pass": true,
+    "audible": []
+   },
+   "0.5": {
+    "pass": true,
+    "audible": []
+   },
+   "0.2": {
+    "pass": true,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "microsleep 1.5 s",
+  "expected": "MICROSLEEP",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP"
+    ]
+   },
+   "1.0": {
+    "pass": false,
+    "audible": []
+   },
+   "0.5": {
+    "pass": false,
+    "audible": []
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "sleep 4 s",
+  "expected": "SLEEP",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP"
+    ]
+   },
+   "0.5": {
+    "pass": false,
+    "audible": []
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "eyes closed 20 s",
+  "expected": "UNRESPONSIVE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   },
+   "0.5": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   },
+   "0.2": {
+    "pass": true,
+    "audible": [
+     "FATIGUE_DROWSY",
+     "MICROSLEEP",
+     "SLEEP",
+     "UNRESPONSIVE"
+    ]
+   }
+  }
+ },
+ {
+  "scenario": "yawn 3 s",
+  "expected": "YAWN",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": []
+   },
+   "15.0": {
+    "pass": true,
+    "audible": []
+   },
+   "10.0": {
+    "pass": true,
+    "audible": []
+   },
+   "5.0": {
+    "pass": true,
+    "audible": []
+   },
+   "2.0": {
+    "pass": true,
+    "audible": []
+   },
+   "1.0": {
+    "pass": true,
+    "audible": []
+   },
+   "0.5": {
+    "pass": true,
+    "audible": []
+   },
+   "0.2": {
+    "pass": true,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "talking 20 s",
+  "expected": "no audible alert",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": []
+   },
+   "15.0": {
+    "pass": true,
+    "audible": []
+   },
+   "10.0": {
+    "pass": true,
+    "audible": []
+   },
+   "5.0": {
+    "pass": true,
+    "audible": []
+   },
+   "2.0": {
+    "pass": true,
+    "audible": []
+   },
+   "1.0": {
+    "pass": true,
+    "audible": []
+   },
+   "0.5": {
+    "pass": true,
+    "audible": []
+   },
+   "0.2": {
+    "pass": true,
+    "audible": []
+   }
+  }
+ },
+ {
+  "scenario": "looking down at the phone with lowered lids 5 s",
+  "expected": "LONG_GLANCE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "1.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "0.5": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.2": {
+    "pass": false,
+    "audible": []
+   }
+  }
+ }
+]

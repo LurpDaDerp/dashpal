@@ -1,0 +1,26 @@
+{
+ "sessions": 75,
+ "drivers": 28,
+ "signature_len": 10,
+ "same_driver": {
+  "median": 1.205,
+  "p90": 2.646,
+  "max": 5.881
+ },
+ "other_drivers": {
+  "p1": 2.05,
+  "p5": 2.839,
+  "median": 5.532
+ },
+ "auc": 0.9761,
+ "profile_match": {
+  "threshold": 2.0,
+  "same_accepted": 0.806,
+  "other_accepted": 0.0085
+ },
+ "change_signature": {
+  "threshold": 4.0,
+  "same_flagged": 0.03,
+  "other_flagged": 0.801
+ }
+}

@@ -1,476 +1,290 @@
 {
- "aggregate": {
-  "sessions": 3,
-  "hours": 0.20590740740740737,
-  "confirmed_share": 1.0,
-  "t_provisional_median_s": 19.000000000000085,
-  "t_confirmed_median_s": 90.69999999999996,
-  "ref_err_mean_deg": 0.5868952290442863,
-  "ref_err_median_deg": 0.6902333330780751,
-  "ref_err_p90_deg": 0.9061297568029821,
-  "err_at_60s_mean": 1.7058324418115332,
-  "dc_bias_mean_deg": 4.731481611817024,
-  "stability_max_mean_deg": 0.9096471929354566,
-  "recalibrated_total": 0,
-  "gaze_mae_deg": 7.675997842959245,
-  "glance_P": 1.0,
-  "glance_R": 0.38461538461538464,
-  "glance_F1": 0.5555555555555556,
-  "glance_pred": 5,
-  "glance_true": 13,
-  "glance_R_yaw_visible": 0.4166666666666667,
-  "glance_true_yaw": 12,
-  "far_P": NaN,
-  "far_R": NaN,
-  "far_F1": NaN,
-  "far_pred": 0,
-  "far_true": 0,
-  "audible_per_hour": 33.99586293731451,
-  "false_alarms_per_hour": 0.0,
-  "false_alarm_share": 0.0
- },
- "sessions": [
+ "runs": [
   {
-   "session": "Subject01_1_data",
-   "subject": "Subject01",
-   "frames": 1162,
-   "covered_s": 252.96666666666664,
-   "t_provisional_s": 16.1,
-   "t_confirmed_s": 105.46666666666668,
-   "final_confidence": "CONFIRMED",
-   "ref_err_deg": 0.1103484913205747,
-   "dc_bias_deg": 3.7251039275698345,
-   "err_at_30s": 0.9048847213752451,
-   "err_at_60s": 0.2270413417406356,
-   "err_at_120s": 0.22958848534307336,
-   "err_at_180s": 0.09248691831788157,
-   "err_at_240s": 0.21032380119887933,
-   "stability_max_deg": 0.3398370875782698,
-   "stability_mean_deg": 0.22424504325253655,
-   "recalibrated": 0,
-   "gaze_mae_deg": 6.12740805822361,
-   "glance_pred": 1,
-   "glance_true": 3,
-   "glance_pred_matched": 1,
-   "glance_true_matched": 1,
-   "glance_true_yaw": 3,
-   "glance_true_yaw_matched": 1,
-   "far_pred": 0,
-   "far_true": 0,
-   "far_pred_matched": 0,
-   "far_true_matched": 0,
-   "audible_attention": 1,
-   "false_alarms": 0,
-   "concentration": 0.8064304264742794,
-   "label_mode_yaw": -0.5242639088818919,
-   "label_mode_pitch": 3.480957458860047,
-   "ref_yaw": 0.308025548951548,
-   "ref_pitch": -0.1365140114209709,
-   "usable_fraction": 0.9870912220309811
+   "assumed_speed_kmh": 50.0,
+   "sessions": 75,
+   "covered_hours": 7.549,
+   "engine_frames_per_s": 10216,
+   "quality_share": {
+    "TRACKING": 0.9878,
+    "LOST": 0.0034,
+    "HEAD_ONLY": 0.0088
+   },
+   "calibrated_sessions": 75,
+   "time_to_calibrated_s": {
+    "median": 82.6,
+    "p90": 107.8
+   },
+   "centre_error_deg": {
+    "mean": 0.9,
+    "median": 0.66,
+    "p90": 1.9
+   },
+   "radius_deg": {
+    "median": 8.81,
+    "min": 8.0,
+    "max": 11.72
+   },
+   "audible_per_hour_total": 2.385,
+   "audible_per_hour": {
+    "FATIGUE_DROWSY": 0.132,
+    "LONG_GLANCE": 1.722,
+    "MICROSLEEP": 0.132,
+    "UNRESPONSIVE": 0.265,
+    "VATS": 0.132
+   },
+   "distraction_alert_classes": {
+    "true_offroad": 9,
+    "label_uncertain": 2,
+    "engine": 3
+   },
+   "engine_error_alerts_per_hour": 0.397,
+   "alerts": [
+    {
+     "session": "Subject01_1_data",
+     "t": 95.3,
+     "type": "LONG_GLANCE",
+     "zone": "OTHER",
+     "true_rel": [
+      42.2,
+      -4.6
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject01_2_data",
+     "t": 291.2,
+     "type": "LONG_GLANCE",
+     "zone": "DRIVER_MIRROR",
+     "true_rel": [
+      -18.4,
+      2.2
+     ],
+     "true_zone": "FORWARD_ROAD",
+     "class": "label_uncertain"
+    },
+    {
+     "session": "Subject04_3_data",
+     "t": 154.4,
+     "type": "LONG_GLANCE",
+     "zone": "OTHER",
+     "true_rel": [
+      43.7,
+      2.1
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject04_3_data",
+     "t": 157.8,
+     "type": "VATS",
+     "zone": "",
+     "true_rel": [
+      34.7,
+      2.3
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject07_2_data",
+     "t": 192.6,
+     "type": "LONG_GLANCE",
+     "zone": "REARVIEW_MIRROR",
+     "true_rel": [
+      27.3,
+      -2.7
+     ],
+     "true_zone": "FORWARD_ROAD",
+     "class": "engine"
+    },
+    {
+     "session": "Subject07_3_data",
+     "t": 306.8,
+     "type": "LONG_GLANCE",
+     "zone": "REARVIEW_MIRROR",
+     "true_rel": [
+      35.7,
+      -1.4
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject09_2_data",
+     "t": 294.5,
+     "type": "LONG_GLANCE",
+     "zone": "REARVIEW_MIRROR",
+     "true_rel": [
+      28.6,
+      6.2
+     ],
+     "true_zone": "REARVIEW_MIRROR",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject11_1_data",
+     "t": 445.5,
+     "type": "LONG_GLANCE",
+     "zone": "OTHER",
+     "true_rel": [
+      44.6,
+      -1.6
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject12_3_data",
+     "t": 50.6,
+     "type": "LONG_GLANCE",
+     "zone": "REARVIEW_MIRROR",
+     "true_rel": [
+      43.7,
+      1.7
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject16_2_data",
+     "t": 462.3,
+     "type": "LONG_GLANCE",
+     "zone": "OTHER",
+     "true_rel": [
+      37.1,
+      1.0
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject17_2_data",
+     "t": 68.7,
+     "type": "LONG_GLANCE",
+     "zone": "DRIVER_MIRROR",
+     "true_rel": [
+      -9.6,
+      -0.6
+     ],
+     "true_zone": "ROAD_CENTRE",
+     "class": "label_uncertain"
+    },
+    {
+     "session": "Subject17_2_data",
+     "t": 375.5,
+     "type": "LONG_GLANCE",
+     "zone": "OTHER",
+     "true_rel": [
+      38.1,
+      -3.0
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject19_1_data",
+     "t": 116.1,
+     "type": "LONG_GLANCE",
+     "zone": "OTHER",
+     "true_rel": [
+      29.4,
+      0.4
+     ],
+     "true_zone": "FORWARD_ROAD",
+     "class": "engine"
+    },
+    {
+     "session": "Subject28_3_data",
+     "t": 215.6,
+     "type": "LONG_GLANCE",
+     "zone": "REARVIEW_MIRROR",
+     "true_rel": [
+      21.7,
+      -7.8
+     ],
+     "true_zone": "FORWARD_ROAD",
+     "class": "engine"
+    }
+   ]
   },
   {
-   "session": "Subject01_2_data",
-   "subject": "Subject01",
-   "frames": 392,
-   "covered_s": 92.19999999999996,
-   "t_provisional_s": 19.000000000000085,
-   "t_confirmed_s": 90.69999999999996,
-   "final_confidence": "CONFIRMED",
-   "ref_err_deg": 0.9601038627342089,
-   "dc_bias_deg": 6.145728740050101,
-   "err_at_30s": 1.4075161057320562,
-   "err_at_60s": 1.681112253574641,
-   "stability_max_deg": NaN,
-   "stability_mean_deg": NaN,
-   "recalibrated": 0,
-   "gaze_mae_deg": 10.100332772037838,
-   "glance_pred": 0,
-   "glance_true": 2,
-   "glance_pred_matched": 0,
-   "glance_true_matched": 0,
-   "glance_true_yaw": 2,
-   "glance_true_yaw_matched": 0,
-   "far_pred": 0,
-   "far_true": 0,
-   "far_pred_matched": 0,
-   "far_true_matched": 0,
-   "audible_attention": 0,
-   "false_alarms": 0,
-   "concentration": 0.7131631668055776,
-   "label_mode_yaw": -1.4710634100963347,
-   "label_mode_pitch": 4.482186494568495,
-   "ref_yaw": -0.919883030594505,
-   "ref_pitch": -1.3054447903466126,
-   "usable_fraction": 0.9744897959183674
-  },
-  {
-   "session": "Subject01_3_data",
-   "subject": "Subject01",
-   "frames": 1884,
-   "covered_s": 396.0999999999999,
-   "t_provisional_s": 46.29999999999999,
-   "t_confirmed_s": 87.49999999999997,
-   "final_confidence": "CONFIRMED",
-   "ref_err_deg": 0.6902333330780751,
-   "dc_bias_deg": 4.323612167831136,
-   "err_at_30s": 2.988236421996648,
-   "err_at_60s": 3.209343730119323,
-   "err_at_120s": 1.7788764266767054,
-   "err_at_180s": 1.7055078422973942,
-   "err_at_240s": 0.9972105779909635,
-   "stability_max_deg": 1.4794572982926435,
-   "stability_mean_deg": 0.8436412303197578,
-   "recalibrated": 0,
-   "gaze_mae_deg": 6.800252698616289,
-   "glance_pred": 4,
-   "glance_true": 8,
-   "glance_pred_matched": 4,
-   "glance_true_matched": 4,
-   "glance_true_yaw": 7,
-   "glance_true_yaw_matched": 4,
-   "far_pred": 0,
-   "far_true": 0,
-   "far_pred_matched": 0,
-   "far_true_matched": 0,
-   "audible_attention": 6,
-   "false_alarms": 0,
-   "concentration": 0.7441104286535748,
-   "label_mode_yaw": -0.48585646378489855,
-   "label_mode_pitch": 4.4800133004662825,
-   "ref_yaw": 0.6503443648061307,
-   "ref_pitch": 0.6398119189366155,
-   "usable_fraction": 0.9872611464968153
+   "assumed_speed_kmh": 30.0,
+   "sessions": 75,
+   "covered_hours": 7.549,
+   "engine_frames_per_s": 9056,
+   "quality_share": {
+    "TRACKING": 0.9878,
+    "LOST": 0.0034,
+    "HEAD_ONLY": 0.0088
+   },
+   "calibrated_sessions": 75,
+   "time_to_calibrated_s": {
+    "median": 82.6,
+    "p90": 107.8
+   },
+   "centre_error_deg": {
+    "mean": 0.9,
+    "median": 0.66,
+    "p90": 1.9
+   },
+   "radius_deg": {
+    "median": 8.81,
+    "min": 8.0,
+    "max": 11.72
+   },
+   "audible_per_hour_total": 0.662,
+   "audible_per_hour": {
+    "FATIGUE_DROWSY": 0.132,
+    "LONG_GLANCE": 0.265,
+    "MICROSLEEP": 0.132,
+    "VATS": 0.132
+   },
+   "distraction_alert_classes": {
+    "true_offroad": 2,
+    "engine": 1
+   },
+   "engine_error_alerts_per_hour": 0.132,
+   "alerts": [
+    {
+     "session": "Subject04_3_data",
+     "t": 157.2,
+     "type": "LONG_GLANCE",
+     "zone": "OTHER",
+     "true_rel": [
+      41.7,
+      1.5
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject04_3_data",
+     "t": 157.8,
+     "type": "VATS",
+     "zone": "",
+     "true_rel": [
+      34.7,
+      2.3
+     ],
+     "true_zone": "OTHER",
+     "class": "true_offroad"
+    },
+    {
+     "session": "Subject28_3_data",
+     "t": 218.4,
+     "type": "LONG_GLANCE",
+     "zone": "REARVIEW_MIRROR",
+     "true_rel": [
+      25.7,
+      -2.8
+     ],
+     "true_zone": "FORWARD_ROAD",
+     "class": "engine"
+    }
+   ]
   }
- ],
- "config": {
-  "front_end": {
-   "focal_scale": 0.75,
-   "tta": false,
-   "min_in_frame_fraction": 0.9,
-   "stat_warmup_frames": 30,
-   "stat_window_s": 120.0,
-   "stat_hist_lo": -0.2,
-   "stat_hist_hi": 0.2,
-   "stat_hist_bin": 0.0025,
-   "gaze_median_window_s": 0.15,
-   "gaze_max_age_s": 1.0,
-   "dt_clip_period_factor": 2.5,
-   "max_dt_s": 0.5
-  },
-  "calibration": {
-   "yaw_range": [
-    -70.0,
-    70.0
-   ],
-   "pitch_range": [
-    -50.0,
-    50.0
-   ],
-   "bin_deg": 1.0,
-   "smooth_sigma_bins": 1.5,
-   "search_sigma_deg": 4.0,
-   "refine_radius_deg": 5.0,
-   "max_reference_rate_deg_s": 0.1,
-   "long_jump_persist_s": 60.0,
-   "tau_long_s": 300.0,
-   "tau_short_s": 45.0,
-   "max_head_speed_deg_s": 40.0,
-   "min_in_frame_fraction": 0.95,
-   "iris_band_x": 0.03,
-   "iris_sigma_x": 0.03,
-   "iris_band_y": 0.02,
-   "iris_sigma_y": 0.02,
-   "min_weight": 0.05,
-   "head_sigma_deg": 10.0,
-   "head_weight_floor": 0.15,
-   "tau_head_s": 120.0,
-   "head_mode_min_s": 15.0,
-   "concentration_radius_deg": 5.0,
-   "provisional_min_s": 15.0,
-   "provisional_min_concentration": 0.5,
-   "confirmed_min_s": 60.0,
-   "confirmed_min_concentration": 0.55,
-   "confirmed_agreement_deg": 3.0,
-   "recal_shift_deg": 6.0,
-   "recal_persist_s": 60.0,
-   "recal_min_concentration": 0.35,
-   "recal_min_admitted_fraction": 0.6,
-   "recal_agree_deg": 8.0,
-   "absent_stale_s": 60.0,
-   "stale_agree_deg": 6.0,
-   "stale_revalidate_s": 20.0,
-   "fast_replace_min_s": 15.0,
-   "geometry_iod_change": 0.25,
-   "geometry_center_shift": 0.15,
-   "geometry_persist_s": 10.0,
-   "stat_jump_eye_widths": 0.02
-  },
-  "attention": {
-   "image_right_is_driver_left": true,
-   "driver_side": "left",
-   "provisional_margin_deg": 5.0,
-   "rel_yaw_gain": 1.0,
-   "rel_pitch_gain": 1.0,
-   "hard_left_deg": 60.0,
-   "hard_down_deg": -30.0,
-   "hard_up_deg": 30.0,
-   "far_glance_confirm_s": 0.4,
-   "far_glance_alert_s": 1.0,
-   "phone_pattern_count": 3,
-   "phone_pattern_window_s": 30.0,
-   "long_glance_s": 3.0,
-   "long_glance_mirror_s": 4.0,
-   "glance_gap_tolerance_s": 0.3,
-   "escalation_s": 2.0,
-   "stare_s": 6.0,
-   "vats_window_s": 30.0,
-   "vats_offroad_s": 10.0,
-   "vats_mirror_ignore_s": 1.0,
-   "attend_buffer_s": 2.0,
-   "attend_mirror_delay_s": 1.0,
-   "attend_refill_latency_s": 0.1,
-   "prc_window_s": 60.0,
-   "prc_cone_deg": 8.0,
-   "prc_concentration": 0.92,
-   "prc_max_sd_deg": 3.0,
-   "mirror_check_s": 300.0,
-   "head_turn_deg": 35.0,
-   "head_down_deg": 20.0,
-   "head_rule_s": 2.0,
-   "head_rule_audible_s": 4.0,
-   "head_mode_min_s": 15.0
-  },
-  "drowsiness": {
-   "ear_open_percentile": 50.0,
-   "ear_window_s": 120.0,
-   "ear_closed_ratio": 0.35,
-   "ear_hist_lo": 0.0,
-   "ear_hist_hi": 0.8,
-   "ear_hist_bin": 0.005,
-   "close_enter": 0.3,
-   "close_exit": 0.5,
-   "eyes_open_threshold": 0.5,
-   "perclos_closed": 0.2,
-   "blink_min_s": 0.06,
-   "blink_max_s": 0.5,
-   "long_blink_s": 0.4,
-   "prolonged_closure_s": 0.5,
-   "prolonged_closure_alert_s": 1.0,
-   "microsleep_s": 1.5,
-   "sleep_s": 3.0,
-   "eyes_closed_s": 6.0,
-   "microsleep_repeat_s": 2.0,
-   "closure_head_turn_deg": 45.0,
-   "closure_min_frames_low_rate": 3,
-   "blink_window_s": 60.0,
-   "slow_blink_mean_s": 0.4,
-   "slow_blink_min_count": 5,
-   "perclos_window_s": 60.0,
-   "perclos_min_usable_s": 30.0,
-   "perclos_drowsy": 0.15,
-   "perclos_severe": 0.3,
-   "yawn_mar": 0.6,
-   "yawn_mar_exit": 0.4,
-   "yawn_min_s": 1.5,
-   "yawn_max_s": 12.0,
-   "yawn_count": 3,
-   "yawn_window_s": 600.0,
-   "nod_drop_deg": 15.0,
-   "nod_drop_s": 1.0,
-   "nod_recover_s": 3.0,
-   "nod_count": 2,
-   "nod_window_s": 300.0,
-   "score_drowsy": 50.0,
-   "score_severe": 75.0,
-   "ear_open_prior": 0.3,
-   "ear_near_ratio": 0.85,
-   "stream_gap_s": 1.0,
-   "stream_gap_factor": 3.0,
-   "ear_seed_s": 2.0,
-   "ear_open_floor": 0.2,
-   "ear_closed_window_s": 600.0,
-   "ear_closed_min_mass": 5.0,
-   "ear_closed_max_ratio": 0.6,
-   "blink_rate_min_elapsed_s": 10.0,
-   "slow_blink_repeat_s": 60.0,
-   "frequent_yawn_repeat_s": 60.0,
-   "nod_baseline_window_s": 30.0,
-   "nod_near_deg": 5.0,
-   "drowsy_repeat_s": 30.0,
-   "score_window_s": 600.0,
-   "score_perclos_gain": 250.0,
-   "score_long_blink_share": 20.0,
-   "score_yawn": 12.0,
-   "score_nod": 15.0,
-   "score_microsleep": 40.0
-  },
-  "alerts": {
-   "driver_absent_s": 5.0,
-   "driver_absent_alert_s": 10.0,
-   "alert_cooldown_s": 4.0,
-   "drowsiness_cooldown_s": 30.0,
-   "ack_suppress_s": 30.0,
-   "ack_abuse_count": 3,
-   "ack_abuse_window_s": 120.0,
-   "driver_absent_repeat_s": 30.0,
-   "microsleep_needs_calibration": true,
-   "speed_gate_kmh": 10.0
-  },
-  "zones": [
-   {
-    "name": "ROAD",
-    "kind": "road",
-    "left": [
-     15.0,
-     15.0
-    ],
-    "up": [
-     10.0,
-     10.0
-    ],
-    "ellipse": true,
-    "center_up": 0.0
-   },
-   {
-    "name": "ROAD_WIDE",
-    "kind": "road_wide",
-    "left": [
-     22.0,
-     22.0
-    ],
-    "up": [
-     14.0,
-     14.0
-    ],
-    "ellipse": true,
-    "center_up": 0.0
-   },
-   {
-    "name": "REARVIEW_MIRROR",
-    "kind": "mirror",
-    "left": [
-     -45.0,
-     -15.0
-    ],
-    "up": [
-     5.0,
-     25.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "LEFT_MIRROR",
-    "kind": "mirror",
-    "left": [
-     35.0,
-     75.0
-    ],
-    "up": [
-     -15.0,
-     5.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "RIGHT_MIRROR",
-    "kind": "mirror",
-    "left": [
-     -80.0,
-     -40.0
-    ],
-    "up": [
-     -15.0,
-     5.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "CLUSTER",
-    "kind": "instrument",
-    "left": [
-     -20.0,
-     20.0
-    ],
-    "up": [
-     -32.0,
-     -12.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "CENTER_STACK",
-    "kind": "secondary",
-    "left": [
-     -55.0,
-     -15.0
-    ],
-    "up": [
-     -40.0,
-     -12.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "LAP",
-    "kind": "far",
-    "left": [
-     -30.0,
-     30.0
-    ],
-    "up": [
-     null,
-     -32.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "PASSENGER",
-    "kind": "far",
-    "left": [
-     -95.0,
-     -40.0
-    ],
-    "up": [
-     -12.0,
-     15.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "DRIVER_WINDOW",
-    "kind": "far",
-    "left": [
-     75.0,
-     null
-    ],
-    "up": [
-     -20.0,
-     20.0
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   },
-   {
-    "name": "UP",
-    "kind": "far",
-    "left": [
-     null,
-     null
-    ],
-    "up": [
-     25.0,
-     null
-    ],
-    "ellipse": false,
-    "center_up": 0.0
-   }
-  ]
- }
+ ]
 }

@@ -1,0 +1,595 @@
+"""Feature streams shared by the rule tests (tests/test_engine.py) and the C parity test
+(tests/test_c_core_parity.py).
+
+Every scenario of test_engine.py is built here once: ``build_*`` functions return the stream a
+test replays (``Stream``: frames, the config it runs with, and the API calls made between
+frames); the multi-drive scenarios return one ``Stream`` per drive.  ``engine_streams()`` lists
+all of them for the parity test, together with low-frame-rate resamplings and seeded fuzz
+streams (random glances, closures, face losses, speed changes, NaN inputs, timestamp jumps).
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+
+from scenarios import Driver
+
+from dms.config import DmsConfig
+from dms.features import FrameInput
+from dms.util import angles_to_vector, reference_rotation
+
+
+@dataclass
+class Stream:
+    frames: list[FrameInput]
+    cfg: DmsConfig | None = None
+    # (frame index, "tag" | "recal", t): DmsCore.tag_last_alert / force_recalibration before that frame
+    actions: list[tuple[int, str, float]] = field(default_factory=list)
+    end_t: float = math.nan            # the drive's end time (Driver.t after the last frame)
+
+
+@dataclass
+class Drives:
+    """Consecutive drives of one driver: the profile exported after each drive (now = its index
+    + 1) warm-starts the next; ``end_trip`` runs zone learning at the end of every drive."""
+
+    drives: list[Stream]
+    end_trip: bool = False
+
+
+def calibrated_driver(fps: float = 100.0, speed: float = 60.0, seed: int = 3, **kw) -> Driver:
+    d = Driver(fps=fps, speed=speed, seed=seed, noise=0.0, blinks=False, **kw)
+    d.road(75.0)
+    return d
+
+
+def _stream(d: Driver, cfg: DmsConfig | None = None) -> Stream:
+    return Stream(d.frames, cfg, end_t=d.t)
+
+
+def _recentre(d: Driver, dyaw: float) -> None:
+    d.centre = (d.centre[0] + dyaw, d.centre[1])
+    d.rot = reference_rotation(angles_to_vector(*d.centre))
+
+
+# ------------------------------------------------------------------ calibration
+def build_stage1_mode() -> Stream:
+    d = Driver(fps=30, centre=(14.0, -8.0), seed=5)
+    d.road(40)
+    d.glance(-40, 0, 3)      # a mirror glance must not pull the centre (mode, not mean)
+    d.road(40)
+    return _stream(d)
+
+
+def build_provisional() -> Stream:
+    return _stream(Driver(fps=30, seed=6).road(20))
+
+
+def build_no_learning_below_20_kmh() -> Stream:
+    return _stream(Driver(fps=30, speed=10.0, seed=7).road(90))
+
+
+def build_low_confidence() -> Stream:
+    d = Driver(fps=10, seed=8)
+    for _ in range(40):      # alternate between two far-apart directions: no dominant mode
+        d.road(2.5)
+        d.glance(40, -20, 2.5)
+    return _stream(d)
+
+
+def build_ema_drift() -> Stream:
+    d = calibrated_driver(fps=20)
+    _recentre(d, 5.0)        # the driver's forward gaze shifts 5 deg for good
+    d.road(120)
+    return _stream(d)
+
+
+def build_camera_bump(bump: float = 10.0) -> Stream:
+    d = Driver(fps=10, seed=9, noise=0.3)
+    d.road(120)
+    _recentre(d, bump)
+    d.head_base = (d.head_base[0] + bump, d.head_base[1])
+    cfg = DmsConfig()
+    k = cfg.front_end.focal_scale * math.pi / 180.0
+    d.box = (d.box[0] + k * bump, d.box[1])
+    d.road(60)
+    return _stream(d, cfg)
+
+
+def build_head_turn_not_bump() -> Stream:
+    d = Driver(fps=10, seed=10)
+    d.road(100)
+    d.glance(-45, 0, 25, head_share=0.9)      # a 25-s look out of the side window, box does not move
+    d.road(30)
+    return _stream(d)
+
+
+def build_stop(seed: int, new_driver: bool) -> Stream:
+    d = Driver(fps=10, seed=seed)
+    d.road(90)
+    d.lost(12, speed=0.0)
+    if new_driver:
+        d.signature = [s * 1.06 for s in d.signature]     # a different face shape
+        d.iod = 0.10
+    d.road(20, speed=0.0)
+    return _stream(d)
+
+
+def build_warm_start(other_driver: bool) -> Drives:
+    """Drive 1 (seed 13 / 15, 90 s), then drive 2 (seed 14 / 16) warm-started from its profile."""
+
+    d = Driver(fps=10, seed=15 if other_driver else 13)
+    d.road(90)
+    sig = [s * 1.08 for s in d.signature] if other_driver else None
+    d2 = Driver(fps=10, seed=16 if other_driver else 14, signature=sig)
+    d2.road(30 if other_driver else 40)
+    return Drives([_stream(d), _stream(d2)])
+
+
+# ------------------------------------------------------------------ distraction
+def build_glance(yaw, pitch, seconds, speed=60.0, head_share=0.5, cfg=None, **kw) -> Stream:
+    d = calibrated_driver(speed=speed if speed >= 20.0 else 60.0, **kw)
+    d.glance(yaw, pitch, seconds, head_share=head_share, speed=speed)
+    d.road(8.0, speed=speed)
+    return _stream(d, cfg)
+
+
+def shoulder_cfg() -> DmsConfig:
+    cfg = DmsConfig()
+    cfg.distraction.shoulder_head_speed_dps = 1e9      # an instantaneous synthetic turn is not a shoulder check
+    return cfg
+
+
+def low_sensitivity_cfg() -> DmsConfig:
+    cfg = DmsConfig()
+    cfg.vehicle.sensitivity = "low"
+    return cfg
+
+
+def build_shoulder_check() -> Stream:
+    d = calibrated_driver()
+    for k in range(10):                       # 0.1 s head swing at > 100 deg/s
+        d.frame(-7.5 * (k + 1), 0, head=(-7.0 * (k + 1), 0))
+    d.glance(-75, 0, 2.9 - 0.1, head_share=0.8)
+    d.road(8.0)
+    return _stream(d)
+
+
+def build_blink_hold_through() -> Stream:
+    d = calibrated_driver()
+    d.glance(30, -25, 1.8)
+    d.hold(0.3, yaw_p=30, pitch=-25, openness=0.02)
+    d.glance(30, -25, 1.0)
+    d.road(5)
+    d.hold(0.3, openness=0.02)
+    d.road(5)
+    return _stream(d)
+
+
+def build_short_return() -> Stream:
+    d = calibrated_driver()
+    d.glance(30, -25, 1.6)
+    d.hold(0.05)                          # 50 ms on the road: an artefact
+    d.glance(30, -25, 1.5)
+    d.road(5)
+    return _stream(d)
+
+
+def build_rearm() -> Stream:
+    d = calibrated_driver()
+    d.glance(30, -25, 3.3)
+    d.road(1.2)                           # refills to ~1.1 s of 3: < 50 %
+    d.glance(30, -25, 1.5)                # empties again, no second alert
+    d.road(3.0)                           # >= 50 %
+    d.glance(30, -25, 3.2)
+    d.road(5)
+    return _stream(d)
+
+
+def build_vats() -> Stream:
+    d = calibrated_driver(speed=35.0)
+    for _ in range(4):
+        d.glance(30, -25, 2.6, speed=35.0)
+        d.road(2.0, speed=35.0)
+    d.road(5, speed=35.0)
+    return _stream(d)
+
+
+def build_mirrors_vats() -> Stream:
+    d = calibrated_driver(speed=35.0)
+    for _ in range(6):
+        d.glance(-45, 0, 2.5, speed=35.0)
+        d.road(1.5, speed=35.0)
+    return _stream(d)
+
+
+def build_phone_pattern() -> Stream:
+    d = calibrated_driver(speed=35.0)
+    for _ in range(3):
+        d.glance(0, -40, 1.2, speed=35.0)
+        d.road(5, speed=35.0)
+    return _stream(d)
+
+
+def build_glance_then_road(seconds: float, road_s: float, cfg: DmsConfig | None = None) -> Stream:
+    d = calibrated_driver()
+    d.glance(30, -25, seconds)
+    d.road(road_s)
+    return _stream(d, cfg)
+
+
+def build_turn() -> Stream:
+    d = calibrated_driver()
+    d.glance(45.0, 0, 6.0, speed=25.0, yaw_rate=-15.0)   # passenger side while turning right at a junction
+    d.road(4, speed=25.0)
+    return _stream(d)
+
+
+def build_look_back() -> Stream:
+    d = calibrated_driver()
+    for k in range(10):
+        d.frame(-8.0 * (k + 1), 0, head=(-8.0 * (k + 1), 0))
+    d.lost(4.0)
+    d.road(5)
+    return _stream(d)
+
+
+def build_warmup_d1() -> Stream:
+    d = Driver(fps=30, seed=21, blinks=False, noise=0.0)
+    d.road(20)
+    d.glance(30, -25, 3.5)
+    d.road(5)
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ drowsiness
+def build_closure(seconds, openness=0.02, speed=60.0, head=None, pitch=0.0) -> Stream:
+    d = calibrated_driver(speed=speed)
+    d.hold(seconds, openness=openness, speed=speed, head=head, pitch=pitch)
+    d.road(4, speed=speed)
+    return _stream(d)
+
+
+def build_look_down(seconds, openness) -> Stream:
+    d = calibrated_driver()
+    d.look_down(seconds, openness)
+    d.road(4)
+    return _stream(d)
+
+
+def build_repeat_microsleep() -> Stream:
+    d = calibrated_driver()
+    d.closure(1.3)
+    d.road(60)
+    d.closure(1.3)
+    d.road(5)
+    return _stream(d)
+
+
+def build_low_rate_closures() -> Stream:
+    d = Driver(fps=2, seed=31, blinks=False, noise=0.0)
+    d.road(80)
+    d.closure(1.0)         # two closed frames: not counted
+    d.road(10)
+    d.closure(1.5)         # three
+    d.road(10)
+    return _stream(d)
+
+
+def build_yawn_talk_laugh() -> Stream:
+    d = calibrated_driver(fps=30)
+    d.yawn(high_s=2.5, ramp_s=1.2)
+    d.road(3)
+    d.talk(6.0)
+    d.road(3)
+    d.laugh(3.0)
+    d.road(3)
+    return _stream(d)
+
+
+def build_short_mouth_opening() -> Stream:
+    d = calibrated_driver(fps=30)
+    d.yawn(high_s=1.0, ramp_s=1.2)
+    d.road(3)
+    return _stream(d)
+
+
+def build_nod(openness: float) -> Stream:
+    d = calibrated_driver(fps=30)
+    d.nod(depth=22.0, openness=openness, low_s=0.6)
+    d.road(3)
+    return _stream(d)
+
+
+def build_slow_look_down() -> Stream:
+    d = calibrated_driver(fps=30)
+    for k in range(60):
+        d.frame(0, -0.4 * k, head=(0, -0.4 * k), openness=0.4)
+    d.road(3)
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ fatigue, alerts, zones, config
+def build_fatigue_rise() -> Stream:
+    d = Driver(fps=20, seed=41, noise=0.3)
+    d.road(620)                              # 10 min of personal baseline
+    t_end = d.t + 300
+    while d.t < t_end:                       # then 25 % of the time >= 80 % closed, in 0.6-s closures
+        d.road(1.8)
+        d.closure(0.6, openness=0.05)
+    return _stream(d)
+
+
+def build_fatigue_early(gap_s: float = 3.0) -> Stream:
+    """Milder closures than build_fatigue_rise: the score passes through Early before Drowsy."""
+
+    d = Driver(fps=20, seed=43, noise=0.3)
+    d.road(620)
+    t_end = d.t + 300
+    while d.t < t_end:
+        d.road(gap_s)
+        d.closure(0.6, openness=0.05)
+    return _stream(d)
+
+
+def build_fatigue_learning() -> Stream:
+    return _stream(Driver(fps=10, seed=42).road(300))
+
+
+def shadow_cfg() -> DmsConfig:
+    cfg = DmsConfig()
+    cfg.alerts.shadow_mode = True
+    return cfg
+
+
+def build_repeated_distraction() -> Stream:
+    d = calibrated_driver()
+    for _ in range(3):
+        d.glance(30, -25, 3.3)
+        d.road(20)
+    return _stream(d)
+
+
+def build_monitoring_limited() -> Stream:
+    d = calibrated_driver(fps=30)
+    d.lost(12)
+    d.road(5)
+    return _stream(d)
+
+
+def build_nuisance_tag() -> Stream:
+    """A LONG_GLANCE, then tag_last_alert + force_recalibration at the drive's end time, then one
+    more frame (a copy of the next frame at end + 0.01 s)."""
+
+    d = calibrated_driver()
+    d.glance(30, -25, 3.5)
+    d.road(2)
+    frames = list(d.frames)
+    t_tag = d.t
+    d.road(1)
+    extra = FrameInput(**{**d.frames[-1].__dict__, "t": d.t + 0.01})
+    return Stream(frames + [extra], None, [(len(frames), "tag", t_tag), (len(frames), "recal", t_tag)], d.t + 0.01)
+
+
+def build_mirror_drives() -> Drives:
+    drives = []
+    for drive in range(2):
+        d = Driver(fps=20, seed=50 + drive, noise=0.3)
+        d.road(80)
+        for _ in range(12):
+            d.glance(-40.0, -2.0, 0.6)       # driver-side mirror checks at (-40, -2)
+            d.road(4)
+        drives.append(_stream(d, DmsConfig()))
+    return Drives(drives, end_trip=True)
+
+
+def rhd_cfg() -> DmsConfig:
+    cfg = DmsConfig()
+    cfg.vehicle.driver_side = "RHD"
+    return cfg
+
+
+def build_rhd() -> Stream:
+    cfg = rhd_cfg()
+    d = Driver(cfg=cfg, fps=100, seed=3, noise=0.0, blinks=False)
+    d.road(75)
+    d.glance(30, -25, 3.2)       # passenger side centre stack in RHD terms
+    d.road(5)
+    return _stream(d, cfg)
+
+
+# ------------------------------------------------------------------ parity-only streams
+def build_mixed(seed: int = 60, fps: float = 10.0) -> Stream:
+    """A long varied drive (for the low-frame-rate resamplings)."""
+
+    d = Driver(fps=fps, seed=seed, noise=0.5)
+    d.road(90)
+    for k in range(6):
+        d.glance(30, -25, 3.5)
+        d.road(20)
+        d.glance(-45, 0, 1.5)
+        d.road(15)
+        d.closure(1.4 + 0.5 * k)
+        d.road(25)
+        d.glance(0, -40, 1.2 + 0.4 * k)
+        d.road(10)
+        d.yawn(high_s=3.0, ramp_s=1.0)
+        d.road(20)
+        d.lost(3.0 + 3.0 * k)
+        d.road(20)
+    return _stream(d)
+
+
+def resample(stream: Stream, fps: float) -> Stream:
+    """Keep the frames nearest a ``fps`` clock (at most one per tick)."""
+
+    out, next_t = [], -math.inf
+    for x in stream.frames:
+        if x.t >= next_t - 1e-9:
+            out.append(x)
+            next_t = x.t + 1.0 / fps
+    return Stream(out, stream.cfg, end_t=stream.end_t)
+
+
+def fuzz_cfg(rng: random.Random) -> DmsConfig:
+    cfg = DmsConfig()
+    cfg.vehicle.driver_side = rng.choice(["LHD", "RHD"])
+    cfg.vehicle.camera_mirrored = rng.random() < 0.3
+    cfg.vehicle.sensitivity = rng.choice(["low", "normal", "high"])
+    if rng.random() < 0.3:
+        cfg.vehicle.seed_yaw_deg, cfg.vehicle.seed_pitch_deg = rng.uniform(-10, 20), rng.uniform(-12, 4)
+    if rng.random() < 0.3:
+        cfg.vehicle.assumed_speed_kmh = rng.choice([-1.0, 15.0, 80.0])
+    cfg.alerts.shadow_mode = rng.random() < 0.2
+    cfg.zone_learning.run_interval_s = rng.choice([60.0, 300.0])
+    cfg.calibration.collect_s = rng.choice([30.0, 60.0])
+    return cfg
+
+
+def build_fuzz(seed: int, minutes: float = 8.0) -> Stream:
+    """Random segments with random frame rates, speeds, yaw rates, NaN inputs and clock jumps,
+    and a few force_recalibration / tag_last_alert calls."""
+
+    rng = random.Random(1000 + seed)
+    cfg = fuzz_cfg(rng)
+    d = Driver(cfg=cfg, fps=rng.choice([30.0, 15.0, 10.0, 5.0]), seed=seed, noise=rng.uniform(0.2, 1.0),
+               centre=(rng.uniform(-15, 20), rng.uniform(-12, 4)), head_base=(rng.uniform(-10, 25), rng.uniform(-10, 4)),
+               speed=rng.choice([60.0, 35.0, math.nan]))
+    d.local_min = rng.choice([math.nan, 120.0, 900.0])
+    actions: list[tuple[int, str, float]] = []
+    d.road(rng.uniform(40, 90))
+    t_stop = d.t + 60.0 * minutes
+    while d.t < t_stop:
+        r = rng.random()
+        kw = {}
+        if rng.random() < 0.3:
+            kw["speed"] = rng.choice([0.0, 12.0, 25.0, 45.0, 70.0, math.nan])
+        if rng.random() < 0.2:
+            kw["yaw_rate"] = rng.choice([-15.0, -3.0, 1.5, 5.0, 12.0, math.nan])
+        if r < 0.3:
+            d.road(rng.uniform(2, 25), **kw)
+        elif r < 0.5:
+            d.glance(rng.uniform(-90, 90), rng.uniform(-50, 20), rng.uniform(0.1, 8), head_share=rng.uniform(0.2, 0.9), **kw)
+        elif r < 0.6:
+            d.closure(rng.uniform(0.05, 7), openness=rng.choice([0.02, 0.1, 0.25, 0.4]), **kw)
+        elif r < 0.66:
+            d.lost(rng.uniform(0.2, 15), **kw)
+        elif r < 0.7:
+            d.yawn(high_s=rng.uniform(0.5, 4), ramp_s=rng.uniform(0.3, 1.5))
+        elif r < 0.73:
+            d.nod(depth=rng.uniform(10, 30), openness=rng.choice([0.02, 0.3, 0.6]))
+        elif r < 0.76:
+            d.look_down(rng.uniform(0.5, 5), rng.choice([0.05, 0.2, 0.5]))
+        elif r < 0.8:
+            d.hold(rng.uniform(0.2, 4), gaze=False, **kw)                        # no gaze this frame (HEAD_ONLY)
+        elif r < 0.83:
+            d.glance(rng.uniform(-30, 30), 0, rng.uniform(1, 6), head_share=1.0, head_offset=(rng.choice([-55.0, 55.0]), 0.0))
+        elif r < 0.86:                                                            # a timestamp jump
+            d.t += rng.choice([-0.3, -0.05, 0.7, 3.0, 45.0]) if rng.random() < 0.85 else -rng.uniform(2, 30)
+            d.road(rng.uniform(1, 5))
+        elif r < 0.88:
+            d.fps = rng.choice([30.0, 15.0, 5.0, 2.0, 0.5])
+        elif r < 0.9:
+            i = len(d.frames)
+            actions.append((i, rng.choice(["tag", "recal"]), d.t))
+        else:                                                                     # degraded inputs
+            n0 = len(d.frames)
+            d.road(rng.uniform(1, 6), **kw)
+            for x in d.frames[n0:]:
+                u = rng.random()
+                if not x.face:
+                    continue
+                if u < 0.15:
+                    x.ear_r = math.nan
+                elif u < 0.25:
+                    x.vis_l = 0.1
+                elif u < 0.35:
+                    x.det_score = rng.choice([0.3, math.nan])
+                elif u < 0.45:
+                    x.in_frame = rng.choice([0.7, 0.4])
+                elif u < 0.55:
+                    x.brightness = rng.choice([5.0, math.nan])
+                elif u < 0.65:
+                    x.sig = [math.nan if k == 3 else s for k, s in enumerate(x.sig)]
+                elif u < 0.75:
+                    x.gaze_age = rng.choice([0.3, 1.5, math.nan])
+                elif u < 0.85:
+                    x.mar = math.nan
+                    x.mouth_w = math.nan
+                else:
+                    x.gaze_yaw = math.nan
+    # the Driver writes t rounded to 1e-9; jumps backwards by < 1 s keep one stream, > 1 s start a new one
+    return Stream(d.frames, cfg, actions, d.t)
+
+
+def engine_streams() -> list[tuple[str, Stream | Drives]]:
+    """Every stream of tests/test_engine.py (same configs), then the parity-only ones."""
+
+    out: list[tuple[str, Stream | Drives]] = [
+        ("stage1_mode", build_stage1_mode()),
+        ("provisional", build_provisional()),
+        ("no_learning_below_20", build_no_learning_below_20_kmh()),
+        ("low_confidence", build_low_confidence()),
+        ("ema_drift", build_ema_drift()),
+        ("camera_bump", build_camera_bump()),
+        ("head_turn_not_bump", build_head_turn_not_bump()),
+        ("driver_change", build_stop(11, True)),
+        ("same_driver_stop", build_stop(12, False)),
+        ("warm_start", build_warm_start(False)),
+        ("other_driver", build_warm_start(True)),
+    ]
+    for args in ((30, -25, 2.99), (30, -25, 3.01), (-45, 0, 3.99), (-45, 0, 4.01), (0, -40, 2.39), (0, -40, 2.41)):
+        out.append((f"glance{args}", build_glance(*args)))
+    out += [
+        ("far_lateral_1.99", build_glance(-75, 0, 1.99, head_share=0.8, cfg=shoulder_cfg())),
+        ("far_lateral_2.01", build_glance(-75, 0, 2.01, head_share=0.8, cfg=shoulder_cfg())),
+        ("shoulder_check", build_shoulder_check()),
+        ("city_5.99", build_glance(30, -25, 5.99, speed=35.0)),
+        ("city_6.01", build_glance(30, -25, 6.01, speed=35.0)),
+        ("below_20", build_glance(30, -25, 7.0, speed=15.0)),
+        ("sens_low_3.40", build_glance(30, -25, 3.40, cfg=low_sensitivity_cfg())),
+        ("sens_low_3.51", build_glance(30, -25, 3.51, cfg=low_sensitivity_cfg())),
+        ("blink_hold", build_blink_hold_through()),
+        ("short_return", build_short_return()),
+        ("rearm", build_rearm()),
+        ("vats", build_vats()),
+        ("mirrors_vats", build_mirrors_vats()),
+        ("phone", build_phone_pattern()),
+        ("d4", build_glance_then_road(7.0, 3)),
+        ("warning_stops", build_glance_then_road(3.5, 2)),
+        ("turn", build_turn()),
+        ("look_back", build_look_back()),
+        ("warmup_d1", build_warmup_d1()),
+    ]
+    for args in ((0.99,), (1.01,), (6.2,), (5.0,), (10.0, 0.4), (1.5, 0.02, 15.0), (1.3,)):
+        out.append((f"closure{args}", build_closure(*args)))
+    for args in ((4.0, 0.2), (1.4, 0.05), (1.6, 0.05)):
+        out.append((f"look_down{args}", build_look_down(*args)))
+    out += [
+        ("repeat_microsleep", build_repeat_microsleep()),
+        ("low_rate_closures", build_low_rate_closures()),
+        ("yawn_talk_laugh", build_yawn_talk_laugh()),
+        ("short_mouth", build_short_mouth_opening()),
+        ("nod_0.4", build_nod(0.4)),
+        ("nod_0.02", build_nod(0.02)),
+        ("slow_look_down", build_slow_look_down()),
+        ("fatigue_rise", build_fatigue_rise()),
+        ("fatigue_learning", build_fatigue_learning()),
+        ("shadow", build_glance_then_road(3.5, 2, shadow_cfg())),
+        ("repeated_distraction", build_repeated_distraction()),
+        ("monitoring_limited", build_monitoring_limited()),
+        ("nuisance_tag", build_nuisance_tag()),
+        ("mirror_drives", build_mirror_drives()),
+        ("rhd", build_rhd()),
+    ]
+    mixed = build_mixed()
+    out.append(("mixed_10fps", mixed))
+    for fps in (5.0, 2.0, 0.2):
+        out.append((f"mixed_{fps:g}fps", resample(mixed, fps)))
+    out.append(("fatigue_early", build_fatigue_early()))
+    for seed in range(12):
+        out.append((f"fuzz{seed}", build_fuzz(seed, minutes=25.0 if seed < 3 else 8.0)))
+    out.append(("fuzz_drives", Drives([build_fuzz(20, 12.0), build_fuzz(21, 12.0)], end_trip=True)))
+    return out

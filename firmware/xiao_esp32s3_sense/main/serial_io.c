@@ -30,10 +30,17 @@ static void reader_task(void *arg)
         cmd_msg_t m = {CMD_NONE, 0.0f};
         if (!strcmp(line, "reset")) m.cmd = CMD_RESET;
         else if (!strcmp(line, "calib")) m.cmd = CMD_CALIB;
-        else if (!strcmp(line, "ack")) m.cmd = CMD_ACK;
+        else if (!strcmp(line, "tag")) m.cmd = CMD_TAG;
         else if (!strcmp(line, "stats")) m.cmd = CMD_STATS;
+        else if (!strcmp(line, "mute")) m.cmd = CMD_MUTE;
+        else if (!strcmp(line, "unmute")) m.cmd = CMD_UNMUTE;
+        else if (!strcmp(line, "sleep")) m.cmd = CMD_SLEEP;
+        else if (!strcmp(line, "summary")) m.cmd = CMD_SUMMARY;
         else if (!strncmp(line, "speed", 5)) { m.cmd = CMD_SPEED; m.value = (n > 5) ? strtof(line + 5, NULL) : -1.0f; }
-        else { printf("{\"error\":\"unknown command\",\"line\":\"%s\",\"commands\":[\"reset\",\"calib\",\"ack\",\"stats\",\"speed <kmh|-1>\"]}\n", line); continue; }
+        else {
+            printf("{\"error\":\"unknown command\",\"line\":\"%s\",\"commands\":[\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"speed <kmh|-1>\",\"mute\",\"unmute\",\"sleep\"]}\n", line);
+            continue;
+        }
         xQueueSend(s_cmds, &m, 0);
     }
 }
@@ -63,57 +70,62 @@ serial_cmd_t serial_io_poll(float *value)
     return CMD_NONE;
 }
 
-static const char *conf_name(dms_confidence_t c)
+static const char *QUALITY[] = {"TRACKING", "HEAD_ONLY", "LOST"};
+static const char *MODE[] = {"VALID", "HEAD", "LOOK_BACK", "NONE"};
+static const char *CAL[] = {"NONE", "PROVISIONAL", "CALIBRATED", "LOW_CONFIDENCE"};
+static const char *LEVEL[] = {"ALERT", "EARLY", "DROWSY", "SEVERE"};
+static const char *SOUND[] = {"none", "chime", "warning", "critical"};
+
+/* JSON number or null */
+static void num(char *buf, size_t cap, double v, const char *fmt)
 {
-    switch (c) { case DMS_CONF_PROVISIONAL: return "PROVISIONAL"; case DMS_CONF_CONFIRMED: return "CONFIRMED"; case DMS_CONF_STALE: return "STALE"; default: return "NONE"; }
+    if (isfinite(v)) snprintf(buf, cap, fmt, v);
+    else snprintf(buf, cap, "null");
 }
 
-static const char *level_name(dms_drowsy_level_t l)
+void serial_io_print_frame(const dms_output_t *o, const dms_config_t *cfg, const serial_frame_extra_t *x)
 {
-    switch (l) { case DMS_LEVEL_DROWSY: return "DROWSY"; case DMS_LEVEL_SEVERE: return "SEVERE"; default: return "ALERT"; }
+    char gy[16], gp[16], hy[16], hp[16], hr[16], ry[16], rp[16], cy[16], cp[16], op[16], pc[16], spd[16], yr[16], tc[16];
+    num(gy, sizeof gy, o->gaze_yaw, "%.1f"); num(gp, sizeof gp, o->gaze_pitch, "%.1f");
+    num(hy, sizeof hy, o->head_yaw, "%.1f"); num(hp, sizeof hp, o->head_pitch, "%.1f"); num(hr, sizeof hr, o->head_roll, "%.1f");
+    num(ry, sizeof ry, o->rel_yaw, "%.1f"); num(rp, sizeof rp, o->rel_pitch, "%.1f");
+    num(cy, sizeof cy, o->centre_yaw, "%.1f"); num(cp, sizeof cp, o->centre_pitch, "%.1f");
+    num(op, sizeof op, o->openness, "%.2f"); num(pc, sizeof pc, o->perclos, "%.3f");
+    num(spd, sizeof spd, o->speed_kmh, "%.1f"); num(yr, sizeof yr, x->yaw_rate, "%.1f"); num(tc, sizeof tc, x->temp_c, "%.1f");
+    const char *zone = o->zone < 0 ? "" : (o->zone < cfg->n_zones ? cfg->zones[o->zone].name : "OTHER");
+    printf("{\"t\":%.2f,\"q\":\"%s\",\"mode\":\"%s\",\"fps\":%.3f,"
+           "\"ms\":{\"cap\":%.0f,\"det\":%.0f,\"crop\":%.0f,\"mesh\":%.0f,\"gaze\":%.0f,\"core\":%.1f},\"gaze_ran\":%d,"
+           "\"gaze\":[%s,%s],\"head\":[%s,%s,%s],\"rel\":[%s,%s],\"zone\":\"%s\","
+           "\"cal\":\"%s\",\"centre\":[%s,%s],\"r\":%.1f,\"cal_progress\":%.2f,\"warmup\":%d,"
+           "\"buf\":[%.2f,%.2f],\"glance\":%.1f,\"vats\":%.1f,\"open\":%s,\"closed\":%d,\"closure\":%.1f,\"perclos\":%s,"
+           "\"fatigue\":[%.0f,\"%s\",%d],\"speed\":[%s,%d],\"yaw_rate\":%s,\"gps\":%d,\"imu\":%d,"
+           "\"sound\":\"%s\",\"crit\":%d,\"ir\":%d,\"temp\":%s}\n",
+           o->t, QUALITY[(o->quality >= 0 && o->quality < 3) ? o->quality : 2], MODE[o->gaze_mode & 3], o->fps,
+           x->cap_ms, x->det_ms, x->crop_ms, x->mesh_ms, x->gaze_ms, x->core_ms, x->gaze_ran,
+           gy, gp, hy, hp, hr, ry, rp, zone,
+           CAL[o->calib_status & 3], cy, cp, o->radius, o->calib_progress, o->warmup,
+           o->buffer_s, o->buffer_max_s, o->glance_s, o->vats_s, op, o->eyes_closed, o->closure_s, pc,
+           o->fatigue_score, LEVEL[o->fatigue_level & 3], o->fatigue_active, spd, o->speed_known, yr, x->gps_fix, x->imu,
+           SOUND[o->sound & 3], o->critical_level, x->ir_on, tc);
 }
 
 void serial_io_print_event(const dms_event_t *e)
 {
-    const char *name = ((int)e->type >= 0 && (int)e->type < DMS_EVENT_COUNT) ? DMS_EVENT_NAMES[e->type] : "?";
-    printf("{\"event\":\"%s\",\"t\":%.3f,\"t_start\":%.3f,\"value\":%.3f,\"detail\":\"%s\",\"audible\":%d,\"msg\":\"%s\"}\n",
-           name, e->t, e->t_start, e->value, e->detail, e->audible,
-           ((int)e->type >= 0 && (int)e->type < DMS_EVENT_COUNT) ? DMS_EVENT_MESSAGE[e->type] : "");
+    const char *name = (e->type >= 0 && e->type < DMS_EVENT_COUNT) ? DMS_EVENT_NAMES[e->type] : "?";
+    const char *msg = (e->type >= 0 && e->type < DMS_EVENT_COUNT) ? DMS_EVENT_MESSAGE[e->type] : "";
+    printf("{\"event\":\"%s\",\"t\":%.2f,\"t_start\":%.2f,\"value\":%.3g,\"detail\":\"%s\",\"tier\":%d,\"audible\":%d,\"clip\":%d,\"msg\":\"%s\"}\n",
+           name, e->t, e->t_start, isfinite(e->value) ? e->value : 0.0, e->detail, e->tier, e->audible, e->clip, msg);
 }
 
-static const char *glance_class_name(int c)
+void serial_io_print_summary(const dms_summary_t *s)
 {
-    switch (c) { case 0: return "forward"; case 1: return "driving_task"; case 2: return "lateral"; case 3: return "cabin"; default: return "none"; }
-}
-
-void serial_io_print_frame(const dms_output_t *out, const pipeline_result_t *pipe, float gaze_ms, float rules_ms, int gaze_ran)
-{
-    /* zone_name also covers OTHER and the head-pitch override zones LOOK_DOWN / LOOK_UP; "-" unknown */
-    const char *zone = (out->zone_kind >= 0 && out->zone_name) ? out->zone_name : "-";
-    char hpd[16];   /* head pitch deviation: JSON null while unknown (NaN is not JSON) */
-    if (isfinite(out->head_pitch_dev)) snprintf(hpd, sizeof hpd, "%.1f", out->head_pitch_dev);
-    else strcpy(hpd, "null");
-    printf("{\"t\":%.3f,\"face\":%d,\"usable\":%d,\"tracked\":%d,\"presence\":%.2f,"
-           "\"ms\":{\"cap\":%.1f,\"det\":%.1f,\"crop\":%.1f,\"mesh\":%.1f,\"gaze\":%.1f,\"rules\":%.1f},\"gaze_ran\":%d,"
-           "\"gaze\":[%.1f,%.1f],\"head\":[%.1f,%.1f,%.1f],\"ref\":[%.1f,%.1f],\"conf\":\"%s\",\"ref_s\":%.0f,\"conc\":%.2f,"
-           "\"zone\":\"%s\",\"rel\":[%.1f,%.1f],\"glance_s\":%.1f,\"buf\":%.2f,\"offroad30\":%.1f,"
-           "\"class\":\"%s\",\"exposure\":%.1f,\"glances60\":%d,\"road60\":%.2f,\"hpd\":%s,\"eyes\":%d,"
-           "\"open\":%.2f,\"perclos\":%.3f,\"perclos180\":%.3f,\"blink_pm\":%.1f,\"yawns\":%d,\"score\":%.0f,\"level\":\"%s\",\"voiced\":%s%s%s}\n",
-           out->t, out->face_present, out->gaze_usable, pipe->tracked, pipe->presence,
-           pipe->times.capture_ms, pipe->times.detect_ms, pipe->times.crop_ms, pipe->times.mesh_ms, gaze_ms, rules_ms, gaze_ran,
-           out->gaze_yaw, out->gaze_pitch, out->head_yaw, out->head_pitch, out->head_roll, out->ref_yaw, out->ref_pitch,
-           conf_name(out->confidence), out->ref_seconds, out->ref_concentration, zone, out->rel_left, out->rel_up, out->glance_s,
-           out->attention_buffer_s, out->offroad_30s,
-           glance_class_name(out->glance_class), out->exposure_60s, out->offroad_glances_60s, out->road_share_60s, hpd, out->eyes_readable,
-           out->openness, out->perclos, out->perclos_long, out->blink_rate_per_min, out->yawns_10min,
-           out->drowsiness_score, level_name(out->drowsy_level),
-           out->voiced >= 0 ? "\"" : "null", out->voiced >= 0 && out->voiced < DMS_EVENT_COUNT ? DMS_EVENT_NAMES[out->voiced] : "",
-           out->voiced >= 0 ? "\"" : "");
-}
-
-void serial_io_print_stats(void)
-{
-    printf("{\"stats\":{\"free_internal\":%u,\"free_psram\":%u,\"min_free_internal\":%u,\"largest_internal\":%u}}\n",
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    printf("{\"summary\":{\"trip_s\":%.0f,\"drive_s\":%.0f,\"attention_score\":%.1f,\"longest_glance_s\":%.1f,\"glances_over_2s\":%d,\"events\":{",
+           s->trip_s, s->drive_s, s->attention_score, s->longest_glance_s, s->glances_over_2s);
+    int first = 1;
+    for (int i = 0; i < DMS_EVENT_COUNT; ++i) {
+        if (!s->counts[i]) continue;
+        printf("%s\"%s\":[%d,%d]", first ? "" : ",", DMS_EVENT_NAMES[i], s->counts[i], s->audible[i]);
+        first = 0;
+    }
+    printf("}}}\n");
 }
