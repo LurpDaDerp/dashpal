@@ -80,6 +80,14 @@ class MonitorOutput:
     closure_s: float = 0.0
     drowsiness_score: float = 0.0
     drowsiness_level: str = "ALERT"
+    # --- behaviour rework (docs/DESIGN.md §5, §6) ---
+    glance_class: str = "none"         # forward / driving_task / lateral / cabin of the current glance, "none" when unknown
+    exposure_60s: float = 0.0          # severity-weighted off-road seconds over the last 60 s (display)
+    offroad_glances_60s: int = 0       # non-forward glances started within the last 60 s
+    road_share_60s: float | None = None  # forward share of the calibrated usable time over 60 s
+    head_pitch_dev: float = math.nan   # head pitch relative to the resting head pose (+ up)
+    perclos_long: float | None = None  # PERCLOS over the long window (180 s)
+    eyes_readable: bool = True         # False while the face is present but the eyes are unmeasurable
     events: list[Event] = field(default_factory=list)
     voiced: Event | None = None
     active_alerts: list[str] = field(default_factory=list)
@@ -218,6 +226,9 @@ class DriverMonitor:
         self.prev_head_dir: np.ndarray | None = None
         self.prev_head_t: float | None = None
         self.prev_head_dev: float | None = None
+        self.prev_head_pitch_dev: float | None = None
+        self.unreadable_since: float | None = None
+        self.unreadable_emitted = False
         self.gaze_window: deque[tuple[float, float, float]] = deque()
 
     def reset(self) -> None:
@@ -312,13 +323,17 @@ class DriverMonitor:
         out = MonitorOutput(t=t, face_present=face_present)
         self.t_last = t
 
-        # drowsiness first: it decides whether the eyes are open (gaze usability)
-        dstate = self.drowsiness.update(t, feat, self.prev_head_dev)
+        # drowsiness first: it decides whether the eyes are open (gaze usability).  It gets THIS
+        # frame's head deviation against the resting head pose learned so far: a lowered-lid look
+        # down must be recognised on the frame the lids drop, not a frame later (1 s on a slow device)
+        head_dir = getattr(feat, "head_dir", None)
+        pre_dev = self.calibration.head_deviation(head_dir) if face_present else None
+        dstate = self.drowsiness.update(t, feat, None if pre_dev is None else pre_dev[0],
+                                        head_pitch_dev=None if pre_dev is None else pre_dev[1])
         events.extend(getattr(dstate, "events", []) or [])
         eyes_open = bool(getattr(dstate, "eyes_open", True)) if face_present else False
 
         # head speed for the quality record
-        head_dir = getattr(feat, "head_dir", None)
         head_speed = 0.0
         if head_dir is not None and self.prev_head_dir is not None and self.prev_head_t is not None and t - self.prev_head_t > 1e-3:
             head_speed = angular_distance_deg(head_dir, self.prev_head_dir) / (t - self.prev_head_t)
@@ -360,9 +375,11 @@ class DriverMonitor:
             rel = self.calibration.relative_angles(filtered)
         head_dev = self.calibration.head_deviation(head_dir) if face_present else None
         self.prev_head_dev = head_dev[0] if head_dev is not None else None
+        self.prev_head_pitch_dev = head_dev[1] if head_dev is not None else None
 
         astate: AttentionState = self.attention.update(
             t, rel, quality.usable, None if head_dev is None else head_dev[0], None if head_dev is None else head_dev[1], rstate.confidence,
+            speed_kmh=self.arbiter.vehicle_speed_kmh,
         )
         events.extend(astate.events)
 
@@ -381,6 +398,22 @@ class DriverMonitor:
                 audible = absent >= cfg.alerts.driver_absent_alert_s
                 self.absent_voiced = self.absent_voiced or audible
                 events.append(Event(EventType.DRIVER_NOT_VISIBLE, t, self.last_face_t, value=absent, extra={"audible": audible}))
+
+        # eyes unreadable (sunglasses, hidden iris): the face is tracked but no eye can be measured;
+        # the gaze and closure rules are silent, only the head rules run - report it once per episode
+        eyes_readable = True
+        if face_present:
+            ear_near = float(getattr(feat, "ear_near", math.nan))
+            ear = float(getattr(feat, "ear", math.nan))
+            eyes_readable = math.isfinite(ear_near) or math.isfinite(ear)
+        if face_present and not eyes_readable:
+            if self.unreadable_since is None:
+                self.unreadable_since = t
+            if not self.unreadable_emitted and t - self.unreadable_since >= cfg.alerts.eyes_unreadable_s:
+                self.unreadable_emitted = True
+                events.append(Event(EventType.EYES_UNREADABLE, t, self.unreadable_since, value=t - self.unreadable_since))
+        else:
+            self.unreadable_since, self.unreadable_emitted = None, False
 
         if self.cfg.alerts.microsleep_needs_calibration and rstate.confidence == "NONE":
             for e in events:
@@ -411,5 +444,12 @@ class DriverMonitor:
         out.closure_s = float(getattr(dstate, "closure_duration_s", 0.0))
         out.drowsiness_score = float(getattr(dstate, "score", 0.0))
         out.drowsiness_level = str(getattr(dstate, "level", "ALERT"))
+        out.glance_class = str(getattr(astate, "glance_class", "none"))
+        out.exposure_60s = float(getattr(astate, "exposure_60s", 0.0))
+        out.offroad_glances_60s = int(getattr(astate, "offroad_glances_60s", 0))
+        out.road_share_60s = getattr(astate, "road_share_60s", None)
+        out.head_pitch_dev = head_dev[1] if head_dev is not None else math.nan
+        out.perclos_long = getattr(dstate, "perclos_long", None)
+        out.eyes_readable = eyes_readable
         out.events, out.voiced, out.active_alerts = events, voiced, active
         return out

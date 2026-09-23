@@ -34,7 +34,10 @@ from dms.replay import LBW_DENSE, LBW_FIXTURE, load_lbw, session_features  # noq
 N = 478
 MAX_EVENTS = 8
 EVENT_NAMES = [e.value for e in EventType]
-SESSIONS = ["Subject17_3_data", "Subject01_1_data", "Subject08_1_data", "Subject15_2_data", "Subject21_2_data", "Subject28_3_data"]
+SESSIONS = ["Subject17_3_data", "Subject01_1_data", "Subject08_1_data", "Subject15_2_data", "Subject21_2_data", "Subject28_3_data",
+            # real multi-second stream gaps (the attention gap hold, the drowsiness gap drop): 9 gaps > 2 s up to
+            # 24.5 s, and 34 gaps > 2 s up to 36.4 s
+            "Subject08_2_data", "Subject26_1_data"]
 WEIGHTS_F16 = ROOT / "firmware/xiao_esp32s3_sense/models/gazenet_weights_f16.bin"
 
 
@@ -62,6 +65,9 @@ class COutput(ctypes.Structure):
         ("zone_kind", ctypes.c_int), ("zone_name", ctypes.c_char_p), ("active_mask", ctypes.c_uint32), ("head_dev_deg", ctypes.c_float),
         ("calib_weight", ctypes.c_float), ("prc", ctypes.c_float), ("gaze_sd_deg", ctypes.c_float), ("blink_mean_duration_s", ctypes.c_float),
         ("yawn_active", ctypes.c_int), ("closure_s", ctypes.c_float), ("head_mode_s", ctypes.c_float), ("gaze_stale", ctypes.c_int),
+        # behaviour rework (append-only)
+        ("glance_class", ctypes.c_int), ("exposure_60s", ctypes.c_float), ("offroad_glances_60s", ctypes.c_int), ("road_share_60s", ctypes.c_float),
+        ("head_pitch_dev", ctypes.c_float), ("perclos_long", ctypes.c_float), ("eyes_readable", ctypes.c_int),
     ]
 
 
@@ -76,6 +82,7 @@ class CFeatures(ctypes.Structure):
 
 CONFIDENCE = ["NONE", "PROVISIONAL", "CONFIRMED", "STALE"]
 LEVELS = ["ALERT", "DROWSY", "SEVERE"]
+GLANCE_CLASSES = ["none", "forward", "driving_task", "lateral", "cabin"]   # C glance_class + 1
 
 
 def load_lib():
@@ -93,6 +100,7 @@ def load_lib():
     lib.dms_monitor_process_prediction.argtypes = [ctypes.c_void_p, ctypes.POINTER(CFrame), ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.POINTER(COutput)]
     lib.dms_monitor_process_features.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_float, ctypes.POINTER(COutput)]
     lib.dms_monitor_acknowledge.argtypes = [ctypes.c_void_p, ctypes.c_float]
+    lib.dms_monitor_set_vehicle_speed.argtypes = [ctypes.c_void_p, ctypes.c_float]
     assert ctypes.sizeof(COutput) == lib.dms_output_sizeof(), (ctypes.sizeof(COutput), lib.dms_output_sizeof())
     assert ctypes.sizeof(CFrame) == lib.dms_frame_sizeof()
     assert ctypes.sizeof(CFeatures) == lib.dms_features_sizeof(), (ctypes.sizeof(CFeatures), lib.dms_features_sizeof())
@@ -156,7 +164,13 @@ class CMonitor:
                 "ref_yaw": float(o.ref_yaw), "ref_pitch": float(o.ref_pitch), "rel_left": float(o.rel_left), "rel_up": float(o.rel_up),
                 "zone": o.zone_name.decode(), "buffer": float(o.attention_buffer_s), "offroad": float(o.offroad_30s), "perclos": None if o.perclos < 0 else float(o.perclos),
                 "openness": float(o.openness), "score": float(o.drowsiness_score), "level": LEVELS[o.drowsy_level], "events": events, "voiced": voiced,
-                "glance_s": float(o.glance_s), "head_dev": float(o.head_dev_deg)}
+                "glance_s": float(o.glance_s), "head_dev": float(o.head_dev_deg),
+                "glance_class": GLANCE_CLASSES[o.glance_class + 1], "exposure": float(o.exposure_60s), "glances60": int(o.offroad_glances_60s),
+                "road60": None if o.road_share_60s < 0 else float(o.road_share_60s), "hpd": float(o.head_pitch_dev),
+                "perclos_long": None if o.perclos_long < 0 else float(o.perclos_long), "eyes_readable": bool(o.eyes_readable)}
+
+    def set_vehicle_speed(self, kmh: float | None):
+        self.lib.dms_monitor_set_vehicle_speed(self.buf, -1.0 if kmh is None else float(kmh))
 
 
 def py_snapshot(out) -> dict:
@@ -167,7 +181,10 @@ def py_snapshot(out) -> dict:
             "zone": out.zone, "buffer": float(out.buffer_s), "offroad": float(out.offroad_30s), "perclos": out.perclos, "openness": float(out.openness),
             "score": float(out.drowsiness_score), "level": out.drowsiness_level, "events": events,
             "voiced": None if out.voiced is None else {"type": out.voiced.type.value, "t": float(out.voiced.t)}, "glance_s": float(out.glance_s),
-            "head_dev": float(out.head_dev_deg)}
+            "head_dev": float(out.head_dev_deg),
+            "glance_class": out.glance_class, "exposure": float(out.exposure_60s), "glances60": int(out.offroad_glances_60s),
+            "road60": None if out.road_share_60s is None else float(out.road_share_60s), "hpd": float(out.head_pitch_dev),
+            "perclos_long": out.perclos_long, "eyes_readable": bool(out.eyes_readable)}
 
 
 def f32(t: float) -> float:
@@ -222,6 +239,8 @@ class ParityAsserter:
         self.py_events, self.c_events = [], []
         self.py_voiced, self.c_voiced = [], []
         self.prev_conf = []
+        self.py_zones, self.c_zones = set(), set()
+        self.min_hpd = math.inf   # the most negative head pitch deviation both sides saw (look-down coverage)
 
     def compare(self, py: dict, c: dict):
         self.frames += 1
@@ -243,9 +262,33 @@ class ParityAsserter:
                 zc = classify(c["rel_left"], c["rel_up"], cfg.zones, 0.0 if c["confidence"] == "CONFIRMED" else cfg.attention.provisional_margin_deg).name
                 if zc != c["zone"] and c["zone"] not in ("UNKNOWN",):
                     self.zone_mismatch_far += 1
+        self.py_zones.add(py["zone"])
+        self.c_zones.add(c["zone"])
         if not (math.isnan(py["rel_left"]) or math.isnan(c["rel_left"])):
             self._track("rel_left", abs(py["rel_left"] - c["rel_left"]), t)
             self._track("rel_up", abs(py["rel_up"] - c["rel_up"]), t)
+        # behaviour-rework attention outputs (strict: a glance-class difference is excused only on a
+        # frame whose zone already differs at a boundary, which the zone check above bounds)
+        if py["glance_class"] != c["glance_class"] and py["zone"] == c["zone"]:
+            self._track("glance_class", 1.0, t)
+        self._track("exposure", abs(py["exposure"] - c["exposure"]), t)
+        self._track("glances60", abs(py["glances60"] - c["glances60"]), t)
+        if py["road60"] is not None and c["road60"] is not None:
+            self._track("road60", abs(py["road60"] - c["road60"]), t)
+        elif (py["road60"] is None) != (c["road60"] is None):
+            self._track("road60_validity", 1.0, t)
+        if math.isfinite(py["hpd"]) and math.isfinite(c["hpd"]):
+            self._track("hpd", abs(py["hpd"] - c["hpd"]), t)
+            self.min_hpd = min(self.min_hpd, py["hpd"], c["hpd"])
+        elif math.isfinite(py["hpd"]) != math.isfinite(c["hpd"]):
+            self._track("hpd_validity", 1.0, t)
+        self.test.assertEqual(py["eyes_readable"], c["eyes_readable"], f"{self.label} t={t:.2f} eyes_readable")
+        if py["perclos_long"] is not None and c["perclos_long"] is not None:
+            self._track("perclos_long", abs(py["perclos_long"] - c["perclos_long"]), t)
+        elif (py["perclos_long"] is None) != (c["perclos_long"] is None):
+            self._track("perclos_long_validity", 1.0, t)
+        if py["level"] != c["level"]:
+            self._track("level", 1.0, t)
         self._track("buffer", abs(py["buffer"] - c["buffer"]), t)
         self._track("offroad", abs(py["offroad"] - c["offroad"]), t)
         if py["perclos"] is not None and c["perclos"] is not None:
@@ -262,7 +305,13 @@ class ParityAsserter:
             self.c_voiced.append(c["voiced"])
 
     TOL = {"ref_yaw": 0.3, "ref_pitch": 0.3, "rel_left": 0.2, "rel_up": 0.2, "buffer": 0.1, "offroad": 0.3, "perclos": 0.01,
-           "perclos_validity": 0.5, "openness": 0.02, "score": 2.0}
+           "perclos_validity": 0.5, "openness": 0.02, "score": 2.0,
+           # behaviour rework: class equal; exposure like the eyes-off-road window; the glance count within
+           # one (a glance start sitting on the 60-s window edge); road share like PERCLOS; head pitch dev
+           # like the reference
+           "glance_class": 0.5, "exposure": 0.3, "glances60": 1.0, "road60": 0.01, "road60_validity": 0.5,
+           "hpd": 0.3, "hpd_validity": 0.5, "perclos_long": 0.01, "perclos_long_validity": 0.5,
+           "level": 0.5}   # the drowsiness level equal (a transition may land one frame apart)
     TRANSITION_SLACK = 3   # frames per metric allowed beyond the tolerance (threshold / bin-edge crossings under float32)
 
     def _track(self, key, value, t):
@@ -287,7 +336,8 @@ class ParityAsserter:
                               [{"type": v["type"], "t": v["t"], "detail": ""} for v in self.c_voiced])
         self.test.assertEqual((len(up), len(uc)), (0, 0), f"{self.label}: voiced alerts differ: py {up[:3]} c {uc[:3]}")
         return {"frames": self.frames, "events_py": len(self.py_events), "events_c": len(self.c_events), "voiced": len(self.py_voiced),
-                "zone_mismatch": self.zone_mismatch, "worst": {k: round(v, 4) for k, v in w.items()}, "frames_over_tol": self.over}
+                "zone_mismatch": self.zone_mismatch, "worst": {k: round(v, 4) for k, v in w.items()}, "frames_over_tol": self.over,
+                "unmatched": [len(unmatched_py), len(unmatched_c)]}
 
 
 @unittest.skipUnless(LBW_DENSE.is_file() and LBW_FIXTURE.is_file(), "LBW dense archive / prediction fixture not available")
@@ -374,9 +424,11 @@ class SyntheticRulesParityTest(unittest.TestCase):
         cls.lib = load_lib()
         cls.mean = np.asarray(load_metadata()["subject_stats"]["training_mean"], dtype=np.float64)
 
-    def _run(self, label, frames, duration_s):
+    def _run(self, label, frames, duration_s, speed_kmh: float | None = None):
         py = DriverMonitor(gaze_model=False)
         cm = CMonitor(self.lib, self.mean)
+        py.set_vehicle_speed(speed_kmh)
+        cm.set_vehicle_speed(speed_kmh)
         asserter = ParityAsserter(self, label)
         for (t, g, r, f) in frames:
             t = f32(t)
@@ -384,7 +436,59 @@ class SyntheticRulesParityTest(unittest.TestCase):
             out_py = py.process_prediction(t, g, r, f)
             out_c = cm.process_features(t, f, g, r)
             asserter.compare(py_snapshot(out_py), out_c)
+        self.last = asserter
         return asserter.finish(duration_s)
+
+    def test_behaviour_scenarios(self):
+        """The behaviour-flagging rework (docs/DESIGN.md §5): the head-pitch LOOK_DOWN / LOOK_UP
+        override (with a usable gaze, with lowered lids, hysteresis), the glance classes and their
+        limits (lateral with and without the vehicle speed, a passenger stare beyond 60 deg) and
+        the phone pattern on LAP / LOOK_DOWN dwells.  Each scenario starts with 130 s of normal
+        driving (CONFIRMED reference, resting head pose) and ends with 15 s back on the road."""
+
+        from synthetic import SyntheticDriver
+
+        fps = 30.0
+
+        def secs(d, s, **kw):
+            return [d.frame(**kw) for _ in range(int(round(s * fps)))]
+
+        def texting(d):
+            frames = []
+            for _ in range(4):   # head dropped toward the phone, eyes in the lap
+                frames += secs(d, 1.2, up=-40.0, head_up=-18.0)
+                frames += secs(d, 3.0)
+            return frames
+
+        cases = [
+            # label, seed, body, speed, zone both sides must report, event types both sides must emit, types neither may emit
+            ("lap-look-road-gaze", 11, lambda d: secs(d, 3.5, head_up=-18.0), None, "LOOK_DOWN", {"LONG_GLANCE"}, set()),
+            ("lowered-lid-look-down", 12, lambda d: secs(d, 4.0, up=-30.0, head_up=-20.0, ear=0.17), None, "LOOK_DOWN", {"LONG_GLANCE"}, set()),
+            ("look-down-hysteresis", 13, lambda d: secs(d, 1.5, head_up=-15.0) + secs(d, 2.5, head_up=-10.5) + secs(d, 2.0, head_up=-5.0)
+             + secs(d, 2.0, head_up=-10.0), None, "LOOK_DOWN", {"LONG_GLANCE"}, set()),
+            ("look-up", 14, lambda d: secs(d, 4.0, up=5.0, head_up=24.0), None, "LOOK_UP", {"LONG_GLANCE"}, set()),
+            ("lateral-13s", 15, lambda d: secs(d, 13.0, left=45.0, up=12.0), None, "OTHER", {"LONG_GLANCE"}, {"PROLONGED_STARE"}),
+            ("lateral-13s-50kmh", 15, lambda d: secs(d, 13.0, left=45.0, up=12.0), 50.0, "OTHER", {"LONG_GLANCE", "PROLONGED_STARE"}, set()),
+            ("passenger-stare", 16, lambda d: secs(d, 8.0, left=-70.0, up=10.0), None, "PASSENGER", {"LONG_GLANCE", "PROLONGED_STARE"}, set()),
+            ("texting", 17, texting, None, "LAP", {"PHONE_PATTERN"}, set()),
+        ]
+        report = {}
+        for label, seed, body, speed, zone, expect, forbid in cases:
+            with self.subTest(label):
+                d = SyntheticDriver(fps=fps, seed=seed)
+                frames = secs(d, 130.0) + body(d) + secs(d, 15.0)
+                summary = self._run(label, frames, frames[-1][0] - frames[0][0], speed_kmh=speed)
+                a = self.last
+                py_types = {e["type"] for e in a.py_events}
+                c_types = {e["type"] for e in a.c_events}
+                self.assertIn(zone, a.py_zones, f"{label}: Python never reported {zone}")
+                self.assertIn(zone, a.c_zones, f"{label}: C never reported {zone}")
+                self.assertLessEqual(expect, py_types, f"{label}: Python events {sorted(py_types)}")
+                self.assertLessEqual(expect, c_types, f"{label}: C events {sorted(c_types)}")
+                self.assertFalse(forbid & (py_types | c_types), f"{label}: forbidden events present")
+                summary["voiced_types"] = sorted({v["type"] for v in a.py_voiced})
+                report[label] = summary
+        print("\nsynthetic behaviour-rework parity:", json.dumps(report, indent=1))
 
     def test_calibration_scenarios(self):
         from synthetic import SyntheticDriver
@@ -427,6 +531,49 @@ class SyntheticRulesParityTest(unittest.TestCase):
             frames = [(f.t, None, None, f) for f in stream]
             summary = self._run(name, frames, frames[-1][0] - frames[0][0])
             print(f"synthetic {name} parity:", json.dumps(summary))
+
+    def test_drowsiness_rework_streams(self):
+        """The drowsiness rework (docs/DESIGN.md §6) on the drowsiness-only generators of
+        tools/synth_streams.py (head_pitch 0 = the resting pose; the features carry the head
+        direction), at 30 and 5 Hz: the look-down guard (lowered lids while looking down), nodding
+        off (a closure at the baseline pose, then the head drops), open-eye head dips (no nods),
+        drowsiness with recovery (level hysteresis, DROWSINESS_RECOVERED; a severe variant) and one
+        bad minute (the 180-s PERCLOS keeps the level at ALERT).  A steady forward gaze (5 / -3 deg
+        with 2-deg noise) goes with every frame: the calibration learns the resting head pose only
+        from usable-gaze frames, and without it the monitor would never pass a head pitch
+        deviation to the drowsiness rules.  Strict: the ordinary tolerances, no relaxation."""
+
+        import synth_streams as S
+        from dms.util import angles_to_vector
+
+        generators = [
+            ("look-down-lowered-lids", S.look_down_lowered_lids, {}),
+            # 150 s at the baseline pose first: the generator's per-frame head noise reads as ~67 deg/s of
+            # head speed at 30 Hz, so the calibration needs longer to learn the resting head pose
+            ("nodding-off", S.nodding_off, {"pre_s": 150.0}),
+            ("open-eye-head-dips", S.open_eye_head_dips, {}),
+            ("drowsy-then-recover", S.drowsy_then_recover, {}),
+            ("drowsy-then-recover-severe", S.drowsy_then_recover, {"severe": True}),
+            ("single-bad-minute", S.single_bad_minute, {}),
+        ]
+        # the streams whose head pitch must actually reach the look-down guard (<= -look_down_deg)
+        head_down_streams = {"look-down-lowered-lids", "nodding-off", "open-eye-head-dips"}
+        look_down = DmsConfig().attention.look_down_deg
+        report = {}
+        for fps in (30.0, 5.0, 1.0):   # 1 Hz: the ESP32's mesh-only regime (the pitch median's < 3-sample raw path)
+            for name, gen, kw in generators:
+                label = f"{name}-{int(fps)}hz"
+                with self.subTest(label):
+                    stream = gen(fps, **kw)
+                    rng = np.random.default_rng(99)
+                    frames = [(f.t, angles_to_vector(5.0 + rng.normal(0.0, 2.0), -3.0 + rng.normal(0.0, 2.0)), None, f) for f in stream]
+                    summary = self._run(label, frames, frames[-1][0] - frames[0][0])
+                    a = self.last
+                    if name in head_down_streams:
+                        self.assertLessEqual(a.min_hpd, -look_down, f"{label}: the head pitch deviation never reached the look-down guard")
+                    summary["event_types"] = sorted({e["type"] for e in a.py_events if e["type"] != "BLINK"})
+                    report[label] = summary
+        print("\nsynthetic drowsiness-rework parity:", json.dumps(report, indent=1))
 
 
 if __name__ == "__main__":

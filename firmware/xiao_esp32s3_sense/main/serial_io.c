@@ -1,5 +1,6 @@
 #include "serial_io.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,19 +81,31 @@ void serial_io_print_event(const dms_event_t *e)
            ((int)e->type >= 0 && (int)e->type < DMS_EVENT_COUNT) ? DMS_EVENT_MESSAGE[e->type] : "");
 }
 
+static const char *glance_class_name(int c)
+{
+    switch (c) { case 0: return "forward"; case 1: return "driving_task"; case 2: return "lateral"; case 3: return "cabin"; default: return "none"; }
+}
+
 void serial_io_print_frame(const dms_output_t *out, const pipeline_result_t *pipe, float gaze_ms, float rules_ms, int gaze_ran)
 {
-    const char *zone = (out->zone >= 0 && out->zone < DMS_NUM_ZONES) ? DMS_ZONES[out->zone].name : "-";
+    /* zone_name also covers OTHER and the head-pitch override zones LOOK_DOWN / LOOK_UP; "-" unknown */
+    const char *zone = (out->zone_kind >= 0 && out->zone_name) ? out->zone_name : "-";
+    char hpd[16];   /* head pitch deviation: JSON null while unknown (NaN is not JSON) */
+    if (isfinite(out->head_pitch_dev)) snprintf(hpd, sizeof hpd, "%.1f", out->head_pitch_dev);
+    else strcpy(hpd, "null");
     printf("{\"t\":%.3f,\"face\":%d,\"usable\":%d,\"tracked\":%d,\"presence\":%.2f,"
            "\"ms\":{\"cap\":%.1f,\"det\":%.1f,\"crop\":%.1f,\"mesh\":%.1f,\"gaze\":%.1f,\"rules\":%.1f},\"gaze_ran\":%d,"
            "\"gaze\":[%.1f,%.1f],\"head\":[%.1f,%.1f,%.1f],\"ref\":[%.1f,%.1f],\"conf\":\"%s\",\"ref_s\":%.0f,\"conc\":%.2f,"
            "\"zone\":\"%s\",\"rel\":[%.1f,%.1f],\"glance_s\":%.1f,\"buf\":%.2f,\"offroad30\":%.1f,"
-           "\"open\":%.2f,\"perclos\":%.3f,\"blink_pm\":%.1f,\"yawns\":%d,\"score\":%.0f,\"level\":\"%s\",\"voiced\":%s%s%s}\n",
+           "\"class\":\"%s\",\"exposure\":%.1f,\"glances60\":%d,\"road60\":%.2f,\"hpd\":%s,\"eyes\":%d,"
+           "\"open\":%.2f,\"perclos\":%.3f,\"perclos180\":%.3f,\"blink_pm\":%.1f,\"yawns\":%d,\"score\":%.0f,\"level\":\"%s\",\"voiced\":%s%s%s}\n",
            out->t, out->face_present, out->gaze_usable, pipe->tracked, pipe->presence,
            pipe->times.capture_ms, pipe->times.detect_ms, pipe->times.crop_ms, pipe->times.mesh_ms, gaze_ms, rules_ms, gaze_ran,
            out->gaze_yaw, out->gaze_pitch, out->head_yaw, out->head_pitch, out->head_roll, out->ref_yaw, out->ref_pitch,
            conf_name(out->confidence), out->ref_seconds, out->ref_concentration, zone, out->rel_left, out->rel_up, out->glance_s,
-           out->attention_buffer_s, out->offroad_30s, out->openness, out->perclos, out->blink_rate_per_min, out->yawns_10min,
+           out->attention_buffer_s, out->offroad_30s,
+           glance_class_name(out->glance_class), out->exposure_60s, out->offroad_glances_60s, out->road_share_60s, hpd, out->eyes_readable,
+           out->openness, out->perclos, out->perclos_long, out->blink_rate_per_min, out->yawns_10min,
            out->drowsiness_score, level_name(out->drowsy_level),
            out->voiced >= 0 ? "\"" : "null", out->voiced >= 0 && out->voiced < DMS_EVENT_COUNT ? DMS_EVENT_NAMES[out->voiced] : "",
            out->voiced >= 0 ? "\"" : "");

@@ -1,6 +1,7 @@
 /* Rule-engine STUB: used only while firmware/components/dms_core/src/dms_monitor.c does not
  * exist (the real engine is the C twin of dms/monitor.py).  Returns a zeroed output so the
  * camera / detector / mesh / gaze path can be built and timed without the rules. */
+#include <math.h>
 #include <string.h>
 #include "dms_monitor.h"
 #include "gaze_inputs.h"
@@ -23,6 +24,13 @@ int dms_monitor_process_prediction(dms_monitor_t *m, const dms_frame_t *frame, c
     out->zone = -1;
     out->voiced = -1;
     out->perclos = -1.0f;
+    out->zone_kind = -1;
+    out->zone_name = "UNKNOWN";
+    out->glance_class = -1;
+    out->road_share_60s = -1.0f;
+    out->head_pitch_dev = NAN;
+    out->perclos_long = -1.0f;
+    out->eyes_readable = 1;
     if (gaze) { memcpy(out->gaze, gaze, sizeof(out->gaze)); dms_vector_to_angles_deg(gaze, &out->gaze_yaw, &out->gaze_pitch); }
     return 0;
 }

@@ -45,13 +45,25 @@ divergence between the two implementations is a bug caught by `tests/test_c_pari
   yaw / pitch there.  This keeps the rules mount-invariant (an A-pillar mount sees the
   driver 30° off the camera axis; the deviation from the reference is what matters).
 
-## 2. Per-frame front end (`dms/landmarks.py`, `dms/gaze_inputs.py`, `dms/gaze_model.py`)
+## 2. Per-frame front end (`dms/mesh_roi.py`, `dms/landmarks.py`, `dms/gaze_inputs.py`, `dms/gaze_model.py`)
 
-* MediaPipe Face Landmarker (`models/face_landmarker.task`, sha256
-  `64184e22…`), ONE detection per frame (VIDEO or LIVE_STREAM mode, `num_faces 1`), no
-  flipped second pass.  Output: normalized `(478, 3)` landmarks, `face_present`,
-  detection confidence, frame width / height, timestamp in seconds (monotonic; the
-  release rate on the ESP32 is whatever the pipeline achieves — every rule is in seconds).
+* **Module 1 (gaze-direct log §46, `front_end.extraction = "mesh_roi"`): the attention mesh on a
+  landmark-derived ROI, mirror-averaged.**  The mesh (`models/face_landmarks_detector.tflite`) runs on a
+  square ROI 1.5x the PREVIOUS frame's landmark bounding box, rotated so the outer-eye line is horizontal
+  and resampled to 256 px, twice per frame — as captured and horizontally flipped, the flipped cloud
+  un-mirrored through `models/mediapipe_mirror_permutation_478.npy` and averaged with the direct one.  The
+  MediaPipe Face Landmarker (`models/face_landmarker.task`, sha256 `64184e22…`, `num_faces 1`) runs only to
+  seed the first frame and re-acquisitions (0.3 % of frames on the LBW replay).  Measured against the old
+  single task-graph pass on the same frames: **6.30° against 6.58°** on the 75-session replay, at 5.9 ms
+  against 5.3 ms per 800 px frame on one CPU thread.  Both halves matter: a SINGLE ROI-mesh pass is worse
+  than a single task-graph pass (+0.064°) — the framing only pays once its cheapness buys the mirror pair.
+  `front_end.extraction = "task_graph"` restores the pre-§46 single pass.  Output either way: normalized
+  `(478, 3)` landmarks, `face_present`, confidence, frame width / height, timestamp in seconds (monotonic;
+  the release rate on the ESP32 is whatever the pipeline achieves — every rule is in seconds).
+* **The ESP32 keeps the single int8 pass.**  On the MCU a mesh pass costs ~2.1 s against the detector's
+  0.27 s (docs/review_optimization.md §9), so the mirror pair would add ~2 s to a ~5.5 s frame (+35 %) for a
+  gain that has only been measured in float; the firmware therefore stays on detector + one int8 mesh until
+  that gain is measured in int8 (`tools/mcu_pipeline_validate.py gaze --variant int8` with the ROI path).
 * `weak3d_cloud`, `camera_context(focal_scale)`, `landmark_validity`, `row_statistics`,
   `eye_visibility` exactly as the demo repo's `geometry.py` (verified against the research
   loader by `tests/test_gaze_inputs.py`).  `focal_scale = fx / width`; default 0.75 for a
@@ -198,7 +210,8 @@ by the interocular distance), so they are camera-distance invariant.
 Inputs per frame: `t`, relative gaze `(left_deg, up_deg)` when usable, head deviation from
 the head mode, calibration confidence.  Rules are disabled while confidence is `NONE`
 (except head rules); with `PROVISIONAL` / `STALE` confidence only the far-off-road rules
-run with their thresholds widened by `provisional_margin_deg` (5°).
+(A1, thresholds widened by `provisional_margin_deg`, 5°) and the long-glance rule (A2, with
+ROAD_WIDE counted as the road) run.
 
 **Measured effective gains (all 75 LBW sessions, 121,805 frames, single pass).**  Against
 the label-relative deviation, the deployed pipeline reads relative yaw at a gain of ≈ 0.74
@@ -242,7 +255,9 @@ Rules (all durations in seconds, all configurable):
   `glance_gap_tolerance_s` (0.3 s) does not end the glance (eyes passing through) but no alert
   fires during the return.  While it persists the alert escalates every `escalation_s` (2 s);
   at ≥ `stare_s` (6 s: no return to the road within 3 s of the warning = the Euro NCAP
-  "unresponsive" case) the event becomes `PROLONGED_STARE`.
+  "unresponsive" case) the event becomes `PROLONGED_STARE`.  Before the reference is
+  `CONFIRMED` (`PROVISIONAL` / `STALE`) the rule still runs, with the wider ROAD_WIDE ellipse
+  as the road to absorb the reference error.
 * **A3 Accumulated eyes-off-road (VATS).**  Sliding 30-s window: if the off-ROAD_WIDE time
   is ≥ `vats_offroad_s` (10 s) → `VATS_DISTRACTION` (Euro NCAP short-distraction
   criterion).  Mirror glances shorter than 1 s do not count.
@@ -443,7 +458,90 @@ RHD / mirrored capture handled by config flags.
   double low = drowsiness, single low = system); `PROLONGED_CLOSURE` is the silent pre-alarm of
   the microsleep; `FREQUENT_YAWNING` is voiced only with other drowsiness evidence; a single
   microsleep no longer scores (its own alert fired); `DRIVER_NOT_VISIBLE` repeats every 30 s.
+* **Long glances before CONFIRMED.**  A2 was gated to a `CONFIRMED` reference, so a driver whose
+  reference stayed `PROVISIONAL` (webcam sessions of 2–4 min never confirmed) heard nothing for a
+  20-s sideways glance: it lands in a mirror zone or OTHER, not a far zone, and `HEAD_TURNED` is
+  silent while the gaze is readable.  A2 now runs on `PROVISIONAL` / `STALE` too, with ROAD_WIDE
+  (22° × 14°) as the road; A3 / A4 / A5 still wait for `CONFIRMED`.
 * **Known gaps (documented, not solved):** no vehicle-speed source on the ESP32 (parking
   manoeuvres and red lights can trigger the time rules); sunglasses / a hallucinated iris have no
   detection path (the gaze stays "usable"); two faces in the frame: MediaPipe picks the most
   confident face, not the driver's seat; no persistence of the reference across power cycles.
+
+## 12. Behaviour-flagging rework (2026-09-13) — supersedes the rule details of §5 and §6
+
+**Why.**  Every labelled Look Both Ways frame is gaze on the ROAD SCENE (the Tobii point is
+registered into the forward camera and off-scene frames are dropped), so LBW is a set of
+attentive drivers and every alert voiced on it is a false positive.  The §5 / §6 rules voiced
+63.2 alerts per hour there (`tools/behavior_eval.py`): 38.6 / h with the true gaze inside the
+windshield (off-centre road viewing plus the model's error around the 15° × 10° road-centre
+ellipse) and 24.1 / h with the true gaze on the road scene 25–60° to the side (intersections,
+turns).  Further defects: the gaze reads relative pitch at gain 0.10 (no gaze, iris or lid cue
+predicts true pitch on LBW, R² ≤ 0.04), so the lap / console zones and `PHONE_PATTERN` were
+unreachable and `HEAD_DOWN` was silent while the gaze was readable; lowered lids during a look
+down read as an eye closure (`MICROSLEEP`, `SLEEP`, inflated PERCLOS — the owner's webcam logs);
+a head dip with open eyes counted as a drowsy nod; one noisy minute of PERCLOS raised `DROWSY`
+(the only LBW drowsiness false alarm, 60-s PERCLOS 0.189); `OFF_ROAD_GLANCE` was voiced after 1 s
+(regulatory warnings sit at 3–3.5 s).  Sources and awake-driver margins: `docs/THRESHOLDS.md`.
+
+**Attention (`dms/attention.py`).**  Every calibrated frame gets a glance class:
+* *forward* — ROAD and ROAD_WIDE (the windshield) at every confidence level: never an alert;
+* *driving task* — instruments: 4 s;
+* *lateral* — outside-world gaze through the side glass within 60° (OTHER, PASSENGER, and the
+  mirror boxes: with the pitch unreadable they cover the level side band, and LBW road-scene gaze
+  landed in them): 12 s with the speed unknown or below 30 km/h (LBW road-scene side gaze lasts
+  ≥ 12 s only 0.26 times per hour; NHTSA's 12 s is the eyes-off-road budget of a whole task),
+  4 s above; a lateral alert also needs the head turned — mean head deviation over the glance
+  ≥ 10° (every true LBW side look averages ≥ 24° of head turn; the reference-error "glances" 3.3–8.4°) — because a sustained eccentric look is carried by the head, while a 25–35°
+  "glance" with the head at rest is a reference error (LBW Subject17_3: a provisional reference
+  24° off for 60 s);
+* *cabin* — centre stack, lap, far zones, beyond the hard limits, and the head-pitch zones: 3 s
+  (Euro NCAP long distraction, ADDW 3.5 s).
+A glance takes the most severe class it visits; `PROLONGED_STARE` fires 3 s after the class limit
+(Euro NCAP: no return within 3 s of the warning).  Vertical glances come from the head: the
+1-s causal median of the head pitch relative to the resting pose ≤ −12° enters `LOOK_DOWN` (exit
+above −9°), ≥ +20° enters `LOOK_UP` (exit below +15°); no LBW driver holds −10.5° for 1 s, and
+the median removes the single-frame pitch spikes some drivers show (LBW Subject26_1).  Head-down
+frames count as off-road even when the lowered lids make the gaze unusable.  A stream gap (time
+beyond the frame-period clip since the last frame) is a hold like an unreadable gaze: the dwell
+clocks move forward by it and a gap ≥ 2 s restarts the glance (the LBW release has 2–25 s gaps,
+which had run the glance clock into four false stares).  `OFF_ROAD_GLANCE`
+is statistics only; `PHONE_PATTERN` = three LAP / LOOK_DOWN dwells ≥ 0.6 s within 30 s
+(centre-stack glances no longer count).  VATS counts cabin and instrument time, and lateral time
+only when the vehicle is known to move ≥ 30 km/h.  Displayed, never voiced: severity-weighted
+exposure over 60 s, off-road glances per minute, forward share over 60 s.
+
+**Drowsiness (`dms/drowsiness.py`).**  It receives this frame's head deviation.  A closure
+cannot start while the head is pitched into `LOOK_DOWN`, and a closure younger than 0.5 s is
+dropped silently when the head goes down (the eyes lead the head); such frames leave PERCLOS and
+the open-eye baseline.  A closure that began at the resting pose — nodding off — keeps running.
+`MICROSLEEP`, `SLEEP` and `EYES_CLOSED` need at least half of the closure's frames ≥ 80 % closed
+(P80, the BERN microsleep definition), so lowered lids never escalate.  `HEAD_NOD` needs ≥ 0.3 s
+of closed eyes during the drop.  PERCLOS is also kept over 180 s (1-s buckets, valid after 90 s);
+the score's PERCLOS term uses the smaller of the two windows.  Level: DROWSY = 60-s PERCLOS ≥ 0.15
+AND 180-s ≥ 0.10, or score ≥ 50; SEVERE = 60-s ≥ 0.30 or score ≥ 75.  It rises at once and falls
+one step only after 60 s without its entry condition and with PERCLOS and score below the exit
+values (180-s < 0.08 and score < 40; 60-s < 0.20 and score < 65); level events repeat only while
+the entry condition holds; `DROWSINESS_RECOVERED` marks the return to ALERT.  `EYES_UNREADABLE`
+(monitor, info) reports ≥ 10 s of a tracked face whose eyes cannot be measured.
+
+**Measured (`tools/behavior_eval.py`, `artifacts/behavior_eval.json`).**
+
+| | §5 / §6 rules | reworked |
+|---|---|---|
+| LBW voiced alerts per hour (75 sessions, attentive road-scene gaze) | 63.2 | 0.13 (one alert in 7.55 h: a 12-s side look with the head turned 36° at an unknown speed) |
+| synthetic normal-driving scenarios with no alert (11 scenarios × 30 / 5 / 1 Hz) | 22 / 33 | 33 / 33 |
+| synthetic unsafe scenarios alerted in time (13 × 30 / 5 Hz) | 24 / 26 | 26 / 26 |
+| the same at 1 Hz (report only) | 9 / 13 | 10 / 13 |
+
+At 1 Hz the remaining misses are sampling limits: 1.2-s texting glances span one frame, a
+2.2-s closure has fewer than the three closed frames a low-rate closure needs, and 1-s road
+returns are single frames (time-sharing glances merge into a voiced `LONG_GLANCE`).
+
+**Not observable with this sensor (documented, not flagged):** gaze toward a hazard or
+consistency with a manoeuvre (no scene), lane / steering / speed variability and reaction times
+(no telemetry beyond an optional speed), eye-only glances to the cluster or a phone held low with
+the head still (the lids narrow only ~0.6 % per degree of downward gaze), blink velocity and
+duration at ≤ 15 fps, hands, posture and cognitive load beyond gaze concentration.  Recall of the
+head-pitch rule on real phone use is unmeasured: LBW has no downward glances (the next data to
+record: a few minutes of acted lap / console glances with the demo).

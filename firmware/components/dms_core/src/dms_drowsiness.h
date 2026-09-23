@@ -29,6 +29,7 @@ typedef struct {
     int closure_prolonged_sent, closure_alert_sent, closure_microsleep_sent, closure_sleep_sent, closure_eyes_closed_sent;
     float closure_next_repeat;
     int closure_frames;
+    int closure_deep_frames;      /* frames of the closure >= 80 % closed (openness < perclos_closed) */
     int closure_nreads;
     float closure_reads[DMS_DR_CLOSURE_READS_CAP];
     dms_ecount_t microsleeps;
@@ -42,6 +43,7 @@ typedef struct {
     dms_twin_t perclos;
     double perclos_ts[DMS_DR_PERCLOS_CAP];
     float perclos_vals[DMS_DR_PERCLOS_CAP * 2];
+    dms_bucket_t perclos_long_sum;   /* (closed, usable) seconds over perclos_long_window_s in 1-s buckets */
     /* yawns */
     int yawn_active;
     double yawn_start;
@@ -55,11 +57,15 @@ typedef struct {
     float pitch_v[DMS_DR_PITCH_CAP];
     int nod_drop_active;
     double nod_drop_t;
+    double nod_closed_s;          /* closed-eye time since the running dip started */
     dms_ecount_t nods;
     double nod_times[DMS_DR_COUNT_CAP];
-    /* level */
+    /* level (hysteresis) */
     dms_drowsy_level_t level;
     double level_last_event;
+    int level_calm_active;        /* the current level's entry condition false since level_calm_since */
+    double level_calm_since;
+    double episode_start;         /* the level left ALERT at this time */
 } dms_drowsy_t;
 
 typedef struct {
@@ -78,12 +84,15 @@ typedef struct {
     int nod_count_window;
     float score;
     dms_drowsy_level_t level;
+    int perclos_long_valid;       /* perclos_long_min_usable_s of usable time inside the 180-s window */
+    float perclos_long;           /* PERCLOS over perclos_long_window_s; -1 when not valid */
 } dms_drowsy_state_t;
 
 void dms_drowsy_init(dms_drowsy_t *d);
 void dms_drowsy_reset(dms_drowsy_t *d);
-/* head_turn: NULL when unknown */
+/* head_turn / head_pitch_dev: THIS frame's head deviation from the resting pose learned so far
+ * (+ up); NULL when unknown */
 void dms_drowsy_update(dms_drowsy_t *d, double t, const dms_features_t *feat, const float *head_turn_deg,
-                       dms_events_t *events, dms_drowsy_state_t *st);
+                       const float *head_pitch_dev, dms_events_t *events, dms_drowsy_state_t *st);
 
 #endif /* DMS_DROWSINESS_H */

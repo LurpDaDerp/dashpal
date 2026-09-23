@@ -384,6 +384,7 @@ void dms_twin_push(dms_twin_t *w, double t, const float *values, float dt)
 }
 
 float dms_twin_total(const dms_twin_t *w, int channel) { return w->sum[channel] > 0.0f ? w->sum[channel] : 0.0f; }
+float dms_twin_sum(const dms_twin_t *w, int channel) { return w->sum[channel]; }
 
 /* --- event counters ----------------------------------------------------------------------- */
 void dms_ecount_init(dms_ecount_t *c, float window_s, double *times, int cap) { c->window = window_s; c->cap = cap; c->times = times; dms_ecount_reset(c); }
@@ -404,6 +405,54 @@ void dms_ecount_push(dms_ecount_t *c, double t)
 
 int dms_ecount_count(dms_ecount_t *c, double t) { ecount_expire(c, t); return c->count; }
 double dms_ecount_first(const dms_ecount_t *c) { return c->count > 0 ? c->times[c->head] : 0.0; }
+
+/* --- bucketed long-window sums (util.BucketWindowSum) -------------------------------------- */
+int dms_bucket_init(dms_bucket_t *s, float window_s, float bucket_s)
+{
+    s->window = window_s;
+    s->bucket = bucket_s;
+    int n = (int)ceil((double)window_s / (double)bucket_s) + 1;
+    int ok = n <= DMS_BUCKET_CAP;
+    s->n = ok ? n : DMS_BUCKET_CAP;
+    dms_bucket_reset(s);
+    return ok ? 0 : -1;
+}
+
+void dms_bucket_reset(dms_bucket_t *s)
+{
+    memset(s->valid, 0, sizeof s->valid);
+    memset(s->a, 0, sizeof s->a);
+    memset(s->b, 0, sizeof s->b);
+}
+
+void dms_bucket_push(dms_bucket_t *s, double t, double a, double b)
+{
+    long long k = (long long)floor(t / (double)s->bucket);
+    int i = (int)(((k % s->n) + s->n) % s->n);
+    if (!s->valid[i] || s->key[i] != k) {   /* a stale bucket (one ring turn old, or empty) is recycled */
+        s->valid[i] = 1;
+        s->key[i] = k;
+        s->a[i] = 0.0;
+        s->b[i] = 0.0;
+    }
+    s->a[i] += a;
+    s->b[i] += b;
+}
+
+void dms_bucket_totals(const dms_bucket_t *s, double t, double *a, double *b)
+{
+    long long k_now = (long long)floor(t / (double)s->bucket);
+    long long k_min = (long long)ceil((t - (double)s->window) / (double)s->bucket);   /* bucket start >= t - window */
+    double sa = 0.0, sb = 0.0;
+    for (int i = 0; i < s->n; ++i) {
+        if (s->valid[i] && s->key[i] >= k_min && s->key[i] <= k_now) {
+            sa += s->a[i];
+            sb += s->b[i];
+        }
+    }
+    *a = sa;
+    *b = sb;
+}
 
 /* --- events ------------------------------------------------------------------------------- */
 void dms_events_clear(dms_events_t *e) { e->n = 0; e->dropped = 0; }

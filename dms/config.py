@@ -58,6 +58,11 @@ def default_zones() -> list[Zone]:
 class FrontEndConfig:
     focal_scale: float = 0.75          # fx / image width of the camera (1.1614 for the LBW replay)
     tta: bool = False                  # network mirror TTA: measured worth <0.02 deg on single-pass landmarks; off = identical to the ESP32 path
+    # Module 1 (gaze-direct log section 46).  "mesh_roi" = the attention mesh on a landmark-derived ROI,
+    # each frame read as captured and flipped and the clouds averaged (dms/mesh_roi.py): 6.303 deg on the
+    # LBW replay against 6.583 for one task-graph pass, at 5.9 ms against 5.3 per 800 px frame.
+    # "task_graph" = the pre-section-46 single FaceLandmarker pass.
+    extraction: str = "mesh_roi"
     min_in_frame_fraction: float = 0.9  # share of the 478 landmarks inside the image for a usable gaze
     stat_warmup_frames: int = 30       # frames before the subject statistic replaces the training mean
     stat_window_s: float = 120.0       # effective window (decaying histogram) of the running medians
@@ -131,15 +136,42 @@ class AttentionConfig:
     hard_left_deg: float = 60.0        # per-axis "definitely off road" limits (|left| > 60, up < -30, up > 30)
     hard_down_deg: float = -30.0
     hard_up_deg: float = 30.0
-    far_glance_confirm_s: float = 0.4  # A1: far-off zone dwell that becomes an OFF_ROAD_GLANCE event
-    far_glance_alert_s: float = 1.0    # A1: audible from here
-    phone_pattern_count: int = 3       # A1: far-off glances toward LAP / CENTER_STACK ...
-    phone_pattern_window_s: float = 30.0  # ... within this window -> PHONE_PATTERN
-    long_glance_s: float = 3.0         # A2: single glance off ROAD (Euro NCAP long distraction 3-4 s, EU ADDW 3.5 s; NHTSA risk rises past 2.0 s - the measured 2.0-s alternative doubles false alarms at equal recall)
-    long_glance_mirror_s: float = 4.0  # A2: in mirror / instrument zones (driving-task targets)
-    glance_gap_tolerance_s: float = 0.3  # A2: a shorter return to ROAD does not end the glance
+    far_glance_confirm_s: float = 0.4  # A1: far-off zone dwell that becomes an OFF_ROAD_GLANCE event (info: statistics only)
+    phone_pattern_count: int = 3       # A1: glances into LAP / LOOK_DOWN ...
+    phone_glance_min_s: float = 0.6    # ... each lasting at least this long ...
+    phone_pattern_window_s: float = 30.0  # ... within this window -> PHONE_PATTERN (Euro NCAP phone use = a VATS pattern toward the phone)
+    # A2 glance classes (docs/DESIGN.md §5): forward (ROAD / ROAD_WIDE = the windshield) never alerts;
+    # driving_task (instruments), lateral (outside-world gaze through the side glass, mirrors: the gaze pitch
+    # reads at gain ~0.1, so the mirror boxes also hold level side gaze at the road scene) and cabin
+    # (secondary, far zones, LOOK_DOWN / LOOK_UP, beyond the hard limits) each have their own limit.
+    long_glance_s: float = 3.0         # A2 cabin: Euro NCAP long distraction 3-4 s, EU ADDW 3.5 s (NHTSA: risk rises once total eyes-off-road exceeds 2 s in 6 s)
+    long_glance_mirror_s: float = 4.0  # A2 driving_task: instrument zones (mirrors are lateral)
+    lateral_glance_s: float = 12.0     # A2 lateral, speed unknown or slow: LBW road-scene side gaze lasts >= 12 s only 0.26 / h (intersections); NHTSA 12 s total eyes-off-road per task
+    lateral_glance_moving_s: float = 4.0  # A2 lateral when the vehicle speed is known >= lateral_speed_kmh
+    lateral_speed_kmh: float = 30.0
+    glance_gap_tolerance_s: float = 0.3  # A2: a shorter return to the forward view does not end the glance (ADDW: no reset on in-out-in)
     escalation_s: float = 2.0          # A2: repeat the alert while it persists
-    stare_s: float = 6.0               # A2: becomes PROLONGED_STARE (no return within 3 s of the warning = unresponsive, Euro NCAP)
+    stare_after_s: float = 3.0         # A2: PROLONGED_STARE at the class limit + this (Euro NCAP unresponsive: no return within 3 s of the warning)
+    # head-pitch vertical override: the gaze reads relative pitch at gain ~0.1 on real drivers (no gaze cue
+    # predicts true pitch, LBW R^2 <= 0.04), the head pitch is read directly.  LBW awake drivers never hold
+    # the head <= -10.5 deg from the resting pose for 1 s.
+    look_down_deg: float = 12.0        # head pitch dev <= -this -> LOOK_DOWN (cabin); the drowsiness closure guard uses it too
+    look_down_exit_deg: float = 9.0    # ... until the pitch dev is back above -this
+    look_up_deg: float = 20.0          # head pitch dev >= this -> LOOK_UP (cabin)
+    look_up_exit_deg: float = 15.0
+    look_filter_s: float = 1.0         # causal median window of the head pitch dev feeding LOOK_DOWN / LOOK_UP (the aux head pitch jumps 5-28 deg frame to frame on some LBW drivers)
+    # eye-head coupling: a lateral glance's LONG_GLANCE / PROLONGED_STARE needs this mean head deviation over
+    # the glance (a sustained eccentric look turns the head; a "lateral" glance with the head at rest is a
+    # reference offset, LBW Subject17_3: 3-8 deg; true LBW side looks >= 24 deg, synthetic side stares ~21 deg)
+    lateral_head_min_deg: float = 10.0
+    # display-only exposure (severity-weighted off-road seconds over exposure_window_s)
+    exposure_window_s: float = 60.0
+    exposure_w_driving_task: float = 0.25
+    exposure_w_lateral: float = 0.5
+    exposure_w_cabin: float = 1.0
+    exposure_long_factor: float = 2.0  # weight multiplier for the part of a glance beyond exposure_long_after_s
+    exposure_long_after_s: float = 2.0
+    glance_count_min_s: float = 0.3    # a non-forward excursion shorter than this is not counted in offroad_glances_60s
     vats_window_s: float = 30.0        # A3: Euro NCAP short distraction (VATS)
     vats_offroad_s: float = 10.0
     vats_mirror_ignore_s: float = 1.0  # A3: mirror glances shorter than this do not count
@@ -224,6 +256,18 @@ class DrowsinessConfig:
     score_yawn: float = 12.0
     score_nod: float = 15.0
     score_microsleep: float = 40.0
+    # --- behaviour rework (docs/DESIGN.md §6) ---
+    closure_deep_fraction: float = 0.5  # MICROSLEEP / SLEEP / EYES_CLOSED need this share of the closure's frames >= 80 % closed (openness < perclos_closed): lowered lids (looking down) do not escalate
+    perclos_long_window_s: float = 180.0  # long-window PERCLOS (Dinges & Grace: 1-min PERCLOS is the least reliable; VTTI: > 10 % over 150 s = drowsy)
+    perclos_long_bucket_s: float = 1.0    # accumulated in 1-s buckets (bounded memory on the MCU)
+    perclos_long_min_usable_s: float = 90.0
+    perclos_long_drowsy: float = 0.10     # DROWSY from PERCLOS needs the 60-s value >= perclos_drowsy AND the long value >= this
+    perclos_recover: float = 0.08         # DROWSY -> ALERT needs the long PERCLOS below this (or invalid) ...
+    perclos_severe_exit: float = 0.20     # SEVERE -> DROWSY needs the 60-s PERCLOS below this ...
+    score_drowsy_exit: float = 40.0       # ... and the score below these ...
+    score_severe_exit: float = 65.0
+    level_recovery_s: float = 60.0        # ... after the level's entry condition has been false this long (hysteresis)
+    nod_min_closed_s: float = 0.3         # a HEAD_NOD needs this much closed-eye time during the dip (a normal blink inside an open-eye dip is not a nod)
 
 
 @dataclass
@@ -238,6 +282,7 @@ class AlertConfig:
     driver_absent_repeat_s: float = 30.0  # DRIVER_NOT_VISIBLE re-voiced at this interval while the face stays absent
     microsleep_needs_calibration: bool = True  # MICROSLEEP is voiced only once the forward reference is at least PROVISIONAL (a proxy for "driving" when the speed is unknown); SLEEP / EYES_CLOSED always
     speed_gate_kmh: float = 10.0       # when the vehicle speed is known and below this, only DRIVER_NOT_VISIBLE and closure alerts are voiced (Euro NCAP: distraction warnings from 20 km/h, learning allowed below)
+    eyes_unreadable_s: float = 10.0    # face present but the eyes unmeasurable this long -> EYES_UNREADABLE (info, once per episode)
 
 
 @dataclass
@@ -272,10 +317,22 @@ class DmsConfig:
             raise ValueError("drowsiness.close_enter < close_exit in (0, 1]")
         if not (self.front_end.focal_scale > 0.0 and self.front_end.max_dt_s > 0.0):
             raise ValueError("front_end.focal_scale and max_dt_s must be positive")
+        if self.front_end.extraction not in ("mesh_roi", "task_graph"):
+            raise ValueError("front_end.extraction must be 'mesh_roi' or 'task_graph'")
         if c.tau_short_s >= c.tau_long_s:
             raise ValueError("calibration.tau_short_s must be shorter than tau_long_s")
         if a.long_glance_s <= a.glance_gap_tolerance_s:
             raise ValueError("attention.long_glance_s must exceed glance_gap_tolerance_s")
+        if not (0.0 < a.look_down_exit_deg <= a.look_down_deg and 0.0 < a.look_up_exit_deg <= a.look_up_deg):
+            raise ValueError("attention: 0 < look_*_exit_deg <= look_*_deg")
+        if not (0.0 <= a.look_filter_s <= 5.0 and a.lateral_head_min_deg >= 0.0):
+            raise ValueError("attention: look_filter_s in [0, 5] and lateral_head_min_deg >= 0")
+        if not (a.long_glance_s <= a.long_glance_mirror_s and a.lateral_glance_moving_s <= a.lateral_glance_s):
+            raise ValueError("attention: long_glance_s <= long_glance_mirror_s and lateral_glance_moving_s <= lateral_glance_s")
+        if not (0.0 <= d.closure_deep_fraction <= 1.0 and d.perclos_long_window_s > d.perclos_window_s and d.perclos_long_bucket_s > 0.0):
+            raise ValueError("drowsiness: closure_deep_fraction in [0, 1], perclos_long_window_s > perclos_window_s, bucket > 0")
+        if not (d.score_drowsy_exit < d.score_drowsy <= d.score_severe_exit < d.score_severe and d.perclos_severe_exit < d.perclos_severe):
+            raise ValueError("drowsiness: exit thresholds must sit below the entry thresholds")
         names = [z.name for z in self.zones]
         if len(names) != len(set(names)):
             raise ValueError("zone names must be unique")

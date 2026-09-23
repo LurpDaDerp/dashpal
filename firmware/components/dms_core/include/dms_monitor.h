@@ -22,6 +22,10 @@ extern "C" {
 
 #define DMS_MAX_EVENTS_PER_FRAME 8
 
+/* dms_output_t.active_mask is a uint32 (bit 1 << dms_event_type_t): the event vocabulary must
+ * fit.  C99 compile-time assert (a negative array size fails the build). */
+typedef char dms_event_count_fits_active_mask[(DMS_EVENT_COUNT <= 32) ? 1 : -1];
+
 typedef enum { DMS_CONF_NONE = 0, DMS_CONF_PROVISIONAL = 1, DMS_CONF_CONFIRMED = 2, DMS_CONF_STALE = 3 } dms_confidence_t;
 typedef enum { DMS_LEVEL_ALERT = 0, DMS_LEVEL_DROWSY = 1, DMS_LEVEL_SEVERE = 2 } dms_drowsy_level_t;
 
@@ -87,6 +91,14 @@ typedef struct {
     float closure_s;               /* current eye-closure duration */
     float head_mode_s;             /* admitted seconds behind the resting head pose */
     int gaze_stale;                /* 1 when a reused gaze prediction was older than DMS_FRONT_END_GAZE_MAX_AGE_S */
+    /* --- behaviour rework (docs/DESIGN.md §5, §6; append-only) --- */
+    int glance_class;              /* -1 none, 0 forward, 1 driving_task, 2 lateral, 3 cabin (the current glance's class) */
+    float exposure_60s;            /* severity-weighted off-road seconds over the last 60 s (display) */
+    int offroad_glances_60s;       /* non-forward glances started within the last 60 s */
+    float road_share_60s;          /* forward share of the calibrated reading time over 60 s; < 0 = not yet valid */
+    float head_pitch_dev;          /* head pitch relative to the resting head pose (+ up); NaN unknown */
+    float perclos_long;            /* PERCLOS over the long window (180 s); < 0 = not yet valid */
+    int eyes_readable;             /* 0 while the face is present but the eyes are unmeasurable */
 } dms_output_t;
 
 typedef struct dms_monitor dms_monitor_t;   /* opaque; allocate dms_monitor_sizeof() bytes (PSRAM ok) */

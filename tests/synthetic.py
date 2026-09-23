@@ -32,7 +32,10 @@ class SyntheticDriver:
 
     def frame(self, left: float = 0.0, up: float = 0.0, *, head_follow: float = 0.5, eyes_open: bool = True,
               ear: float | None = None, mar: float = 0.2, face: bool = True, noise: float | None = None,
-              in_frame: float = 1.0, iod: float = 0.12, center=(0.5, 0.4)):
+              in_frame: float = 1.0, iod: float = 0.12, center=(0.5, 0.4),
+              head_left: float | None = None, head_up: float | None = None):
+        """``head_left`` / ``head_up``: head deviation (deg) from the resting pose, overriding
+        ``head_follow`` x the glance (e.g. a head dropped toward the lap while the gaze reads the road)."""
         t = self.t
         self.k += 1
         if not face:
@@ -41,11 +44,11 @@ class SyntheticDriver:
         gy = self.yaw0 + left + self.rng.normal(0, n)
         gp = self.pitch0 + up + self.rng.normal(0, n)
         gaze = angles_to_vector(gy, gp)
-        hy = self.head_yaw0 + head_follow * left + self.rng.normal(0, 0.5)
-        hp = self.head_pitch0 + head_follow * up + self.rng.normal(0, 0.5)
+        hy = self.head_yaw0 + (head_follow * left if head_left is None else head_left) + self.rng.normal(0, 0.5)
+        hp = self.head_pitch0 + (head_follow * up if head_up is None else head_up) + self.rng.normal(0, 0.5)
         head_dir = angles_to_vector(hy, hp)
-        eye_left = (1.0 - head_follow) * left
-        eye_up = (1.0 - head_follow) * up
+        eye_left = (1.0 - head_follow) * left if head_left is None else left - head_left
+        eye_up = (1.0 - head_follow) * up if head_up is None else up - head_up
         ix = self.iris_x0 + 0.008 * eye_left + self.rng.normal(0, 0.003)
         iy = self.iris_y0 + 0.005 * eye_up + self.rng.normal(0, 0.003)
         e = (self.ear_open if eyes_open else 0.06) if ear is None else ear

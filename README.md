@@ -42,18 +42,19 @@ python tools/drift_scenarios.py                       # camera bump / driver cha
 The Windows demo (webcam + speaker) lives in the demo repository; `tools/sync_demo.py`
 copies `dms/` and `models/` there.
 
-## Measured behaviour (Look Both Ways, 75 sessions, 28 drivers, 7.5 h, single-pass landmarks)
+## Measured behaviour (Look Both Ways, 75 sessions, 28 drivers, 7.5 h; the ROI-framed mirror-averaged extraction of gaze-direct log §46)
 
 | quantity | value |
 |---|---|
-| single-pass gaze error (network, no TTA) | 6.70° (mirror-averaged protocol row: 6.4650°) |
+| gaze error as deployed (ROI-framed mesh pair, no network TTA) | **6.42°** (the pre-§46 single task-graph pass with this model: 6.65°; research protocol with mirror TTA: 6.2223°) |
+| extraction cost per 800 px frame, one CPU thread | 5.9 ms (the task graph's single pass was 5.3 ms; its mirror pair 12.6 ms); the detector re-seeds 0.4 % of frames |
 | calibration: median time to PROVISIONAL / CONFIRMED | 20 s / 105 s (98.7 % of sessions confirmed; the one exception is a 92-s session) |
 | forward-reference error vs the oracle forward direction | 0.52° mean, 0.97° p90 |
 | reference wander after confirmation | 1.1° mean maximum |
 | re-calibrations inside a session | 1 in 7.5 h |
-| long-glance events (3-s rule) vs label-derived events | precision 0.87, recall 0.32 (recall is bounded by the model's relative-pitch gain of ≈ 0.10 on these drivers: pitch-only glances are invisible to the gaze rules and covered by the head-pose rule) |
-| audible false alarms | 1.1 per hour (1.8 % of audible events) |
-| drowsiness rules on the same awake drivers | 0 microsleep / sleep / drowsy alerts, 1 yawn, 6 prolonged closures (2 audible) in 6.8 h; PERCLOS maximum 0.07 |
+| voiced alerts on these attentive drivers (every labelled LBW frame is gaze on the road scene, so every alert is a false positive; `tools/behavior_eval.py`) | 0.13 per hour — one alert in 7.55 h, a 12-s side look with the head turned 36° at an unknown speed (the rules before the 2026-09-13 behaviour rework: 63.2 per hour; docs/DESIGN.md §12) |
+| drowsiness alerts voiced on the same drivers | 0 |
+| synthetic behaviour battery (`tools/behavior_eval.py`) | normal driving without an alert 33 / 33 (11 scenarios × 30 / 5 / 1 Hz); unsafe behaviour alerted in time 26 / 26 at 30 / 5 Hz, 10 / 13 at 1 Hz |
 
 Synthetic scenarios (`tools/drift_scenarios.py`): an 8° camera bump is followed within 76 s,
 a 15° bump replaced within 108 s, a driver change after a 90-s gap is re-validated from the new

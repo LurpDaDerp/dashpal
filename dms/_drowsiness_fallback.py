@@ -42,7 +42,7 @@ class DrowsinessTracker:
         self.closed_since = None
         self.last_t = None
 
-    def update(self, t: float, feat, head_turn_deg: float | None = None) -> DrowsinessState:
+    def update(self, t: float, feat, head_turn_deg: float | None = None, head_pitch_dev: float | None = None) -> DrowsinessState:
         c = self.cfg
         st = DrowsinessState()
         ear = getattr(feat, "ear", math.nan)

@@ -70,8 +70,17 @@ One JSON line per processed frame on the USB console, for example
  "ms":{"cap":3.1,"det":140.0,"crop":18.0,"mesh":650.0,"gaze":3400.0,"rules":0.0},"gaze_ran":1,
  "gaze":[-4.2,-1.0],"head":[2.1,-3.5,0.4],"ref":[-3.8,-0.6],"conf":"CONFIRMED","ref_s":95,"conc":0.61,
  "zone":"ROAD","rel":[0.4,-0.4],"glance_s":0.0,"buf":2.00,"offroad30":0.0,
- "open":0.93,"perclos":0.012,"blink_pm":14.0,"yawns":0,"score":4,"level":"ALERT","voiced":null}
+ "class":"forward","exposure":1.8,"glances60":4,"road60":0.91,"hpd":-1.2,"eyes":1,
+ "open":0.93,"perclos":0.012,"perclos180":-1.000,"blink_pm":14.0,"yawns":0,"score":4,"level":"ALERT","voiced":null}
 ```
+
+`class` is the glance class of the current glance (`none` / `forward` / `driving_task` /
+`lateral` / `cabin`), `exposure` the severity-weighted off-road seconds of the last 60 s,
+`glances60` the off-road glances started in the last 60 s, `road60` the forward share of the
+last 60 s (-1 until 30 s of calibrated reading time), `hpd` the head pitch relative to the
+resting pose (null while unknown), `eyes` 0 while the face is tracked but no eye is
+measurable, `perclos180` the 180-s PERCLOS (-1 until valid); `zone` may also read `OTHER`,
+`LOOK_DOWN` or `LOOK_UP` (head-pitch override), `-` when unknown.
 
 `ms` are the measured stage times of that frame (`gaze` is the time of `dms_monitor_process`
 on frames where the gaze network ran, `rules` the same call on frames where it did not);

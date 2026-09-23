@@ -266,13 +266,56 @@ class TimeWindowSum:
         while self.items and self.items[0][0] < t - self.window:
             self._sum -= self.items.popleft()[1]
 
-    def total(self, t: float | None = None) -> float:
+    def total(self, t: float | None = None, clamp: bool = True) -> float:
+        """The window sum.  ``clamp`` (default) returns ``max(0, sum)``, guarding float drift on
+        non-negative channels; ``clamp=False`` returns the signed sum (signed channels, e.g. a mean)."""
         if t is not None:
             self._expire(t)
-        return max(0.0, self._sum)
+        return max(0.0, self._sum) if clamp else self._sum
 
     def span(self) -> float:
         return (self.items[-1][0] - self.items[0][0]) if len(self.items) > 1 else 0.0
+
+
+class BucketWindowSum:
+    """Two sums (e.g. closed / usable seconds) over a long sliding window, accumulated in
+    fixed-width time buckets: a ring of ``ceil(window / bucket) + 1`` buckets keyed by
+    ``floor(t / bucket)``.  A bucket leaves the window once its start is older than
+    ``t - window`` (the window then spans between window - bucket and window seconds).
+    Bounded memory whatever the frame rate; ports to C as a fixed array (C: the slot is
+    ``((k % n) + n) % n`` for negative keys, and an empty slot needs a valid flag)."""
+
+    def __init__(self, window_s: float, bucket_s: float) -> None:
+        self.window = float(window_s)
+        self.bucket = float(bucket_s)
+        self.n = int(math.ceil(self.window / self.bucket)) + 1
+        self.reset()
+
+    def reset(self) -> None:
+        self.keys: list[int | None] = [None] * self.n
+        self.a = [0.0] * self.n
+        self.b = [0.0] * self.n
+
+    def push(self, t: float, a: float, b: float) -> None:
+        k = int(math.floor(float(t) / self.bucket))
+        i = k % self.n
+        if self.keys[i] != k:          # a stale bucket (one ring turn old, or empty) is recycled
+            self.keys[i] = k
+            self.a[i] = 0.0
+            self.b[i] = 0.0
+        self.a[i] += float(a)
+        self.b[i] += float(b)
+
+    def totals(self, t: float) -> tuple[float, float]:
+        k_now = int(math.floor(float(t) / self.bucket))
+        k_min = int(math.ceil((float(t) - self.window) / self.bucket))   # bucket start >= t - window
+        sa = sb = 0.0
+        for i in range(self.n):
+            k = self.keys[i]
+            if k is not None and k_min <= k <= k_now:
+                sa += self.a[i]
+                sb += self.b[i]
+        return sa, sb
 
 
 class EventCounter:

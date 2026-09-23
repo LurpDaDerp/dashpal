@@ -54,6 +54,10 @@ struct dms_monitor {
     double prev_head_t;
     int has_prev_head_dev;
     float prev_head_dev;
+    float prev_head_pitch_dev;     /* valid with has_prev_head_dev */
+    int unreadable_active;         /* eyes-unreadable episode (face present, no eye measurable) */
+    double unreadable_since;
+    int unreadable_emitted;
     int gw_head, gw_count;
     double gw_t[GAZE_WINDOW_CAP];
     float gw_yaw[GAZE_WINDOW_CAP], gw_pitch[GAZE_WINDOW_CAP];
@@ -194,6 +198,7 @@ static void runtime_reset(dms_monitor_t *m)
     m->has_t_last = m->has_last_face = m->has_absent_last_emit = m->absent_voiced = 0;
     m->has_t_prev_step = m->has_dt_typical = 0;
     m->has_prev_head = m->has_prev_head_dev = 0;
+    m->unreadable_active = m->unreadable_emitted = 0;
     m->gw_head = m->gw_count = 0;
     m->has_last_gaze = 0;
 }
@@ -290,9 +295,13 @@ static void step(dms_monitor_t *m, double t, const float *gaze, const float *rot
         m->calib.max_dt = m->att.max_dt = m->drow.max_dt = eff_dt;
     }
 
-    /* drowsiness first: it decides whether the eyes are open */
+    /* drowsiness first: it decides whether the eyes are open (gaze usability).  It gets THIS
+     * frame's head deviation against the resting head pose learned so far: a lowered-lid look
+     * down must be recognised on the frame the lids drop, not a frame later (1 s on a slow device) */
     dms_drowsy_state_t ds;
-    dms_drowsy_update(&m->drow, t, feat, m->has_prev_head_dev ? &m->prev_head_dev : NULL, ev, &ds);
+    float pre_dev = 0.0f, pre_pitch_dev = 0.0f;
+    int has_pre_dev = face_present && feat->has_head && dms_calib_head_deviation(&m->calib, feat->head_dir, &pre_dev, &pre_pitch_dev);
+    dms_drowsy_update(&m->drow, t, feat, has_pre_dev ? &pre_dev : NULL, has_pre_dev ? &pre_pitch_dev : NULL, ev, &ds);
     int eyes_open = face_present ? ds.eyes_open : 0;
 
     /* head speed */
@@ -338,10 +347,11 @@ static void step(dms_monitor_t *m, double t, const float *gaze, const float *rot
     int has_head_dev = face_present && feat->has_head && dms_calib_head_deviation(&m->calib, feat->head_dir, &head_dev, &head_pitch_dev);
     m->has_prev_head_dev = has_head_dev;
     m->prev_head_dev = head_dev;
+    m->prev_head_pitch_dev = head_pitch_dev;
 
     dms_att_state_t as;
     dms_attention_update(&m->att, t, has_rel ? rel : NULL, q.usable, has_head_dev ? &head_dev : NULL, has_head_dev ? &head_pitch_dev : NULL,
-                         rs.confidence, ev, &as);
+                         rs.confidence, m->has_speed ? m->speed_kmh : -1.0f, ev, &as);
 
     /* face-presence state machine */
     if (face_present) {
@@ -361,6 +371,21 @@ static void step(dms_monitor_t *m, double t, const float *gaze, const float *rot
             m->absent_voiced = m->absent_voiced || audible;
             dms_events_push(ev, DMS_EVENT_DRIVER_NOT_VISIBLE, t, m->last_face_t, (float)absent, "", audible);
         }
+    }
+
+    /* eyes unreadable (sunglasses, hidden iris): the face is tracked but no eye can be measured;
+     * the gaze and closure rules are silent, only the head rules run - report it once per episode */
+    int eyes_readable = 1;
+    if (face_present) eyes_readable = isfinite(feat->ear_near) || isfinite(feat->ear);
+    if (face_present && !eyes_readable) {
+        if (!m->unreadable_active) { m->unreadable_active = 1; m->unreadable_since = t; }
+        if (!m->unreadable_emitted && t - m->unreadable_since >= (double)DMS_ALERTS_EYES_UNREADABLE_S) {
+            m->unreadable_emitted = 1;
+            dms_events_push(ev, DMS_EVENT_EYES_UNREADABLE, t, m->unreadable_since, (float)(t - m->unreadable_since), "", 1);
+        }
+    } else {
+        m->unreadable_active = 0;
+        m->unreadable_emitted = 0;
     }
 
     if (DMS_ALERTS_MICROSLEEP_NEEDS_CALIBRATION && rs.confidence == DMS_CONF_NONE)
@@ -405,6 +430,13 @@ static void step(dms_monitor_t *m, double t, const float *gaze, const float *rot
     out->closure_s = ds.closure_duration_s;
     out->drowsiness_score = ds.score;
     out->drowsy_level = ds.level;
+    out->glance_class = as.glance_class;
+    out->exposure_60s = as.exposure_60s;
+    out->offroad_glances_60s = as.offroad_glances_60s;
+    out->road_share_60s = as.has_road_share ? as.road_share_60s : -1.0f;
+    out->head_pitch_dev = has_head_dev ? head_pitch_dev : NAN;
+    out->perclos_long = ds.perclos_long_valid ? ds.perclos_long : -1.0f;
+    out->eyes_readable = eyes_readable;
     out->n_events = ev->n;
     for (int i = 0; i < ev->n; ++i) {
         dms_event_t *e = &out->events[i];

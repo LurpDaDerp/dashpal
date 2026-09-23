@@ -44,6 +44,9 @@ class EventType(Enum):
     REFERENCE_STALE = "REFERENCE_STALE"
     DRIVER_CHANGE = "DRIVER_CHANGE"
     CAMERA_MOVED = "CAMERA_MOVED"
+    # appended (the C enum mirrors this order; keep <= 32 types: the C active_mask is a uint32)
+    EYES_UNREADABLE = "EYES_UNREADABLE"          # face present, eyes not measurable (sunglasses): head-only mode (info)
+    DROWSINESS_RECOVERED = "DROWSINESS_RECOVERED"  # the drowsiness level returned to ALERT after sustained recovery (info)
 
 
 # higher = more urgent; the arbiter voices the highest active audible alert
@@ -75,6 +78,8 @@ PRIORITY: dict[EventType, int] = {
     EventType.REFERENCE_STALE: 4,
     EventType.CALIBRATION_CONFIRMED: 3,
     EventType.CALIBRATION_PROVISIONAL: 2,
+    EventType.EYES_UNREADABLE: 6,
+    EventType.DROWSINESS_RECOVERED: 3,
     EventType.BLINK: 0,
 }
 
@@ -88,7 +93,7 @@ SEVERITY: dict[EventType, Severity] = {
     EventType.PHONE_PATTERN: Severity.WARNING,
     EventType.VATS_DISTRACTION: Severity.WARNING,
     EventType.ATTENTION_BUFFER_EMPTY: Severity.WARNING,
-    EventType.OFF_ROAD_GLANCE: Severity.WARNING,
+    EventType.OFF_ROAD_GLANCE: Severity.INFO,      # statistics only: the audible single-glance alert is LONG_GLANCE
     EventType.HEAD_DOWN: Severity.WARNING,
     EventType.HEAD_TURNED: Severity.WARNING,
     EventType.DROWSY: Severity.WARNING,
@@ -106,6 +111,8 @@ SEVERITY: dict[EventType, Severity] = {
     EventType.REFERENCE_STALE: Severity.INFO,
     EventType.CALIBRATION_CONFIRMED: Severity.INFO,
     EventType.CALIBRATION_PROVISIONAL: Severity.INFO,
+    EventType.EYES_UNREADABLE: Severity.INFO,
+    EventType.DROWSINESS_RECOVERED: Severity.INFO,
     EventType.BLINK: Severity.INFO,
 }
 
@@ -138,6 +145,8 @@ MESSAGE: dict[EventType, str] = {
     EventType.REFERENCE_STALE: "Forward reference stale",
     EventType.DRIVER_CHANGE: "Driver change suspected",
     EventType.CAMERA_MOVED: "Camera or seat moved",
+    EventType.EYES_UNREADABLE: "Eyes not visible - head-only monitoring",
+    EventType.DROWSINESS_RECOVERED: "Alertness recovered",
 }
 
 # sound pattern names the apps map to tones / buzzer patterns

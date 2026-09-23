@@ -85,6 +85,7 @@ void dms_twin_reset(dms_twin_t *w);
 void dms_twin_push(dms_twin_t *w, double t, const float *values, float dt);   /* value * dt per channel */
 void dms_twin_expire(dms_twin_t *w, double t);
 float dms_twin_total(const dms_twin_t *w, int channel);                        /* max(0, sum) */
+float dms_twin_sum(const dms_twin_t *w, int channel);                          /* the signed sum (TimeWindowSum.total(clamp=False)) */
 
 /* --- timestamps inside a sliding window (util.EventCounter) --- */
 typedef struct { float window; int cap, head, count; double *times; } dms_ecount_t;
@@ -93,6 +94,23 @@ void dms_ecount_reset(dms_ecount_t *c);
 void dms_ecount_push(dms_ecount_t *c, double t);
 int dms_ecount_count(dms_ecount_t *c, double t);
 double dms_ecount_first(const dms_ecount_t *c);
+
+/* --- two sums over a long window in fixed-width time buckets (util.BucketWindowSum) ---
+ * a ring of ceil(window / bucket) + 1 buckets keyed by floor(t / bucket); a bucket leaves the
+ * window once its start is older than t - window.  Bounded memory whatever the frame rate. */
+#define DMS_BUCKET_CAP 256
+typedef struct {
+    float window, bucket;
+    int n;
+    long long key[DMS_BUCKET_CAP];
+    unsigned char valid[DMS_BUCKET_CAP];
+    double a[DMS_BUCKET_CAP], b[DMS_BUCKET_CAP];
+} dms_bucket_t;
+
+int dms_bucket_init(dms_bucket_t *s, float window_s, float bucket_s);   /* 0 ok, -1 too many buckets (clamped) */
+void dms_bucket_reset(dms_bucket_t *s);
+void dms_bucket_push(dms_bucket_t *s, double t, double a, double b);
+void dms_bucket_totals(const dms_bucket_t *s, double t, double *a, double *b);
 
 /* --- the rule-level event list of one frame --- */
 typedef struct {
