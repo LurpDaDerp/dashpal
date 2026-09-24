@@ -1,13 +1,16 @@
-/* Dashcam event clips.  Three stages so the pipeline never waits:
+/* Dashcam event clips on the on-board flash.  Three stages so the pipeline never waits:
  *   pipeline (core 1)   clips_push_frame: 2x2-average the VGA RGB565 frame into a 150 KB staging
  *                       buffer (dropped if the encoder is still busy), clips_request: mark a window;
  *   encoder task (core 0) JPEG-encode the staging frame (esp32-camera fmt2jpg_cb, quality 60) into
  *                       a PSRAM byte ring of variable-size frames, evicting the oldest;
- *   storage writer (core 0) the "pump" job streams the window's frames to the card as they arrive
- *                       (pre-event frames first, so the ring never has to hold the whole window),
- *                       then writes the JSON sidecar.
+ *   storage writer (core 0) the "pump" job first makes room on the flash (storage_make_room: the
+ *                       oldest data goes), then streams the window's frames to the file as they
+ *                       arrive (pre-event frames first, so the ring never has to hold the whole
+ *                       window), then writes the JSON sidecar.
  * The frame the pump will write next is pinned: eviction stops there and new frames are dropped
- * instead, so a slow card loses the newest frames, never a frame inside the clip. */
+ * instead, so a slow write loses the newest frames, never a frame inside the clip.  A clip is
+ * capped at MAX_CLIP_BYTES (the flash file system is 1.44 MB): at the default 1 JPEG/s a 15 s
+ * clip is ~150 KB. */
 #include "clips.h"
 
 #include <fcntl.h>
@@ -33,6 +36,8 @@ static const char *TAG = "clips";
 #define JPEG_MAX_BYTES (48 * 1024)
 #define MAX_DESC 512
 #define MAX_CLIP_FRAMES 640
+#define MAX_CLIP_BYTES (256 * 1024)
+#define DEFAULT_RING_BYTES (384 * 1024)  /* >= 15 s at 1 fps even at the 48 KB JPEG cap */
 #define MAX_CLIP_S 60.0
 #define RATE_LIMIT_S 20.0
 #define END_TIMEOUT_S 2.0        /* finish a clip this long after t_end even if no newer frame came */
@@ -56,6 +61,7 @@ typedef struct {
     int fd;
     int64_t last_sync_us;
     uint32_t n_frames;
+    uint32_t bytes;              /* JPEG bytes written (capped at MAX_CLIP_BYTES) */
     float frame_t[MAX_CLIP_FRAMES];
     uint32_t frame_bytes[MAX_CLIP_FRAMES];
 } clip_session_t;
@@ -71,7 +77,7 @@ static uint32_t s_first = 0, s_count = 0, s_next_seq = 1, s_pin = NO_PIN;
 static clip_session_t *s_clip = NULL;
 static uint32_t s_clip_number = 0;
 static double s_last_clip_event = -1e9;
-static float s_pre_s = 10.0f, s_post_s = 5.0f, s_max_fps = 10.0f;
+static float s_pre_s = 10.0f, s_post_s = 5.0f, s_max_fps = 1.0f;
 static int s_quality = 60;
 static volatile int s_stage_full = 0;
 static double s_stage_t = 0.0, s_last_push_t = -1e9;
@@ -198,7 +204,7 @@ static void clips_pump_job(void *arg)
         char path[128];
         snprintf(path, sizeof(path), "%s/%s.mjpg", storage_trip_dir(), c->name);
         xSemaphoreGive(s_lock);
-        int fd = storage_low_space() ? -1 : open(path, O_WRONLY | O_CREAT | O_TRUNC, 0664);
+        int fd = (storage_low_space() || storage_make_room(MAX_CLIP_BYTES + SIDECAR_BYTES) != 0) ? -1 : open(path, O_WRONLY | O_CREAT | O_TRUNC, 0664);
         xSemaphoreTake(s_lock, portMAX_DELAY);
         c->fd = fd;
         if (fd < 0) {
@@ -223,7 +229,7 @@ static void clips_pump_job(void *arg)
         if (d->t > c->t_end) { done = true; break; }
         c->next_seq = d->seq + 1;
         if (d->t < c->t_start) continue;
-        if (c->n_frames >= MAX_CLIP_FRAMES) { done = true; break; }
+        if (c->n_frames >= MAX_CLIP_FRAMES || c->bytes + d->len > MAX_CLIP_BYTES) { done = true; break; }
         s_pin = d->seq;                  /* this frame stays put while it is written unlocked */
         const uint8_t *p = s_ring + d->off;
         uint32_t len = d->len;
@@ -235,6 +241,7 @@ static void clips_pump_job(void *arg)
         if (io_error) { done = true; break; }
         c->frame_t[c->n_frames] = ft;
         c->frame_bytes[c->n_frames] = len;
+        c->bytes += len;
         c->n_frames++;
     }
     if (!done) {
@@ -317,6 +324,7 @@ int clips_request(const char *tag, double t_event)
         c->next_seq = 0;
         c->fd = -1;
         c->n_frames = 0;
+        c->bytes = 0;
         s_last_clip_event = t_event;
         /* pin the first frame of the window at once so the pre-event frames survive */
         s_pin = s_next_seq;
@@ -424,10 +432,10 @@ int clips_init(size_t capacity_bytes, float pre_s, float post_s)
 {
     if (s_enabled) return 0;
     if (!storage_mounted()) {
-        ESP_LOGI(TAG, "no microSD card: event clips disabled");
+        ESP_LOGI(TAG, "no flash file system: event clips disabled");
         return -1;
     }
-    s_cap = (uint32_t)(capacity_bytes ? capacity_bytes : 1536 * 1024);
+    s_cap = (uint32_t)(capacity_bytes ? capacity_bytes : DEFAULT_RING_BYTES);
     if (pre_s > 0.0f) s_pre_s = pre_s;
     if (post_s > 0.0f) s_post_s = post_s;
     const uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;

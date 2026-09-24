@@ -1,6 +1,6 @@
-/* Driver profiles on the microSD card (spec "Save each driver's centre, radius, zone map,
+/* Driver profiles on the on-board flash (spec "Save each driver's centre, radius, zone map,
  * open-eye EAR and neutral MAR as a profile"; the dashcam's mount is fixed, so a profile carries
- * over between drives).  Up to DMS_MAX_PROFILES slots: /sdcard/dms/profile_<slot>.bin, each a
+ * over between drives).  Up to DMS_MAX_PROFILES slots: /data/dms/profile_<slot>.bin, each a
  * small header + the dms_profile_t. */
 #ifndef PROFILE_STORE_H
 #define PROFILE_STORE_H

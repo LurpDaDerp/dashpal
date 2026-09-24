@@ -3,7 +3,7 @@
 All values are SI (seconds, degrees, km/h, unit-less ratios) and trace to the design spec
 ("Driver Monitoring System (DMS) Design Spec", summarised in docs/DESIGN.md) section named in
 the comment.  Every value can be overridden at run time from JSON (``DmsConfig.from_json`` on
-the PC, the microSD ``config.json`` on the ESP32) without rebuilding anything: the C engine
+the PC, ``config.json`` on the ESP32's flash, edited over USB) without rebuilding anything: the C engine
 reads the same dotted keys (``distraction.buffer_highway_s``) through the table that
 ``tools/gen_config_header.py`` generates from this file into ``dms_config_gen.h``.
 """

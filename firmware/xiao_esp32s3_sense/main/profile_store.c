@@ -1,4 +1,4 @@
-/* microSD driver profiles (see profile_store.h). */
+/* Driver profiles on the flash file system (see profile_store.h). */
 #include "profile_store.h"
 
 #include <stdio.h>
@@ -18,7 +18,7 @@ typedef struct {
 
 static int s_slot[DMS_MAX_PROFILES];   /* file slot of each loaded profile (RAM order is compacted) */
 
-static void slot_path(int slot, char *path, size_t n) { snprintf(path, n, "/sdcard/dms/profile_%d.bin", slot); }
+static void slot_path(int slot, char *path, size_t n) { snprintf(path, n, "dms/profile_%d.bin", slot); }
 
 int profile_store_load(dms_profile_t *out, int cap)
 {

@@ -15,6 +15,7 @@
     "clip_pre_s": 10,
     "clip_post_s": 5,
     "clip_quality": 60,
+    "clip_fps": 1,
     "ir_mode": "auto",
     "ir_on_below": 45,
     "ir_off_above": 80,

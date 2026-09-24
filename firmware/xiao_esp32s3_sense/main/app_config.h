@@ -51,7 +51,7 @@
 
 /* --- outputs --- */
 #define APP_STATUS_LED_GPIO 3          /* D2: external status LED through 330 ohm to GND, active HIGH */
-#define APP_ONBOARD_LED_GPIO 21        /* user LED, active LOW; also the microSD CS: mirrored only while no card is mounted */
+#define APP_ONBOARD_LED_GPIO 21        /* user LED, active LOW (free: no microSD card is used) */
 #define APP_BUZZER_GPIO 2              /* D1: passive piezo (LEDC PWM), ideally through an NPN / MOSFET driver */
 #define APP_BUTTON_GPIO 0              /* BOOT button, active low, RTC GPIO (deep-sleep wake) */
 #define APP_IR_LED_GPIO 4              /* D3: gate of the logic-level MOSFET switching the 850 nm LEDs, active HIGH */
@@ -69,12 +69,10 @@
 #define APP_IMU_SCL_GPIO 6             /* D5 */
 #define APP_IMU_INT_GPIO 1             /* D0, RTC GPIO: motion interrupt -> deep-sleep wake (ext1) */
 #define APP_IMU_I2C_HZ 400000
-#define APP_SD_SCK_GPIO 7              /* on-board microSD slot (Sense): SPI, CS shared with the user LED */
-#define APP_SD_MISO_GPIO 8
-#define APP_SD_MOSI_GPIO 9
-#define APP_SD_CS_GPIO 21
-#define APP_SD_MOUNT_POINT "/sdcard"
-#define APP_SD_SPI_KHZ 20000
+
+/* --- storage: the on-board flash, no microSD card (partitions.csv) --- */
+#define APP_DATA_MOUNT_POINT "/data"   /* LittleFS: config.json, dms/profile_N.bin, dms/trip_NNNN/ */
+#define APP_DATA_PARTITION "storage"
 
 /* --- background tasks (all on core 0; the pipeline owns core 1) --- */
 #define APP_PERIPH_CORE 0
@@ -82,10 +80,14 @@
 #define APP_IMU_TASK_PRIORITY 5
 #define APP_GPS_TASK_PRIORITY 4
 #define APP_CLIPS_TASK_PRIORITY 2      /* JPEG encode of the dashcam ring */
-#define APP_STORAGE_TASK_PRIORITY 2    /* every microSD write */
+#define APP_STORAGE_TASK_PRIORITY 2    /* every flash file-system access */
+#define APP_CONSOLE_TASK_PRIORITY 3    /* USB commands (and the file transfers they run) */
 
 /* --- memory --- */
 #define APP_DETECTOR_ARENA_BYTES  (576 * 1024)    /* host TFLM (same planner): 475,488 bytes used after tools/prune_tflite.py (was 2,474,608 with dangling tensors) + 20 % */
 #define APP_MESH_ARENA_BYTES      (1088 * 1024)   /* host TFLM: 890,768 bytes used after pruning (was 2,509,024) + 20 % */
+/* PSRAM kept free when deciding to copy the gaze weights out of flash: the camera frame buffer
+ * (600 KB), the engine (557 KB), its front end, 8 driver profiles and headroom */
+#define APP_PSRAM_RESERVE_BYTES   (2048 * 1024)
 
 #endif /* APP_CONFIG_H */

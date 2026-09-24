@@ -16,7 +16,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "storage.h"
 
 static const char *TAG = "alerts";
 
@@ -76,11 +75,6 @@ static void buzzer(uint32_t hz, uint32_t duty_pct)
 static void leds(bool on)
 {
     gpio_set_level(APP_STATUS_LED_GPIO, on ? 1 : 0);
-    /* the on-board LED is the microSD chip select: touch it only while no card owns the bus */
-    if (storage_sd_bus_active()) {
-        s_onboard_on = false;
-        return;
-    }
     if (!s_onboard_on) {
         gpio_config_t io = {.pin_bit_mask = 1ULL << APP_ONBOARD_LED_GPIO, .mode = GPIO_MODE_OUTPUT, .intr_type = GPIO_INTR_DISABLE};
         if (gpio_config(&io) != ESP_OK) return;
@@ -224,7 +218,7 @@ int alerts_init(void)
         return -1;
     }
     s_ready = true;
-    ESP_LOGI(TAG, "status LED GPIO%d (+ on-board GPIO%d while no card), buzzer GPIO%d (LEDC), button GPIO%d", APP_STATUS_LED_GPIO,
+    ESP_LOGI(TAG, "status LED GPIO%d (+ on-board GPIO%d), buzzer GPIO%d (LEDC), button GPIO%d", APP_STATUS_LED_GPIO,
              APP_ONBOARD_LED_GPIO, APP_BUZZER_GPIO, APP_BUTTON_GPIO);
     return 0;
 }
@@ -269,5 +263,5 @@ void alerts_prepare_sleep(void)
     gpio_set_level(APP_STATUS_LED_GPIO, 0);
     gpio_hold_en(APP_BUZZER_GPIO);
     gpio_hold_en(APP_STATUS_LED_GPIO);
-    if (s_onboard_on && !storage_sd_bus_active()) gpio_set_level(APP_ONBOARD_LED_GPIO, 1);
+    if (s_onboard_on) gpio_set_level(APP_ONBOARD_LED_GPIO, 1);
 }

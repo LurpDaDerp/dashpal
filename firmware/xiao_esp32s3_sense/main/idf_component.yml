@@ -3,3 +3,5 @@ dependencies:
   # pinned to the versions the release image was built and host-verified with
   espressif/esp-tflite-micro: "~1.4.0"
   espressif/esp32-camera: "~2.1.7"
+  # power-loss-safe file system on the on-board flash (config, profiles, trip logs, event clips)
+  joltwallet/littlefs: "~1.22.3"

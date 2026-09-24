@@ -22,7 +22,8 @@ GPS speed · IMU yaw rate · clock ───────────────
 ```
 
 **→ Setting up the dashcam: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md)**
-(parts, wiring, flashing, microSD card, first drive, what the lights and sounds mean).
+(parts, wiring, flashing, settings over USB, first drive, what the lights and sounds mean, logs and
+clips).  No microSD card: models, settings, logs and clips all live in the board's 8 MB flash.
 **→ How it works, deviations from the spec, measurements: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
 ## Layout
@@ -33,7 +34,7 @@ GPS speed · IMU yaw rate · clock ───────────────
 | `firmware/components/dms_core/` | dms-core in portable C99 (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze network (`gazenet.h`) |
 | `firmware/xiao_esp32s3_sense/` | the ESP-IDF dashcam application; `firmware/release/` the flashable image; `firmware/webflash/` the browser flasher |
 | `models/` | the ONNX gaze network, the MediaPipe models (PC) |
-| `tools/` | `lbw_replay_eval.py`, `scenario_battery.py`, `replay_csv.py`, `signature_eval.py`, `gen_config_header.py`, model / firmware tooling |
+| `tools/` | `dms_device.py` (the dashcam over USB: settings, log / clip download), `lbw_replay_eval.py`, `scenario_battery.py`, `replay_csv.py`, `signature_eval.py`, `gen_config_header.py`, model / firmware tooling |
 | `tests/` | rule edges (`test_engine.py`), front end, Python↔C parity, firmware helpers |
 | `docs/` | `DESIGN.md`, `MCU_MODELS.md` (MediaPipe on the MCU), `review_optimization.md` (firmware speed), `research/` |
 
@@ -77,4 +78,5 @@ yaw `atan2(x, z)` (+ image right), pitch `atan2(−y, hypot)` (+ up).  Zones are
 degrees from the calibrated road centre with **yaw positive toward the passenger** (the spec's
 convention); `vehicle.driver_side` (LHD / RHD) and `vehicle.camera_mirrored` map the camera read
 into it.  Every threshold is in `dms/config.py` and can be overridden from JSON on the PC and from
-`config.json` on the dashcam's microSD card; `tools/gen_config_header.py` keeps the C engine in step.
+`config.json` on the dashcam (edited over USB: `tools/dms_device.py set <key> <value>`);
+`tools/gen_config_header.py` keeps the C engine in step.

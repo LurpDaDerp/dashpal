@@ -35,7 +35,7 @@ typedef enum {
 typedef enum { BUTTON_NONE = 0, BUTTON_SHORT, BUTTON_LONG } button_event_t;
 
 /* LEDC timer 1 / channel 1 on APP_BUZZER_GPIO (the camera uses timer 0 / channel 0), the status
- * LED on APP_STATUS_LED_GPIO, mirrored on the on-board LED while no microSD owns GPIO21, the BOOT
+ * LED on APP_STATUS_LED_GPIO, mirrored on the on-board LED (GPIO21), the BOOT
  * button.  Returns 0, or -1 when the task could not start. */
 int alerts_init(void);
 

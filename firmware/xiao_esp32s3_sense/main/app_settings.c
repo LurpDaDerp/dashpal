@@ -6,8 +6,10 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "cJSON.h"
 #include "esp_log.h"
 #include "storage.h"
+#include <stdlib.h>
 
 static const char *TAG = "settings";
 
@@ -26,6 +28,7 @@ void app_settings_defaults(app_settings_t *s)
     d->clip_pre_s = 10.0;           /* spec "Dashcam recording": 10 s before, 5 s after */
     d->clip_post_s = 5.0;
     d->clip_quality = 60;
+    d->clip_fps = 1.0;              /* clips are evidence, not video: 1 JPEG/s keeps a 15 s clip ~150 KB of flash */
     d->ir_mode = -1;
     d->ir_on_below = 45.0;
     d->ir_off_above = 80.0;
@@ -36,7 +39,7 @@ void app_settings_defaults(app_settings_t *s)
 }
 
 /* the spec's short install names */
-static const char *alias(const char *key)
+const char *app_settings_canonical(const char *key)
 {
     static const char *const map[][2] = {
         {"driver_side", "vehicle.driver_side"}, {"sensitivity", "vehicle.sensitivity"},
@@ -61,6 +64,7 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "clip_pre_s")) d->clip_pre_s = v;
     else if (!strcmp(key, "clip_post_s")) d->clip_post_s = v;
     else if (!strcmp(key, "clip_quality")) d->clip_quality = (int)v;
+    else if (!strcmp(key, "clip_fps")) d->clip_fps = v > 0.0 ? v : 1.0;
     else if (!strcmp(key, "ir_on_below")) d->ir_on_below = v;
     else if (!strcmp(key, "ir_off_above")) d->ir_off_above = v;
     else if (!strcmp(key, "log_features")) d->log_features = v != 0.0;
@@ -74,7 +78,7 @@ static int device_num(app_device_t *d, const char *key, double v)
 static void on_num(void *user, const char *key, double value)
 {
     app_settings_t *s = (app_settings_t *)user;
-    const char *k = alias(key);
+    const char *k = app_settings_canonical(key);
     if (device_num(&s->device, k, value) == 0 || dms_config_set(&s->engine, k, value) == 0) {
         s->keys_applied++;
     } else {
@@ -86,7 +90,7 @@ static void on_num(void *user, const char *key, double value)
 static void on_str(void *user, const char *key, const char *value)
 {
     app_settings_t *s = (app_settings_t *)user;
-    const char *k = alias(key);
+    const char *k = app_settings_canonical(key);
     if (!strcmp(k, "device.ir_mode")) {
         s->device.ir_mode = !strcmp(value, "on") ? 1 : !strcmp(value, "off") ? 0 : -1;
         s->keys_applied++;
@@ -104,7 +108,7 @@ int app_settings_load(app_settings_t *s)
 {
     int n = storage_load_config(on_num, on_str, s);
     if (n < 0) {
-        ESP_LOGI(TAG, "no /sdcard/config.json: defaults");
+        ESP_LOGI(TAG, "no config.json: defaults");
         return -1;
     }
     s->invalid = dms_config_validate(&s->engine);
@@ -117,4 +121,26 @@ int app_settings_load(app_settings_t *s)
     }
     ESP_LOGI(TAG, "config.json: %d keys applied, %d rejected", s->keys_applied, s->keys_rejected);
     return s->keys_applied;
+}
+
+int app_settings_check(const char *key, const cJSON *value, char *canon, size_t canon_cap, char *err, size_t err_cap)
+{
+    snprintf(canon, canon_cap, "%s", app_settings_canonical(key));
+    app_settings_t *s = (app_settings_t *)malloc(sizeof *s);
+    if (!s) { snprintf(err, err_cap, "out of memory"); return -1; }
+    app_settings_defaults(s);
+    if (cJSON_IsBool(value)) on_num(s, key, cJSON_IsTrue(value) ? 1.0 : 0.0);
+    else if (cJSON_IsNumber(value)) on_num(s, key, value->valuedouble);
+    else if (cJSON_IsString(value)) on_str(s, key, value->valuestring);
+    else s->keys_rejected++;
+    int rc = 0;
+    if (s->keys_rejected || !s->keys_applied) {
+        snprintf(err, err_cap, "unknown key or bad value");
+        rc = -1;
+    } else {
+        const char *invalid = dms_config_validate(&s->engine);
+        if (invalid) { snprintf(err, err_cap, "invalid engine configuration: %s", invalid); rc = -1; }
+    }
+    free(s);
+    return rc;
 }

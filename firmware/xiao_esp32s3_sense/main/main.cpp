@@ -4,7 +4,8 @@
  * landmarks -> dms_frontend (gaze network in C, landmark head pose, eyes, mouth, face signature)
  * + vehicle context (GPS speed / time, IMU yaw rate) -> dms_core (road-centre calibration,
  * zones, distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> piezo / status LED /
- * microSD logs + event clips / USB-serial JSON.  Board setup and wiring: ../README.md. */
+ * logs, driver profiles and event clips on the on-board flash (no microSD card) / USB-serial JSON
+ * and file / settings commands.  Board setup and wiring: ../README.md. */
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
@@ -38,7 +39,7 @@
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 2.0 (design spec 2026-09-22)"
+#define FIRMWARE_VERSION "dms-core 2.1 (design spec 2026-09-22, on-board flash storage)"
 
 static app_settings_t s_settings;
 static gazenet_t *s_net = nullptr;
@@ -60,6 +61,20 @@ static int init_gazenet(void)
 {
     models_entry_t w;
     if (models_store_get("gazenet_weights_f16.bin", &w) != 0) return -1;
+    /* The network streams its 1.7 MB of float16 weights ~5x per pass (once per 32-token block):
+     * ~9 MB per frame through the cache.  A PSRAM copy (octal, 80 MHz DDR) refills cache lines
+     * ~3x faster than the QIO flash mapping - same bytes, so bit-identical results.  Only when
+     * enough PSRAM stays free for the camera buffer, the engine and the profiles. */
+    const void *blob = w.data;
+    const char *blob_where = "memory-mapped from flash";
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= w.size + APP_PSRAM_RESERVE_BYTES) {
+        void *copy = heap_caps_aligned_alloc(16, w.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (copy) {
+            memcpy(copy, w.data, w.size);
+            blob = copy;
+            blob_where = "copied to PSRAM";
+        }
+    }
     size_t ws_bytes = gazenet_workspace_bytes(GAZENET_KV_BF16);
     void *ws = heap_caps_aligned_alloc(16, ws_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     const char *where = "internal RAM";
@@ -72,13 +87,13 @@ static int init_gazenet(void)
         ESP_LOGE(TAG, "gazenet: out of memory (workspace %u bytes)", (unsigned)ws_bytes);
         return -1;
     }
-    int rc = gazenet_init(s_net, w.data, w.size, ws, ws_bytes, GAZENET_KV_BF16);
+    int rc = gazenet_init(s_net, blob, w.size, ws, ws_bytes, GAZENET_KV_BF16);
     if (rc != GAZENET_OK) {
         ESP_LOGE(TAG, "gazenet_init failed (%d): stale weight blob?", rc);
         return -1;
     }
-    ESP_LOGI(TAG, "gazenet: %u-byte float16 blob memory-mapped from flash, %u-byte workspace in %s, %" PRIu32 " MACs per pass",
-             (unsigned)w.size, (unsigned)ws_bytes, where, gazenet_mac_count());
+    ESP_LOGI(TAG, "gazenet: %u-byte float16 blob %s, %u-byte workspace in %s, %" PRIu32 " MACs per pass",
+             (unsigned)w.size, blob_where, (unsigned)ws_bytes, where, gazenet_mac_count());
     return 0;
 }
 
@@ -147,11 +162,13 @@ static void handle_commands(double t, const imu_state_t *imu)
         case CMD_STATS: {
             storage_stats_t ss; gps_state_t g; clips_stats_t cs;
             storage_get_stats(&ss); gps_get(&g); clips_get_stats(&cs);
-            printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"sd\":%d,\"trip\":%d,\"sd_free_mb\":%.0f,\"sd_dropped\":%u,"
+            printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
+                   "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,"
                    "\"gps\":{\"present\":%d,\"fix\":%d,\"sats\":%d},\"imu\":{\"present\":%d,\"chip\":\"%s\"},\"clips\":%u,\"profiles\":%d,"
                    "\"temp\":%.1f,\"reset\":\"%s\",\"wake\":\"%s\"}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-                   ss.mounted, ss.trip_index, (double)ss.free_bytes / 1048576.0, (unsigned)ss.dropped_bytes, g.present, g.fix, g.sats,
+                   ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
+                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, g.present, g.fix, g.sats,
                    imu->present, imu->chip, (unsigned)cs.clips_written, s_n_profiles, power_temperature_c(),
                    power_reset_reason_str(), power_wakeup_cause_str());
             break;
@@ -334,6 +351,7 @@ extern "C" void app_main(void)
     if (dev->clips) {
         clips_init(0, (float)dev->clip_pre_s, (float)dev->clip_post_s);
         clips_set_quality(dev->clip_quality);
+        clips_set_max_fps((float)dev->clip_fps);
     }
 
     if (models_store_init() != 0) { ESP_LOGE(TAG, "halted: models partition missing (flash the merged image)"); alerts_set_led(LED_NO_FACE); return; }
@@ -367,8 +385,7 @@ extern "C" void app_main(void)
              s_settings.keys_applied, s_settings.keys_rejected, s_n_profiles, APP_FRAME_W, APP_FRAME_H,
              s_settings.engine.front_end.focal_scale, dev->gaze_every_n);
     trip_log_open(dev->log_features, s_settings.engine.log.feature_rate_hz, boot);
-    printf("{\"ready\":1,\"sd\":%d,\"trip\":%d,\"commands\":[\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"speed <kmh|-1>\",\"mute\",\"unmute\",\"sleep\"]}\n",
-           storage_mounted() ? 1 : 0, storage_trip_index());
+    serial_io_print_ready(storage_mounted() ? 1 : 0, storage_trip_index());
     alerts_play_once(SOUND_BOOT);
     xTaskCreatePinnedToCore(pipeline_task, "pipeline", APP_PIPELINE_STACK, nullptr, APP_PIPELINE_PRIORITY, nullptr, APP_PIPELINE_CORE);
 }

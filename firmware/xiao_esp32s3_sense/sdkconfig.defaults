@@ -34,6 +34,6 @@ CONFIG_NN_OPTIMIZED=y
 # 5 V adapter; the storage writer has fsynced the logs within the last 2 s
 CONFIG_ESP_BROWNOUT_DET=y
 CONFIG_ESP_BROWNOUT_DET_LVL_SEL_7=y
-# microSD: FAT long file names (trip_0001, clip_0001_warning.mjpg), buffer on the heap
-CONFIG_FATFS_LFN_HEAP=y
-CONFIG_FATFS_MAX_LFN=255
+# storage: LittleFS on the on-board flash (partitions.csv "storage"), no microSD card.  No file
+# times (the board has no clock before a GPS fix; LittleFS then skips one metadata write per sync).
+CONFIG_LITTLEFS_USE_MTIME=n

@@ -6,27 +6,67 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "app_settings.h"
+#include "console_fs.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "storage.h"
 
 static const char *TAG = "serial";
 typedef struct { serial_cmd_t cmd; float value; } cmd_msg_t;
 static QueueHandle_t s_cmds = NULL;
 
+static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"speed <kmh|-1>\",\"mute\",\"unmute\",\"sleep\",\"reboot\"";
+
+/* ---- the file / settings console on the flash file system (console_fs.c) ---- */
+static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
+static int con_run(void *user, void (*fn)(void *), void *arg) { (void)user; return storage_run_sync(fn, arg, 15000); }
+static int con_check(void *user, const char *key, const cJSON *value, char *canon, size_t cc, char *err, size_t ec)
+{
+    (void)user;
+    return app_settings_check(key, value, canon, cc, err, ec);
+}
+static int con_space(void *user, uint64_t *total, uint64_t *used) { (void)user; return storage_space(total, used); }
+static int con_busy(void *user, const char *rel) { (void)user; return storage_is_current_trip(rel); }
+static void *con_alloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+
+static const console_env_t CONSOLE_ENV = {
+    .root = APP_DATA_MOUNT_POINT,
+    .user = NULL,
+    .out = con_out,
+    .run = con_run,
+    .check = con_check,
+    .canon = app_settings_canonical,
+    .space = con_space,
+    .busy = con_busy,
+    .alloc = con_alloc,
+    .release = heap_caps_free,
+};
+
 static void reader_task(void *arg)
 {
     (void)arg;
-    char line[64];
+    char *line = (char *)heap_caps_malloc(CONSOLE_FS_LINE_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!line) { ESP_LOGE(TAG, "no memory for the console"); vTaskDelete(NULL); return; }
     for (;;) {
-        if (!fgets(line, sizeof(line), stdin)) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+        if (!fgets(line, CONSOLE_FS_LINE_MAX, stdin)) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
         size_t n = strlen(line);
+        if (n == CONSOLE_FS_LINE_MAX - 1 && line[n - 1] != '\n') {
+            /* longer than any command: drain the rest of the line and refuse it */
+            int c;
+            while ((c = fgetc(stdin)) != EOF && c != '\n') {}
+            printf("{\"error\":\"line too long\"}\n");
+            continue;
+        }
         while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' ')) line[--n] = 0;
         if (!n) continue;
+        if (console_fs_handle(&CONSOLE_ENV, line)) continue;
         cmd_msg_t m = {CMD_NONE, 0.0f};
         if (!strcmp(line, "reset")) m.cmd = CMD_RESET;
         else if (!strcmp(line, "calib")) m.cmd = CMD_CALIB;
@@ -36,19 +76,39 @@ static void reader_task(void *arg)
         else if (!strcmp(line, "unmute")) m.cmd = CMD_UNMUTE;
         else if (!strcmp(line, "sleep")) m.cmd = CMD_SLEEP;
         else if (!strcmp(line, "summary")) m.cmd = CMD_SUMMARY;
+        else if (!strcmp(line, "reboot")) {
+            /* here, not in the pipeline loop: it must work while the pipeline is halted or slow */
+            printf("{\"ok\":\"rebooting\"}\n");
+            storage_flush_all_blocking(3000);
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
+        }
         else if (!strncmp(line, "speed", 5)) { m.cmd = CMD_SPEED; m.value = (n > 5) ? strtof(line + 5, NULL) : -1.0f; }
         else {
-            printf("{\"error\":\"unknown command\",\"line\":\"%s\",\"commands\":[\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"speed <kmh|-1>\",\"mute\",\"unmute\",\"sleep\"]}\n", line);
+            if (strcmp(line, "help") != 0) {
+                for (char *p = line; *p; ++p) if (*p == '"' || *p == '\\' || (unsigned char)*p < 32) *p = '?';
+                if (n > 60) line[60] = 0;
+                printf("{\"error\":\"unknown command\",\"line\":\"%s\",", line);
+            } else {
+                printf("{");
+            }
+            printf("\"commands\":[%s,%s]}\n", ENGINE_COMMANDS, console_fs_commands_json());
             continue;
         }
         xQueueSend(s_cmds, &m, 0);
     }
 }
 
+void serial_io_print_ready(int storage_ok, int trip)
+{
+    printf("{\"ready\":1,\"storage\":%d,\"trip\":%d,\"commands\":[%s,%s]}\n", storage_ok, trip, ENGINE_COMMANDS, console_fs_commands_json());
+}
+
 int serial_io_init(void)
 {
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    cfg.rx_buffer_size = 256;
+    cfg.rx_buffer_size = 4096;   /* a whole upload chunk ("pd <offset> <4096 base64 characters>") */
     cfg.tx_buffer_size = 4096;
     esp_err_t err = usb_serial_jtag_driver_install(&cfg);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
@@ -59,7 +119,7 @@ int serial_io_init(void)
     setvbuf(stdin, NULL, _IONBF, 0);
     setvbuf(stdout, NULL, _IOLBF, 512);
     s_cmds = xQueueCreate(4, sizeof(cmd_msg_t));
-    if (!s_cmds || xTaskCreatePinnedToCore(reader_task, "serial_rx", 3072, NULL, 3, NULL, 0) != pdPASS) return -1;
+    if (!s_cmds || xTaskCreatePinnedToCore(reader_task, "console", 8192, NULL, APP_CONSOLE_TASK_PRIORITY, NULL, APP_PERIPH_CORE) != pdPASS) return -1;
     return 0;
 }
 

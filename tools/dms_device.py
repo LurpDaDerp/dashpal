@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Talk to the XIAO ESP32S3 Sense dashcam over its USB cable - the replacement for a microSD card.
+Settings, driver profiles, trip logs and event clips live on the board's own flash; this tool edits
+the settings and downloads the logs and clips through the board's USB serial console
+(firmware/xiao_esp32s3_sense/main/console_fs.h).  Needs pyserial (`pip install pyserial`).
+
+    python tools/dms_device.py config                       # show the stored config.json
+    python tools/dms_device.py set driver_side RHD          # change one setting ...
+    python tools/dms_device.py set distraction.buffer_highway_s 3.2
+    python tools/dms_device.py unset driver_side            # ... or go back to its default
+    python tools/dms_device.py push-config my_config.json   # replace the whole file
+    python tools/dms_device.py defaults                     # delete config.json (all defaults)
+    python tools/dms_device.py reboot                       # apply the settings now
+    python tools/dms_device.py ls dms                       # list trips / files
+    python tools/dms_device.py pull                         # download every trip and clip -> ./dms_download/
+    python tools/dms_device.py pull dms/trip_0012 --dest ~/drives
+    python tools/dms_device.py rm dms/trip_0003             # free space (the current trip is protected)
+    python tools/dms_device.py stats                        # memory, storage, GPS / IMU
+    python tools/dms_device.py monitor                      # print the live per-frame / event lines
+
+The port is found automatically (Espressif USB VID 0x303A); pass --port COM7 / /dev/ttyACM0 to pick
+one.  Opening the port does not reset the board.  Settings take effect at the next boot (`reboot`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import subprocess
+import sys
+import time
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CHUNK = 3072                      # console_fs.h CONSOLE_FS_CHUNK
+PUT_MAX = 64 * 1024               # console_fs.h CONSOLE_FS_PUT_MAX
+ESPRESSIF_VID = 0x303A
+DEVICE_KEYS = {"gaze_every_n", "redetect_every_n", "sleep_after_s", "overheat_c", "overheat_clear_c", "clips", "clip_pre_s",
+               "clip_post_s", "clip_quality", "clip_fps", "ir_mode", "ir_on_below", "ir_off_above", "log_features",
+               "serial_frames", "speed_override_kmh", "gps_baud"}
+ALIASES = {"driver_side": "vehicle.driver_side", "sensitivity": "vehicle.sensitivity", "tz_offset_min": "vehicle.tz_offset_min",
+           "units": "vehicle.units", "camera_mirrored": "vehicle.camera_mirrored", "shadow_mode": "alerts.shadow_mode"}
+
+
+class DeviceError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------------------------- transports
+class SerialTransport:
+    """The board's USB-Serial-JTAG port.  DTR / RTS stay low so opening it never resets the chip."""
+
+    def __init__(self, port: str | None):
+        try:
+            import serial  # noqa: PLC0415
+            from serial.tools import list_ports  # noqa: PLC0415
+        except ImportError as exc:
+            raise SystemExit("pyserial is missing: pip install pyserial") from exc
+        if not port:
+            found = [p.device for p in list_ports.comports() if p.vid == ESPRESSIF_VID]
+            if not found:
+                raise SystemExit("no ESP32-S3 USB port found: plug the board in, or pass --port")
+            if len(found) > 1:
+                raise SystemExit(f"several ESP32 ports ({', '.join(found)}): pick one with --port")
+            port = found[0]
+        self.port = port
+        self.ser = serial.Serial()
+        self.ser.port = port
+        self.ser.baudrate = 115200
+        self.ser.timeout = 0.2
+        self.ser.dtr = False
+        self.ser.rts = False
+        self.ser.open()
+        self.buf = b""
+
+    def write_line(self, line: str) -> None:
+        self.ser.write(line.encode("ascii") + b"\n")
+        self.ser.flush()
+
+    def read_line(self, timeout: float) -> str | None:
+        deadline = time.monotonic() + timeout
+        while b"\n" not in self.buf:
+            if time.monotonic() > deadline:
+                return None
+            self.buf += self.ser.read(self.ser.in_waiting or 1)
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line.decode("utf-8", "replace").rstrip("\r")
+
+    def close(self) -> None:
+        self.ser.close()
+
+
+class PipeTransport:
+    """A local program speaking the same protocol on stdin / stdout (firmware/host/console_host)."""
+
+    def __init__(self, argv: list[str]):
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+
+    def write_line(self, line: str) -> None:
+        assert self.proc.stdin is not None
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+
+    def read_line(self, timeout: float) -> str | None:
+        assert self.proc.stdout is not None
+        line = self.proc.stdout.readline()
+        return line.rstrip("\n") if line else None
+
+    def close(self) -> None:
+        if self.proc.stdin:
+            self.proc.stdin.close()
+        self.proc.wait(timeout=10)
+        if self.proc.stdout:
+            self.proc.stdout.close()
+
+
+# ---------------------------------------------------------------------------------- protocol
+class Device:
+    def __init__(self, transport, timeout: float = 20.0):
+        self.t = transport
+        self.timeout = timeout
+
+    def request(self, line: str, key: str, timeout: float | None = None) -> dict:
+        """Send one command line; return the first JSON reply carrying `key` (other lines - the
+        per-frame output, log lines - are skipped).  An error reply for this command raises."""
+        cmd = line.split(" ", 1)[0]
+        self.t.write_line(line)
+        deadline = time.monotonic() + (timeout or self.timeout)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise DeviceError(f"no reply to {cmd!r} (is the firmware running? is another program using the port?)")
+            text = self.t.read_line(remaining)
+            if text is None:
+                continue
+            text = text.strip()
+            if not text.startswith("{"):
+                continue
+            try:
+                obj = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            if "error" in obj and (obj.get("cmd") == cmd or ("line" in obj and "cmd" not in obj)):
+                raise DeviceError(f"{cmd}: {obj['error']}")
+            if key in obj:
+                return obj
+
+    # files
+    def ls(self, path: str = "") -> dict:
+        return self.request(f"ls {path}".strip(), "ls")
+
+    def get(self, path: str, retries: int = 4) -> bytes:
+        out = bytearray()
+        size = None
+        while size is None or len(out) < size:
+            for attempt in range(retries):
+                try:
+                    r = self.request(f"get {path} {len(out)} {CHUNK}", "get")
+                    data = base64.b64decode(r["b64"])
+                    if r["off"] != len(out) or len(data) != r["n"] or f"{zlib.crc32(data):08x}" != r["crc"]:
+                        raise DeviceError("chunk check failed")
+                    break
+                except (DeviceError, ValueError, KeyError) as exc:
+                    if attempt == retries - 1 or "no such" in str(exc) or "directory" in str(exc):
+                        raise
+            size = r["size"]
+            if not data and len(out) < size:
+                raise DeviceError(f"{path}: file shrank while reading")
+            out += data
+        return bytes(out)
+
+    def put(self, path: str, data: bytes) -> dict:
+        if len(data) > PUT_MAX:
+            raise DeviceError(f"{path}: {len(data)} bytes (the limit is {PUT_MAX})")
+        self.request(f"put {path} {len(data)} {zlib.crc32(data):08x}", "put")
+        for off in range(0, len(data), CHUNK):
+            chunk = data[off:off + CHUNK]
+            r = self.request(f"pd {off} {base64.b64encode(chunk).decode('ascii')}", "pd")
+            if r["n"] != len(chunk):
+                raise DeviceError("upload chunk rejected")
+        return self.request("pend", "put")
+
+    def rm(self, path: str) -> dict:
+        return self.request(f"rm {path}", "rm")
+
+    def walk(self, path: str = "") -> list[tuple[str, int]]:
+        files = []
+        for e in self.ls(path)["entries"]:
+            child = f"{path}/{e['name']}" if path else e["name"]
+            if e.get("dir"):
+                files += self.walk(child)
+            else:
+                files.append((child, int(e["size"])))
+        return files
+
+    # settings
+    def config(self) -> dict:
+        return self.request("config", "config")["config"]
+
+    def set(self, key: str, value: str) -> dict:
+        return self.request(f"set {key} {value}", "set")
+
+    def unset(self, key: str) -> dict:
+        return self.request(f"unset {key}", "unset")
+
+    def defaults(self) -> dict:
+        return self.request("defaults", "defaults")
+
+    def reboot(self) -> dict:
+        return self.request("reboot", "ok")
+
+
+def check_config(data: dict) -> list[str]:
+    """Problems the device would report at boot, found here first (engine keys against dms/config.py)."""
+    problems = []
+    if not isinstance(data, dict):
+        return ["config.json must be a JSON object"]
+    engine = {}
+    for k, v in data.items():
+        if k == "device":
+            if not isinstance(v, dict):
+                problems.append("'device' must be an object")
+                continue
+            problems += [f"unknown device key: device.{dk}" for dk in v if dk not in DEVICE_KEYS]
+        elif k.startswith("device."):
+            if k[7:] not in DEVICE_KEYS:
+                problems.append(f"unknown device key: {k}")
+        else:
+            engine[ALIASES.get(k, k)] = v
+    try:
+        sys.path.insert(0, str(ROOT))
+        from dms.config import DmsConfig  # noqa: PLC0415
+    except ImportError:
+        return problems
+    try:
+        cfg = DmsConfig()
+        cfg.update(engine)
+        cfg.validate()
+    except (KeyError, ValueError, TypeError) as exc:
+        problems.append(f"engine settings: {exc}")
+    return problems
+
+
+# ---------------------------------------------------------------------------------- commands
+def cmd_pull(dev: Device, paths: list[str], dest: Path) -> int:
+    targets = []
+    for p in paths or ["config.json", "dms"]:
+        p = p.strip("/")
+        entries = None
+        try:
+            parent, _, name = p.rpartition("/")
+            listing = dev.ls(parent)["entries"]
+            entries = [e for e in listing if e["name"] == name]
+        except DeviceError:
+            pass
+        if not entries:
+            print(f"skipped {p}: not on the device", file=sys.stderr)
+            continue
+        if entries[0].get("dir"):
+            targets += dev.walk(p)
+        else:
+            targets.append((p, int(entries[0]["size"])))
+    total = sum(s for _, s in targets)
+    done = 0
+    t0 = time.monotonic()
+    for path, size in targets:
+        local = dest / path
+        if path.endswith(".mjpg") and local.is_file() and local.stat().st_size == size:
+            done += size
+            continue   # a finished clip, already downloaded (logs and profiles change: always fetched)
+        data = dev.get(path)
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(data)
+        done += size
+        print(f"{path:48s} {len(data):>9,} B   [{done / max(total, 1):4.0%}]")
+    rate = done / max(time.monotonic() - t0, 1e-3) / 1024
+    print(f"{len(targets)} files, {done:,} bytes -> {dest} ({rate:.0f} KB/s)")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", help="serial port (default: the only Espressif USB port)")
+    ap.add_argument("--timeout", type=float, default=20.0, help="seconds to wait for a reply (engine commands wait for the next frame)")
+    ap.add_argument("--host-sim", help=argparse.SUPPRESS)   # tests: a firmware/host console_host command line
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("config", help="print the stored config.json")
+    p = sub.add_parser("set", help="set one setting (checked by the device)")
+    p.add_argument("key")
+    p.add_argument("value")
+    p = sub.add_parser("unset", help="remove a setting (back to its default)")
+    p.add_argument("key")
+    sub.add_parser("defaults", help="delete config.json: every setting at its default")
+    p = sub.add_parser("push-config", help="upload a whole config.json")
+    p.add_argument("file", type=Path)
+    p.add_argument("--force", action="store_true", help="upload even if the local check finds problems")
+    p = sub.add_parser("pull-config", help="download config.json")
+    p.add_argument("file", type=Path)
+    p = sub.add_parser("ls", help="list a directory")
+    p.add_argument("path", nargs="?", default="")
+    p = sub.add_parser("pull", help="download files / directories (default: config.json and everything under dms/)")
+    p.add_argument("paths", nargs="*")
+    p.add_argument("--dest", type=Path, default=Path("dms_download"))
+    p = sub.add_parser("get", help="download one file")
+    p.add_argument("path")
+    p.add_argument("dest", type=Path, nargs="?")
+    p = sub.add_parser("rm", help="delete a file or an old trip directory")
+    p.add_argument("path")
+    sub.add_parser("reboot", help="restart the board (applies config changes)")
+    sub.add_parser("stats", help="memory, storage, GPS / IMU state")
+    sub.add_parser("summary", help="the current trip summary")
+    p = sub.add_parser("monitor", help="print the board's output lines")
+    p.add_argument("--events", action="store_true", help="only event lines")
+    sub.add_parser("ports", help="list serial ports")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "ports":
+        from serial.tools import list_ports  # noqa: PLC0415
+        for port in list_ports.comports():
+            tag = "  <- ESP32-S3" if port.vid == ESPRESSIF_VID else ""
+            print(f"{port.device:20s} {port.description}{tag}")
+        return 0
+
+    transport = PipeTransport(args.host_sim.split()) if args.host_sim else SerialTransport(args.port)
+    dev = Device(transport, timeout=args.timeout)
+    try:
+        if args.cmd == "config":
+            print(json.dumps(dev.config(), indent=2))
+        elif args.cmd == "set":
+            r = dev.set(args.key, args.value)
+            print(f"{r['set']} = {json.dumps(r['value'])}   (takes effect after `reboot`)")
+        elif args.cmd == "unset":
+            r = dev.unset(args.key)
+            print(f"{r['unset']}: {'removed' if r['removed'] else 'was not set'}   (takes effect after `reboot`)")
+        elif args.cmd == "defaults":
+            dev.defaults()
+            print("config.json deleted: every setting at its default after `reboot`")
+        elif args.cmd == "push-config":
+            raw = args.file.read_bytes()
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"{args.file}: not valid JSON ({exc})") from exc
+            problems = check_config(data)
+            for msg in problems:
+                print(f"warning: {msg}", file=sys.stderr)
+            if problems and not args.force:
+                raise SystemExit("not uploaded (fix the file or pass --force)")
+            r = dev.put("config.json", raw)
+            print(f"config.json uploaded ({r['bytes']} bytes)   (takes effect after `reboot`)")
+        elif args.cmd == "pull-config":
+            args.file.write_bytes(dev.get("config.json"))
+            print(f"-> {args.file}")
+        elif args.cmd == "ls":
+            r = dev.ls(args.path)
+            for e in sorted(r["entries"], key=lambda e: e["name"]):
+                print(f"{e['name']}/" if e.get("dir") else f"{e['name']:40s} {e['size']:>9,} B")
+            if "total" in r:
+                print(f"-- flash storage: {(r['total'] - r['used']) / 1024:.0f} KB free of {r['total'] / 1024:.0f} KB")
+        elif args.cmd == "pull":
+            return cmd_pull(dev, args.paths, args.dest)
+        elif args.cmd == "get":
+            data = dev.get(args.path.strip("/"))
+            dest = args.dest or Path(Path(args.path).name)
+            dest.write_bytes(data)
+            print(f"{args.path} -> {dest} ({len(data):,} bytes)")
+        elif args.cmd == "rm":
+            dev.rm(args.path.strip("/"))
+            print(f"deleted {args.path}")
+        elif args.cmd == "reboot":
+            dev.reboot()
+            print("rebooting")
+        elif args.cmd in ("stats", "summary"):
+            r = dev.request(args.cmd, args.cmd, timeout=max(args.timeout, 30.0))
+            print(json.dumps(r[args.cmd], indent=2))
+        elif args.cmd == "monitor":
+            while True:
+                line = transport.read_line(1.0)
+                if line is not None and (not args.events or line.startswith('{"event"')):
+                    print(line, flush=True)
+    except DeviceError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        transport.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

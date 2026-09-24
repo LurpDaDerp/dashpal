@@ -1,8 +1,13 @@
 # Name,   Type, SubType,   Offset,   Size,     Flags
-# 8 MB flash.  The app (TFLM + camera + core) is ~1.3 MB; the models partition holds the
-# int8 detector, the int8 mesh (float head) and the float16 gaze weights (5.7 MB, packed by
-# tools/build_models_partition.py) and is memory-mapped at boot.
+# 8 MB on-board flash, no microSD card needed.
+#   factory: the application (~0.8 MB) with ~20 % headroom.
+#   models : the int8 detector, the int8 mesh (float head) and the float16 gaze weights (5.37 MB,
+#            packed by tools/build_models_partition.py), memory-mapped at boot, never copied.
+#   storage: LittleFS (power-loss safe, wear-levelled): config.json, driver profiles, trip logs and
+#            event clips.  Not part of the release image, so re-flashing keeps it; formatted on the
+#            first boot when it holds no file system.
 nvs,      data, nvs,       0x9000,   0x6000,
 phy_init, data, phy,       0xf000,   0x1000,
-factory,  app,  factory,   0x10000,  0x200000,
-models,   data, undefined, 0x210000, 0x5E0000,
+factory,  app,  factory,   0x10000,  0x100000,
+models,   data, undefined, 0x110000, 0x580000,
+storage,  data, littlefs,  0x690000, 0x170000,

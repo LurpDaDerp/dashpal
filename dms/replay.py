@@ -42,7 +42,12 @@ def read_csv(path: str | Path) -> list[FrameInput]:
         idx = [header.index(name) if name in header else -1 for name in FIELDS]
         out = []
         for row in r:
-            vals = [float(row[i]) if i >= 0 and row[i] not in ("", "nan", "None") else float("nan") for i in idx]
+            if len(row) != len(header):
+                continue   # a line cut short by a power loss (the dashcam's log is append-only)
+            try:
+                vals = [float(row[i]) if i >= 0 and row[i] not in ("", "nan", "None") else float("nan") for i in idx]
+            except ValueError:
+                continue
             out.append(from_row(vals))
     return out
 

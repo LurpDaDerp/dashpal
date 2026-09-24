@@ -7,7 +7,7 @@ Outputs (never edit them by hand):
       the face-geometry constants and the ring capacities shared with dms/windows.py;
   firmware/components/dms_core/src/dms_config_gen.c      - dms_config_defaults() (the Python
       defaults), the dotted-key table and dms_config_set() / dms_config_set_str() used by the
-      ESP32's microSD config.json loader, the event names / tiers / voice lines.
+      ESP32's config.json loader, the event names / tiers / voice lines.
 
     python tools/gen_config_header.py            # regenerate
     python tools/gen_config_header.py --check    # exit 1 if the checked-in files are stale

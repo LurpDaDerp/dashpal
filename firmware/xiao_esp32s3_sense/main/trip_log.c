@@ -1,5 +1,5 @@
 /* Trip logs (see trip_log.h).  Everything goes through storage.c's PSRAM rings: nothing here
- * touches the card or blocks the pipeline. */
+ * touches the flash or blocks the pipeline. */
 #include "trip_log.h"
 
 #include <math.h>
@@ -12,6 +12,7 @@
 static storage_log_t *s_features, *s_events;
 static double s_rate_hz = 10.0, s_last_feature_t = -1e18;
 static int s_log_features = 1;
+#define FEATURE_SEGMENTS 4
 
 /* the CSV header: dms/features.py FIELDS (replay_csv.py matches columns by name) */
 static const char *const FIELDS[] = {
@@ -26,6 +27,7 @@ void trip_log_open(int log_features, double feature_rate_hz, const char *boot_js
     s_log_features = log_features;
     s_rate_hz = feature_rate_hz > 0 ? feature_rate_hz : 10.0;
     s_events = storage_log_open("events.jsonl");
+    storage_log_set_limits(s_events, 1.0f, 0, NULL);   /* rare and precious: on the flash within a second, never dropped */
     if (log_features) {
         s_features = storage_log_open("features.csv");
         char line[512];
@@ -33,7 +35,9 @@ void trip_log_open(int log_features, double feature_rate_hz, const char *boot_js
         for (size_t i = 0; i < sizeof FIELDS / sizeof FIELDS[0]; ++i)
             n += (size_t)snprintf(line + n, sizeof line - n, "%s%s", i ? "," : "", FIELDS[i]);
         snprintf(line + n, sizeof line - n, "\n");
-        storage_log_write(s_features, line, strlen(line));
+        /* a ring of FEATURE_SEGMENTS x 64 KB per trip (the newest ~1-2 h at today's frame rate), each
+         * segment a complete CSV (features.csv, features.csv.1, ...: replay_csv.py takes them all) */
+        storage_log_set_limits(s_features, 0.0f, FEATURE_SEGMENTS, line);
     }
     if (boot_json && storage_mounted()) {
         char path[96];

@@ -21,7 +21,7 @@ camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput 
 |---|---|
 | `dms/` | the Python reference: `engine.py` (dms-core), `calibration.py`, `zones.py`, `zone_learning.py`, `distraction.py`, `drowsiness.py`, `fatigue.py`, `alert_manager.py`, `context.py`, `windows.py`, `profiles.py`, `features.py` + `face_geometry.py` (the per-frame record), `monitor.py` (PC / phone front end), `replay.py`, `triplog.py`, `config.py` (every threshold) |
 | `firmware/components/dms_core/` | the C99 twin of dms-core (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze network (`gazenet.c`), generated config / vocabulary (`dms_config_gen.*`) |
-| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, peripherals, microSD, alerts) |
+| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, peripherals, on-board flash storage, USB settings / file console, alerts) |
 | `tools/` | LBW replay evaluation, scenario battery, CSV replay, signature evaluation, config-header generator, model / firmware tooling |
 | `tests/` | rule-edge tests, front-end tests, Python↔C parity, firmware-helper tests |
 
@@ -80,8 +80,8 @@ zones widened by 5°.
 Staying calibrated: an EMA (τ 3 min) of straight-driving on-road samples, moving the centre at
 most 0.5° per minute.  The open-eye EAR (90th percentile), the neutral mouth openness and width
 (medians) and the resting head pose are learned from frontal on-road frames and saved with the
-centre, radius and learned zones in a **driver profile** (`profiles.py`; the ESP32 keeps 8 on the
-microSD card).
+centre, radius and learned zones in a **driver profile** (`profiles.py`; the ESP32 keeps 8 in its
+on-board flash).
 
 * **Warm start.**  A new trip starts from the most recently used profile (the dashcam's mount is
   fixed); once 8 s of frontal frames give a face-shape signature, the best-matching stored profile
@@ -268,11 +268,29 @@ perception stack is the one already validated for the MCU and kept unchanged: in
 int8 Face Mesh V2 (quantization-aware distilled: 6.82° gaze error on 2,000 LBW frames against 6.65°
 float), the float16 gaze network in C, bit-exact speed-ups (docs/review_optimization.md).  New:
 the C dms-core and front end, GPS (NMEA: speed, UTC → local time, course rate), IMU (MPU-6050 /
-6500 / 9250, LSM6DS3 / DSL / DSO: mount-independent yaw rate, wake on motion), microSD
-(`config.json`, append-only logs flushed every 2 s, trip summaries, driver profiles, 10 + 5-s MJPEG
-event clips from a PSRAM ring), tiered piezo sounds, status LED, button (short press = tag the last
+6500 / 9250, LSM6DS3 / DSL / DSO: mount-independent yaw rate, wake on motion), on-board flash
+storage instead of the spec's microSD card (LittleFS, 1.44 MB: `config.json`, append-only logs
+synced every 10 s — events every 1 s — trip summaries, driver profiles, 10 + 5-s MJPEG event clips
+at 1 fps from a PSRAM ring, oldest-first retention), a USB settings / file console with a PC tool
+(`tools/dms_device.py`: `set`, `pull`, … — the spec's "setup without an app" without a card),
+tiered piezo sounds, status LED, button (short press = tag the last
 alert when parked, 3-s press = recalibrate), 850-nm IR illuminator control, brownout-safe logging,
 overheat pause, deep sleep after 5 min parked with no driver (wake on IMU motion or the button).
+
+**Memory: no microSD card.**  Everything fits the board's own 8 MB flash (`partitions.csv`): the
+application (0.72 MB in a 1 MB partition), the models partition (5.37 MB in 5.5 MB: the int8
+detector and mesh and the float16 gaze weights — the same bytes, same sha256, as before, only
+moved to 0x110000, so the accuracy is unchanged) and a 1.44 MB LittleFS partition for everything
+the spec put on the card.  The models stay memory-mapped from flash (never copied), except the
+gaze weights, which are copied into PSRAM when ≥ 2 MB would stay free (they are streamed ~5x per
+pass; PSRAM refills cache lines ~3x faster than the QIO flash; bit-identical).  PSRAM at run time:
+tensor arenas 1.63 MB, gaze weights 1.7 MB + workspace 0.4 MB, camera frame 0.6 MB, engine +
+8 profiles 0.7 MB, clip ring 0.6 MB — ≈ 2 MB free of 8.  The small store changes three defaults:
+clips at 1 JPEG/s capped at 256 KB (≈ 150 KB for 15 s; the spec's 10 + 5-s window is kept), the
+feature log kept as the newest 4 × 64 KB per trip, and oldest-first retention (older trips'
+feature logs → their clips → whole older trips → the current trip's oldest clips; never the
+settings or profiles).  Settings and downloads go over the USB cable (`tools/dms_device.py`, or
+typed commands in any serial terminal), which also works while the pipeline is halted.
 
 **Frame rate — the open item.**  The spec's plan for this board says it plainly: "A full 478-point
 FaceMesh plus your gaze transformer is unlikely to hold 10 fps; benchmark it rather than assume."
@@ -300,6 +318,8 @@ foreground limits — belong to the app.
 * Dark sunglasses cannot be detected from landmarks (MediaPipe still places an iris); with IR the
   OV2640 sees through many.  A brightness floor drops dark frames to HEAD_ONLY.
 * Two faces in view: the detector keeps the most confident face, not necessarily the driver.
+* The on-board store holds about half a dozen event clips and the recent trips' logs; older data
+  is deleted automatically, so clips worth keeping must be downloaded (`tools/dms_device.py pull`).
 * The yawn's hand-over-mouth rule is a proxy (head tilt + squint), untested on real data.
 * Validation stages 3–5 (shadow mode, staged drives, pilot) need the hardware; shadow mode and the
   logs are in place for them.

@@ -1,7 +1,8 @@
-/* Trip logs on the microSD card (spec "Log every feature record (downsampled to 10 Hz) plus every
+/* Trip logs on the on-board flash (spec "Log every feature record (downsampled to 10 Hz) plus every
  * event"; "Trip summary"): in the per-boot trip directory
  *   features.csv  - the dms_input_t of every frame (<= 10 Hz), columns = dms/features.py FIELDS:
- *                   replay it on a PC with tools/replay_csv.py (the same engine in Python);
+ *                   replay it on a PC with tools/replay_csv.py (the same engine in Python); a ring
+ *                   of 4 x 64 KB segments (features.csv, .1, .2, ...), each with the header;
  *   events.jsonl  - every event, with its tier and whether it sounded;
  *   summary.json  - the trip summary, rewritten every minute and at sleep;
  *   trip.json     - boot facts (reset reason, firmware, config source). */
