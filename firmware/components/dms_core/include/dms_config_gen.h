@@ -129,12 +129,22 @@ typedef struct {
         double provisional_min_s;
         double ema_tau_s;
         double max_drift_deg_per_min;
+        double recentre_window_s;
+        double recentre_min_s;
+        double recentre_min_samples;
+        double recentre_interval_s;
+        double recentre_drift_deg;
+        double recentre_posture_deg;
+        double recentre_refine_deg;
+        double posture_short_s;
+        double posture_iod_ratio;
+        double posture_box_shift;
+        double posture_persist_s;
+        double posture_hold_s;
         double uncalibrated_widen_deg;
         double ear_open_percentile;
         double mar_neutral_percentile;
         double frontal_head_yaw_deg;
-        double warm_agree_deg;
-        double warm_confirm_s;
         double bump_short_s;
         double bump_long_s;
         double bump_head_deg;
@@ -148,7 +158,6 @@ typedef struct {
         double change_iod_ratio;
         double change_box_shift;
         double change_signature;
-        double profile_match;
         double signature_min_s;
     } calibration;
     struct {
@@ -159,7 +168,7 @@ typedef struct {
         double eps_deg;
         double min_pts;
         double min_cluster_points;
-        double min_drives;
+        double min_span_s;
         double max_median_s;
         double anchor_deg;
         double min_axis_deg;
@@ -343,7 +352,8 @@ typedef enum {
     DMS_EV_CALIBRATION_RESET,
     DMS_EV_CAMERA_BUMP,
     DMS_EV_DRIVER_CHANGE,
-    DMS_EV_PROFILE_MATCHED,
+    DMS_EV_RECENTRED,
+    DMS_EV_POSTURE_CHANGE,
     DMS_EV_ZONE_LEARNED,
     DMS_EV_NUISANCE_TAG,
     DMS_EV_MONITORING_RESTORED,

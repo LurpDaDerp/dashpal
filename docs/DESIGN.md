@@ -19,7 +19,7 @@ camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput 
 
 | where | what |
 |---|---|
-| `dms/` | the Python reference: `engine.py` (dms-core), `calibration.py`, `zones.py`, `zone_learning.py`, `distraction.py`, `drowsiness.py`, `fatigue.py`, `alert_manager.py`, `context.py`, `windows.py`, `profiles.py`, `features.py` + `face_geometry.py` (the per-frame record), `monitor.py` (PC / phone front end), `replay.py`, `triplog.py`, `config.py` (every threshold) |
+| `dms/` | the Python reference: `engine.py` (dms-core), `calibration.py`, `zones.py`, `zone_learning.py`, `distraction.py`, `drowsiness.py`, `fatigue.py`, `alert_manager.py`, `context.py`, `windows.py`, `features.py` + `face_geometry.py` (the per-frame record), `monitor.py` (PC / phone front end), `replay.py`, `triplog.py`, `config.py` (every threshold) |
 | `firmware/components/dms_core/` | the C99 twin of dms-core (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze network (`gazenet.c`), generated config / vocabulary (`dms_config_gen.*`) |
 | `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, peripherals, on-board flash storage, USB settings / file console, alerts) |
 | `tools/` | LBW replay evaluation, scenario battery, CSV replay, signature evaluation, config-header generator, model / firmware tooling |
@@ -73,25 +73,52 @@ is its peak (the mode), refined to the sample mean within 4° (sub-degree precis
 the 85th percentile of the distances inside the 15° main cluster, clamped to 8–15°; the check
 passes after 60 qualifying seconds once ≥ 70 % of the samples lie within 15° of the mode; after
 3 minutes without a pass the centre runs in low-confidence mode and the window slides.  Before
-the pass the rules use a provisional centre — a warm-start profile, the install seed
-(`vehicle.seed_yaw_deg / seed_pitch_deg`), or the running mode after 15 s — with the on-road
-zones widened by 5°.
+the pass the rules use a provisional centre — the install seed (`vehicle.seed_yaw_deg /
+seed_pitch_deg`) or the running mode after 15 s — with the on-road zones widened by 5°.
 
-Staying calibrated: an EMA (τ 3 min) of straight-driving on-road samples, moving the centre at
-most 0.5° per minute.  The open-eye EAR (90th percentile), the neutral mouth openness and width
-(medians) and the resting head pose are learned from frontal on-road frames and saved with the
-centre, radius and learned zones in a **driver profile** (`profiles.py`; the ESP32 keeps 8 in its
-on-board flash).
+**One calibration, fresh every drive.**  *Deviation from the spec's stored driver profiles* (the
+owner's call): the dashcam powers down with the car, and every power-up calibrates from scratch.
+The engine holds exactly one calibration — the current driver's, in RAM — and nothing about a
+driver is stored between trips (a firmware ≤ 2.1 profile file is deleted at boot).  The first
+minute of every drive is Stage 1 again; in exchange a new driver, a moved seat, a re-mounted
+camera or a different pair of glasses can never inherit a stale calibration.  The open-eye EAR
+(90th percentile), the neutral mouth openness and width (medians) and the resting head pose are
+learned from frontal on-road frames of this drive.
 
-* **Warm start.**  A new trip starts from the most recently used profile (the dashcam's mount is
-  fixed); once 8 s of frontal frames give a face-shape signature, the best-matching stored profile
-  is applied — or the warm start is dropped when nobody matches.  A warm centre is confirmed after
-  20 qualifying seconds that agree within 4° (instead of 60 s).
+**The calibration never stops** (`calibration.py`; the spec asks the centre to follow slow drift
+and posture changes — "Staying calibrated"):
+
+* **EMA** (τ 3 min) of straight-driving on-road samples, moving the centre at most 0.5° per minute
+  (slow drift, as specified).
+* **Re-anchoring.**  While calibrated, the straight-driving samples also fill a window of the last
+  180 qualifying seconds (≥ 30 samples, so a slow camera gets a longer window).  Every 15
+  qualifying seconds the Stage-1 mode of that window is computed; when it is confident (≥ 70 %
+  within 15°) and ≥ 2° from the centre, it becomes the centre (`RECENTRED`, detail `drift`) and
+  the resting head pose is re-read from the window.  The first check after a re-anchor runs on a
+  window of post-anchor samples only and refines at 1.5°.  This follows drift faster than the
+  EMA can: a driver slumping over an hour, a seat or steering wheel adjusted while driving, a
+  change of light or head pose that biases the gaze read.
+* **Posture changes.**  The head's distance to the camera (inter-ocular distance) and its image
+  position, medians over the last 10 s of on-road frames, are compared with their values at the
+  last (re-)anchor; a change of ≥ 10 % in distance or ≥ 6 % of the frame width (~5 cm) held for
+  10 s is a `POSTURE_CHANGE`: the re-anchor window restarts on post-change samples only (the new
+  posture is anchored ~45 s later instead of waiting for the window to turn over), for 3 minutes a
+  shift larger than the road radius re-opens Stage 1 from the new mode (`RECENTRED` detail
+  `posture_large`), and the eye / mouth baselines are re-learned.  Head *rotation* is not used as
+  a posture signal: on LBW the resting head pose swings 6–12° while the gaze stays on the road.
+* Tuning on LBW (`tools/lbw_replay_eval.py --no-recentre` for the comparison), 75 sessions at
+  50 km/h — tracking error (every 30 s after calibration, the centre against the local ±90-s
+  oracle) mean 1.22° → 1.07°, p90 2.36° → 2.00°; end-of-session centre error median 0.66° →
+  0.54°, p90 1.90° → 0.96°; engine-error alerts unchanged (3), audible alerts 2.39 → 2.25 / h.
+  Variants measured and rejected: a 90-s or 60-s window, 1° / 1.5° posture thresholds, head
+  rotation as a posture signal (80 false posture changes per hour), a 1° or 0.7° refine step.
+  Synthetic drives (`tests/test_engine.py`): a seat moved mid-drive (gaze read shifted 3.6°) is
+  re-anchored within 90 s at 10 fps and 120 s at 1 fps; a 5° forward-gaze shift within 90 s;
+  repeated 2-s glances 7° off the road centre move nothing.
 * **Face-shape signature** (`face_geometry.signature`, the spec's "face embedding" without a
   recognition network): ten rotation-invariant 3-D distances between rigid landmarks over the 3-D
   eye-corner distance, each scaled by its within-driver standard deviation.  On the 75 LBW
-  sessions of 28 drivers (`tools/signature_eval.py`): AUC 0.976; the profile threshold (2.0)
-  accepts 81 % of same-driver sessions and 0.85 % of other drivers; the driver-change threshold
+  sessions of 28 drivers (`tools/signature_eval.py`): AUC 0.976; the driver-change threshold
   (4.0) flags 80 % of other drivers and 3 % of the same driver.
 * **Camera bump** (spec: "a sudden shift of every head-pose and face-box value at once, while the
   gaze pattern keeps its shape").  The 10-s medians of head pose and face position are compared
@@ -105,11 +132,12 @@ on-board flash).
 * **Driver change**: a face gap of ≥ 5 s at a stop (30 s when no speed source can say the car
   stopped), then 8 s of the new face compared with the old one: IOD change > 25 % (seat), face-box
   shift > 0.15 frame widths (position) or signature distance > 4.0 (face) → `DRIVER_CHANGE`,
-  everything restarts.
+  everything restarts: a fresh calibration for the new driver (still only one).
 * **Zone learning** (`zone_learning.py`): fixations (gaze within 2° for ≥ 200 ms outside the road
-  centre) are kept in the profile across drives (≤ 400); DBSCAN (ε 3.5°, 6 points); a cluster
-  with ≥ 10 fixations from ≥ 2 drives, median duration < 1 s, within 12° of a default mirror box
-  replaces that box with a fitted ellipse (2 SD + 1.5°).  Runs every 5 minutes and at trip end.
+  centre) are kept for the trip (≤ 400); DBSCAN (ε 3.5°, 6 points); a cluster with ≥ 10 fixations
+  recurring over ≥ 5 minutes (instead of the first draft's "≥ 2 drives": nothing survives a trip
+  now), median duration < 1 s, within 12° of a default mirror box replaces that box with a fitted
+  ellipse (2 SD + 1.5°).  Runs every 5 minutes and at trip end.
 
 ## 3. Zones
 
@@ -213,14 +241,15 @@ checks per minute, per-zone time, the fatigue timeline and an attention score
 
 ## 8. Measured behaviour
 
-**Rule edges** (`tests/test_engine.py`, 51 tests): 2.99 / 3.01 s glances at 100 fps, the 1-s
+**Rule edges** (`tests/test_engine.py`, 53 tests): 2.99 / 3.01 s glances at 100 fps, the 1-s
 mirror grace, lap 2.39 / 2.41 s, far lateral 1.99 / 2.01 s, shoulder check, city 5.99 / 6.01 s,
 Low sensitivity cap, blink hold-through, 50-ms returns, re-arm at 50 %, VATS, phone pattern, D4,
 warning stop, turn extension, look back, warm-up, microsleep 0.99 / 1.01 s, sleep and unresponsive,
 critical loudness and clearing, squints, the looking-down gate, the 20-km/h gate, F4, low-rate
 closures, yawn vs talking vs laughing, nods, fatigue, shadow mode, repeated-distraction line,
-monitoring limited, tags, recalibration, zone learning over two drives, JSON config, RHD, camera
-bump vs head turn, driver change, warm start.
+monitoring limited, tags, recalibration, zone learning within a trip, nothing carried over between
+trips, JSON config, RHD, camera bump vs head turn, driver change, EMA then re-anchoring, a posture
+change at 10 and 1 fps, a posture change beyond the road radius, glances inside the road radius.
 
 **Look Both Ways** (`tools/lbw_replay_eval.py`, `artifacts/lbw_replay_eval.json`; 75 sessions,
 28 drivers, 7.55 h, 5 Hz, the network's single-pass gaze — what the ESP32 computes).  Every
@@ -230,9 +259,11 @@ alert is a nuisance alert from their point of view.  LBW has no speed, so the ru
 | | assumed 50 km/h (3-s budget) | assumed 30 km/h (6-s budget) |
 |---|---|---|
 | sessions calibrated / median time / p90 | 75 / 83 s / 108 s | same |
-| road-centre error vs the oracle (median / mean / p90) | 0.66° / 0.90° / 1.9° | same |
-| audible alerts per hour, all types | 2.39 | 0.66 |
-| … distraction alerts on a labelled real sideways look (≥ 30° through a side window, typically at a junction) | 9 | 2 |
+| road-centre error vs the oracle at session end (median / mean / p90) | 0.54° / 0.64° / 0.96° (EMA only: 0.66° / 0.90° / 1.9°) | same |
+| tracking error every 30 s vs the local ±90-s oracle (median / mean / p90) | 0.87° / 1.07° / 2.00° (EMA only: 0.91° / 1.22° / 2.36°) | same |
+| re-anchors / posture changes per hour | 6.9 / 6.8 | same |
+| audible alerts per hour, all types | 2.25 | 0.66 |
+| … distraction alerts on a labelled real sideways look (≥ 30° through a side window, typically at a junction) | 8 | 2 |
 | … on driver-side turns where LBW labels are censored | 2 | 0 |
 | … **engine errors** (the labelled gaze was on the forward road) | 3 = **0.40 / h** | 1 = 0.13 / h |
 | quality: TRACKING / HEAD_ONLY / LOST | 98.8 % / 0.9 % / 0.3 % | same |
@@ -252,13 +283,14 @@ talking, lowered-lid phone stare) at 30 → 0.2 fps: 17 / 17 at 2–30 fps; 16 /
 microsleep spans one frame); no false alarm at any rate, but at 0.5 / 0.2 fps only long events are
 caught (10 / 17 and 8 / 17): glances shorter than two frame periods cannot be timed.
 
-**Python ↔ C parity** (`tests/test_c_core_parity.py`, streams in `tests/parity_streams.py`): 83
-synthetic streams (every rule-edge scenario, 5 / 2 / 0.2-fps resamplings, 12 seeded fuzz streams,
-a two-drive chain; 588,981 frames) and the LBW sessions (12 by default, all 75 with
-`DMS_PARITY_FULL=1`): every event (type, detail, tier, audible, clip, times), every state enum and
-flag, the trip summary counts and the exported profiles are identical; the largest difference in
+**Python ↔ C parity** (`tests/test_c_core_parity.py`, streams in `tests/parity_streams.py`): 82
+synthetic streams (every rule-edge scenario including the posture / re-anchoring ones, 5 / 2 /
+0.2-fps resamplings, 14 seeded fuzz streams with random posture shifts; 607,062 frames; every
+re-anchoring branch fires) and the LBW sessions (12 by default, all 75 with `DMS_PARITY_FULL=1`):
+every event (type, detail, tier, audible, clip, times), every state enum and flag, the trip
+summary counts and the end-of-trip zone learning are identical; the largest difference in
 any double is 1.4e-14.  The C front end matches `features.extract` to ≤ 6e-7° in head pose and
-2e-5 in the signature on real landmarks (`tests/test_c_frontend_parity.py`).  dms-core takes 557 KB
+2e-5 in the signature on real landmarks (`tests/test_c_frontend_parity.py`).  dms-core takes 502 KB
 (PSRAM on the ESP32) and ≈ 6 µs per step on the host.
 
 ## 9. The two deployment domains
@@ -270,7 +302,7 @@ float), the float16 gaze network in C, bit-exact speed-ups (docs/review_optimiza
 the C dms-core and front end, GPS (NMEA: speed, UTC → local time, course rate), IMU (MPU-6050 /
 6500 / 9250, LSM6DS3 / DSL / DSO: mount-independent yaw rate, wake on motion), on-board flash
 storage instead of the spec's microSD card (LittleFS, 1.44 MB: `config.json`, append-only logs
-synced every 10 s — events every 1 s — trip summaries, driver profiles, 10 + 5-s MJPEG event clips
+synced every 10 s — events every 1 s — trip summaries, 10 + 5-s MJPEG event clips
 at 1 fps from a PSRAM ring, oldest-first retention), a USB settings / file console with a PC tool
 (`tools/dms_device.py`: `set`, `pull`, … — the spec's "setup without an app" without a card),
 tiered piezo sounds, status LED, button (short press = tag the last
@@ -285,11 +317,11 @@ the spec put on the card.  The models stay memory-mapped from flash (never copie
 gaze weights, which are copied into PSRAM when ≥ 2 MB would stay free (they are streamed ~5x per
 pass; PSRAM refills cache lines ~3x faster than the QIO flash; bit-identical).  PSRAM at run time:
 tensor arenas 1.63 MB, gaze weights 1.7 MB + workspace 0.4 MB, camera frame 0.6 MB, engine +
-8 profiles 0.7 MB, clip ring 0.6 MB — ≈ 2 MB free of 8.  The small store changes three defaults:
+its one live calibration 0.6 MB, clip ring 0.6 MB — ≈ 2 MB free of 8.  The small store changes three defaults:
 clips at 1 JPEG/s capped at 256 KB (≈ 150 KB for 15 s; the spec's 10 + 5-s window is kept), the
 feature log kept as the newest 4 × 64 KB per trip, and oldest-first retention (older trips'
 feature logs → their clips → whole older trips → the current trip's oldest clips; never the
-settings or profiles).  Settings and downloads go over the USB cable (`tools/dms_device.py`, or
+settings).  Settings and downloads go over the USB cable (`tools/dms_device.py`, or
 typed commands in any serial terminal), which also works while the pipeline is halted.
 
 **Frame rate — the open item.**  The spec's plan for this board says it plainly: "A full 478-point

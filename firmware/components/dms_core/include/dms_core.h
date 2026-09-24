@@ -25,8 +25,6 @@ extern "C" {
 #endif
 
 #define DMS_MAX_EVENTS 16
-#define DMS_MAX_PROFILES 8
-#define DMS_MAX_LEARNED 4
 
 /* == dms/features.py FrameInput (field order = the CSV feature log's column order) */
 typedef struct {
@@ -61,7 +59,7 @@ typedef struct {
 typedef enum { DMS_Q_TRACKING = 0, DMS_Q_HEAD_ONLY = 1, DMS_Q_LOST = 2 } dms_quality_t;
 typedef enum { DMS_G_VALID = 0, DMS_G_HEAD = 1, DMS_G_LOOK_BACK = 2, DMS_G_NONE = 3 } dms_gaze_mode_t;
 typedef enum { DMS_CAL_NONE = 0, DMS_CAL_PROVISIONAL = 1, DMS_CAL_CALIBRATED = 2, DMS_CAL_LOW_CONFIDENCE = 3 } dms_calib_status_t;
-typedef enum { DMS_SRC_NONE = 0, DMS_SRC_WARM = 1, DMS_SRC_SEED = 2, DMS_SRC_RUNNING = 3, DMS_SRC_STAGE1 = 4, DMS_SRC_BUMP = 5 } dms_calib_source_t;
+typedef enum { DMS_SRC_NONE = 0, DMS_SRC_RECENTRE = 1, DMS_SRC_SEED = 2, DMS_SRC_RUNNING = 3, DMS_SRC_STAGE1 = 4, DMS_SRC_BUMP = 5 } dms_calib_source_t;
 typedef enum { DMS_FATIGUE_ALERT = 0, DMS_FATIGUE_EARLY = 1, DMS_FATIGUE_DROWSY = 2, DMS_FATIGUE_SEVERE = 3 } dms_fatigue_level_t;
 
 /* == dms/engine.py EngineOutput */
@@ -95,21 +93,6 @@ typedef struct {
     dms_event_t events[DMS_MAX_EVENTS];
 } dms_output_t;
 
-/* == dms/profiles.py Profile */
-typedef struct {
-    int id;                           /* 0 = empty slot */
-    double signature[DMS_SIGNATURE_LEN];
-    double yaw, pitch, radius;        /* road centre (camera frame) and radius */
-    double head_yaw, head_pitch;      /* resting head pose (camera frame) */
-    double ear_open, mar_neutral, mouth_w_neutral;
-    int n_learned;
-    struct { int zone; double yaw_c, pitch_c, yaw_r, pitch_r; } learned[DMS_MAX_LEARNED];
-    int n_fixations;
-    float fixations[DMS_CAP_FIXATIONS][4];   /* yaw, pitch, duration, drive */
-    int drives;
-    double last_used;
-} dms_profile_t;
-
 /* == DmsCore.trip_summary() (numbers only; the firmware formats the JSON) */
 typedef struct {
     double trip_s, drive_s, calibrated_after_s;   /* NaN = never */
@@ -129,23 +112,19 @@ typedef struct dms_core dms_core_t;   /* opaque */
 size_t dms_core_sizeof(void);
 size_t dms_input_sizeof(void);
 size_t dms_output_sizeof(void);
-size_t dms_profile_sizeof(void);
 size_t dms_summary_sizeof(void);
 size_t dms_config_sizeof(void);
 
 /* Copies the config; returns 0, or -1 if dms_config_validate fails. */
 int dms_core_init(dms_core_t *core, const dms_config_t *cfg);
-/* Stored driver profiles for warm starts (copied; call before dms_core_reset / at boot). */
-int dms_core_set_profiles(dms_core_t *core, const dms_profile_t *profiles, int n);
-/* A new trip (power-on, a new drive): everything cleared, the most recent profile warm-starts. */
+/* A new trip (power-on, a new drive): everything cleared - every drive calibrates afresh; the
+ * engine holds exactly one calibration (the current driver's) and nothing persists. */
 void dms_core_reset(dms_core_t *core);
 int dms_core_step(dms_core_t *core, const dms_input_t *in, dms_output_t *out);
 /* Button long press / app: restart Stage 1 (baselines kept).  Logged on the next step. */
 void dms_core_force_recalibration(dms_core_t *core, double t);
 /* The driver says the last alert was wrong; 1 if there was one to tag (logged on the next step). */
 int dms_core_tag_last_alert(dms_core_t *core, double t);
-/* 0 and *out filled once calibrated (or with the matched profile); -1 when there is nothing to save. */
-int dms_core_export_profile(const dms_core_t *core, double now, dms_profile_t *out);
 /* Trip end: final zone learning; ZONE_LEARNED events land in out (n_events). */
 int dms_core_end_trip(dms_core_t *core, double t, dms_output_t *out);
 void dms_core_summary(const dms_core_t *core, dms_summary_t *out);

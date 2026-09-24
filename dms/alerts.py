@@ -47,7 +47,8 @@ class EventType(Enum):
     CALIBRATION_RESET = "CALIBRATION_RESET"      # manual / button recalibration
     CAMERA_BUMP = "CAMERA_BUMP"                  # head pose and face box jumped together: Stage 1 restarts
     DRIVER_CHANGE = "DRIVER_CHANGE"              # a different face / seat position after a gap: fresh calibration
-    PROFILE_MATCHED = "PROFILE_MATCHED"          # warm start from a stored profile (detail = profile id)
+    RECENTRED = "RECENTRED"                      # re-anchoring moved the road centre (value = deg, detail = drift / posture / posture_large)
+    POSTURE_CHANGE = "POSTURE_CHANGE"            # the head's driving posture changed (value = IOD ratio): re-anchoring on the new one
     ZONE_LEARNED = "ZONE_LEARNED"                # a mirror zone was reshaped from the driver's fixations
     NUISANCE_TAG = "NUISANCE_TAG"                # the driver tagged the last alert as wrong (detail = its type)
     MONITORING_RESTORED = "MONITORING_RESTORED"

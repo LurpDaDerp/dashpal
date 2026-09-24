@@ -81,6 +81,17 @@ class Driver:
         self.t += 1.0 / self.fps
         return x
 
+    def shift_posture(self, dyaw: float = 0.0, dpitch: float = 0.0, box=(0.0, 0.0), iod_ratio: float = 1.0, head=(0.0, 0.0)) -> "Driver":
+        """The driver sits differently from now on: the road-centre gaze (camera frame), the face box,
+        the head distance (IOD) and the resting head pose all move."""
+
+        self.centre = (self.centre[0] + dyaw, self.centre[1] + dpitch)
+        self.rot = reference_rotation(angles_to_vector(*self.centre))
+        self.head_base = (self.head_base[0] + head[0], self.head_base[1] + head[1])
+        self.box = (self.box[0] + box[0], self.box[1] + box[1])
+        self.iod *= iod_ratio
+        return self
+
     def _n(self, seconds: float) -> int:
         return int(round(seconds * self.fps))
 

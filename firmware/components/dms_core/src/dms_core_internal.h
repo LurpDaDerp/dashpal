@@ -130,14 +130,13 @@ typedef struct {            /* CalibFrame */
     double period;
 } dms_calib_frame_t;
 
-enum { DMS_HIST_CELLS = 16384, DMS_HIST_TAPS = 65, DMS_HIST_ROWS = 1024 };
+enum { DMS_HIST_CELLS = 16384, DMS_HIST_TAPS = 65, DMS_HIST_ROWS = 1024, DMS_CAP_POSE = 64 };
 
 typedef struct {
     /* CalibState */
     int status, source, has_centre;
     double yaw, pitch, radius, qual_s, fraction;
     double head_yaw, head_pitch, ear_open, mar_neutral, mouth_w_neutral;
-    double warm_yaw, warm_pitch, warm_radius;
     /* baselines (1 Hz on-road frontal rings) */
     double base_t, base_update_t;
     int base_cap;
@@ -160,6 +159,17 @@ typedef struct {
     double sample_t, last_check_qs;
     int low_conf_emitted;
     double last_ema_t;
+    /* re-anchoring window: (qual_s, yaw, pitch, head yaw, head pitch) while calibrated */
+    dms_ring_t win_r;
+    double win[DMS_CAP_STAGE1][5];
+    double win_start_qs, last_recheck_qs;
+    /* posture: (t, iod, box x, box y) of on-road frames at 2 Hz, the reference of the last anchor */
+    dms_ring_t pose_r;
+    double pose[DMS_CAP_POSE][4];
+    double pose_t, posture_since, posture_t;
+    int has_pose_ref;
+    int refine;                /* the next check follows a re-anchor: the finer threshold */
+    double pose_ref[3];
     /* driver change */
     int change_pending;
     double gap_start_t, last_face_t;
@@ -179,9 +189,6 @@ typedef struct {
 
 void dms_calib_reset(dms_calib_t *c, const dms_config_t *cfg);
 void dms_calib_force_restart(dms_calib_t *c, const dms_config_t *cfg);
-void dms_calib_apply_profile(dms_calib_t *c, const dms_config_t *cfg, double yaw, double pitch, double radius,
-                             double head_yaw, double head_pitch, double ear_open, double mar_neutral, double mouth_w_neutral);
-void dms_calib_drop_warm(dms_calib_t *c, const dms_config_t *cfg);
 /* 1 and sig filled when the ring holds a trusted signature (Calibration.signature) */
 int dms_calib_signature(const dms_calib_t *c, const dms_config_t *cfg, double sig[DMS_SIGNATURE_LEN]);
 void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev);
@@ -367,9 +374,8 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
 
 /* ------------------------------------------------------------------ zone_learning.py */
 typedef struct {
-    int drive;
     dms_ring_t fix_r;
-    double fix[DMS_CAP_FIXATIONS][4];   /* yaw, pitch, dur, drive */
+    double fix[DMS_CAP_FIXATIONS][4];   /* yaw, pitch, dur, start time */
     int c_n;
     double c_y, c_p, c_start, c_dur;
     int c_road;
@@ -378,9 +384,9 @@ typedef struct {
     double durs[DMS_CAP_FIXATIONS];
 } dms_learner_t;
 
-void dms_learner_clear(dms_learner_t *l);           /* fixations = [], drive = 1 */
+void dms_learner_clear(dms_learner_t *l);           /* fixations = [] */
 void dms_learner_reset_candidate(dms_learner_t *l);
-void dms_learner_add_fixation(dms_learner_t *l, const dms_config_t *cfg, double yaw, double pitch, double dur, int drive);
+void dms_learner_add_fixation(dms_learner_t *l, const dms_config_t *cfg, double yaw, double pitch, double dur, double t);
 void dms_learner_observe(dms_learner_t *l, const dms_config_t *cfg, double t, double dt, int has_gaze, double yaw,
                          double pitch, int in_road_centre);
 void dms_learner_run(dms_learner_t *l, const dms_config_t *cfg, double t, dms_zonemap_t *zm, dms_evlist_t *ev);
@@ -421,9 +427,6 @@ struct dms_core {
     double prev_head[3];
     double unmonitored_s, monitored_run;
     int limited_emitted;
-    /* profiles */
-    int n_profiles, profile, match_done;   /* profile: index into profiles, -1 none */
-    dms_profile_t profiles[DMS_MAX_PROFILES];
 };
 
 #endif /* DMS_CORE_INTERNAL_H */

@@ -3,7 +3,7 @@
  * setting name.  One JSON line per reply, so they interleave safely with the per-frame lines
  * (tools/dms_device.py drives them from a PC):
  *
- *   ls [dir]                          {"ls":"dms","entries":[{"name":"trip_0003","dir":1},{"name":"profile_0.bin","size":16400}],"total":..,"used":..}
+ *   ls [dir]                          {"ls":"dms","entries":[{"name":"trip_0003","dir":1},{"name":"trip_0004","dir":1}],"total":..,"used":..}
  *   get <path> <offset> <length>      {"get":"dms/trip_0003/events.jsonl","off":0,"n":812,"size":812,"crc":"1c291ca3","b64":"..."}  (length <= 3072)
  *   put <path> <size> <crc32 hex>     {"put":"config.json","ready":1,"chunk":3072}      then
  *   pd <offset> <base64>              {"pd":0,"n":1234}                                  ... and

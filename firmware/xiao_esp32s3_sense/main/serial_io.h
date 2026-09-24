@@ -14,7 +14,7 @@ extern "C" {
 
 typedef enum {
     CMD_NONE = 0,
-    CMD_RESET,      /* "reset": a new trip (everything cleared, profiles kept) */
+    CMD_RESET,      /* "reset": a new trip (everything cleared: a fresh calibration) */
     CMD_CALIB,      /* "calib": restart the road-centre calibration (= button long press) */
     CMD_TAG,        /* "tag": the last alert was wrong (= button short press when parked) */
     CMD_STATS,      /* "stats": memory, flash storage, GPS / IMU state */

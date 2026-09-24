@@ -90,12 +90,22 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->calibration.provisional_min_s = 15.0;
     cfg->calibration.ema_tau_s = 180.0;
     cfg->calibration.max_drift_deg_per_min = 0.5;
+    cfg->calibration.recentre_window_s = 180.0;
+    cfg->calibration.recentre_min_s = 45.0;
+    cfg->calibration.recentre_min_samples = 30.0;
+    cfg->calibration.recentre_interval_s = 15.0;
+    cfg->calibration.recentre_drift_deg = 2.0;
+    cfg->calibration.recentre_posture_deg = 2.0;
+    cfg->calibration.recentre_refine_deg = 1.5;
+    cfg->calibration.posture_short_s = 10.0;
+    cfg->calibration.posture_iod_ratio = 0.1;
+    cfg->calibration.posture_box_shift = 0.06;
+    cfg->calibration.posture_persist_s = 10.0;
+    cfg->calibration.posture_hold_s = 180.0;
     cfg->calibration.uncalibrated_widen_deg = 5.0;
     cfg->calibration.ear_open_percentile = 90.0;
     cfg->calibration.mar_neutral_percentile = 50.0;
     cfg->calibration.frontal_head_yaw_deg = 20.0;
-    cfg->calibration.warm_agree_deg = 4.0;
-    cfg->calibration.warm_confirm_s = 20.0;
     cfg->calibration.bump_short_s = 10.0;
     cfg->calibration.bump_long_s = 60.0;
     cfg->calibration.bump_head_deg = 6.0;
@@ -109,7 +119,6 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->calibration.change_iod_ratio = 0.25;
     cfg->calibration.change_box_shift = 0.15;
     cfg->calibration.change_signature = 4.0;
-    cfg->calibration.profile_match = 2.0;
     cfg->calibration.signature_min_s = 8.0;
     cfg->zone_learning.enabled = 1.0;
     cfg->zone_learning.fixation_min_s = 0.2;
@@ -118,7 +127,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->zone_learning.eps_deg = 3.5;
     cfg->zone_learning.min_pts = 6.0;
     cfg->zone_learning.min_cluster_points = 10.0;
-    cfg->zone_learning.min_drives = 2.0;
+    cfg->zone_learning.min_span_s = 300.0;
     cfg->zone_learning.max_median_s = 1.0;
     cfg->zone_learning.anchor_deg = 12.0;
     cfg->zone_learning.min_axis_deg = 3.0;
@@ -390,12 +399,22 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"calibration.provisional_min_s", offsetof(dms_config_t, calibration.provisional_min_s)},
     {"calibration.ema_tau_s", offsetof(dms_config_t, calibration.ema_tau_s)},
     {"calibration.max_drift_deg_per_min", offsetof(dms_config_t, calibration.max_drift_deg_per_min)},
+    {"calibration.recentre_window_s", offsetof(dms_config_t, calibration.recentre_window_s)},
+    {"calibration.recentre_min_s", offsetof(dms_config_t, calibration.recentre_min_s)},
+    {"calibration.recentre_min_samples", offsetof(dms_config_t, calibration.recentre_min_samples)},
+    {"calibration.recentre_interval_s", offsetof(dms_config_t, calibration.recentre_interval_s)},
+    {"calibration.recentre_drift_deg", offsetof(dms_config_t, calibration.recentre_drift_deg)},
+    {"calibration.recentre_posture_deg", offsetof(dms_config_t, calibration.recentre_posture_deg)},
+    {"calibration.recentre_refine_deg", offsetof(dms_config_t, calibration.recentre_refine_deg)},
+    {"calibration.posture_short_s", offsetof(dms_config_t, calibration.posture_short_s)},
+    {"calibration.posture_iod_ratio", offsetof(dms_config_t, calibration.posture_iod_ratio)},
+    {"calibration.posture_box_shift", offsetof(dms_config_t, calibration.posture_box_shift)},
+    {"calibration.posture_persist_s", offsetof(dms_config_t, calibration.posture_persist_s)},
+    {"calibration.posture_hold_s", offsetof(dms_config_t, calibration.posture_hold_s)},
     {"calibration.uncalibrated_widen_deg", offsetof(dms_config_t, calibration.uncalibrated_widen_deg)},
     {"calibration.ear_open_percentile", offsetof(dms_config_t, calibration.ear_open_percentile)},
     {"calibration.mar_neutral_percentile", offsetof(dms_config_t, calibration.mar_neutral_percentile)},
     {"calibration.frontal_head_yaw_deg", offsetof(dms_config_t, calibration.frontal_head_yaw_deg)},
-    {"calibration.warm_agree_deg", offsetof(dms_config_t, calibration.warm_agree_deg)},
-    {"calibration.warm_confirm_s", offsetof(dms_config_t, calibration.warm_confirm_s)},
     {"calibration.bump_short_s", offsetof(dms_config_t, calibration.bump_short_s)},
     {"calibration.bump_long_s", offsetof(dms_config_t, calibration.bump_long_s)},
     {"calibration.bump_head_deg", offsetof(dms_config_t, calibration.bump_head_deg)},
@@ -409,7 +428,6 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"calibration.change_iod_ratio", offsetof(dms_config_t, calibration.change_iod_ratio)},
     {"calibration.change_box_shift", offsetof(dms_config_t, calibration.change_box_shift)},
     {"calibration.change_signature", offsetof(dms_config_t, calibration.change_signature)},
-    {"calibration.profile_match", offsetof(dms_config_t, calibration.profile_match)},
     {"calibration.signature_min_s", offsetof(dms_config_t, calibration.signature_min_s)},
     {"zone_learning.enabled", offsetof(dms_config_t, zone_learning.enabled)},
     {"zone_learning.fixation_min_s", offsetof(dms_config_t, zone_learning.fixation_min_s)},
@@ -418,7 +436,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"zone_learning.eps_deg", offsetof(dms_config_t, zone_learning.eps_deg)},
     {"zone_learning.min_pts", offsetof(dms_config_t, zone_learning.min_pts)},
     {"zone_learning.min_cluster_points", offsetof(dms_config_t, zone_learning.min_cluster_points)},
-    {"zone_learning.min_drives", offsetof(dms_config_t, zone_learning.min_drives)},
+    {"zone_learning.min_span_s", offsetof(dms_config_t, zone_learning.min_span_s)},
     {"zone_learning.max_median_s", offsetof(dms_config_t, zone_learning.max_median_s)},
     {"zone_learning.anchor_deg", offsetof(dms_config_t, zone_learning.anchor_deg)},
     {"zone_learning.min_axis_deg", offsetof(dms_config_t, zone_learning.min_axis_deg)},
@@ -553,7 +571,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 246;
+const int DMS_CONFIG_KEY_COUNT = 255;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -627,13 +645,14 @@ const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {
     "CALIBRATION_RESET",
     "CAMERA_BUMP",
     "DRIVER_CHANGE",
-    "PROFILE_MATCHED",
+    "RECENTRED",
+    "POSTURE_CHANGE",
     "ZONE_LEARNED",
     "NUISANCE_TAG",
     "MONITORING_RESTORED",
 };
 const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT] = {
-    3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Wake up! Your eyes closed.",
@@ -647,6 +666,7 @@ const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Looks like phone use. Keep your eyes on the road.",
     "Several long glances away. Keep your eyes on the road.",
     "Driver monitoring is blocked. Check the camera view.",
+    "",
     "",
     "",
     "",

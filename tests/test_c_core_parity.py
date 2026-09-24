@@ -2,9 +2,8 @@
 reference dms/engine.py: identical FrameInput streams through both, compared frame by frame.
 
 Streams (tests/parity_streams.py): every scenario of tests/test_engine.py with its config
-(sensitivity low, RHD, shadow mode, the shoulder-check override), the profile warm start /
-other-driver drop / two-drive zone learning chains (the C-exported profile feeds both engines),
-force_recalibration / tag_last_alert calls, low-frame-rate resamplings (5, 2, 0.2 fps), seeded
+(sensitivity low, RHD, shadow mode, the shoulder-check override), posture changes and
+re-anchoring, within-trip zone learning (end_trip), force_recalibration / tag_last_alert calls, low-frame-rate resamplings (5, 2, 0.2 fps), seeded
 fuzz streams, and Look Both Ways sessions (12 by default, all 75 with DMS_PARITY_FULL=1).
 
 Exact: every int / enum / flag of the output, the events (count, order, type, detail, tier,
@@ -35,7 +34,6 @@ from dms.config import CATEGORIES, DRAIN_GROUPS, SECTIONS, SHAPES, DmsConfig  # 
 from dms.engine import DmsCore  # noqa: E402
 from dms.face_geometry import SIGNATURE_LEN  # noqa: E402
 from dms.fatigue import LEVELS  # noqa: E402
-from dms.profiles import Profile  # noqa: E402
 
 CORE = ROOT / "firmware/components/dms_core"
 HOST = ROOT / "firmware/host"
@@ -45,7 +43,7 @@ REL_TOL = 1e-9
 
 EVENT_TYPES = list(EventType)
 N_EV = len(EVENT_TYPES)
-MAX_EVENTS, MAX_PROFILES, MAX_LEARNED, CAP_FIXATIONS, MAX_ZONES = 16, 8, 4, 1000, 15
+MAX_EVENTS, MAX_ZONES = 16, 15
 QUALITIES = ("TRACKING", "HEAD_ONLY", "LOST")
 MODES = ("VALID", "HEAD", "LOOK_BACK", "NONE")
 ENUMS = {"vehicle.driver_side", "vehicle.sensitivity", "vehicle.units", "front_end.extraction"}
@@ -116,17 +114,6 @@ class Output(ctypes.Structure):
     ]
 
 
-class Learned(ctypes.Structure):
-    _fields_ = [("zone", I), ("yaw_c", D), ("pitch_c", D), ("yaw_r", D), ("pitch_r", D)]
-
-
-class CProfile(ctypes.Structure):
-    _fields_ = [("id", I), ("signature", D * SIGNATURE_LEN), ("yaw", D), ("pitch", D), ("radius", D), ("head_yaw", D),
-                ("head_pitch", D), ("ear_open", D), ("mar_neutral", D), ("mouth_w_neutral", D), ("n_learned", I),
-                ("learned", Learned * MAX_LEARNED), ("n_fixations", I), ("fixations", (ctypes.c_float * 4) * CAP_FIXATIONS),
-                ("drives", I), ("last_used", D)]
-
-
 class Summary(ctypes.Structure):
     _fields_ = [("trip_s", D), ("drive_s", D), ("calibrated_after_s", D), ("counts", I * N_EV), ("audible", I * N_EV),
                 ("tags", I * N_EV), ("longest_glance_s", D), ("longest_glance_zone", I), ("glances_over_2s", I),
@@ -158,18 +145,15 @@ class CEngine:
     def load(cls):
         if cls.lib is None:
             lib = ctypes.CDLL(str(build_library()))
-            for name in ("dms_core_sizeof", "dms_input_sizeof", "dms_output_sizeof", "dms_profile_sizeof",
-                         "dms_summary_sizeof", "dms_config_sizeof"):
+            for name in ("dms_core_sizeof", "dms_input_sizeof", "dms_output_sizeof", "dms_summary_sizeof", "dms_config_sizeof"):
                 getattr(lib, name).restype = ctypes.c_size_t
             lib.dms_config_set.argtypes = [ctypes.c_void_p, ctypes.c_char_p, D]
             lib.dms_config_set_str.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
             lib.dms_core_init.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-            lib.dms_core_set_profiles.argtypes = [ctypes.c_void_p, ctypes.c_void_p, I]
             lib.dms_core_reset.argtypes = [ctypes.c_void_p]
             lib.dms_core_step.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
             lib.dms_core_force_recalibration.argtypes = [ctypes.c_void_p, D]
             lib.dms_core_tag_last_alert.argtypes = [ctypes.c_void_p, D]
-            lib.dms_core_export_profile.argtypes = [ctypes.c_void_p, D, ctypes.c_void_p]
             lib.dms_core_end_trip.argtypes = [ctypes.c_void_p, D, ctypes.c_void_p]
             lib.dms_core_summary.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
             cls.lib = lib
@@ -197,17 +181,13 @@ class CEngine:
             zd.widen, zd.learnable = int(z.widen), int(z.learnable)
         return c
 
-    def __init__(self, cfg: DmsConfig, profiles: list[CProfile] | None = None) -> None:
+    def __init__(self, cfg: DmsConfig) -> None:
         lib = self.load()
         self.lib = lib
         self.cfg = self.config(cfg)
         self.buf = ctypes.create_string_buffer(lib.dms_core_sizeof())
         if lib.dms_core_init(self.buf, ctypes.byref(self.cfg)) != 0:
             raise ValueError("dms_core_init rejected the config")
-        if profiles:
-            arr = (CProfile * len(profiles))(*profiles)
-            assert lib.dms_core_set_profiles(self.buf, arr, len(profiles)) == 0
-            lib.dms_core_reset(self.buf)
         self.inp, self.out = Input(), Output()
         self.step_s = 0.0
 
@@ -223,10 +203,6 @@ class CEngine:
         self.step_s += time.perf_counter() - t0
         return self.out
 
-    def export(self, now: float) -> CProfile | None:
-        p = CProfile()
-        return p if self.lib.dms_core_export_profile(self.buf, now, ctypes.byref(p)) == 0 else None
-
     def end_trip(self, t: float) -> Output:
         out = Output()
         self.lib.dms_core_end_trip(self.buf, t, ctypes.byref(out))
@@ -236,18 +212,6 @@ class CEngine:
         s = Summary()
         self.lib.dms_core_summary(self.buf, ctypes.byref(s))
         return s
-
-
-def to_python_profile(p: CProfile, cfg: DmsConfig) -> Profile:
-    q = Profile(id=p.id)
-    q.signature = [p.signature[k] for k in range(SIGNATURE_LEN)]
-    for k in ("yaw", "pitch", "radius", "head_yaw", "head_pitch", "ear_open", "mar_neutral", "mouth_w_neutral", "last_used"):
-        setattr(q, k, getattr(p, k))
-    q.zones = {cfg.zones[p.learned[k].zone].name: [p.learned[k].yaw_c, p.learned[k].pitch_c, p.learned[k].yaw_r, p.learned[k].pitch_r]
-               for k in range(p.n_learned)}
-    q.fixations = [[float(p.fixations[k][j]) for j in range(4)] for k in range(p.n_fixations)]
-    q.drives = p.drives
-    return q
 
 
 # ------------------------------------------------------------------ comparison
@@ -322,35 +286,6 @@ def compare_frame(r: Report, where: str, o, c: Output, cfg: DmsConfig) -> None:
     compare_events(r, where, o.events, c)
 
 
-def compare_profiles(r: Report, where: str, p: Profile | None, c: CProfile | None, cfg: DmsConfig) -> None:
-    if (p is None) != (c is None):
-        r.fail(where, f"profile {p is not None} vs {c is not None}")
-        return
-    if p is None:
-        return
-    if p.id != c.id or p.drives != c.drives or p.last_used != c.last_used:
-        r.fail(where, f"profile id/drives/last_used {(p.id, p.drives, p.last_used)} vs {(c.id, c.drives, c.last_used)}")
-    for k in range(SIGNATURE_LEN):
-        if not close(p.signature[k], c.signature[k]):
-            r.fail(where, f"profile signature[{k}] {p.signature[k]!r} vs {c.signature[k]!r}")
-    for k in ("yaw", "pitch", "radius", "head_yaw", "head_pitch", "ear_open", "mar_neutral", "mouth_w_neutral"):
-        a, b = getattr(p, k), getattr(c, k)
-        if not close(a, b):
-            r.fail(where, f"profile {k} {a!r} vs {b!r}")
-        r.diff(f"profile.{k}", a, b)
-    cz = {cfg.zones[c.learned[k].zone].name: [c.learned[k].yaw_c, c.learned[k].pitch_c, c.learned[k].yaw_r, c.learned[k].pitch_r]
-          for k in range(c.n_learned)}
-    if list(p.zones) != list(cz) or not all(close(a, b) for n in cz for a, b in zip(p.zones[n], cz[n])):
-        r.fail(where, f"profile zones {p.zones} vs {cz}")
-    if len(p.fixations) != c.n_fixations:
-        r.fail(where, f"profile fixations {len(p.fixations)} vs {c.n_fixations}")
-        return
-    for k, fx in enumerate(p.fixations):
-        for j in range(4):
-            if not close(float(fx[j]), c.fixations[k][j], 1e-6):     # C stores the fixations as float
-                r.fail(where, f"profile fixation {k}.{j} {fx[j]!r} vs {c.fixations[k][j]!r}")
-
-
 def compare_summary(r: Report, where: str, py: DmsCore, s: Summary, cfg: DmsConfig) -> None:
     st, ds, ctx = py.stats, py.distraction.stats, py.context.state
     counts = [st.counts.get(e.value, 0) for e in EVENT_TYPES]
@@ -382,14 +317,12 @@ def compare_summary(r: Report, where: str, py: DmsCore, s: Summary, cfg: DmsConf
                       f"{s.longest_glance_zone} {s.glances_over_2s}")
 
 
-def run_stream(r: Report, name: str, stream, profile: CProfile | None = None, now: float = 1.0,
-               end_trip: bool = True) -> CProfile | None:
-    """Replays one stream through both engines; returns the C-exported profile (for a next drive)."""
+def run_stream(r: Report, name: str, stream) -> None:
+    """Replays one stream through both engines, then end_trip (the final zone learning)."""
 
     cfg = stream.cfg or DmsConfig()
-    py_profiles = [to_python_profile(profile, cfg)] if profile is not None else None
-    py = DmsCore(cfg, profiles=py_profiles)
-    c = CEngine(cfg, [profile] if profile is not None else None)
+    py = DmsCore(cfg)
+    c = CEngine(cfg)
     actions: dict[int, list[tuple[str, float]]] = {}
     for i, kind, t in stream.actions:
         actions.setdefault(i, []).append((kind, t))
@@ -407,15 +340,9 @@ def run_stream(r: Report, name: str, stream, profile: CProfile | None = None, no
     r.streams += 1
     r.c_step_s += c.step_s
     compare_summary(r, f"{name}/summary", py, c.summary(), cfg)
-    compare_profiles(r, f"{name}/export", py.export_profile(now=now), c.export(now), cfg)
-    exported = c.export(now)
-    if end_trip:
-        t_end = stream.end_t if math.isfinite(stream.end_t) else stream.frames[-1].t
-        py_ev = py.end_trip(t_end)
-        compare_events(r, f"{name}/end_trip", py_ev, c.end_trip(t_end))
-        compare_profiles(r, f"{name}/export_after_end_trip", py.export_profile(now=now), c.export(now), cfg)
-        exported = c.export(now)
-    return exported
+    t_end = stream.end_t if math.isfinite(stream.end_t) else stream.frames[-1].t
+    compare_events(r, f"{name}/end_trip", py.end_trip(t_end), c.end_trip(t_end))
+    compare_summary(r, f"{name}/summary_after_end_trip", py, c.summary(), cfg)
 
 
 def lbw_sessions(n: int | None):
@@ -446,22 +373,17 @@ class TestCCoreParity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         lib = CEngine.load()
-        for name, st in (("input", Input), ("output", Output), ("profile", CProfile), ("summary", Summary), ("config", Config)):
+        for name, st in (("input", Input), ("output", Output), ("summary", Summary), ("config", Config)):
             size = getattr(lib, f"dms_{name}_sizeof")()
             if size != ctypes.sizeof(st):
                 raise AssertionError(f"ctypes mirror of dms_{name}_t is {ctypes.sizeof(st)} bytes, C says {size}")
 
     def test_engine_scenarios_fuzz_and_low_rates(self):
-        from parity_streams import Drives, engine_streams
+        from parity_streams import engine_streams
 
         r = Report()
         for name, s in engine_streams():
-            if isinstance(s, Drives):
-                profile = None
-                for k, drive in enumerate(s.drives):
-                    profile = run_stream(r, f"{name}[{k}]", drive, profile, now=float(k + 1), end_trip=s.end_trip)
-            else:
-                run_stream(r, name, s)
+            run_stream(r, name, s)
         print_report("scenarios + low rates + fuzz", r)
         self.assertEqual(r.errors, [])
 

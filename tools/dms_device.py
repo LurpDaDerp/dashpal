@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Talk to the XIAO ESP32S3 Sense dashcam over its USB cable - the replacement for a microSD card.
-Settings, driver profiles, trip logs and event clips live on the board's own flash; this tool edits
+Settings, trip logs and event clips live on the board's own flash; this tool edits
 the settings and downloads the logs and clips through the board's USB serial console
 (firmware/xiao_esp32s3_sense/main/console_fs.h).  Needs pyserial (`pip install pyserial`).
 
@@ -271,7 +271,7 @@ def cmd_pull(dev: Device, paths: list[str], dest: Path) -> int:
         local = dest / path
         if path.endswith(".mjpg") and local.is_file() and local.stat().st_size == size:
             done += size
-            continue   # a finished clip, already downloaded (logs and profiles change: always fetched)
+            continue   # a finished clip, already downloaded (logs change: always fetched)
         data = dev.get(path)
         local.parent.mkdir(parents=True, exist_ok=True)
         local.write_bytes(data)

@@ -4,7 +4,7 @@
  * landmarks -> dms_frontend (gaze network in C, landmark head pose, eyes, mouth, face signature)
  * + vehicle context (GPS speed / time, IMU yaw rate) -> dms_core (road-centre calibration,
  * zones, distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> piezo / status LED /
- * logs, driver profiles and event clips on the on-board flash (no microSD card) / USB-serial JSON
+ * logs and event clips on the on-board flash (no microSD card) / USB-serial JSON
  * and file / settings commands.  Board setup and wiring: ../README.md. */
 #include <inttypes.h>
 #include <math.h>
@@ -32,21 +32,18 @@
 #include "models_store.h"
 #include "pipeline.h"
 #include "power.h"
-#include "profile_store.h"
 #include "serial_io.h"
 #include "storage.h"
 #include "tflm_models.h"
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 2.1 (design spec 2026-09-22, on-board flash storage)"
+#define FIRMWARE_VERSION "dms-core 2.2 (design spec 2026-09-22, on-board flash storage, fresh calibration per drive)"
 
 static app_settings_t s_settings;
 static gazenet_t *s_net = nullptr;
 static dms_core_t *s_core = nullptr;
 static dms_frontend_t *s_fe = nullptr;
-static dms_profile_t *s_profiles = nullptr;     /* PSRAM: DMS_MAX_PROFILES slots */
-static int s_n_profiles = 0;
 static float s_speed_override = NAN;             /* "speed <kmh>" bench command */
 static bool s_muted = false;
 
@@ -64,7 +61,7 @@ static int init_gazenet(void)
     /* The network streams its 1.7 MB of float16 weights ~5x per pass (once per 32-token block):
      * ~9 MB per frame through the cache.  A PSRAM copy (octal, 80 MHz DDR) refills cache lines
      * ~3x faster than the QIO flash mapping - same bytes, so bit-identical results.  Only when
-     * enough PSRAM stays free for the camera buffer, the engine and the profiles. */
+     * enough PSRAM stays free for the camera buffer and the engine. */
     const void *blob = w.data;
     const char *blob_where = "memory-mapped from flash";
     if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >= w.size + APP_PSRAM_RESERVE_BYTES) {
@@ -104,15 +101,6 @@ static double wall_unix(void)
     return u > 1.6e9 ? u : -1.0;
 }
 
-static void save_profile(double t)
-{
-    static dms_profile_t p;   /* 16 KB: static, not on the stack */
-    if (dms_core_export_profile(s_core, (double)storage_trip_index() + t / 1e6, &p) == 0 && p.id > 0) {
-        profile_store_save(&p, s_profiles, &s_n_profiles);
-        dms_core_set_profiles(s_core, s_profiles, s_n_profiles);
-    }
-}
-
 static void write_summary(void)
 {
     static dms_summary_t sum;
@@ -126,7 +114,6 @@ static void end_trip_and_sleep(double t, const imu_state_t *imu)
     ESP_LOGI(TAG, "trip end: parked with no driver -> deep sleep");
     dms_core_end_trip(s_core, t, &out);
     for (int i = 0; i < out.n_events; ++i) { serial_io_print_event(&out.events[i]); trip_log_event(&out.events[i], wall_unix()); }
-    save_profile(t);
     write_summary();
     alerts_set_continuous(SOUND_NONE);
     alerts_set_led(LED_SLEEP);
@@ -164,12 +151,12 @@ static void handle_commands(double t, const imu_state_t *imu)
             storage_get_stats(&ss); gps_get(&g); clips_get_stats(&cs);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
                    "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,"
-                   "\"gps\":{\"present\":%d,\"fix\":%d,\"sats\":%d},\"imu\":{\"present\":%d,\"chip\":\"%s\"},\"clips\":%u,\"profiles\":%d,"
+                   "\"gps\":{\"present\":%d,\"fix\":%d,\"sats\":%d},\"imu\":{\"present\":%d,\"chip\":\"%s\"},\"clips\":%u,"
                    "\"temp\":%.1f,\"reset\":\"%s\",\"wake\":\"%s\"}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
                    (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, g.present, g.fix, g.sats,
-                   imu->present, imu->chip, (unsigned)cs.clips_written, s_n_profiles, power_temperature_c(),
+                   imu->present, imu->chip, (unsigned)cs.clips_written, power_temperature_c(),
                    power_reset_reason_str(), power_wakeup_cause_str());
             break;
         }
@@ -210,7 +197,7 @@ static void pipeline_task(void *arg)
     const app_device_t *dev = &s_settings.device;
     const dms_config_t *cfg = dms_core_config(s_core);
     uint32_t frame_index = 0;
-    double parked_since = NAN, last_summary_t = 0.0, last_profile_t = 0.0;
+    double parked_since = NAN, last_summary_t = 0.0;
     bool overheated = false;
     for (;;) {
         int64_t t_cap = esp_timer_get_time();
@@ -283,7 +270,7 @@ static void pipeline_task(void *arg)
             serial_io_print_event(e);
             trip_log_event(e, wall_unix());
             if (e->clip && dev->clips) clips_request(DMS_EVENT_NAMES[e->type], e->t);
-            if (e->type == DMS_EV_CALIBRATED) { alerts_play_once(SOUND_SYSTEM); save_profile(t); last_profile_t = t; }
+            if (e->type == DMS_EV_CALIBRATED) alerts_play_once(SOUND_SYSTEM);
         }
         trip_log_frame(&in);
         if (dev->serial_frames) {
@@ -307,7 +294,6 @@ static void pipeline_task(void *arg)
 
         /* periodic saves (power can vanish at any moment) */
         if (t - last_summary_t >= cfg->log.fatigue_timeline_s) { write_summary(); last_summary_t = t; }
-        if (out.calibrated && t - last_profile_t >= 600.0) { save_profile(t); last_profile_t = t; }
 
         /* parked with nobody in the seat: sleep until the IMU feels motion (or the button) */
         bool parked_empty = gps.fix && gps.speed_kmh >= 0.0f && gps.speed_kmh < 1.0f && !result.face;
@@ -360,17 +346,14 @@ extern "C" void app_main(void)
 
     s_core = static_cast<dms_core_t *>(heap_caps_malloc(dms_core_sizeof(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     s_fe = static_cast<dms_frontend_t *>(heap_caps_malloc(dms_frontend_sizeof(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    s_profiles = static_cast<dms_profile_t *>(heap_caps_calloc(DMS_MAX_PROFILES, sizeof(dms_profile_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!s_core || !s_fe || !s_profiles || dms_core_init(s_core, &s_settings.engine) != 0 ||
+    if (!s_core || !s_fe || dms_core_init(s_core, &s_settings.engine) != 0 ||
         dms_frontend_init(s_fe, s_net, &s_settings.engine, nullptr) != 0) {
         ESP_LOGE(TAG, "halted: engine init failed");
         return;
     }
-    s_n_profiles = profile_store_load(s_profiles, DMS_MAX_PROFILES);
-    dms_core_set_profiles(s_core, s_profiles, s_n_profiles);
-    dms_core_reset(s_core);
-    ESP_LOGI(TAG, "engine: %u bytes, front end %u bytes (PSRAM), %d profile(s)", (unsigned)dms_core_sizeof(),
-             (unsigned)dms_frontend_sizeof(), s_n_profiles);
+    /* every power-up calibrates afresh: the engine holds one calibration (this driver's, in RAM),
+     * keeps adapting it while driving, and nothing is stored between trips */
+    ESP_LOGI(TAG, "engine: %u bytes, front end %u bytes (PSRAM)", (unsigned)dms_core_sizeof(), (unsigned)dms_frontend_sizeof());
 
     if (camera_xiao_init() != 0) { ESP_LOGE(TAG, "halted: camera init failed"); return; }
     pipeline_init();
@@ -380,9 +363,9 @@ extern "C" void app_main(void)
     char boot[384];
     snprintf(boot, sizeof boot,
              "{\"firmware\":\"%s\",\"reset\":\"%s\",\"wake\":\"%s\",\"brownout\":%s,\"config_keys\":%d,\"config_rejected\":%d,"
-             "\"profiles\":%d,\"frame\":[%d,%d],\"focal_scale\":%.3f,\"gaze_every_n\":%d}\n",
+             "\"frame\":[%d,%d],\"focal_scale\":%.3f,\"gaze_every_n\":%d}\n",
              FIRMWARE_VERSION, power_reset_reason_str(), power_wakeup_cause_str(), power_was_brownout() ? "true" : "false",
-             s_settings.keys_applied, s_settings.keys_rejected, s_n_profiles, APP_FRAME_W, APP_FRAME_H,
+             s_settings.keys_applied, s_settings.keys_rejected, APP_FRAME_W, APP_FRAME_H,
              s_settings.engine.front_end.focal_scale, dev->gaze_every_n);
     trip_log_open(dev->log_features, s_settings.engine.log.feature_rate_hz, boot);
     serial_io_print_ready(storage_mounted() ? 1 : 0, storage_trip_index());

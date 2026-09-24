@@ -3,7 +3,7 @@
 
 Every scenario of test_engine.py is built here once: ``build_*`` functions return the stream a
 test replays (``Stream``: frames, the config it runs with, and the API calls made between
-frames); the multi-drive scenarios return one ``Stream`` per drive.  ``engine_streams()`` lists
+frames).  ``engine_streams()`` lists
 all of them for the parity test, together with low-frame-rate resamplings and seeded fuzz
 streams (random glances, closures, face losses, speed changes, NaN inputs, timestamp jumps).
 """
@@ -28,15 +28,7 @@ class Stream:
     # (frame index, "tag" | "recal", t): DmsCore.tag_last_alert / force_recalibration before that frame
     actions: list[tuple[int, str, float]] = field(default_factory=list)
     end_t: float = math.nan            # the drive's end time (Driver.t after the last frame)
-
-
-@dataclass
-class Drives:
-    """Consecutive drives of one driver: the profile exported after each drive (now = its index
-    + 1) warm-starts the next; ``end_trip`` runs zone learning at the end of every drive."""
-
-    drives: list[Stream]
-    end_trip: bool = False
+    end_trip: bool = False             # DmsCore.end_trip(end_t) after the last frame (final zone learning)
 
 
 def calibrated_driver(fps: float = 100.0, speed: float = 60.0, seed: int = 3, **kw) -> Driver:
@@ -117,15 +109,39 @@ def build_stop(seed: int, new_driver: bool) -> Stream:
     return _stream(d)
 
 
-def build_warm_start(other_driver: bool) -> Drives:
-    """Drive 1 (seed 13 / 15, 90 s), then drive 2 (seed 14 / 16) warm-started from its profile."""
+def build_posture_shift(fps: float = 10.0, seed: int = 17) -> Stream:
+    """The driver slides the seat back and sits lower at t = 180 s: the face moves 7 % of the frame,
+    12 % farther, and the forward gaze read shifts (3, -2) deg."""
 
-    d = Driver(fps=10, seed=15 if other_driver else 13)
-    d.road(90)
-    sig = [s * 1.08 for s in d.signature] if other_driver else None
-    d2 = Driver(fps=10, seed=16 if other_driver else 14, signature=sig)
-    d2.road(30 if other_driver else 40)
-    return Drives([_stream(d), _stream(d2)])
+    d = Driver(fps=fps, seed=seed)
+    d.road(180)
+    d.shift_posture(3.0, -2.0, box=(0.06, 0.035), iod_ratio=1 / 1.12, head=(2.0, -3.0))
+    d.road(240)
+    return _stream(d)
+
+
+def build_posture_large(seed: int = 18) -> Stream:
+    """A posture change that moves the forward gaze read farther than the road radius (12 deg):
+    Stage 1 re-opens from the new mode.  (The face moves the other way than a camera rotation would
+    move it, so this is no camera bump.)"""
+
+    d = Driver(fps=10, seed=seed)
+    d.road(150)
+    d.shift_posture(12.0, 0.0, box=(-0.10, 0.0), iod_ratio=1.15)
+    d.road(240)
+    return _stream(d)
+
+
+def build_posture_not_drift(seed: int = 19) -> Stream:
+    """Frequent glances inside the road radius (7 deg right, 3 deg down) for 6 minutes: the mode
+    stays on the road, nothing re-anchors."""
+
+    d = Driver(fps=10, seed=seed)
+    d.road(80)
+    for _ in range(45):
+        d.road(6)
+        d.glance(7.0, -3.0, 2.0)
+    return _stream(d)
 
 
 # ------------------------------------------------------------------ distraction
@@ -373,16 +389,15 @@ def build_nuisance_tag() -> Stream:
     return Stream(frames + [extra], None, [(len(frames), "tag", t_tag), (len(frames), "recal", t_tag)], d.t + 0.01)
 
 
-def build_mirror_drives() -> Drives:
-    drives = []
-    for drive in range(2):
-        d = Driver(fps=20, seed=50 + drive, noise=0.3)
-        d.road(80)
-        for _ in range(12):
-            d.glance(-40.0, -2.0, 0.6)       # driver-side mirror checks at (-40, -2)
-            d.road(4)
-        drives.append(_stream(d, DmsConfig()))
-    return Drives(drives, end_trip=True)
+def build_mirror_learning() -> Stream:
+    """Driver-side mirror checks at (-40, -2) recurring over 7 minutes of one trip."""
+
+    d = Driver(fps=20, seed=50, noise=0.3)
+    d.road(80)
+    for _ in range(24):
+        d.glance(-40.0, -2.0, 0.6)
+        d.road(17)
+    return Stream(d.frames, DmsConfig(), end_t=d.t, end_trip=True)
 
 
 def rhd_cfg() -> DmsConfig:
@@ -489,8 +504,12 @@ def build_fuzz(seed: int, minutes: float = 8.0) -> Stream:
         elif r < 0.86:                                                            # a timestamp jump
             d.t += rng.choice([-0.3, -0.05, 0.7, 3.0, 45.0]) if rng.random() < 0.85 else -rng.uniform(2, 30)
             d.road(rng.uniform(1, 5))
-        elif r < 0.88:
+        elif r < 0.87:
             d.fps = rng.choice([30.0, 15.0, 5.0, 2.0, 0.5])
+        elif r < 0.88:                                                            # the driver sits differently
+            d.shift_posture(rng.uniform(-6, 6), rng.uniform(-4, 4), box=(rng.uniform(-0.1, 0.1), rng.uniform(-0.05, 0.05)),
+                            iod_ratio=rng.uniform(0.85, 1.15), head=(rng.uniform(-6, 6), rng.uniform(-4, 4)))
+            d.road(rng.uniform(20, 120), **kw)
         elif r < 0.9:
             i = len(d.frames)
             actions.append((i, rng.choice(["tag", "recal"]), d.t))
@@ -524,10 +543,10 @@ def build_fuzz(seed: int, minutes: float = 8.0) -> Stream:
     return Stream(d.frames, cfg, actions, d.t)
 
 
-def engine_streams() -> list[tuple[str, Stream | Drives]]:
+def engine_streams() -> list[tuple[str, Stream]]:
     """Every stream of tests/test_engine.py (same configs), then the parity-only ones."""
 
-    out: list[tuple[str, Stream | Drives]] = [
+    out: list[tuple[str, Stream]] = [
         ("stage1_mode", build_stage1_mode()),
         ("provisional", build_provisional()),
         ("no_learning_below_20", build_no_learning_below_20_kmh()),
@@ -537,8 +556,10 @@ def engine_streams() -> list[tuple[str, Stream | Drives]]:
         ("head_turn_not_bump", build_head_turn_not_bump()),
         ("driver_change", build_stop(11, True)),
         ("same_driver_stop", build_stop(12, False)),
-        ("warm_start", build_warm_start(False)),
-        ("other_driver", build_warm_start(True)),
+        ("posture_shift", build_posture_shift()),
+        ("posture_shift_1fps", build_posture_shift(fps=1.0)),
+        ("posture_large", build_posture_large()),
+        ("posture_not_drift", build_posture_not_drift()),
     ]
     for args in ((30, -25, 2.99), (30, -25, 3.01), (-45, 0, 3.99), (-45, 0, 4.01), (0, -40, 2.39), (0, -40, 2.41)):
         out.append((f"glance{args}", build_glance(*args)))
@@ -581,7 +602,7 @@ def engine_streams() -> list[tuple[str, Stream | Drives]]:
         ("repeated_distraction", build_repeated_distraction()),
         ("monitoring_limited", build_monitoring_limited()),
         ("nuisance_tag", build_nuisance_tag()),
-        ("mirror_drives", build_mirror_drives()),
+        ("mirror_learning", build_mirror_learning()),
         ("rhd", build_rhd()),
     ]
     mixed = build_mixed()
@@ -591,5 +612,8 @@ def engine_streams() -> list[tuple[str, Stream | Drives]]:
     out.append(("fatigue_early", build_fatigue_early()))
     for seed in range(12):
         out.append((f"fuzz{seed}", build_fuzz(seed, minutes=25.0 if seed < 3 else 8.0)))
-    out.append(("fuzz_drives", Drives([build_fuzz(20, 12.0), build_fuzz(21, 12.0)], end_trip=True)))
+    for seed in (20, 21):
+        f = build_fuzz(seed, 12.0)
+        f.end_trip = True
+        out.append((f"fuzz_end_trip{seed}", f))
     return out

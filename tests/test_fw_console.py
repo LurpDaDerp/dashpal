@@ -110,7 +110,7 @@ class FramingTest(unittest.TestCase):
         self.assertEqual(self.so.fsp_b64_decode(b"aGVsbG8=", 8, buf, 4), -1)   # larger than the buffer
 
     def test_path_check(self):
-        for ok in [b"", b"/", b"config.json", b"dms/trip_0003/clip_0001_LONG_GLANCE.mjpg", b"/dms/profile_0.bin"]:
+        for ok in [b"", b"/", b"config.json", b"dms/trip_0003/clip_0001_LONG_GLANCE.mjpg", b"/dms/trip_0003/events.jsonl"]:
             self.assertEqual(self.so.fsp_path_ok(ok), 1, ok)
         for bad in [b"../etc", b"dms/../x", b"dms//x", b"dms/", b"./x", b"a b", b"a\"b", b"x" * 97, b"dms/\x01"]:
             self.assertEqual(self.so.fsp_path_ok(bad), 0, bad)
@@ -126,7 +126,7 @@ class RetentionTest(unittest.TestCase):
     def test_oldest_optional_data_goes_first(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            layout = ["config.json", "dms/profile_0.bin", "dms/profile_1.bin"]
+            layout = ["config.json"]
             for trip in (3, 12, 13):   # 13 = the current trip
                 layout += [f"dms/trip_{trip:04d}/{f}" for f in ("events.jsonl", "summary.json", "trip.json", "features.csv", "features.csv.1",
                                                                   "clip_0001_LONG_GLANCE.mjpg", "clip_0001_LONG_GLANCE.json",
@@ -145,7 +145,7 @@ class RetentionTest(unittest.TestCase):
                 "trip_0012/clip_0002_SLEEP.*", "trip_0003", "trip_0012",
                 "trip_0013/clip_0001_LONG_GLANCE.*", "trip_0013/clip_0002_SLEEP.*"])
             left = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
-            self.assertEqual(left, ["config.json", "dms/profile_0.bin", "dms/profile_1.bin", "dms/trip_0013/clip_0000_RECORDING.mjpg",
+            self.assertEqual(left, ["config.json", "dms/trip_0013/clip_0000_RECORDING.mjpg",
                                     "dms/trip_0013/events.jsonl",
                                     "dms/trip_0013/features.csv", "dms/trip_0013/features.csv.1", "dms/trip_0013/summary.json",
                                     "dms/trip_0013/trip.json"])
@@ -226,7 +226,7 @@ class ConsoleTest(unittest.TestCase):
 
     def test_pull_mirrors_the_tree_and_rm_protects_the_current_trip(self):
         rng = random.Random(5)
-        files = {"config.json": b'{"driver_side":"RHD"}', "dms/profile_0.bin": bytes(rng.randrange(256) for _ in range(16400)),
+        files = {"config.json": b'{"driver_side":"RHD"}', "dms/trip_0007/clip_0002_SLEEP.mjpg": bytes(rng.randrange(256) for _ in range(16400)),
                  "dms/trip_0008/events.jsonl": b'{"type":"LONG_GLANCE"}\n' * 50,
                  "dms/trip_0008/clip_0001_LONG_GLANCE.mjpg": bytes(rng.randrange(256) for _ in range(70000)),
                  "dms/trip_0009/features.csv": b"t,face\n1.0,1\n"}
@@ -238,7 +238,7 @@ class ConsoleTest(unittest.TestCase):
         for rel, data in files.items():
             self.assertEqual((dest / rel).read_bytes(), data, rel)
         listing = self.dev.ls("dms")
-        self.assertEqual(sorted(e["name"] for e in listing["entries"]), ["profile_0.bin", "trip_0008", "trip_0009"])
+        self.assertEqual(sorted(e["name"] for e in listing["entries"]), ["trip_0007", "trip_0008", "trip_0009"])
         self.assertIn("total", listing)
         with self.assertRaises(dms_device.DeviceError):
             self.dev.rm("dms/trip_0009")                 # the console_host's "current trip"

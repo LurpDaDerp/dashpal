@@ -1,5 +1,5 @@
 /* On-board flash storage: LittleFS on the "storage" partition (1.44 MB, power-loss safe,
- * wear-levelled) mounted at /data - config.json, the driver profiles, power-loss-safe append-only
+ * wear-levelled) mounted at /data - config.json, power-loss-safe append-only
  * logs in a per-boot trip directory, event clips, atomic small-file writes - and the single writer
  * task (core 0, low priority) that performs EVERY file-system access after boot.  No microSD card
  * is needed.  The space is small, so it is managed: bounded log segments, per-clip size caps and

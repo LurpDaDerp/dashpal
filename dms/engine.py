@@ -7,7 +7,7 @@ to sound) out.  It never sees pixels; the same logic runs in C on the ESP32
   timing (frame period, dt clip, stream gaps) -> vehicle context -> quality state
   (TRACKING / HEAD_ONLY / LOST) -> eye closure (openness, closure clock) -> gaze pipeline
   (median filter, blink hold, head-pose fallback, look-back after a fast turn) -> calibration
-  (Stage 1, EMA, camera bump, driver change, profile warm start) -> driver-relative gaze and zone
+  (Stage 1, EMA, re-anchoring, posture changes, camera bump, driver change) -> driver-relative gaze and zone
   (hysteresis, widening, turn / curve extension) -> distraction D1-D3 -> drowsiness F1-F4, yawns,
   nods, PERCLOS -> fatigue score -> monitoring-limited notice -> alert manager (tiers, D4,
   F3 no-return, anti-annoyance) -> zone learning -> trip statistics.
@@ -25,12 +25,10 @@ from .config import DRAIN_FAR, ON_ROAD, DmsConfig
 from .context import VehicleContext
 from .distraction import HEAD, LOOK_BACK, NONE, VALID, Distraction, DistractionStats, GazeView
 from .drowsiness import HEAD_ONLY, LOST, TRACKING, Drowsiness, EyeView
-from .face_geometry import SIGNATURE_LEN
 from .fatigue import Fatigue
 from .features import FrameInput
-from .profiles import Profile
 from .util import angles_to_vector, reference_rotation, vector_to_angles
-from .zone_learning import Fixation, ZoneLearner
+from .zone_learning import ZoneLearner
 from .windows import CAP_HEAD_SPEED, capped_append
 from .zones import ZoneMap, driver_frame_sign, vehicle_left_sign
 
@@ -126,9 +124,8 @@ class TripStats:
 
 
 class DmsCore:
-    def __init__(self, cfg: DmsConfig | None = None, profiles: list[Profile] | None = None) -> None:
+    def __init__(self, cfg: DmsConfig | None = None) -> None:
         self.cfg = (cfg or DmsConfig()).validate()
-        self.profiles: list[Profile] = list(profiles or [])
         self.zones = ZoneMap(self.cfg)
         self.context = VehicleContext(self.cfg)
         self.calibration = Calibration(self.cfg)
@@ -167,15 +164,10 @@ class DmsCore:
         self.unmonitored_s = 0.0
         self.limited_emitted = False
         self.monitored_run = 0.0
-        self.profile: Profile | None = None
-        self.match_done = False
         self.learner.fixations = []
-        self.learner.drive = 1
         self.learner.reset_candidate()
         self.learner.last_run_t = math.nan
         self.last_output: EngineOutput | None = None
-        if self.profiles:
-            self._apply_profile(max(self.profiles, key=lambda p: p.last_used), matched=False)
 
     def _reset_gaze(self) -> None:
         self.med: list[tuple[float, float, float]] = []
@@ -198,37 +190,6 @@ class DmsCore:
         if e is not None:
             self.pending_events.append(e)
         return e
-
-    def _apply_profile(self, p: Profile, matched: bool) -> None:
-        self.profile = p
-        self.calibration.apply_profile(p.yaw, p.pitch, p.radius, p.head_yaw, p.head_pitch, p.ear_open, p.mar_neutral,
-                                       p.mouth_w_neutral)
-        self.zones.reset_learned()
-        for name, (yc, pc, yr, pr) in p.zones.items():
-            i = self.zones.index_of(name)
-            if i < len(self.zones.zones):
-                self.zones.set_learned(i, yc, pc, yr, pr)
-        self.learner.fixations = [Fixation(*fx[:3], int(fx[3])) for fx in p.fixations]
-        self.learner.drive = p.drives + 1
-
-    def export_profile(self, now: float = 0.0) -> Profile | None:
-        """The current driver's profile (None until calibrated once)."""
-
-        cs = self.calibration.state
-        if cs.status != CALIBRATED:
-            return self.profile
-        sig = self.calibration.signature()
-        pid = self.profile.id if self.profile is not None else (max((p.id for p in self.profiles), default=0) + 1)
-        p = Profile(id=pid)
-        p.signature = list(sig) if sig is not None else (list(self.profile.signature) if self.profile else [math.nan] * SIGNATURE_LEN)
-        p.yaw, p.pitch, p.radius = cs.yaw, cs.pitch, cs.radius
-        p.head_yaw, p.head_pitch = cs.head_yaw, cs.head_pitch
-        p.ear_open, p.mar_neutral, p.mouth_w_neutral = cs.ear_open, cs.mar_neutral, cs.mouth_w_neutral
-        p.zones = {z.name: [z.yaw_c, z.pitch_c, z.yaw_r, z.pitch_r] for z in self.zones.zones if z.shape == "ellipse"}
-        p.fixations = [[f.yaw, f.pitch, f.dur, f.drive] for f in self.learner.fixations]
-        p.drives = self.learner.drive
-        p.last_used = now
-        return p
 
     def end_trip(self, t: float) -> list[Event]:
         """Trip end (power loss is handled by the periodic saves): final zone learning."""
@@ -382,7 +343,6 @@ class DmsCore:
                 self.stats.first_calibrated_t = ctx.trip_s
         events.extend(cev)
         cs = self.calibration.state
-        events.extend(self._match_profile(t))
 
         # --- driver-relative direction and zone
         calibrated = cs.status == CALIBRATED
@@ -502,34 +462,7 @@ class DmsCore:
         self.distraction.reset()
         self.zones.reset_learned()
         self.learner.fixations = []
-        self.learner.drive = 1
-        self.profile = None
-        self.match_done = False
         self._reset_gaze()
-
-    def _match_profile(self, t: float) -> list[Event]:
-        if self.match_done:
-            return []
-        sig = self.calibration.signature()
-        if sig is None:
-            return []
-        self.match_done = True
-        best, best_d = None, math.inf
-        for p in self.profiles:
-            dd = p.distance(sig)
-            if math.isfinite(dd) and dd < best_d:
-                best, best_d = p, dd
-        if best is not None and best_d <= self.cfg.calibration.profile_match:
-            if self.profile is None or best.id != self.profile.id:
-                self._apply_profile(best, matched=True)
-            return [Event(EventType.PROFILE_MATCHED, t, t, value=best_d, detail=str(best.id))]
-        if self.profile is not None:
-            self.calibration.drop_warm()
-            self.zones.reset_learned()
-            self.learner.fixations = []
-            self.learner.drive = 1
-            self.profile = None
-        return []
 
     # ------------------------------------------------------------------ summary
     def trip_summary(self) -> dict:

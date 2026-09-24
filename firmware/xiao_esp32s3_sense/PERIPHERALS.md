@@ -103,7 +103,6 @@ space), `power_overheated(trip, clear)`, `imu_arm_wake_on_motion(threshold_g)`,
 /data/                         LittleFS, partition "storage" (0x690000, 1.44 MB), formatted on the first boot
   config.json                  settings (optional, read at boot; edited over USB)
   dms/
-    profile_0.bin ...          driver profiles (storage_write_atomic)
     trip_0001/                 one directory per boot (number = highest existing + 1)
     trip_0002/
       <log>                    storage_log_open("<log>"): append-only, synced every 10 s / 8 KB (events.jsonl: 1 s)
@@ -123,7 +122,7 @@ Every flash erase / program pauses both cores' caches for ~10–50 ms per 4 KB b
 Free space is managed every minute and before every clip: while less than 192 KB (clips: 192 KB
 + 256 KB) is free, `retention.c` deletes, oldest first, the feature logs of older trips, then
 their clips, then whole older trips, then the current trip's oldest finished clips — never
-`config.json` or the profiles.  Below 96 KB with nothing left to delete, the feature log and clips
+`config.json`.  Below 96 KB with nothing left to delete, the feature log and clips
 pause; events keep being written.
 
 ## Power, heat and sleep

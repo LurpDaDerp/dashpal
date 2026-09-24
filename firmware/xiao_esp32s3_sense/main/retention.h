@@ -1,7 +1,7 @@
 /* Retention policy of the 1.44 MB flash file system (storage.c): what goes first when free space
  * runs low.  Oldest optional data first - the feature logs of older trips, then their clips, then
- * whole older trips (events, summary), and last the current trip's oldest clips; config.json and
- * the driver profiles are never touched.  Pure C99 + POSIX: host-tested (tests/test_fw_console.py). */
+ * whole older trips (events, summary), and last the current trip's oldest finished clips;
+ * config.json is never touched.  Pure C99 + POSIX: host-tested (tests/test_fw_console.py). */
 #ifndef RETENTION_H
 #define RETENTION_H
 #include <stddef.h>

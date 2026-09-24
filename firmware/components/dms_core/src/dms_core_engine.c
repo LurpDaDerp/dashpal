@@ -2,7 +2,7 @@
  *
  * Per frame: timing (frame period, dt clip, stream gaps) -> vehicle context -> quality state ->
  * eye closure -> gaze pipeline (median filter, blink hold, head-pose fallback, look-back) ->
- * calibration (Stage 1, EMA, camera bump, driver change, profile warm start) -> driver-relative
+ * calibration (Stage 1, EMA, re-anchoring, posture changes, camera bump, driver change) -> driver-relative
  * gaze and zone -> distraction -> drowsiness -> fatigue -> monitoring-limited notice -> alert
  * manager -> zone learning -> trip statistics. */
 #include <stdio.h>
@@ -15,7 +15,6 @@
 size_t dms_core_sizeof(void) { return sizeof(dms_core_t); }
 size_t dms_input_sizeof(void) { return sizeof(dms_input_t); }
 size_t dms_output_sizeof(void) { return sizeof(dms_output_t); }
-size_t dms_profile_sizeof(void) { return sizeof(dms_profile_t); }
 size_t dms_summary_sizeof(void) { return sizeof(dms_summary_t); }
 size_t dms_config_sizeof(void) { return sizeof(dms_config_t); }
 
@@ -32,29 +31,6 @@ static void reset_gaze(dms_core_t *c)
     c->look_back_until = NAN;
     c->look_back_zone = -1;
     c->last_rel_pitch = NAN;
-}
-
-static void apply_profile(dms_core_t *c, int index)
-{
-    const dms_profile_t *p = &c->profiles[index];
-    c->profile = index;
-    dms_calib_apply_profile(&c->cal, &c->cfg, p->yaw, p->pitch, p->radius, p->head_yaw, p->head_pitch, p->ear_open,
-                            p->mar_neutral, p->mouth_w_neutral);
-    dms_zones_reset_learned(&c->zm);
-    for (int k = 0; k < p->n_learned && k < DMS_MAX_LEARNED; ++k) {
-        int z = p->learned[k].zone;
-        if (z >= 0 && z < c->zm.n)
-            dms_zones_set_learned(&c->zm, z, p->learned[k].yaw_c, p->learned[k].pitch_c, p->learned[k].yaw_r, p->learned[k].pitch_r);
-    }
-    dms_ring_init(&c->lrn.fix_r, DMS_CAP_FIXATIONS);   /* the profile's list as is (no max_points trim) */
-    for (int k = 0; k < p->n_fixations && k < DMS_CAP_FIXATIONS; ++k) {
-        double *f = c->lrn.fix[dms_ring_push(&c->lrn.fix_r)];
-        f[0] = p->fixations[k][0];
-        f[1] = p->fixations[k][1];
-        f[2] = p->fixations[k][2];
-        f[3] = (double)(int)p->fixations[k][3];
-    }
-    c->lrn.drive = p->drives + 1;
 }
 
 void dms_core_reset(dms_core_t *c)
@@ -84,17 +60,9 @@ void dms_core_reset(dms_core_t *c)
     c->unmonitored_s = 0.0;
     c->limited_emitted = 0;
     c->monitored_run = 0.0;
-    c->profile = -1;
-    c->match_done = 0;
     dms_learner_clear(&c->lrn);
     dms_learner_reset_candidate(&c->lrn);
     c->lrn.last_run_t = NAN;
-    if (c->n_profiles > 0) {
-        int best = 0;
-        for (int i = 1; i < c->n_profiles; ++i)
-            if (c->profiles[i].last_used > c->profiles[best].last_used) best = i;
-        apply_profile(c, best);
-    }
 }
 
 int dms_core_init(dms_core_t *c, const dms_config_t *cfg)
@@ -108,18 +76,8 @@ int dms_core_init(dms_core_t *c, const dms_config_t *cfg)
     for (int i = cfg->n_zones - 1; i >= 0; --i)
         if (cfg->zones[i].shape == DMS_SHAPE_CIRCLE) c->road_centre = i;
     dms_zones_init(&c->zm, cfg);
-    c->n_profiles = 0;
     dms_core_reset(c);
     return 0;
-}
-
-int dms_core_set_profiles(dms_core_t *c, const dms_profile_t *profiles, int n)
-{
-    int k = n < 0 ? 0 : (n > DMS_MAX_PROFILES ? DMS_MAX_PROFILES : n);
-    for (int i = 0; i < k; ++i) c->profiles[i] = profiles[i];
-    c->n_profiles = k;
-    c->profile = -1;
-    return k == n ? 0 : -1;
 }
 
 void dms_core_force_recalibration(dms_core_t *c, double t)
@@ -134,58 +92,6 @@ int dms_core_tag_last_alert(dms_core_t *c, double t)
     dms_ev_push(&c->pending, DMS_EV_NUISANCE_TAG, t, c->al.last_voiced_t, t - c->al.last_voiced_t,
                 DMS_EVENT_NAMES[c->al.last_voiced_type], 0, 0);
     return 1;
-}
-
-int dms_core_export_profile(const dms_core_t *c, double now, dms_profile_t *out)
-{
-    const dms_calib_t *cs = &c->cal;
-    if (cs->status != DMS_CAL_CALIBRATED) {
-        if (c->profile < 0) return -1;
-        *out = c->profiles[c->profile];
-        return 0;
-    }
-    memset(out, 0, sizeof *out);
-    double sig[DMS_SIGNATURE_LEN];
-    if (dms_calib_signature(&c->cal, &c->cfg, sig)) {
-        memcpy(out->signature, sig, sizeof sig);
-    } else {
-        for (int k = 0; k < DMS_SIGNATURE_LEN; ++k) out->signature[k] = c->profile >= 0 ? c->profiles[c->profile].signature[k] : NAN;
-    }
-    if (c->profile >= 0) {
-        out->id = c->profiles[c->profile].id;
-    } else {
-        int top = 0;
-        for (int i = 0; i < c->n_profiles; ++i)
-            if (i == 0 || c->profiles[i].id > top) top = c->profiles[i].id;
-        out->id = top + 1;
-    }
-    out->yaw = cs->yaw;
-    out->pitch = cs->pitch;
-    out->radius = cs->radius;
-    out->head_yaw = cs->head_yaw;
-    out->head_pitch = cs->head_pitch;
-    out->ear_open = cs->ear_open;
-    out->mar_neutral = cs->mar_neutral;
-    out->mouth_w_neutral = cs->mouth_w_neutral;
-    for (int i = 0; i < c->zm.n && out->n_learned < DMS_MAX_LEARNED; ++i) {
-        const dms_zone_def_t *z = &c->zm.zones[i];
-        if (z->shape != DMS_SHAPE_ELLIPSE) continue;
-        int k = out->n_learned++;
-        out->learned[k].zone = i;
-        out->learned[k].yaw_c = z->yaw_c;
-        out->learned[k].pitch_c = z->pitch_c;
-        out->learned[k].yaw_r = z->yaw_r;
-        out->learned[k].pitch_r = z->pitch_r;
-    }
-    const dms_ring_t *fr = &c->lrn.fix_r;
-    for (int k = 0; k < fr->n; ++k) {
-        const double *f = c->lrn.fix[dms_ring_at(fr, k)];
-        for (int j = 0; j < 4; ++j) out->fixations[k][j] = (float)f[j];
-    }
-    out->n_fixations = fr->n;
-    out->drives = c->lrn.drive;
-    out->last_used = now;
-    return 0;
 }
 
 static void copy_events(const dms_evlist_t *ev, dms_output_t *out)
@@ -280,39 +186,7 @@ static void driver_change(dms_core_t *c)
     dms_distraction_reset(&c->dis, &c->cfg);
     dms_zones_reset_learned(&c->zm);
     dms_learner_clear(&c->lrn);
-    c->profile = -1;
-    c->match_done = 0;
     reset_gaze(c);
-}
-
-static void match_profile(dms_core_t *c, double t, dms_evlist_t *ev)
-{
-    if (c->match_done) return;
-    double sig[DMS_SIGNATURE_LEN];
-    if (!dms_calib_signature(&c->cal, &c->cfg, sig)) return;
-    c->match_done = 1;
-    int best = -1;
-    double best_d = INFINITY;
-    for (int i = 0; i < c->n_profiles; ++i) {
-        double dd = dms_signature_distance(c->profiles[i].signature, sig);
-        if (isfinite(dd) && dd < best_d) {
-            best = i;
-            best_d = dd;
-        }
-    }
-    if (best >= 0 && best_d <= c->cfg.calibration.profile_match) {
-        if (c->profile < 0 || c->profiles[best].id != c->profiles[c->profile].id) apply_profile(c, best);
-        char id[24];
-        snprintf(id, sizeof id, "%d", c->profiles[best].id);
-        dms_ev_push(ev, DMS_EV_PROFILE_MATCHED, t, t, best_d, id, 0, 0);
-        return;
-    }
-    if (c->profile >= 0) {
-        dms_calib_drop_warm(&c->cal, &c->cfg);
-        dms_zones_reset_learned(&c->zm);
-        dms_learner_clear(&c->lrn);
-        c->profile = -1;
-    }
 }
 
 static void stats_add(dms_core_t *c, const dms_event_t *e)
@@ -501,7 +375,6 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         else if (type == DMS_EV_CALIBRATED && !isfinite(c->first_calibrated_t))
             c->first_calibrated_t = ctx->trip_s;
     }
-    match_profile(c, t, ev);
 
     /* --- driver-relative direction and zone */
     int calibrated = cs->status == DMS_CAL_CALIBRATED;

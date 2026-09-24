@@ -9,7 +9,8 @@
  * through that task (jobs), so the file system is single-threaded and the pipeline never waits on
  * the flash.  The 1.44 MB are managed: when free space falls under min_free_bytes the oldest
  * optional data goes first - older trips' feature logs, then their clips, then whole older trips,
- * then the current trip's oldest clips; config.json and the driver profiles are never deleted. */
+ * then the current trip's oldest clips; config.json is never deleted.  No driver calibration is
+ * stored: every drive calibrates afresh (driver profiles of firmware <= 2.1 are removed at boot). */
 #include "storage.h"
 
 #include <dirent.h>
@@ -197,6 +198,23 @@ int storage_make_room(uint32_t bytes)
     update_space();
     for (int guard = 0; guard < 64 && s_free < bytes + s_cfg.min_free_bytes && delete_oldest(); ++guard) update_space();
     return s_free >= bytes + s_cfg.min_free_bytes ? 0 : -1;
+}
+
+/* firmware <= 2.1 kept driver profiles (dms/profile_N.bin); every drive now calibrates afresh */
+static void remove_stale_profiles(void)
+{
+    DIR *d = opendir(APP_DATA_MOUNT_POINT "/dms");
+    if (!d) return;
+    struct dirent *e;
+    char path[PATH_MAX_LEN];
+    int n = 0;
+    while ((e = readdir(d)) != NULL) {
+        if (strncmp(e->d_name, "profile_", 8) != 0) continue;
+        if (snprintf(path, sizeof path, APP_DATA_MOUNT_POINT "/dms/%s", e->d_name) >= (int)sizeof path) continue;
+        if (unlink(path) == 0) n++;
+    }
+    closedir(d);
+    if (n) ESP_LOGI(TAG, "removed %d stored driver profile(s) of an older firmware", n);
 }
 
 static int create_trip_dir(void)
@@ -607,6 +625,7 @@ int storage_init(const storage_config_t *cfg)
     s_sync_done = xSemaphoreCreateBinary();
     s_jobs = xQueueCreate(JOB_QUEUE_LEN, sizeof(job_t));
     s_mounted = true;   /* storage_space() needs it */
+    remove_stale_profiles();
     if (!s_reg_lock || !s_sync_mutex || !s_sync_done || !s_jobs || create_trip_dir() != 0) {
         ESP_LOGE(TAG, "storage init failed after mount: unmounted");
         s_mounted = false;

@@ -18,12 +18,10 @@ from .engine import DmsCore, EngineOutput
 from .features import FrameInput, extract
 from .gaze_inputs import SubjectStatisticTracker, camera_context, landmark_validity, row_statistics, weak3d_cloud
 from .landmarks import LandmarkFrame
-from .profiles import Profile
 
 
 class DriverMonitor:
-    def __init__(self, config: DmsConfig | None = None, gaze_model=None, models_dir=None,
-                 profiles: list[Profile] | None = None) -> None:
+    def __init__(self, config: DmsConfig | None = None, gaze_model=None, models_dir=None) -> None:
         self.cfg = (config or DmsConfig()).validate()
         self.model = None
         if gaze_model is None:
@@ -46,7 +44,7 @@ class DriverMonitor:
         self.stats = SubjectStatisticTracker(np.asarray(training_mean, dtype=np.float64), warmup=fe.stat_warmup_frames,
                                              window_s=fe.stat_window_s, lo=fe.stat_hist_lo, hi=fe.stat_hist_hi,
                                              bin_width=fe.stat_hist_bin)
-        self.core = DmsCore(self.cfg, profiles)
+        self.core = DmsCore(self.cfg)
         self.speed_kmh = math.nan
         self.yaw_rate_dps = math.nan
         self.local_min = math.nan
@@ -81,9 +79,6 @@ class DriverMonitor:
 
     def trip_summary(self) -> dict:
         return self.core.trip_summary()
-
-    def export_profile(self, now: float | None = None) -> Profile | None:
-        return self.core.export_profile(time.time() if now is None else now)
 
     # ------------------------------------------------------------------ frames
     def process(self, frame: LandmarkFrame, brightness: float = math.nan, sharpness: float = math.nan) -> EngineOutput:

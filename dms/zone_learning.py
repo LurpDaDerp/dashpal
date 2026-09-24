@@ -1,10 +1,11 @@
 """Zone learning (spec "Zone learning"): DBSCAN on off-road fixations.
 
 A fixation is gaze held within 2 deg of its running centre for >= 200 ms outside the road centre.
-Fixations (driver-relative yaw / pitch, duration, drive number) are kept in the driver profile
-across drives (400 at most).  A DBSCAN cluster that recurs across >= 2 drives, whose glances are
-brief (median < 1 s) and whose centre lies within 12 deg of a default mirror box replaces that
-mirror's box with an ellipse fitted to the cluster.
+Fixations (driver-relative yaw / pitch, duration, start time) are kept for the trip (400 at
+most; nothing is stored across trips - every drive calibrates afresh).  A DBSCAN cluster whose
+fixations recur over >= 5 minutes, whose glances are brief (median < 1 s) and whose centre lies
+within 12 deg of a default mirror box replaces that mirror's box with an ellipse fitted to the
+cluster.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ class Fixation:
     yaw: float
     pitch: float
     dur: float
-    drive: int
+    t: float          # start time (engine clock)
 
 
 def dbscan(points: list[tuple[float, float]], eps: float, min_pts: int) -> list[int]:
@@ -78,7 +79,6 @@ class ZoneLearner:
     def __init__(self, cfg: DmsConfig) -> None:
         self.cfg = cfg
         self.fixations: list[Fixation] = []
-        self.drive = 1
         self.reset_candidate()
         self.last_run_t = math.nan
 
@@ -92,7 +92,7 @@ class ZoneLearner:
     def _close(self, road_centre: bool) -> None:
         z = self.cfg.zone_learning
         if self.c_n > 0 and self.c_dur >= z.fixation_min_s and not road_centre:
-            self.fixations.append(Fixation(self.c_y, self.c_p, self.c_dur, self.drive))
+            self.fixations.append(Fixation(self.c_y, self.c_p, self.c_dur, self.c_start))
             if len(self.fixations) > z.max_points:
                 del self.fixations[0]
         self.reset_candidate()
@@ -132,7 +132,12 @@ class ZoneLearner:
         n_clusters = max(labels) + 1 if labels else 0
         for c in range(n_clusters):
             members = [self.fixations[i] for i in range(len(pts)) if labels[i] == c]
-            if len(members) < z.min_cluster_points or len({m.drive for m in members}) < z.min_drives:
+            if len(members) < z.min_cluster_points:
+                continue
+            t0 = t1 = members[0].t
+            for m in members:
+                t0, t1 = min(t0, m.t), max(t1, m.t)
+            if t1 - t0 < z.min_span_s:
                 continue
             durs = sorted(m.dur for m in members)
             k = len(durs)

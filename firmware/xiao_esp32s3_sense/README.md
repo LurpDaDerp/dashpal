@@ -11,8 +11,8 @@ reference in `dms/`, proved identical by the parity test) → piezo sounds, stat
 clips, USB-serial JSON.
 
 **No microSD card needed.**  Everything lives in the board's own 8 MB flash (see "Memory map" below):
-the firmware, the three models, and a 1.44 MB file system for the settings, the saved driver
-calibrations, the trip logs and the event clips.  Settings are changed and logs / clips downloaded
+the firmware, the three models, and a 1.44 MB file system for the settings, the trip logs and the
+event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
 **Read "Frame rate" (below) before relying on it** — no board was attached while this firmware was
@@ -74,7 +74,7 @@ source to GND, piezo between 5 V and the drain.)
 
 The release is one merged image (6.7 MB): bootloader, partition table, application and the models
 partition (the int8 detector and mesh and the float16 gaze weights).  It stops where the storage
-partition begins, so **re-flashing a new release keeps your settings, driver calibrations and logs**.
+partition begins, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
 
 **Option A — browser (Chrome or Edge, no install).**  From this repository's `firmware` folder run
@@ -98,7 +98,7 @@ If the board is not detected: hold **BOOT**, plug the cable in, release BOOT (bo
 then press **RESET**.  On Windows, if no COM port appears, install Espressif's USB JTAG/serial driver.
 The individual images and their offsets are in `../release/flash_args.txt`.
 
-To wipe everything (settings, calibrations, logs) run `esptool.py --chip esp32s3 erase_flash` before
+To wipe everything (settings, logs, clips) run `esptool.py --chip esp32s3 erase_flash` before
 flashing, or tick *Erase device* in the browser installer.
 
 ### Memory map
@@ -109,7 +109,7 @@ flashing, or tick *Erase device* in the browser installer.
 | nvs, phy_init | 0x9000 | 28 KB | ESP-IDF system data |
 | factory | 0x10000 | 1 MB | the application (0.72 MB) |
 | models | 0x110000 | 5.5 MB | int8 face detector 0.2 MB, int8 face mesh 3.7 MB, float16 gaze network 1.7 MB (5.37 MB, memory-mapped: never copied into RAM) |
-| storage | 0x690000 | 1.44 MB | LittleFS at `/data`: `config.json`, driver profiles, trip logs, event clips |
+| storage | 0x690000 | 1.44 MB | LittleFS at `/data`: `config.json`, trip logs, event clips |
 
 | 8 MB PSRAM (at run time) | size |
 |---|---|
@@ -117,7 +117,7 @@ flashing, or tick *Erase device* in the browser installer.
 | gaze network weights (a copy of the flash blob: faster to read) | 1.7 MB |
 | gaze network workspace | 0.4 MB |
 | camera frame (VGA RGB565) | 0.6 MB |
-| dms-core engine + front end + 8 driver profiles | 0.7 MB |
+| dms-core engine + front end (the one live calibration) | 0.5 MB |
 | clip ring (the last ≥ 15 s of 320x240 JPEGs) + encoder buffers | 0.6 MB |
 | log rings, console buffers | < 0.1 MB |
 | **free** | **≈ 2 MB** |
@@ -210,16 +210,29 @@ refused.  Device settings:
 | single low beep | calibration done |
 | two quick clicks | button press registered |
 
-**Just drive.**  There is nothing to set up per trip: the road centre is learned automatically in
-the first minute at ≥ 20 km/h (during that minute only eye-closure alerts and the basic
-look-away budget are active) and then updated slowly.  The driver's calibration is saved in the
-board's flash and reused next time (the mount is fixed); a different driver is recognised by face
-shape after a stop.
+**Just drive.**  There is nothing to set up per trip.  Every time the car (and so the board) is
+switched on, the device calibrates afresh: it learns where "straight ahead" is for whoever is
+driving in the first minute at ≥ 20 km/h (during that minute only eye-closure alerts and the basic
+look-away budget are active).  It keeps exactly one calibration — this driver's, in memory — and
+stores none between drives, so a different driver, a moved seat or a re-mounted camera never
+inherits a stale one.
+
+The calibration then keeps adjusting itself for the whole drive:
+* slow drift is followed continuously (at most 0.5° per minute);
+* every 15 s the last 3 minutes of straight driving are checked, and when the driver's "straight
+  ahead" has moved by 2° or more (slumping, a steering-wheel or seat adjustment, changing light)
+  the calibration jumps to the new position;
+* when the driver's head clearly moves — sitting ~5 cm to the side, or closer / farther by 10 %,
+  for more than 10 s — the device re-learns from the new posture alone, about 45 s later, and
+  re-learns the eye-openness baseline too;
+* a different face after a stop starts a fresh calibration for the new driver.
+None of this makes a sound; it is logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 
 **Button (BOOT)**:
 * **short press while parked** — "that alert was wrong": tags the last alert in the log (for tuning;
   it never switches an alert off);
-* **hold 3 s** — recalibrate now (after re-mounting the camera or changing the seat a lot).
+* **hold 3 s** — recalibrate from scratch now (rarely needed: re-mounting the camera mid-drive is
+  detected, and posture changes are followed by themselves).
 
 **What it alerts on** (at ≥ 50 km/h; at 20–50 km/h the budgets are 6 s): a glance at the centre
 screen or passenger > 3 s, at the lap / phone > 2.4 s, far sideways > 2 s (3 s for a shoulder
@@ -234,7 +247,6 @@ The board keeps them in its flash:
 
 ```
 config.json                     your settings (only what differs from the defaults)
-dms/profile_0.bin …             saved driver calibrations (up to 8)
 dms/trip_0012/                  one folder per power-up / wake
     trip.json                   firmware, reset reason (BROWNOUT after a crank dip), settings applied / rejected
     events.jsonl                every event: type, time, tier, whether it sounded, GPS time
@@ -253,8 +265,8 @@ python tools/dms_device.py rm dms/trip_0003          # free space by hand (the r
 ```
 The 1.44 MB hold several trips' events and summaries, the recent feature logs and about half a dozen
 clips.  When space runs low the board deletes, oldest first: older trips' feature logs, then their
-clips, then whole older trips, and finally the current trip's oldest clips — never the settings or
-the driver calibrations.  Download the clips you want to keep.
+clips, then whole older trips, and finally the current trip's oldest finished clips — never the
+settings.  Download the clips you want to keep.
 
 Replay a drive on a PC with the exact same engine (Python) — e.g. to try other thresholds:
 ```

@@ -18,7 +18,10 @@ fired on:
 * ``engine``: the labelled gaze was on the forward road - a genuine engine / model error.
 
 Calibration: time to CALIBRATED and the centre's error against the predicted-space oracle (the
-mean prediction over the frames whose label lies within 5 deg of the label mode).
+mean prediction over the frames whose label lies within 5 deg of the label mode) at the session
+end; and the TRACKING error - every 30 s after calibration, the centre against the local oracle of
+the surrounding +-90 s (the prediction's bias drifts with posture and head pose, which is what the
+ongoing calibration must follow).  ``--no-recentre`` turns re-anchoring off (the EMA alone).
 
     python tools/lbw_replay_eval.py            # -> artifacts/lbw_replay_eval.json
 """
@@ -49,8 +52,10 @@ from dms.zones import ZoneMap, driver_frame_sign  # noqa: E402
 DISTRACTION = {EventType.LONG_GLANCE, EventType.VATS, EventType.PHONE_PATTERN}
 
 
-def evaluate(assumed_speed: float, sessions, inputs) -> dict:
+def evaluate(assumed_speed: float, sessions, inputs, recentre: bool = True) -> dict:
     cfg = DmsConfig()
+    if not recentre:
+        cfg.calibration.recentre_drift_deg = cfg.calibration.recentre_posture_deg = 1e9
     cfg.front_end.focal_scale = LBW_FOCAL
     cfg.vehicle.assumed_speed_kmh = assumed_speed
     zm = ZoneMap(cfg)
@@ -59,7 +64,8 @@ def evaluate(assumed_speed: float, sessions, inputs) -> dict:
     audible = Counter()
     classes = Counter()
     per_alert = []
-    calib_t, centre_err, radii = [], [], []
+    calib_t, centre_err, radii, track_err = [], [], [], []
+    anchor_events = Counter()
     quality = Counter()
     t0 = time.time()
     n_frames = 0
@@ -75,11 +81,15 @@ def evaluate(assumed_speed: float, sessions, inputs) -> dict:
         oracle = unit(np.mean([s.gaze_pred[k] for k in near], axis=0)) if near else None
         core, outs = replay(xs, cfg)
         first_cal = None
+        near_t = np.array([xs[k].t for k in near])
+        near_v = np.array([s.gaze_pred[k] for k in near]) if near else np.zeros((0, 3))
         for k, o in enumerate(outs):
             quality[o.quality] += 1
             for e in o.events:
                 if e.type == EventType.CALIBRATED and first_cal is None:
                     first_cal = o.t
+                if e.type in (EventType.RECENTRED, EventType.POSTURE_CHANGE):
+                    anchor_events[e.type.value] += 1
                 if not e.audible:
                     continue
                 audible[e.type.value] += 1
@@ -103,6 +113,16 @@ def evaluate(assumed_speed: float, sessions, inputs) -> dict:
                     classes[cls] += 1
                     per_alert.append({"session": s.session_id, "t": round(e.t, 1), "type": e.type.value, "zone": e.detail,
                                       "true_rel": [round(ry, 1), round(rp, 1)], "true_zone": info.name, "class": cls})
+        if first_cal is not None and len(near_t):
+            next_t = first_cal
+            for o in outs:
+                if o.t < next_t or not o.calibrated or not math.isfinite(o.centre_yaw):
+                    continue
+                next_t = o.t + 30.0
+                w = np.abs(near_t - o.t) <= 90.0
+                if w.sum() >= 50:
+                    local = unit(near_v[w].mean(axis=0))
+                    track_err.append(angular_distance_deg(angles_to_vector(o.centre_yaw, o.centre_pitch), local))
         cs = core.calibration.state
         if first_cal is not None:
             calib_t.append(first_cal)
@@ -122,6 +142,9 @@ def evaluate(assumed_speed: float, sessions, inputs) -> dict:
         "time_to_calibrated_s": {"median": round(statistics.median(calib_t), 1), "p90": round(float(np.percentile(calib_t, 90)), 1)} if calib_t else None,
         "centre_error_deg": {"mean": round(float(np.mean(centre_err)), 2), "median": round(float(np.median(centre_err)), 2),
                              "p90": round(float(np.percentile(centre_err, 90)), 2)} if centre_err else None,
+        "tracking_error_deg": {"mean": round(float(np.mean(track_err)), 3), "median": round(float(np.median(track_err)), 3),
+                               "p90": round(float(np.percentile(track_err, 90)), 3), "n": len(track_err)} if track_err else None,
+        "anchor_events_per_hour": {k: round(v / hours, 2) for k, v in sorted(anchor_events.items())},
         "radius_deg": {"median": round(float(np.median(radii)), 2), "min": round(min(radii), 2), "max": round(max(radii), 2)} if radii else None,
         "audible_per_hour_total": round(total / hours, 3),
         "audible_per_hour": per_hour,
@@ -134,11 +157,12 @@ def evaluate(assumed_speed: float, sessions, inputs) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--speeds", type=float, nargs="+", default=[50.0, 30.0])
+    ap.add_argument("--no-recentre", action="store_true", help="re-anchoring off (the EMA alone), for comparison")
     ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "lbw_replay_eval.json")
     args = ap.parse_args()
     sessions = load_lbw()
     inputs = lbw_input_cache()
-    result = {"runs": [evaluate(v, sessions, inputs) for v in args.speeds]}
+    result = {"runs": [evaluate(v, sessions, inputs, not args.no_recentre) for v in args.speeds]}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     for r in result["runs"]:

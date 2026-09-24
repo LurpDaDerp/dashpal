@@ -1,6 +1,6 @@
-/* dms-core zone learning: the twin of dms/zone_learning.py (off-road fixations kept across
- * drives, DBSCAN in index order, a recurring brief cluster near a default mirror box reshapes
- * that mirror into an ellipse). */
+/* dms-core zone learning: the twin of dms/zone_learning.py (off-road fixations of this trip,
+ * DBSCAN in index order, a brief cluster recurring over >= min_span_s near a default mirror box
+ * reshapes that mirror into an ellipse). */
 #include "dms_core_internal.h"
 
 #define Z_ (cfg->zone_learning)
@@ -17,24 +17,23 @@ void dms_learner_reset_candidate(dms_learner_t *l)
 void dms_learner_clear(dms_learner_t *l)
 {
     dms_ring_init(&l->fix_r, DMS_CAP_FIXATIONS);
-    l->drive = 1;
 }
 
 /* append; beyond max_points the oldest one goes (one per append, as the Python list does) */
-void dms_learner_add_fixation(dms_learner_t *l, const dms_config_t *cfg, double yaw, double pitch, double dur, int drive)
+void dms_learner_add_fixation(dms_learner_t *l, const dms_config_t *cfg, double yaw, double pitch, double dur, double t)
 {
     int full = l->fix_r.n == l->fix_r.cap;
     double *f = l->fix[dms_ring_push(&l->fix_r)];
     f[0] = yaw;
     f[1] = pitch;
     f[2] = dur;
-    f[3] = (double)drive;
+    f[3] = t;
     if (!full && l->fix_r.n > Z_.max_points) dms_ring_pop(&l->fix_r);
 }
 
 static void close_candidate(dms_learner_t *l, const dms_config_t *cfg, int road_centre)
 {
-    if (l->c_n > 0 && l->c_dur >= Z_.fixation_min_s && !road_centre) dms_learner_add_fixation(l, cfg, l->c_y, l->c_p, l->c_dur, l->drive);
+    if (l->c_n > 0 && l->c_dur >= Z_.fixation_min_s && !road_centre) dms_learner_add_fixation(l, cfg, l->c_y, l->c_p, l->c_dur, l->c_start);
     dms_learner_reset_candidate(l);
 }
 
@@ -139,12 +138,13 @@ void dms_learner_run(dms_learner_t *l, const dms_config_t *cfg, double t, dms_zo
         for (int i = 0; i < n; ++i)
             if (l->labels[i] == c) l->members[k++] = i;
         if (k < Z_.min_cluster_points) continue;
-        for (int i = 0; i < k; ++i) l->durs[i] = fix_at(l, l->members[i])[3];   /* distinct drives */
-        dms_sort(l->durs, k);
-        int drives = 1;
-        for (int i = 1; i < k; ++i)
-            if (l->durs[i] != l->durs[i - 1]) drives++;
-        if (drives < Z_.min_drives) continue;
+        double t0 = fix_at(l, l->members[0])[3], t1 = t0;   /* recurring: the fixations span min_span_s */
+        for (int i = 0; i < k; ++i) {
+            double ft = fix_at(l, l->members[i])[3];
+            t0 = dms_py_min(t0, ft);
+            t1 = dms_py_max(t1, ft);
+        }
+        if (t1 - t0 < Z_.min_span_s) continue;
         for (int i = 0; i < k; ++i) l->durs[i] = fix_at(l, l->members[i])[2];
         dms_sort(l->durs, k);
         double med = k % 2 ? l->durs[k / 2] : 0.5 * (l->durs[k / 2 - 1] + l->durs[k / 2]);

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """How well the face-shape signature (dms/face_geometry.py) tells drivers apart, on the 75 Look
 Both Ways sessions of 28 drivers: per-session medians of frontal frames (|head yaw| <= 20 deg),
-pairwise RMS distances within and between drivers, the AUC and the acceptance rates of the
-thresholds used by calibration.profile_match (warm start) and calibration.change_signature
-(driver change).
+pairwise RMS distances within and between drivers, the AUC and the flag rates of
+calibration.change_signature (the driver-change test after a stop).
 
     python tools/signature_eval.py        # -> artifacts/signature_eval.json
 """
@@ -46,8 +45,6 @@ def main() -> int:
         "other_drivers": {"p1": round(float(np.percentile(diff, 1)), 3), "p5": round(float(np.percentile(diff, 5)), 3),
                           "median": round(float(np.median(diff)), 3)},
         "auc": round(auc, 4),
-        "profile_match": {"threshold": cfg.calibration.profile_match, "same_accepted": round(float((same <= cfg.calibration.profile_match).mean()), 3),
-                          "other_accepted": round(float((diff <= cfg.calibration.profile_match).mean()), 4)},
         "change_signature": {"threshold": cfg.calibration.change_signature, "same_flagged": round(float((same > cfg.calibration.change_signature).mean()), 3),
                              "other_flagged": round(float((diff > cfg.calibration.change_signature).mean()), 3)},
     }

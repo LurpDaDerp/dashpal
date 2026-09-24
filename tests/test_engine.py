@@ -49,12 +49,46 @@ class TestCalibration(unittest.TestCase):
         core, outs = run(ps.build_low_confidence().frames)
         self.assertEqual(len(events(outs, "CALIBRATION_LOW_CONFIDENCE")), 1)
 
-    def test_ema_drift_is_capped(self):
-        core, outs = run(ps.build_ema_drift().frames)    # the driver's forward gaze shifts 5 deg for good
+    def test_ema_drift_is_capped_then_reanchored(self):
+        core, outs = run(ps.build_ema_drift().frames)    # the driver's forward gaze shifts 5 deg for good at t = 75 s
         s0 = [o for o in outs if o.calibrated][0]
-        moved = math.hypot(outs[-1].centre_yaw - s0.centre_yaw, outs[-1].centre_pitch - s0.centre_pitch)
-        self.assertLessEqual(moved, 0.5 * 120 / 60 + 0.3)   # 0.5 deg per minute
-        self.assertGreater(moved, 0.5)
+        rec = events(outs, "RECENTRED")
+        self.assertIn(len(rec), (1, 2))                                  # the re-anchor (+ its one refinement)
+        self.assertEqual({e.detail for e in rec}, {"drift"})
+        before = [o for o in outs if o.t < rec[0].t][-1]
+        moved = math.hypot(before.centre_yaw - s0.centre_yaw, before.centre_pitch - s0.centre_pitch)
+        self.assertLessEqual(moved, 0.5 * (rec[0].t - 75.0) / 60 + 0.3)   # the EMA: 0.5 deg per minute
+        self.assertLess(rec[0].t - 75.0, 90.0)                            # re-anchored within 1.5 min
+        self.assertLess(abs(outs[-1].centre_yaw - 13.0), 1.0)             # on the new forward gaze (8 + 5)
+        self.assertTrue(outs[-1].calibrated)
+
+    def test_posture_change_reanchors_on_the_new_posture(self):
+        for fps, within in ((10.0, 90.0), (1.0, 120.0)):
+            core, outs = run(ps.build_posture_shift(fps=fps).frames)   # seat moved at t = 180 s, gaze read (+3, -2)
+            p = events(outs, "POSTURE_CHANGE")
+            self.assertEqual(len(p), 1, fps)
+            self.assertLess(p[0].t - 180.0, 30.0)
+            rec = events(outs, "RECENTRED")
+            self.assertEqual(rec[0].detail, "posture", fps)
+            self.assertLess(rec[0].t - 180.0, within, fps)
+            self.assertLess(math.hypot(outs[-1].centre_yaw - 11.0, outs[-1].centre_pitch + 8.0), 1.5, fps)
+            self.assertEqual(events(outs, audible=True), [], fps)
+
+    def test_large_posture_change_reopens_stage1(self):
+        core, outs = run(ps.build_posture_large().frames)   # the forward gaze read moves 12 deg (> the road radius)
+        rec = events(outs, "RECENTRED")
+        self.assertEqual(rec[0].detail, "posture_large")
+        after = [o for o in outs if o.t > rec[0].t]
+        self.assertEqual(after[0].calib_status, "PROVISIONAL")
+        self.assertEqual(len([e for e in events(outs, "CALIBRATED") if e.t > rec[0].t]), 1)
+        self.assertLess(abs(outs[-1].centre_yaw - 20.0), 1.5)
+        self.assertTrue(outs[-1].calibrated)
+
+    def test_glances_inside_the_road_do_not_move_the_centre(self):
+        core, outs = run(ps.build_posture_not_drift().frames)   # 2-s looks 7 deg right / 3 deg down every 8 s
+        self.assertEqual(events(outs, "RECENTRED"), [])
+        self.assertEqual(events(outs, "POSTURE_CHANGE"), [])
+        self.assertLess(abs(outs[-1].centre_yaw - 8.0), 1.0)
 
     def test_camera_bump_restarts_stage1_with_a_shifted_centre(self):
         s = ps.build_camera_bump(bump=10.0)            # the camera turns 10 deg at t = 120 s
@@ -78,26 +112,6 @@ class TestCalibration(unittest.TestCase):
         core, outs = run(ps.build_stop(12, new_driver=False).frames)
         self.assertEqual(events(outs, "DRIVER_CHANGE"), [])
         self.assertTrue(outs[-1].calibrated)
-
-    def test_profile_warm_start(self):
-        first, second = ps.build_warm_start(other_driver=False).drives
-        core, outs = run(first.frames)
-        profile = core.export_profile(now=1.0)
-        self.assertIsNotNone(profile)
-        core2, outs2 = run(second.frames, core=DmsCore(profiles=[profile]))
-        self.assertEqual(outs2[0].calib_source, "warm")
-        self.assertEqual(len(events(outs2, "PROFILE_MATCHED")), 1)
-        cal = events(outs2, "CALIBRATED")
-        self.assertEqual(len(cal), 1)
-        self.assertLess(cal[0].t, 30.0)            # 20 s of agreement instead of 60 s
-
-    def test_other_driver_drops_the_warm_start(self):
-        first, second = ps.build_warm_start(other_driver=True).drives
-        core, _ = run(first.frames)
-        profile = core.export_profile(now=1.0)
-        core2, outs2 = run(second.frames, core=DmsCore(profiles=[profile]))
-        self.assertEqual(events(outs2, "PROFILE_MATCHED"), [])
-        self.assertNotEqual(outs2[-1].calib_source, "warm")
 
 
 class TestDistraction(unittest.TestCase):
@@ -343,16 +357,24 @@ class TestAlerts(unittest.TestCase):
 
 
 class TestZoneLearning(unittest.TestCase):
-    def test_mirror_cluster_across_two_drives(self):
-        profile = None
-        for drive, s in enumerate(ps.build_mirror_drives().drives):     # driver-side mirror checks at (-40, -2)
-            core, outs = run(s.frames, s.cfg, core=DmsCore(s.cfg, profiles=[profile] if profile else None))
-            evs = core.end_trip(s.end_t)
-            profile = core.export_profile(now=float(drive + 1))
+    def test_mirror_cluster_recurring_within_the_trip(self):
+        s = ps.build_mirror_learning()                  # driver-side mirror checks at (-40, -2) over 7 minutes
+        core, outs = run(s.frames, s.cfg)
+        evs = [e for o in outs for e in o.events if e.type.value == "ZONE_LEARNED"] + core.end_trip(s.end_t)
         self.assertTrue(any(e.detail == "DRIVER_MIRROR" for e in evs))
-        self.assertIn("DRIVER_MIRROR", profile.zones)
-        yc, pc, yr, pr = profile.zones["DRIVER_MIRROR"]
-        self.assertLess(math.hypot(yc + 40.0, pc + 2.0), 1.5)
+        z = core.zones.zones[core.zones.index_of("DRIVER_MIRROR")]
+        self.assertEqual(z.shape, "ellipse")
+        self.assertLess(math.hypot(z.yaw_c + 40.0, z.pitch_c + 2.0), 1.5)
+
+    def test_nothing_carries_over_between_trips(self):
+        core = DmsCore()
+        run(ps.build_mirror_learning().frames, core=core)
+        self.assertTrue(core.calibration.state.calibrated)
+        core.reset()                                    # the next power-up
+        cs = core.calibration.state
+        self.assertEqual((cs.status, cs.has_centre), ("NONE", False))
+        self.assertEqual(core.learner.fixations, [])
+        self.assertTrue(all(z.shape != "ellipse" or z.name not in ("DRIVER_MIRROR",) for z in core.zones.zones))
 
 
 class TestConfig(unittest.TestCase):

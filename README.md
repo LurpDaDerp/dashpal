@@ -68,7 +68,7 @@ out = monitor.process(landmark_frame)          # EngineOutput: zone, buffer, ope
 | Look Both Ways, 75 sessions / 28 attentive drivers / 7.55 h: calibrated | 75 / 75, median 83 s; centre 0.66° median from the oracle |
 | … audible alerts per hour at an assumed 50 km/h / 30 km/h (LBW records no speed) | 2.39 / 0.66, of which engine errors (labelled gaze on the road) 0.40 / 0.13 — the spec's nuisance target is < 0.5 |
 | staged scenarios (17 behaviours) | 17 / 17 at 2–30 fps; no false alarm at any rate; long events only at ≤ 0.5 fps |
-| face-shape signature (driver change / profile warm start) | AUC 0.976 on 28 LBW drivers |
+| face-shape signature (driver change after a stop) | AUC 0.976 on 28 LBW drivers |
 | Python ↔ C engine parity | identical events at identical frames (`tests/test_c_core_parity.py`) |
 
 ## Conventions

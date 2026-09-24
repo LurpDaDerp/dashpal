@@ -6,7 +6,7 @@ structs.
 
 | header | what | Python twin |
 |---|---|---|
-| `dms_core.h` | dms-core: one `dms_input_t` (features + vehicle context) in, one `dms_output_t` (state, events, sounds) out; profiles, trip summary | `dms/engine.py` and its modules |
+| `dms_core.h` | dms-core: one `dms_input_t` (features + vehicle context) in, one `dms_output_t` (state, events, sounds) out; one calibration per drive (nothing persists), trip summary | `dms/engine.py` and its modules |
 | `dms_config_gen.h` | GENERATED: `dms_config_t`, defaults, the dotted-key table (`dms_config_set` / `dms_config_set_str`), the event vocabulary, the face-geometry constants, ring capacities | `dms/config.py`, `dms/alerts.py`, `dms/face_geometry.py` |
 | `dms_frontend.h` | 478 landmarks → `dms_input_t` (the gaze network call, the subject statistic, head pose, eyes, mouth, signature) | `dms/features.py`, `dms/monitor.py` |
 | `dms_geometry.h` | head pose (Horn + Jacobi), signature, angle helpers | `dms/face_geometry.py`, `dms/util.py` |

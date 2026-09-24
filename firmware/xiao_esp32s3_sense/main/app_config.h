@@ -71,7 +71,7 @@
 #define APP_IMU_I2C_HZ 400000
 
 /* --- storage: the on-board flash, no microSD card (partitions.csv) --- */
-#define APP_DATA_MOUNT_POINT "/data"   /* LittleFS: config.json, dms/profile_N.bin, dms/trip_NNNN/ */
+#define APP_DATA_MOUNT_POINT "/data"   /* LittleFS: config.json, dms/trip_NNNN/ */
 #define APP_DATA_PARTITION "storage"
 
 /* --- background tasks (all on core 0; the pipeline owns core 1) --- */
@@ -87,7 +87,7 @@
 #define APP_DETECTOR_ARENA_BYTES  (576 * 1024)    /* host TFLM (same planner): 475,488 bytes used after tools/prune_tflite.py (was 2,474,608 with dangling tensors) + 20 % */
 #define APP_MESH_ARENA_BYTES      (1088 * 1024)   /* host TFLM: 890,768 bytes used after pruning (was 2,509,024) + 20 % */
 /* PSRAM kept free when deciding to copy the gaze weights out of flash: the camera frame buffer
- * (600 KB), the engine (557 KB), its front end, 8 driver profiles and headroom */
+ * (600 KB), the engine (0.5 MB), its front end and headroom */
 #define APP_PSRAM_RESERVE_BYTES   (2048 * 1024)
 
 #endif /* APP_CONFIG_H */
