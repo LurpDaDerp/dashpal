@@ -1,5 +1,10 @@
 # Performance review — XIAO ESP32S3 Sense driver-monitor firmware
 
+Deployment note (2026-09-25): camera-only firmware 2.3 removes addon sensor tasks and external
+alert/IR outputs. The inference optimizations and historical timing estimates in this review are
+unchanged, and removing addons does not establish a new frame rate. Use the supplied Sense camera,
+built-in LED and USB; see the [installation guide](../firmware/xiao_esp32s3_sense/README.md).
+
 Reviewed 2026-09-12 against the tree as built in `firmware/xiao_esp32s3_sense/build`
 (ESP-IDF v5.5, `xtensa-esp32s3-elf-gcc` 14.2.0, esp-tflite-micro 1.4.0, esp-nn 1.3.2,
 esp32-camera 2.1.7).  No board was attached: every device time below is an ESTIMATE from

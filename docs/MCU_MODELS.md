@@ -1,5 +1,10 @@
 # MediaPipe face models on the ESP32-S3 — pipeline reference, quantization, validation
 
+Deployment 2.3 uses only the XIAO ESP32S3 Sense camera for behavior inference. The model
+assets, preprocessing and gaze/landmark pipeline described here are unchanged. Outputs use the
+built-in LED, USB and flash logs; no external sensor or alert module is required. Follow the
+[camera-only installation guide](../firmware/xiao_esp32s3_sense/README.md) to flash the merged image.
+
 Everything the XIAO ESP32S3 Sense firmware needs to run the MediaPipe FaceLandmarker
 (BlazeFace short-range detector + the 478-point attention mesh, "Face Mesh V2") with
 TensorFlow Lite Micro + ESP-NN, and the measurements behind the choices.  Produced 2026-09-12

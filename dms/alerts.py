@@ -71,7 +71,7 @@ TIER: dict[EventType, Tier] = {
 DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS})
 FATIGUE_WARNINGS = frozenset({EventType.FATIGUE_DROWSY, EventType.FATIGUE_SEVERE})
 
-# the voice / text line the app plays after the tone (the ESP32 only has the buzzer)
+# the voice / text line the app plays after the tone (the camera-only ESP32 reports severity over USB and its LED)
 MESSAGE: dict[EventType, str] = {
     EventType.MICROSLEEP: "Wake up! Your eyes closed.",
     EventType.SLEEP: "Wake up! Eyes closed.",

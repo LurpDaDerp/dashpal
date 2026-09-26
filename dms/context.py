@@ -3,7 +3,7 @@
 Speed gates every audible rule and sets the look-away budget; yaw rate marks straight driving
 (when the calibration may learn), junction turns and curves (the forward road is extended toward
 the turn) and lane-change pulses (shoulder-check grace).  Every input is optional: an unknown
-speed is replaced by ``vehicle.assumed_speed_kmh`` (the PC demo and a dashcam without GPS keep
+speed is replaced by ``vehicle.assumed_speed_kmh`` (camera-only deployments keep
 alerting as if at 50 km/h), an unknown yaw rate counts as straight with no turn.
 """
 

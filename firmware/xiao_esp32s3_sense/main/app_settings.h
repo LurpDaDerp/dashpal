@@ -18,19 +18,14 @@ extern "C" {
 typedef struct {
     int gaze_every_n;          /* run the gaze network every Nth mesh frame (1 = every frame) */
     int redetect_every_n;      /* face detector cadence (1 = every frame, MediaPipe IMAGE mode) */
-    double sleep_after_s;      /* deep sleep after this long at GPS speed 0 with no face (0 = never) */
     double overheat_c;         /* pause inference at this chip temperature ... */
     double overheat_clear_c;   /* ... until it is below this */
     int clips;                 /* event clips on the flash file system */
     double clip_pre_s, clip_post_s;
     int clip_quality;
     double clip_fps;           /* frame-rate cap of the clip ring (JPEGs per second) */
-    int ir_mode;               /* -1 auto, 0 off, 1 on */
-    double ir_on_below, ir_off_above;
     int log_features;          /* features.csv on the flash file system (a bounded ring per trip) */
     int serial_frames;         /* one JSON line per frame on USB */
-    double speed_override_kmh; /* bench testing without GPS: >= 0 replaces the GPS speed (NaN = off) */
-    int gps_baud;
 } app_device_t;
 
 typedef struct {

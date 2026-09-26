@@ -50,25 +50,11 @@
 #define APP_PIPELINE_PRIORITY 5
 
 /* --- outputs --- */
-#define APP_STATUS_LED_GPIO 3          /* D2: external status LED through 330 ohm to GND, active HIGH */
 #define APP_ONBOARD_LED_GPIO 21        /* user LED, active LOW (free: no microSD card is used) */
-#define APP_BUZZER_GPIO 2              /* D1: passive piezo (LEDC PWM), ideally through an NPN / MOSFET driver */
 #define APP_BUTTON_GPIO 0              /* BOOT button, active low, RTC GPIO (deep-sleep wake) */
-#define APP_IR_LED_GPIO 4              /* D3: gate of the logic-level MOSFET switching the 850 nm LEDs, active HIGH */
 #define APP_ALERT_LED_HOLD_MS 1500
 /* deprecated alias: the on-board LED (the old single status LED) */
 #define APP_LED_GPIO APP_ONBOARD_LED_GPIO
-
-/* --- peripherals (PERIPHERALS.md) --- */
-#define APP_GPS_UART_NUM 1             /* UART1 remapped to the header; the console is USB-Serial-JTAG */
-#define APP_GPS_RX_GPIO 44             /* D7 = ESP RX <- GPS TX */
-#define APP_GPS_TX_GPIO 43             /* D6 = ESP TX -> GPS RX (optional) */
-#define APP_GPS_BAUD 9600              /* u-blox NEO-6M / M8N default */
-#define APP_IMU_I2C_PORT 0             /* I2C1 is the camera's SCCB (esp32-camera default) */
-#define APP_IMU_SDA_GPIO 5             /* D4 */
-#define APP_IMU_SCL_GPIO 6             /* D5 */
-#define APP_IMU_INT_GPIO 1             /* D0, RTC GPIO: motion interrupt -> deep-sleep wake (ext1) */
-#define APP_IMU_I2C_HZ 400000
 
 /* --- storage: the on-board flash, no microSD card (partitions.csv) --- */
 #define APP_DATA_MOUNT_POINT "/data"   /* LittleFS: config.json, dms/trip_NNNN/ */
@@ -76,9 +62,7 @@
 
 /* --- background tasks (all on core 0; the pipeline owns core 1) --- */
 #define APP_PERIPH_CORE 0
-#define APP_ALERTS_TASK_PRIORITY 6     /* 100 Hz tone / LED / button tick: keep the timing tight */
-#define APP_IMU_TASK_PRIORITY 5
-#define APP_GPS_TASK_PRIORITY 4
+#define APP_ALERTS_TASK_PRIORITY 6     /* 100 Hz LED / button tick: keep the timing tight */
 #define APP_CLIPS_TASK_PRIORITY 2      /* JPEG encode of the dashcam ring */
 #define APP_STORAGE_TASK_PRIORITY 2    /* every flash file-system access */
 #define APP_CONSOLE_TASK_PRIORITY 3    /* USB commands (and the file transfers they run) */

@@ -16,5 +16,5 @@ command -v "$ESPTOOL" >/dev/null 2>&1 || ESPTOOL="python -m esptool"
 $ESPTOOL --chip esp32s3 --port "$PORT" --baud 921600 --before default_reset --after hard_reset \
     write_flash --flash_mode dio --flash_freq 80m --flash_size 8MB 0x0 "$BIN"
 echo "done: the merged image (bootloader + partition table + app + models) is flashed;"
-echo "the storage partition (settings, driver calibrations, logs, clips) was left as it was."
+echo "the storage partition (settings, logs, clips) was left as it was."
 echo "next: python tools/dms_device.py set driver_side RHD   (only if needed - see README.md section 4)"

@@ -3,7 +3,7 @@
 camera frame -> MediaPipe landmarks (``dms/mesh_roi.py`` or ``dms/landmarks.py``) ->
 ``DriverMonitor.process``: weak3d cloud + camera context + validity + the driver's subject
 statistic -> gaze network (ONNX) -> ``features.extract`` (head pose, eyes, mouth, face geometry,
-signature) + vehicle context -> ``DmsCore.step`` -> ``EngineOutput``.
+signature) -> ``DmsCore.step`` -> ``EngineOutput``.
 """
 
 from __future__ import annotations
@@ -45,9 +45,6 @@ class DriverMonitor:
                                              window_s=fe.stat_window_s, lo=fe.stat_hist_lo, hi=fe.stat_hist_hi,
                                              bin_width=fe.stat_hist_bin)
         self.core = DmsCore(self.cfg)
-        self.speed_kmh = math.nan
-        self.yaw_rate_dps = math.nan
-        self.local_min = math.nan
         self.last: EngineOutput | None = None
 
     # ------------------------------------------------------------------ control
@@ -66,17 +63,6 @@ class DriverMonitor:
     def tag_last_alert(self, t: float):
         return self.core.tag_last_alert(t)
 
-    def set_vehicle_speed(self, kmh: float | None) -> None:
-        """Speed from GPS / CAN / a simulator; None = no speed source (the assumed speed applies)."""
-
-        self.speed_kmh = math.nan if kmh is None else float(kmh)
-
-    def set_yaw_rate(self, dps: float | None) -> None:
-        self.yaw_rate_dps = math.nan if dps is None else float(dps)
-
-    def set_local_time(self, minutes_since_midnight: float | None) -> None:
-        self.local_min = math.nan if minutes_since_midnight is None else float(minutes_since_midnight)
-
     def trip_summary(self) -> dict:
         return self.core.trip_summary()
 
@@ -84,7 +70,7 @@ class DriverMonitor:
     def process(self, frame: LandmarkFrame, brightness: float = math.nan, sharpness: float = math.nan) -> EngineOutput:
         started = time.perf_counter()
         t = float(frame.t)
-        x = FrameInput(t=t, speed_kmh=self.speed_kmh, yaw_rate_dps=self.yaw_rate_dps, local_min=self.local_min)
+        x = FrameInput(t=t)
         if frame.face_present and frame.landmarks is not None:
             lm = np.asarray(frame.landmarks, dtype=np.float64)
             try:
@@ -98,8 +84,7 @@ class DriverMonitor:
                                               self.stats.current()])
                     gaze, _ = self.model.predict(cloud, context, landmark_validity(lm))
                 x = extract(t, lm, frame.width, frame.height, gaze, det_score=frame.score if frame.score > 0 else 1.0,
-                            brightness=brightness, sharpness=sharpness, speed_kmh=self.speed_kmh,
-                            yaw_rate_dps=self.yaw_rate_dps, local_min=self.local_min, eye_gate=self.eye_gate, cloud=cloud)
+                            brightness=brightness, sharpness=sharpness, eye_gate=self.eye_gate, cloud=cloud)
                 # the subject statistic learns from open-eye frames only (the network context of later frames)
                 prev_open = self.last.openness if self.last is not None else 1.0
                 if not (prev_open < self.cfg.front_end.stat_min_openness):

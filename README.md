@@ -1,30 +1,36 @@
 # Driver monitoring system (deployment stack)
 
-The real-world driver monitoring system built on the promoted landmark-gaze pipeline, implementing
-the **Driver Monitoring System (DMS) Design Spec** (2026-09-22): a road centre learned in the first
-minute of every drive, a zone-aware, angle-weighted look-away budget (3 s at highway speed, 6 s
-at 20–50 km/h, faster for lap and far-lateral glances, slower for mirrors), Euro NCAP's cumulative
-rule, instant alerts on eye closures ≥ 1 s, a slower fatigue score from PERCLOS, blinks, yawns and
-nods, and a four-tier alert policy built to stay quiet enough that drivers keep it switched on.
+A camera-only driver monitor for the **Seeed XIAO ESP32S3 Sense with its supplied camera**.
+It infers gaze direction from 478 face landmarks and flags prolonged looks away, eye closures,
+and fatigue indicators from blinks, yawns and head nods. No GPS, IMU, external light, buzzer,
+external LED, microphone input, or microSD card is needed or used.
 
-One decision engine (**dms-core**) runs in two products: a fully isolated **ESP32-S3 dashcam**
-(Seeed XIAO ESP32S3 Sense, powered from the 12 V socket) and the phone app's optional DMS.  It
-never sees pixels: per-frame features + vehicle context in, events + sounds out.  This repository
-is separate from the research project: nothing here changes the research pipeline, its logs or
-its papers.
+The existing models, per-drive calibration, zone rules, fatigue scoring, event logs and clips
+are retained. The camera-only deployment uses the engine's existing unknown-context policy:
+a **3-second default look-away budget**, no vehicle-turn adjustment, and no wall-clock night
+weighting. The legacy `vehicle.assumed_speed_kmh=50` setting selects that policy; it is neither
+a measured nor an inferred speed. Monitoring runs whenever the device is powered, including
+while parked. A missing face does not put the device to sleep.
 
 ```
-camera ─► face + 478 landmarks ─► gaze network ─► per-frame features ─┐
-GPS speed · IMU yaw rate · clock ────────────────────────────────────┤
-                                                                      ▼
-   dms-core: quality ─► calibration ─► zones ─► distraction D1-D4 ─► drowsiness F1-F4
-             ─► fatigue score ─► alert manager ─► buzzer / speaker · LED · event log · clips
+camera → face + 478 landmarks → gaze network + head / eye / mouth features
+       → quality → calibration → zones → distraction / drowsiness / fatigue
+       → built-in LED + USB event output + on-board event logs and clips
 ```
 
-**→ Setting up the dashcam: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md)**
-(parts, wiring, flashing, settings over USB, first drive, what the lights and sounds mean, logs and
-clips).  No microSD card: models, settings, logs and clips all live in the board's 8 MB flash.
-**→ How it works, deviations from the spec, measurements: [`docs/DESIGN.md`](docs/DESIGN.md).**
+The built-in LED flags alerts; the board has no speaker or buzzer. Existing `sound` and `audible`
+fields retain the engine's logical alert vocabulary for replay compatibility, not proof of audio
+output. The portable Python/C engine still accepts historical vehicle-context fields for research
+replays; the deployed firmware and live Python camera frontend supply no vehicle sensors.
+
+**→ Hardware installation and flashing: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md).**
+Only the Sense board with its camera and USB power/data cable are needed. Models, settings, logs
+and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`.
+**→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
+
+The full landmark and gaze models are unchanged: the existing estimate is **5–10 seconds per
+frame**, pending measurement on hardware. Brief glances and one-second microsleeps can be missed
+at that rate. Camera-only monitoring also requires enough visible light to read the face.
 
 ## Layout
 
@@ -56,11 +62,10 @@ from dms.engine import DmsCore                 # or feed FrameInput records dire
 from dms.config import DmsConfig
 
 monitor = DriverMonitor(DmsConfig.from_json("config.json"))
-monitor.set_vehicle_speed(62.0)                # GPS / CAN / simulator; None = no speed source
 out = monitor.process(landmark_frame)          # EngineOutput: zone, buffer, openness, fatigue, sound, events
 ```
 
-## Measured (details in docs/DESIGN.md §8)
+## Historical reference measurements (details in docs/DESIGN.md §8)
 
 | | |
 |---|---|

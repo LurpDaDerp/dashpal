@@ -21,7 +21,6 @@ void app_settings_defaults(app_settings_t *s)
     app_device_t *d = &s->device;
     d->gaze_every_n = APP_GAZE_EVERY_N_FRAMES;
     d->redetect_every_n = APP_REDETECT_EVERY_N_FRAMES;
-    d->sleep_after_s = 300.0;       /* spec: deep sleep after 5 min of zero GPS speed and no face */
     d->overheat_c = 80.0;
     d->overheat_clear_c = 70.0;
     d->clips = 1;
@@ -29,13 +28,8 @@ void app_settings_defaults(app_settings_t *s)
     d->clip_post_s = 5.0;
     d->clip_quality = 60;
     d->clip_fps = 1.0;              /* clips are evidence, not video: 1 JPEG/s keeps a 15 s clip ~150 KB of flash */
-    d->ir_mode = -1;
-    d->ir_on_below = 45.0;
-    d->ir_off_above = 80.0;
     d->log_features = 1;
     d->serial_frames = 1;
-    d->speed_override_kmh = NAN;
-    d->gps_baud = APP_GPS_BAUD;
 }
 
 /* the spec's short install names */
@@ -57,7 +51,6 @@ static int device_num(app_device_t *d, const char *key, double v)
     key += 7;
     if (!strcmp(key, "gaze_every_n")) d->gaze_every_n = v < 1 ? 1 : (int)v;
     else if (!strcmp(key, "redetect_every_n")) d->redetect_every_n = v < 0 ? 0 : (int)v;
-    else if (!strcmp(key, "sleep_after_s")) d->sleep_after_s = v;
     else if (!strcmp(key, "overheat_c")) d->overheat_c = v;
     else if (!strcmp(key, "overheat_clear_c")) d->overheat_clear_c = v;
     else if (!strcmp(key, "clips")) d->clips = v != 0.0;
@@ -65,12 +58,8 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "clip_post_s")) d->clip_post_s = v;
     else if (!strcmp(key, "clip_quality")) d->clip_quality = (int)v;
     else if (!strcmp(key, "clip_fps")) d->clip_fps = v > 0.0 ? v : 1.0;
-    else if (!strcmp(key, "ir_on_below")) d->ir_on_below = v;
-    else if (!strcmp(key, "ir_off_above")) d->ir_off_above = v;
     else if (!strcmp(key, "log_features")) d->log_features = v != 0.0;
     else if (!strcmp(key, "serial_frames")) d->serial_frames = v != 0.0;
-    else if (!strcmp(key, "speed_override_kmh")) d->speed_override_kmh = v < 0 ? NAN : v;
-    else if (!strcmp(key, "gps_baud")) d->gps_baud = (int)v;
     else return -1;
     return 0;
 }
@@ -91,11 +80,6 @@ static void on_str(void *user, const char *key, const char *value)
 {
     app_settings_t *s = (app_settings_t *)user;
     const char *k = app_settings_canonical(key);
-    if (!strcmp(k, "device.ir_mode")) {
-        s->device.ir_mode = !strcmp(value, "on") ? 1 : !strcmp(value, "off") ? 0 : -1;
-        s->keys_applied++;
-        return;
-    }
     if (dms_config_set_str(&s->engine, k, value) == 0) {
         s->keys_applied++;
     } else {

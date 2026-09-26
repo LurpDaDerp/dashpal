@@ -11,6 +11,6 @@ python -m esptool --chip esp32s3 --port %1 --baud 921600 --before default_reset 
     write_flash --flash_mode dio --flash_freq 80m --flash_size 8MB 0x0 "%BIN%"
 if errorlevel 1 (echo flashing failed & exit /b 1)
 echo done: the merged image (bootloader + partition table + app + models) is flashed
-echo the storage partition (settings, driver calibrations, logs, clips) was left as it was.
+echo the storage partition (settings, logs, clips) was left as it was.
 echo next: python tools\dms_device.py set driver_side RHD   - only if needed, see README.md section 4
 endlocal

@@ -1,14 +1,13 @@
 # Driver-monitoring dashcam — Seeed XIAO ESP32S3 Sense
 
-A fully isolated driver monitor: it watches the driver through the XIAO's camera, learns where
-"straight ahead" is in the first minute of every drive, and beeps when the driver looks away too
-long, closes their eyes, or shows fatigue — following the DMS design spec (thresholds from Euro
-NCAP 2026 and the EU ADDW rule).  Nothing leaves the car: no Wi-Fi, no Bluetooth, no cloud.
+A self-contained, **camera-only** driver monitor. The supplied camera captures the face; the
+firmware infers gaze direction and uses face landmarks to flag prolonged looks away, eye closures,
+and fatigue indicators. No GPS, IMU, external illuminator, buzzer, external LED, microphone input,
+or other sensor module is used. Wi-Fi and Bluetooth are not used.
 
-What runs on the board, per frame: OV2640 camera → int8 BlazeFace face detector → int8 Face Mesh
-V2 (478 landmarks) → the gaze network (C, float16 weights) → **dms-core** (the same engine as the PC
-reference in `dms/`, proved identical by the parity test) → piezo sounds, status LED, logs and event
-clips, USB-serial JSON.
+Per frame: camera → int8 BlazeFace → int8 Face Mesh V2 (478 landmarks) → gaze network
+(C, float16 weights) → **dms-core** → built-in LED, USB-serial events, flash logs and clips.
+The models, calibration, thresholds, storage layout and retention policy are unchanged.
 
 **No microSD card needed.**  Everything lives in the board's own 8 MB flash (see "Memory map" below):
 the firmware, the three models, and a 1.44 MB file system for the settings, the trip logs and the
@@ -23,58 +22,31 @@ developed, and the MCU runs the full 478-point mesh plus the gaze transformer at
 
 ## 1. Parts
 
-| part | notes |
-|---|---|
-| **Seeed Studio XIAO ESP32S3 Sense** | the Sense variant (the camera expansion board); ESP32-S3R8, 8 MB PSRAM, 8 MB flash.  **No microSD card** — the slot stays empty (a card is ignored) |
-| automotive 12 V → 5 V USB adapter + USB-C cable | a quality adapter (≥ 1 A); engine cranking can dip the supply — the firmware survives it (brownout reset; the power-loss-safe file system loses at most the last 10 s of the feature log, 1 s of events) |
-| a USB-C data cable to a PC | once, for flashing and setup; later to download logs and clips |
-| GPS module, NMEA 0183, 3.3 V | u-blox NEO-6M / NEO-7M / NEO-M8N or any NMEA receiver (9600 baud default).  **Strongly recommended**: speed gates every rule (nothing sounds below 20 km/h, the look-away budget is 3 s at ≥ 50 km/h and 6 s below) and gives the clock for the night-time fatigue factor.  Without it the device assumes 50 km/h. |
-| 6-axis IMU breakout, I2C | MPU-6050 (GY-521), MPU-6500, MPU-9250, or ST LSM6DS3 / LSM6DS3TR-C / LSM6DSL / LSM6DSO (e.g. Grove).  Recommended: yaw rate for turns and curves (the forward zone widens into a turn), straight-driving detection for calibration, and wake-on-motion so the board can sleep while parked.  Any mounting orientation works. |
-| passive piezo buzzer + NPN transistor (2N2222 / S8050) or logic MOSFET (AO3400) + 1 kΩ | loud enough over road noise when driven from 5 V (a piezo straight on the GPIO is only audible in a quiet cabin) |
-| LED + 330 Ω | status light (the on-board orange LED mirrors it, but is hidden once the board is in a case) |
-| optional: 850 nm IR LEDs + logic-level MOSFET + resistors | night vision; also fit a NoIR lens or remove the OV2640's IR-cut filter (OV2640-class sensors respond poorly at 940 nm) |
-| optional: 1–5 F / 5.5 V supercapacitor behind a diode on 5 V | rides through short supply sags |
+* **Seeed Studio XIAO ESP32S3 Sense**, with the supplied camera expansion board seated and
+  camera connected; 8 MB flash and 8 MB PSRAM.
+* A **USB-C data cable** and a computer for installation and log downloads.
+* USB power during operation; in a car, use a suitable 12 V-to-5 V USB adapter.
 
-## 2. Wiring
+Leave the microSD slot empty. No soldering, header connections, antenna, sensor breakout, or
+camera modification is required. The microphone on the Sense board is unused.
 
-```
-                 XIAO ESP32S3 Sense (top view, USB-C up)
-        GPS TX ──► D7 (GPIO44)            D0 (GPIO1) ◄── IMU INT / INT1
-     (opt) GPS RX ◄── D6 (GPIO43)         D1 (GPIO2) ──► buzzer driver (1 kΩ → transistor base / MOSFET gate)
-                                          D2 (GPIO3) ──► status LED ─ 330 Ω ─ GND
-                                          D3 (GPIO4) ──► IR LED MOSFET gate (100 kΩ pull-down to GND)
-                                          D4 (GPIO5) ◄─► IMU SDA
-                                          D5 (GPIO6) ──► IMU SCL
-        3V3 ──► GPS VCC, IMU VCC           GND ──► all grounds
-        5V  ──► buzzer +, IR LED anodes (through their resistors)
-        BOOT button (on board)  = the user button          on-board flash = storage (no microSD)
-```
+Seeed currently ships an OV3660 camera instead of the earlier OV2640; the included camera driver
+supports both. The existing optical defaults and model validation use the OV2640 setup and are
+unchanged; camera orientation, frame timing and optical accuracy still need hardware verification.
+[Seeed specifications](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/).
 
-| function | pin | GPIO | notes |
-|---|---|---|---|
-| GPS TX → board RX | D7 | 44 | UART1, 9600 8N1 |
-| board TX → GPS RX | D6 | 43 | optional (nothing is sent to the GPS) |
-| IMU SDA / SCL | D4 / D5 | 5 / 6 | I2C 400 kHz; the breakout's pull-ups |
-| IMU interrupt | D0 | 1 | wakes the board from deep sleep on motion |
-| piezo (via driver) | D1 | 2 | PWM |
-| status LED | D2 | 3 | active high |
-| IR illuminator gate | D3 | 4 | active high |
-| button | BOOT | 0 | on the board; also wakes from sleep |
+## 2. Hardware setup
 
-Never connect anything to GPIO19/20 (USB) or the camera pins (GPIO10–18, 38–40, 47, 48).  D8–D10
-(GPIO7–9) are no longer used by the firmware (they stay wired to the empty microSD slot; cut J3 on
-the Sense board before using them for something else).  Full peripheral notes:
-[`PERIPHERALS.md`](PERIPHERALS.md).
-
-**Buzzer driver** (recommended): D1 → 1 kΩ → base of an NPN (2N2222 / S8050); emitter to GND;
-piezo between 5 V and the collector.  (With a logic-level N-MOSFET: gate to D1 through 100 Ω,
-source to GND, piezo between 5 V and the drain.)
+With power disconnected, seat the Sense camera board and check its camera connection. Connect
+USB-C to the computer. The firmware uses the camera pins, native USB, the on-board active-low
+LED (GPIO21), and the on-board BOOT button (GPIO0). No external alert or sensor pins are configured.
+See [`PERIPHERALS.md`](PERIPHERALS.md) for the supported built-in hardware and behavior.
 
 ## 3. Flash the firmware
 
-The release is one merged image (6.7 MB): bootloader, partition table, application and the models
-partition (the int8 detector and mesh and the float16 gaze weights).  It stops where the storage
-partition begins, so **re-flashing a new release keeps your settings and logs**.
+The camera-only 2.3 release is one merged image (6.7 MB): bootloader, partition table, application and the models
+partition (the int8 detector and mesh and the float16 gaze weights).  It ends before the storage
+partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
 
 **Option A — browser (Chrome or Edge, no install).**  From this repository's `firmware` folder run
@@ -84,6 +56,7 @@ On the first boot the firmware formats the empty storage partition by itself (�
 **Option B — esptool.**
 ```
 pip install esptool
+cd firmware/xiao_esp32s3_sense    # from the repository root
 ./flash.sh /dev/ttyACM0          # Linux  (macOS: /dev/cu.usbmodem…)
 flash.bat COM7                   # Windows
 ```
@@ -97,6 +70,11 @@ esptool.py --chip esp32s3 --port <PORT> --baud 921600 write_flash --flash_mode d
 If the board is not detected: hold **BOOT**, plug the cable in, release BOOT (bootloader mode), flash,
 then press **RESET**.  On Windows, if no COM port appears, install Espressif's USB JTAG/serial driver.
 The individual images and their offsets are in `../release/flash_args.txt`.
+After reset, open the USB console at 115200 baud and check the firmware banner says
+`dms-core 2.3 (camera-only, ...)`, a `{"ready":1,...}` line appears, and `stats` reports
+`"sensor_mode":"camera_only"` with `"storage":1`. Check that per-frame lines report `gaze`,
+`head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
+During an upgrade, leave the browser's erase option off to retain existing settings and logs.
 
 To wipe everything (settings, logs, clips) run `esptool.py --chip esp32s3 erase_flash` before
 flashing, or tick *Erase device* in the browser installer.
@@ -107,8 +85,8 @@ flashing, or tick *Erase device* in the browser installer.
 |---|---|---|---|
 | bootloader + partition table | 0x0 | 36 KB | |
 | nvs, phy_init | 0x9000 | 28 KB | ESP-IDF system data |
-| factory | 0x10000 | 1 MB | the application (0.72 MB) |
-| models | 0x110000 | 5.5 MB | int8 face detector 0.2 MB, int8 face mesh 3.7 MB, float16 gaze network 1.7 MB (5.37 MB, memory-mapped: never copied into RAM) |
+| factory | 0x10000 | 1 MB | the application (about 0.68 MiB) |
+| models | 0x110000 | 5.5 MB | int8 face detector 0.2 MB, int8 face mesh 3.7 MB, float16 gaze network 1.7 MB (5.37 MB, memory-mapped; gaze weights may be copied to PSRAM) |
 | storage | 0x690000 | 1.44 MB | LittleFS at `/data`: `config.json`, trip logs, event clips |
 
 | 8 MB PSRAM (at run time) | size |
@@ -122,21 +100,20 @@ flashing, or tick *Erase device* in the browser installer.
 | log rings, console buffers | < 0.1 MB |
 | **free** | **≈ 2 MB** |
 
-The models are the same bytes as in every earlier release (same sha256 in
-`../release/models_partition.json`), so the accuracy is exactly the same; only their flash address
-moved.
+The model bytes and partition addresses are unchanged from release 2.2 (hashes in
+`../release/models_partition.json` and `../release/release_manifest.json`). This update does not
+retrain the models or change their preprocessing.
 
 ## 4. Settings (over USB — no card)
 
-The defaults suit a left-hand-drive car with the camera in front of the driver; most installs change
-nothing.  Settings live in `config.json` on the board and are edited over the USB cable, before the
+Run the PC commands below from the repository root. The defaults suit a left-hand-drive car
+with the camera in front of the driver; most installs change nothing.  Settings live in `config.json` on the board and are edited over the USB cable, before the
 board goes into the car (or any time later).  With a PC and this repository:
 
 ```
 pip install pyserial
 python tools/dms_device.py set driver_side RHD          # right-hand drive (mirrors every zone)
-python tools/dms_device.py set tz_offset_min -300       # local time = GPS UTC + this (US Eastern)
-python tools/dms_device.py set shadow_mode true         # a first test drive: log alerts, never sound
+python tools/dms_device.py set shadow_mode true         # log alerts, suppress their LED indication
 python tools/dms_device.py config                       # show what is stored
 python tools/dms_device.py reboot                       # apply (settings are read at boot)
 ```
@@ -155,27 +132,31 @@ The install settings:
 |---|---|---|
 | `driver_side` | `LHD` | `LHD` left-hand drive, `RHD` right-hand drive (mirrors every zone) |
 | `sensitivity` | `normal` | `low` / `normal` / `high`: look-away budget x1.15 / x1 / x0.85 (low capped at ADDW's 3.5 / 6 s) |
-| `tz_offset_min` | 0 | local time = GPS UTC + this many minutes (e.g. -300 US Eastern, 60 CET) — for the night-time fatigue factor |
-| `units` | `kmh` | |
-| `shadow_mode` | false | true: compute and log every alert but never sound |
-| `vehicle.assumed_speed_kmh` | 50 | the speed assumed without a GPS fix |
+| `shadow_mode` | false | true: compute and log every alert; suppress its LED indication |
+| `vehicle.assumed_speed_kmh` | 50 | legacy policy parameter, not a measurement; 50 selects the unchanged 3-s budget and enables calibration/alerts |
 
 **Any** engine threshold can be set by its name in `dms/config.py` — e.g.
 `set distraction.buffer_highway_s 3.2` or `set drowsiness.microsleep_s 1.2`; an invalid combination is
-refused.  Device settings:
+refused. Device settings:
 
 | `device.` setting | default | meaning |
 |---|---|---|
 | `gaze_every_n` | 1 | run the gaze network on every Nth frame (the landmark rules — eyes, head, mouth — run on every frame) |
 | `redetect_every_n` | 1 | face detector cadence: 1 = every frame (validated), N = landmark tracking with a re-detection every N frames |
-| `sleep_after_s` | 300 | deep sleep after this long at GPS speed 0 with nobody in the seat (0 = never); needs the GPS |
 | `overheat_c` / `overheat_clear_c` | 80 / 70 | pause processing when the chip is this hot (parked in the sun) |
 | `clips`, `clip_pre_s`, `clip_post_s` | on, 10, 5 | dashcam clips around every warning / critical alert |
 | `clip_fps`, `clip_quality` | 1, 60 | JPEGs per second in a clip and their quality (a 15 s clip ≈ 150 KB of flash) |
-| `ir_mode`, `ir_on_below`, `ir_off_above` | `auto`, 45, 80 | IR illuminator: `auto` by face brightness (0–255), `on`, `off` |
 | `log_features`, `serial_frames` | on, on | the feature log; the per-frame JSON on USB |
-| `speed_override_kmh` | off | bench testing without GPS: a fixed speed |
-| `gps_baud` | 9600 | |
+
+### Upgrading from firmware 2.2 or earlier
+
+Normal flashing preserves `config.json`, logs and clips. Old `device.gps_baud`,
+`device.speed_override_kmh`, `device.sleep_after_s`, `device.ir_mode`, `device.ir_on_below`, and
+`device.ir_off_above` keys are ignored with a rejected-key warning at boot. Remove each with
+`python tools/dms_device.py unset <key>`, then reboot. Other settings continue to load.
+`tz_offset_min` and `units` remain accepted legacy engine settings but provide no camera-only
+clock or speed measurement. Keep `vehicle.assumed_speed_kmh` at its default 50 for the documented
+policy; a previously customized value remains in effect after an upgrade.
 
 ## 5. Install in the car
 
@@ -184,62 +165,71 @@ refused.  Device settings:
   view, not in direct sun.  The calibration removes the remaining offset; the device learns its own
   mount.
 * **Power** from the 12 V socket through the USB adapter.  If the socket stays live with the
-  ignition off, the board sleeps after 5 minutes parked with nobody in the seat (GPS + IMU needed)
-  and wakes on motion.
-* Mount the GPS antenna with a view of the sky (dashboard) and the IMU anywhere rigid.
+  ignition off, unplug the board when finished or send `sleep` over USB. There is no automatic
+  parked sleep or motion wake. BOOT, RESET or a power cycle resumes operation.
+* Keep the face well lit. The stock camera cannot provide reliable monitoring in darkness;
+  poor light or unreadable eyes produces limited monitoring.
 
 ## 6. Using it
 
-**First boot**: an ascending three-note sound; the status LED is solid while the models load
+**First boot**: the built-in LED is solid while the models load
 (a few seconds), then:
 
 | status LED | meaning |
 |---|---|
-| double blink every second | calibrating: learning where the road is (first minute of driving at ≥ 20 km/h) |
+| double blink every second | calibrating: learning where the road is (first minute of qualifying camera observations) |
 | one short blink every 2 s | monitoring |
 | fast blink (4 Hz) | no face in view |
 | on 0.8 s / off 0.2 s | monitoring limited (eyes not readable: sunglasses, darkness, head turned away) |
 | triple blink every 2 s | too hot: paused |
-| solid | an alert is sounding |
+| solid | loading at boot, an active warning/critical alert, or a 1.5-s advisory/system acknowledgement |
 
-| sound | meaning |
-|---|---|
-| one soft two-note chime | advisory: signs of tiredness, phone-checking pattern, repeated long glances, monitoring blocked |
-| two-tone beep every second | warning: eyes off the road too long / too much time looking away / drowsy — stops the moment you look back at the road |
-| loud rising tone, getting louder every 2 s | critical: eyes closed (microsleep / sleep) or no reaction to a warning — stops after your eyes are open and on the road for 1 s |
-| single low beep | calibration done |
-| two quick clicks | button press registered |
+The board has no audio output. Advisory and system notices hold the LED on for 1.5 seconds;
+warning and critical states hold it on until cleared. USB events include the exact type and tier.
+The engine's `sound` / `audible` fields and summary counts still describe logical alert requests,
+not physical sound. `mute` suppresses the LED alert override; `unmute` restores it. The configured
+`shadow_mode` also suppresses engine alert requests while retaining logged detections.
 
 **Just drive.**  There is nothing to set up per trip.  Every time the car (and so the board) is
 switched on, the device calibrates afresh: it learns where "straight ahead" is for whoever is
-driving in the first minute at ≥ 20 km/h (during that minute only eye-closure alerts and the basic
+driving in the first minute of qualifying camera observations (during that minute only eye-closure alerts and the basic
 look-away budget are active).  It keeps exactly one calibration — this driver's, in memory — and
 stores none between drives, so a different driver, a moved seat or a re-mounted camera never
 inherits a stale one.
 
 The calibration then keeps adjusting itself for the whole drive:
+
 * slow drift is followed continuously (at most 0.5° per minute);
-* every 15 s the last 3 minutes of straight driving are checked, and when the driver's "straight
+* every 15 s the last 3 minutes of qualifying gaze are checked, and when the driver's "straight
   ahead" has moved by 2° or more (slumping, a steering-wheel or seat adjustment, changing light)
   the calibration jumps to the new position;
 * when the driver's head clearly moves — sitting ~5 cm to the side, or closer / farther by 10 %,
   for more than 10 s — the device re-learns from the new posture alone, about 45 s later, and
   re-learns the eye-openness baseline too;
-* a different face after a stop starts a fresh calibration for the new driver.
-None of this makes a sound; it is logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
+* a different face after at least 30 s without a face can start a fresh calibration for the new driver.
+
+These updates are logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 
 **Button (BOOT)**:
+
 * **short press while parked** — "that alert was wrong": tags the last alert in the log (for tuning;
   it never switches an alert off);
 * **hold 3 s** — recalibrate from scratch now (rarely needed: re-mounting the camera mid-drive is
   detected, and posture changes are followed by themselves).
 
-**What it alerts on** (at ≥ 50 km/h; at 20–50 km/h the budgets are 6 s): a glance at the centre
+**What it flags by default** (the existing conservative camera-only policy): a glance at the centre
 screen or passenger > 3 s, at the lap / phone > 2.4 s, far sideways > 2 s (3 s for a shoulder
 check), at a mirror or the instruments > 4 s; 10 s of looking away within 30 s; three phone glances
 in 30 s (advisory); eyes closed ≥ 1 s (microsleep) / ≥ 3 s (sleep); no return to the road within
 3 s of a warning; a fatigue score from PERCLOS, blinks, yawns and nods (advisory at 40, warning at
-60 / 80).  Nothing sounds below 20 km/h (except critical eye-closure alerts above 10 km/h).
+60 / 80). These are rule durations, subject to the actual frame rate described below.
+
+Vehicle speed, turn rate and local time are always unknown. The engine uses its existing
+`vehicle.assumed_speed_kmh=50` fallback to select the 3-s budget; this is a fixed policy parameter,
+not a speed estimate. Calibration and alerting do not wait for movement. There is no low-speed
+suppression, turn/curve road-zone expansion, sensor-derived lane-change grace or clock-based
+night fatigue multiplier. `drive_s` counts monitoring time under that policy. Face loss keeps
+monitoring active and can produce `MONITORING_LIMITED`; it never triggers sleep.
 
 ## 7. Logs and clips after a drive
 
@@ -249,7 +239,7 @@ The board keeps them in its flash:
 config.json                     your settings (only what differs from the defaults)
 dms/trip_0012/                  one folder per power-up / wake
     trip.json                   firmware, reset reason (BROWNOUT after a crank dip), settings applied / rejected
-    events.jsonl                every event: type, time, tier, whether it sounded, GPS time
+    events.jsonl                every event: type, time, tier, logical alert request; uptime, unix=-1 (no wall clock)
     features.csv, .csv.1, …     the per-frame features (≤ 10 Hz), 64 KB segments, the newest 4 kept per trip
     summary.json                counts per event type, longest glance, eyes-off-road share,
                                 mirror checks per minute, attention score (rewritten every minute)
@@ -282,23 +272,30 @@ Open the board's port at 115200 baud (`idf.py -p PORT monitor`, `python -m seria
 {"t":312.41,"q":"TRACKING","mode":"VALID","fps":0.142,"ms":{"cap":4,"det":270,"crop":40,"mesh":2100,"gaze":4300,"core":6.2},
  "gaze_ran":1,"gaze":[-4.2,-1.0],"head":[2.1,-3.5,0.4],"rel":[1.3,-0.8],"zone":"ROAD_CENTRE","cal":"CALIBRATED",
  "centre":[-5.5,-0.2],"r":9.1,"cal_progress":1.00,"warmup":0,"buf":[3.00,3.00],"glance":0.0,"vats":0.0,"open":0.94,
- "closed":0,"closure":0.0,"perclos":0.012,"fatigue":[0,"ALERT",0],"speed":[64.2,1],"yaw_rate":0.3,"gps":1,"imu":1,
- "sound":"none","crit":0,"ir":0,"temp":51.5}
+ "closed":0,"closure":0.0,"perclos":0.012,"fatigue":[0,"ALERT",0],"speed":[50.0,0],"sensor_mode":"camera_only",
+ "sound":"none","crit":0,"temp":51.5}
 ```
 and every event one line (`{"event":"LONG_GLANCE","t":…,"tier":2,"audible":1,"detail":"CENTRE_STACK",…}`).
 `ms` are the **measured** stage times of that frame — the numbers to check first on a new board.
 
 Commands (type and press Enter): `reset` (new trip), `calib` (recalibrate), `tag` (tag the last
-alert), `summary`, `stats` (memory, flash storage, GPS, IMU, temperature, reset reason), `speed <km/h>`
-(bench override; `speed -1` = back to GPS), `mute` / `unmute` (shadow mode), `sleep`, `reboot`,
+alert), `summary`, `stats` (memory, flash storage, camera-only mode, temperature, reset reason),
+`mute` / `unmute` (LED alert indication), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
 `unset <name>`, `defaults`, `ls [dir]`, `get <path> <offset> <length>`, `put …`, `rm <path>` (one JSON
 reply line each — protocol in `main/console_fs.h`).  The engine commands are answered after the
 current frame (up to a frame period); the settings and file commands at once, even while the
 pipeline is busy or halted.
 
-**Bench test without a car**: `speed 60`, sit in front of the camera for a minute looking at a
-point straight ahead (calibration: single low beep), then look away at your lap for 3 s.
+**Bench test without a car**: sit in good light, look at a point straight ahead until USB reports
+`CALIBRATED` (at least 60 qualifying seconds; the LED briefly holds on), then hold a look away long
+enough to span multiple processed frames. Check `LONG_GLANCE`, the LED and `events.jsonl`.
+An observed sustained eye closure should similarly produce `MICROSLEEP` / `SLEEP`. Check actual
+`ms` stage times before testing short events. The `speed` command has been removed.
+
+The `speed` JSON pair is `[policy_speed, speed_known]`, normally `[50.0,0]`. The feature CSV keeps
+its historical columns for replay, with `speed_kmh`, `yaw_rate_dps`, `local_min` all `nan`.
+Event timestamps use monotonic seconds since boot; `unix=-1` means no wall-clock timestamp.
 
 ## 9. Frame rate — what it can and cannot catch today
 
@@ -326,9 +323,9 @@ the gaze network less often (the eye-closure, head and mouth rules run on every 
 * **`esp_camera_init` fails** — reseat the Sense expansion board.
 * **"models partition missing"** — flash the merged image (not just the app).  An image from before
   the no-SD release has the models at another address: flash the new merged image, not only its app.
-* **No sound** — check the buzzer driver wiring (D1); `shadow_mode` or the `mute` command silence it;
-  nothing sounds below 20 km/h — without GPS the device assumes 50 km/h.
-* **LED "monitoring limited" all the time** — the face is too dark (fit IR LEDs / a NoIR lens), the
+* **No sound** — expected: this camera-only build has no audio output. Check the built-in LED,
+  USB event lines and flash logs; shadow mode / mute can suppress LED alert indications.
+* **LED "monitoring limited" all the time** — the face is too dark (use adequate visible cabin light), the
   camera is too far off-axis (> 40° from the face), or dark sunglasses.
 * **No logs / clips** — `stats` shows `"storage":0` when the storage partition could not be mounted
   (an old partition table: flash the merged image); `"storage_low":1` when the flash is full even
@@ -351,7 +348,7 @@ python ../../tools/release_firmware.py          # -> firmware/release/: images, 
 After changing any threshold's default in `dms/config.py`, the event vocabulary or the face
 geometry: `python tools/gen_config_header.py`.  Verification on the host:
 `python -m unittest discover -s tests` (rule edges, Python ↔ C engine parity, front-end parity, gaze
-network vs ONNX, MediaPipe glue, firmware helpers, and the USB settings / file console: the
+network vs ONNX, MediaPipe glue, camera-only regression cases, image-quality helpers, and the USB settings / file console: the
 firmware's own `console_fs.c` / `config_edit.c` / `retention.c` driven by `tools/dms_device.py`).
 The partition layout is `partitions.csv`; `build_models_partition.py` and `release_firmware.py`
 read their offsets from it.

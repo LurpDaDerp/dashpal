@@ -35,5 +35,5 @@ CONFIG_NN_OPTIMIZED=y
 CONFIG_ESP_BROWNOUT_DET=y
 CONFIG_ESP_BROWNOUT_DET_LVL_SEL_7=y
 # storage: LittleFS on the on-board flash (partitions.csv "storage"), no microSD card.  No file
-# times (the board has no clock before a GPS fix; LittleFS then skips one metadata write per sync).
+# times (camera-only operation has no wall clock; LittleFS then skips one metadata write per sync).
 CONFIG_LITTLEFS_USE_MTIME=n

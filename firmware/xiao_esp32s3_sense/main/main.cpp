@@ -2,8 +2,8 @@
  *
  * camera (OV2640) -> BlazeFace int8 + Face Mesh V2 int8 (TFLM / ESP-NN, pipeline.cc) -> 478
  * landmarks -> dms_frontend (gaze network in C, landmark head pose, eyes, mouth, face signature)
- * + vehicle context (GPS speed / time, IMU yaw rate) -> dms_core (road-centre calibration,
- * zones, distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> piezo / status LED /
+ * -> dms_core (road-centre calibration,
+ * zones, distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> on-board LED /
  * logs and event clips on the on-board flash (no microSD card) / USB-serial JSON
  * and file / settings commands.  Board setup and wiring: ../README.md. */
 #include <inttypes.h>
@@ -25,10 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gazenet.h"
-#include "gps.h"
 #include "image_quality.h"
-#include "imu.h"
-#include "ir_led.h"
 #include "models_store.h"
 #include "pipeline.h"
 #include "power.h"
@@ -38,13 +35,12 @@
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 2.2 (design spec 2026-09-22, on-board flash storage, fresh calibration per drive)"
+#define FIRMWARE_VERSION "dms-core 2.3 (camera-only, on-board flash, fresh calibration per drive)"
 
 static app_settings_t s_settings;
 static gazenet_t *s_net = nullptr;
 static dms_core_t *s_core = nullptr;
 static dms_frontend_t *s_fe = nullptr;
-static float s_speed_override = NAN;             /* "speed <kmh>" bench command */
 static bool s_muted = false;
 
 static void log_heap(const char *when)
@@ -95,12 +91,6 @@ static int init_gazenet(void)
 }
 
 /* ---------------------------------------------------------------- trip control */
-static double wall_unix(void)
-{
-    double u = gps_unix_time_now();
-    return u > 1.6e9 ? u : -1.0;
-}
-
 static void write_summary(void)
 {
     static dms_summary_t sum;
@@ -108,20 +98,18 @@ static void write_summary(void)
     trip_log_summary(&sum, dms_core_config(s_core));
 }
 
-static void end_trip_and_sleep(double t, const imu_state_t *imu)
+static void end_trip_and_sleep(double t)
 {
     static dms_output_t out;
-    ESP_LOGI(TAG, "trip end: parked with no driver -> deep sleep");
+    ESP_LOGI(TAG, "trip end: explicit sleep command -> deep sleep");
     dms_core_end_trip(s_core, t, &out);
-    for (int i = 0; i < out.n_events; ++i) { serial_io_print_event(&out.events[i]); trip_log_event(&out.events[i], wall_unix()); }
+    for (int i = 0; i < out.n_events; ++i) { serial_io_print_event(&out.events[i]); trip_log_event(&out.events[i], -1.0); }
     write_summary();
     alerts_set_continuous(SOUND_NONE);
     alerts_set_led(LED_SLEEP);
     storage_flush_all_blocking(3000);
-    if (imu->present) imu_arm_wake_on_motion(0.0f);
     alerts_prepare_sleep();
-    ir_led_prepare_sleep();
-    power_deep_sleep(imu->present ? APP_IMU_INT_GPIO : -1, APP_BUTTON_GPIO);   /* does not return */
+    power_deep_sleep(APP_BUTTON_GPIO);   /* does not return */
 }
 
 static void new_trip(void)
@@ -131,32 +119,29 @@ static void new_trip(void)
     pipeline_reset();
 }
 
-static void handle_commands(double t, const imu_state_t *imu)
+static void handle_commands(double t)
 {
-    float value = 0.0f;
     for (;;) {
-        serial_cmd_t cmd = serial_io_poll(&value);
+        serial_cmd_t cmd = serial_io_poll();
         if (cmd == CMD_NONE) break;
         switch (cmd) {
         case CMD_RESET: new_trip(); printf("{\"ok\":\"new trip\"}\n"); break;
         case CMD_CALIB: dms_core_force_recalibration(s_core, t); printf("{\"ok\":\"recalibrating\"}\n"); break;
         case CMD_TAG: printf("{\"ok\":\"tag\",\"tagged\":%d}\n", dms_core_tag_last_alert(s_core, t)); break;
-        case CMD_SPEED: s_speed_override = value >= 0.0f ? value : NAN; printf("{\"ok\":\"speed\",\"kmh\":%.1f}\n", value); break;
         case CMD_MUTE: s_muted = true; alerts_set_muted(true); printf("{\"ok\":\"muted (shadow mode)\"}\n"); break;
         case CMD_UNMUTE: s_muted = false; alerts_set_muted(false); printf("{\"ok\":\"unmuted\"}\n"); break;
         case CMD_SUMMARY: { static dms_summary_t s; dms_core_summary(s_core, &s); serial_io_print_summary(&s); break; }
-        case CMD_SLEEP: end_trip_and_sleep(t, imu); break;
+        case CMD_SLEEP: end_trip_and_sleep(t); break;
         case CMD_STATS: {
-            storage_stats_t ss; gps_state_t g; clips_stats_t cs;
-            storage_get_stats(&ss); gps_get(&g); clips_get_stats(&cs);
+            storage_stats_t ss; clips_stats_t cs;
+            storage_get_stats(&ss); clips_get_stats(&cs);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
                    "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,"
-                   "\"gps\":{\"present\":%d,\"fix\":%d,\"sats\":%d},\"imu\":{\"present\":%d,\"chip\":\"%s\"},\"clips\":%u,"
+                   "\"sensor_mode\":\"camera_only\",\"clips\":%u,"
                    "\"temp\":%.1f,\"reset\":\"%s\",\"wake\":\"%s\"}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
-                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, g.present, g.fix, g.sats,
-                   imu->present, imu->chip, (unsigned)cs.clips_written, power_temperature_c(),
+                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, (unsigned)cs.clips_written, power_temperature_c(),
                    power_reset_reason_str(), power_wakeup_cause_str());
             break;
         }
@@ -169,7 +154,6 @@ static void handle_commands(double t, const imu_state_t *imu)
 static led_mode_t led_for(const dms_output_t *o, bool overheated)
 {
     if (overheated) return LED_OVERHEAT;
-    if (o->sound != DMS_SOUND_NONE) return LED_ALERT;
     if (o->quality == DMS_Q_LOST) return LED_NO_FACE;
     if (o->quality == DMS_Q_HEAD_ONLY) return LED_LIMITED;
     if (!o->calibrated) return LED_CALIBRATING;
@@ -197,7 +181,7 @@ static void pipeline_task(void *arg)
     const app_device_t *dev = &s_settings.device;
     const dms_config_t *cfg = dms_core_config(s_core);
     uint32_t frame_index = 0;
-    double parked_since = NAN, last_summary_t = 0.0;
+    double last_summary_t = 0.0;
     bool overheated = false;
     for (;;) {
         int64_t t_cap = esp_timer_get_time();
@@ -206,10 +190,7 @@ static void pipeline_task(void *arg)
         double t = (double)esp_timer_get_time() * 1e-6;
         float cap_ms = (float)(esp_timer_get_time() - t_cap) * 1e-3f;
 
-        gps_state_t gps; imu_state_t imu;
-        gps_get(&gps);
-        imu_get(&imu);
-        handle_commands(t, &imu);
+        handle_commands(t);
 
         /* a hot cabin: pause inference until the chip cools (spec "Power from the 12 V socket") */
         overheated = power_overheated((float)dev->overheat_c, (float)dev->overheat_clear_c);
@@ -228,28 +209,23 @@ static void pipeline_task(void *arg)
             continue;
         }
 
-        /* image quality of the face region (quality gate + IR illuminator) */
+        /* image quality of the face region (camera-only quality gate) */
         float luma = NAN, sharp = NAN;
         {
             int x0 = 0, y0 = 0, x1 = APP_FRAME_W - 1, y1 = APP_FRAME_H - 1;
             if (result.face) face_box(result.landmarks, &x0, &y0, &x1, &y1);
             iq_luma_stats_rgb565((const uint16_t *)fb->buf, APP_FRAME_W, APP_FRAME_H, x0, y0, x1, y1, result.face ? 2 : 8, &luma, &sharp);
-            if (dev->ir_mode < 0) ir_led_update(luma);
         }
         if (dev->clips) clips_push_frame(fb, t);
 
-        /* vehicle context: GPS speed and clock, IMU yaw rate (GPS course rate without an IMU) */
+        /* No vehicle sensors: preserve unknowns in the log and use the core's existing
+         * no-sensor policy (default 3-s budget). Never infer vehicle motion from a face. */
         memset(&ctx, 0, sizeof ctx);
-        double speed = isfinite(s_speed_override) ? (double)s_speed_override
-                     : isfinite(dev->speed_override_kmh) ? dev->speed_override_kmh
-                     : (gps.fix && gps.speed_kmh >= 0.0f) ? (double)gps.speed_kmh : NAN;
-        ctx.speed_kmh = speed;
-        ctx.yaw_rate_dps = imu.present ? (double)imu.yaw_rate_dps : (isfinite(gps.cog_rate_dps) ? (double)gps.cog_rate_dps : NAN);
-        int local_min = gps_local_minutes_now((int)cfg->vehicle.tz_offset_min);
-        ctx.local_min = local_min >= 0 ? (double)local_min : NAN;
+        ctx.speed_kmh = NAN;
+        ctx.yaw_rate_dps = NAN;
+        ctx.local_min = NAN;
         ctx.brightness = result.face ? (double)luma : NAN;
         ctx.sharpness = result.face ? (double)sharp : NAN;
-        if (isfinite(speed)) imu_set_speed_hint((float)speed);
 
         int run_gaze = (dev->gaze_every_n <= 1) || (frame_index % (uint32_t)dev->gaze_every_n == 0);
         int64_t t0 = esp_timer_get_time();
@@ -260,7 +236,8 @@ static void pipeline_task(void *arg)
         int64_t t2 = esp_timer_get_time();
         dms_frontend_set_openness(s_fe, out.openness);
 
-        /* sounds and LED: the continuous tier pattern + a one-shot advisory chime */
+        /* Built-in LED: warning/critical state plus a one-shot advisory indication.
+         * Sound enums remain the engine severity vocabulary; no speaker is fitted. */
         alerts_set_continuous(out.sound == DMS_SOUND_CRITICAL ? SOUND_CRITICAL : out.sound == DMS_SOUND_WARNING ? SOUND_WARNING : SOUND_NONE);
         if (out.chime) alerts_play_once(SOUND_CHIME);
         alerts_set_led(led_for(&out, overheated));
@@ -268,7 +245,7 @@ static void pipeline_task(void *arg)
         for (int i = 0; i < out.n_events; ++i) {
             const dms_event_t *e = &out.events[i];
             serial_io_print_event(e);
-            trip_log_event(e, wall_unix());
+            trip_log_event(e, -1.0);
             if (e->clip && dev->clips) clips_request(DMS_EVENT_NAMES[e->type], e->t);
             if (e->type == DMS_EV_CALIBRATED) alerts_play_once(SOUND_SYSTEM);
         }
@@ -276,18 +253,17 @@ static void pipeline_task(void *arg)
         if (dev->serial_frames) {
             serial_frame_extra_t x = {cap_ms, result.times.detect_ms, result.times.crop_ms, result.times.mesh_ms,
                                       gaze_ran ? (float)(t1 - t0) * 1e-3f : 0.0f, (float)(t2 - t1) * 1e-3f,
-                                      gaze_ran, result.tracked, result.presence, power_temperature_c(), ir_led_is_on() ? 1 : 0,
-                                      gps.fix ? 1 : 0, imu.present ? 1 : 0, ctx.yaw_rate_dps};
+                                      gaze_ran, result.tracked, result.presence, power_temperature_c()};
             serial_io_print_frame(&out, cfg, &x);
         }
 
-        /* the button: short press tags the last alert as wrong (when parked), long press recalibrates */
+        /* BOOT: short press tags the last alert; long press recalibrates.
+         * The user operates it while parked; the camera cannot determine vehicle speed. */
         for (button_event_t b = alerts_button_poll(); b != BUTTON_NONE; b = alerts_button_poll()) {
-            bool parked = !isfinite(speed) || speed < cfg->context.stationary_kmh;
             if (b == BUTTON_LONG) {
                 dms_core_force_recalibration(s_core, t);
                 alerts_play_once(SOUND_TAG_ACK);
-            } else if (parked && dms_core_tag_last_alert(s_core, t)) {
+            } else if (dms_core_tag_last_alert(s_core, t)) {
                 alerts_play_once(SOUND_TAG_ACK);
             }
         }
@@ -295,12 +271,8 @@ static void pipeline_task(void *arg)
         /* periodic saves (power can vanish at any moment) */
         if (t - last_summary_t >= cfg->log.fatigue_timeline_s) { write_summary(); last_summary_t = t; }
 
-        /* parked with nobody in the seat: sleep until the IMU feels motion (or the button) */
-        bool parked_empty = gps.fix && gps.speed_kmh >= 0.0f && gps.speed_kmh < 1.0f && !result.face;
-        if (!parked_empty) parked_since = NAN;
-        else if (!isfinite(parked_since)) parked_since = t;
-        if (dev->sleep_after_s > 0.0 && isfinite(parked_since) && t - parked_since >= dev->sleep_after_s)
-            end_trip_and_sleep(t, &imu);
+        /* Keep monitoring through face loss. Sleep is explicit because the camera cannot
+         * distinguish a parked vehicle from an occluded or absent driver. */
 
         /* the single frame buffer goes back only now (CAMERA_GRAB_WHEN_EMPTY: the next capture is fresh) */
         esp_camera_fb_return(fb);
@@ -329,11 +301,6 @@ extern "C" void app_main(void)
     s_muted = s_settings.engine.alerts.shadow_mode != 0.0;
     alerts_set_muted(s_muted);
 
-    gps_init(dev->gps_baud);
-    imu_init();
-    ir_led_init(APP_IR_LED_GPIO);
-    ir_led_set_thresholds((float)dev->ir_on_below, (float)dev->ir_off_above);
-    if (dev->ir_mode >= 0) ir_led_set_mode(dev->ir_mode ? IR_FORCE_ON : IR_FORCE_OFF);
     if (dev->clips) {
         clips_init(0, (float)dev->clip_pre_s, (float)dev->clip_post_s);
         clips_set_quality(dev->clip_quality);

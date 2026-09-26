@@ -1,5 +1,15 @@
 # XIAO ESP32S3 Sense firmware research memo (MediaPipe face landmarks + ~870k-param transformer on-device)
 
+Current deployment (2026-09-25): firmware 2.3 requires only the XIAO ESP32S3 Sense with its
+supplied camera and USB power. Its microphone and microSD slot are unused. Alerts use the built-in
+GPIO21 LED and USB/flash events; GPIO0 BOOT handles control and explicit sleep wake. No GPS, IMU,
+piezo, external status light or IR hardware is supported. The research notes below preserve
+platform background; [the installation guide](../../firmware/xiao_esp32s3_sense/README.md) is
+authoritative for deployment. Seeed now lists the supplied camera as OV3660, replacing OV2640;
+this build's esp32-camera configuration includes both sensors. The existing optical defaults and
+model validation came from the OV2640 setup and have not been revalidated on hardware.
+[Seeed board specifications](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/).
+
 Checked 2026-09-12. Every fact carries a URL. Where I measured something myself (downloaded files, parsed flatbuffers, GitHub API) it is marked **[measured]**; where sources disagree it is called out.
 
 ---
@@ -31,11 +41,10 @@ Source: https://raw.githubusercontent.com/espressif/arduino-esp32/master/librari
 ### User LED
 GPIO21, **active-LOW**. Seeed getting-started: the LED "will only turn off when the pin is set to high level" (https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/); MakerGuides: "connected to GPIO21 but is inverted. LOW means the LED is on and HIGH means the LED is off" (https://www.makerguides.com/getting-started-with-xiao-esp32-s3-and-arduino-ide/ and https://www.makerguides.com/getting-started-with-xiao-esp32-s3-sense/); espboards.dev: "GPIO21, active LOW" (https://www.espboards.dev/esp32/xiao-esp32s3/). **Disagreement:** my extraction of the Seeed pin-multiplexing page summarised "GPIO21 User Light (active high)" — treat as an extraction error; three independent sources plus Seeed's own getting-started page say active-low. **Gotcha:** GPIO21 is also the SD-card CS on the Sense board (below), so the LED flickers with SD traffic.
 
-### Free header GPIOs for a piezo buzzer (Sense board)
-- **D0–D3 = GPIO1–4** (ADC/touch-capable, otherwise free) — best choice; D4/D5 = GPIO5/6 are the I2C SDA/SCL if you need I2C. Any GPIO can drive LEDC PWM.
-- D6/D7 = GPIO43/44 are UART0 TX/RX (free if the console is on USB-Serial/JTAG).
-- On the Sense: D8/D9/D10 = GPIO7/8/9 are shared with the SD-card SPI (cut J3 to reclaim), D11/D12 = GPIO42/41 are the PDM mic (cut J1/J2 to reclaim).
-Source: https://wiki.seeedstudio.com/xiao_esp32s3_pin_multiplexing/
+### Header GPIOs
+
+The camera-only firmware does not configure header GPIOs for addons. Leave them unconnected;
+no board jumpers need to be cut. The on-board LED and BOOT button provide status and control.
 
 ### SD-card slot (Sense)
 CS = GPIO21, SCK = GPIO7 (D8), MISO = GPIO8 (D9), MOSI = GPIO9 (D10); up to 32 GB, FAT32; "if you choose to use the microSD card function … you cannot also use the SPI function of the XIAO" (cut J3 to disable). https://wiki.seeedstudio.com/xiao_esp32s3_sense_filesystem/ (verbatim table row quoted in that page: "D8 / A8 / Qt7 / GPIO7 | SCK", "D9 / … / GPIO8 | MISO", "D10 / … / GPIO9 | MOSI"). Matches `pins_arduino.h` (SCK 7 / MISO 8 / MOSI 9).
@@ -223,6 +232,6 @@ Notes:
 8. **Brownout:** `CONFIG_ESP_BROWNOUT_DET` is on by default and resets the chip (kconfig reference); "Brownout detector was triggered" is a power-quality symptom (weak USB port/cable, ~2.44 V threshold) — fixes are a solid 5 V source and a 100–220 µF cap on 3V3 (https://randomnerdtutorials.com/esp32-cam-troubleshooting-guide/ ; https://www.esp32.com/viewtopic.php?t=16299). XIAO code in the wild disables it with `WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0)` (https://github.com/espressif/arduino-esp32/issues/10588) — a workaround, not a fix. esptool warns FTDI/Arduino 3V3 pins can't supply enough current during flashing (troubleshooting page).
 9. **USB console fragility:** if the app reconfigures GPIO19/20 or sleeps, the COM port vanishes — manual BOOT+RESET and `erase-flash` to recover; USB-Serial/JTAG output can stall up to 50 ms when the host isn't reading — https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/usb-serial-jtag-console.html
 10. **PSRAM off by default in Arduino** (`ESP.getPsramSize()` returns 0 until "OPI PSRAM" is selected) — https://www.espboards.dev/esp32/xiao-esp32s3/. In ESP-IDF you must set `CONFIG_SPIRAM_MODE_OCT` (default is QUAD) and `CONFIG_SPIRAM_SPEED_80M` (default 40M).
-11. **GPIO21 = LED = SD CS**; GPIO7/8/9 = SD SPI; GPIO41/42 = mic (§1). Don't put the buzzer there.
+11. **GPIO21 = LED = SD CS**; GPIO7/8/9 = SD SPI; GPIO41/42 = mic (§1). Leave the card slot empty; the microphone is unused.
 12. **Selection heuristics vs ESP-DL:** ESP-DL's MSR+MNP detector (33 + 6 ms) is ~30× faster than any TFLM CNN of similar work on this chip because it is int8 on PIE; if BlazeFace at 128×128 float32 is too slow (30.8 M MACs float, reference kernels), ESP-DL face detect → crop → your landmark net is the measured fast path.
 

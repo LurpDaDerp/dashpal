@@ -1,5 +1,12 @@
 # What a landmark + gaze-vector DMS should flag — thresholds from standards and literature
 
+Deployment scope (2026-09-25): this is a historical research record of threshold rationale,
+not a list of hardware requirements or a compliance claim. Camera-only firmware 2.3 uses the
+XIAO ESP32S3 Sense camera, gaze and face landmarks with the existing conservative unknown-context
+policy. Vehicle speed/turn gates requiring measurements and clock-based night weighting are not
+available; there is no acoustic/haptic hardware. See the [current design](../DESIGN.md) and
+[hardware installation guide](../../firmware/xiao_esp32s3_sense/README.md).
+
 Research memo, 2026-09-12. Every threshold carries a URL. Verification status:
 **[V]** = read directly in the primary text (PDF/HTML fetched and grepped);
 **[S]** = taken from a secondary page or a search-engine summary of the primary (primary blocked: ScienceDirect/ResearchGate/IEEE/PMC/diva-portal all refused or CAPTCHA'd);

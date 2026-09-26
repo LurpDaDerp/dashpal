@@ -1,14 +1,10 @@
 {
   "driver_side": "LHD",
   "sensitivity": "normal",
-  "tz_offset_min": 0,
-  "units": "kmh",
   "shadow_mode": false,
-
   "device": {
     "gaze_every_n": 1,
     "redetect_every_n": 1,
-    "sleep_after_s": 300,
     "overheat_c": 80,
     "overheat_clear_c": 70,
     "clips": true,
@@ -16,18 +12,12 @@
     "clip_post_s": 5,
     "clip_quality": 60,
     "clip_fps": 1,
-    "ir_mode": "auto",
-    "ir_on_below": 45,
-    "ir_off_above": 80,
     "log_features": true,
-    "serial_frames": true,
-    "gps_baud": 9600
+    "serial_frames": true
   },
-
   "vehicle": {
     "assumed_speed_kmh": 50
   },
-
   "distraction": {
     "buffer_highway_s": 3.0,
     "buffer_city_s": 6.0

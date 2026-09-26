@@ -113,7 +113,7 @@ class VehicleConfig:
     camera_mirrored: bool = False       # True when the frames are mirrored (image right = the driver's right)
     sensitivity: str = "normal"         # "low" | "normal" | "high": scales the look-away budget (anti-annoyance 9)
     assumed_speed_kmh: float = 50.0     # speed used while NO speed source reports (< 0: treat as stationary)
-    tz_offset_min: float = 0.0          # local time = UTC + offset (ESP32 GPS clock)
+    tz_offset_min: float = 0.0          # legacy replay clock offset; unused by camera-only deployment
     units: str = "kmh"                  # "kmh" | "mph" (display / logs only)
     seed_yaw_deg: float = NAN           # optional install seed of the road centre, camera-frame yaw ...
     seed_pitch_deg: float = NAN         # ... and pitch (NaN = none)

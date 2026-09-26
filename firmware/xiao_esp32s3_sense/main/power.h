@@ -1,6 +1,5 @@
 /* Power and thermal management: reset / wake reasons (brownouts from engine cranking), the chip's
- * internal temperature with an overheat hysteresis, and deep sleep with wake on vehicle motion
- * (IMU interrupt, ext1) or the BOOT button (ext0). */
+ * internal temperature with an overheat hysteresis, and explicit deep sleep with wake on the built-in BOOT button (ext0). */
 #ifndef POWER_H
 #define POWER_H
 #include <stdbool.h>
@@ -20,11 +19,9 @@ bool power_woke_from_sleep(void);
 float power_temperature_c(void);
 /* Overheat state with hysteresis: becomes true at >= trip_c (80), false again below clear_c (70). */
 bool power_overheated(float trip_c, float clear_c);
-/* Flush the storage (up to 2 s), silence and park the outputs, arm ext1 on wake_imu_gpio (high =
- * motion; < 0 = no IMU) and ext0 on wake_button_gpio (low = pressed; < 0 = none), then deep-sleep.
- * Arm the IMU first (imu_arm_wake_on_motion).  Does not return.  The USB console disappears
- * while asleep. */
-void power_deep_sleep(int wake_imu_gpio, int wake_button_gpio);
+/* Flush storage, turn the on-board LED off, and sleep until BOOT (active low).
+ * Does not return. USB disconnects while asleep. */
+void power_deep_sleep(int wake_button_gpio);
 
 #ifdef __cplusplus
 }

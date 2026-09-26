@@ -7,21 +7,31 @@ the dashcam firmware — is the deployment layer the spec describes.  This docum
 spec section to the code, states every deviation from the spec with the measurement that forced
 it, and reports the measured behaviour.
 
+**Deployment revision 2.3 (2026-09-25): camera only.** The supported hardware is the
+XIAO ESP32S3 Sense with its supplied camera and USB power. GPS, IMU, external illumination,
+audio hardware and external status LEDs have been removed. The camera/gaze models, calibration,
+landmark features, decision rules, clips and storage layout are retained. Installation and
+upgrade steps are in [the firmware guide](../firmware/xiao_esp32s3_sense/README.md).
+
+Historical speed-aware rules and measurements below describe the portable engine's replay
+capabilities. Live firmware and `DriverMonitor.process` provide camera features only. Engine
+`sound` / `audible` fields retain their logical meaning; the device indicates alerts through its
+built-in LED, USB and logs, with no physical audio output.
+
 ```
-camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput (features + vehicle context)
+camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput (camera features)
                                                               │
-        speed / yaw rate / clock (GPS, IMU, phone) ──────────►│
                                                               ▼
             dms-core: quality ─► eye closure ─► gaze pipeline ─► calibration ─► zones
                       ─► distraction D1-D3 ─► drowsiness F1-F4 ─► fatigue score
-                      ─► alert manager (tiers, D4, anti-annoyance) ─► sound / LED / events / logs
+                      ─► alert manager (tiers, D4, anti-annoyance) ─► built-in LED / USB / events / logs
 ```
 
 | where | what |
 |---|---|
 | `dms/` | the Python reference: `engine.py` (dms-core), `calibration.py`, `zones.py`, `zone_learning.py`, `distraction.py`, `drowsiness.py`, `fatigue.py`, `alert_manager.py`, `context.py`, `windows.py`, `features.py` + `face_geometry.py` (the per-frame record), `monitor.py` (PC / phone front end), `replay.py`, `triplog.py`, `config.py` (every threshold) |
 | `firmware/components/dms_core/` | the C99 twin of dms-core (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze network (`gazenet.c`), generated config / vocabulary (`dms_config_gen.*`) |
-| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, peripherals, on-board flash storage, USB settings / file console, alerts) |
+| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, built-in LED/button, on-board flash storage, USB settings / file console, alerts) |
 | `tools/` | LBW replay evaluation, scenario battery, CSV replay, signature evaluation, config-header generator, model / firmware tooling |
 | `tests/` | rule-edge tests, front-end tests, Python↔C parity, firmware-helper tests |
 
@@ -46,7 +56,7 @@ all thresholds in a JSON config so you can tune without reflashing").
 | `iod`, `box_x`, `box_y` | face size and position in the frame (camera bump / seat change) |
 | `brightness`, `sharpness` | mean luma and Laplacian variance of the face region (the ESP32 computes them; NaN = unknown) |
 | `sig[10]` | face-shape signature (below) |
-| `speed_kmh`, `yaw_rate_dps`, `local_min` | vehicle context; NaN = no source |
+| `speed_kmh`, `yaw_rate_dps`, `local_min` | legacy replay columns; always NaN in camera-only deployment |
 
 **Quality states** (`engine.py`): LOST = no face, low detector score or < 50 % of the landmarks in
 frame; TRACKING = face, head within ±40° of the camera, at least one readable eye, a fresh gaze,
@@ -58,17 +68,24 @@ current zone yields at once to a higher-priority zone); a glance ends after ≥ 
 the last valid gaze is held through closures shorter than 500 ms.  Every duration uses the frame
 timestamps; a frame's state holds over the interval ending at the frame.
 
-**Vehicle context** (`context.py`): the straight-driving flag (|yaw rate| < 2°/s for 3 s at
-≥ 30 km/h), junction turns (> 8°/s below 40 km/h: the forward road extends 30° toward the turn),
-curves (a sustained > 2.5°/s at speed: up to 15°), lane-change yaw pulses (shoulder-check grace),
-the speed gates, drive and trip time, night.  Without a speed source the rules use
-`vehicle.assumed_speed_kmh` (50: the strict highway budget); without a yaw rate every moment
-counts as straight.
+**Camera-only policy** (`context.py`): firmware and the live Python camera frontend supply
+NaN for vehicle speed, yaw rate and local time. The unchanged engine uses
+`vehicle.assumed_speed_kmh=50` as a fixed policy selector: the 3-s default look-away budget,
+calibration and all alert tiers remain enabled. It is not a speed estimate. Unknown yaw permits
+calibration but adds no turn/curve extension or sensor-derived lane-change grace. Unknown local
+time disables the night multiplier. Trip/drive durations count powered monitoring time, not
+measured vehicle movement. Face-loss/driver-change logic uses the existing unknown-speed path
+(30-s face gap); monitoring never sleeps automatically because a missing face does not establish
+that a car is parked. An explicit `sleep` command retains BOOT-button wake.
+
+The portable engine still accepts historical context fields for replay and its existing parity
+suite. Those optional inputs are not hardware integrations in this deployment. The legacy
+assumed-speed setting remains configurable for compatibility; the documented policy uses 50.
 
 ## 2. Calibration (spec "Calibration")
 
 `calibration.py`.  Stage 1 exactly as specified: samples at ≤ 10 Hz while TRACKING, eyes open and
-driving straight at ≥ 20 km/h; a 1° 2-D histogram smoothed with a σ = 2° Gaussian; the road centre
+the camera-only context permits learning; a 1° 2-D histogram smoothed with a σ = 2° Gaussian; the road centre
 is its peak (the mode), refined to the sample mean within 4° (sub-degree precision); the radius is
 the 85th percentile of the distances inside the 15° main cluster, clamped to 8–15°; the check
 passes after 60 qualifying seconds once ≥ 70 % of the samples lie within 15° of the mode; after
@@ -129,8 +146,8 @@ and posture changes — "Staying calibrated"):
   rotation (gaze and head move together under a camera rotation) and Stage 1 restarts.
   *Deviation:* persistence 20 s, not the first draft's 5 s — on LBW, 5 s let nine long looks out
   of a side window pass as bumps; a real bump is permanent, so waiting costs nothing.
-* **Driver change**: a face gap of ≥ 5 s at a stop (30 s when no speed source can say the car
-  stopped), then 8 s of the new face compared with the old one: IOD change > 25 % (seat), face-box
+* **Driver change**: a face gap of ≥ 30 s in camera-only operation (legacy replays with a
+  measured stop use 5 s), then 8 s of the new face compared with the old one: IOD change > 25 % (seat), face-box
   shift > 0.15 frame widths (position) or signature distance > 4.0 (face) → `DRIVER_CHANGE`,
   everything restarts: a fresh calibration for the new driver (still only one).
 * **Zone learning** (`zone_learning.py`): fixations (gaze within 2° for ≥ 200 ms outside the road
@@ -219,22 +236,24 @@ Consecutive off-road samples count the whole interval.  At ≥ 2 fps nothing cha
 personal baselines; every minute six sub-scores ramp linearly from the baseline to their targets
 (PERCLOS 0.15, 3 long blinks / min, 1.5× blink duration, 2 nods / 10 min, 3 yawns / 15 min, scanning
 dispersion at 50 % of baseline) with weights .30 / .20 / .15 / .15 / .10 / .10; ×1.15 on trips over
-2 h and ×1.15 between 00:00 and 06:00 local time; below 15 fps the blink-duration rows drop out and
+2 h; the replay-only ×1.15 night factor requires known local time and is inactive on the device; below 15 fps the blink-duration rows drop out and
 every unmeasurable signal's weight is spread over the rest.  Levels 40 / 60 / 80 → advisory once
 per 20 min, warning every 5 min, warning every 2 min.
 
 ## 7. Alert policy (spec "Alert policy")
 
-`alert_manager.py`: four tiers — 0 log; 1 advisory (one chime; the app adds the voice line from
-`alerts.MESSAGE`); 2 warning (two-tone beep every 1 s — a distraction warning stops the instant the
-gaze is back on the road, a fatigue warning plays 3 s); 3 critical (rising tone, louder every 2 s,
-stops after eyes open and on the road for 1 s).  Safety-critical alerts are never rate-limited;
-advisories at most one per type per 10 min; nothing audible below 20 km/h except Tier 3 above
-10 km/h (MICROSLEEP itself needs 20); during the first minute of driving only Tier 3 and D1 sound;
-three Tier-2 distraction warnings in 10 min give one advisory line instead of louder beeps; the
-button / app tag ("that was wrong") only logs; shadow mode computes and logs everything but never
-sounds (`Event.audible` stays "would sound").  `MONITORING_LIMITED` (the Euro NCAP 10-s notice)
-after 10 s without a usable face at speed.  Warning / critical events request a dashcam clip.
+`alert_manager.py`: the four logical tiers are unchanged — 0 log, 1 advisory, 2 warning,
+3 critical. On the camera-only board, tier 1 requests a 1.5-s built-in LED hold, and warning or
+critical states hold that LED on until cleared. The precise event and tier appear on USB and in
+flash logs. A distraction warning clears when gaze returns to the road; critical clears after
+eyes open and on-road for 1 s. Warning/critical events still request clips. Rate limits, escalation,
+and warm-up rules are unchanged. Since speed is unknown, the default camera-only policy keeps
+all speed gates enabled even when the vehicle is parked. `MONITORING_LIMITED` still indicates
+10 s without a usable face. BOOT short press tags the last alert; hold 3 s to recalibrate.
+`shadow_mode` computes and logs detections while suppressing the alert indication; `mute` /
+`unmute` control the LED override. Legacy `audible` counts indicate logical alert requests,
+not emitted sounds. No sensor or button press is interpreted as vehicle motion.
+
 The trip summary has counts per event type, the longest glance, eyes-off-road shares, mirror
 checks per minute, per-zone time, the fatigue timeline and an attention score
 (100 − (5 × distraction warnings + 15 × critical alerts + 2 × glances > 2 s) per hour).
@@ -269,8 +288,8 @@ alert is a nuisance alert from their point of view.  LBW has no speed, so the ru
 | quality: TRACKING / HEAD_ONLY / LOST | 98.8 % / 0.9 % / 0.3 % | same |
 
 The spec's nuisance target is < 0.5 audible alerts per hour of normal driving.  The engine-error
-rate meets it at the strict highway assumption; the real sideways looks are what a real speed and
-yaw-rate feed silences (below 20 km/h nothing sounds; turns extend the forward road 30°).  The
+rate meets it at the strict highway assumption; camera-only operation retains the conservative alerts on real sideways looks. Historical
+replays with speed/turn context can suppress some of these; the deployed camera-only system cannot.  The
 two remaining engine errors at 50 km/h are passenger-side road looks that the default rear-view
 mirror box captures — the zone learning replaces that box with the driver's own mirror cluster
 over the first drives.  One microsleep (1.1 s of EAR ≈ 0.05–0.09 with a stream gap) and its
@@ -293,26 +312,35 @@ any double is 1.4e-14.  The C front end matches `features.extract` to ≤ 6e-7°
 2e-5 in the signature on real landmarks (`tests/test_c_frontend_parity.py`).  dms-core takes 502 KB
 (PSRAM on the ESP32) and ≈ 6 µs per step on the host.
 
-## 9. The two deployment domains
+**Camera-only regression coverage (2.3).** `tests/test_camera_only.py` checks calibration
+without false alerts, the 2.99/3.01-second look-away boundary, prolonged eye closure and fatigue
+with every speed/yaw/time input set to NaN, and compares the same streams through Python and C.
+It also checks that the live Python frontend supplies no vehicle context. The firmware-console
+suite checks that removed addon settings are rejected and that older configuration files still
+load their remaining settings. The ESP-IDF build and release packaging preserve model hashes,
+the partition table and the storage boundary. No connected board was available for this update;
+these checks do not establish on-device frame rate or camera/LED operation.
+
+## 9. Camera-only deployment and portable reuse
 
 **ESP32 dashcam** (`firmware/`, set-up guide in `firmware/xiao_esp32s3_sense/README.md`).  The
 perception stack is the one already validated for the MCU and kept unchanged: int8 BlazeFace +
 int8 Face Mesh V2 (quantization-aware distilled: 6.82° gaze error on 2,000 LBW frames against 6.65°
-float), the float16 gaze network in C, bit-exact speed-ups (docs/review_optimization.md).  New:
-the C dms-core and front end, GPS (NMEA: speed, UTC → local time, course rate), IMU (MPU-6050 /
-6500 / 9250, LSM6DS3 / DSL / DSO: mount-independent yaw rate, wake on motion), on-board flash
-storage instead of the spec's microSD card (LittleFS, 1.44 MB: `config.json`, append-only logs
-synced every 10 s — events every 1 s — trip summaries, 10 + 5-s MJPEG event clips
-at 1 fps from a PSRAM ring, oldest-first retention), a USB settings / file console with a PC tool
-(`tools/dms_device.py`: `set`, `pull`, … — the spec's "setup without an app" without a card),
-tiered piezo sounds, status LED, button (short press = tag the last
-alert when parked, 3-s press = recalibrate), 850-nm IR illuminator control, brownout-safe logging,
-overheat pause, deep sleep after 5 min parked with no driver (wake on IMU motion or the button).
+float), the float16 gaze network in C, bit-exact speed-ups (docs/review_optimization.md).
+The C dms-core and front end run solely from camera features. On-board flash stores
+`config.json`, logs, trip summaries and 10 + 5-s MJPEG event clips with oldest-first retention.
+USB provides settings, file download and event output. Only the built-in LED and BOOT button are
+configured for alerts/control; GPS/UART, IMU/I2C addon drivers, IR control, external LED and piezo
+output have been removed from source and the build. The camera's own control bus/clock remain.
+Brownout handling and thermal protection remain. Explicit sleep wakes via BOOT; automatic
+parked sleep and motion wake have been removed. There is no wall-clock source: event `unix=-1`,
+feature speed/yaw/time fields are NaN, status includes `sensor_mode:"camera_only"` and the
+legacy speed pair is `[50.0,0]` with defaults.
 
 **Memory: no microSD card.**  Everything fits the board's own 8 MB flash (`partitions.csv`): the
-application (0.72 MB in a 1 MB partition), the models partition (5.37 MB in 5.5 MB: the int8
-detector and mesh and the float16 gaze weights — the same bytes, same sha256, as before, only
-moved to 0x110000, so the accuracy is unchanged) and a 1.44 MB LittleFS partition for everything
+application (about 0.68 MiB in a 1 MB partition), the models partition (5.37 MB in 5.5 MB: the int8
+detector and mesh and the float16 gaze weights — unchanged bytes and sha256 at the same
+0x110000 offset as release 2.2) and a 1.44 MB LittleFS partition for everything
 the spec put on the card.  The models stay memory-mapped from flash (never copied), except the
 gaze weights, which are copied into PSRAM when ≥ 2 MB would stay free (they are streamed ~5x per
 pass; PSRAM refills cache lines ~3x faster than the QIO flash; bit-identical).  PSRAM at run time:
@@ -336,19 +364,18 @@ head retrained on that subset (spec "Domain 1: Compute", steps 2–3), or the ES
 is ready for it: nothing in dms-core depends on the frame rate, and `gaze_every_n` can already
 run the gaze network on every Nth mesh frame.
 
-**Mobile app** (the RoadCash Expo app, a separate repository).  The spec's phone domain uses the
-same dms-core: `dms_core.h` is plain C99 without platform headers, so it builds into a native
-module; `DriverMonitor` (`dms/monitor.py`) is the reference for the phone's front end (MediaPipe
-Face Landmarker → gaze network → `FrameInput` with phone GPS / gyro / clock).  The app-only items
-of the spec — arming checks, gravity-vector warm-start matching, phone-handling events, OS
-foreground limits — belong to the app.
+**Portable reuse.** The Python and C engines remain usable for historical replay. The live
+Python `DriverMonitor.process` frontend now supplies camera-only inputs, matching the firmware;
+`process_input` and the low-level core retain the old feature-record interface for replay.
+Integrations in separate repositories are outside this deployment update.
 
 ## 10. Known limits
 
 * The fatigue weights, ramps and every threshold are the spec's hand-set starting points; the
   feature log (`features.csv`) and the nuisance tags exist to fit them (spec "Tuning procedure").
-* Dark sunglasses cannot be detected from landmarks (MediaPipe still places an iris); with IR the
-  OV2640 sees through many.  A brightness floor drops dark frames to HEAD_ONLY.
+* Dark sunglasses cannot be reliably identified from landmarks. The stock camera has no
+  controlled illuminator; sufficient visible light is required. A brightness floor drops dark
+  frames to HEAD_ONLY. The firmware cannot infer vehicle motion, speed or road curvature.
 * Two faces in view: the detector keeps the most confident face, not necessarily the driver.
 * The on-board store holds about half a dozen event clips and the recent trips' logs; older data
   is deleted automatically, so clips worth keeping must be downloaded (`tools/dms_device.py pull`).

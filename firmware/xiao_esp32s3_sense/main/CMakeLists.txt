@@ -8,10 +8,6 @@ idf_component_register(SRCS "main.cpp"
                             "trip_log.c"
                             "serial_io.c"
                             "alerts.c"
-                            "nmea.c"
-                            "gps.c"
-                            "imu_math.c"
-                            "imu.c"
                             "storage.c"
                             "retention.c"
                             "fs_proto.c"
@@ -20,9 +16,8 @@ idf_component_register(SRCS "main.cpp"
                             "clips.c"
                             "power.c"
                             "image_quality.c"
-                            "ir_led.c"
                             "glue/mp_glue.c"
                        INCLUDE_DIRS "." "glue"
-                       REQUIRES dms_core esp_timer esp_partition driver esp_driver_uart esp_driver_i2c esp_driver_ledc
+                       REQUIRES dms_core esp_timer esp_partition
                                 esp_driver_gpio esp_driver_tsens esp_driver_usb_serial_jtag json esp32-camera joltwallet__littlefs)
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wall -Wextra -Wno-missing-field-initializers)

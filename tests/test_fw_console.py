@@ -175,13 +175,13 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(self.dev.set("driver_side", "RHD")["set"], "vehicle.driver_side")
         self.dev.set("distraction.buffer_highway_s", "3.2")
         self.dev.set("device.clip_fps", "2")
-        self.dev.set("device.ir_mode", "on")
+        self.dev.set("device.serial_frames", "false")
         self.dev.set("shadow_mode", "true")
         self.assertEqual(self.dev.config(), {"vehicle": {"driver_side": "RHD"}, "distraction": {"buffer_highway_s": 3.2},
-                                             "device": {"clip_fps": 2, "ir_mode": "on"}, "alerts": {"shadow_mode": True}})
+                                             "device": {"clip_fps": 2, "serial_frames": False}, "alerts": {"shadow_mode": True}})
         r = self.load()
         self.assertEqual((r["load"], r["rejected"], r["invalid"]), (5, 0, False))
-        self.assertEqual((r["driver_side"], r["buffer_highway_s"], r["clip_fps"], r["ir_mode"]), (1, 3.2, 2, 1))
+        self.assertEqual((r["driver_side"], r["buffer_highway_s"], r["clip_fps"], r["serial_frames"]), (1, 3.2, 2, 0))
         self.assertEqual(self.dev.unset("driver_side")["removed"], 1)
         self.assertNotIn("vehicle", self.dev.config())            # the emptied section is pruned
         self.assertEqual(self.load()["driver_side"], 0)
@@ -205,6 +205,22 @@ class ConsoleTest(unittest.TestCase):
             with self.assertRaises(dms_device.DeviceError, msg=key):
                 self.dev.set(key, value)
         self.assertEqual((self.root / "config.json").read_bytes(), before)
+
+    def test_removed_hardware_settings_are_rejected_and_old_files_still_load(self):
+        removed = {"gps_baud": 9600, "ir_mode": "auto", "ir_on_below": 45,
+                   "ir_off_above": 80, "sleep_after_s": 300, "speed_override_kmh": 0}
+        for key, value in removed.items():
+            with self.subTest(key=key):
+                self.assertTrue(dms_device.check_config({"device": {key: value}}))
+                with self.assertRaises(dms_device.DeviceError):
+                    self.dev.set("device." + key, json.dumps(value))
+        # A normal update preserves flash. Stale addon settings are ignored, while
+        # unrelated camera and driver settings continue to load from that same file.
+        data = {"driver_side": "RHD", "device": {**removed, "clip_fps": 2}}
+        self.dev.put("config.json", json.dumps(data).encode())
+        loaded = self.load()
+        self.assertEqual((loaded["load"], loaded["rejected"], loaded["invalid"]), (2, len(removed), False))
+        self.assertEqual((loaded["driver_side"], loaded["clip_fps"]), (1, 2))
 
     def test_upload_and_download_are_byte_exact(self):
         rng = random.Random(3)
