@@ -13,9 +13,9 @@ from enum import Enum, IntEnum
 
 class Tier(IntEnum):
     LOG = 0         # trip summary / event log only
-    ADVISORY = 1    # one soft chime (+ a voice / text line in the app), plays once
-    WARNING = 2     # two-tone beep repeating every 1 s
-    CRITICAL = 3    # loud rising tone, continuous, louder every 2 s
+    ADVISORY = 1    # one short beep (+ a voice / text line in the app), plays once
+    WARNING = 2     # double beep repeating every 1 s
+    CRITICAL = 3    # fast continuous beeping, faster every 2 s
 
 
 class EventType(Enum):
@@ -71,7 +71,7 @@ TIER: dict[EventType, Tier] = {
 DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS})
 FATIGUE_WARNINGS = frozenset({EventType.FATIGUE_DROWSY, EventType.FATIGUE_SEVERE})
 
-# the voice / text line the app plays after the tone (the camera-only ESP32 reports severity over USB and its LED)
+# the voice / text line the app plays after the tone (the ESP32 sounds the tier on its KY-012 buzzer and reports the event over USB)
 MESSAGE: dict[EventType, str] = {
     EventType.MICROSLEEP: "Wake up! Your eyes closed.",
     EventType.SLEEP: "Wake up! Eyes closed.",

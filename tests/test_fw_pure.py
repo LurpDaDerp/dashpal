@@ -1,4 +1,5 @@
-"""Host tests of the firmware's camera image-quality statistics (image_quality.c), loaded from ``firmware/host/build/libfw_pure.so`` with ctypes.
+"""Host tests of the firmware's camera image-quality statistics (image_quality.c) and KY-012 buzzer rhythms
+(buzzer_pattern.c), loaded from ``firmware/host/build/libfw_pure.so`` with ctypes.
 
 The library is (re)built on first use: the ``fw_pure`` CMake target when cmake is available
 (the ESP-IDF tools' cmake is found automatically), otherwise plain ``cc``."""
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["image_quality.c"]
+SOURCES = ["image_quality.c", "buzzer_pattern.c"]
 
 
 def _find_cmake() -> str | None:
@@ -32,7 +33,7 @@ def _find_cmake() -> str | None:
 def build_library() -> Path:
     lib = BUILD / "libfw_pure.so"
     deps = ([FW_MAIN / s for s in SOURCES] + [FW_MAIN / s.replace(".c", ".h") for s in SOURCES]
-            + [HOST / "CMakeLists.txt"])
+            + [FW_MAIN / "alerts.h", HOST / "CMakeLists.txt"])
     if lib.is_file() and lib.stat().st_mtime >= max(d.stat().st_mtime for d in deps):
         return lib
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -50,6 +51,16 @@ def build_library() -> Path:
 
 
 F32 = ctypes.c_float
+U32 = ctypes.c_uint32
+
+# sound_t (alerts.h)
+NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST = range(8)
+TICK = 10   # the alerts task's period, ms
+
+
+class BuzzerPlayer(ctypes.Structure):
+    _fields_ = [("sound", ctypes.c_int), ("loop", ctypes.c_int), ("step", U32), ("step_ms", U32), ("total_ms", U32),
+                ("level", U32)]
 
 
 class FwPure(unittest.TestCase):
@@ -59,7 +70,83 @@ class FwPure(unittest.TestCase):
         lib.iq_luma_stats_rgb565.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                              ctypes.c_int, ctypes.c_int, ctypes.POINTER(F32), ctypes.POINTER(F32)]
         lib.iq_luma_stats_rgb565.restype = ctypes.c_int
+        lib.buzzer_player_start.argtypes = [ctypes.POINTER(BuzzerPlayer), ctypes.c_int, ctypes.c_int]
+        lib.buzzer_player_start.restype = None
+        lib.buzzer_player_tick.argtypes = [ctypes.POINTER(BuzzerPlayer), U32]
+        lib.buzzer_player_tick.restype = ctypes.c_int
+        lib.buzzer_pattern_ms.argtypes = [ctypes.c_int]
+        lib.buzzer_pattern_ms.restype = U32
+        lib.buzzer_gpio_ok.argtypes = [ctypes.c_int]
+        lib.buzzer_gpio_ok.restype = ctypes.c_int
         cls.lib = lib
+
+    # --- KY-012 buzzer rhythms ----------------------------------------------------------------
+    def play(self, sound: int, ms: int, loop: bool = False) -> tuple[np.ndarray, BuzzerPlayer]:
+        """The buzzer level of every 10-ms tick of the alerts task."""
+        p = BuzzerPlayer()
+        self.lib.buzzer_player_start(ctypes.byref(p), sound, int(loop))
+        return np.array([self.lib.buzzer_player_tick(ctypes.byref(p), TICK) for _ in range(ms // TICK)], bool), p
+
+    @staticmethod
+    def runs(levels: np.ndarray) -> list[tuple[bool, int]]:
+        """(level, duration ms) runs."""
+        out: list[tuple[bool, int]] = []
+        for v in levels:
+            if out and out[-1][0] == v:
+                out[-1] = (v, out[-1][1] + TICK)
+            else:
+                out.append((bool(v), TICK))
+        return out
+
+    @staticmethod
+    def onsets(levels: np.ndarray) -> int:
+        return int(np.sum(levels[1:] & ~levels[:-1]) + (1 if len(levels) and levels[0] else 0))
+
+    def test_one_shots_play_once_then_stop(self):
+        expected = {CHIME: [(True, 150)], SYSTEM: [(True, 400)], TAG_ACK: [(True, 40), (False, 80), (True, 40)],
+                    BOOT: [(True, 60), (False, 60), (True, 60), (False, 60), (True, 60)]}
+        for sound, rhythm in expected.items():
+            with self.subTest(sound=sound):
+                total = self.lib.buzzer_pattern_ms(sound)
+                self.assertEqual(total, sum(d for _, d in rhythm))
+                levels, p = self.play(sound, total + 500)
+                self.assertEqual(self.runs(levels), rhythm + [(False, 500)])
+                self.assertEqual(p.sound, NONE)
+        levels, p = self.play(NONE, 200)
+        self.assertFalse(levels.any())
+
+    def test_warning_is_a_double_beep_every_second(self):
+        levels, p = self.play(WARNING, 10_000, loop=True)
+        self.assertEqual(p.sound, WARNING)
+        self.assertEqual(self.onsets(levels), 20)
+        self.assertEqual(self.runs(levels)[:5], [(True, 150), (False, 100), (True, 150), (False, 600), (True, 150)])
+        np.testing.assert_array_equal(levels[:100], levels[100:200])
+
+    def test_critical_is_faster_than_warning_and_escalates(self):
+        levels, p = self.play(CRITICAL, 12_000, loop=True)
+        # each 2-s level beeps shorter and faster: 200/200, 150/100, 100/60, then 70/30 for good
+        for t_s, (on, off) in zip((1, 3, 5, 7, 11), ((200, 200), (150, 100), (100, 60), (70, 30), (70, 30))):
+            with self.subTest(t_s=t_s):
+                seg = levels[t_s * 100:]
+                start = int(np.argmax(seg[1:] & ~seg[:-1])) + 1          # the next beep onset
+                self.assertEqual(self.runs(seg[start:])[:2], [(True, on), (False, off)])
+        self.assertEqual(self.onsets(levels[:200]), 5)                   # 2.5 beeps per second ...
+        self.assertEqual(int(np.sum(levels[1000:1200] & ~levels[999:1199])), 20)   # ... up to 10
+        warning, _ = self.play(WARNING, 2_000, loop=True)
+        self.assertGreater(self.onsets(levels[:200]), self.onsets(warning))   # tier 3 is more urgent than tier 2 from the start
+
+    def test_wiring_test_covers_every_tier(self):
+        total = self.lib.buzzer_pattern_ms(TEST)
+        self.assertTrue(4000 <= total <= 5000, total)
+        levels, p = self.play(TEST, total + 100)
+        self.assertEqual(p.sound, NONE)
+        self.assertEqual(self.onsets(levels), 1 + 4 + 2 + 10)
+        self.assertFalse(levels[-10:].any())
+
+    def test_buzzer_pins(self):
+        allowed = {1, 2, 3, 4, 5, 6, 7, 8, 9, 44}           # XIAO header D0-D5, D7-D10
+        for gpio in range(-1, 49):
+            self.assertEqual(bool(self.lib.buzzer_gpio_ok(gpio)), gpio in allowed, gpio)
 
     # --- image quality ----------------------------------------------------------------------
     @staticmethod

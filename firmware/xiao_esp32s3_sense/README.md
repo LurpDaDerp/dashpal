@@ -1,12 +1,13 @@
 # Driver-monitoring dashcam — Seeed XIAO ESP32S3 Sense
 
-A self-contained, **camera-only** driver monitor. The supplied camera captures the face; the
-firmware infers gaze direction and uses face landmarks to flag prolonged looks away, eye closures,
-and fatigue indicators. No GPS, IMU, external illuminator, buzzer, external LED, microphone input,
-or other sensor module is used. Wi-Fi and Bluetooth are not used.
+A self-contained, **camera-only** driver monitor with an audible alarm. The supplied camera captures
+the face; the firmware infers gaze direction and uses face landmarks to flag prolonged looks away,
+eye closures, and fatigue indicators, and sounds them on a **KY-012 active buzzer** soldered to the
+header. No GPS, IMU, external illuminator, external LED, microphone input, or other sensor module is
+used. Wi-Fi and Bluetooth are not used.
 
 Per frame: camera → int8 BlazeFace → int8 Face Mesh V2 (478 landmarks) → gaze network
-(C, float16 weights) → **dms-core** → built-in LED, USB-serial events, flash logs and clips.
+(C, float16 weights) → **dms-core** → KY-012 buzzer + built-in LED, USB-serial events, flash logs and clips.
 The models, calibration, thresholds, storage layout and retention policy are unchanged.
 
 **No microSD card needed.**  Everything lives in the board's own 8 MB flash (see "Memory map" below):
@@ -24,11 +25,12 @@ developed, and the MCU runs the full 478-point mesh plus the gaze transformer at
 
 * **Seeed Studio XIAO ESP32S3 Sense**, with the supplied camera expansion board seated and
   camera connected; 8 MB flash and 8 MB PSRAM.
+* A **KY-012 active buzzer module** (3 pins: `S`, middle, `-`) and three short wires.
 * A **USB-C data cable** and a computer for installation and log downloads.
 * USB power during operation; in a car, use a suitable 12 V-to-5 V USB adapter.
 
-Leave the microSD slot empty. No soldering, header connections, antenna, sensor breakout, or
-camera modification is required. The microphone on the Sense board is unused.
+Leave the microSD slot empty. The only soldering is the buzzer's three wires; no antenna, sensor
+breakout, or camera modification is required. The microphone on the Sense board is unused.
 
 Seeed currently ships an OV3660 camera instead of the earlier OV2640; the included camera driver
 supports both. The existing optical defaults and model validation use the OV2640 setup and are
@@ -37,14 +39,16 @@ unchanged; camera orientation, frame timing and optical accuracy still need hard
 
 ## 2. Hardware setup
 
-With power disconnected, seat the Sense camera board and check its camera connection. Connect
-USB-C to the computer. The firmware uses the camera pins, native USB, the on-board active-low
-LED (GPIO21), and the on-board BOOT button (GPIO0). No external alert or sensor pins are configured.
-See [`PERIPHERALS.md`](PERIPHERALS.md) for the supported built-in hardware and behavior.
+With power disconnected, seat the Sense camera board and check its camera connection. Solder the
+KY-012: `S` → **D1**, middle → **3V3**, `-` → **GND**. Connect USB-C to the computer. The firmware
+uses the camera pins, native USB, the buzzer pin (D1 / GPIO2 by default), the on-board active-low
+LED (GPIO21), and the on-board BOOT button (GPIO0). If the buzzer is on another header pin, set
+`device.buzzer_gpio` (section 4). See [`PERIPHERALS.md`](PERIPHERALS.md) for the wiring, the pin
+choices and every buzzer sound.
 
 ## 3. Flash the firmware
 
-The camera-only 2.3 release is one merged image (6.7 MB): bootloader, partition table, application and the models
+The 2.4 release is one merged image (6.7 MB): bootloader, partition table, application and the models
 partition (the int8 detector and mesh and the float16 gaze weights).  It ends before the storage
 partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
@@ -71,8 +75,9 @@ If the board is not detected: hold **BOOT**, plug the cable in, release BOOT (bo
 then press **RESET**.  On Windows, if no COM port appears, install Espressif's USB JTAG/serial driver.
 The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, open the USB console at 115200 baud and check the firmware banner says
-`dms-core 2.3 (camera-only, ...)`, a `{"ready":1,...}` line appears, and `stats` reports
-`"sensor_mode":"camera_only"` with `"storage":1`. Check that per-frame lines report `gaze`,
+`dms-core 2.4 (camera + KY-012 buzzer, ...)`, a `{"ready":1,...}` line appears after the buzzer's three
+boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":2` and `"storage":1`.
+Run `python tools/dms_device.py beep`: the buzzer plays tier 1, 2 and 3 in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
 During an upgrade, leave the browser's erase option off to retain existing settings and logs.
 
@@ -113,7 +118,7 @@ board goes into the car (or any time later).  With a PC and this repository:
 ```
 pip install pyserial
 python tools/dms_device.py set driver_side RHD          # right-hand drive (mirrors every zone)
-python tools/dms_device.py set shadow_mode true         # log alerts, suppress their LED indication
+python tools/dms_device.py set shadow_mode true         # log alerts, keep the buzzer silent
 python tools/dms_device.py config                       # show what is stored
 python tools/dms_device.py reboot                       # apply (settings are read at boot)
 ```
@@ -132,7 +137,7 @@ The install settings:
 |---|---|---|
 | `driver_side` | `LHD` | `LHD` left-hand drive, `RHD` right-hand drive (mirrors every zone) |
 | `sensitivity` | `normal` | `low` / `normal` / `high`: look-away budget x1.15 / x1 / x0.85 (low capped at ADDW's 3.5 / 6 s) |
-| `shadow_mode` | false | true: compute and log every alert; suppress its LED indication |
+| `shadow_mode` | false | true: compute and log every alert; buzzer silent, no LED alert indication |
 | `vehicle.assumed_speed_kmh` | 50 | legacy policy parameter, not a measurement; 50 selects the unchanged 3-s budget and enables calibration/alerts |
 
 **Any** engine threshold can be set by its name in `dms/config.py` — e.g.
@@ -147,8 +152,12 @@ refused. Device settings:
 | `clips`, `clip_pre_s`, `clip_post_s` | on, 10, 5 | dashcam clips around every warning / critical alert |
 | `clip_fps`, `clip_quality` | 1, 60 | JPEGs per second in a clip and their quality (a 15 s clip ≈ 150 KB of flash) |
 | `log_features`, `serial_frames` | on, on | the feature log; the per-frame JSON on USB |
+| `buzzer_gpio` | 2 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
+| `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
 
-### Upgrading from firmware 2.2 or earlier
+### Upgrading from firmware 2.3 or earlier
+
+2.4 adds the buzzer: solder it to D1 (or set `device.buzzer_gpio`). Existing settings load unchanged.
 
 Normal flashing preserves `config.json`, logs and clips. Old `device.gps_baud`,
 `device.speed_override_kmh`, `device.sleep_after_s`, `device.ir_mode`, `device.ir_on_below`, and
@@ -173,7 +182,7 @@ policy; a previously customized value remains in effect after an upgrade.
 ## 6. Using it
 
 **First boot**: the built-in LED is solid while the models load
-(a few seconds), then:
+(a few seconds), then the buzzer blips three times and:
 
 | status LED | meaning |
 |---|---|
@@ -184,11 +193,15 @@ policy; a previously customized value remains in effect after an upgrade.
 | triple blink every 2 s | too hot: paused |
 | solid | loading at boot, an active warning/critical alert, or a 1.5-s advisory/system acknowledgement |
 
-The board has no audio output. Advisory and system notices hold the LED on for 1.5 seconds;
-warning and critical states hold it on until cleared. USB events include the exact type and tier.
-The engine's `sound` / `audible` fields and summary counts still describe logical alert requests,
-not physical sound. `mute` suppresses the LED alert override; `unmute` restores it. The configured
-`shadow_mode` also suppresses engine alert requests while retaining logged detections.
+Alerts sound on the KY-012 buzzer, one rhythm per tier: an advisory is one short beep; a warning
+(a long look away, fatigue) is a double beep every second until it clears; a critical alert (eyes
+closed, no reaction) is fast beeping that gets faster every 2 s until the eyes are open and on the
+road. Calibration done is one long beep; a registered BOOT press two clicks
+([full table](PERIPHERALS.md#ky-012-wiring)). The LED is solid while a warning or critical alert
+sounds and for 1.5 s after an advisory or system sound. USB events include the exact type and tier;
+`audible` counts what the buzzer sounded (or would have, in shadow mode). `mute` silences the buzzer
+and the LED alert indication; `unmute` restores them. The configured `shadow_mode` also suppresses
+engine alert requests while retaining logged detections.
 
 **Just drive.**  There is nothing to set up per trip.  Every time the car (and so the board) is
 switched on, the device calibrates afresh: it learns where "straight ahead" is for whoever is
@@ -279,8 +292,9 @@ and every event one line (`{"event":"LONG_GLANCE","t":…,"tier":2,"audible":1,"
 `ms` are the **measured** stage times of that frame — the numbers to check first on a new board.
 
 Commands (type and press Enter): `reset` (new trip), `calib` (recalibrate), `tag` (tag the last
-alert), `summary`, `stats` (memory, flash storage, camera-only mode, temperature, reset reason),
-`mute` / `unmute` (LED alert indication), `sleep` (explicit BOOT-wake sleep), `reboot`,
+alert), `summary`, `stats` (memory, flash storage, buzzer pin, mute state, temperature, reset reason),
+`mute` / `unmute` (buzzer and LED alert indication), `beep` (play every buzzer tier once: a wiring
+check), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
 `unset <name>`, `defaults`, `ls [dir]`, `get <path> <offset> <length>`, `put …`, `rm <path>` (one JSON
 reply line each — protocol in `main/console_fs.h`).  The engine commands are answered after the
@@ -288,8 +302,8 @@ current frame (up to a frame period); the settings and file commands at once, ev
 pipeline is busy or halted.
 
 **Bench test without a car**: sit in good light, look at a point straight ahead until USB reports
-`CALIBRATED` (at least 60 qualifying seconds; the LED briefly holds on), then hold a look away long
-enough to span multiple processed frames. Check `LONG_GLANCE`, the LED and `events.jsonl`.
+`CALIBRATED` (at least 60 qualifying seconds; one long beep), then hold a look away long
+enough to span multiple processed frames. Check for the double beep, `LONG_GLANCE` and `events.jsonl`.
 An observed sustained eye closure should similarly produce `MICROSLEEP` / `SLEEP`. Check actual
 `ms` stage times before testing short events. The `speed` command has been removed.
 
@@ -323,8 +337,11 @@ the gaze network less often (the eye-closure, head and mouth rules run on every 
 * **`esp_camera_init` fails** — reseat the Sense expansion board.
 * **"models partition missing"** — flash the merged image (not just the app).  An image from before
   the no-SD release has the models at another address: flash the new merged image, not only its app.
-* **No sound** — expected: this camera-only build has no audio output. Check the built-in LED,
-  USB event lines and flash logs; shadow mode / mute can suppress LED alert indications.
+* **No sound** — run `python tools/dms_device.py beep`. `"buzzer_gpio":-1` or the wrong pin:
+  `set device.buzzer_gpio <GPIO>` and reboot. Right pin but silent: check the solder joints and
+  that `-` goes to GND; `stats` shows `"muted":1` when `mute` / `shadow_mode` is on.
+* **Buzzer sounds all the time and goes quiet on alerts** — a low-trigger board:
+  `set device.buzzer_active_low true`, reboot.
 * **LED "monitoring limited" all the time** — the face is too dark (use adequate visible cabin light), the
   camera is too far off-axis (> 40° from the face), or dark sunglasses.
 * **No logs / clips** — `stats` shows `"storage":0` when the storage partition could not be mounted

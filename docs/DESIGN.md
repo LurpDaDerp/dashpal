@@ -13,10 +13,13 @@ audio hardware and external status LEDs have been removed. The camera/gaze model
 landmark features, decision rules, clips and storage layout are retained. Installation and
 upgrade steps are in [the firmware guide](../firmware/xiao_esp32s3_sense/README.md).
 
+**Deployment revision 2.4 (2026-09-27): KY-012 buzzer.** A KY-012 active buzzer module on header
+pin D1 (GPIO2, `device.buzzer_gpio`) sounds the engine's alert tiers. The engine, models and
+thresholds are unchanged; only the output stage (`alerts.c`, `buzzer_pattern.c`) changed.
+
 Historical speed-aware rules and measurements below describe the portable engine's replay
 capabilities. Live firmware and `DriverMonitor.process` provide camera features only. Engine
-`sound` / `audible` fields retain their logical meaning; the device indicates alerts through its
-built-in LED, USB and logs, with no physical audio output.
+`sound` / `audible` fields drive the KY-012 buzzer; the LED, USB and logs mirror them.
 
 ```
 camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput (camera features)
@@ -24,14 +27,14 @@ camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput 
                                                               ▼
             dms-core: quality ─► eye closure ─► gaze pipeline ─► calibration ─► zones
                       ─► distraction D1-D3 ─► drowsiness F1-F4 ─► fatigue score
-                      ─► alert manager (tiers, D4, anti-annoyance) ─► built-in LED / USB / events / logs
+                      ─► alert manager (tiers, D4, anti-annoyance) ─► KY-012 buzzer / LED / USB / events / logs
 ```
 
 | where | what |
 |---|---|
 | `dms/` | the Python reference: `engine.py` (dms-core), `calibration.py`, `zones.py`, `zone_learning.py`, `distraction.py`, `drowsiness.py`, `fatigue.py`, `alert_manager.py`, `context.py`, `windows.py`, `features.py` + `face_geometry.py` (the per-frame record), `monitor.py` (PC / phone front end), `replay.py`, `triplog.py`, `config.py` (every threshold) |
 | `firmware/components/dms_core/` | the C99 twin of dms-core (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze network (`gazenet.c`), generated config / vocabulary (`dms_config_gen.*`) |
-| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, built-in LED/button, on-board flash storage, USB settings / file console, alerts) |
+| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, KY-012 buzzer, built-in LED/button, on-board flash storage, USB settings / file console, alerts) |
 | `tools/` | LBW replay evaluation, scenario battery, CSV replay, signature evaluation, config-header generator, model / firmware tooling |
 | `tests/` | rule-edge tests, front-end tests, Python↔C parity, firmware-helper tests |
 
@@ -243,16 +246,18 @@ per 20 min, warning every 5 min, warning every 2 min.
 ## 7. Alert policy (spec "Alert policy")
 
 `alert_manager.py`: the four logical tiers are unchanged — 0 log, 1 advisory, 2 warning,
-3 critical. On the camera-only board, tier 1 requests a 1.5-s built-in LED hold, and warning or
-critical states hold that LED on until cleared. The precise event and tier appear on USB and in
+3 critical. The KY-012 active buzzer has one fixed tone, so the tiers differ by rhythm: tier 1
+is one 150-ms beep, tier 2 a double beep every 1 s until it clears, tier 3 fast beeping that steps
+from 2.5 to 10 beeps/s every 2 s (Euro NCAP: sleep warnings more urgent than distraction warnings).
+The built-in LED is solid while a tier sounds and for 1.5 s after a one-shot. The precise event and tier appear on USB and in
 flash logs. A distraction warning clears when gaze returns to the road; critical clears after
 eyes open and on-road for 1 s. Warning/critical events still request clips. Rate limits, escalation,
 and warm-up rules are unchanged. Since speed is unknown, the default camera-only policy keeps
 all speed gates enabled even when the vehicle is parked. `MONITORING_LIMITED` still indicates
 10 s without a usable face. BOOT short press tags the last alert; hold 3 s to recalibrate.
-`shadow_mode` computes and logs detections while suppressing the alert indication; `mute` /
-`unmute` control the LED override. Legacy `audible` counts indicate logical alert requests,
-not emitted sounds. No sensor or button press is interpreted as vehicle motion.
+`shadow_mode` computes and logs detections while keeping the buzzer silent; `mute` /
+`unmute` silence and restore the buzzer and LED alert indication. `audible` counts what the buzzer
+sounded (or would have, in shadow mode). No sensor or button press is interpreted as vehicle motion.
 
 The trip summary has counts per event type, the longest glance, eyes-off-road shares, mirror
 checks per minute, per-zone time, the fatigue timeline and an attention score
@@ -321,6 +326,13 @@ load their remaining settings. The ESP-IDF build and release packaging preserve 
 the partition table and the storage boundary. No connected board was available for this update;
 these checks do not establish on-device frame rate or camera/LED operation.
 
+**Buzzer coverage (2.4).** `tests/test_fw_pure.py` runs the firmware's buzzer rhythm player
+(`buzzer_pattern.c`) at the alerts task's 10-ms tick: every one-shot plays once and stops, the
+warning repeats each second, the critical rhythm escalates at 2-s steps and outpaces the warning,
+and only free header pins are accepted. `tests/test_fw_console.py` checks the `device.buzzer_gpio`
+/ `device.buzzer_active_low` settings through the firmware's own loader. The buzzer itself has not
+been tested on a board; `tools/dms_device.py beep` is the on-device check.
+
 ## 9. Camera-only deployment and portable reuse
 
 **ESP32 dashcam** (`firmware/`, set-up guide in `firmware/xiao_esp32s3_sense/README.md`).  The
@@ -329,8 +341,8 @@ int8 Face Mesh V2 (quantization-aware distilled: 6.82° gaze error on 2,000 LBW 
 float), the float16 gaze network in C, bit-exact speed-ups (docs/review_optimization.md).
 The C dms-core and front end run solely from camera features. On-board flash stores
 `config.json`, logs, trip summaries and 10 + 5-s MJPEG event clips with oldest-first retention.
-USB provides settings, file download and event output. Only the built-in LED and BOOT button are
-configured for alerts/control; GPS/UART, IMU/I2C addon drivers, IR control, external LED and piezo
+USB provides settings, file download and event output. The KY-012 buzzer (one GPIO, plain on/off
+at full drive strength), the built-in LED and the BOOT button are configured for alerts/control; GPS/UART, IMU/I2C addon drivers, IR control, external LED and piezo
 output have been removed from source and the build. The camera's own control bus/clock remain.
 Brownout handling and thermal protection remain. Explicit sleep wakes via BOOT; automatic
 parked sleep and motion wake have been removed. There is no wall-clock source: event `unix=-1`,

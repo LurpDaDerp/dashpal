@@ -52,6 +52,8 @@
 /* --- outputs --- */
 #define APP_ONBOARD_LED_GPIO 21        /* user LED, active LOW (free: no microSD card is used) */
 #define APP_BUTTON_GPIO 0              /* BOOT button, active low, RTC GPIO (deep-sleep wake) */
+#define APP_BUZZER_GPIO 2              /* D1: KY-012 active buzzer "S" pin (config.json device.buzzer_gpio; -1 = none) */
+#define APP_BUZZER_ACTIVE_LOW 0        /* KY-012 sounds while S is HIGH (device.buzzer_active_low for low-trigger modules) */
 #define APP_ALERT_LED_HOLD_MS 1500
 /* deprecated alias: the on-board LED (the old single status LED) */
 #define APP_LED_GPIO APP_ONBOARD_LED_GPIO

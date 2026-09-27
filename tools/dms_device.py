@@ -15,7 +15,8 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py pull                         # download every trip and clip -> ./dms_download/
     python tools/dms_device.py pull dms/trip_0012 --dest ~/drives
     python tools/dms_device.py rm dms/trip_0003             # free space (the current trip is protected)
-    python tools/dms_device.py stats                        # memory, storage, camera-only mode
+    python tools/dms_device.py stats                        # memory, storage, buzzer pin, mute state
+    python tools/dms_device.py beep                         # sound every buzzer tier once (KY-012 wiring check)
     python tools/dms_device.py monitor                      # print the live per-frame / event lines
 
 The port is found automatically (Espressif USB VID 0x303A); pass --port COM7 / /dev/ttyACM0 to pick
@@ -38,7 +39,7 @@ CHUNK = 3072                      # console_fs.h CONSOLE_FS_CHUNK
 PUT_MAX = 64 * 1024               # console_fs.h CONSOLE_FS_PUT_MAX
 ESPRESSIF_VID = 0x303A
 DEVICE_KEYS = {"gaze_every_n", "redetect_every_n", "overheat_c", "overheat_clear_c", "clips", "clip_pre_s",
-               "clip_post_s", "clip_quality", "clip_fps", "log_features", "serial_frames"}
+               "clip_post_s", "clip_quality", "clip_fps", "log_features", "serial_frames", "buzzer_gpio", "buzzer_active_low"}
 ALIASES = {"driver_side": "vehicle.driver_side", "sensitivity": "vehicle.sensitivity", "tz_offset_min": "vehicle.tz_offset_min",
            "units": "vehicle.units", "camera_mirrored": "vehicle.camera_mirrored", "shadow_mode": "alerts.shadow_mode"}
 
@@ -309,8 +310,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dest", type=Path, nargs="?")
     p = sub.add_parser("rm", help="delete a file or an old trip directory")
     p.add_argument("path")
+    sub.add_parser("beep", help="play every buzzer tier once (~5 s): checks the KY-012 wiring")
     sub.add_parser("reboot", help="restart the board (applies config changes)")
-    sub.add_parser("stats", help="memory, storage, camera-only mode state")
+    sub.add_parser("stats", help="memory, storage, buzzer pin, mute state")
     sub.add_parser("summary", help="the current trip summary")
     p = sub.add_parser("monitor", help="print the board's output lines")
     p.add_argument("--events", action="store_true", help="only event lines")
@@ -370,6 +372,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "rm":
             dev.rm(args.path.strip("/"))
             print(f"deleted {args.path}")
+        elif args.cmd == "beep":
+            r = dev.request("beep", "ok")
+            print(f"buzzer GPIO{r['buzzer_gpio']}: {r['note']}" if r["buzzer_gpio"] >= 0 else r["note"])
         elif args.cmd == "reboot":
             dev.reboot()
             print("rebooting")

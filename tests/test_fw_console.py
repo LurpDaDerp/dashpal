@@ -48,8 +48,9 @@ def build_console_host() -> Path:
         raise unittest.SkipTest("cJSON (ESP-IDF components/json) not found: set IDF_PATH")
     exe = BUILD / "console_host"
     sources = [FW / "host/console_host.c", MAIN / "console_fs.c", MAIN / "config_edit.c", MAIN / "fs_proto.c", MAIN / "app_settings.c",
-               FW / "components/dms_core/src/dms_config_gen.c", cjson / "cJSON.c"]
-    deps = sources + [MAIN / h for h in ("console_fs.h", "config_edit.h", "fs_proto.h", "app_settings.h", "storage.h", "app_config.h")]
+               MAIN / "buzzer_pattern.c", FW / "components/dms_core/src/dms_config_gen.c", cjson / "cJSON.c"]
+    deps = sources + [MAIN / h for h in ("console_fs.h", "config_edit.h", "fs_proto.h", "app_settings.h", "storage.h", "app_config.h",
+                                         "buzzer_pattern.h", "alerts.h")]
     if exe.is_file() and exe.stat().st_mtime >= max(d.stat().st_mtime for d in deps):
         return exe
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -221,6 +222,21 @@ class ConsoleTest(unittest.TestCase):
         loaded = self.load()
         self.assertEqual((loaded["load"], loaded["rejected"], loaded["invalid"]), (2, len(removed), False))
         self.assertEqual((loaded["driver_side"], loaded["clip_fps"]), (1, 2))
+
+    def test_buzzer_pin_settings(self):
+        r = self.load()
+        self.assertEqual((r["buzzer_gpio"], r["buzzer_active_low"]), (2, 0))       # D1, KY-012 active high
+        for pin in (1, 3, 9, 44, -1):
+            with self.subTest(pin=pin):
+                self.assertEqual(self.dev.set("device.buzzer_gpio", str(pin))["set"], "device.buzzer_gpio")
+                self.assertEqual(self.load()["buzzer_gpio"], pin)
+        # camera, microphone, USB, LED, BOOT, PSRAM pins, D6 (ROM boot log) and non-integers
+        for bad in ("0", "10", "13", "19", "20", "21", "41", "42", "43", "35", "2.5", "100", "-2", '"D1"'):
+            with self.subTest(bad=bad), self.assertRaises(dms_device.DeviceError):
+                self.dev.set("device.buzzer_gpio", bad)
+        self.dev.set("device.buzzer_active_low", "true")
+        self.assertEqual(self.load()["buzzer_active_low"], 1)
+        self.assertEqual(dms_device.check_config({"device": {"buzzer_gpio": 4, "buzzer_active_low": False}}), [])
 
     def test_upload_and_download_are_byte_exact(self):
         rng = random.Random(3)

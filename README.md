@@ -1,9 +1,10 @@
 # Driver monitoring system (deployment stack)
 
-A camera-only driver monitor for the **Seeed XIAO ESP32S3 Sense with its supplied camera**.
-It infers gaze direction from 478 face landmarks and flags prolonged looks away, eye closures,
-and fatigue indicators from blinks, yawns and head nods. No GPS, IMU, external light, buzzer,
-external LED, microphone input, or microSD card is needed or used.
+A camera-only driver monitor for the **Seeed XIAO ESP32S3 Sense with its supplied camera** and a
+**KY-012 active buzzer** soldered to its header (D1). It infers gaze direction from 478 face
+landmarks, flags prolonged looks away, eye closures, and fatigue indicators from blinks, yawns and
+head nods, and sounds them on the buzzer. No GPS, IMU, external light, external LED, microphone
+input, or microSD card is needed or used.
 
 The existing models, per-drive calibration, zone rules, fatigue scoring, event logs and clips
 are retained. The camera-only deployment uses the engine's existing unknown-context policy:
@@ -15,12 +16,12 @@ while parked. A missing face does not put the device to sleep.
 ```
 camera → face + 478 landmarks → gaze network + head / eye / mouth features
        → quality → calibration → zones → distraction / drowsiness / fatigue
-       → built-in LED + USB event output + on-board event logs and clips
+       → KY-012 buzzer + built-in LED + USB event output + on-board event logs and clips
 ```
 
-The built-in LED flags alerts; the board has no speaker or buzzer. Existing `sound` and `audible`
-fields retain the engine's logical alert vocabulary for replay compatibility, not proof of audio
-output. The portable Python/C engine still accepts historical vehicle-context fields for research
+The buzzer sounds each alert tier with its own rhythm (advisory one beep, warning a double beep
+every second, critical fast beeping that speeds up), and the built-in LED is solid while an alert
+sounds. Wiring and sounds: [`PERIPHERALS.md`](firmware/xiao_esp32s3_sense/PERIPHERALS.md). The portable Python/C engine still accepts historical vehicle-context fields for research
 replays; the deployed firmware and live Python camera frontend supply no vehicle sensors.
 
 **→ Hardware installation and flashing: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md).**

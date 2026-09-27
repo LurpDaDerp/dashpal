@@ -3,9 +3,9 @@
 The deployed firmware and live Python camera frontend supply only gaze and landmark-derived
 features (including image quality). Legacy speed/yaw-rate/local-time fields remain in the
 portable ABI for replay, but are NaN on the device. Default unknown-context handling selects the
-existing 3-s budget, enables calibration/alerts and omits turn/night adjustments. Logical sound
-severities map to the board's built-in LED and USB/log events, with no audio hardware. See the
-[camera-only hardware/flash guide](../../xiao_esp32s3_sense/README.md).
+existing 3-s budget, enables calibration/alerts and omits turn/night adjustments. The sound
+severities drive the board's KY-012 active buzzer (one rhythm per tier), mirrored on the built-in
+LED and USB/log events. See the [hardware/flash guide](../../xiao_esp32s3_sense/README.md).
 
 Built as an ESP-IDF component (the dashcam) and as a host shared library (`firmware/host`, for
 the parity tests).  No platform headers, no dynamic allocation: every state lives in caller-owned

@@ -13,7 +13,9 @@
     "clip_quality": 60,
     "clip_fps": 1,
     "log_features": true,
-    "serial_frames": true
+    "serial_frames": true,
+    "buzzer_gpio": 2,
+    "buzzer_active_low": false
   },
   "vehicle": {
     "assumed_speed_kmh": 50

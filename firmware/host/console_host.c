@@ -1,5 +1,5 @@
 /* Host build of the dashcam's USB file / settings console (firmware/xiao_esp32s3_sense/main:
- * console_fs.c, config_edit.c, fs_proto.c, app_settings.c) against a directory standing in for
+ * console_fs.c, config_edit.c, fs_proto.c, app_settings.c, buzzer_pattern.c) against a directory standing in for
  * the flash file system, driven over stdin / stdout exactly like the board's USB port - so
  * tests/test_fw_console.py can run tools/dms_device.py against the device's own code.
  *
@@ -91,9 +91,10 @@ int main(int argc, char **argv)
             app_settings_defaults(&s);
             int applied = app_settings_load(&s);
             printf("{\"load\":%d,\"rejected\":%d,\"invalid\":%s,\"driver_side\":%g,\"sensitivity\":%g,\"buffer_highway_s\":%g,"
-                   "\"gaze_every_n\":%d,\"clip_fps\":%g,\"serial_frames\":%d}\n",
+                   "\"gaze_every_n\":%d,\"clip_fps\":%g,\"serial_frames\":%d,\"buzzer_gpio\":%d,\"buzzer_active_low\":%d}\n",
                    applied, s.keys_rejected, s.invalid ? "true" : "false", s.engine.vehicle.driver_side, s.engine.vehicle.sensitivity,
-                   s.engine.distraction.buffer_highway_s, s.device.gaze_every_n, s.device.clip_fps, s.device.serial_frames);
+                   s.engine.distraction.buffer_highway_s, s.device.gaze_every_n, s.device.clip_fps, s.device.serial_frames,
+                   s.device.buzzer_gpio, s.device.buzzer_active_low);
         } else if (!strcmp(line, "reboot")) {
             printf("{\"ok\":\"rebooting\"}\n");
         } else {

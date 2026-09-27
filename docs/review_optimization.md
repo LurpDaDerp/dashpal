@@ -4,6 +4,8 @@ Deployment note (2026-09-25): camera-only firmware 2.3 removes addon sensor task
 alert/IR outputs. The inference optimizations and historical timing estimates in this review are
 unchanged, and removing addons does not establish a new frame rate. Use the supplied Sense camera,
 built-in LED and USB; see the [installation guide](../firmware/xiao_esp32s3_sense/README.md).
+Firmware 2.4 (2026-09-27) adds the KY-012 buzzer: one GPIO toggled by the existing 100 Hz alerts
+task on core 0, so the pipeline core and these timings are unaffected.
 
 Reviewed 2026-09-12 against the tree as built in `firmware/xiao_esp32s3_sense/build`
 (ESP-IDF v5.5, `xtensa-esp32s3-elf-gcc` 14.2.0, esp-tflite-micro 1.4.0, esp-nn 1.3.2,

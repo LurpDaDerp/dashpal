@@ -1,5 +1,6 @@
-/* Built-in LED patterns and BOOT button, driven by a 100 Hz task on core 0.
- * Sound names retain the core's severity vocabulary; this device has no audio output. */
+/* Driver-facing outputs: the KY-012 active buzzer (four alert tiers + system sounds), the built-in
+ * LED patterns and the BOOT button, all run by one 100 Hz task on core 0.  Every call here is
+ * non-blocking and safe from any task. */
 #ifndef ALERTS_H
 #define ALERTS_H
 #include <stdbool.h>
@@ -8,14 +9,16 @@
 extern "C" {
 #endif
 
+/* Rhythms in buzzer_pattern.c; the KY-012 has one fixed tone, so only the rhythm differs. */
 typedef enum {
     SOUND_NONE = 0,
-    SOUND_CHIME,      /* tier 1 advisory */
-    SOUND_WARNING,    /* tier 2 warning */
-    SOUND_CRITICAL,   /* tier 3 critical */
-    SOUND_SYSTEM,     /* calibration / system notice */
-    SOUND_BOOT,
-    SOUND_TAG_ACK,
+    SOUND_CHIME,      /* tier 1 advisory: one 150-ms beep */
+    SOUND_WARNING,    /* tier 2, continuous: double beep every 1 s */
+    SOUND_CRITICAL,   /* tier 3, continuous: fast beeping, faster every 2 s (2.5 -> 10 beeps/s) */
+    SOUND_SYSTEM,     /* one 400-ms beep: calibration done */
+    SOUND_BOOT,       /* three blips: monitoring started */
+    SOUND_TAG_ACK,    /* two clicks: a button press was registered */
+    SOUND_TEST,       /* "beep" console command: tiers 1, 2 and 3 in turn (~4.7 s); plays even when muted */
     SOUND_COUNT
 } sound_t;
 
@@ -33,17 +36,25 @@ typedef enum {
 
 typedef enum { BUTTON_NONE = 0, BUTTON_SHORT, BUTTON_LONG } button_event_t;
 
-/* Configure only GPIO21 (LED) and GPIO0 (BOOT). Returns 0 or -1 on task failure. */
-int alerts_init(void);
+/* Built-in LED (GPIO21), BOOT button (GPIO0) and the buzzer signal pin (buzzer_gpio, -1 = no
+ * buzzer, otherwise a pin buzzer_gpio_ok() accepts; active_low for a module that sounds when its
+ * pin is LOW).  Returns 0, or -1 when the task could not start. */
+int alerts_init(int buzzer_gpio, bool buzzer_active_low);
+int alerts_buzzer_gpio(void);   /* -1 = none */
 
-/* WARNING / CRITICAL hold the LED on; NONE restores the current status pattern. */
+/* Continuous tier sounds (SOUND_WARNING / SOUND_CRITICAL; SOUND_NONE stops).  Idempotent: calling
+ * it every frame with the same sound keeps the rhythm running without restarting it.  While
+ * either plays the LED is solid (unless muted). */
 void alerts_set_continuous(sound_t s);
-/* One-shot advisory / system indication: hold the LED on for 1.5 s. */
+/* One-shot sounds (CHIME / SYSTEM / BOOT / TAG_ACK / TEST): queued (up to 4) behind the current
+ * one-shot, held while a WARNING plays (dropped if still waiting after 5 s), never played during
+ * CRITICAL.  Also holds the LED on for APP_ALERT_LED_HOLD_MS. */
 void alerts_play_once(sound_t s);
-/* Dispatch a logical severity to its continuous or one-shot LED indication. */
+/* Dispatch: WARNING / CRITICAL / NONE -> alerts_set_continuous, the rest -> alerts_play_once. */
 void alerts_play(sound_t s);
 sound_t alerts_continuous(void);
-/* Shadow mode: engine and logging continue; suppress the LED alert override. */
+/* Shadow mode: the engine keeps running (and the caller keeps logging) but the buzzer stays
+ * silent and the LED shows no alert override. */
 void alerts_set_muted(bool muted);
 bool alerts_muted(void);
 
@@ -54,7 +65,7 @@ void alerts_set_led(led_mode_t mode);
  * released between 1 and 3 s is ignored.  Poll from the pipeline loop between frames. */
 button_event_t alerts_button_poll(void);
 
-/* Turn the built-in LED off and hold it off through deep sleep. */
+/* Silence the buzzer, turn the LED off, and hold both pins in that state through deep sleep. */
 void alerts_prepare_sleep(void);
 
 #ifdef __cplusplus

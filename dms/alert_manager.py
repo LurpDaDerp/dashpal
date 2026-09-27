@@ -1,7 +1,7 @@
 """Alert manager (spec "Alert policy", "Anti-annoyance rules", D4 and the no-return half of F3).
 
-Four tiers: 0 log, 1 advisory (one chime), 2 warning (two-tone beep every 1 s), 3 critical (loud
-rising tone, louder every 2 s).  A distraction warning stops the instant the gaze is back on the
+Four tiers: 0 log, 1 advisory (one short beep), 2 warning (double beep every 1 s), 3 critical (fast
+continuous beeping, faster every 2 s) - the KY-012 buzzer's rhythms (firmware buzzer_pattern.c).  A distraction warning stops the instant the gaze is back on the
 forward road; a fatigue warning plays its pattern for a few seconds; a critical alert stops once
 the eyes are open and on the road for 1 s.  Safety-critical alerts are never rate-limited;
 advisories are (one per type per 10 min).  During the first minute of driving only Tier 3 and

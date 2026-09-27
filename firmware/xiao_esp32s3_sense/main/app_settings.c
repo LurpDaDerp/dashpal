@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "buzzer_pattern.h"
 #include "cJSON.h"
 #include "esp_log.h"
 #include "storage.h"
@@ -30,6 +31,8 @@ void app_settings_defaults(app_settings_t *s)
     d->clip_fps = 1.0;              /* clips are evidence, not video: 1 JPEG/s keeps a 15 s clip ~150 KB of flash */
     d->log_features = 1;
     d->serial_frames = 1;
+    d->buzzer_gpio = APP_BUZZER_GPIO;
+    d->buzzer_active_low = APP_BUZZER_ACTIVE_LOW;
 }
 
 /* the spec's short install names */
@@ -60,6 +63,11 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "clip_fps")) d->clip_fps = v > 0.0 ? v : 1.0;
     else if (!strcmp(key, "log_features")) d->log_features = v != 0.0;
     else if (!strcmp(key, "serial_frames")) d->serial_frames = v != 0.0;
+    else if (!strcmp(key, "buzzer_gpio")) {
+        if (!(v >= -1.0 && v <= 48.0) || v != floor(v) || (v != -1.0 && !buzzer_gpio_ok((int)v))) return -1;   /* camera / mic / USB / LED / BOOT pins */
+        d->buzzer_gpio = (int)v;
+    }
+    else if (!strcmp(key, "buzzer_active_low")) d->buzzer_active_low = v != 0.0;
     else return -1;
     return 0;
 }

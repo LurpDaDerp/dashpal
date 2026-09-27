@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "alerts.h"
 #include "app_config.h"
 #include "app_settings.h"
 #include "console_fs.h"
@@ -22,7 +23,7 @@ static const char *TAG = "serial";
 typedef struct { serial_cmd_t cmd; } cmd_msg_t;
 static QueueHandle_t s_cmds = NULL;
 
-static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"sleep\",\"reboot\"";
+static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\"";
 
 /* ---- the file / settings console on the flash file system (console_fs.c) ---- */
 static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
@@ -76,6 +77,18 @@ static void reader_task(void *arg)
         else if (!strcmp(line, "unmute")) m.cmd = CMD_UNMUTE;
         else if (!strcmp(line, "sleep")) m.cmd = CMD_SLEEP;
         else if (!strcmp(line, "summary")) m.cmd = CMD_SUMMARY;
+        else if (!strcmp(line, "beep")) {
+            /* here, not in the pipeline loop: the wiring check works while the pipeline is halted */
+            int gpio = alerts_buzzer_gpio();
+            sound_t cont = alerts_continuous();
+            if (gpio >= 0 && cont == SOUND_NONE) alerts_play_once(SOUND_TEST);
+            printf("{\"ok\":\"beep\",\"buzzer_gpio\":%d,\"played\":%d,\"note\":\"%s\"}\n", gpio,
+                   gpio >= 0 && cont == SOUND_NONE,
+                   gpio < 0 ? "no buzzer configured (device.buzzer_gpio)"
+                   : cont != SOUND_NONE ? "an alert is sounding: that is the buzzer"
+                   : "tier 1, tier 2, tier 3 over ~5 s (also when muted)");
+            continue;
+        }
         else if (!strcmp(line, "reboot")) {
             /* here, not in the pipeline loop: it must work while the pipeline is halted or slow */
             printf("{\"ok\":\"rebooting\"}\n");

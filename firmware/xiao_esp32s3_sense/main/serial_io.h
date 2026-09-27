@@ -1,6 +1,7 @@
 /* USB-Serial-JTAG console: one JSON line per frame and per event out, text commands in - the
  * engine commands below plus the file / settings commands of console_fs.h (ls, get, put, rm,
- * config, set, unset, defaults) and "reboot" (flush the logs, restart: applies config.json edits),
+ * config, set, unset, defaults), "beep" (play every buzzer tier once: a wiring check) and "reboot"
+ * (flush the logs, restart: applies config.json edits),
  * all served by the console task itself, so they work even while the pipeline is halted. */
 #ifndef SERIAL_IO_H
 #define SERIAL_IO_H
@@ -18,7 +19,7 @@ typedef enum {
     CMD_CALIB,      /* "calib": restart the road-centre calibration (= button long press) */
     CMD_TAG,        /* "tag": the last alert was wrong (= button short press) */
     CMD_STATS,      /* "stats": memory, flash storage, camera-only mode */
-    CMD_MUTE,       /* "mute" / "unmute": shadow mode (alerts computed and logged, never sounded) */
+    CMD_MUTE,       /* "mute" / "unmute": shadow mode (alerts computed and logged; buzzer silent) */
     CMD_UNMUTE,
     CMD_SLEEP,      /* "sleep": end the trip and deep-sleep now */
     CMD_SUMMARY,    /* "summary": print the trip summary */

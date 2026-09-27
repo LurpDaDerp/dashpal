@@ -3,8 +3,8 @@
  * camera (OV2640) -> BlazeFace int8 + Face Mesh V2 int8 (TFLM / ESP-NN, pipeline.cc) -> 478
  * landmarks -> dms_frontend (gaze network in C, landmark head pose, eyes, mouth, face signature)
  * -> dms_core (road-centre calibration,
- * zones, distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> on-board LED /
- * logs and event clips on the on-board flash (no microSD card) / USB-serial JSON
+ * zones, distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> KY-012 buzzer +
+ * on-board LED / logs and event clips on the on-board flash (no microSD card) / USB-serial JSON
  * and file / settings commands.  Board setup and wiring: ../README.md. */
 #include <inttypes.h>
 #include <math.h>
@@ -35,7 +35,7 @@
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 2.3 (camera-only, on-board flash, fresh calibration per drive)"
+#define FIRMWARE_VERSION "dms-core 2.4 (camera + KY-012 buzzer, on-board flash, fresh calibration per drive)"
 
 static app_settings_t s_settings;
 static gazenet_t *s_net = nullptr;
@@ -137,11 +137,12 @@ static void handle_commands(double t)
             storage_get_stats(&ss); clips_get_stats(&cs);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
                    "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,"
-                   "\"sensor_mode\":\"camera_only\",\"clips\":%u,"
+                   "\"sensor_mode\":\"camera_only\",\"buzzer_gpio\":%d,\"muted\":%d,\"clips\":%u,"
                    "\"temp\":%.1f,\"reset\":\"%s\",\"wake\":\"%s\"}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
-                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, (unsigned)cs.clips_written, power_temperature_c(),
+                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), s_muted ? 1 : 0,
+                   (unsigned)cs.clips_written, power_temperature_c(),
                    power_reset_reason_str(), power_wakeup_cause_str());
             break;
         }
@@ -236,8 +237,7 @@ static void pipeline_task(void *arg)
         int64_t t2 = esp_timer_get_time();
         dms_frontend_set_openness(s_fe, out.openness);
 
-        /* Built-in LED: warning/critical state plus a one-shot advisory indication.
-         * Sound enums remain the engine severity vocabulary; no speaker is fitted. */
+        /* KY-012 buzzer + LED: the warning / critical rhythm while the engine requests it, one beep per advisory */
         alerts_set_continuous(out.sound == DMS_SOUND_CRITICAL ? SOUND_CRITICAL : out.sound == DMS_SOUND_WARNING ? SOUND_WARNING : SOUND_NONE);
         if (out.chime) alerts_play_once(SOUND_CHIME);
         alerts_set_led(led_for(&out, overheated));
@@ -292,14 +292,14 @@ extern "C" void app_main(void)
     log_heap("boot");
     if (serial_io_init() != 0) ESP_LOGW(TAG, "serial commands unavailable");
     storage_init(nullptr);
-    if (alerts_init() != 0) ESP_LOGW(TAG, "alerts unavailable");
-    alerts_set_led(LED_BOOT);
 
     app_settings_defaults(&s_settings);
     app_settings_load(&s_settings);
     const app_device_t *dev = &s_settings.device;
     s_muted = s_settings.engine.alerts.shadow_mode != 0.0;
-    alerts_set_muted(s_muted);
+    alerts_set_muted(s_muted);   /* before the task starts: a shadow-mode boot never beeps */
+    if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0) != 0) ESP_LOGW(TAG, "alerts unavailable");
+    alerts_set_led(LED_BOOT);
 
     if (dev->clips) {
         clips_init(0, (float)dev->clip_pre_s, (float)dev->clip_post_s);
