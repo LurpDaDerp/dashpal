@@ -225,8 +225,8 @@ class ConsoleTest(unittest.TestCase):
 
     def test_buzzer_pin_settings(self):
         r = self.load()
-        self.assertEqual((r["buzzer_gpio"], r["buzzer_active_low"]), (2, 0))       # D1, KY-012 active high
-        for pin in (1, 3, 9, 44, -1):
+        self.assertEqual((r["buzzer_gpio"], r["buzzer_active_low"]), (1, 0))       # D0, KY-012 active high
+        for pin in (2, 3, 9, 44, -1, 1):
             with self.subTest(pin=pin):
                 self.assertEqual(self.dev.set("device.buzzer_gpio", str(pin))["set"], "device.buzzer_gpio")
                 self.assertEqual(self.load()["buzzer_gpio"], pin)

@@ -10,7 +10,7 @@ Follow [the installation guide](README.md#3-flash-the-firmware).
 | Camera | Face detection, 478 landmarks, gaze direction, head pose, eye/mouth features, image quality and event clips |
 | ESP32-S3 + 8 MB PSRAM | All inference and decision rules locally |
 | 8 MB flash | Firmware, models, settings, logs and clips; same partition layout |
-| **KY-012 active buzzer, D1 / GPIO2** | Audible alerts: one rhythm per alert tier, plus boot / calibration / button sounds |
+| **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per alert tier, plus boot / calibration / button sounds |
 | GPIO21 user LED, active low | Status patterns; solid while an alert sounds |
 | GPIO0 BOOT button | Short press tags an alert; 3-s press recalibrates; wake after explicit sleep |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
@@ -20,8 +20,8 @@ Follow [the installation guide](README.md#3-flash-the-firmware).
 
 | KY-012 pin | XIAO ESP32S3 pin |
 |---|---|
-| `S` (signal) | **D1** (GPIO2) |
-| middle (`+`) | **3V3** (unused on most KY-012 boards; harmless either way) |
+| `S` (signal) | **D0** (GPIO1) |
+| middle (`+`) | not connected (unused on a standard KY-012; if yours needs it, **3V3**) |
 | `-` | **GND** |
 
 The KY-012's buzzer is fed from its `S` pin, so the firmware switches that pin fully on or off at
@@ -44,7 +44,7 @@ terminal) plays tier 1, tier 2 and tier 3 in turn (~5 s), even in shadow mode. T
 pin in use.
 
 **Soldered to another pin?** Any of D0–D5 or D7–D10 works; set its GPIO number and reboot:
-`python tools/dms_device.py set device.buzzer_gpio 1` (D0 = 1, D1 = 2, D2 = 3, D3 = 4, D4 = 5,
+`python tools/dms_device.py set device.buzzer_gpio 2` (D0 = 1, D1 = 2, D2 = 3, D3 = 4, D4 = 5,
 D5 = 6, D7 = 44, D8 = 7, D9 = 8, D10 = 9). D6 (GPIO43) is refused: the chip's boot ROM prints on
 it at every reset, which would chirp the buzzer. `device.buzzer_gpio -1` disables the buzzer.
 

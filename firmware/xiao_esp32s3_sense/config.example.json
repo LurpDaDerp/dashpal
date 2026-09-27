@@ -14,7 +14,7 @@
     "clip_fps": 1,
     "log_features": true,
     "serial_frames": true,
-    "buzzer_gpio": 2,
+    "buzzer_gpio": 1,
     "buzzer_active_low": false
   },
   "vehicle": {

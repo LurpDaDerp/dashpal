@@ -1,7 +1,7 @@
 # Driver monitoring system (deployment stack)
 
 A camera-only driver monitor for the **Seeed XIAO ESP32S3 Sense with its supplied camera** and a
-**KY-012 active buzzer** soldered to its header (D1). It infers gaze direction from 478 face
+**KY-012 active buzzer** soldered to its header (D0). It infers gaze direction from 478 face
 landmarks, flags prolonged looks away, eye closures, and fatigue indicators from blinks, yawns and
 head nods, and sounds them on the buzzer. No GPS, IMU, external light, external LED, microphone
 input, or microSD card is needed or used.

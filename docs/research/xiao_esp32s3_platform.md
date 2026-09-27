@@ -1,7 +1,7 @@
 # XIAO ESP32S3 Sense firmware research memo (MediaPipe face landmarks + ~870k-param transformer on-device)
 
 Current deployment (2026-09-27): firmware 2.4 requires the XIAO ESP32S3 Sense with its supplied
-camera, a KY-012 active buzzer on header D1 (GPIO2) and USB power. Its microphone and microSD slot
+camera, a KY-012 active buzzer on header D0 (GPIO1) and USB power. Its microphone and microSD slot
 are unused. Alerts sound on the buzzer and show on the built-in GPIO21 LED and USB/flash events;
 GPIO0 BOOT handles control and explicit sleep wake. No GPS, IMU, external status light or IR
 hardware is supported. The research notes below preserve
@@ -44,9 +44,9 @@ GPIO21, **active-LOW**. Seeed getting-started: the LED "will only turn off when 
 
 ### Header GPIOs
 
-The firmware configures one header GPIO: the KY-012 buzzer's signal pin, D1 / GPIO2 by default
+The firmware configures one header GPIO: the KY-012 buzzer's signal pin, D0 / GPIO1 by default
 (`device.buzzer_gpio`: D0–D5, D7–D10 accepted; D6 / GPIO43 refused because the ROM bootloader prints
-on it at reset). GPIO2 is not a strapping pin (the S3 straps are GPIO0, 3, 45, 46). D8–D10 are the
+on it at reset). GPIO1 is not a strapping pin (the S3 straps are GPIO0, 3, 45, 46). D8–D10 are the
 microSD SPI lines, free while the slot is empty. Leave the other pins unconnected; no board jumpers
 need to be cut. The on-board LED and BOOT button provide status and control.
 

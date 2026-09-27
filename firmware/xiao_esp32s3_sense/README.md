@@ -40,8 +40,8 @@ unchanged; camera orientation, frame timing and optical accuracy still need hard
 ## 2. Hardware setup
 
 With power disconnected, seat the Sense camera board and check its camera connection. Solder the
-KY-012: `S` → **D1**, middle → **3V3**, `-` → **GND**. Connect USB-C to the computer. The firmware
-uses the camera pins, native USB, the buzzer pin (D1 / GPIO2 by default), the on-board active-low
+KY-012: `S` → **D0**, `-` → **GND** (the middle pin is unused on a standard KY-012). Connect USB-C to the computer. The firmware
+uses the camera pins, native USB, the buzzer pin (D0 / GPIO1 by default), the on-board active-low
 LED (GPIO21), and the on-board BOOT button (GPIO0). If the buzzer is on another header pin, set
 `device.buzzer_gpio` (section 4). See [`PERIPHERALS.md`](PERIPHERALS.md) for the wiring, the pin
 choices and every buzzer sound.
@@ -76,7 +76,7 @@ then press **RESET**.  On Windows, if no COM port appears, install Espressif's U
 The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, open the USB console at 115200 baud and check the firmware banner says
 `dms-core 2.4 (camera + KY-012 buzzer, ...)`, a `{"ready":1,...}` line appears after the buzzer's three
-boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":2` and `"storage":1`.
+boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays tier 1, 2 and 3 in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
 During an upgrade, leave the browser's erase option off to retain existing settings and logs.
@@ -152,12 +152,12 @@ refused. Device settings:
 | `clips`, `clip_pre_s`, `clip_post_s` | on, 10, 5 | dashcam clips around every warning / critical alert |
 | `clip_fps`, `clip_quality` | 1, 60 | JPEGs per second in a clip and their quality (a 15 s clip ≈ 150 KB of flash) |
 | `log_features`, `serial_frames` | on, on | the feature log; the per-frame JSON on USB |
-| `buzzer_gpio` | 2 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
+| `buzzer_gpio` | 1 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
 | `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
 
 ### Upgrading from firmware 2.3 or earlier
 
-2.4 adds the buzzer: solder it to D1 (or set `device.buzzer_gpio`). Existing settings load unchanged.
+2.4 adds the buzzer: solder it to D0 (or set `device.buzzer_gpio`). Existing settings load unchanged.
 
 Normal flashing preserves `config.json`, logs and clips. Old `device.gps_baud`,
 `device.speed_override_kmh`, `device.sleep_after_s`, `device.ir_mode`, `device.ir_on_below`, and

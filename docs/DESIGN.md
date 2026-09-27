@@ -14,7 +14,7 @@ landmark features, decision rules, clips and storage layout are retained. Instal
 upgrade steps are in [the firmware guide](../firmware/xiao_esp32s3_sense/README.md).
 
 **Deployment revision 2.4 (2026-09-27): KY-012 buzzer.** A KY-012 active buzzer module on header
-pin D1 (GPIO2, `device.buzzer_gpio`) sounds the engine's alert tiers. The engine, models and
+pin D0 (GPIO1, `device.buzzer_gpio`) sounds the engine's alert tiers. The engine, models and
 thresholds are unchanged; only the output stage (`alerts.c`, `buzzer_pattern.c`) changed.
 
 Historical speed-aware rules and measurements below describe the portable engine's replay
