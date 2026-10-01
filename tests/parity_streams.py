@@ -261,6 +261,15 @@ def build_warmup_d1() -> Stream:
 
 
 # ------------------------------------------------------------------ drowsiness
+def build_warmup_microsleep() -> Stream:
+    """A microsleep 20 s into the drive: inside the warm-up, before the gaze calibration."""
+    d = Driver(fps=100.0, speed=60.0, seed=3, noise=0.0, blinks=False)
+    d.road(20.0)
+    d.closure(1.3)
+    d.road(10.0)
+    return _stream(d)
+
+
 def build_closure(seconds, openness=0.02, speed=60.0, head=None, pitch=0.0) -> Stream:
     d = calibrated_driver(speed=speed)
     d.hold(seconds, openness=openness, speed=speed, head=head, pitch=pitch)
@@ -583,6 +592,7 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("turn", build_turn()),
         ("look_back", build_look_back()),
         ("warmup_d1", build_warmup_d1()),
+        ("warmup_microsleep", build_warmup_microsleep()),
     ]
     for args in ((0.99,), (1.01,), (6.2,), (5.0,), (10.0, 0.4), (1.5, 0.02, 15.0), (1.3,)):
         out.append((f"closure{args}", build_closure(*args)))

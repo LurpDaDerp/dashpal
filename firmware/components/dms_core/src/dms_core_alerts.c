@@ -32,7 +32,11 @@ static void voice(dms_alerts_t *a, const dms_config_t *cfg, dms_event_t *e, doub
         e->audible = 0;
         return;
     }
-    if (warmup && (tier == 1 || tier == 2) && e->type != DMS_EV_LONG_GLANCE) {
+    /* the warm-up silences the gaze-based advisories and warnings, except D1; the tiredness alerts
+     * (eye closure, yawns, nods: no gaze) sound during it */
+    int warmup_audible = e->type == DMS_EV_LONG_GLANCE || e->type == DMS_EV_FATIGUE_EARLY || e->type == DMS_EV_FATIGUE_DROWSY ||
+                         e->type == DMS_EV_FATIGUE_SEVERE;
+    if (warmup && (tier == 1 || tier == 2) && !warmup_audible) {
         e->audible = 0;
         return;
     }

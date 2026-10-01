@@ -221,6 +221,21 @@ class TestDistraction(unittest.TestCase):
         self.assertTrue(outs[-1].warmup)
 
 
+    def test_tiredness_sounds_during_warmup(self):
+        """Eye-closure tiredness alerts do not wait for the gaze warm-up / calibration."""
+        core, outs = run(ps.build_warmup_microsleep().frames)
+        m = events(outs, "MICROSLEEP")
+        self.assertEqual(len(m), 1)
+        self.assertTrue(m[0].audible)
+        at = next(o for o in outs if any(e.type.value == "MICROSLEEP" for e in o.events))
+        self.assertTrue(at.warmup)
+        self.assertFalse(at.calibrated)
+        drowsy = events(outs, "FATIGUE_DROWSY")
+        self.assertEqual(len(drowsy), 1)          # F1 holds the fatigue level at DROWSY
+        self.assertTrue(drowsy[0].audible)
+        self.assertTrue(any(o.sound == SOUND_WARNING for o in outs if o.t > m[0].t))
+
+
 class TestDrowsiness(unittest.TestCase):
     def _closure(self, seconds, openness=0.02, speed=60.0, head=None, pitch=0.0):
         return run(ps.build_closure(seconds, openness, speed, head, pitch).frames)
