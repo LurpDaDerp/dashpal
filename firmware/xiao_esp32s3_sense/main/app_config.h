@@ -78,8 +78,11 @@
 #define APP_CONSOLE_TASK_PRIORITY 3    /* USB commands (and the file transfers they run) */
 
 /* --- memory --- */
-#define APP_DETECTOR_ARENA_BYTES  (576 * 1024)    /* host TFLM (same planner): 475,488 bytes used after tools/prune_tflite.py (was 2,474,608 with dangling tensors) + 20 % */
-#define APP_MESH_ARENA_BYTES      (1088 * 1024)   /* host TFLM: 890,768 bytes used after pruning (was 2,509,024) + 20 % */
+/* TFLM arenas are measured on the device (tflm_models.cc): a probe arena of at most this size, then
+ * the bytes the interpreter really used plus the margin.  The host planner (reference kernels:
+ * detector 475,488, mesh 890,768 bytes) does not see ESP-NN's scratch buffers. */
+#define APP_TFLM_PROBE_ARENA_BYTES  (4096 * 1024)
+#define APP_TFLM_ARENA_MARGIN_BYTES (4 * 1024)
 /* PSRAM kept free when deciding to copy the gaze weights out of flash: the camera frame buffer
  * (600 KB), the engine (0.5 MB), its front end and headroom */
 #define APP_PSRAM_RESERVE_BYTES   (2048 * 1024)

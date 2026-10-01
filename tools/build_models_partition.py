@@ -4,7 +4,7 @@
 Layout (little-endian; read by firmware/xiao_esp32s3_sense/main/models_store.c):
     header  64 B : magic "DMSM", uint32 version 1, uint32 count, uint32 header_size 64,
                    uint32 entry_size 64, uint32 total_size, 40 B reserved
-    entries 64 B : char name[32], uint32 offset (from the partition start), uint32 size, sha256[:24]
+    entries 64 B : char name[32] (the first 31 bytes of the file name), uint32 offset (from the partition start), uint32 size, sha256[:24]
     data         : each file 16-byte aligned
 Default output: firmware/release/models_partition.bin, flashed at MODELS_OFFSET (partitions.csv).
 """
@@ -37,6 +37,11 @@ def pack(files: list[Path]) -> tuple[bytes, list[dict]]:
     data_start = header_size + entry_size * len(files)
     data_start = (data_start + 15) & ~15
     blobs, entries, offset = [], [], data_start
+    # A name is stored in at most 31 bytes; the firmware (models_store.c) matches a longer name on
+    # those 31 bytes, so two names must never share them.
+    stored = [f.name.encode()[:31] for f in files]
+    if len(set(stored)) != len(stored):
+        raise SystemExit(f"model file names collide in their first 31 bytes: {[f.name for f in files]}")
     for f in files:
         raw = f.read_bytes()
         digest = hashlib.sha256(raw).digest()

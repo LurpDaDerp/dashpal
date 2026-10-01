@@ -48,7 +48,7 @@ choices and every buzzer sound.
 
 ## 3. Flash the firmware
 
-The 2.5 release is one merged image (6.7 MB): bootloader, partition table, application and the models
+The 2.5.1 release is one merged image (6.7 MB): bootloader, partition table, application and the models
 partition (the int8 detector and mesh and the float16 gaze weights).  It ends before the storage
 partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
@@ -76,7 +76,7 @@ then press **RESET**.  On Windows, if no COM port appears, install Espressif's U
 The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, run `python tools/dms_device.py monitor` (or open the USB console at 115200 baud and
 type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
-`boot complete`) under the firmware banner `dms-core 2.5 (camera + KY-012 buzzer, ...)`, a
+`boot complete`) under the firmware banner `dms-core 2.5.1 (camera + KY-012 buzzer, ...)`, a
 `{"ready":1,...}` line appears after the buzzer's three boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays tier 1, 2 and 3 in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
@@ -159,7 +159,10 @@ refused. Device settings:
 ### Upgrading from firmware 2.4
 
 2.5 adds the human-readable progress log on the USB console (section 8) and the slow-blink error
-LED. Nothing to configure.
+LED. Nothing to configure.  2.5.1 fixes two faults that halted 2.4 / 2.5 at boot step 6 (face
+models): the face detector's TFLM arena was sized on the host and is too small on the chip (it is
+now measured at boot), and the face-mesh file name was not found in the models partition.  Flash
+the merged image.
 
 ### Upgrading from firmware 2.3 or earlier
 
@@ -382,6 +385,9 @@ where it stopped.
   image) or another program holds the port.
 * **LED slow blink (1 s on / 1 s off)** — halted or camera failing: `log` gives the `HALTED ...` or
   `camera: ... failed` line with the fix.
+* **`HALTED at boot step 6/10 (face detector and face mesh models)`** on 2.4 / 2.5 — flash 2.5.1.
+  On 2.5.1 the `tflm:` line above it names the model and the TFLM reason (`TFLM: Failed to
+  allocate ... missing: N` = out of PSRAM; `Didn't find op` = a model / firmware mismatch).
 
 * **Reboots when the camera starts / on engine start** — a weak USB supply; use a better adapter or
   cable; `trip.json` says `"brownout":true`.

@@ -389,6 +389,12 @@ outputs, appendix A.4).  That is 3.45 MB of PSRAM back; set `APP_DETECTOR_ARENA_
 512 KB and `APP_MESH_ARENA_BYTES` to 960 KB afterwards.  Also right-size the check in
 `tflm_host_check.py` so this cannot regress (assert arena_used < 1.1 × the live peak).
 
+*Superseded (firmware 2.5):* the host planner runs the reference kernels and does not see the
+scratch buffers ESP-NN's optimized kernels request in the arena; on the ESP32-S3 the detector
+uses 602,784 B (> 576 KB, so the fixed arena halted the boot) and the mesh 1,007,512 B.  The
+firmware now measures the arenas at boot (`tflm_models.cc`: a probe arena, then the bytes used
++ 4 KB) and the two constants are gone.
+
 ### 3.3 The float32 regression head — bandwidth, placement, precision
 
 The head is one 2 × 2 × 128 → 1434 convolution = 734 k MACs and 2.94 MB of float32 weights

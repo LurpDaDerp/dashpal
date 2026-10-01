@@ -38,7 +38,7 @@
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 2.5 (camera + KY-012 buzzer, on-board flash, fresh calibration per drive, console progress log)"
+#define FIRMWARE_VERSION "dms-core 2.5.1 (camera + KY-012 buzzer, on-board flash, fresh calibration per drive, console progress log)"
 
 static app_settings_t s_settings;
 static gazenet_t *s_net = nullptr;
@@ -309,8 +309,10 @@ static void pipeline_task(void *arg)
             prev_quality = out.quality;
         }
         if (out.calib_status != prev_cal) {
-            ESP_LOGI(TAG, "calibration: %s -> %s (%.0f%%)", prev_cal < 0 ? "start" : CAL_TXT[prev_cal & 3], CAL_TXT[out.calib_status & 3],
-                     out.calib_progress * 100.0);
+            if (prev_cal < 0)
+                ESP_LOGI(TAG, "calibration: %s (%.0f%%)", CAL_TXT[out.calib_status & 3], out.calib_progress * 100.0);
+            else
+                ESP_LOGI(TAG, "calibration: %s -> %s (%.0f%%)", CAL_TXT[prev_cal & 3], CAL_TXT[out.calib_status & 3], out.calib_progress * 100.0);
             prev_cal = out.calib_status;
         }
         if (led != prev_led) {
@@ -326,9 +328,10 @@ static void pipeline_task(void *arg)
 
         for (int i = 0; i < out.n_events; ++i) {
             const dms_event_t *e = &out.events[i];
-            ESP_LOGI(TAG, "event %s: tier %d%s%s - %s", (e->type >= 0 && e->type < DMS_EVENT_COUNT) ? DMS_EVENT_NAMES[e->type] : "?", e->tier,
-                     e->audible ? ", audible" : "", e->clip && dev->clips ? ", clip saved" : "",
-                     (e->type >= 0 && e->type < DMS_EVENT_COUNT) ? DMS_EVENT_MESSAGE[e->type] : "");
+            const bool known = e->type >= 0 && e->type < DMS_EVENT_COUNT;
+            const char *msg = known ? DMS_EVENT_MESSAGE[e->type] : "";
+            ESP_LOGI(TAG, "event %s: tier %d%s%s%s%s", known ? DMS_EVENT_NAMES[e->type] : "?", e->tier, e->audible ? ", audible" : "",
+                     e->clip && dev->clips ? ", clip saved" : "", msg[0] ? " - " : "", msg);
             serial_io_print_event(e);
             trip_log_event(e, -1.0);
             if (e->clip && dev->clips) clips_request(DMS_EVENT_NAMES[e->type], e->t);
