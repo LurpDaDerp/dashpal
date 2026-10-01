@@ -33,12 +33,13 @@
 #include "power.h"
 #include "serial_io.h"
 #include "status_log.h"
+#include "stream.h"
 #include "storage.h"
 #include "tflm_models.h"
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 2.5.1 (camera + KY-012 buzzer, on-board flash, fresh calibration per drive, console progress log)"
+#define FIRMWARE_VERSION "dms-core 2.6 (camera + KY-012 buzzer, on-board flash, fresh calibration per drive, console progress log, USB camera viewer)"
 
 static app_settings_t s_settings;
 static gazenet_t *s_net = nullptr;
@@ -157,6 +158,7 @@ static void handle_commands(double t)
 /* ---------------------------------------------------------------- the frame loop */
 static const char *const QUALITY_TXT[] = {"TRACKING (face and eyes readable)", "HEAD_ONLY (face found, eyes not readable)",
                                            "LOST (no face in view)"};
+static const char *const QUALITY_NAME[] = {"TRACKING", "HEAD_ONLY", "LOST"};
 static const char *const CAL_TXT[] = {"NONE", "PROVISIONAL", "CALIBRATED", "LOW_CONFIDENCE"};
 static const char *const SOUND_TXT[] = {"none", "chime", "warning", "critical"};
 static const char *const LED_TXT[LED_MODE_COUNT] = {
@@ -223,6 +225,7 @@ static void pipeline_task(void *arg)
     int prev_quality = -1, prev_cal = -1, prev_sound = DMS_SOUND_NONE;
     led_mode_t prev_led = LED_BOOT;
     int cam_fails = 0;
+    stream_mode_t prev_stream = STREAM_OFF;
     double status_t = -1e9, status_window_t = 0.0;
     uint32_t status_frames = 0;
     ESP_LOGI(TAG, "pipeline running on core %d: camera -> face detector -> face mesh -> gaze network -> engine -> buzzer / LED / logs",
@@ -257,6 +260,26 @@ static void pipeline_task(void *arg)
             status_log_frame_done(frame_index);
             esp_camera_fb_return(fb);
             vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+
+        /* the PC viewer's camera preview (stream.h): monitoring pauses, the bare camera goes out */
+        const stream_mode_t sm = stream_mode();
+        if (sm != prev_stream) {
+            if (sm == STREAM_PREVIEW) {
+                ESP_LOGW(TAG, "monitoring PAUSED: camera preview for the USB viewer (no alerts until it ends)");
+            } else if (prev_stream == STREAM_PREVIEW) {
+                ESP_LOGI(TAG, "monitoring resumed after the camera preview");
+                pipeline_reset();
+            }
+            prev_stream = sm;
+        }
+        if (sm == STREAM_PREVIEW) {
+            alerts_set_continuous(SOUND_NONE);
+            stream_offer(fb, nullptr);
+            status_log_frame_done(frame_index);
+            esp_camera_fb_return(fb);
+            vTaskDelay(1);
             continue;
         }
 
@@ -302,6 +325,32 @@ static void pipeline_task(void *arg)
         led_mode_t led = led_for(&out, overheated);
         alerts_set_led(led);
         status_log_stage("logs and outputs");
+
+        /* the PC viewer's stream: this frame and what the pipeline saw in it (skipped while the
+         * previous frame is still going out) */
+        if (sm == STREAM_ON && !stream_busy()) {
+            stream_overlay_t ov = {};
+            ov.t = t;
+            ov.face = result.face;
+            ov.tracked = result.tracked;
+            ov.presence = result.presence;
+            ov.landmarks = result.face ? result.landmarks : nullptr;
+            ov.gaze_yaw = out.gaze_yaw;
+            ov.gaze_pitch = out.gaze_pitch;
+            ov.head_yaw = out.head_yaw;
+            ov.head_pitch = out.head_pitch;
+            ov.head_roll = out.head_roll;
+            ov.openness = out.openness;
+            ov.eyes_closed = out.eyes_closed;
+            ov.quality = QUALITY_NAME[(out.quality >= 0 && out.quality < 3) ? out.quality : 2];
+            ov.calibration = CAL_TXT[out.calib_status & 3];
+            ov.zone = out.zone < 0 ? "" : (out.zone < cfg->n_zones ? cfg->zones[out.zone].name : "OTHER");
+            ov.sound = SOUND_TXT[out.sound & 3];
+            ov.calib_progress = out.calib_progress;
+            ov.fps = out.fps;
+            ov.frame_ms = (double)(esp_timer_get_time() - t_cap) * 1e-3;
+            stream_offer(fb, &ov);
+        }
 
         /* state changes, in words */
         if (out.quality != prev_quality) {

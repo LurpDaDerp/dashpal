@@ -19,12 +19,13 @@
 #include "freertos/task.h"
 #include "status_log.h"
 #include "storage.h"
+#include "stream.h"
 
 static const char *TAG = "serial";
 typedef struct { serial_cmd_t cmd; } cmd_msg_t;
 static QueueHandle_t s_cmds = NULL;
 
-static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\"";
+static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"stream [on|preview|off] [full|half]\"";
 
 /* ---- the file / settings console on the flash file system (console_fs.c) ---- */
 static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
@@ -68,6 +69,12 @@ static void reader_task(void *arg)
         }
         while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' ')) line[--n] = 0;
         if (!n) continue;
+        if (!strcmp(line, "stream") || !strncmp(line, "stream ", 7)) {
+            /* before console_fs_handle (it tokenizes the line in place), and here, not in the
+             * pipeline loop: the viewer's keepalive must not wait for a frame */
+            stream_command(line[6] ? line + 7 : "");
+            continue;
+        }
         if (console_fs_handle(&CONSOLE_ENV, line)) continue;
         cmd_msg_t m = {CMD_NONE};
         if (!strcmp(line, "reset")) m.cmd = CMD_RESET;

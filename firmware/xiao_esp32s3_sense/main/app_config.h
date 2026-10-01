@@ -64,7 +64,10 @@
 #define APP_HALT_REPEAT_S 10           /* a boot failure is logged again this often (for a terminal opened late) */
 #define APP_LOG_BOOT_BYTES (8 * 1024)  /* retained log (PSRAM, replayed by "log"): the start of the boot ... */
 #define APP_LOG_RING_BYTES (16 * 1024) /* ... and the most recent lines */
-#define APP_CAMERA_FAIL_ALARM 3        /* this many failed captures in a row: an error log and the error LED */
+#define APP_CAMERA_FAIL_ALARM 3
+/* USB video stream for the PC viewer (stream.c) */
+#define APP_STREAM_KEEPALIVE_S 10       /* the stream stops this long after the viewer's last command */
+#define APP_STREAM_JPEG_QUALITY 50      /* esp32-camera scale, 1-100 (higher = better, bigger) */        /* this many failed captures in a row: an error log and the error LED */
 
 /* --- storage: the on-board flash, no microSD card (partitions.csv) --- */
 #define APP_DATA_MOUNT_POINT "/data"   /* LittleFS: config.json, dms/trip_NNNN/ */
@@ -75,7 +78,8 @@
 #define APP_ALERTS_TASK_PRIORITY 6     /* 100 Hz LED / button tick: keep the timing tight */
 #define APP_CLIPS_TASK_PRIORITY 2      /* JPEG encode of the dashcam ring */
 #define APP_STORAGE_TASK_PRIORITY 2    /* every flash file-system access */
-#define APP_CONSOLE_TASK_PRIORITY 3    /* USB commands (and the file transfers they run) */
+#define APP_CONSOLE_TASK_PRIORITY 3
+#define APP_STREAM_TASK_PRIORITY 1     /* JPEG encode + USB write of the viewer stream: below everything else */    /* USB commands (and the file transfers they run) */
 
 /* --- memory --- */
 /* TFLM arenas are measured on the device (tflm_models.cc): a probe arena of at most this size, then

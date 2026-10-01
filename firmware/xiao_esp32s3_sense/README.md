@@ -48,7 +48,7 @@ choices and every buzzer sound.
 
 ## 3. Flash the firmware
 
-The 2.5.1 release is one merged image (6.7 MB): bootloader, partition table, application and the models
+The 2.6 release is one merged image (6.7 MB): bootloader, partition table, application and the models
 partition (the int8 detector and mesh and the float16 gaze weights).  It ends before the storage
 partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
@@ -76,7 +76,7 @@ then press **RESET**.  On Windows, if no COM port appears, install Espressif's U
 The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, run `python tools/dms_device.py monitor` (or open the USB console at 115200 baud and
 type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
-`boot complete`) under the firmware banner `dms-core 2.5.1 (camera + KY-012 buzzer, ...)`, a
+`boot complete`) under the firmware banner `dms-core 2.6 (camera + KY-012 buzzer, ...)`, a
 `{"ready":1,...}` line appears after the buzzer's three boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays tier 1, 2 and 3 in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
@@ -156,6 +156,12 @@ refused. Device settings:
 | `buzzer_gpio` | 1 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
 | `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
 
+### Upgrading from firmware 2.5
+
+2.6 adds the live camera viewer (`python tools/dms_device.py view`, section 8), and the tiredness
+alerts (FATIGUE_EARLY / DROWSY / SEVERE, from eye closure, yawns and nods) now sound during the
+first minute's warm-up instead of being held silent with the gaze-based alerts.  Nothing to configure.
+
 ### Upgrading from firmware 2.4
 
 2.5 adds the human-readable progress log on the USB console (section 8) and the slow-blink error
@@ -218,8 +224,11 @@ engine alert requests while retaining logged detections.
 
 **Just drive.**  There is nothing to set up per trip.  Every time the car (and so the board) is
 switched on, the device calibrates afresh: it learns where "straight ahead" is for whoever is
-driving in the first minute of qualifying camera observations (during that minute only eye-closure alerts and the basic
-look-away budget are active).  It keeps exactly one calibration — this driver's, in memory — and
+driving in the first minute of qualifying camera observations.  During that warm-up the gaze-based
+advisories and warnings wait (except the basic look-away budget); everything from the eyes and the
+mouth does not: microsleep, sleep and unresponsive alerts, and the tiredness alerts, sound from the
+first frame.  (The fatigue *score* still learns this driver's own blink / yawn baseline over the
+first 10 minutes of driving; a microsleep raises the DROWSY tiredness warning during that time too.)  It keeps exactly one calibration — this driver's, in memory — and
 stores none between drives, so a different driver, a moved seat or a re-mounted camera never
 inherits a stale one.
 
@@ -324,6 +333,32 @@ USB — are gone from the port.  It keeps them in RAM instead: the `log` command
 `python tools/dms_device.py log`) replays the first 8 KB since power-up and the latest 16 KB, and
 `dms_device.py monitor` starts with that replay.
 
+**Live camera viewer.**  See what the board sees, on the computer the USB cable goes to:
+
+```
+pip install pyserial opencv-python numpy
+python tools/dms_device.py view              # every processed frame + what the pipeline found in it
+python tools/dms_device.py view --preview    # camera only, as fast as USB allows: aim the mount
+python tools/dms_device.py view --full --record drive.mjpg   # 640 x 480, and keep the frames
+```
+
+`view` draws the 478 face landmarks, the face box, the iris centres (red while the eyes count as
+closed), the gaze arrow (camera frame) and a status band: face / quality, gaze and head angles, eye
+openness, zone, calibration progress, buzzer state, the pipeline's own frame rate and the
+viewer's.  Keys: `q` quit, `p` switch preview / overlay, `l` landmarks on / off, `s` save a PNG.
+The board's log lines and events print in the terminal meanwhile.
+
+* **overlay mode** (`stream on`) sends the frames monitoring already processes, so it updates at
+  the pipeline's rate; monitoring and alerts carry on as normal.
+* **preview** (`stream preview`) **pauses monitoring and alerts** and sends the bare camera
+  (QVGA ~9 KB / frame); the log says `monitoring PAUSED` and `monitoring resumed`.
+* The viewer repeats its command every 3 s; the board stops streaming 10 s after the last one, so
+  closing (or crashing) the viewer always returns the board to normal monitoring.
+* The board logs `stream: N frames ... encode X ms + USB Y ms (Z KB/s)` every 10 s: the USB rate.
+
+Any terminal can drive it too: `stream on`, `stream preview`, `stream off`, plus `full` / `half`;
+each frame is one line `{"frame":{...},"jpeg":"<base64>"}` (format in `main/stream.h`).
+
 **Per-frame JSON.**  Every frame also prints one JSON line (`serial_frames`), e.g.
 
 ```
@@ -339,7 +374,8 @@ and every event one line (`{"event":"LONG_GLANCE","t":…,"tier":2,"audible":1,"
 Commands (type and press Enter): `reset` (new trip), `calib` (recalibrate), `tag` (tag the last
 alert), `summary`, `stats` (memory, flash storage, buzzer pin, mute state, temperature, reset reason),
 `mute` / `unmute` (buzzer and LED alert indication), `beep` (play every buzzer tier once: a wiring
-check), `log` (replay the progress log since power-up), `sleep` (explicit BOOT-wake sleep), `reboot`,
+check), `log` (replay the progress log since power-up), `stream on|preview|off [full|half]` (the
+live camera viewer's stream), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
 `unset <name>`, `defaults`, `ls [dir]`, `get <path> <offset> <length>`, `put …`, `rm <path>` (one JSON
 reply line each — protocol in `main/console_fs.h`).  The engine commands are answered after the
