@@ -26,7 +26,8 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CHECKPOINT = ROOT.parent / "gaze-direct/checkpoints/gaze_direct_promoted.pt"
+# the research repo stays in WSL; this repo lives on the Windows drive (C:\Users\lurpd\Documents\dev)
+DEFAULT_CHECKPOINT = Path("/home/lurpd/DevelopmentWSL2/distracted-driving-research/gaze-direct/checkpoints/gaze_direct_promoted.pt")
 DEFAULT_OUT_DIR = ROOT / "firmware/xiao_esp32s3_sense/models"
 DEFAULT_HEADER = ROOT / "firmware/components/dms_core/include/gazenet_layout.h"
 

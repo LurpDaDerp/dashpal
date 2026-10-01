@@ -333,7 +333,8 @@ USB — are gone from the port.  It keeps them in RAM instead: the `log` command
 `python tools/dms_device.py log`) replays the first 8 KB since power-up and the latest 16 KB, and
 `dms_device.py monitor` starts with that replay.
 
-**Live camera viewer.**  See what the board sees, on the computer the USB cable goes to:
+**Live camera viewer.**  See what the board sees, on the computer the USB cable goes to (on this
+machine: Windows, `.venv-win` - see the top-level README):
 
 ```
 pip install pyserial opencv-python numpy
@@ -447,6 +448,8 @@ where it stopped.
 * **Watchdog resets** — the pipeline runs alone on core 1; do not move it to core 0.
 
 ## 11. Build from source
+
+In WSL (the repository is on the Windows drive: `cd /mnt/c/Users/lurpd/Documents/dev/deployment-stack`):
 
 ```
 . ~/esp/esp-idf/export.sh                       # ESP-IDF v5.5 (esp-tflite-micro 1.4, esp32-camera 2.1 via the component manager)

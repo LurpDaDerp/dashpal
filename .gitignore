@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-win/
+*.egg-info/
 build*/
 sdkconfig
 sdkconfig.old

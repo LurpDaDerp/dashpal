@@ -45,6 +45,41 @@ at that rate. Camera-only monitoring also requires enough visible light to read 
 | `tests/` | rule edges (`test_engine.py`), front end, Python↔C parity, firmware helpers |
 | `docs/` | `DESIGN.md`, `MCU_MODELS.md` (MediaPipe on the MCU), `review_optimization.md` (firmware speed), `research/` |
 
+## Where it lives: Windows drive, two Python environments
+
+The repository is on the Windows drive: `C:\Users\lurpd\Documents\dev\deployment-stack`
+(`/mnt/c/Users/lurpd/Documents/dev/deployment-stack` in WSL).  The research repo `gaze-direct`
+and the datasets stay in WSL (`/home/lurpd/DevelopmentWSL2/...`); the tools that read them, the
+tests and the ESP-IDF build run in WSL.  WSL cannot see the board's USB port, so everything that
+talks to the board runs on Windows.
+
+**Windows** (`.venv-win`: the board on USB - camera viewer, monitor, settings, flashing):
+
+```
+cd C:\Users\lurpd\Documents\dev\deployment-stack
+py -3.13 -m venv .venv-win                                             (once)
+.venv-win\Scripts\python -m pip install pyserial opencv-python numpy esptool   (once)
+.venv-win\Scripts\activate
+python tools\dms_device.py view                  # live camera + landmarks + gaze
+python tools\dms_device.py monitor               # boot log replay, then the live lines
+firmware\xiao_esp32s3_sense\flash.bat COM3      # flash the release image (the port: python tools\dms_device.py ports)
+```
+
+**WSL** (`.venv`: tests, replay / evaluation tools, the firmware build):
+
+```
+cd /mnt/c/Users/lurpd/Documents/dev/deployment-stack
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" ai-edge-litert   (once)
+.venv/bin/python -m pytest -q tests
+. ~/esp/esp-idf/export.sh && cd firmware/xiao_esp32s3_sense && idf.py build
+```
+
+The WSL `.venv` also reads mediapipe / torch / opencv from another environment through
+`.venv/lib/python3.12/site-packages/research_test_dependencies.pth`
+(`/home/lurpd/DevelopmentWSL2/driver-gaze-detection-3d/.venv/lib/python3.12/site-packages`).  Git
+in WSL needs `core.fileMode false` here (the Windows drive has no Unix permissions; set in this
+clone's `.git/config`).
+
 ## Quick start (PC)
 
 ```
