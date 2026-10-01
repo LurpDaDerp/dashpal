@@ -61,6 +61,7 @@ static bool led_pattern(led_mode_t m, int64_t now_ms)
     case LED_MONITORING: return (now_ms % 2000) < 80;
     case LED_LIMITED: return (now_ms % 1000) < 800;
     case LED_OVERHEAT: { int64_t t = now_ms % 2000; return t < 100 || (t >= 200 && t < 300) || (t >= 400 && t < 500); }
+    case LED_ERROR: return (now_ms % 2000) < 1000;
     default: return false;
     }
 }
@@ -112,7 +113,7 @@ static void alerts_task(void *arg)
         portEXIT_CRITICAL(&s_led_lock);
         led_mode_t mode = s_led_mode;
         bool on = led_pattern(mode, now / 1000);
-        if (mode != LED_SLEEP && mode != LED_OVERHEAT && !s_muted &&
+        if (mode != LED_SLEEP && mode != LED_OVERHEAT && mode != LED_ERROR && !s_muted &&
             (cont.sound != SOUND_NONE || now < hold_until)) on = true;
         led(on);
 

@@ -58,6 +58,14 @@
 /* deprecated alias: the on-board LED (the old single status LED) */
 #define APP_LED_GPIO APP_ONBOARD_LED_GPIO
 
+/* --- console diagnostics (status_log.c; the periodic status line in main.cpp) --- */
+#define APP_STATUS_LOG_S 10            /* one human-readable status line at most this often */
+#define APP_STALL_REPORT_S 15          /* report a boot step / pipeline stage still running after this, and every period after */
+#define APP_HALT_REPEAT_S 10           /* a boot failure is logged again this often (for a terminal opened late) */
+#define APP_LOG_BOOT_BYTES (8 * 1024)  /* retained log (PSRAM, replayed by "log"): the start of the boot ... */
+#define APP_LOG_RING_BYTES (16 * 1024) /* ... and the most recent lines */
+#define APP_CAMERA_FAIL_ALARM 3        /* this many failed captures in a row: an error log and the error LED */
+
 /* --- storage: the on-board flash, no microSD card (partitions.csv) --- */
 #define APP_DATA_MOUNT_POINT "/data"   /* LittleFS: config.json, dms/trip_NNNN/ */
 #define APP_DATA_PARTITION "storage"

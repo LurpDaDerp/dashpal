@@ -31,6 +31,7 @@ typedef enum {
     LED_OVERHEAT,     /* triple blink every 2 s */
     LED_ALERT,        /* solid on */
     LED_SLEEP,        /* off */
+    LED_ERROR,        /* slow blink, 1 s on / 1 s off: halted at boot, or the camera is failing */
     LED_MODE_COUNT
 } led_mode_t;
 

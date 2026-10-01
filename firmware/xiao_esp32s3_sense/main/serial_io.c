@@ -17,13 +17,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "status_log.h"
 #include "storage.h"
 
 static const char *TAG = "serial";
 typedef struct { serial_cmd_t cmd; } cmd_msg_t;
 static QueueHandle_t s_cmds = NULL;
 
-static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\"";
+static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\"";
 
 /* ---- the file / settings console on the flash file system (console_fs.c) ---- */
 static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
@@ -77,6 +78,11 @@ static void reader_task(void *arg)
         else if (!strcmp(line, "unmute")) m.cmd = CMD_UNMUTE;
         else if (!strcmp(line, "sleep")) m.cmd = CMD_SLEEP;
         else if (!strcmp(line, "summary")) m.cmd = CMD_SUMMARY;
+        else if (!strcmp(line, "log")) {
+            /* here, not in the pipeline loop: replays the boot even while the pipeline is halted */
+            status_log_dump();
+            continue;
+        }
         else if (!strcmp(line, "beep")) {
             /* here, not in the pipeline loop: the wiring check works while the pipeline is halted */
             int gpio = alerts_buzzer_gpio();
@@ -108,6 +114,7 @@ static void reader_task(void *arg)
             printf("\"commands\":[%s,%s]}\n", ENGINE_COMMANDS, console_fs_commands_json());
             continue;
         }
+        ESP_LOGI(TAG, "command '%s' received: runs after the current frame", line);
         xQueueSend(s_cmds, &m, 0);
     }
 }

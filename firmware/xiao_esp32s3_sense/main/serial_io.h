@@ -1,6 +1,7 @@
 /* USB-Serial-JTAG console: one JSON line per frame and per event out, text commands in - the
  * engine commands below plus the file / settings commands of console_fs.h (ls, get, put, rm,
- * config, set, unset, defaults), "beep" (play every buzzer tier once: a wiring check) and "reboot"
+ * config, set, unset, defaults), "log" (replay the retained ESP_LOG lines since power-up,
+ * status_log.h), "beep" (play every buzzer tier once: a wiring check) and "reboot"
  * (flush the logs, restart: applies config.json edits),
  * all served by the console task itself, so they work even while the pipeline is halted. */
 #ifndef SERIAL_IO_H

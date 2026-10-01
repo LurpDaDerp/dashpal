@@ -314,7 +314,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("reboot", help="restart the board (applies config changes)")
     sub.add_parser("stats", help="memory, storage, buzzer pin, mute state")
     sub.add_parser("summary", help="the current trip summary")
-    p = sub.add_parser("monitor", help="print the board's output lines")
+    sub.add_parser("log", help="replay the board's progress log since power-up (boot steps, errors, status lines)")
+    p = sub.add_parser("monitor", help="replay the progress log since power-up, then print the board's output lines live")
     p.add_argument("--events", action="store_true", help="only event lines")
     sub.add_parser("ports", help="list serial ports")
     args = ap.parse_args(argv)
@@ -381,10 +382,29 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd in ("stats", "summary"):
             r = dev.request(args.cmd, args.cmd, timeout=max(args.timeout, 30.0))
             print(json.dumps(r[args.cmd], indent=2))
+        elif args.cmd == "log":
+            transport.write_line("log")
+            deadline = time.monotonic() + args.timeout
+            started = False
+            while time.monotonic() < deadline:
+                line = transport.read_line(1.0)
+                if line is None:
+                    continue
+                if line.startswith('{"log_begin"'):
+                    started = True
+                elif line.startswith('{"log_end"'):
+                    return 0
+                elif started:
+                    print(line, flush=True)
+            raise DeviceError("no complete log reply (firmware older than 2.5?)")
         elif args.cmd == "monitor":
+            if not args.events:
+                transport.write_line("log")   # first everything since power-up, then the live lines
             while True:
                 line = transport.read_line(1.0)
-                if line is not None and (not args.events or line.startswith('{"event"')):
+                if line is None or line.startswith(('{"log_begin"', '{"log_end"')):
+                    continue
+                if not args.events or line.startswith('{"event"'):
                     print(line, flush=True)
     except DeviceError as exc:
         print(f"error: {exc}", file=sys.stderr)

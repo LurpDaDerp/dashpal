@@ -48,7 +48,7 @@ choices and every buzzer sound.
 
 ## 3. Flash the firmware
 
-The 2.4 release is one merged image (6.7 MB): bootloader, partition table, application and the models
+The 2.5 release is one merged image (6.7 MB): bootloader, partition table, application and the models
 partition (the int8 detector and mesh and the float16 gaze weights).  It ends before the storage
 partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
@@ -74,9 +74,10 @@ esptool.py --chip esp32s3 --port <PORT> --baud 921600 write_flash --flash_mode d
 If the board is not detected: hold **BOOT**, plug the cable in, release BOOT (bootloader mode), flash,
 then press **RESET**.  On Windows, if no COM port appears, install Espressif's USB JTAG/serial driver.
 The individual images and their offsets are in `../release/flash_args.txt`.
-After reset, open the USB console at 115200 baud and check the firmware banner says
-`dms-core 2.4 (camera + KY-012 buzzer, ...)`, a `{"ready":1,...}` line appears after the buzzer's three
-boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
+After reset, run `python tools/dms_device.py monitor` (or open the USB console at 115200 baud and
+type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
+`boot complete`) under the firmware banner `dms-core 2.5 (camera + KY-012 buzzer, ...)`, a
+`{"ready":1,...}` line appears after the buzzer's three boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays tier 1, 2 and 3 in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
 During an upgrade, leave the browser's erase option off to retain existing settings and logs.
@@ -155,6 +156,11 @@ refused. Device settings:
 | `buzzer_gpio` | 1 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
 | `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
 
+### Upgrading from firmware 2.4
+
+2.5 adds the human-readable progress log on the USB console (section 8) and the slow-blink error
+LED. Nothing to configure.
+
 ### Upgrading from firmware 2.3 or earlier
 
 2.4 adds the buzzer: solder it to D0 (or set `device.buzzer_gpio`). Existing settings load unchanged.
@@ -192,6 +198,10 @@ policy; a previously customized value remains in effect after an upgrade.
 | on 0.8 s / off 0.2 s | monitoring limited (eyes not readable: sunglasses, darkness, head turned away) |
 | triple blink every 2 s | too hot: paused |
 | solid | loading at boot, an active warning/critical alert, or a 1.5-s advisory/system acknowledgement |
+| slow blink, 1 s on / 1 s off | **error**: boot halted, or the camera stopped delivering frames — read the reason with `python tools/dms_device.py log` |
+
+Booting takes several seconds, and the first frame several more: a LED that stays solid for over a
+minute means a boot step is stuck; the log names it (section 8).
 
 Alerts sound on the KY-012 buzzer, one rhythm per tier: an advisory is one short beep; a warning
 (a long look away, fatigue) is a double beep every second until it clears; a critical alert (eyes
@@ -278,8 +288,40 @@ python tools/replay_csv.py dms_download/dms/trip_0012 --config dms_download/conf
 
 ## 8. USB serial console
 
-Open the board's port at 115200 baud (`idf.py -p PORT monitor`, `python -m serial.tools.miniterm PORT
-115200`, or any terminal).  Every frame prints one JSON line, e.g.
+Open the board's port at 115200 baud (`python tools/dms_device.py monitor`, `idf.py -p PORT monitor`,
+`python -m serial.tools.miniterm PORT 115200`, or any terminal).
+
+**Progress log.**  The board says what it is doing in plain lines (`I (ms since power-up) tag: text`):
+
+```
+I (412) status: boot 6/10: face detector and face mesh models (TFLM) ...
+I (1630) status: boot 6/10: ok (1218 ms)
+...
+I (3105) status: boot complete in 2.9 s (3.1 s since power-up)
+I (3120) dms: camera: first frame 640x480 received
+I (9870) dms: face: TRACKING (face and eyes readable)
+I (9870) dms: calibration: start -> NONE (0%)
+I (9871) dms: LED: double blink = calibrating (look at the road ahead)
+I (9874) dms: status: up 10 s | 1 frames, 0.15 fps over 7 s | last frame 6.7 s = camera 4 + detect 270 + crop 40 + mesh 2100 + gaze 4300 + engine 6.2 ms
+I (9875) dms:         face yes, detected (presence 0.97) | TRACKING (face and eyes readable) | gaze yaw -4.2 pitch -1.0, zone ROAD_CENTRE | calibration NONE 0% | sound none | LED double blink = calibrating (look at the road ahead) | 51.5 C | free RAM 120 KB internal, 3100 KB PSRAM
+```
+
+* every boot step is numbered with its time; a failed step **halts** with `HALTED at boot step n/10
+  (...): reason`, repeated every 10 s, and the slow-blink LED;
+* face found / lost, calibration progress, LED pattern, buzzer alerts, events, button presses and
+  console commands each print one line when they happen;
+* a status line after the first frame, then every 10 s;
+* a boot step or pipeline stage still running after 15 s is reported (`pipeline: frame 12 still in
+  'face mesh' after 30 s`) every 15 s, so a hang names its stage;
+* camera capture failures (`esp_camera_fb_get returned NULL`), and after 3 in a row an error line
+  and the error LED.
+
+The board does not wait for a terminal: lines printed before one is open — the whole boot, over
+USB — are gone from the port.  It keeps them in RAM instead: the `log` command (or
+`python tools/dms_device.py log`) replays the first 8 KB since power-up and the latest 16 KB, and
+`dms_device.py monitor` starts with that replay.
+
+**Per-frame JSON.**  Every frame also prints one JSON line (`serial_frames`), e.g.
 
 ```
 {"t":312.41,"q":"TRACKING","mode":"VALID","fps":0.142,"ms":{"cap":4,"det":270,"crop":40,"mesh":2100,"gaze":4300,"core":6.2},
@@ -294,7 +336,7 @@ and every event one line (`{"event":"LONG_GLANCE","t":…,"tier":2,"audible":1,"
 Commands (type and press Enter): `reset` (new trip), `calib` (recalibrate), `tag` (tag the last
 alert), `summary`, `stats` (memory, flash storage, buzzer pin, mute state, temperature, reset reason),
 `mute` / `unmute` (buzzer and LED alert indication), `beep` (play every buzzer tier once: a wiring
-check), `sleep` (explicit BOOT-wake sleep), `reboot`,
+check), `log` (replay the progress log since power-up), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
 `unset <name>`, `defaults`, `ls [dir]`, `get <path> <offset> <length>`, `put …`, `rm <path>` (one JSON
 reply line each — protocol in `main/console_fs.h`).  The engine commands are answered after the
@@ -331,6 +373,15 @@ retrain the gaze head on that subset (or move to the ESP32-P4).  Until then, `ga
 the gaze network less often (the eye-closure, head and mouth rules run on every mesh frame).
 
 ## 10. Troubleshooting
+
+Start with `python tools/dms_device.py log`: the last boot step or pipeline stage named there is
+where it stopped.
+
+* **LED solid and never blinks** — booting, or stuck in a boot step: `log` shows `boot n/10 (...) still
+  running after N s`.  No reply at all on the port: the firmware is not running (re-flash the merged
+  image) or another program holds the port.
+* **LED slow blink (1 s on / 1 s off)** — halted or camera failing: `log` gives the `HALTED ...` or
+  `camera: ... failed` line with the fix.
 
 * **Reboots when the camera starts / on engine start** — a weak USB supply; use a better adapter or
   cable; `trip.json` says `"brownout":true`.

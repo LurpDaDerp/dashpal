@@ -8,6 +8,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "status_log.h"
 #include "tflm_models.h"
 
 static const char *TAG = "pipeline";
@@ -38,6 +39,7 @@ extern "C" void pipeline_reset(void)
 /* Detector stage: letterbox the frame into the int8 input tensor, run, decode, NMS, keep the best. */
 static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_times_t *times)
 {
+    status_log_stage("face detector");
     int64_t t0 = esp_timer_get_time();
     mp_roi_t pad = mp_letterbox_roi(img->width, img->height, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE);
     mp_crop_rotated_rect(img, &pad, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, NULL, tflm_detector_input());
@@ -63,6 +65,7 @@ static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_ti
 /* Mesh stage on a ROI: crop into the input tensor, run, project. */
 static int run_mesh(const mp_image_t *img, const mp_roi_t *roi, float *landmarks, float *presence, pipeline_times_t *times)
 {
+    status_log_stage("face mesh");
     int64_t t0 = esp_timer_get_time();
     mp_crop_rotated_rect(img, roi, MP_MESH_SIZE, MP_MESH_SIZE, NULL, tflm_mesh_input());
     times->crop_ms += ms_since(t0);
