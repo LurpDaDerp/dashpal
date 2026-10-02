@@ -1,0 +1,124 @@
+{
+  "face_landmarks_compact": {
+    "run": "/mnt/c/Users/lurpd/Documents/dev/dms-student-work/runs/lm_e",
+    "outputs_normalized": 1434,
+    "sha256": "325467412e88645db0fd18dc35a5d8757a8cc09cfd3169daac33d698ca745b69",
+    "summary": {
+      "config": {
+        "stem": 32,
+        "blocks": [
+          [
+            48,
+            1
+          ],
+          [
+            64,
+            2
+          ],
+          [
+            96,
+            1
+          ],
+          [
+            128,
+            2
+          ],
+          [
+            128,
+            1
+          ],
+          [
+            128,
+            2
+          ]
+        ],
+        "final": 64,
+        "head_rank": 96,
+        "size": 96,
+        "macs": 4936992
+      },
+      "export": {
+        "out_scale": 0.11899594699635226,
+        "out_zero_point": -76,
+        "bytes": 308528
+      },
+      "norm_file": "norm.pt",
+      "heldout_float": {
+        "set": "held-out float",
+        "all": 3.0688118934631348,
+        "eye98": 3.0382862091064453,
+        "iris": 3.155054807662964,
+        "p95": 7.077218055725098,
+        "frames": 4408
+      },
+      "heldout_int8": {
+        "set": "held-out int8 (fake-quant)",
+        "all": 3.4201760292053223,
+        "eye98": 3.399756669998169,
+        "iris": 3.44602108001709,
+        "p95": 7.703338623046875,
+        "frames": 4408
+      },
+      "train_int8": {
+        "set": "train subjects int8",
+        "all": 2.394798994064331,
+        "eye98": 2.3809654712677,
+        "iris": 2.6468703746795654,
+        "p95": 5.405344486236572,
+        "frames": 2154
+      }
+    }
+  },
+  "eye_landmarks_compact": {
+    "run": "/mnt/c/Users/lurpd/Documents/dev/dms-student-work/runs/eye_c",
+    "outputs_normalized": 42,
+    "sha256": "d441df1e104181fc378f9616a2d3baebd75db07a45156e3bc6ab9ba13d5a14ce",
+    "summary": {
+      "config": {
+        "stem": 48,
+        "blocks": [
+          [
+            48,
+            1
+          ],
+          [
+            64,
+            1
+          ],
+          [
+            96,
+            2
+          ],
+          [
+            96,
+            1
+          ],
+          [
+            96,
+            2
+          ]
+        ],
+        "final": 48,
+        "macs_per_eye": 1764864
+      },
+      "export": {
+        "out_scale": 0.03232874963797775,
+        "out_zero_point": 11,
+        "bytes": 85248
+      },
+      "heldout_float_px": {
+        "all": 1.2151060104370117,
+        "iris_centre": 1.04163658618927,
+        "lids": 1.243133544921875
+      },
+      "heldout_int8_px": {
+        "all": 1.2303602695465088,
+        "iris_centre": 1.046775221824646,
+        "lids": 1.2612199783325195
+      }
+    }
+  },
+  "gazec_weights": {
+    "checkpoint": "/mnt/c/Users/lurpd/Documents/dev/dms-student-work/gaze/gh_s474.pt"
+  }
+}

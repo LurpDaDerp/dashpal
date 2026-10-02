@@ -192,12 +192,20 @@ head carries most of a large gaze shift).
 * **D2** VATS: ≥ 10 s of non-driving gaze in the last 30 s (mirrors and cluster never count).
 * **D3** phone pattern: three lap glances of ≥ 1 s within 30 s at ≥ 20 km/h → advisory, once per
   10 min.
-* **D4** (in the alert manager): no forward-road gaze within 3 s of a D1 / D2 warning →
-  `UNRESPONSIVE` (critical).
+* **Face lost** (an addition, `engine.py`): a face tracked for `quality.face_lost_arm_s` = 5 s
+  with a road centre, then gone for `quality.face_lost_s` = 3 s (turned around, leaning out of
+  view, left the seat) → `FACE_LOST`, a Tier-2 distraction warning: it beeps until the gaze is
+  back on the road, sounds during the warm-up (it needs no gaze), and D4 escalates it.  It
+  re-arms only after the face is back for 5 s; the first missing frame counts at most 0.5 s
+  (below).  Fast head turns that lose the face are also a look back (D1); `MONITORING_LIMITED`
+  stays the 10-s advisory for a camera that never sees a usable face.
+* **D4** (in the alert manager): no forward-road gaze within 3 s of a D1 / D2 / face-lost warning
+  → `UNRESPONSIVE` (critical).
 * Logged only: glances > 2 s (per zone), eyes-off-road and non-driving shares, mirror checks per
   minute, percent road centre + gaze SD (`GAZE_CONCENTRATION`), no scanning for 15 s.
 
-**Low frame rates** (an addition; the ESP32 runs at a few seconds per frame).  An off-road sample
+**Low frame rates** (an addition from when the ESP32 ran at a few seconds per frame; firmware 3.0
+runs ~5 fps).  An off-road sample
 that follows an on-road or unknown one counts at most 0.5 s: one frame at 0.15 fps cannot prove a
 7-s glance (without this a single frame catching a 0.5-s mirror check would empty the buffer).
 Consecutive off-road samples count the whole interval.  At ≥ 2 fps nothing changes.
@@ -364,17 +372,14 @@ feature logs → their clips → whole older trips → the current trip's oldest
 settings).  Settings and downloads go over the USB cable (`tools/dms_device.py`, or
 typed commands in any serial terminal), which also works while the pipeline is halted.
 
-**Frame rate — the open item.**  The spec's plan for this board says it plainly: "A full 478-point
-FaceMesh plus your gaze transformer is unlikely to hold 10 fps; benchmark it rather than assume."
-Every stage time is printed on the serial console on every frame; the estimate from the cycle
-counts of this build is ≈ 5.5–10 s per frame (docs/review_optimization.md §9) — no board was
-attached during development.  At that rate the engine still calibrates (every frame counts real
-seconds), catches sustained looks away, long eye closures and a missing driver without false
-alarms (the battery's 0.2-fps column), but not 1–3-s glances or 1-s microsleeps.  Reaching the
-spec's 8–12 fps needs the spec's own plan: a distilled 70–100-point landmark model and a gaze
-head retrained on that subset (spec "Domain 1: Compute", steps 2–3), or the ESP32-P4.  The engine
-is ready for it: nothing in dms-core depends on the frame rate, and `gaze_every_n` can already
-run the gaze network on every Nth mesh frame.
+**Frame rate.**  The spec's plan for this board said it plainly: "A full 478-point FaceMesh plus
+your gaze transformer is unlikely to hold 10 fps; benchmark it rather than assume."  Measured on
+the board, firmware 2.x ran 0.07–0.1 fps (Face Mesh V2 3 s + the float16 gaze transformer 9 s per
+frame).  Firmware 3.0 follows the spec's own plan (spec "Domain 1: Compute", steps 2–3): a
+distilled compact face model and eye model and a gaze network retrained small, on both cores —
+**5 fps measured** with a face in view (2.5 while the USB viewer streams), with a lower gaze
+error than the 2.x pipeline on held-out drivers ([`COMPACT_PIPELINE.md`](COMPACT_PIPELINE.md)).
+Nothing in dms-core depends on the frame rate.
 
 **Portable reuse.** The Python and C engines remain usable for historical replay. The live
 Python `DriverMonitor.process` frontend now supplies camera-only inputs, matching the firmware;

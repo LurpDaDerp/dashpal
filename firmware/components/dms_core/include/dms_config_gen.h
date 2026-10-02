@@ -68,6 +68,8 @@ typedef struct {
         double lost_turn_yaw_deg;
         double lost_turn_max_s;
         double occlusion_notice_s;
+        double face_lost_arm_s;
+        double face_lost_s;
     } quality;
     struct {
         double max_dt_s;
@@ -333,6 +335,7 @@ typedef enum {
     DMS_EV_UNRESPONSIVE,
     DMS_EV_LONG_GLANCE,
     DMS_EV_VATS,
+    DMS_EV_FACE_LOST,
     DMS_EV_FATIGUE_DROWSY,
     DMS_EV_FATIGUE_SEVERE,
     DMS_EV_FATIGUE_EARLY,

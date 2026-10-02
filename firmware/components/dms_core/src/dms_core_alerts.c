@@ -33,8 +33,8 @@ static void voice(dms_alerts_t *a, const dms_config_t *cfg, dms_event_t *e, doub
         return;
     }
     /* the warm-up silences the gaze-based advisories and warnings, except D1; the tiredness alerts
-     * (eye closure, yawns, nods: no gaze) sound during it */
-    int warmup_audible = e->type == DMS_EV_LONG_GLANCE || e->type == DMS_EV_FATIGUE_EARLY || e->type == DMS_EV_FATIGUE_DROWSY ||
+     * (eye closure, yawns, nods: no gaze) and FACE_LOST (the face detector) sound during it */
+    int warmup_audible = e->type == DMS_EV_LONG_GLANCE || e->type == DMS_EV_FACE_LOST || e->type == DMS_EV_FATIGUE_EARLY || e->type == DMS_EV_FATIGUE_DROWSY ||
                          e->type == DMS_EV_FATIGUE_SEVERE;
     if (warmup && (tier == 1 || tier == 2) && !warmup_audible) {
         e->audible = 0;
@@ -50,7 +50,7 @@ static void voice(dms_alerts_t *a, const dms_config_t *cfg, dms_event_t *e, doub
         out->chime = 1;
     } else if (tier == 2) {
         e->clip = 1;
-        if (e->type == DMS_EV_LONG_GLANCE || e->type == DMS_EV_VATS) {
+        if (e->type == DMS_EV_LONG_GLANCE || e->type == DMS_EV_VATS || e->type == DMS_EV_FACE_LOST) {
             a->distraction_warning = 1;
             if (!isfinite(a->d4_deadline)) a->d4_deadline = t + cfg->distraction.unresponsive_s;
             a->repeat_times[dms_ring_push(&a->repeat_r)] = t;

@@ -1,5 +1,10 @@
 # Performance review — XIAO ESP32S3 Sense driver-monitor firmware
 
+> **Superseded by firmware 3.0** ([`COMPACT_PIPELINE.md`](COMPACT_PIPELINE.md)): measured on the
+> board, the 2.x pipeline ran 13.5 s per frame with a face in view (Face Mesh V2 2,961 ms + the
+> float16 gaze transformer 9,192 ms); 3.0 runs 5 fps with compact models.  The estimates below
+> are kept for the record.
+
 Deployment note (2026-09-25): camera-only firmware 2.3 removes addon sensor tasks and external
 alert/IR outputs. The inference optimizations and historical timing estimates in this review are
 unchanged, and removing addons does not establish a new frame rate. Use the supplied Sense camera,

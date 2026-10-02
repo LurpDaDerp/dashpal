@@ -6,7 +6,7 @@
     "bootloader.bin": {
       "offset": "0x0",
       "bytes": 21920,
-      "sha256": "fc9fa7a2370c65470d45537dd79be437bf727df47da4458537451b53697f8ff8"
+      "sha256": "29478c0c03da2f6604238069a8fde01eae487573c0970eb2572f20d1287721bf"
     },
     "partition-table.bin": {
       "offset": "0x8000",
@@ -15,19 +15,19 @@
     },
     "dms_xiao_esp32s3_sense.bin": {
       "offset": "0x10000",
-      "bytes": 732096,
-      "sha256": "f905c25e0ac237bcdddaa715d7f51219af4353b4b6218c44a58d3ae6d7fa1556"
+      "bytes": 787520,
+      "sha256": "acacc83b7b8fe479cb8d008307b197e864ae0702c8fb44c25d6b680c7ca3826e"
     },
     "models_partition.bin": {
       "offset": "0x110000",
-      "bytes": 5631344,
-      "sha256": "81ffdb033fdc9b3517752804174b044653f5a185f099fe3290e9a75f2918e9aa"
+      "bytes": 1556624,
+      "sha256": "abf9cdc938c81235a5d734e21db7feba80cb197648b661286d0a9622b482e78e"
     }
   },
   "merged": {
     "file": "dms_xiao_esp32s3_sense_merged.bin",
     "offset": "0x0",
-    "bytes": 6745456,
-    "sha256": "ba659aabb63e3b849588272dc4129bae6a02cf717c08f2ac54e33f9e682e1149"
+    "bytes": 2670736,
+    "sha256": "6c19233dc703e2c68e69a7c83a3147e7fa57e0ccd4233ce52a7c7433cc307810"
   }
 }

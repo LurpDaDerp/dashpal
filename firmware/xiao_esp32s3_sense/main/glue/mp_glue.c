@@ -295,14 +295,17 @@ mp_roi_t mp_detection_to_roi(const mp_detection_t *det, int width, int height)
 
 mp_roi_t mp_landmarks_to_roi(const float *landmarks, int width, int height)
 {
-    double xmin = 1e30, xmax = -1e30, ymin = 1e30, ymax = -1e30;
+    /* the extremes of the float coordinates, then scaled: x -> (double)x * width is monotonic, so
+     * this equals the extremes of the scaled values without 478 x 4 software-double operations */
+    float fxmin = 1e30f, fxmax = -1e30f, fymin = 1e30f, fymax = -1e30f;
     for (int i = 0; i < MP_NUM_LANDMARKS; i++) {
-        double x = (double)landmarks[3 * i] * width, y = (double)landmarks[3 * i + 1] * height;
-        if (x < xmin) xmin = x;
-        if (x > xmax) xmax = x;
-        if (y < ymin) ymin = y;
-        if (y > ymax) ymax = y;
+        const float x = landmarks[3 * i], y = landmarks[3 * i + 1];
+        if (x < fxmin) fxmin = x;
+        if (x > fxmax) fxmax = x;
+        if (y < fymin) fymin = y;
+        if (y > fymax) fymax = y;
     }
+    const double xmin = (double)fxmin * width, xmax = (double)fxmax * width, ymin = (double)fymin * height, ymax = (double)fymax * height;
     double x0 = (double)landmarks[3 * MP_LM_RIGHT_EYE_OUTER] * width, y0 = (double)landmarks[3 * MP_LM_RIGHT_EYE_OUTER + 1] * height;
     double x1 = (double)landmarks[3 * MP_LM_LEFT_EYE_OUTER] * width, y1 = (double)landmarks[3 * MP_LM_LEFT_EYE_OUTER + 1] * height;
     return transform_rect(0.5 * (xmin + xmax), 0.5 * (ymin + ymax), xmax - xmin, ymax - ymin,

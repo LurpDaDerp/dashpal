@@ -137,6 +137,8 @@ class QualityConfig:
     lost_turn_yaw_deg: float = 35.0        # ... with the head already this far from its resting pose, is a look back
     lost_turn_max_s: float = 8.0           # a look-back lasts at most this long; after it the loss counts as occlusion
     occlusion_notice_s: float = 10.0       # no usable face this long at speed -> MONITORING_LIMITED (Euro NCAP 10 s)
+    face_lost_arm_s: float = 5.0           # a face tracked this long (with a road centre) arms FACE_LOST ...
+    face_lost_s: float = 3.0               # ... which fires when that face is then gone this long (turned around, left the view)
 
 
 @dataclass

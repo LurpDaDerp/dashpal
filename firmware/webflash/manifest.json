@@ -1,6 +1,6 @@
 {
   "name": "Driver monitor - XIAO ESP32S3 Sense",
-  "version": "2.4.0-ky012-buzzer",
+  "version": "3.0.0-compact-models",
   "new_install_prompt_erase": true,
   "builds": [
     {

@@ -24,10 +24,11 @@ typedef enum {
     CMD_UNMUTE,
     CMD_SLEEP,      /* "sleep": end the trip and deep-sleep now */
     CMD_SUMMARY,    /* "summary": print the trip summary */
+    CMD_BENCH,      /* "bench [clkrc]": per-operator model profile, gaze / crop / camera timings (one JSON line each) */
 } serial_cmd_t;
 
 typedef struct {       /* the device-side numbers printed next to the engine output */
-    float cap_ms, det_ms, crop_ms, mesh_ms, gaze_ms, core_ms;
+    float cap_ms, det_ms, crop_ms, face_ms, eye_ms, gaze_ms, core_ms;   /* gaze_ms: core 0, concurrent with the next frame's landmarks */
     int gaze_ran, tracked;
     float presence;
     float temp_c;
@@ -38,6 +39,10 @@ int serial_io_init(void);
 void serial_io_print_ready(int storage_ok, int trip);
 /* Non-blocking: the next pending command (CMD_NONE when none). */
 serial_cmd_t serial_io_poll(void);
+/* The optional number after "bench" (-1 = none): an OV2640 CLKRC value to try in the camera timing. */
+int serial_io_bench_arg(void);
+/* "replay on|off": 1 while the pipeline should process the stored test frame instead of the camera image. */
+int serial_io_replay(void);
 void serial_io_print_frame(const dms_output_t *out, const dms_config_t *cfg, const serial_frame_extra_t *x);
 void serial_io_print_event(const dms_event_t *e);
 void serial_io_print_summary(const dms_summary_t *s);

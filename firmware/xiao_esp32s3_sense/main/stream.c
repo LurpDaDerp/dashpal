@@ -6,12 +6,14 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "camera_xiao.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_jpeg_enc.h"
 #include "img_converters.h"
 #include "sdkconfig.h"
 
@@ -26,6 +28,7 @@ static stream_mode_t s_mode = STREAM_OFF;
 static int64_t s_deadline_us = 0;
 static bool s_half = true;
 static TaskHandle_t s_task = NULL;
+static volatile bool s_booted = false;
 static volatile bool s_busy = false;
 static uint8_t *s_stage = NULL, *s_jpeg = NULL;
 
@@ -161,6 +164,29 @@ static void send_frame(writer_t *w, size_t jpeg_len)
     w_str(w, "\"}\n");
 }
 
+/* esp_new_jpeg (ESP32-S3 SIMD, ~2x faster than fmt2jpg), opened for each frame: its work buffers
+ * prefer internal RAM, which the board is short of, so they are held only while encoding.  fmt2jpg
+ * when it cannot open. */
+static bool encode(jpeg_sink_t *sink)
+{
+    jpeg_enc_config_t cfg = DEFAULT_JPEG_ENC_CONFIG();
+    cfg.width = s_w;
+    cfg.height = s_h;
+    cfg.src_type = JPEG_PIXEL_FORMAT_RGB565_BE;   /* the camera's byte order */
+    cfg.subsampling = JPEG_SUBSAMPLE_420;
+    cfg.quality = APP_STREAM_JPEG_QUALITY;
+    jpeg_enc_handle_t enc = NULL;
+    if (jpeg_enc_open(&cfg, &enc) == JPEG_ERR_OK) {
+        int out = 0;
+        jpeg_error_t err = jpeg_enc_process(enc, s_stage, s_w * s_h * 2, sink->buf, JPEG_CAP, &out);
+        jpeg_enc_close(enc);
+        if (err != JPEG_ERR_OK || out <= 0) return false;
+        sink->len = (size_t)out;
+        return true;
+    }
+    return fmt2jpg_cb(s_stage, (size_t)s_w * s_h * 2, (uint16_t)s_w, (uint16_t)s_h, PIXFORMAT_RGB565, APP_STREAM_JPEG_QUALITY, jpeg_out, sink);
+}
+
 static void stream_task(void *arg)
 {
     (void)arg;
@@ -172,8 +198,9 @@ static void stream_task(void *arg)
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         int64_t t0 = esp_timer_get_time();
         jpeg_sink_t sink = {s_jpeg, 0, false};
-        bool ok = fmt2jpg_cb(s_stage, (size_t)s_w * s_h * 2, (uint16_t)s_w, (uint16_t)s_h, PIXFORMAT_RGB565, APP_STREAM_JPEG_QUALITY,
-                             jpeg_out, &sink);
+        camera_quiet_lock();   /* the encode streams through PSRAM: never during a capture */
+        bool ok = encode(&sink);
+        camera_quiet_unlock();
         int64_t t1 = esp_timer_get_time();
         if (ok && !sink.overflow && sink.len) {
             s_seq++;
@@ -214,12 +241,16 @@ static void stream_task(void *arg)
 /* ---- the pipeline side ------------------------------------------------------------------- */
 bool stream_offer(const camera_fb_t *fb, const stream_overlay_t *ov)
 {
-    if (s_busy || !s_stage || !fb || fb->format != PIXFORMAT_RGB565 || fb->width != APP_FRAME_W || fb->height != APP_FRAME_H) return false;
+    static int64_t last_us = 0;
+    if (s_busy || !s_task || !fb || fb->format != PIXFORMAT_RGB565 || fb->width != APP_FRAME_W || fb->height != APP_FRAME_H) return false;
     portENTER_CRITICAL(&s_mux);
     stream_mode_t m = s_mode;
     bool half = s_half;
     portEXIT_CRITICAL(&s_mux);
     if (m == STREAM_OFF) return false;
+    /* the rate cap while monitoring (the encode shares core 0 with the back end); the preview pauses it */
+    const int64_t now_us = esp_timer_get_time();
+    if (m == STREAM_ON && now_us - last_us < (int64_t)(1e6f / APP_STREAM_MAX_FPS)) return false;
     if (half) {   /* every other pixel of every other row (RGB565 is copied as 16-bit words) */
         s_w = APP_FRAME_W / 2;
         s_h = APP_FRAME_H / 2;
@@ -253,25 +284,39 @@ bool stream_offer(const camera_fb_t *fb, const stream_overlay_t *ov)
         s_t = (double)esp_timer_get_time() * 1e-6;
     }
     s_busy = true;
+    last_us = now_us;
     xTaskNotifyGive(s_task);
     return true;
 }
 
 /* ---- the console command ----------------------------------------------------------------- */
-static bool start_task(void)
+void stream_boot_done(void) { s_booted = true; }
+
+/* The PSRAM buffers at once; the task (its stack is internal RAM) only once boot is done: a viewer
+ * left open across a reset sends "stream on" during boot, and a stream stack taken then leaves no
+ * block big enough for the pipeline task (boot halted at step 10).  The viewer repeats its command
+ * every few seconds, and the first one after boot creates the task - only this (console) task
+ * ever creates it, so there is no race with the boot. */
+static const char *start_task(void)
 {
-    if (s_task) return true;
-    s_stage = heap_caps_malloc((size_t)APP_FRAME_W * APP_FRAME_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    s_jpeg = heap_caps_malloc(JPEG_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_stage || !s_jpeg ||
-        xTaskCreatePinnedToCore(stream_task, "stream", 4096, NULL, APP_STREAM_TASK_PRIORITY, &s_task, APP_PERIPH_CORE) != pdPASS) {
-        heap_caps_free(s_stage);
-        heap_caps_free(s_jpeg);
-        s_stage = s_jpeg = NULL;
-        s_task = NULL;
-        return false;
+    if (s_task) return NULL;
+    if (!s_stage) {
+        /* 16-byte aligned: the esp_new_jpeg encoder's input */
+        s_stage = heap_caps_aligned_alloc(16, (size_t)APP_FRAME_W * APP_FRAME_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        s_jpeg = heap_caps_malloc(JPEG_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_stage || !s_jpeg) {
+            heap_caps_free(s_stage);
+            heap_caps_free(s_jpeg);
+            s_stage = s_jpeg = NULL;
+            return "out of PSRAM for the frame buffers";
+        }
     }
-    return true;
+    if (!s_booted) return NULL;
+    if (xTaskCreatePinnedToCore(stream_task, "stream", 4096, NULL, APP_STREAM_TASK_PRIORITY, &s_task, APP_STREAM_CORE) != pdPASS) {
+        s_task = NULL;
+        return "out of internal RAM for the stream task";
+    }
+    return NULL;
 }
 
 void stream_command(const char *args)
@@ -291,8 +336,9 @@ void stream_command(const char *args)
             return;
         }
     }
-    if (want != STREAM_OFF && !start_task()) {
-        printf("{\"error\":\"stream: out of PSRAM for the %u-byte frame buffer\"}\n", (unsigned)(APP_FRAME_W * APP_FRAME_H * 2 + JPEG_CAP));
+    const char *err = want != STREAM_OFF ? start_task() : NULL;
+    if (err) {
+        printf("{\"error\":\"stream: %s\"}\n", err);
         return;
     }
     portENTER_CRITICAL(&s_mux);

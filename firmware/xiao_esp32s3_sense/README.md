@@ -6,18 +6,20 @@ eye closures, and fatigue indicators, and sounds them on a **KY-012 active buzze
 header. No GPS, IMU, external illuminator, external LED, microphone input, or other sensor module is
 used. Wi-Fi and Bluetooth are not used.
 
-Per frame: camera → int8 BlazeFace → int8 Face Mesh V2 (478 landmarks) → gaze network
-(C, float16 weights) → **dms-core** → KY-012 buzzer + built-in LED, USB-serial events, flash logs and clips.
-The models, calibration, thresholds, storage layout and retention policy are unchanged.
+Per frame, **about 12 frames a second**: camera → compact int8 face model (478 landmarks) →
+compact int8 eye model (lids and iris of both eyes) on core 1; compact gaze network → **dms-core** →
+KY-012 buzzer + built-in LED, USB-serial events, flash logs and clips on core 0, one frame behind.
+The int8 BlazeFace detector runs only to find a face.  Calibration, thresholds, storage layout and
+retention policy are unchanged.  The models and measurements: [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md).
 
 **No microSD card needed.**  Everything lives in the board's own 8 MB flash (see "Memory map" below):
 the firmware, the three models, and a 1.44 MB file system for the settings, the trip logs and the
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
-**Read "Frame rate" (below) before relying on it** — no board was attached while this firmware was
-developed, and the MCU runs the full 478-point mesh plus the gaze transformer at an estimated
-5–10 s per frame, which limits what it can catch.
+**Frame rate (measured on the board, section 9):** 5 fps with a face in view, 2.5 fps while
+the USB viewer streams (4.4 with `--half`); 1 fps while no face is in view (the detector looks for one on every
+frame).  Firmware 2.x ran 0.07–0.1 fps.
 
 ---
 
@@ -48,8 +50,8 @@ choices and every buzzer sound.
 
 ## 3. Flash the firmware
 
-The 2.6 release is one merged image (6.7 MB): bootloader, partition table, application and the models
-partition (the int8 detector and mesh and the float16 gaze weights).  It ends before the storage
+The release is one merged image: bootloader, partition table, application and the models
+partition (the int8 detector, the compact face, eye and gaze models).  It ends before the storage
 partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
 
@@ -91,24 +93,23 @@ flashing, or tick *Erase device* in the browser installer.
 |---|---|---|---|
 | bootloader + partition table | 0x0 | 36 KB | |
 | nvs, phy_init | 0x9000 | 28 KB | ESP-IDF system data |
-| factory | 0x10000 | 1 MB | the application (about 0.68 MiB) |
-| models | 0x110000 | 5.5 MB | int8 face detector 0.2 MB, int8 face mesh 3.7 MB, float16 gaze network 1.7 MB (5.37 MB, memory-mapped; gaze weights may be copied to PSRAM) |
+| factory | 0x10000 | 1 MB | the application (about 0.75 MiB) |
+| models | 0x110000 | 5.5 MB | int8 face detector 0.2 MB, compact int8 face model 0.3 MB, compact int8 eye model 0.09 MB, compact gaze network 0.3 MB, the `replay` test frame 0.6 MB (1.56 MB used; the face, eye and gaze models are copied to PSRAM) |
 | storage | 0x690000 | 1.44 MB | LittleFS at `/data`: `config.json`, trip logs, event clips |
 
 | 8 MB PSRAM (at run time) | size |
 |---|---|
-| TFLM tensor arenas (detector + mesh) | 1.63 MB |
-| gaze network weights (a copy of the flash blob: faster to read) | 1.7 MB |
-| gaze network workspace | 0.4 MB |
-| camera frame (VGA RGB565) | 0.6 MB |
+| TFLM tensor arenas (detector 0.6 MB, face and eye models 0.13 MB) | 0.72 MB |
+| model copies (face, eye, gaze weights: faster to read than the flash mapping) | 0.7 MB |
+| camera frames (4 × VGA RGB565: two in the pipeline, two being filled) | 2.4 MB |
 | dms-core engine + front end (the one live calibration) | 0.5 MB |
 | clip ring (the last ≥ 15 s of 320x240 JPEGs) + encoder buffers | 0.6 MB |
-| log rings, console buffers | < 0.1 MB |
-| **free** | **≈ 2 MB** |
+| viewer stream buffers (while streaming), log rings, console buffers | 0.8 MB |
+| **free** | **≈ 3 MB** |
 
-The model bytes and partition addresses are unchanged from release 2.2 (hashes in
-`../release/models_partition.json` and `../release/release_manifest.json`). This update does not
-retrain the models or change their preprocessing.
+The gaze network's 97 KB workspace is in internal RAM (reserved first thing at boot).  The
+partition addresses are unchanged from release 2.2; the models partition's contents changed in 3.0
+(hashes in `../release/models_partition.json` and `../release/release_manifest.json`).
 
 ## 4. Settings (over USB — no card)
 
@@ -155,6 +156,22 @@ refused. Device settings:
 | `log_features`, `serial_frames` | on, on | the feature log; the per-frame JSON on USB |
 | `buzzer_gpio` | 1 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
 | `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
+
+### Upgrading from firmware 2.7
+
+3.0 replaces the models: **flash the merged image** (or the models partition with the application;
+a 3.0 application with a 2.x models partition halts at boot step 6: "the gaze network failed to load").
+Settings carry over; `redetect_every_n` now defaults to 0 (the detector runs only to find a face).
+The per-frame JSON's `ms` has `face` and `eye` where it had `mesh`.  The console adds `replay on|off`
+(the stored test frame instead of the camera image: the frame rate with a face in view, with
+nobody in front of the camera) and `bench`.
+
+### Upgrading from firmware 2.6
+
+2.7 adds `FACE_LOST`: a face that was in view for 5 s and is then gone for 3 s (turned around,
+out of the camera's view) sounds the distraction warning until the gaze is back on the road, and
+the critical alert 3 s later (`quality.face_lost_s`, `quality.face_lost_arm_s`).  Nothing to
+configure.
 
 ### Upgrading from firmware 2.5
 
@@ -254,7 +271,9 @@ These updates are logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 
 **What it flags by default** (the existing conservative camera-only policy): a glance at the centre
 screen or passenger > 3 s, at the lap / phone > 2.4 s, far sideways > 2 s (3 s for a shoulder
-check), at a mirror or the instruments > 4 s; 10 s of looking away within 30 s; three phone glances
+check), at a mirror or the instruments > 4 s; 10 s of looking away within 30 s; a face that was
+in view for 5 s then gone for 3 s (turned around, out of the camera's view: `FACE_LOST`, from 2.7,
+the warning beep until the gaze is back on the road, critical 3 s later); three phone glances
 in 30 s (advisory); eyes closed ≥ 1 s (microsleep) / ≥ 3 s (sleep); no return to the road within
 3 s of a warning; a fatigue score from PERCLOS, blinks, yawns and nods (advisory at 40, warning at
 60 / 80). These are rule durations, subject to the actual frame rate described below.
@@ -306,17 +325,23 @@ Open the board's port at 115200 baud (`python tools/dms_device.py monitor`, `idf
 **Progress log.**  The board says what it is doing in plain lines (`I (ms since power-up) tag: text`):
 
 ```
-I (412) status: boot 6/10: face detector and face mesh models (TFLM) ...
-I (1630) status: boot 6/10: ok (1218 ms)
+I (1633) status: boot 6/10: gaze network ...
+I (1652) gaze: compact gaze network: 318768-byte blob (copied to PSRAM), face stream 32 x 1 on 98 tokens, eye stream 40 x 1, 3.67 M MACs; 98848-byte workspace in internal RAM
+I (1653) status: boot 6/10: ok (20 ms)
+I (1654) status: boot 7/10: face detector, face and eye models (TFLM) ...
 ...
-I (3105) status: boot complete in 2.9 s (3.1 s since power-up)
-I (3120) dms: camera: first frame 640x480 received
-I (9870) dms: face: TRACKING (face and eyes readable)
-I (9870) dms: calibration: start -> NONE (0%)
-I (9871) dms: LED: double blink = calibrating (look at the road ahead)
-I (9874) dms: status: up 10 s | 1 frames, 0.15 fps over 7 s | last frame 6.7 s = camera 4 + detect 270 + crop 40 + mesh 2100 + gaze 4300 + engine 6.2 ms
-I (9875) dms:         face yes, detected (presence 0.97) | TRACKING (face and eyes readable) | gaze yaw -4.2 pitch -1.0, zone ROAD_CENTRE | calibration NONE 0% | sound none | LED double blink = calibrating (look at the road ahead) | 51.5 C | free RAM 120 KB internal, 3100 KB PSRAM
+I (2583) dms: pipeline running: camera -> face model -> eye model (core 1) | gaze network -> engine -> buzzer / LED / logs (core 0, on each frame while core 1 runs the next)
+I (2829) dms: camera: first frame 640x480 received
+I (4370) dms: face: TRACKING (face and eyes readable)
+I (4371) dms: LED: double blink = calibrating (look at the road ahead)
+I (154180) dms: status: up 154 s | 123 frames, 12.25 fps over 10 s | last frame: camera 0 + crop 14.6 + face 30.0 + eyes 22.9 ms (core 1) | gaze 64 ms (core 0) | engine 6.0 ms
+I (154182) dms:         window averages: frame period 81.6 ms (core 1) = camera wait 0.1 + landmarks 69.7 + image quality 3.8 + waiting for core 0 6.5 + other 1.5 | core 0 back end 77.4 ms per frame = gaze 63.7 + engine 4.7 + outputs 9.0
+I (154184) dms:         face yes, tracked (presence 1.00) | TRACKING (face and eyes readable) | gaze yaw -0.9 pitch 1.4, zone ROAD_CENTRE | calibration CALIBRATED 100% | sound none | LED short blink every 2 s = monitoring | 51.3 C | free RAM 24 KB internal (lowest 7), 2479 KB PSRAM, stack free 4020 B pipeline / 4172 B back end
 ```
+
+The `window averages` line splits each core's frame time: core 1 runs the camera, the face and
+eye models and the image statistics; core 0 the gaze network, the engine and the outputs for the
+previous frame.  The slower of the two sets the frame period.
 
 * every boot step is numbered with its time; a failed step **halts** with `HALTED at boot step n/10
   (...): reason`, repeated every 10 s, and the slow-blink LED;
@@ -324,7 +349,7 @@ I (9875) dms:         face yes, detected (presence 0.97) | TRACKING (face and ey
   console commands each print one line when they happen;
 * a status line after the first frame, then every 10 s;
 * a boot step or pipeline stage still running after 15 s is reported (`pipeline: frame 12 still in
-  'face mesh' after 30 s`) every 15 s, so a hang names its stage;
+  'face landmarks' after 30 s`) every 15 s, so a hang names its stage;
 * camera capture failures (`esp_camera_fb_get returned NULL`), and after 3 in a row an error line
   and the error LED.
 
@@ -338,16 +363,60 @@ machine: Windows, `.venv-win` - see the top-level README):
 
 ```
 pip install pyserial opencv-python numpy
-python tools/dms_device.py view              # every processed frame + what the pipeline found in it
+python tools/dms_device.py view              # the gaze demo's driver screen on every processed frame
+python tools/dms_device.py view --engineering   # landmarks, face box and the pipeline's numbers instead
 python tools/dms_device.py view --preview    # camera only, as fast as USB allows: aim the mount
-python tools/dms_device.py view --full --record drive.mjpg   # 640 x 480, and keep the frames
+python tools/dms_device.py view --record drive.mjpg   # keep the frames (--half: 320 x 240)
 ```
 
-`view` draws the 478 face landmarks, the face box, the iris centres (red while the eyes count as
-closed), the gaze arrow (camera frame) and a status band: face / quality, gaze and head angles, eye
-openness, zone, calibration progress, buzzer state, the pipeline's own frame rate and the
-viewer's.  Keys: `q` quit, `p` switch preview / overlay, `l` landmarks on / off, `s` save a PNG.
-The board's log lines and events print in the terminal meanwhile.
+`view` shows the driver screen of the PC gaze demo (`gaze-demo/driver_monitor_demo/driver_view.py`,
+drawn here by `tools/driver_screen.py`), mirrored like the demo (`--no-mirror` to turn that off):
+
+* **Gaze arrow**: a 3-D arrow from between the eyes along the board's gaze: green on the road
+  (ROAD_CENTRE / FORWARD_ROAD), amber off it, red once the road alert is critical; hidden while the
+  eyes stay closed.  Cyan until the road centre is known.
+* **Gaze target** (side panel): the dot is the gaze relative to the calibrated road centre on rings
+  at 15°, 30° and 45°, the green area the on-road zones; while the board calibrates, the rim fills
+  with its calibration progress ("look straight ahead").
+* **Drowsiness indicator**: an eye that follows the eye openness, with `AWAKE`, red `EYES CLOSED`
+  (longer than a 0.5-s blink, held 2 s), red `FREQUENT BLINKING` (6 blinks within 10 s, a display
+  rule: only visible at a pipeline rate that resolves blinks), amber `YAWNING`, `DROWSY` from the
+  engine's fatigue level, `NO FACE`, `EYES NOT VISIBLE`.
+* **Text alert**: amber `PAY ATTENTION TO THE ROAD` while the buzzer voices a distraction event
+  (`LONG_GLANCE`, `VATS`, `FACE_LOST`, `PHONE_PATTERN`, `LOOK_BACK`, `REPEATED_DISTRACTION`), red and pulsing
+  when the engine escalates it to critical; red `WAKE UP` from `MICROSLEEP` / `SLEEP` /
+  `UNRESPONSIVE` / `REPEAT_MICROSLEEP` until 2 s after the eyes reopen.  The board's engine is
+  dms-core, not the demo's rule set: the screen shows what the buzzer sounds (an event the board
+  only logs, `audible` 0, shows nothing).
+
+The screen reads the per-frame JSON line below (`serial_frames`, on by default) and the event lines;
+with `serial_frames` 0 it falls back to the frame's own overlay and the gaze target has no dot.  The
+zone table and the driver side come from the board's `config.json`.
+
+**Demo settings.**  `demo_config.json` (next to this README) is a profile for showing the screen
+off at a desk: the road centre is learned after 5 s of looking straight ahead and confirmed after
+15 s (`calibration.provisional_min_s` / `collect_s`, deployed 15 / 60 s), a look away alerts after
+2 s (`distraction.buffer_highway_s` / `buffer_city_s`, deployed 3 / 6 s), the visual time-sharing
+rule after 6 s off the road within 30 s (deployed 10 s), a lost face after 2 s (`quality.face_lost_s`,
+deployed 3 s), and the first-minute warm-up is 5 s.  On
+the scenario drivers (`tests/test_demo_config.py`, speed unknown as on the board) it confirms the
+centre in under 25 s and alerts within 2 s of a 3-s look away at 0.5-2 fps, with no alert while
+watching the road; below 0.5 fps the frame period sets the reaction time (one off-road frame counts
+at most 0.5 s, `timing.single_sample_s`).  It replaces the whole `config.json`:
+
+```
+python tools/dms_device.py push-config firmware/xiao_esp32s3_sense/demo_config.json
+python tools/dms_device.py reboot
+python tools/dms_device.py defaults && python tools/dms_device.py reboot   # back to the deployed values
+```
+
+`--engineering` (or `e` in the window) shows the earlier view instead: the 478 face landmarks, the
+face box, the iris centres (red while the eyes count as closed), the gaze arrow (camera frame) and
+a status band: face / quality, gaze and head angles, eye openness, zone, calibration progress,
+buzzer state, the pipeline's own frame rate and the viewer's.  Keys: `q` quit, `e` driver screen /
+engineering view, `c` recalibrate (the board's `calib`), `f` fullscreen, `p` switch preview /
+overlay, `l` landmarks on / off (engineering view), `s` save a PNG.  The board's log lines and
+events print in the terminal meanwhile.
 
 * **overlay mode** (`stream on`) sends the frames monitoring already processes, so it updates at
   the pipeline's rate; monitoring and alerts carry on as normal.
@@ -363,7 +432,7 @@ each frame is one line `{"frame":{...},"jpeg":"<base64>"}` (format in `main/stre
 **Per-frame JSON.**  Every frame also prints one JSON line (`serial_frames`), e.g.
 
 ```
-{"t":312.41,"q":"TRACKING","mode":"VALID","fps":0.142,"ms":{"cap":4,"det":270,"crop":40,"mesh":2100,"gaze":4300,"core":6.2},
+{"t":312.41,"q":"TRACKING","mode":"VALID","fps":12.372,"ms":{"cap":0,"det":0,"crop":15.1,"face":31.3,"eye":21.5,"gaze":63.6,"core":4.2},
  "gaze_ran":1,"gaze":[-4.2,-1.0],"head":[2.1,-3.5,0.4],"rel":[1.3,-0.8],"zone":"ROAD_CENTRE","cal":"CALIBRATED",
  "centre":[-5.5,-0.2],"r":9.1,"cal_progress":1.00,"warmup":0,"buf":[3.00,3.00],"glance":0.0,"vats":0.0,"open":0.94,
  "closed":0,"closure":0.0,"perclos":0.012,"fatigue":[0,"ALERT",0],"speed":[50.0,0],"sensor_mode":"camera_only",
@@ -393,24 +462,39 @@ The `speed` JSON pair is `[policy_speed, speed_known]`, normally `[50.0,0]`. The
 its historical columns for replay, with `speed_kmh`, `yaw_rate_dps`, `local_min` all `nan`.
 Event timestamps use monotonic seconds since boot; `unix=-1` means no wall-clock timestamp.
 
-## 9. Frame rate — what it can and cannot catch today
+## 9. Frame rate — what it can and cannot catch
 
-The spec's own hardware note: "A full 478-point FaceMesh plus your gaze transformer is unlikely to
-hold 10 fps; benchmark it rather than assume."  The estimate for this build from its cycle counts is
-≈ 2.4 s for the detector + mesh and ≈ 3–6 s for the gaze network per frame (`docs/review_optimization.md`
-§9); read the real numbers from the serial `ms` field.  Everything is timed in seconds, so a slow
-frame rate reduces what can be seen, not correctness.  From the scenario battery
-(`python tools/scenario_battery.py`):
+Measured on the board (`replay on`: the stored test frame of a driver at the mount's size in place
+of the camera image; details in [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)):
+
+| condition | fps |
+|---|---|
+| face tracked | 5.0 |
+| face tracked, USB viewer streaming 640 × 480 (the viewer shows ~2.3 fps) | 2.5 |
+| face tracked, USB viewer streaming 320 × 240 (`view --half`) | 4.4 |
+| the viewer's camera preview (`p`; monitoring paused; 640 × 480) | the viewer shows ~3.3 fps |
+| no face in view: the detector (0.7 s) looks for one on every frame | 1.0 |
+
+The pipeline uses only camera frames captured while neither core runs a model and no flash write
+or JPEG encode runs (`app_config.h` `APP_CAM_FB_COUNT`, `camera_xiao.h`): the camera DMA writes the
+frame straight into PSRAM and loses bytes whenever PSRAM is busy (rows shifted, false colours; 9 of
+10 frames with the detector running).  Waiting for the next frame and reading it out (~100 ms) is
+therefore part of every frame period.  Until 2026-10-01 the capture overlapped the models: 12 fps,
+but on corrupted camera frames (the `replay on` measurements did not show it).
+
+A lost track (the head turned away, a hand over the face) costs one detector frame, ~0.7 s, to
+find the face again.  Once the flash is full, the once-a-minute retention pass (deleting the
+oldest logs) slows that minute's frames by ~1 fps for a few seconds.  Everything is timed in seconds, so the frame rate changes what can be seen,
+not correctness.  From the scenario battery (`python tools/scenario_battery.py`):
 
 | frame rate | catches |
 |---|---|
 | ≥ 2 fps | every staged behaviour: 2–4.5-s glances, phone checks, microsleeps ≥ 1 s, sleep, yawns, no false alarms |
 | 1 fps | all but 1-s microsleeps (a closure must span three frames) |
-| 0.2–0.5 fps (today's estimate) | sustained looks away (≳ 2 frame periods), eyes closed for long, a missing driver, fatigue trends — **not** 1–3-s glances or microsleeps; no false alarms from normal driving |
+| 0.2–0.5 fps (firmware 2.x) | sustained looks away (≳ 2 frame periods), eyes closed for long, a missing driver, fatigue trends — **not** 1–3-s glances or microsleeps; no false alarms from normal driving |
 
-To reach the spec's 8–12 fps the plan is the spec's own: distil a 70–100-point landmark model and
-retrain the gaze head on that subset (or move to the ESP32-P4).  Until then, `gaze_every_n` 2–3 runs
-the gaze network less often (the eye-closure, head and mouth rules run on every mesh frame).
+At 5 fps every staged behaviour is caught; the refinements that need ≥ 10–12 fps (a yawn's slow
+opening, talking rejected by openness reversals, `docs/DESIGN.md`) are not applied.
 
 ## 10. Troubleshooting
 

@@ -358,6 +358,52 @@ class TestAlerts(unittest.TestCase):
         self.assertAlmostEqual(m[0].t - 75.0, 10.0, delta=0.1)
         self.assertEqual(len(events(outs, "MONITORING_RESTORED")), 1)
 
+    def test_face_lost_edges(self):
+        """A tracked face gone 3 s is a distraction warning (2.9 s is not)."""
+        _, outs = run(ps.build_face_lost(2.9).frames)
+        self.assertEqual(events(outs, "FACE_LOST"), [])
+        _, outs = run(ps.build_face_lost(3.1).frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        self.assertAlmostEqual(f[0].t - 75.0, 3.0, delta=0.05)
+        at = next(o for o in outs if any(e.type.value == "FACE_LOST" for e in o.events))
+        self.assertEqual(at.sound, SOUND_WARNING)
+        self.assertEqual(outs[-1].sound, SOUND_NONE)     # stops once the gaze is back on the road
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+
+    def test_face_lost_escalates_when_the_driver_stays_away(self):
+        _, outs = run(ps.build_face_lost(10.0).frames)
+        self.assertEqual(len(events(outs, "FACE_LOST")), 1)
+        u = events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(u), 1)                      # D4: no road gaze 3 s after the warning
+        self.assertEqual(u[0].detail, "no_return")
+        self.assertAlmostEqual(u[0].t - 75.0, 6.0, delta=0.05)
+        self.assertTrue(any(o.sound == SOUND_CRITICAL for o in outs))
+        self.assertEqual(outs[-1].sound, SOUND_NONE)
+
+    def test_face_lost_rearms_after_the_face_is_back(self):
+        _, outs = run(ps.build_face_lost_rearm().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 2)                      # the second loss came 2 s after the face's return
+        self.assertAlmostEqual(f[1].t - f[0].t, 4 + 2 + 4 + 6 + 3.0 - 3.0, delta=0.1)
+
+    def test_face_lost_needs_a_face_seen_for_a_while(self):
+        _, outs = run(ps.build_face_lost_unarmed().frames)
+        self.assertEqual(events(outs, "FACE_LOST"), [])
+
+    def test_face_lost_at_low_frame_rates(self):
+        """One missing frame proves at most timing.single_sample_s: at 1 fps the 4th missing frame
+        fires (0.5 + 1 + 1 + 1 s), at 0.2 fps the 2nd (0.5 + 5 s)."""
+        _, outs = run(ps.build_face_lost(8.0, fps=1.0).frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertAlmostEqual(f[0].t - 75.0, 3.0, delta=0.01)
+        _, outs = run(ps.build_face_lost(20.0, fps=0.2).frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertAlmostEqual(f[0].t - 75.0, 5.0, delta=0.01)
+
     def test_nuisance_tag_and_recalibration(self):
         s = ps.build_nuisance_tag()          # the calls come before the stream's last frame
         (i, _, t_tag), _ = s.actions

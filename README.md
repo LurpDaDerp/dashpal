@@ -6,8 +6,9 @@ landmarks, flags prolonged looks away, eye closures, and fatigue indicators from
 head nods, and sounds them on the buzzer. No GPS, IMU, external light, external LED, microphone
 input, or microSD card is needed or used.
 
-The existing models, per-drive calibration, zone rules, fatigue scoring, event logs and clips
-are retained. The camera-only deployment uses the engine's existing unknown-context policy:
+The per-drive calibration, zone rules, fatigue scoring, event logs and clips are retained;
+firmware 3.0 runs compact face, eye and gaze networks distilled for the board
+([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)). The camera-only deployment uses the engine's existing unknown-context policy:
 a **3-second default look-away budget**, no vehicle-turn adjustment, and no wall-clock night
 weighting. The legacy `vehicle.assumed_speed_kmh=50` setting selects that policy; it is neither
 a measured nor an inferred speed. Monitoring runs whenever the device is powered, including
@@ -29,19 +30,21 @@ Only the Sense board with its camera and USB power/data cable are needed. Models
 and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`.
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
-The full landmark and gaze models are unchanged: the existing estimate is **5–10 seconds per
-frame**, pending measurement on hardware. Brief glances and one-second microsleeps can be missed
-at that rate. Camera-only monitoring also requires enough visible light to read the face.
+**Frame rate, measured on the board: 5 frames per second** with a face in view (2.5 while
+the USB viewer streams; firmware 2.x ran 0.07–0.1), with a lower gaze error than the 2.x pipeline
+on held-out drivers ([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)). While no face is
+in view the detector looks for one at 1 frame per second. Camera-only monitoring also requires
+enough visible light to read the face.
 
 ## Layout
 
 | path | what |
 |---|---|
 | `dms/` | the Python reference of dms-core (`engine.py` and its modules) + the PC front end (`monitor.py`), replay and logging |
-| `firmware/components/dms_core/` | dms-core in portable C99 (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze network (`gazenet.h`) |
+| `firmware/components/dms_core/` | dms-core in portable C99 (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze networks (`gazec.h`: the compact one the board runs; `gazenet.h`: the full one) |
 | `firmware/xiao_esp32s3_sense/` | the ESP-IDF dashcam application; `firmware/release/` the flashable image; `firmware/webflash/` the browser flasher |
 | `models/` | the ONNX gaze network, the MediaPipe models (PC) |
-| `tools/` | `dms_device.py` (the dashcam over USB: settings, log / clip download), `lbw_replay_eval.py`, `scenario_battery.py`, `replay_csv.py`, `signature_eval.py`, `gen_config_header.py`, model / firmware tooling |
+| `tools/` | `dms_device.py` (the dashcam over USB: settings, log / clip download, the live camera viewer with `driver_screen.py`), `lbw_replay_eval.py`, `scenario_battery.py`, `replay_csv.py`, `signature_eval.py`, `gen_config_header.py`, model / firmware tooling |
 | `tests/` | rule edges (`test_engine.py`), front end, Python↔C parity, firmware helpers |
 | `docs/` | `DESIGN.md`, `MCU_MODELS.md` (MediaPipe on the MCU), `review_optimization.md` (firmware speed), `research/` |
 
@@ -60,7 +63,7 @@ cd C:\Users\lurpd\Documents\dev\deployment-stack
 py -3.13 -m venv .venv-win                                             (once)
 .venv-win\Scripts\python -m pip install pyserial opencv-python numpy esptool   (once)
 .venv-win\Scripts\activate
-python tools\dms_device.py view                  # live camera + landmarks + gaze
+python tools\dms_device.py view                  # live camera: the gaze demo's driver screen
 python tools\dms_device.py monitor               # boot log replay, then the live lines
 firmware\xiao_esp32s3_sense\flash.bat COM3      # flash the release image (the port: python tools\dms_device.py ports)
 ```

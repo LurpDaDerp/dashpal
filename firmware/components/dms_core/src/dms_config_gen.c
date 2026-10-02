@@ -37,6 +37,8 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->quality.lost_turn_yaw_deg = 35.0;
     cfg->quality.lost_turn_max_s = 8.0;
     cfg->quality.occlusion_notice_s = 10.0;
+    cfg->quality.face_lost_arm_s = 5.0;
+    cfg->quality.face_lost_s = 3.0;
     cfg->timing.max_dt_s = 0.5;
     cfg->timing.dt_clip_period_factor = 2.5;
     cfg->timing.dt_gap_factor = 6.0;
@@ -346,6 +348,8 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"quality.lost_turn_yaw_deg", offsetof(dms_config_t, quality.lost_turn_yaw_deg)},
     {"quality.lost_turn_max_s", offsetof(dms_config_t, quality.lost_turn_max_s)},
     {"quality.occlusion_notice_s", offsetof(dms_config_t, quality.occlusion_notice_s)},
+    {"quality.face_lost_arm_s", offsetof(dms_config_t, quality.face_lost_arm_s)},
+    {"quality.face_lost_s", offsetof(dms_config_t, quality.face_lost_s)},
     {"timing.max_dt_s", offsetof(dms_config_t, timing.max_dt_s)},
     {"timing.dt_clip_period_factor", offsetof(dms_config_t, timing.dt_clip_period_factor)},
     {"timing.dt_gap_factor", offsetof(dms_config_t, timing.dt_gap_factor)},
@@ -571,7 +575,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 255;
+const int DMS_CONFIG_KEY_COUNT = 257;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -626,6 +630,7 @@ const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {
     "UNRESPONSIVE",
     "LONG_GLANCE",
     "VATS",
+    "FACE_LOST",
     "FATIGUE_DROWSY",
     "FATIGUE_SEVERE",
     "FATIGUE_EARLY",
@@ -652,7 +657,7 @@ const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {
     "MONITORING_RESTORED",
 };
 const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT] = {
-    3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Wake up! Your eyes closed.",
@@ -660,6 +665,7 @@ const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Wake up! Look at the road!",
     "Eyes on the road.",
     "Too much time looking away from the road.",
+    "Driver not visible. Face the road.",
     "You seem drowsy. Stop for a break at the next safe place.",
     "You are very drowsy. Stop driving as soon as it is safe.",
     "Signs of tiredness. Consider a break.",

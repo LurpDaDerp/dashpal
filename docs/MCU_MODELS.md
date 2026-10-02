@@ -1,5 +1,11 @@
 # MediaPipe face models on the ESP32-S3 — pipeline reference, quantization, validation
 
+> **Firmware 3.0 no longer runs the Face Mesh V2 model or the full gaze network on the board**:
+> compact face, eye and gaze networks replace them (5 fps measured, against 0.07–0.1 fps), see
+> [`COMPACT_PIPELINE.md`](COMPACT_PIPELINE.md).  The int8 BlazeFace detector below still ships
+> (it acquires the face).  This document is kept as the reference for the 2.x pipeline, which
+> `tools/student_eval.py --mcu` still evaluates for comparison.
+
 Deployment 2.4 uses only the XIAO ESP32S3 Sense camera for behavior inference. The model
 assets, preprocessing and gaze/landmark pipeline described here are unchanged. Alerts sound on a
 KY-012 active buzzer and show on the built-in LED, USB and flash logs; no external sensor is

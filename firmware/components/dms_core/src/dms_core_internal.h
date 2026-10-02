@@ -427,6 +427,8 @@ struct dms_core {
     double prev_head[3];
     double unmonitored_s, monitored_run;
     int limited_emitted;
+    double face_seen_s, face_gone_s;   /* FACE_LOST */
+    int face_lost_armed;
 };
 
 #endif /* DMS_CORE_INTERNAL_H */

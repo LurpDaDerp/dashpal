@@ -47,6 +47,25 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.3.1
+  espressif/esp_new_jpeg:
+    component_hash: e1e7e6991193c41ed6c9fc386702aa7821433319e7aa9c3147cd3236310cd69c
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    - esp32p4
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32c61
+    - esp32h4
+    version: 1.0.2
   idf:
     source:
       type: idf
@@ -64,8 +83,9 @@ dependencies:
 direct_dependencies:
 - espressif/esp-tflite-micro
 - espressif/esp32-camera
+- espressif/esp_new_jpeg
 - idf
 - joltwallet/littlefs
-manifest_hash: b16d606bf558b7a727897045e19073c952449ae2cf61f32a3e6085f2215f833b
+manifest_hash: 09305ce89d2ab14c775a6cd6f352f0c5ab92d65eae3a7ded10879d013a7520df
 target: esp32s3
 version: 2.0.0

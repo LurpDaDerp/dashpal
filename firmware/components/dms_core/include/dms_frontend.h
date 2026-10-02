@@ -49,6 +49,9 @@ int dms_frontend_process(dms_frontend_t *fe, double t, const float *landmarks, i
                          int run_gaze, const float *gaze_override, const dms_input_t *context, dms_input_t *out);
 /* After dms_core_step: the eyes' openness gates the subject statistic of later frames. */
 void dms_frontend_set_openness(dms_frontend_t *fe, double openness);
+/* The four subject-statistic medians the gaze network's context takes (the training mean until
+ * stat_warmup_frames open-eye frames have been seen): for a network run outside the front end. */
+void dms_frontend_stat_median(const dms_frontend_t *fe, float out[4]);
 size_t dms_frontend_sizeof(void);
 
 #ifdef __cplusplus

@@ -1,26 +1,50 @@
 {
   "partition_offset": "0x110000",
   "partition_size": 5767168,
-  "image_bytes": 5631344,
-  "image_sha256": "81ffdb033fdc9b3517752804174b044653f5a185f099fe3290e9a75f2918e9aa",
+  "image_bytes": 1556624,
+  "image_sha256": "abf9cdc938c81235a5d734e21db7feba80cb197648b661286d0a9622b482e78e",
   "entries": [
     {
       "name": "face_detector_int8.tflite",
-      "offset": 256,
+      "offset": 512,
       "size": 217360,
       "sha256": "2eb95beab9dfe24b2bc22ad3bb4d6f11365b4cf85bf67ec66968273ffe95612c"
     },
     {
-      "name": "face_landmarks_detector_int8.tflite",
-      "offset": 217616,
-      "size": 3675336,
-      "sha256": "5679c98367795693b3b2b921daa8f4562b517090f541db4eb3dd1720bd13e26e"
+      "name": "face_landmarks_compact.tflite",
+      "offset": 217872,
+      "size": 308528,
+      "sha256": "325467412e88645db0fd18dc35a5d8757a8cc09cfd3169daac33d698ca745b69"
     },
     {
-      "name": "gazenet_weights_f16.bin",
-      "offset": 3892960,
-      "size": 1738384,
-      "sha256": "8eba4351d8e3de0fc86a9331edc3577d7296b1d15bddc2d9a51f8a93b81b5f1a"
+      "name": "face_landmarks_compact.norm",
+      "offset": 526400,
+      "size": 11472,
+      "sha256": "3fcdedd313b7b353b99cd2a05f0accc363d01b3b52c93e0eb22edbd91aafd993"
+    },
+    {
+      "name": "eye_landmarks_compact.tflite",
+      "offset": 537872,
+      "size": 85248,
+      "sha256": "d441df1e104181fc378f9616a2d3baebd75db07a45156e3bc6ab9ba13d5a14ce"
+    },
+    {
+      "name": "eye_landmarks_compact.norm",
+      "offset": 623120,
+      "size": 336,
+      "sha256": "8387b33c6951ab360cbaa5d7fc4dabd87d9f81507418a98697a00b6e5996dcc6"
+    },
+    {
+      "name": "gazec_weights.bin",
+      "offset": 623456,
+      "size": 318768,
+      "sha256": "9ed0267f7e216284411a97eac908b3cfb990aebb956e99db95d5bed68e5abbb2"
+    },
+    {
+      "name": "bench_face.rgb565",
+      "offset": 942224,
+      "size": 614400,
+      "sha256": "2ff3ed2646e938e953fed055d912a879cdd7733e20a7f085022fe7ceabfca37f"
     }
   ]
 }

@@ -18,7 +18,8 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py stats                        # memory, storage, buzzer pin, mute state
     python tools/dms_device.py beep                         # sound every buzzer tier once (KY-012 wiring check)
     python tools/dms_device.py monitor                      # print the live per-frame / event lines
-    python tools/dms_device.py view                         # live camera window with the face landmarks and gaze
+    python tools/dms_device.py view                         # live camera window: the gaze demo's driver screen
+    python tools/dms_device.py view --engineering           # ... landmarks, face box and the pipeline's numbers instead
     python tools/dms_device.py view --preview               # camera only, fast (monitoring pauses): aim the mount
 
 The port is found automatically (Espressif USB VID 0x303A); pass --port COM7 / /dev/ttyACM0 to pick
@@ -34,6 +35,7 @@ import subprocess
 import sys
 import time
 import zlib
+from collections import deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +76,13 @@ class SerialTransport:
         self.ser.timeout = 0.2
         self.ser.dtr = False
         self.ser.rts = False
-        self.ser.open()
+        try:
+            self.ser.open()
+        except serial.SerialException as exc:
+            if "denied" in str(exc) or "busy" in str(exc).lower():
+                raise SystemExit(f"{port} is in use by another program: close the browser flasher tab (webflash, Web Serial), "
+                                 "a serial monitor (idf.py monitor, PuTTY, Arduino) or another dms_device.py, then try again") from exc
+            raise
         self.buf = b""
 
     def write_line(self, line: str) -> None:
@@ -266,11 +274,16 @@ def decode_frame(line: str):
     return (img, msg["frame"], jpeg) if img is not None else None
 
 
-def landmarks_px(ov: dict, w: int, h: int):
+def landmarks_norm(ov: dict):
+    """The frame's 478 landmarks as (478, 2) floats in 0..1 of the picture."""
     import numpy as np  # noqa: PLC0415
     raw = base64.b64decode(ov["lm"])
-    lm = np.frombuffer(raw, dtype="<u2").reshape(-1, 2).astype(np.float32) / 65535.0
-    return lm * np.array([w, h], dtype=np.float32)
+    return np.frombuffer(raw, dtype="<u2").reshape(-1, 2).astype(np.float32) / 65535.0
+
+
+def landmarks_px(ov: dict, w: int, h: int):
+    import numpy as np  # noqa: PLC0415
+    return landmarks_norm(ov) * np.array([w, h], dtype=np.float32)
 
 
 def draw_overlay(img, head: dict, show_landmarks: bool, stream_fps: float) -> None:
@@ -319,19 +332,82 @@ def draw_overlay(img, head: dict, show_landmarks: bool, stream_fps: float) -> No
         y += 18
 
 
-def cmd_view(transport, preview: bool, full: bool, record: Path | None) -> int:
+def engine_config(dev: Device):
+    """The board's engine settings (dms.config.DmsConfig with its config.json applied): the zone
+    table and install settings the driver screen draws with.  Defaults when they cannot be read."""
+    sys.path.insert(0, str(ROOT))
+    from dms.config import DmsConfig  # noqa: PLC0415
+    try:
+        stored = dev.request("config", "config", timeout=5.0)["config"]
+    except DeviceError as exc:
+        print(f"note: the board's settings could not be read ({exc}); the screen uses the defaults", flush=True)
+        return DmsConfig()
+    engine = {ALIASES.get(k, k): v for k, v in (stored or {}).items() if k != "device" and not k.startswith("device.")}
+    try:
+        return DmsConfig().update(engine)
+    except (KeyError, ValueError, TypeError) as exc:
+        print(f"note: the board's settings do not apply here ({exc}); the screen uses the defaults", flush=True)
+        return DmsConfig()
+
+
+FRAME_LINE_WAIT_S = 0.5           # a camera frame waits this long for the board's {"t"} line about the same frame
+PULSE_REDRAW_S = 0.05             # a critical alert pulses even while the pipeline is slow
+
+
+def cmd_view(dev: Device, preview: bool, full: bool, record: Path | None, engineering: bool, mirror: bool) -> int:
     try:
         import cv2  # noqa: PLC0415
-        import numpy as np  # noqa: F401,PLC0415
+        import numpy as np  # noqa: PLC0415
     except ImportError as exc:
         raise SystemExit("the viewer needs OpenCV: pip install opencv-python numpy") from exc
+    import driver_screen as ds  # noqa: PLC0415
+    transport = dev.t
+    screen = ds.DriverScreen(engine_config(dev))
     mode = "preview" if preview else "on"
     size = "full" if full else "half"
-    window = "XIAO ESP32S3 camera  (q quit, p preview/overlay, l landmarks, s snapshot)"
+    window = "XIAO ESP32S3 driver monitor  (q quit, e engineering view, c recalibrate, f fullscreen, p preview, l landmarks, s snapshot)"
     cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(window, *ds.CANVAS)
+    display = np.zeros((ds.CANVAS[1], ds.CANVAS[0], 3), np.uint8)
+    ds.put_centered(display, "waiting for the board's first frame ...", ds.CANVAS[0] / 2, ds.CANVAS[1] / 2, 0.9, ds.GREY)
+    cv2.imshow(window, display)
     out = record.open("ab") if record else None
-    last_cmd, shown, show_lm = 0.0, [], True
+    last_cmd, last_draw, shown, show_lm, fullscreen = 0.0, 0.0, [], True, False
     snap_n = 0
+    latest = None                 # (img, head) on screen
+    pending = None                # (img, head, received): a frame waiting for its {"t"} line
+    seen_t: deque = deque(maxlen=32)   # board times of the {"t"} lines already applied to the screen
+    last_tline = time.monotonic()  # when the last {"t"} line came (none for 5 s: the board's device.serial_frames is 0)
+
+    def frame_key(head: dict) -> float:
+        return round(float(head.get("t") or 0.0), 2)
+
+    def render(img, head) -> None:
+        nonlocal display, last_draw
+        ov = head.get("ov")
+        if engineering or not ov:
+            stream_fps = (len(shown) - 1) / (shown[-1] - shown[0]) if len(shown) > 1 else 0.0
+            display = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR) if img.shape[1] < 640 else img.copy()
+            draw_overlay(display, head, show_lm, stream_fps)
+        else:
+            lm = landmarks_norm(ov) if ov.get("face") and ov.get("lm") else None
+            display = ds.compose(img, screen, lm, mirror=mirror, t_wall=time.perf_counter())
+        cv2.imshow(window, display)
+        last_draw = time.monotonic()
+
+    def show_unpaired(img, head) -> None:
+        """A frame whose {"t"} line did not come: its own overlay advances the screen."""
+        if frame_key(head) not in seen_t:
+            screen.update(ds.from_overlay(float(head.get("t") or 0.0), head["ov"]))
+        show(img, head)
+
+    def show(img, head) -> None:
+        nonlocal latest, shown
+        now = time.monotonic()
+        shown = [t for t in shown if now - t < 5.0] + [now]
+        latest = (img, head)
+        render(img, head)
+
     print(f"streaming ({mode}, {size}); close with q.  Board lines follow:", flush=True)
     try:
         while True:
@@ -347,14 +423,42 @@ def cmd_view(transport, preview: bool, full: bool, record: Path | None) -> int:
                         img, head, jpeg = got
                         if out:
                             out.write(jpeg)
-                        if img.shape[1] < 640:
-                            img = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
-                        shown = [t for t in shown if now - t < 5.0] + [now]
-                        fps = (len(shown) - 1) / (shown[-1] - shown[0]) if len(shown) > 1 else 0.0
-                        draw_overlay(img, head, show_lm, fps)
-                        cv2.imshow(window, img)
-                elif not line.startswith('{"t"') and not line.startswith('{"ok":"stream"'):
-                    print(line, flush=True)   # logs, events, replies (the per-frame JSON is left out)
+                        ov = head.get("ov")
+                        if not ov or frame_key(head) in seen_t:
+                            show(img, head)
+                        elif now - last_tline > 5.0:   # no per-frame lines (device.serial_frames 0)
+                            show_unpaired(img, head)
+                        else:
+                            if pending:
+                                show_unpaired(*pending[:2])
+                            pending = (img, head, now)
+                elif line.startswith('{"t"'):
+                    try:
+                        frame_line = json.loads(line)
+                    except json.JSONDecodeError:
+                        frame_line = None
+                    if isinstance(frame_line, dict):
+                        last_tline = now
+                        f = ds.from_frame_line(frame_line)
+                        screen.update(f)
+                        seen_t.append(round(f.t, 2))
+                        if pending and frame_key(pending[1]) in seen_t:
+                            show(*pending[:2])
+                            pending = None
+                elif line.startswith('{"event"'):
+                    try:
+                        screen.event(json.loads(line))
+                    except (json.JSONDecodeError, AttributeError):
+                        pass
+                    print(line, flush=True)
+                elif not line.startswith('{"ok":"stream"'):
+                    print(line, flush=True)   # logs, replies (the per-frame JSON is left out)
+            if pending and now - pending[2] > FRAME_LINE_WAIT_S:
+                show_unpaired(*pending[:2])
+                pending = None
+            elif (latest and not engineering and screen.alert and screen.alert.level == ds.CRITICAL
+                  and now - last_draw >= PULSE_REDRAW_S):
+                render(*latest)
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
                 break
@@ -362,12 +466,22 @@ def cmd_view(transport, preview: bool, full: bool, record: Path | None) -> int:
                 mode = "on" if mode == "preview" else "preview"
                 last_cmd = 0.0
                 print(f"-> {mode}", flush=True)
+            elif key == ord("e"):
+                engineering = not engineering
+                if latest:
+                    render(*latest)
             elif key == ord("l"):
                 show_lm = not show_lm
-            elif key == ord("s") and shown:
+            elif key == ord("c"):
+                transport.write_line("calib")
+                print("-> recalibrating: look at the road ahead", flush=True)
+            elif key == ord("f"):
+                fullscreen = not fullscreen
+                cv2.setWindowProperty(window, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN if fullscreen else cv2.WINDOW_NORMAL)
+            elif key == ord("s") and latest:
                 snap_n += 1
                 name = f"dms_snapshot_{time.strftime('%Y%m%d_%H%M%S')}_{snap_n}.png"
-                cv2.imwrite(name, img)
+                cv2.imwrite(name, display)
                 print(f"saved {name}", flush=True)
     finally:
         transport.write_line("stream off")
@@ -447,11 +561,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stats", help="memory, storage, buzzer pin, mute state")
     sub.add_parser("summary", help="the current trip summary")
     sub.add_parser("log", help="replay the board's progress log since power-up (boot steps, errors, status lines)")
-    p = sub.add_parser("view", help="live camera window with the face landmarks and gaze (needs opencv-python)")
+    p = sub.add_parser("view", help="live camera window: the gaze demo's driver screen (needs opencv-python)")
     p.add_argument("--preview", action="store_true",
                    help="camera only, as fast as USB allows; monitoring pauses while the window is open (aiming the mount)")
-    p.add_argument("--full", action="store_true", help="640x480 instead of 320x240 (fewer frames per second)")
+    p.add_argument("--half", dest="full", action="store_false",
+                   help="320x240 instead of 640x480 (the default: as fast on the board while it monitors, ~24 KB a frame)")
     p.add_argument("--record", type=Path, help="also append every frame to this MJPEG file (ffplay -f mjpeg, VLC)")
+    p.add_argument("--engineering", action="store_true",
+                   help="start on the engineering view (landmarks, face box, status text) instead of the driver screen")
+    p.add_argument("--no-mirror", dest="mirror", action="store_false", help="un-mirrored driver screen (default: mirrored, like the demo)")
     p = sub.add_parser("monitor", help="replay the progress log since power-up, then print the board's output lines live")
     p.add_argument("--events", action="store_true", help="only event lines")
     sub.add_parser("ports", help="list serial ports")
@@ -535,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(line, flush=True)
             raise DeviceError("no complete log reply (firmware older than 2.5?)")
         elif args.cmd == "view":
-            return cmd_view(transport, args.preview, args.full, args.record)
+            return cmd_view(dev, args.preview, args.full, args.record, args.engineering, args.mirror)
         elif args.cmd == "monitor":
             if not args.events:
                 transport.write_line("log")   # first everything since power-up, then the live lines

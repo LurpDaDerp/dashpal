@@ -384,6 +384,36 @@ def build_monitoring_limited() -> Stream:
     return _stream(d)
 
 
+def build_face_lost(seconds: float, fps: float = 30.0) -> Stream:
+    """A tracked, calibrated driver turns out of the camera's view for ``seconds``, then faces the road."""
+    d = calibrated_driver(fps=fps)
+    d.lost(seconds)
+    d.road(6)
+    return _stream(d)
+
+
+def build_face_lost_rearm() -> Stream:
+    """FACE_LOST, back for 2 s (not re-armed: a second loss is silent), then back for 6 s (re-armed)."""
+    d = calibrated_driver(fps=30)
+    d.lost(4)
+    d.road(2)
+    d.lost(4)
+    d.road(6)
+    d.lost(4)
+    d.road(6)
+    return _stream(d)
+
+
+def build_face_lost_unarmed() -> Stream:
+    """A face seen only 3 s (under quality.face_lost_arm_s) before it goes: no FACE_LOST."""
+    d = Driver(fps=30, seed=5, blinks=False, noise=0.0)
+    d.lost(5)
+    d.road(3)
+    d.lost(6)
+    d.road(3)
+    return _stream(d)
+
+
 def build_nuisance_tag() -> Stream:
     """A LONG_GLANCE, then tag_last_alert + force_recalibration at the drive's end time, then one
     more frame (a copy of the next frame at end + 0.01 s)."""
@@ -611,6 +641,13 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("shadow", build_glance_then_road(3.5, 2, shadow_cfg())),
         ("repeated_distraction", build_repeated_distraction()),
         ("monitoring_limited", build_monitoring_limited()),
+        ("face_lost_2.9", build_face_lost(2.9)),
+        ("face_lost_3.1", build_face_lost(3.1)),
+        ("face_lost_10", build_face_lost(10.0)),
+        ("face_lost_1fps", build_face_lost(8.0, fps=1.0)),
+        ("face_lost_0.2fps", build_face_lost(20.0, fps=0.2)),
+        ("face_lost_rearm", build_face_lost_rearm()),
+        ("face_lost_unarmed", build_face_lost_unarmed()),
         ("nuisance_tag", build_nuisance_tag()),
         ("mirror_learning", build_mirror_learning()),
         ("rhd", build_rhd()),

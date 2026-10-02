@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "app_config.h"
+#include "camera_xiao.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -342,22 +343,22 @@ int clips_request(const char *tag, double t_event)
 
 /* ---- capture side ------------------------------------------------------------------------ */
 
-/* 2x2 box average of big-endian RGB565 (esp32-camera byte order), per channel in 5/6/5 space */
+/* 2x2 box average of big-endian RGB565 (esp32-camera byte order), per channel in 5/6/5 space.
+ * One 32-bit load per pixel pair; red + blue and green are summed as packed fields (the 4-pixel
+ * sums need 7 / 8 bits: red lands in bits 11-17, blue in 0-6, clear of each other). */
 static void downsample_2x2(const uint8_t *src, int src_w, uint8_t *dst)
 {
     const size_t stride = (size_t)src_w * 2;
     for (int y = 0; y < OUT_H; y++) {
-        const uint8_t *r0 = src + (size_t)(2 * y) * stride, *r1 = r0 + stride;
-        uint8_t *o = dst + (size_t)y * OUT_W * 2;
-        for (int x = 0; x < OUT_W; x++, r0 += 4, r1 += 4, o += 2) {
-            uint32_t a = (uint32_t)(r0[0] << 8 | r0[1]), b = (uint32_t)(r0[2] << 8 | r0[3]);
-            uint32_t c = (uint32_t)(r1[0] << 8 | r1[1]), d = (uint32_t)(r1[2] << 8 | r1[3]);
-            uint32_t rr = ((a >> 11) + (b >> 11) + (c >> 11) + (d >> 11) + 2) >> 2;
-            uint32_t gg = (((a >> 5) & 63) + ((b >> 5) & 63) + ((c >> 5) & 63) + ((d >> 5) & 63) + 2) >> 2;
-            uint32_t bb = ((a & 31) + (b & 31) + (c & 31) + (d & 31) + 2) >> 2;
-            uint32_t v = rr << 11 | gg << 5 | bb;
-            o[0] = (uint8_t)(v >> 8);
-            o[1] = (uint8_t)v;
+        const uint32_t *r0 = (const uint32_t *)(src + (size_t)(2 * y) * stride), *r1 = (const uint32_t *)((const uint8_t *)r0 + stride);
+        uint16_t *o = (uint16_t *)(dst + (size_t)y * OUT_W * 2);
+        for (int x = 0; x < OUT_W; x++) {
+            uint32_t u = __builtin_bswap32(r0[x]), w = __builtin_bswap32(r1[x]);   /* pixel pairs, native order */
+            uint32_t a = u >> 16, b = u & 0xffff, c = w >> 16, d = w & 0xffff;
+            uint32_t rb = (a & 0xf81f) + (b & 0xf81f) + (c & 0xf81f) + (d & 0xf81f);
+            uint32_t g = (a & 0x07e0) + (b & 0x07e0) + (c & 0x07e0) + (d & 0x07e0);
+            uint32_t v = (((rb >> 11) + 2) >> 2) << 11 | (((g >> 5) + 2) >> 2) << 5 | (((rb & 0x7f) + 2) >> 2);
+            o[x] = (uint16_t)(v >> 8 | v << 8);   /* back to big-endian bytes */
         }
     }
 }
@@ -412,7 +413,9 @@ static void encoder_task(void *arg)
                 ring_store(s_stage, s_stage_len, s_stage_t);
             } else {
                 jpeg_sink_t sink = {s_jpeg, JPEG_MAX_BYTES, 0, false};
+                camera_quiet_lock();   /* the encode streams through PSRAM: never during a capture */
                 bool ok = fmt2jpg_cb(s_stage, STAGE_BYTES, OUT_W, OUT_H, PIXFORMAT_RGB565, (uint8_t)s_quality, jpeg_out, &sink);
+                camera_quiet_unlock();
                 if (ok && !sink.overflow) ring_store(s_jpeg, (uint32_t)sink.len, s_stage_t);
                 else s_stats.frames_dropped_ring++;
             }

@@ -1,5 +1,8 @@
-/* Per-frame face pipeline: RGB565 frame -> 478 MediaPipe landmarks (line-by-line port of
- * dms/mcu_pipeline.py::McuFacePipeline.process with the int8 models in TFLM). */
+/* Per-frame face pipeline: RGB565 frame -> 478 MediaPipe-format landmarks with the compact models
+ * (dms/compact_pipeline.py is the reference): the tracking ROI from the previous frame's landmarks
+ * (the BlazeFace detector only to acquire a face) -> the 128 x 128 face crop -> the compact face
+ * model -> the two eye crops placed from its landmarks -> the compact eye model, whose lid and iris
+ * points replace the face model's. */
 #ifndef PIPELINE_H
 #define PIPELINE_H
 
@@ -12,7 +15,7 @@ extern "C" {
 #endif
 
 typedef struct {
-    float capture_ms, detect_ms, crop_ms, mesh_ms;
+    float capture_ms, detect_ms, crop_ms, face_ms, eye_ms;
 } pipeline_times_t;
 
 typedef struct {
@@ -27,7 +30,8 @@ typedef struct {
 
 int pipeline_init(void);
 void pipeline_reset(void);
-/* Detector cadence: 1 = every frame (MediaPipe IMAGE mode), N > 1 = landmark tracking with a re-detection every N frames, 0 = never. */
+/* Detector cadence: 0 = only when there is no face (MediaPipe VIDEO policy, the default),
+ * N > 0 = also after N tracked frames (1 = every frame). */
 void pipeline_set_redetect_every(int n);
 /* Process one captured frame (the frame buffer is not returned here). */
 int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out);

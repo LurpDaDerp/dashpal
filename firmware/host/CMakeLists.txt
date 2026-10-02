@@ -15,8 +15,9 @@ target_link_libraries(dms_core PUBLIC m)
 
 # The firmware's pure-C MediaPipe glue (anchors, decode, NMS, ROI, crop, projection, tracking)
 # as a shared library for tests/test_mcu_glue.py (ctypes against dms/mcu_pipeline.py).
-add_library(mp_glue SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/main/glue/mp_glue.c)
+add_library(mp_glue SHARED ${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/main/glue/mp_glue.c ${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/main/glue/mp_compact.c)
 target_include_directories(mp_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/main/glue)
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/main/glue/mp_compact.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 target_compile_options(mp_glue PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(mp_glue PUBLIC m)
 

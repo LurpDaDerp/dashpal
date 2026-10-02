@@ -94,7 +94,7 @@ int dms_frontend_init(dms_frontend_t *fe, gazenet_t *net, const dms_config_t *cf
 
 void dms_frontend_set_openness(dms_frontend_t *fe, double openness) { fe->openness = openness; }
 
-static void stat_median(const dms_frontend_t *fe, float out[4])
+void dms_frontend_stat_median(const dms_frontend_t *fe, float out[4])
 {
     memcpy(out, fe->training_mean, sizeof(float) * 4);
     if (fe->stat_count < (int)fe->cfg.front_end.stat_warmup_frames) return;
@@ -149,7 +149,7 @@ int dms_frontend_process(dms_frontend_t *fe, double t, const float *landmarks, i
         fe->t_gaze = t;
     } else if (run_gaze && fe->net) {
         float ctx7[7], med[4], rot[9];
-        stat_median(fe, med);
+        dms_frontend_stat_median(fe, med);
         gaze_inputs_full_context(gi, med, ctx7);
         if (gazenet_run(fe->net, gi->cloud, ctx7, gi->validity, fe->gaze, rot) == GAZENET_OK) {
             fe->has_gaze = 1;

@@ -85,6 +85,36 @@ void mp_project_landmarks(const float *raw, const mp_roi_t *roi, int width, int 
 /* sigmoid with the +-100 logit clip. */
 float mp_sigmoid_clipped(float logit);
 
+/* ---- the compact face / eye models (mp_compact.c; dms/compact_pipeline.py is the reference) ---- */
+/* the face crop's side and space-to-depth block come from the model's input shape
+ * (tflm_face_size / tflm_face_s2d); the eye crop is fixed: */
+#define MP_EYE_H 32                /* eye crop (2 eye widths x 1), space-to-depth 2 -> 16 x 32 x 12 */
+#define MP_EYE_W 64
+#define MP_EYE_S2D 4               /* likewise (tflm_eye_s2d) */
+#define MP_EYE_SCALE 2.0
+#define MP_EYE_POINTS 21           /* 16 lid + 5 iris points per eye */
+
+/* A rotated rectangle (float: the reference's float32 arithmetic), optionally mirrored. */
+typedef struct {
+    float cx, cy, w, h, rotation;
+    int flip;
+} mp_rect_t;
+
+/* The eye slots' landmark indices (the right eye's list is the mirror of the left one). */
+extern const uint16_t MP_RIGHT_EYE_SLOTS[MP_EYE_POINTS];
+extern const uint16_t MP_LEFT_EYE_SLOTS[MP_EYE_POINTS];
+
+/* Crop the rectangle to out_w x out_h (out_w <= 256): bilinear in 1/256-pixel fixed point, zero
+ * outside the frame, mirrored when r->flip; written space-to-depth s2d as int8 = pixel - 128.
+ * (No anti-aliasing pre-filter: measured worth 0.015 deg of gaze error at ~13 ms per face crop.)
+ * Returns 0. */
+int mp_crop_compact(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out);
+/* The two eye crops' rectangles (right eye first, mirrored) from normalized landmarks. */
+void mp_eye_rects(const float *landmarks, int width, int height, mp_rect_t out[2]);
+/* n crop-pixel points (x, y at pts[i * stride]) -> normalized (x/W, y/H) at dst[i * dst_stride]. */
+void mp_project_points(const float *pts, int n, int stride, const mp_rect_t *r, int out_w, int out_h, int width, int height, float *dst,
+                       int dst_stride);
+
 /* Corner points in cv::RotatedRect::points order (exposed for the parity test). */
 void mp_rotated_rect_corners(const mp_roi_t *roi, double corners[4][2]);
 

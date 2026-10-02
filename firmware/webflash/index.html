@@ -15,7 +15,7 @@
 <h1>Driver monitor firmware — XIAO ESP32S3 Sense</h1>
 <p>Browser flashing with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>
 (Chrome or Edge; the page must be served from <code>localhost</code> or over HTTPS).</p>
-<p>Firmware 2.4 uses the supplied camera and a KY-012 active buzzer on pin D0 (S → D0, − → GND). Alerts sound on the buzzer and show on the built-in LED, USB and flash logs;
+<p>Firmware 3.0 runs compact face, eye and gaze models at about 5 frames per second. It uses the supplied camera and a KY-012 active buzzer on pin D0 (S → D0, − → GND). Alerts sound on the buzzer and show on the built-in LED, USB and flash logs;
 no GPS, IMU, external light or microSD card is needed.</p>
 <ol>
   <li>From the <code>firmware</code> directory run <code>python -m http.server 8000</code> and open

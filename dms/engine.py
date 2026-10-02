@@ -164,6 +164,9 @@ class DmsCore:
         self.unmonitored_s = 0.0
         self.limited_emitted = False
         self.monitored_run = 0.0
+        self.face_seen_s = 0.0        # FACE_LOST: how long the face has been in view ...
+        self.face_lost_armed = False  # ... long enough (with a road centre) to arm the rule ...
+        self.face_gone_s = 0.0        # ... and how long it has been gone since
         self.learner.fixations = []
         self.learner.reset_candidate()
         self.learner.last_run_t = math.nan
@@ -429,6 +432,28 @@ class DmsCore:
                     events.append(Event(EventType.MONITORING_RESTORED, t, t - self.monitored_run))
                 self.unmonitored_s = 0.0
                 self.limited_emitted = False
+
+        # --- face lost: a face in view for a while, then gone (turned around, leaning out of view).
+        # A distraction warning: it stops once the gaze is back on the road (hence the road centre
+        # it needs to arm) and escalates through D4.  The first missing frame proves at most
+        # timing.single_sample_s, as for a glance (a slow device cannot time a gap from one frame).
+        if gap:
+            self.face_seen_s = self.face_gone_s = 0.0
+            self.face_lost_armed = False
+        if quality != LOST:
+            self.face_seen_s += dt
+            self.face_gone_s = 0.0
+            if self.face_seen_s >= q.face_lost_arm_s and cs.has_centre:
+                self.face_lost_armed = True
+        elif self.face_lost_armed:
+            first = self.face_seen_s > 0.0
+            self.face_seen_s = 0.0
+            self.face_gone_s += min(dt, cfg.timing.single_sample_s) if first else dt
+            if self.face_gone_s >= q.face_lost_s:
+                self.face_lost_armed = False
+                events.append(Event(EventType.FACE_LOST, t, t - self.face_gone_s, value=self.face_gone_s, audible=ctx.alert_ok))
+        else:
+            self.face_seen_s = 0.0
 
         # --- alerts
         forward_ok = mode in (VALID, HEAD) and info is not None and info.category == ON_ROAD

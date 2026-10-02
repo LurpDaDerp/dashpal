@@ -25,7 +25,7 @@ from .windows import CAP_SHORT, capped_append, prune_before
 
 
 # Tier 1 / 2 events that sound during the warm-up (see AlertManager._voice).
-WARMUP_AUDIBLE = frozenset({EventType.LONG_GLANCE, EventType.FATIGUE_EARLY, EventType.FATIGUE_DROWSY,
+WARMUP_AUDIBLE = frozenset({EventType.LONG_GLANCE, EventType.FACE_LOST, EventType.FATIGUE_EARLY, EventType.FATIGUE_DROWSY,
                             EventType.FATIGUE_SEVERE})
 
 
@@ -71,7 +71,8 @@ class AlertManager:
             return
         # The warm-up (the first alerts.warmup_s of driving, while the gaze calibration settles)
         # silences the gaze-based advisories and warnings, except D1.  The tiredness alerts come
-        # from eye closure, yawns and nods, not the gaze: they sound during it.
+        # from eye closure, yawns and nods, and FACE_LOST from the face detector, not the gaze:
+        # they sound during it.
         if view.warmup and tier in (Tier.ADVISORY, Tier.WARNING) and e.type not in WARMUP_AUDIBLE:
             e.audible = False
             return

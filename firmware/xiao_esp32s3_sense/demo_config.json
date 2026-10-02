@@ -1,0 +1,6 @@
+{
+  "calibration": {"provisional_min_s": 5.0, "collect_s": 15.0},
+  "distraction": {"buffer_highway_s": 2.0, "buffer_city_s": 2.0, "vats_threshold_s": 6.0},
+  "quality": {"face_lost_s": 2.0},
+  "alerts": {"warmup_s": 5.0}
+}

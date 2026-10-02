@@ -39,6 +39,9 @@ typedef struct {                 /* what the pipeline made of the frame ("on" mo
 /* Console command "stream [on|preview|off] [full|half]": switches the mode, refreshes the keepalive
  * and prints the JSON reply.  Called by the console task. */
 void stream_command(const char *args);
+/* Boot is done (the pipeline and back-end tasks hold their stacks): the next stream command may
+ * create the stream task.  Until then a command only sets the mode. */
+void stream_boot_done(void);
 /* The current mode (OFF once the keepalive has expired). */
 stream_mode_t stream_mode(void);
 /* Offer the camera frame (before esp_camera_fb_return).  Non-blocking: copies the frame (halved

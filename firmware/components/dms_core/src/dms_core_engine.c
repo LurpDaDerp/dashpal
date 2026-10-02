@@ -60,6 +60,8 @@ void dms_core_reset(dms_core_t *c)
     c->unmonitored_s = 0.0;
     c->limited_emitted = 0;
     c->monitored_run = 0.0;
+    c->face_seen_s = c->face_gone_s = 0.0;
+    c->face_lost_armed = 0;
     dms_learner_clear(&c->lrn);
     dms_learner_reset_candidate(&c->lrn);
     c->lrn.last_run_t = NAN;
@@ -481,6 +483,30 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
             c->unmonitored_s = 0.0;
             c->limited_emitted = 0;
         }
+    }
+
+    /* --- face lost: a face in view for a while, then gone (turned around, leaning out of view).
+     * A distraction warning: it stops once the gaze is back on the road (hence the road centre it
+     * needs to arm) and escalates through D4.  The first missing frame proves at most
+     * timing.single_sample_s, as for a glance. */
+    if (gap) {
+        c->face_seen_s = c->face_gone_s = 0.0;
+        c->face_lost_armed = 0;
+    }
+    if (quality != DMS_Q_LOST) {
+        c->face_seen_s += dt;
+        c->face_gone_s = 0.0;
+        if (c->face_seen_s >= cfg->quality.face_lost_arm_s && cs->has_centre) c->face_lost_armed = 1;
+    } else if (c->face_lost_armed) {
+        int first = c->face_seen_s > 0.0;
+        c->face_seen_s = 0.0;
+        c->face_gone_s += first ? (dt < cfg->timing.single_sample_s ? dt : cfg->timing.single_sample_s) : dt;
+        if (c->face_gone_s >= cfg->quality.face_lost_s) {
+            c->face_lost_armed = 0;
+            dms_ev_push(ev, DMS_EV_FACE_LOST, t, t - c->face_gone_s, c->face_gone_s, "", ctx->alert_ok, 0);
+        }
+    } else {
+        c->face_seen_s = 0.0;
     }
 
     /* --- alerts */

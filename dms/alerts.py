@@ -26,6 +26,7 @@ class EventType(Enum):
     # Tier 2
     LONG_GLANCE = "LONG_GLANCE"                  # D1: attention buffer empty (detail = zone)
     VATS = "VATS"                                # D2: >= 10 s non-driving gaze within 30 s
+    FACE_LOST = "FACE_LOST"                      # a tracked face gone for quality.face_lost_s: turned around / out of view (value = s)
     FATIGUE_DROWSY = "FATIGUE_DROWSY"            # fatigue score 60-79 (repeats every 5 min)
     FATIGUE_SEVERE = "FATIGUE_SEVERE"            # fatigue score >= 80 or F4 (repeats every 2 min)
     # Tier 1
@@ -60,6 +61,7 @@ TIER: dict[EventType, Tier] = {
     EventType.UNRESPONSIVE: Tier.CRITICAL,
     EventType.LONG_GLANCE: Tier.WARNING,
     EventType.VATS: Tier.WARNING,
+    EventType.FACE_LOST: Tier.WARNING,
     EventType.FATIGUE_DROWSY: Tier.WARNING,
     EventType.FATIGUE_SEVERE: Tier.WARNING,
     EventType.FATIGUE_EARLY: Tier.ADVISORY,
@@ -68,7 +70,7 @@ TIER: dict[EventType, Tier] = {
     EventType.MONITORING_LIMITED: Tier.ADVISORY,
 }
 
-DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS})
+DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS, EventType.FACE_LOST})
 FATIGUE_WARNINGS = frozenset({EventType.FATIGUE_DROWSY, EventType.FATIGUE_SEVERE})
 
 # the voice / text line the app plays after the tone (the ESP32 sounds the tier on its KY-012 buzzer and reports the event over USB)
@@ -78,6 +80,7 @@ MESSAGE: dict[EventType, str] = {
     EventType.UNRESPONSIVE: "Wake up! Look at the road!",
     EventType.LONG_GLANCE: "Eyes on the road.",
     EventType.VATS: "Too much time looking away from the road.",
+    EventType.FACE_LOST: "Driver not visible. Face the road.",
     EventType.FATIGUE_DROWSY: "You seem drowsy. Stop for a break at the next safe place.",
     EventType.FATIGUE_SEVERE: "You are very drowsy. Stop driving as soon as it is safe.",
     EventType.FATIGUE_EARLY: "Signs of tiredness. Consider a break.",

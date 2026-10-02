@@ -20,7 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "firmware/xiao_esp32s3_sense/models"
-DEFAULT_FILES = ("face_detector_int8.tflite", "face_landmarks_detector_int8.tflite", "gazenet_weights_f16.bin")
+DEFAULT_FILES = ("face_detector_int8.tflite", "face_landmarks_compact.tflite", "face_landmarks_compact.norm", "eye_landmarks_compact.tflite",
+                 "eye_landmarks_compact.norm", "gazec_weights.bin", "bench_face.rgb565")
 PARTITIONS = ROOT / "firmware/xiao_esp32s3_sense/partitions.csv"
 
 

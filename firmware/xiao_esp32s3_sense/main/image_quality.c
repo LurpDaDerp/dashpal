@@ -4,13 +4,27 @@
 
 #include <stddef.h>
 
+/* luma = (77 r + 150 g + 29 b) >> 8 with r = hb & 0xF8, g = (hb & 7) << 5 | (lb & 0xE0) >> 3,
+ * b = (lb & 0x1F) << 3 (the two halves of g are disjoint bits, so | is +): the weighted sum splits
+ * exactly into a high-byte term and a low-byte term, two 256-entry tables */
+static uint16_t s_hi[256], s_lo[256];
+static int s_tables = 0;
+
+static void make_tables(void)
+{
+    for (int v = 0; v < 256; ++v) {
+        s_hi[v] = (uint16_t)(77 * (v & 0xF8) + 150 * ((v & 0x07) << 5));
+        s_lo[v] = (uint16_t)(150 * ((v & 0xE0) >> 3) + 29 * ((v & 0x1F) << 3));
+    }
+    s_tables = 1;
+}
+
+static inline int luma_at(const uint8_t *p) { return (s_hi[p[0]] + s_lo[p[1]]) >> 8; }
+
 int iq_luma_at(const uint8_t *p)
 {
-    int hb = p[0], lb = p[1];
-    int r = hb & 0xF8;
-    int g = ((hb & 0x07) << 5) | ((lb & 0xE0) >> 3);
-    int b = (lb & 0x1F) << 3;
-    return (77 * r + 150 * g + 29 * b) >> 8;
+    if (!s_tables) make_tables();
+    return luma_at(p);
 }
 
 int iq_luma_stats_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x1, int y1, int step,
@@ -25,26 +39,38 @@ int iq_luma_stats_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x
     if (x1 > w) x1 = w;
     if (y1 > h) y1 = h;
     if (x1 <= x0 || y1 <= y0) return 0;
+    if (!s_tables) make_tables();
 
     const uint8_t *img = (const uint8_t *)px;
     const size_t stride = (size_t)w * 2;
+    /* per row in 32 bits (|lap| <= 1020: a row of up to 4096 samples sums lap^2 below 2^32), per
+     * image in 64: the same totals as 64-bit accumulation throughout */
+    if (w > 4096) return 0;
     int64_t sum = 0, lsum = 0, lsum2 = 0;
     int n = 0, nl = 0;
+    const int xi0 = x0 > 1 ? x0 : 1, xi1 = x1 < w - 1 ? x1 : w - 1;   /* the samples with both x neighbours */
     for (int y = y0; y < y1; y += step) {
         const uint8_t *row = img + (size_t)y * stride;
-        const int inner_y = (y > 0 && y < h - 1);
-        for (int x = x0; x < x1; x += step) {
-            const uint8_t *p = row + (size_t)x * 2;
-            int c = iq_luma_at(p);
-            sum += c;
-            n++;
-            if (inner_y && x > 0 && x < w - 1) {
-                int lap = iq_luma_at(p - 2) + iq_luma_at(p + 2) + iq_luma_at(p - stride) + iq_luma_at(p + stride) - 4 * c;
-                lsum += lap;
-                lsum2 += (int64_t)lap * lap;
+        int32_t rsum = 0, rl = 0;
+        uint32_t rl2 = 0;
+        int x = x0;
+        if (y > 0 && y < h - 1) {
+            for (; x < xi0; x += step) { rsum += luma_at(row + (size_t)x * 2); n++; }
+            for (; x < xi1; x += step) {
+                const uint8_t *p = row + (size_t)x * 2;
+                const int c = luma_at(p);
+                const int lap = luma_at(p - 2) + luma_at(p + 2) + luma_at(p - stride) + luma_at(p + stride) - 4 * c;
+                rsum += c;
+                rl += lap;
+                rl2 += (uint32_t)(lap * lap);
+                n++;
                 nl++;
             }
         }
+        for (; x < x1; x += step) { rsum += luma_at(row + (size_t)x * 2); n++; }
+        sum += rsum;
+        lsum += rl;
+        lsum2 += rl2;
     }
     if (mean) *mean = (float)((double)sum / n);
     if (laplacian_var && nl > 0) {

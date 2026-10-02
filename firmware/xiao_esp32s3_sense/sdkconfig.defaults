@@ -37,3 +37,6 @@ CONFIG_ESP_BROWNOUT_DET_LVL_SEL_7=y
 # storage: LittleFS on the on-board flash (partitions.csv "storage"), no microSD card.  No file
 # times (camera-only operation has no wall clock; LittleFS then skips one metadata write per sync).
 CONFIG_LITTLEFS_USE_MTIME=n
+# the camera DMA writes the frame straight into its PSRAM buffer: no per-frame memcpy on core 0,
+# where the gaze network runs
+CONFIG_CAMERA_PSRAM_DMA=y
