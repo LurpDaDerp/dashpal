@@ -17,10 +17,12 @@ the firmware, the models, and a 1.44 MB file system for the settings, the trip l
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
-**Frame rate (firmware 3.2, measured on the board, section 9):** 17.2–17.7 fps with a face
-tracked (every model on: face, eyes with the eye-state head, egaze gaze model C3, the phone-at-ear
-model; 17.4–18.0 with the round-1 gaze model F2, kept in `models/*_f2.*` for rollback),
-16.8–17.5 fps while the USB viewer streams (`--half`, ~1.9 viewer fps); 9.6–13 fps while no face is
+**Frame rate (firmware 3.2, measured on the board, section 9):** 16.9–17.9 fps with a face
+tracked (every model on: the round-3 face and eye models with the eye-state head, the egaze gaze
+ensemble R3, the phone-at-ear model; 17.2–17.7 with the round-2 gaze model C3 and the previous
+landmark models, kept in `models/*_c3.*` / `models/*_lmold.tflite` for rollback),
+16.1–17.9 fps while the USB viewer streams (`--half`; the viewer then gets core 0's little idle
+time, a frame every ~10 s — `view --preview` stays fast); 9.6–13 fps while no face is
 in view (the compact detector looks for one on every frame).  Firmware 2.x ran 0.07–0.1 fps.
 
 ---
@@ -484,10 +486,10 @@ of the camera image; details in [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_
 
 | condition (firmware 3.2, status-line 10-s windows) | fps |
 |---|---|
-| face tracked, every model on (3 min, 18 windows) | 17.4–18.0 |
-| face tracked, USB viewer streaming 320 × 240 (`view --half`, the viewer shows ~1.9 fps) | 16.8–17.5 |
-| no face in view: the compact detector (57 ms) on every frame | 12–13 on an empty scene; 9.6–12 when a face-like object makes the detector fire (the face model then runs and rejects it) |
-| `camcheck 650 0x82` with a face tracked: 650 of 650 live frames bit-exact | ~13 while it compares |
+| face tracked, every model on (round-3 landmark models + gaze ensemble R3; 3.5 min, 20 windows) | 16.9–17.9 (mean 17.5; with C3 17.2–17.7, with F2 17.4–18.0) |
+| face tracked, USB viewer streaming 320 × 240 (`view --half`; R3 leaves core 0 no idle time for the viewer's encode: a frame every ~10 s, C3 ~1.9 fps) | 16.1–17.9 |
+| no face in view: the compact detector (57 ms) on every frame | 13 on an empty scene; 9.6–12 when a face-like object makes the detector fire (the face model then runs and rejects it) |
+| `camcheck 300 0x82` with a face tracked (R3): 300 of 300 live frames bit-exact (3.2 with F2: 650 of 650) | ~13 while it compares |
 
 The camera captures continuously into an internal-RAM ring copied to PSRAM by the GDMA, so live
 frames stay intact while both cores run their models (`docs/COMPACT_PIPELINE.md`).

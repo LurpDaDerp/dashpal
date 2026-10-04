@@ -6,9 +6,10 @@ the camera capture overlap the models without corrupting frames, replaces the fl
 with the int8 egaze model and the BlazeFace detector with a compact int8 one, and cuts the
 per-frame work on both cores: 18.5 fps with a face tracked, 13 fps while searching for one.  Firmware
 3.2 adds the eye model's eye-closure head, the phone-at-ear model on core 0 and the hardware-in-the-loop
-dataset replay, at 17.4–18.0 fps tracked (section below); its gaze model is now esp-gaze's round-2
+dataset replay, at 17.4–18.0 fps tracked (section below); its gaze model became esp-gaze's round-2
 C3 (better with turned heads and off-axis camera placements, 17.2–17.7 fps tracked; section "Gaze
-model C3").
+model C3"), and now the round-3 landmark models (robust to the camera mount) with the two-member
+gaze ensemble R3 trained on their crops (16.9–17.9 fps tracked; section "Round 3").
 Everything below was **measured on the XIAO ESP32S3 Sense** (240 MHz, OV3660) unless marked
 otherwise.
 
@@ -113,6 +114,124 @@ removes; after it C3 is 3.86 / 4.48 / 4.85° against F2's 3.92 / 4.25 / 5.08°. 
 network-gaze difference grows from 0.62 to 0.83°: the landmarks (and so the eye crops) differ by
 the same ~0.9 px as before (quantization steps, below), and the joint head feeds each eye's
 difference into both eyes' outputs; on identical inputs the device matches the host to 2.3e-6°.
+
+### Round 3: landmark models for any camera mount + gaze ensemble R3 (measured 2026-10-04)
+
+Two drop-in model rounds, integrated together because R3 was trained on the new landmark models'
+crops (it must ship with them; C3 learned the old face model's head-pitch bias).
+
+**Landmark models** (repository `esp-landmarks`, REPORT.md / INTEGRATION.md there): face F_sc and
+eye E_fin2 replace lm_e / es_g with the same architectures, MACs, tensor interfaces and
+byte-identical `.norm` files, so no C changed.  They were trained with re-rendered views of the
+LBW drivers at other camera mounts (azimuth ±55°, elevation −25…+40°) labelled by the MediaPipe
+teacher, and with the ROI errors the device's own tracking produces; the face model now reports a
+lost face when the tracked ROI has slid off it (the detector re-acquires instead of the tracker
+drifting onto the cheek).  The eye-closed logit was re-calibrated (a −0.307 bias shift) so the
+firmware's P(closed) thresholds keep their meaning.  Held-out, device-faithful, tracked, int8:
+
+| | lm_e + es_g (3.2) | **F_sc + E_fin2** |
+|---|---:|---:|
+| LBW \|head yaw\| > 30° (881 frames): an eye rect off the eye, any / both eyes | 21.6 / 6.1 % | **12.6 / 1.1 %** |
+| ... face lost / landmark error / head yaw error | 2.7 % / 6.81 px / 3.53° | **0.6 % / 4.24 px / 2.57°** |
+| LBW \|head yaw\| 20–30°: an eye rect off the eye | 3.2 % | **0.4 %** |
+| LBW \|head yaw\| 0–10° (28,750 frames): landmarks / eye corners px, head pitch error | 2.27 / 1.92 px, 2.20° | 2.34 / **1.87** px, **2.06°** |
+| camera-placement grid (29,260 renders): face lost / a visible eye's rect off the eye | 20.3 / 25.8 % | **1.8 / 7.4 %** |
+| ... head pitch error (worst elevation +40°: face lost / pitch error) | 10.2° (56 % / 27.0°) | **3.3° (3.2 % / 4.9°)** |
+| eye state, 100-Driver held-out persons: closed vs looking-down AUC day / night | 0.9835 / 0.877 | 0.9837 / **0.904** |
+| ... closed recall / looking-down false closure at P ≥ 0.40, day | 77.8 / 1.74 % | 76.5 / 1.32 % |
+
+**Gaze model R3** (esp-gaze 96c7fd9, REPORT_ROUND3.md): two C3-recipe members (seeds 0 and 1)
+retrained on the new front end's crops, exported as ONE int8 graph — both eye CNNs on the same
+input, ending in a CONCATENATION: 64 int8 values per eye (scale 0.018220, zero point 1), 1.72 M
+MACs per invoke — plus a version-3 head blob (two joint heads, 43 KB); `egaze.c` averages the
+members' unit gazes.  `gaze_worker.c`, `main.cpp` and the resolver did not change.  Held-out LBW,
+every tracked frame:
+
+| | C3 (3.2, old landmarks) | C3 on the new landmarks | single member | **R3** |
+|---|---:|---:|---:|---:|
+| all frames (n 35,246 / 35,288) | 5.15° | 5.19° | 5.22° | **5.11°** |
+| \|head yaw\| 0–10 / 10–20 / 20–30 / > 30 | 4.69 / 6.12 / 7.81 / 11.44° | 4.73 / 6.10 / 7.85 / 11.66° | 4.74 / 6.24 / 8.25 / 11.40° | 4.63 / 6.14 / 7.95 / **11.28°** |
+| pre-registered label-quality protocol (c): all / \|yaw\| 20–30 / > 30 | 4.89 / 7.06 / 8.66° | 4.91 / 7.06 / 8.52° | 4.95 / 7.62 / 8.48° | **4.84** / 7.28 / **8.17°** |
+| label-valid, total rotation large (25–45°) | 8.30° | 8.21° | 8.48° | **8.14°** |
+| camera-placement grid: mean / worst cell | 9.75 / 18.8° | 10.40 / 22.2° | — | **8.94 / 15.4°** |
+| Columbia real cameras P−30 / −15 / 0 / +15 / +30 (all) | 8.64 / 7.16 / 5.92 / 5.19 / 6.11 (6.64°) | (6.35°) | — | **7.23 / 5.40 / 5.36 / 4.90 / 5.70 (5.72°)** |
+| 100-Driver look-down / texting AUC (unseen drivers) | 0.970 / 0.824 | 0.971 / 0.842 | — | **0.979 / 0.856** |
+
+esp-gaze's hard target (< 7° in every bin) is still not met: |head yaw| 20–30° (7.95°, protocol
+(c) 7.28°) and > 30° (11.28°, (c) 8.17°) stay above it; the report attributes what remains to
+labels that disagree systematically with the visible eye at turned heads, censored driver-left
+labels, a ~50-ms label lag at 20–40°/s head motion, and seed variance.  The gain is in turned heads,
+camera placement and unseen cameras; the single member (fallback, C3's cost) is worse than the
+ensemble at |yaw| 20–30° (8.25 vs 7.95°) and overall.
+
+**On the board** (`replay on`, every model on, after a reboot, 3.5 min; status lines below):
+
+| | C3 (3.2) | R3, gaze arena all in PSRAM | **R3 as shipped (split arena)** |
+|---|---|---|---|
+| tracked fps, 10-s status windows | 17.21–17.73 (mean 17.47) | 15.84–16.99 (mean 16.69) | **16.87–17.91 (mean 17.47, 20 windows)** |
+| `bench` gaze (both eye invokes + heads) | 10.76 ms | 23.32 ms (10.60 per invoke) | 22.03 ms (10.01 per invoke) |
+| gaze on core 0 in the running pipeline, without / with the left-eye job's preemption | ~14 ms | ~29 ms | ~27 / ~41 ms (mean 36.3) |
+| core 0 back end per frame (incl. the left-eye job) | 33.4 ms (idle ~40 %) | 58–59 ms (saturated) | 55.4–56.4 ms (saturated) |
+| core 1: frame period / landmarks (face model) | 56.5 / 54.9 ms (30.7) | 58.9–62.7 / 53.4–55.1 ms (32.0) | 55.8–59.3 / 52.8–55.1 ms (32.3) |
+| gaze CNN arena | 29 KB internal | 43 KB PSRAM | 24 KB activations + scratch internal + 17 KB persistent PSRAM |
+| free internal RAM after init / lowest since boot | 40.7 / 39 KB | 71 / 68 KB | 46.4 / 44 KB |
+| `camcheck 300 0x82` with the face tracked | 300 / 300 bit-exact | — | **300 / 300 bit-exact, 0 corrupted** |
+| USB viewer streaming `--half`: pipeline / viewer fps | 16.8–17.5 / ~1.9 | — | 16.07–17.92 / **0.09** |
+| no face in view (live camera, empty scene) | 9.6–13 | — | 12.96–13.15 |
+
+```
+status: up 83 s | 179 frames, 17.83 fps over 10 s | last frame: camera 0 + crop 9.1 + face 31.0 + eyes 12.0 ms (core 1) | gaze 41 ms (core 0) | engine 5.0 ms
+        window averages: frame period 56.1 ms (core 1) = camera wait 0.1 + landmarks 52.9 + waiting for core 0 2.1 + other 1.0 | core 0 back end 56.0 ms per frame = image quality 6.8 + gaze 36.6 + phone model 5.1 + engine 5.9 + outputs 1.6 (stream 0.0, events / trip log 0.7, JSON 0.6, clip frame 0.0)
+        face yes, tracked (presence 1.00) | TRACKING (face and eyes readable) | gaze yaw 0.3 pitch 1.8, zone ROAD_CENTRE | calibration CALIBRATED 100% | ... | free RAM 61 KB internal (lowest since boot 44), 2039 KB PSRAM, stack free 3548 B pipeline / 4236 B back end
+tflm: egaze_eye_int8.tflite: split arena, activations + scratch 24 KB in internal RAM (24176 bytes used) + persistent 17 KB in PSRAM (16412 used), input 8 x 16 x 48 int8
+gaze: egaze: int8 eye CNN x 2 (64-value embedding per eye, scale 0.0182205, zero point 1) + joint float head x 2 (8 features, 64 hidden) on core 0
+```
+
+* **Core 0 is now the bottleneck**, level with core 1: the gaze costs ~27 ms a frame (twice C3's
+  MACs, a PSRAM-resident 85 KB of weights and the 43 KB head) and the back end has no idle time.
+  The first R3 build (whole arena in PSRAM: R3's 43 KB arena no longer fits the internal block C3's
+  29 KB used) ran 15.8–17.0 fps.  **Split arena** (`tflm_models.cc` `build_split`): when a model's
+  arena does not fit in internal RAM, its non-persistent part (activations + ESP-NN scratch, the
+  per-invoke working set) goes to internal RAM and the persistent part (tensor structs,
+  quantization parameters) to PSRAM; only the gaze model opts in.  `bench` gains 0.6 ms per invoke,
+  the running back end ~3 ms a frame (less PSRAM traffic for everything else on core 0), and the
+  frame rate returns to C3's (A/B on the same models, same day).
+* Predicted gaze cost (esp-gaze) was 18–20 ms a frame; measured 22 ms isolated (`bench`), ~27 ms
+  in the pipeline.
+* **Viewer**: the stream encodes only in core 0's idle time, which R3 leaves none of: while
+  monitoring, the `view` window updates about once every 10 s (the pipeline keeps ≥ 16 fps).
+  `view --preview` (monitoring paused) is unaffected and remains the way to aim the mount.  A
+  priority boost for a starved encode was tried and dropped (0.17 viewer fps, the encode is
+  fmt2jpg: esp_new_jpeg needs ~64 KB of free internal RAM, which neither 3.2 nor R3 leave).  The
+  single-member fallback would give core 0 back ~10 ms a frame (C3's cost) at the accuracy above.
+* **Parity on the replay frame**: the landmarks are new (`lmcheck` hashes 3b93b0a9 / f46c7116 /
+  dc0d3ab1, were 7b308ae1 / a0d72c07 / 169f07dd); P(closed) 0.009 / 0.012 at detection, 0.012–0.025
+  tracked (eyes open); the device gaze equals the host reference (LiteRT reference int8 kernels on
+  the device's crops + esp-gaze's Python twin with the v3 head) to **1.5e-6°** (the two members
+  differ by 0.25° on this frame).
+* Rollback: C3 = `models/egaze_eye_int8_c3.tflite` + `egaze_head_c3.bin` together with the old
+  landmark models `models/*_lmold.tflite` (copy them over the partition names, rebuild the models
+  partition; `egaze.c` reads head versions 1–3).  The single-member fallback is
+  `dms-student-work/esp_gaze/r3/fin_lm3_s0` (same interface as C3, new landmark models).
+
+HIL (board's demo config.json, host twin with the same settings), R3 + new landmarks vs C3:
+
+| session | gaze error vs label, raw (after the centre offset) | device vs host | ready after the face | audible alerts |
+|---|---|---|---|---|
+| Subject03_1, board | **4.49° (3.74°)**; C3 5.10° (3.86°) | host 4.50° (3.75°); network gaze diff 0.66° (C3 0.83°), engine gaze 0.47°, landmarks 0.98 / 0.27 px (all / eye region), zone agreement 99.1 %, every event on the same frame (14), 1946 / 1946 frames | 32.2 s (= host; C3 29.4 s) | LONG_GLANCE at 48.6 s on the labelled off-road glance at 45.6–48.0 s that C3 missed (= host) |
+| Subject07_1, host twin | 4.92° (4.36°); C3 4.80° (4.48°) | — | 60.4 s, as C3 | LONG_GLANCE at 342.27 s (labelled off-road), C3 at 342.47 s |
+| Subject11_1, host twin | 6.91° (4.93°); C3 6.36° (4.85°) | — | 29.2 s, as C3 | LONG_GLANCE at 97.0, 408.4 and 444.47 s, all on labelled off-road gaze, + REPEATED_DISTRACTION (C3: 97.0 and 408.2 s) |
+
+On Subject03_1 R3 removes most of C3's constant pitch offset (yaw / pitch bias −0.9 / +2.3° vs
+−0.9 / +3.1°): raw 5.10 → 4.49°, after the road-centre offset 3.86 → 3.74°.  On the host twin
+Subject07_1 / 11_1 read 4.92 / 6.91° raw (C3 4.80 / 6.36°) and 4.36 / 4.93° after the offset (C3
+4.48 / 4.85°); Subject11_1's larger raw error is a bigger pitch bias (−4.6 vs −3.8°) the calibration
+removes.  Every audible alert on the three sessions falls on labelled off-road gaze, and R3 alerts
+on each of the 4 labelled off-road glances of ≥ 2 s (C3: 3 of 4, it missed Subject03_1's); the extra
+Subject11_1 alerts are a third LONG_GLANCE (444.47 s, labelled off-road) and the REPEATED_DISTRACTION
+it completes.  Readiness is unchanged
+on 07 / 11, 2.8 s later on 03.  The device / host network-gaze difference falls from 0.83 to 0.66°
+(the landmarks still differ by single int8 output steps, ~1 px, as before).
 
 ### HIL dataset replay on the board (3 held-out LBW sessions, firmware 3.2 with F2)
 
@@ -251,20 +370,20 @@ two eye crops 64 x 32 (right mirrored)              left eye: crop + eye model (
 
 | model | input | MACs | file | device time |
 |---|---|---|---|---|
-| face (`face_landmarks_compact.tflite`) | 96 × 96 RGB → 24 × 24 × 48 (space-to-depth 4) | 4.94 M | 309 KB int8 | 26.2 ms (arena internal; 28.4 in PSRAM) |
-| eye (`eye_landmarks_compact.tflite`) | 64 × 32 RGB → 8 × 16 × 48 | 1.76 M per eye | 85 KB int8 | 8.4 ms per eye (internal; 9.3 PSRAM) |
-| gaze: egaze eye CNN (`egaze_eye_int8.tflite`) + joint head (`egaze_head.bin`, `main/egaze.c`), round-2 model C3 | the two eye crops (as the eye model) + eye rays + head rotation from non-eye landmarks | 0.86 M per eye + 2 × 5.3 k float | 66 KB int8 + 21.5 KB float32 (head copied to PSRAM) | 4.5 ms per eye (internal arena); 10.8 ms for both eyes + head (`bench`), 14.5 ms per frame on core 0 in the running pipeline |
+| face (`face_landmarks_compact.tflite`, round 3: esp-landmarks F_sc) | 96 × 96 RGB → 24 × 24 × 48 (space-to-depth 4) | 4.94 M | 309 KB int8 | 26.2 ms (arena internal; 28.4 in PSRAM) |
+| eye (`eye_landmarks_compact.tflite`, round 3: E_fin2, 21 points + the eye-closed logit) | 64 × 32 RGB → 8 × 16 × 48 | 1.76 M per eye | 85 KB int8 | 9.3 ms per eye (arena in PSRAM: the 37 KB arena does not fit beside the face arena; 8.4 internal) |
+| gaze: egaze eye CNNs (`egaze_eye_int8.tflite`, two members in one graph) + two joint heads (`egaze_head.bin` v3, `main/egaze.c`), round-3 model R3 | the two eye crops (as the eye model) + eye rays + head rotation from non-eye landmarks | 1.72 M per eye + 4 × 5.3 k float | 131 KB int8 + 43 KB float32 (head copied to PSRAM) | 10.0 ms per eye (split arena); 22.0 ms for both eyes + heads (`bench`), ~27 ms per frame on core 0 in the running pipeline (C3: 0.86 M, 4.5 ms per eye, 14.5 ms per frame) |
 | detector (`face_detector_compact.tflite` + `.norm`, `main/glue/det_compact.c`) | 128 × 128 letterbox → 32 × 32 × 48 (space-to-depth 4) | 9.73 M | 99 KB int8 | 55.1 ms + crop 14.5 ms (acquisition only) |
 | (3.0) gaze `gazec_weights.bin`, `dms_core/gazec.c` | 98 eye-region landmark tokens + an eye stream | 3.67 M | 319 KB float32 | 63 ms (internal workspace), 92 ms (PSRAM) — removed in 3.1 |
 | (3.0) detector `face_detector_int8.tflite` | 128 × 128 | — | 217 KB int8 | 633 ms — still used when the compact one is absent |
 
-* egaze (repository `esp-gaze`, INTEGRATION.md / REPORT.md / REPORT_ROUND2.md there): the
-  round-2 model C3 scores 5.15° on every tracked frame of the held-out LBW drivers (35,246 frames;
-  round 1's F2 5.21°) and 5.22° on the standard 600-frame protocol (F2 5.33°, gazec 5.96°); see the
-  C3 section above for the turned-head bins and camera placement.  Device parity: on the replay
-  frame the firmware's gaze (TFLM + ESP-NN eye CNN, `egaze.c` head and geometry) equals the host
-  reference (LiteRT reference int8 kernels + the Python twin) to 2.3e-6° (F2: 8.5e-7°; `bench`
-  prints the gaze and its inputs).
+* egaze (repository `esp-gaze`, INTEGRATION.md / REPORT.md / REPORT_ROUND2.md / REPORT_ROUND3.md
+  there): the round-3 ensemble R3 scores 5.11° on every tracked frame of the held-out LBW drivers
+  (35,288 frames; C3 5.15°, round 1's F2 5.21°); C3 scored 5.22° on the standard 600-frame protocol
+  (F2 5.33°, gazec 5.96°); see the C3 and Round 3 sections above for the turned-head bins and camera
+  placement.  Device parity: on the replay frame the firmware's gaze (TFLM + ESP-NN eye CNN,
+  `egaze.c` heads and geometry) equals the host reference (LiteRT reference int8 kernels + the
+  Python twin) to 1.5e-6° (C3 2.3e-6°, F2 8.5e-7°; `bench` prints the gaze and its inputs).
   `APP_FOCAL_SCALE` 0.770 is still the OV2640 66° lens value; egaze's output rotates with the eye
   ray, so the OV3660 module's real fx / W should be measured (fx = x_px · Z / w).
 * The compact detector (repository `esp-eyestate`): same anchors, score threshold, NMS and
@@ -282,8 +401,9 @@ two eye crops 64 x 32 (right mirrored)              left eye: crop + eye model (
 
 ## 4. Accuracy (held-out LBW drivers, 600 frames)
 
-(Firmware 3.0's models; the gaze model now deployed, egaze C3, scores 5.22° on this 600-frame
-protocol and 5.15° on every tracked held-out frame, see the esp-gaze REPORT_ROUND2.md, and the compact detector's end-to-end acquisition rate equals BlazeFace's,
+(Firmware 3.0's models; the face and eye models are now esp-landmarks' round 3 (REPORT.md there)
+and the gaze model egaze R3, 5.11° on every tracked held-out frame (C3: 5.15°, and 5.22° on this
+600-frame protocol), see the esp-gaze REPORT_ROUND3.md; the compact detector's end-to-end acquisition rate equals BlazeFace's,
 see the esp-eyestate REPORT.md.)
 
 `tools/student_eval.py`: each frame is shrunk so the face is the size the XIAO's VGA camera sees
@@ -377,7 +497,9 @@ integrity, section 2), and the status line every 10 s (per-core window averages,
 counters, free internal RAM and its lowest since the boot finished).
 
 The esp-gaze egaze models come from `/home/lurpd/DevelopmentWSL2/esp-gaze` (models/, c/egaze.c;
-C3 = commit de53177; round 1's F2 stays in `firmware/xiao_esp32s3_sense/models/` as
-`egaze_eye_int8_f2.tflite` / `egaze_head_f2.bin` for rollback: copy them over the two partition
-names and rebuild the models partition, `egaze.c` reads both head versions),
+R3 = commit 96c7fd9, C3 = de53177; C3 and round 1's F2 stay in `firmware/xiao_esp32s3_sense/models/`
+as `egaze_eye_int8_c3.tflite` / `egaze_head_c3.bin` and `*_f2.*` for rollback: copy them over the two
+partition names and rebuild the models partition, `egaze.c` reads head versions 1–3; C3 and F2 go
+with the old landmark models `face_landmarks_compact_lmold.tflite` / `eye_landmarks_compact_lmold.tflite`),
+the round-3 face and eye models from `esp-landmarks` (`dms-student-work/esp_landmarks/release/firmware/`),
 the compact detector from `esp-eyestate` (models/face_detector_compact.*, c/det_compact.c).
