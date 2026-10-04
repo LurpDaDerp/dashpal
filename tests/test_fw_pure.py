@@ -395,6 +395,25 @@ class FwPure(unittest.TestCase):
         self.assertEqual(self.stats(img, (10, 10, 10, 20))[0], 0)  # empty box
 
 
+class TripLogColumns(unittest.TestCase):
+    """main/trip_log.c writes every dms_input_t field the engine reads, under dms/features.py FIELDS'
+    names and in their order, so a device features.csv replays through the Python engine
+    (tools/replay_csv.py) with nothing missing."""
+
+    def test_columns_match_engine_fields(self):
+        import re
+        from dms.features import FIELDS, SIGNATURE_LEN
+        src = (ROOT / "firmware/xiao_esp32s3_sense/main/trip_log.c").read_text()
+        header = re.search(r"FIELDS\[\]\s*=\s*\{(.*?)\};", src, re.S).group(1)
+        self.assertEqual(re.findall(r'"([a-z_0-9]+)"', header), FIELDS)
+        body = re.search(r"void trip_log_frame\(.*?\n\}", src, re.S).group(0)
+        row = re.findall(r"in->([a-z_0-9]+)", body)[2:]   # after the rate gate's two in->t: the row's arguments in order
+        expect = [f if not (f.startswith("sig") and f[3:].isdigit()) else "sig" for f in FIELDS]
+        expect = [f for i, f in enumerate(expect) if f != "sig" or expect[i - 1] != "sig"]   # the sig loop: one in->sig
+        self.assertEqual(row, expect)
+        specs = len(re.findall(r"%[-+ 0#]*[0-9]*(?:\.[0-9]+)?[a-z]", body.split("storage_log_write")[0]))
+        self.assertEqual(specs - 1 + SIGNATURE_LEN, len(FIELDS))   # the sig loop's one "%.6g" runs SIGNATURE_LEN times
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@ static const char *const FIELDS[] = {
     "t", "face", "det_score", "in_frame", "gaze_yaw", "gaze_pitch", "gaze_age", "head_yaw", "head_pitch", "head_roll",
     "ear_r", "ear_l", "eye_w_r", "eye_w_l", "vis_r", "vis_l", "mar", "mouth_w", "iod", "box_x", "box_y",
     "brightness", "sharpness", "sig0", "sig1", "sig2", "sig3", "sig4", "sig5", "sig6", "sig7", "sig8", "sig9",
-    "speed_kmh", "yaw_rate_dps", "local_min",
+    "speed_kmh", "yaw_rate_dps", "local_min", "lower_lid_r", "lower_lid_l", "closed_p_r", "closed_p_l",
 };
 
 void trip_log_open(int log_features, double feature_rate_hz, const char *boot_json)
@@ -56,7 +56,9 @@ void trip_log_frame(const dms_input_t *in)
                      in->head_pitch, in->head_roll, in->ear_r, in->ear_l, in->eye_w_r, in->eye_w_l, in->vis_r, in->vis_l, in->mar,
                      in->mouth_w, in->iod, in->box_x, in->box_y, in->brightness, in->sharpness);
     for (int k = 0; k < DMS_SIGNATURE_LEN && n < (int)sizeof line; ++k) n += snprintf(line + n, sizeof line - (size_t)n, ",%.6g", in->sig[k]);
-    if (n < (int)sizeof line) n += snprintf(line + n, sizeof line - (size_t)n, ",%.4g,%.4g,%.5g\n", in->speed_kmh, in->yaw_rate_dps, in->local_min);
+    if (n < (int)sizeof line)
+        n += snprintf(line + n, sizeof line - (size_t)n, ",%.4g,%.4g,%.5g,%.6g,%.6g,%.6g,%.6g\n", in->speed_kmh, in->yaw_rate_dps, in->local_min,
+                      in->lower_lid_r, in->lower_lid_l, in->closed_p_r, in->closed_p_l);
     if (n > 0 && n < (int)sizeof line) storage_log_write(s_features, line, (size_t)n);
 }
 
