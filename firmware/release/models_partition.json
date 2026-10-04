@@ -1,8 +1,8 @@
 {
   "partition_offset": "0x110000",
   "partition_size": 5767168,
-  "image_bytes": 1334256,
-  "image_sha256": "749ee0c508c61cf73093f6b4b3eef46cbfccf9e14f1389e329efda9b4468d506",
+  "image_bytes": 1421216,
+  "image_sha256": "0a16d3961f29a3d85e26bd7b6c1b67ca63eda9678970b8e87fbab8e0d1796a41",
   "entries": [
     {
       "name": "face_detector_compact.tflite",
@@ -20,7 +20,7 @@
       "name": "face_landmarks_compact.tflite",
       "offset": 99408,
       "size": 308528,
-      "sha256": "325467412e88645db0fd18dc35a5d8757a8cc09cfd3169daac33d698ca745b69"
+      "sha256": "19cfeac5ca01fc228ac1b922c35e9fa78ec6fe2b5b6d117131bc2f24e89d26bd"
     },
     {
       "name": "face_landmarks_compact.norm",
@@ -32,7 +32,7 @@
       "name": "eye_landmarks_compact.tflite",
       "offset": 419408,
       "size": 85632,
-      "sha256": "e7e92a699b59a60446bdcc82a46a321d3e95119d8ca87afb40431c2291fdbc73"
+      "sha256": "5505abe9a8f1daa7b63c1b9cca954d4a2dd5a61ee0e3fbece4c3d7115070b3c1"
     },
     {
       "name": "eye_landmarks_compact.norm",
@@ -43,24 +43,24 @@
     {
       "name": "egaze_eye_int8.tflite",
       "offset": 505376,
-      "size": 65512,
-      "sha256": "4c567b23b646747f44df0030b8593c3dac77021ff404b8689003634b2d5486c8"
+      "size": 130944,
+      "sha256": "63ede34774da73c164f5ef339156d5b171a89515713605837985f1f889c6ecdb"
     },
     {
       "name": "egaze_head.bin",
-      "offset": 570896,
-      "size": 21548,
-      "sha256": "2fae857c0053eb2102771585201b584e8da65da856b951bf76c99d3efe1cfc0b"
+      "offset": 636320,
+      "size": 43080,
+      "sha256": "d658198f5b18bc69789d745afe8c425af1f15f98e3db4e5067b8034abe6361cc"
     },
     {
       "name": "behavior_int8.tflite",
-      "offset": 592448,
+      "offset": 679408,
       "size": 127400,
       "sha256": "bc0a93e991a6e4dde7a1c7f034a787431edaf58dee4791fa913e24a34eab5663"
     },
     {
       "name": "bench_face.rgb565",
-      "offset": 719856,
+      "offset": 806816,
       "size": 614400,
       "sha256": "2ff3ed2646e938e953fed055d912a879cdd7733e20a7f085022fe7ceabfca37f"
     }
