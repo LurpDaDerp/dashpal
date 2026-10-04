@@ -397,10 +397,10 @@ static void bench_landmarks(void)
         const uint8_t *p = (const uint8_t *)r.landmarks;
         for (size_t k = 0; k < sizeof r.landmarks; ++k) h = (h ^ p[k]) * 16777619u;
         printf("{\"bench\":\"lmcheck\",\"i\":%d,\"face\":%d,\"det\":%d,\"presence\":%.6f,\"hash\":\"%08" PRIx32 "\",\"lm1\":[%.6f,%.6f,%.6f],"
-               "\"lm468\":[%.6f,%.6f],\"lm473\":[%.6f,%.6f],\"crop_ms\":%.2f,\"face_ms\":%.2f,\"eye_ms\":%.2f,\"det_ms\":%.1f}\n",
+               "\"lm468\":[%.6f,%.6f],\"lm473\":[%.6f,%.6f],\"closed_p\":[%.4f,%.4f],\"crop_ms\":%.2f,\"face_ms\":%.2f,\"eye_ms\":%.2f,\"det_ms\":%.1f}\n",
                i, r.face, r.ran_detector, (double)r.presence, h, (double)r.landmarks[3], (double)r.landmarks[4], (double)r.landmarks[5],
                (double)r.landmarks[468 * 3], (double)r.landmarks[468 * 3 + 1], (double)r.landmarks[473 * 3], (double)r.landmarks[473 * 3 + 1],
-               (double)r.times.crop_ms, (double)r.times.face_ms, (double)r.times.eye_ms, (double)r.times.detect_ms);
+               (double)r.closed_p[0], (double)r.closed_p[1], (double)r.times.crop_ms, (double)r.times.face_ms, (double)r.times.eye_ms, (double)r.times.detect_ms);
     }
     if (r.face) {
         /* the gaze model on the last (tracked) result, and its inputs for a host parity check:
@@ -484,6 +484,11 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     int64_t t1 = esp_timer_get_time();
     dms_frontend_process(s_fe, t, r->face ? r->landmarks : nullptr, APP_FRAME_W, APP_FRAME_H, r->presence, 0, gaze_ran ? gaze : nullptr,
                          &ctx, &in);
+    /* the eye model's eye-state head: P(closed) per eye (the front end leaves them NaN = unknown) */
+    if (r->face) {
+        in.closed_p_r = (double)r->closed_p[0];
+        in.closed_p_l = (double)r->closed_p[1];
+    }
     dms_core_step(s_core, &in, &out);
     int64_t t2 = esp_timer_get_time();
     dms_frontend_set_openness(s_fe, out.openness);
@@ -567,7 +572,8 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         serial_io_print_frame(&out, cfg, &x);
     }
     /* HIL: the replay's result line (seq, landmarks, gaze, engine state, events, timings) */
-    if (f->is_hil) hil_report_frame(&f->hil, r, &out, cfg, gaze_ran, gaze, f->luma, f->sharp, gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f);
+    if (f->is_hil) hil_report_frame(&f->hil, r, &out, cfg, gaze_ran, gaze, f->luma, f->sharp, gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f,
+                                    0, 0, 0);
     st->sum_stream += (double)(t_out1 - t_out0) * 1e-3;
     st->sum_log += (double)(t_out2 - t_out1) * 1e-3;
     st->sum_json += (double)(esp_timer_get_time() - t_out2) * 1e-3;

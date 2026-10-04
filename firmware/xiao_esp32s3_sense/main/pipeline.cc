@@ -34,6 +34,7 @@ typedef struct {
     mp_rect_t rect;
     int8_t *keep;   /* the crop is also copied here (the gaze model's input; NULL: not kept) */
     float pts[MP_EYE_POINTS * 2];
+    float p_closed;
     int rc;
 } eye_job_t;
 static TaskHandle_t s_eye_task = nullptr;
@@ -49,7 +50,7 @@ static void eye_task(void *arg)
         eye_job_t *j = &s_eye_job;
         j->rc = mp_crop_compact_ws(j->img, &j->rect, MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye2_input(), &ws);
         if (j->rc == 0 && j->keep) memcpy(j->keep, tflm_eye2_input(), PIPELINE_EYE_INPUT_BYTES);   /* before the invoke reuses the arena */
-        if (j->rc == 0) j->rc = tflm_eye2_run(j->pts);
+        if (j->rc == 0) j->rc = tflm_eye2_run(j->pts, &j->p_closed);
         xSemaphoreGive(s_eye_done);
     }
 }
@@ -125,7 +126,7 @@ static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_ti
 
 /* Face model on the ROI, then the eye model on both eyes: landmarks (normalized) and presence. */
 static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *landmarks, float *presence, pipeline_times_t *times,
-                         int8_t (*eye_input)[PIPELINE_EYE_INPUT_BYTES], mp_rect_t *eye_rect)
+                         int8_t (*eye_input)[PIPELINE_EYE_INPUT_BYTES], mp_rect_t *eye_rect, float *closed_p)
 {
     status_log_stage("face landmarks");
     const mp_rect_t fr = {(float)roi->cx, (float)roi->cy, (float)roi->w, (float)roi->h, (float)roi->rotation, 0};
@@ -165,6 +166,7 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
     }
     const int64_t t_eyes = esp_timer_get_time();
     float pts[2][MP_EYE_POINTS * 2];
+    float pc[2] = {NAN, NAN};
     for (int e = 0; e < (split ? 1 : 2); ++e) {
         t0 = esp_timer_get_time();
         if (mp_crop_compact(img, &er[e], MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye_input()) != 0) {
@@ -173,7 +175,7 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
         }
         times->crop_ms += ms_since(t0);
         if (eye_input) memcpy(eye_input[e], tflm_eye_input(), PIPELINE_EYE_INPUT_BYTES);   /* before the invoke reuses the arena */
-        if (tflm_eye_run(pts[e]) != 0) {
+        if (tflm_eye_run(pts[e], &pc[e]) != 0) {
             ESP_LOGE(TAG, "eye model invoke failed");
             if (split) xSemaphoreTake(s_eye_done, portMAX_DELAY);
             return -1;
@@ -186,7 +188,10 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
             return -1;
         }
         memcpy(pts[1], s_eye_job.pts, sizeof pts[1]);
+        pc[1] = s_eye_job.p_closed;
     }
+    closed_p[0] = pc[0];   /* [0] right eye (the mirrored crop), [1] left eye: the order of er[] */
+    closed_p[1] = pc[1];
     for (int e = 0; e < 2; ++e) {
         float proj[MP_EYE_POINTS * 2];
         mp_project_points(pts[e], MP_EYE_POINTS, 2, &er[e], MP_EYE_W, MP_EYE_H, img->width, img->height, proj, 2);
@@ -209,6 +214,7 @@ extern "C" int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out)
     out->presence = 0.0f;
     out->tracked = 0;
     out->ran_detector = 0;
+    out->closed_p[0] = out->closed_p[1] = NAN;
     mp_image_t img = {fb->buf, (int)fb->width, (int)fb->height, MP_PIX_RGB565_BE};
 
     int stale = s_redetect_every > 0 && s_frames_since_detect >= s_redetect_every;
@@ -234,12 +240,13 @@ extern "C" int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out)
             roi = mp_detection_to_roi(&det, img.width, img.height);
         }
         float presence = 0.0f;
-        if (run_landmarks(&img, &roi, out->landmarks, &presence, &out->times, out->eye_input, out->eye_rect) != 0) return -1;
+        if (run_landmarks(&img, &roi, out->landmarks, &presence, &out->times, out->eye_input, out->eye_rect, out->closed_p) != 0) return -1;
         out->presence = presence;
         out->roi = roi;
         out->tracked = tracked;
         if (presence < MP_PRESENCE_MIN) {
             s_have_prev = 0;
+            out->closed_p[0] = out->closed_p[1] = NAN;
             if (tracked && attempts < 2) {
                 /* tracking lost: MediaPipe re-runs the detector on the same frame */
                 stale = 1;

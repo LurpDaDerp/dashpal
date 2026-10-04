@@ -2,6 +2,7 @@
 #include "hil.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -397,7 +398,8 @@ int hil_take_frame(camera_fb_t *dst, hil_frame_info_t *info, int timeout_ms)
 }
 
 void hil_report_frame(const hil_frame_info_t *info, const pipeline_result_t *res, const dms_output_t *out, const dms_config_t *cfg,
-                      int gaze_ran, const float *gaze, float luma, float sharp, float gaze_ms, float core_ms)
+                      int gaze_ran, const float *gaze, float luma, float sharp, float gaze_ms, float core_ms, int bhv_ran, int bhv_margin,
+                      int bhv_fired)
 {
     if (!info || !res || !out || !cfg || !s_line) return;
     hil_result_t r;
@@ -416,6 +418,11 @@ void hil_report_frame(const hil_frame_info_t *info, const pipeline_result_t *res
     r.gaze = gaze_ran ? gaze : NULL;
     r.luma = luma;
     r.sharp = sharp;
+    r.closed_p[0] = res->face ? res->closed_p[0] : NAN;
+    r.closed_p[1] = res->face ? res->closed_p[1] : NAN;
+    r.bhv_ran = bhv_ran;
+    r.bhv_margin = bhv_margin;
+    r.bhv_fired = bhv_fired;
     r.out = out;
     r.cfg = cfg;
     r.ms_detect = res->times.detect_ms;

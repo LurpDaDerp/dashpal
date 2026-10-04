@@ -299,6 +299,10 @@ size_t hil_format_result(char *buf, size_t cap, const hil_result_t *r)
     j_str(&b, "]");
     j_key(&b, "luma"); j_num(&b, r->luma, 1);
     j_key(&b, "sharp"); j_num(&b, r->sharp, 1);
+    j_key(&b, "cp"); j_str(&b, "["); j_num(&b, r->closed_p[0], 4); j_str(&b, ","); j_num(&b, r->closed_p[1], 4); j_str(&b, "]");
+    j_key(&b, "bhv"); j_str(&b, "["); j_int(&b, r->bhv_ran); j_str(&b, ",");
+    if (r->bhv_ran) j_int(&b, r->bhv_margin); else j_str(&b, "null");
+    j_str(&b, ","); j_int(&b, r->bhv_fired); j_str(&b, "]");
     j_key(&b, "ms"); j_str(&b, "{\"det\":"); j_num(&b, r->ms_detect, 1);
     j_str(&b, ",\"crop\":"); j_num(&b, r->ms_crop, 1);
     j_str(&b, ",\"face\":"); j_num(&b, r->ms_face, 1);

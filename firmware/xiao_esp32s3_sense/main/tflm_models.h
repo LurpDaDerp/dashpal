@@ -40,12 +40,17 @@ int tflm_detector_compact(void);
 int tflm_detector_run_compact(detc_outputs_t *o);
 /* Run the face model: 478 x (x, y, z) in face-crop pixels and the face-presence logit. */
 int tflm_face_run(float *landmarks_px, float *presence_logit);
-/* Run the eye model: 21 x (x, y) in eye-crop pixels (16 lid points, 5 iris points; mp_glue.h slots). */
-int tflm_eye_run(float *points_px);
+/* Run the eye model: 21 x (x, y) in eye-crop pixels (16 lid points, 5 iris points; mp_glue.h slots)
+ * and P(this eye is closed) from its eye-state head: output[42] = closed logit / 2, P =
+ * sigmoid(2 x output[42]) (esp-eyestate INTEGRATION.md; low for open eyes looking down).  p_closed
+ * is NaN with a 42-output model (no eye-state head); p_closed may be NULL. */
+int tflm_eye_run(float *points_px, float *p_closed);
+/* 1 when the eye model has the eye-state output */
+int tflm_eye_has_closed(void);
 /* The second eye interpreter (APP_EYE_ON_BOTH_CORES: the back-end core runs one eye while the
  * pipeline core runs the other): its input tensor (NULL when not loaded) and run. */
 int8_t *tflm_eye2_input(void);
-int tflm_eye2_run(float *points_px);
+int tflm_eye2_run(float *points_px, float *p_closed);
 /* The gaze model's eye CNN (egaze_eye_int8.tflite, run by gaze_worker.c on core 0): its input tensor
  * (the eye model's 64 x 32 crop, int8 space-to-depth), its embedding's size / quantization, and a
  * run that copies the int8 embedding out (n_emb values). */

@@ -32,6 +32,8 @@ typedef struct {
      * left eye) - the input of the int8 gaze model the back end runs on this frame */
     int8_t eye_input[2][PIPELINE_EYE_INPUT_BYTES];
     mp_rect_t eye_rect[2];     /* the rectangles those crops were taken with (mp_eye_rects) */
+    float closed_p[2];         /* P(eye closed) of the eye model's eye-state head, [0] right / [1] left eye; NaN = unknown
+                                  (no face, or a model without the head).  Never 0 for unknown. */
     pipeline_times_t times;
 } pipeline_result_t;
 

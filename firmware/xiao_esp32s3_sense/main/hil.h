@@ -59,7 +59,8 @@ double hil_clock(double fallback);
 /* Back end, after dms_core_step on a replay frame: the result line ({"hil":"r",...}).  res: the
  * pipeline's landmarks / presence / timings; gaze: the network's unit gaze when gaze_ran. */
 void hil_report_frame(const hil_frame_info_t *info, const pipeline_result_t *res, const dms_output_t *out, const dms_config_t *cfg,
-                      int gaze_ran, const float *gaze, float luma, float sharp, float gaze_ms, float core_ms);
+                      int gaze_ran, const float *gaze, float luma, float sharp, float gaze_ms, float core_ms, int bhv_ran, int bhv_margin,
+                      int bhv_fired);
 
 #ifdef __cplusplus
 }

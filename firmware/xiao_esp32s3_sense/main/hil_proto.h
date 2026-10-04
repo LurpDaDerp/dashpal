@@ -79,6 +79,10 @@ typedef struct {
     int gaze_ran;
     const float *gaze;              /* the network's unit gaze (stored convention), NULL = none */
     float luma, sharp;              /* face-box image-quality statistics */
+    float closed_p[2];              /* the eye model's P(closed), right / left eye; NaN = unknown (-> null) */
+    int bhv_ran;                    /* the behaviour (phone at the ear) model ran on this frame */
+    int bhv_margin;                 /* its phone_ear logit margin in output steps (q[1] - max other q) */
+    int bhv_fired;                  /* the temporal rule fired on this frame (the engine's phone_handheld input) */
     const dms_output_t *out;        /* the engine's output for this frame */
     const dms_config_t *cfg;        /* zone names */
     float ms_detect, ms_crop, ms_face, ms_eye, ms_gaze, ms_core;   /* device timings (0 on the host twin) */
@@ -93,7 +97,8 @@ typedef struct {
  *   driver-relative gaze, zone, cat, cal (NONE / PROVISIONAL / CALIBRATED / LOW_CONFIDENCE), calp,
  *   cen [yaw,pitch], r, warm, open, closed, closure, perclos, fat [score,level,active], glance, vats,
  *   buf, sound, chime, crit, ev [event names], evt [[name,t,t_start,tier,audible,detail],..],
- *   luma, sharp, ms {det,crop,face,eye,gaze,core,rx,dec},
+ *   luma, sharp, cp [P closed right, left] (null = unknown), bhv [ran, margin or null, fired],
+ *   ms {det,crop,face,eye,gaze,core,rx,dec},
  *   lm (send_landmarks and a face): base64 of 478 x (x, y, z) little-endian int16 in 1/32 pixel
  *   (x * width * 32, y * height * 32, z * width * 32), saturated. */
 #define HIL_RESULT_MAX 8192

@@ -1,6 +1,7 @@
 #include "tflm_models.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <new>
 #include <stdarg.h>
 #include <stdio.h>
@@ -64,6 +65,7 @@ struct Net {
 
 Resolver *s_resolver = nullptr;
 Net s_detector, s_face, s_eye, s_eye2, s_gaze;
+bool s_eye_closed = false;                        /* the eye model has output[42]: the closed logit / 2 */
 bool s_det_compact = false;                       /* s_detector is face_detector_compact.tflite */
 const float *s_detc_mean = nullptr, *s_detc_std = nullptr;   /* its regressor de-normalization */   /* s_gaze: the egaze eye CNN (core 0) */   /* s_eye2: a second eye interpreter (same model) for core 0 */
 
@@ -259,6 +261,12 @@ extern "C" int tflm_models_init(void)
         return -1;
     if (!load(s_eye, "eye_landmarks_compact.tflite", true, true) || !load_norm(s_eye, "eye_landmarks_compact.norm", TFLM_EYE_POINTS * 2))
         return -1;
+    {
+        const TfLiteTensor *o = s_eye.interp->output(0);
+        s_eye_closed = o->dims->data[o->dims->size - 1] > TFLM_EYE_POINTS * 2;
+        ESP_LOGI(TAG, "eye model: %d outputs (%s)", o->dims->data[o->dims->size - 1],
+                 s_eye_closed ? "21 points + the eye-state head: P(closed) per eye" : "21 points, no eye-state head");
+    }
     /* the gaze model's eye CNN (core 0): it takes the eye model's very crop */
     if (!load(s_gaze, "egaze_eye_int8.tflite", true, true)) return -1;
     if (input_s2d(s_gaze, 32, 64) != input_s2d(s_eye, 32, 64)) {
@@ -410,10 +418,29 @@ extern "C" int tflm_face_run(float *landmarks_px, float *presence_logit)
 }
 
 extern "C" int8_t *tflm_eye2_input(void) { return s_eye2.interp ? s_eye2.interp->input(0)->data.int8 : nullptr; }
-extern "C" int tflm_eye2_run(float *points_px)
+/* the eye model's outputs: 21 points (de-normalized) and P(closed) = sigmoid(2 x output[42]) */
+static void eye_outputs(const Net &net, float *points_px, float *p_closed)
+{
+    float out[TFLM_EYE_POINTS * 2 + 1];
+    read_outputs(net, out, s_eye_closed ? TFLM_EYE_POINTS * 2 + 1 : TFLM_EYE_POINTS * 2);
+    memcpy(points_px, out, sizeof(float) * TFLM_EYE_POINTS * 2);
+    if (p_closed) {
+        if (s_eye_closed) {
+            float z = 2.0f * out[TFLM_EYE_POINTS * 2];
+            z = z > 30.0f ? 30.0f : (z < -30.0f ? -30.0f : z);
+            *p_closed = 1.0f / (1.0f + expf(-z));
+        } else {
+            *p_closed = NAN;
+        }
+    }
+}
+
+extern "C" int tflm_eye_has_closed(void) { return s_eye_closed ? 1 : 0; }
+
+extern "C" int tflm_eye2_run(float *points_px, float *p_closed)
 {
     if (!s_eye2.interp || s_eye2.interp->Invoke() != kTfLiteOk) return -1;
-    read_outputs(s_eye2, points_px, TFLM_EYE_POINTS * 2);
+    eye_outputs(s_eye2, points_px, p_closed);
     return 0;
 }
 
@@ -438,10 +465,10 @@ extern "C" int tflm_gaze_run(int8_t *emb, int n_emb)
     return 0;
 }
 
-extern "C" int tflm_eye_run(float *points_px)
+extern "C" int tflm_eye_run(float *points_px, float *p_closed)
 {
     if (!s_eye.interp || s_eye.interp->Invoke() != kTfLiteOk) return -1;
-    read_outputs(s_eye, points_px, TFLM_EYE_POINTS * 2);
+    eye_outputs(s_eye, points_px, p_closed);
     return 0;
 }
 
