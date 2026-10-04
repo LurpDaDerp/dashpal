@@ -30,9 +30,13 @@ Only the Sense board with its camera and USB power/data cable are needed. Models
 and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`.
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
-**Frame rate, measured on the board (firmware 3.2): 17.4–18.0 frames per second** with a face
-tracked and every model running (16.8–17.5 while the USB viewer streams; firmware 2.x ran
-0.07–0.1), with a lower gaze error than the 2.x pipeline on held-out drivers
+**Frame rate, measured on the board (firmware 3.2): 17.2–17.7 frames per second** with a face
+tracked and every model running (17.4–18.0 with the round-1 gaze model; 16.8–17.5 while the USB
+viewer streams; firmware 2.x ran 0.07–0.1).  **Gaze accuracy: 5.15° mean angular error** on every
+tracked frame of the 7 held-out Look Both Ways drivers (5.22° on the standard 600-frame protocol;
+the 3.0 gaze network 5.96°), with the int8 gaze model C3, which also holds up when the camera is
+mounted off-axis: 9.75° mean over a synthetic grid of camera placements (azimuth ±50°, elevation
+−20…+40°), against 21.3° for the round-1 model
 ([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)). While no face is in view the detector
 looks for one at 10–13 frames per second. Camera-only monitoring also requires enough visible
 light to read the face.
@@ -43,7 +47,9 @@ Ways sessions (5,507 frames, 23 min of driving) the board (its config.json: the 
 alerts at the same frames (3 LONG_GLANCE, all on labelled off-road gaze), detection is ready
 28.8 / 29.4 / 60.4 s after the face appears (the last on the first frame after a 24-s recording
 gap), and the gaze error against the labels is 4.8 / 4.8 / 6.0°
-(device) vs 4.8 / 4.8 / 6.0° (host).
+(device) vs 4.8 / 4.8 / 6.0° (host) with the round-1 gaze model.  With C3, Subject03_1 on the
+board: 5.10° (host 5.10°), 3.86° after the road-centre calibration's offset (round 1: 3.92°), the
+same readiness (29.4 s) and no audible alert, as the host twin.
 
 ## Layout
 

@@ -17,8 +17,9 @@ the firmware, the models, and a 1.44 MB file system for the settings, the trip l
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
-**Frame rate (firmware 3.2, measured on the board, section 9):** 17.4–18.0 fps with a face
-tracked (every model on: face, eyes with the eye-state head, egaze gaze, the phone-at-ear model),
+**Frame rate (firmware 3.2, measured on the board, section 9):** 17.2–17.7 fps with a face
+tracked (every model on: face, eyes with the eye-state head, egaze gaze model C3, the phone-at-ear
+model; 17.4–18.0 with the round-1 gaze model F2, kept in `models/*_f2.*` for rollback),
 16.8–17.5 fps while the USB viewer streams (`--half`, ~1.9 viewer fps); 9.6–13 fps while no face is
 in view (the compact detector looks for one on every frame).  Firmware 2.x ran 0.07–0.1 fps.
 
