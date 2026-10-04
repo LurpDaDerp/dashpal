@@ -58,6 +58,12 @@ int8_t *tflm_gaze_input(void);
 int tflm_gaze_output_info(int *count, float *scale, int *zero_point);
 int tflm_gaze_run(int8_t *emb, int n_emb);
 
+/* The behaviour model (behavior_int8.tflite, phone at the ear; behavior.c on the back end): its int8
+ * input tensor (96 x 96 gray, space-to-depth 4; bhv_preprocess writes it), NULL when not loaded, and
+ * a run handing out the raw int8 logits (n of them, valid until the next invoke). */
+int8_t *tflm_bhv_input(void);
+int tflm_bhv_run(const int8_t **logits, int *n);
+
 /* "bench": one profiled invoke of each model on its current input; one JSON line per operator
  * ({"prof":"face_landmarks_compact.tflite","op":12,"name":"CONV_2D","cyc":123456}) and a total line. */
 void tflm_bench(void);

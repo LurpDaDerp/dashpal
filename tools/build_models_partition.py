@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "firmware/xiao_esp32s3_sense/models"
 DEFAULT_FILES = ("face_detector_compact.tflite", "face_detector_compact.norm", "face_landmarks_compact.tflite", "face_landmarks_compact.norm", "eye_landmarks_compact.tflite",
-                 "eye_landmarks_compact.norm", "egaze_eye_int8.tflite", "egaze_head.bin", "bench_face.rgb565")
+                 "eye_landmarks_compact.norm", "egaze_eye_int8.tflite", "egaze_head.bin", "behavior_int8.tflite", "bench_face.rgb565")
 PARTITIONS = ROOT / "firmware/xiao_esp32s3_sense/partitions.csv"
 
 

@@ -1,60 +1,66 @@
 {
   "partition_offset": "0x110000",
   "partition_size": 5767168,
-  "image_bytes": 1196544,
-  "image_sha256": "23de8ccc9a2518d9b99acd8b8636c2c91f2b87a8438444ca751542d3bc764196",
+  "image_bytes": 1324016,
+  "image_sha256": "9e2e24ac66023b703f330805d938a8593fd7f37b420c0781b222cd570953f734",
   "entries": [
     {
       "name": "face_detector_compact.tflite",
-      "offset": 640,
+      "offset": 704,
       "size": 98568,
       "sha256": "a8a081564e0a2ed6925e35597d05cbaad3fb8327ef61cfd0d7ebb4584a4b9201"
     },
     {
       "name": "face_detector_compact.norm",
-      "offset": 99216,
+      "offset": 99280,
       "size": 128,
       "sha256": "fd477d80ef819b719637b688382da4d29a2d39dec0e830ef1b2284835e3cc56a"
     },
     {
       "name": "face_landmarks_compact.tflite",
-      "offset": 99344,
+      "offset": 99408,
       "size": 308528,
       "sha256": "325467412e88645db0fd18dc35a5d8757a8cc09cfd3169daac33d698ca745b69"
     },
     {
       "name": "face_landmarks_compact.norm",
-      "offset": 407872,
+      "offset": 407936,
       "size": 11472,
       "sha256": "3fcdedd313b7b353b99cd2a05f0accc363d01b3b52c93e0eb22edbd91aafd993"
     },
     {
       "name": "eye_landmarks_compact.tflite",
-      "offset": 419344,
+      "offset": 419408,
       "size": 85632,
       "sha256": "e7e92a699b59a60446bdcc82a46a321d3e95119d8ca87afb40431c2291fdbc73"
     },
     {
       "name": "eye_landmarks_compact.norm",
-      "offset": 504976,
+      "offset": 505040,
       "size": 336,
       "sha256": "8387b33c6951ab360cbaa5d7fc4dabd87d9f81507418a98697a00b6e5996dcc6"
     },
     {
       "name": "egaze_eye_int8.tflite",
-      "offset": 505312,
+      "offset": 505376,
       "size": 65512,
       "sha256": "903273d6edcd6c7760be281ca7e00519d9ee8cf40ac64b740c2aac7804426d14"
     },
     {
       "name": "egaze_head.bin",
-      "offset": 570832,
+      "offset": 570896,
       "size": 11308,
       "sha256": "370e97b1f7837f05d7e913d1c8602ddcacf7f91e8f95cf09dcea03eceda3ed30"
     },
     {
+      "name": "behavior_int8.tflite",
+      "offset": 582208,
+      "size": 127400,
+      "sha256": "bc0a93e991a6e4dde7a1c7f034a787431edaf58dee4791fa913e24a34eab5663"
+    },
+    {
       "name": "bench_face.rgb565",
-      "offset": 582144,
+      "offset": 709616,
       "size": 614400,
       "sha256": "2ff3ed2646e938e953fed055d912a879cdd7733e20a7f085022fe7ceabfca37f"
     }

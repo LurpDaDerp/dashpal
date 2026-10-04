@@ -64,7 +64,7 @@ struct Net {
 };
 
 Resolver *s_resolver = nullptr;
-Net s_detector, s_face, s_eye, s_eye2, s_gaze;
+Net s_detector, s_face, s_eye, s_eye2, s_gaze, s_bhv;   /* s_bhv: the behaviour model (phone at the ear, core 0) */
 bool s_eye_closed = false;                        /* the eye model has output[42]: the closed logit / 2 */
 bool s_det_compact = false;                       /* s_detector is face_detector_compact.tflite */
 const float *s_detc_mean = nullptr, *s_detc_std = nullptr;   /* its regressor de-normalization */   /* s_gaze: the egaze eye CNN (core 0) */   /* s_eye2: a second eye interpreter (same model) for core 0 */
@@ -301,6 +301,25 @@ extern "C" int tflm_models_init(void)
         ESP_LOGW(TAG, "no memory for the second eye interpreter: both eyes run on core 1");
 #endif
 
+    /* the behaviour model (phone at the ear; behavior.c, ~1.25 Hz on core 0): optional, PSRAM arena
+     * (internal RAM is the per-frame models'), weights copied to PSRAM like the others */
+    {
+        models_entry_t be;
+        if (models_store_get("behavior_int8.tflite", &be) != 0) {
+            ESP_LOGW(TAG, "behavior_int8.tflite not in the models partition: no phone-at-ear detection");
+        } else if (!load(s_bhv, "behavior_int8.tflite", false, true)) {
+            ESP_LOGW(TAG, "behavior_int8.tflite failed to load: no phone-at-ear detection");
+            release(s_bhv);
+        } else {
+            const TfLiteTensor *bi = s_bhv.interp->input(0), *bo = s_bhv.interp->output(0);
+            const bool ok = bi->bytes == 96 * 96 && bo->type == kTfLiteInt8 && bo->dims->data[bo->dims->size - 1] == 9;
+            if (!ok) {
+                ESP_LOGE(TAG, "behavior_int8.tflite: input %u bytes / output not 9 int8 logits (stale model?): not used", (unsigned)bi->bytes);
+                release(s_bhv);
+            }
+        }
+    }
+
     if (!tflm_face_s2d() || !tflm_eye_s2d()) {
         ESP_LOGE(TAG, "the face / eye model input is not a space-to-depth square / 32 x 64 crop (stale models?)");
         return -1;
@@ -472,6 +491,17 @@ extern "C" int tflm_eye_run(float *points_px, float *p_closed)
     return 0;
 }
 
+extern "C" int8_t *tflm_bhv_input(void) { return s_bhv.interp ? s_bhv.interp->input(0)->data.int8 : nullptr; }
+
+extern "C" int tflm_bhv_run(const int8_t **logits, int *n)
+{
+    if (!s_bhv.interp || s_bhv.interp->Invoke() != kTfLiteOk) return -1;
+    const TfLiteTensor *o = s_bhv.interp->output(0);
+    *logits = o->data.int8;
+    *n = o->dims->data[o->dims->size - 1];
+    return 0;
+}
+
 /* ---- per-operator profile ("bench" console command) ---- */
 namespace {
 void bench_net(Net &net)
@@ -498,6 +528,7 @@ extern "C" void tflm_bench(void)
   bench_net(s_face);
   bench_net(s_eye);
   bench_net(s_gaze);
+  bench_net(s_bhv);
 }
 
 extern "C" size_t tflm_face_arena_used(void) { return s_face.interp ? s_face.interp->arena_used_bytes() : 0; }

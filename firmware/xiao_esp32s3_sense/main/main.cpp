@@ -18,6 +18,10 @@
 
 #include "alert_sounds.h"
 #include "alerts.h"
+#include "behavior.h"
+#include "bhv_config.h"
+#include "bhv_preproc.h"
+#include "bhv_preproc_fast.h"
 #include "app_config.h"
 #include "esp_attr.h"
 #include "app_settings.h"
@@ -92,6 +96,7 @@ static void new_trip(void)
 {
     dms_core_reset(s_core);
     dms_frontend_reset(s_fe);
+    behavior_reset();
     s_pipeline_reset_req = true;
 }
 
@@ -273,6 +278,8 @@ typedef struct {
     int is_hil;             /* HIL: a replayed dataset frame (written into the grabbed camera buffer), not the camera's */
     int reset_engine;       /* HIL: the back end resets the engine before this frame (a replay starts / ends) */
     hil_frame_info_t hil;   /* HIL: its seq, dataset time, first flag */
+    double phone_handheld;  /* the behaviour model's temporal rule (behavior.h): the engine's input for this frame */
+    behavior_frame_t bhv;   /* its run on this frame, if any */
 } frame_t;
 
 static TaskHandle_t s_pipeline_task = nullptr, s_backend_task = nullptr;
@@ -286,6 +293,7 @@ typedef struct {
     /* sums over the status window, for its average timings */
     double sum_period, sum_cap, sum_lm, sum_iq, sum_wait, sum_backend, sum_gaze, sum_engine;
     double sum_stream, sum_log, sum_json, sum_clips;   /* the back end's outputs */
+    double sum_bhv;                                    /* the phone-at-ear model (one run in ~14 frames) */
     uint32_t n_period, n_backend;
 } finish_state_t;
 
@@ -309,11 +317,19 @@ static void log_status(uint32_t frames, double window_s, const frame_t *f, float
         const double np = st->n_period, nb = st->n_backend;
         const double period = st->sum_period / np, cap = st->sum_cap / np, lm = st->sum_lm / np, iq = st->sum_iq / np, wait = st->sum_wait / np;
         ESP_LOGI(TAG, "        window averages: frame period %.1f ms (core 1) = camera wait %.1f + landmarks %.1f + waiting for core 0 %.1f + "
-                      "other %.1f | core 0 back end %.1f ms per frame = image quality %.1f + gaze %.1f + engine %.1f + outputs %.1f "
-                      "(stream %.1f, events / trip log %.1f, JSON %.1f, clip frame %.1f)",
-                 period, cap, lm, wait, period - cap - lm - wait, st->sum_backend / nb, iq, st->sum_gaze / nb, st->sum_engine / nb,
-                 (st->sum_backend - st->sum_gaze - st->sum_engine) / nb - iq, st->sum_stream / nb, st->sum_log / nb, st->sum_json / nb,
-                 st->sum_clips / nb);
+                      "other %.1f | core 0 back end %.1f ms per frame = image quality %.1f + gaze %.1f + phone model %.1f + engine %.1f + "
+                      "outputs %.1f (stream %.1f, events / trip log %.1f, JSON %.1f, clip frame %.1f)",
+                 period, cap, lm, wait, period - cap - lm - wait, st->sum_backend / nb, iq, st->sum_gaze / nb, st->sum_bhv / nb,
+                 st->sum_engine / nb, (st->sum_backend - st->sum_gaze - st->sum_engine - st->sum_bhv) / nb - iq, st->sum_stream / nb,
+                 st->sum_log / nb, st->sum_json / nb, st->sum_clips / nb);
+    }
+    if (behavior_active()) {
+        behavior_stats_t b;
+        behavior_take_stats(&b);
+        ESP_LOGI(TAG, "        phone-at-ear model: %u runs in the window, crop %.1f + model %.1f ms per run (longest %.1f), last margin %d "
+                      "(fires at %d of %d runs >= %d), fired %u",
+                 b.runs, b.runs ? b.sum_pre_ms / b.runs : 0.0, b.runs ? b.sum_run_ms / b.runs : 0.0, b.max_ms, b.last_margin, BHV_RULE_K,
+                 BHV_RULE_N, s_settings.device.behavior_margin_q, b.fired);
     }
     if (r->ran_detector) ESP_LOGI(TAG, "        face detector %.0f ms (only to find a face; tracking needs none)", r->times.detect_ms);
     {
@@ -435,6 +451,39 @@ static void bench_landmarks(void)
         heap_caps_free(txt);
         heap_caps_free(raw);
     }
+    if (r.face && tflm_bhv_input()) {
+        /* the phone-at-ear model on the same (tracked) result: its crop and invoke times and logits
+         * (the bench frame is a driver looking ahead: phone_ear must stay well below the margin) */
+        const mp_roi_t roi = mp_landmarks_to_roi(r.landmarks, APP_FRAME_W, APP_FRAME_H);
+        const int64_t b0 = esp_timer_get_time();
+        const int rc = bhv_preprocess(rf->buf, APP_FRAME_W, APP_FRAME_H, (float)roi.cx, (float)roi.cy, (float)roi.w, tflm_bhv_input());
+        const int64_t b1 = esp_timer_get_time();
+        /* behavior_preprocess (the one the back end runs) must write exactly the reference's tensor */
+        int same = -1;
+        float fast_ms = 0.0f;
+        if (int8_t *chk = static_cast<int8_t *>(heap_caps_malloc(BHV_INPUT_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
+            const int64_t f0 = esp_timer_get_time();
+            behavior_preprocess(rf->buf, APP_FRAME_W, APP_FRAME_H, (float)roi.cx, (float)roi.cy, (float)roi.w, chk);
+            fast_ms = (float)(esp_timer_get_time() - f0) * 1e-3f;
+            same = memcmp(chk, tflm_bhv_input(), BHV_INPUT_BYTES) == 0;
+            heap_caps_free(chk);
+        }
+        const int8_t *q = nullptr;
+        int n = 0;
+        const int rr = rc == 0 ? tflm_bhv_run(&q, &n) : -1;
+        const int64_t b2 = esp_timer_get_time();
+        if (rr == 0 && n == BHV_N_OUT) {
+            int best = -1000;
+            for (int c = 0; c < n; ++c)
+                if (c != BHV_PHONE_EAR && q[c] > best) best = q[c];
+            printf("{\"bench\":\"behavior\",\"crop_ms\":%.2f,\"model_ms\":%.2f,\"roi\":[%.2f,%.2f,%.2f],\"logits\":[%d,%d,%d,%d,%d,%d,%d,%d,%d],"
+                   "\"margin\":%d,\"margin_q\":%d,\"fast_crop_ms\":%.2f,\"fast_crop_identical\":%d}\n",
+                   (b1 - b0) * 1e-3, (b2 - b1) * 1e-3, roi.cx, roi.cy, roi.w, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8],
+                   (int)q[BHV_PHONE_EAR] - best, s_settings.device.behavior_margin_q, (double)fast_ms, same);
+        } else {
+            printf("{\"bench\":\"behavior\",\"error\":%d}\n", rc ? 1 : 2);
+        }
+    }
     heap_caps_free(rp);
     pipeline_reset();
     fflush(stdout);
@@ -484,6 +533,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     int64_t t1 = esp_timer_get_time();
     dms_frontend_process(s_fe, t, r->face ? r->landmarks : nullptr, APP_FRAME_W, APP_FRAME_H, r->presence, 0, gaze_ran ? gaze : nullptr,
                          &ctx, &in);
+    in.phone_handheld = f->phone_handheld;   /* the behaviour model's rule (NaN: no model) */
     /* the eye model's eye-state head: P(closed) per eye (the front end leaves them NaN = unknown) */
     if (r->face) {
         in.closed_p_r = (double)r->closed_p[0];
@@ -563,6 +613,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         serial_io_print_event(e);
         if (!f->is_hil) trip_log_event(e, -1.0);   /* HIL: replays stay out of the trip log */
         if (e->clip && dev->clips && !f->is_hil) clips_request(DMS_EVENT_NAMES[e->type], e->t);   /* HIL: no clips of replays */
+        if (e->type == DMS_EV_DRIVER_CHANGE || e->type == DMS_EV_CAMERA_BUMP) behavior_reset();   /* esp-behavior INTEGRATION.md 6 */
     }
     if (!f->is_hil) trip_log_frame(&in);   /* HIL: replays stay out of the trip log */
     const int64_t t_out2 = esp_timer_get_time();
@@ -573,7 +624,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     }
     /* HIL: the replay's result line (seq, landmarks, gaze, engine state, events, timings) */
     if (f->is_hil) hil_report_frame(&f->hil, r, &out, cfg, gaze_ran, gaze, f->luma, f->sharp, gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f,
-                                    0, 0, 0);
+                                    f->bhv.ran, f->bhv.margin, f->bhv.fired);
     st->sum_stream += (double)(t_out1 - t_out0) * 1e-3;
     st->sum_log += (double)(t_out2 - t_out1) * 1e-3;
     st->sum_json += (double)(esp_timer_get_time() - t_out2) * 1e-3;
@@ -615,7 +666,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         st->status_window_t = t;
         st->status_frames = 0;
         st->sum_period = st->sum_cap = st->sum_lm = st->sum_iq = st->sum_wait = st->sum_backend = st->sum_gaze = st->sum_engine = 0.0;
-        st->sum_stream = st->sum_log = st->sum_json = st->sum_clips = 0.0;
+        st->sum_stream = st->sum_log = st->sum_json = st->sum_clips = st->sum_bhv = 0.0;
         st->n_period = st->n_backend = 0;
     }
 }
@@ -649,7 +700,8 @@ static void backend_task(void *arg)
             s_fin.status_t = s_fin.status_window_t = f->t;   /* the status window restarts on the new clock */
             s_fin.status_frames = 0;
             s_fin.sum_period = s_fin.sum_cap = s_fin.sum_lm = s_fin.sum_iq = s_fin.sum_wait = s_fin.sum_backend = s_fin.sum_gaze = s_fin.sum_engine = 0.0;
-            s_fin.sum_stream = s_fin.sum_log = s_fin.sum_json = s_fin.sum_clips = 0.0;
+            s_fin.sum_stream = s_fin.sum_log = s_fin.sum_json = s_fin.sum_clips = s_fin.sum_bhv = 0.0;
+            behavior_reset();
             s_fin.n_period = s_fin.n_backend = 0;
             ESP_LOGI(TAG, "engine reset: %s", f->is_hil ? "a dataset replay starts (engine on the dataset's clock)" : "the replay ended (camera, wall clock)");
         }
@@ -660,6 +712,10 @@ static void backend_task(void *arg)
             iq_luma_stats_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, x0, y0, x1, y1, f->res.face ? 2 : 8, &f->luma, &f->sharp);
         }
         f->post_ms = (float)(esp_timer_get_time() - t0) * 1e-3f;
+        /* the phone-at-ear model when due (~1.25 Hz, with a face): this frame's engine input */
+        const int64_t t_bhv = esp_timer_get_time();
+        f->phone_handheld = behavior_frame(f->fb, &f->res, f->t, &f->bhv);
+        s_fin.sum_bhv += (double)(esp_timer_get_time() - t_bhv) * 1e-3;
         finish_frame(f, &s_fin);
         const int64_t t_clip = esp_timer_get_time();
         if (s_settings.device.clips && !f->is_hil) clips_push_frame(f->fb, f->t);   /* 1 frame/s by default: a 2x2 average into the encoder's staging */
@@ -892,6 +948,7 @@ extern "C" void app_main(void)
     log_heap("after TFLM");
     status_log_boot_step(8, BOOT_STEPS, "gaze network");
     if (gaze_worker_init() != 0) status_log_halt("the gaze network failed to load (see the lines above)");
+    behavior_init(dev->behavior, dev->behavior_margin_q);   /* optional: the phone-at-ear model */
 
     status_log_boot_step(9, BOOT_STEPS, "driver-monitoring engine");
     s_core = static_cast<dms_core_t *>(heap_caps_malloc(dms_core_sizeof(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));

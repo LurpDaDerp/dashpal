@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["image_quality.c", "buzzer_pattern.c", "alert_sounds.c"]
+SOURCES = ["image_quality.c", "buzzer_pattern.c", "alert_sounds.c", "bhv_preproc.c", "bhv_preproc_fast.c", "bhv_rule.c"]
 CORE_INCLUDE = ROOT / "firmware/components/dms_core/include"
 
 
@@ -397,6 +397,66 @@ class FwPure(unittest.TestCase):
         self.assertAlmostEqual(mean, 125.0, places=4)
         self.assertEqual(self.stats(img, (50, 0, 60, 10))[0], 0)   # outside the frame
         self.assertEqual(self.stats(img, (10, 10, 10, 20))[0], 0)  # empty box
+
+
+class BehaviorModelC(unittest.TestCase):
+    """The phone-at-ear model's C on the device: the fast crop (bhv_preproc_fast.c, what the back end runs)
+    writes exactly esp-behavior's reference tensor (bhv_preproc.c); the k-of-n rule (bhv_rule.c)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        lib = ctypes.CDLL(str(build_library()))
+        for fn in ("bhv_preprocess", "behavior_preprocess"):
+            f = getattr(lib, fn)
+            f.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, F32, F32, F32, ctypes.c_void_p]
+            f.restype = ctypes.c_int
+        lib.bhv_rule_reset.argtypes = [ctypes.c_void_p]
+        lib.bhv_rule_update.argtypes = [ctypes.c_void_p, ctypes.c_void_p, F32, ctypes.c_int, ctypes.c_int]
+        lib.bhv_rule_update.restype = ctypes.c_int
+        cls.lib = lib
+
+    def test_fast_crop_is_the_reference(self):
+        rng = np.random.default_rng(7)
+        w, h = 640, 480
+        for k in range(60):
+            frame = np.ascontiguousarray(rng.integers(0, 256, (h, w, 2), dtype=np.uint8))
+            if k < 40:   # a driver at the mount: the 1.6-ROI crop inside the frame
+                cx, cy, side = rng.uniform(220, 420), rng.uniform(190, 290), rng.uniform(150, 280)
+            else:        # near / over the edges (the reference's black border), tiny and degenerate ROIs
+                cx, cy, side = rng.uniform(-50, 700), rng.uniform(-50, 530), rng.choice([4.0, 9.0, 60.0, 300.0, 600.0])
+            a = np.zeros(96 * 96, np.int8)
+            b = np.ones(96 * 96, np.int8)
+            ra = self.lib.bhv_preprocess(frame.ctypes.data, w, h, cx, cy, side, a.ctypes.data)
+            rb = self.lib.behavior_preprocess(frame.ctypes.data, w, h, cx, cy, side, b.ctypes.data)
+            self.assertEqual(ra, rb, (cx, cy, side))
+            if ra == 0:
+                np.testing.assert_array_equal(a, b, err_msg=str((cx, cy, side)))
+
+    def test_rule_k_of_n_cooldown_and_gap(self):
+        L = self.lib
+
+        class Cfg(ctypes.Structure):
+            _fields_ = [("n", ctypes.c_int), ("k", ctypes.c_int), ("margin_q", ctypes.c_int), ("max_gap_s", F32), ("cooldown_s", F32)]
+
+        cfg = Cfg(10, 5, 32, 3.0, 60.0)
+        rule = ctypes.create_string_buffer(128)
+        L.bhv_rule_reset(rule)
+        t, fired = 0.0, []
+        for i in range(12):                                    # 1.25 Hz, every other run a hit
+            t += 0.8
+            if L.bhv_rule_update(rule, ctypes.byref(cfg), t, 1, i % 2):
+                fired.append(i)
+        self.assertEqual(fired, [9])                           # the 5th hit within 10 runs
+        for i in range(20):                                    # all hits: silent during the 60-s cooldown
+            t += 0.8
+            self.assertEqual(L.bhv_rule_update(rule, ctypes.byref(cfg), t, 1, 1), 0)
+        t += 50.0                                              # past the cooldown, but a 50-s gap cleared the window
+        self.assertEqual([L.bhv_rule_update(rule, ctypes.byref(cfg), t + 0.8 * i, 1, 1) for i in range(5)], [0, 0, 0, 0, 1])
+        L.bhv_rule_reset(rule)
+        for i in range(4):
+            L.bhv_rule_update(rule, ctypes.byref(cfg), 0.8 * i, 1, 1)
+        self.assertEqual(L.bhv_rule_update(rule, ctypes.byref(cfg), 3.2, 0, 0), 0)   # no face: the window clears
+        self.assertEqual(L.bhv_rule_update(rule, ctypes.byref(cfg), 4.0, 1, 1), 0)
 
 
 class TripLogColumns(unittest.TestCase):

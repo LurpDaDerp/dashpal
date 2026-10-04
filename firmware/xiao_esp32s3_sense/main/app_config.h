@@ -92,6 +92,8 @@
 #define APP_BUZZER_ACTIVE_LOW 0        /* KY-012 sounds while S is HIGH (device.buzzer_active_low for low-trigger modules) */
 #define APP_ALERT_LED_HOLD_MS 1500
 #define APP_ALERT_SOUNDS 1             /* device.alert_sounds: 1 = one rhythm per kind of alert (development), 0 = per tier */
+#define APP_BEHAVIOR 1                 /* device.behavior: the phone-at-ear model (behavior.h) on the back end, ~1.25 Hz */
+#define APP_BEHAVIOR_MARGIN_Q 32       /* device.behavior_margin_q: strict (esp-behavior bhv_config.h BHV_RULE_MARGIN_Q_STRICT) */
 /* deprecated alias: the on-board LED (the old single status LED) */
 #define APP_LED_GPIO APP_ONBOARD_LED_GPIO
 
