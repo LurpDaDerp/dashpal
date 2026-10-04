@@ -156,7 +156,16 @@ class Source:
 def _imread_rgb(path: str) -> np.ndarray:
     import cv2
 
-    data = np.fromfile(path, np.uint8)   # works on \\wsl.localhost\ paths, unlike cv2.imread on some builds
+    import time
+
+    for attempt in range(5):
+        try:
+            data = np.fromfile(path, np.uint8)   # works on \\wsl.localhost\ paths, unlike cv2.imread on some builds
+            break
+        except OSError:   # a \\wsl.localhost\ read can fail transiently while WSL is busy (lost a 25-min board replay)
+            if attempt == 4:
+                raise
+            time.sleep(0.5 * (attempt + 1))
     img = cv2.imdecode(data, cv2.IMREAD_COLOR)
     if img is None:
         raise IOError(f"cannot read {path}")
