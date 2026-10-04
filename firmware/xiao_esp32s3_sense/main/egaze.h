@@ -17,7 +17,8 @@
  * s = diag(1, 1, -1) p with p the camera-frame gaze direction (OpenCV axes: +x image right, +y
  * image down, +z away from the camera); a driver looking straight into the lens gives ~(0, 0, +1).
  *
- * Weights: "egaze_head.bin" (EGZ1, see egaze/export.py), used in place (float32, 4-byte aligned).
+ * Weights: "egaze_head.bin" (EGZ1 version 1, or version 2 with the joint flag; see egaze/export.py), used in
+ * place (float32, 4-byte aligned).
  * Python twin: egaze/geometry.py + egaze/export.py (head_forward); tests/test_parity.py. */
 #ifndef EGAZE_H
 #define EGAZE_H
@@ -44,6 +45,8 @@ typedef struct {
 
 typedef struct {
     int n_emb, n_feat, n_hidden;
+    int joint;        /* head blob version 2, flag bit 0: each eye's MLP input is (own emb, own feats, other emb, other feats) */
+    int head_frame;   /* flag bit 1: each eye's (a, b) is read in the head frame (p = R_h q) instead of the eye frame (p = R_n^T q) */
     float emb_scale;  /* the TFLite output tensor's quantization (also in the .tflite; checked by the call site) */
     int emb_zero_point;
     const float *w1, *b1, *w2, *b2;
@@ -63,10 +66,13 @@ void egaze_eye_frame(const egaze_rect_t *rect, int width, int height, float foca
 int egaze_features(const float *landmarks, const egaze_rect_t rects[2], int width, int height, float focal_scale,
                    float feats[2][EGAZE_MAX_FEAT], float rn[2][9]);
 
-/* One eye's MLP: int8 embedding (n_emb) + features -> (a, b, w). */
-void egaze_eye_head(const egaze_head_t *head, const int8_t *emb, const float *feats, float out[3]);
+/* One eye's MLP: int8 embedding (n_emb) + features -> (a, b, w).  For a joint head (head->joint)
+ * emb_other / feats_other are the OTHER eye's embedding and features (ignored otherwise, may be NULL). */
+void egaze_eye_head(const egaze_head_t *head, const int8_t *emb, const float *feats, const int8_t *emb_other, const float *feats_other,
+                    float out[3]);
 
-/* Fuse the two eyes' (a, b, w) -> stored-convention unit gaze. */
+/* Fuse the two eyes' (a, b, w) -> stored-convention unit gaze; rn[e] = the frame each eye's (a, b) is read in
+ * (camera -> frame rows: R_n, or R_h^T for a head-frame head). */
 int egaze_combine(const float out[2][3], const float rn[2][9], float gaze[3]);
 
 /* Everything after the two TFLM invokes. */

@@ -4,6 +4,7 @@
 
 #include "app_config.h"
 #include "egaze.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "models_store.h"
@@ -21,8 +22,16 @@ int gaze_worker_init(void)
         ESP_LOGE(TAG, "egaze_head.bin missing from the models partition (stale partition? tools/build_models_partition.py)");
         return -1;
     }
-    /* the partition aligns entries to 16: the float weights are used in place */
-    int rc = egaze_head_init(&s_head, e.data, e.size);
+    /* the float weights are read on every frame (round 2's joint head: 2 x 20 KB of W1 per frame): copy
+     * them to PSRAM, whose cache refills are about twice as fast as the memory-mapped flash's (as the
+     * TFLM models, tflm_models.cc load()); in place from the partition (16-byte aligned) if that fails */
+    const void *blob = e.data;
+    void *copy = heap_caps_aligned_alloc(16, e.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (copy) {
+        memcpy(copy, e.data, e.size);
+        blob = copy;
+    }
+    int rc = egaze_head_init(&s_head, blob, e.size);
     if (rc != EGAZE_OK) {
         ESP_LOGE(TAG, "egaze_head.bin: invalid (%d)", rc);
         return -1;
@@ -36,8 +45,9 @@ int gaze_worker_init(void)
         return -1;
     }
     s_ready = 1;
-    ESP_LOGI(TAG, "egaze: int8 eye CNN (%d-value embedding per eye) + float head (%d features, %d hidden) on core %d", s_head.n_emb,
-             s_head.n_feat, s_head.n_hidden, APP_BACKEND_CORE);
+    ESP_LOGI(TAG, "egaze: int8 eye CNN (%d-value embedding per eye, scale %g, zero point %d) + %s float head (%d features, %d hidden) on core %d",
+             s_head.n_emb, (double)s_head.emb_scale, s_head.emb_zero_point, s_head.joint ? "joint" : "per-eye", s_head.n_feat,
+             s_head.n_hidden, APP_BACKEND_CORE);
     return 0;
 }
 

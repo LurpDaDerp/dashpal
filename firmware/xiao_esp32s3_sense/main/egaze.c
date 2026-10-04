@@ -17,11 +17,16 @@ int egaze_head_init(egaze_head_t *head, const void *blob, size_t blob_len)
 {
     if (!head || !blob || blob_len < 32 || ((uintptr_t)blob & 3u)) return EGAZE_ERR_ARGS;
     const uint8_t *b = (const uint8_t *)blob;
-    if (rd_u32(b) != EGAZE_MAGIC || rd_u32(b + 4) != 1u) return EGAZE_ERR_MAGIC;
+    uint32_t ver = rd_u32(b + 4);
+    if (rd_u32(b) != EGAZE_MAGIC || (ver != 1u && ver != 2u)) return EGAZE_ERR_MAGIC;
     uint32_t e = rd_u32(b + 8), f = rd_u32(b + 12), h = rd_u32(b + 16);
-    if (e == 0 || e > EGAZE_MAX_EMB || f > EGAZE_MAX_FEAT || h == 0 || h > EGAZE_MAX_HIDDEN) return EGAZE_ERR_CONFIG;
-    size_t need = 32 + 4 * ((size_t)h * (e + f) + h + 3 * (size_t)h + 3);
+    uint32_t flags = ver == 2u ? rd_u32(b + 28) : 0u;
+    if (e == 0 || e > EGAZE_MAX_EMB || f > EGAZE_MAX_FEAT || h == 0 || h > EGAZE_MAX_HIDDEN || (flags & ~3u)) return EGAZE_ERR_CONFIG;
+    const size_t nin = (size_t)(e + f) * ((flags & 1u) ? 2u : 1u);
+    size_t need = 32 + 4 * ((size_t)h * nin + h + 3 * (size_t)h + 3);
     if (blob_len < need) return EGAZE_ERR_TRUNCATED;
+    head->joint = (int)(flags & 1u);
+    head->head_frame = (int)((flags >> 1) & 1u);
     head->n_emb = (int)e;
     head->n_feat = (int)f;
     head->n_hidden = (int)h;
@@ -31,7 +36,7 @@ int egaze_head_init(egaze_head_t *head, const void *blob, size_t blob_len)
     head->emb_zero_point = (int)zp;
     const float *w = (const float *)(b + 32);
     head->w1 = w;
-    w += (size_t)h * (e + f);
+    w += (size_t)h * nin;
     head->b1 = w;
     w += h;
     head->w2 = w;
@@ -142,12 +147,17 @@ int egaze_features(const float *landmarks, const egaze_rect_t rects[2], int widt
     return EGAZE_OK;
 }
 
-void egaze_eye_head(const egaze_head_t *h, const int8_t *emb, const float *feats, float out[3])
+void egaze_eye_head(const egaze_head_t *h, const int8_t *emb, const float *feats, const int8_t *emb_other, const float *feats_other,
+                    float out[3])
 {
-    float x[EGAZE_MAX_EMB + EGAZE_MAX_FEAT], hid[EGAZE_MAX_HIDDEN];
-    const int ne = h->n_emb, nin = h->n_emb + h->n_feat;
+    float x[2 * (EGAZE_MAX_EMB + EGAZE_MAX_FEAT)], hid[EGAZE_MAX_HIDDEN];
+    const int ne = h->n_emb, nf = h->n_feat, nin = (ne + nf) * (h->joint ? 2 : 1);
     for (int i = 0; i < ne; ++i) x[i] = h->emb_scale * (float)((int)emb[i] - h->emb_zero_point);
-    for (int i = 0; i < h->n_feat; ++i) x[ne + i] = feats[i];
+    for (int i = 0; i < nf; ++i) x[ne + i] = feats[i];
+    if (h->joint) {
+        for (int i = 0; i < ne; ++i) x[ne + nf + i] = h->emb_scale * (float)((int)emb_other[i] - h->emb_zero_point);
+        for (int i = 0; i < nf; ++i) x[2 * ne + nf + i] = feats_other[i];
+    }
     for (int j = 0; j < h->n_hidden; ++j) {
         const float *w = h->w1 + (size_t)j * (size_t)nin;
         float s = h->b1[j];
@@ -189,7 +199,15 @@ int egaze_compute(const egaze_head_t *head, const int8_t *emb_right, const int8_
     float feats[2][EGAZE_MAX_FEAT], rn[2][9], out[2][3];
     int rc = egaze_features(landmarks, rects, width, height, focal_scale, feats, rn);
     if (rc) return rc;
-    egaze_eye_head(head, emb_right, feats[0], out[0]);
-    egaze_eye_head(head, emb_left, feats[1], out[1]);
+    egaze_eye_head(head, emb_right, feats[0], emb_left, feats[1], out[0]);
+    egaze_eye_head(head, emb_left, feats[1], emb_right, feats[0], out[1]);
+    if (head->head_frame) { /* read both eyes in the head frame: rows of R_h^T = columns of R_h */
+        float rh[9];
+        rc = egaze_head_rotation(landmarks, width, height, rh);
+        if (rc) return rc;
+        for (int e = 0; e < 2; ++e)
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) rn[e][3 * i + j] = rh[3 * j + i];
+    }
     return egaze_combine((const float(*)[3])out, (const float(*)[9])rn, gaze);
 }
