@@ -1,10 +1,11 @@
 /* Driver monitoring dashcam firmware for the Seeed XIAO ESP32S3 Sense.
  *
  * camera (OV3660 / OV2640, VGA, 20.8 fps, captured continuously: camera_xiao.h) ->
- * core 1: compact int8 face model + compact int8 eye model, the left eye's on core 0 at the same time
- * (TFLM / ESP-NN, pipeline.cc; the compact int8 detector only to acquire a face) -> 478 landmarks;
- * core 0, the back end, on that frame while core 1 runs the next one: image quality, the int8 egaze
- * gaze model on the two eye crops (gaze_worker.c) -> dms_frontend
+ * core 1: compact int8 face model + compact int8 eye model (with its eye-state head: P(closed) per
+ * eye), the left eye's on core 0 at the same time (TFLM / ESP-NN, pipeline.cc; the compact int8
+ * detector only to acquire a face) -> 478 landmarks;
+ * core 0, the back end, on that frame while core 1 runs the next one: image quality, the phone-at-ear
+ * model ~1.25 Hz (behavior.c), the int8 egaze gaze model on the two eye crops (gaze_worker.c) -> dms_frontend
  * (landmark head pose, eyes, mouth, face signature) -> dms_core (road-centre calibration, zones,
  * distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> KY-012 buzzer + on-board LED /
  * logs and event clips on the on-board flash (no microSD card) / USB-serial JSON and file /
@@ -53,7 +54,7 @@
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 3.1 (compact int8 face + eye models, int8 egaze gaze on core 0, compact int8 face detector, ~18 fps tracked, clean continuous camera capture; KY-012 buzzer, on-board flash, USB camera viewer)"
+#define FIRMWARE_VERSION "dms-core 3.2 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0, compact detector, ~17.5 fps tracked; KY-012 buzzer, on-board flash, USB viewer, HIL replay)"
 
 EXT_RAM_BSS_ATTR static app_settings_t s_settings;
 static dms_core_t *s_core = nullptr;
@@ -912,6 +913,7 @@ extern "C" void app_main(void)
     if (storage_init(nullptr) != 0) ESP_LOGW(TAG, "no flash storage: default settings, no trip logs or clips (monitoring still runs)");
     app_settings_defaults(&s_settings);
     app_settings_load(&s_settings);
+    storage_reserve_trip_space();   /* after the settings: its deletions may keep the flash writer busy for a few seconds */
     const app_device_t *dev = &s_settings.device;
     s_muted = s_settings.engine.alerts.shadow_mode != 0.0;
 
@@ -968,7 +970,7 @@ extern "C" void app_main(void)
     pipeline_set_redetect_every(dev->redetect_every_n);
     log_heap("after init");
 
-    char boot[384];
+    char boot[512];
     snprintf(boot, sizeof boot,
              "{\"firmware\":\"%s\",\"reset\":\"%s\",\"wake\":\"%s\",\"brownout\":%s,\"config_keys\":%d,\"config_rejected\":%d,"
              "\"frame\":[%d,%d],\"focal_scale\":%.3f,\"gaze_every_n\":%d}\n",
