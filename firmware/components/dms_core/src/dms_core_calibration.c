@@ -269,6 +269,10 @@ void dms_calib_reset(dms_calib_t *c, const dms_config_t *cfg)
     c->centre_ear = NAN;
     c->confirming = 0;
     c->ready = 0;
+    c->tentative = 0;
+    c->confidence = 1.0;
+    dms_ring_init(&c->heads_r, DMS_CAP_HEADS);
+    c->heads_t = NAN;
     apply_seed(c, cfg);
 }
 
@@ -284,6 +288,10 @@ void dms_calib_force_restart(dms_calib_t *c, const dms_config_t *cfg)
     c->centre_ear = NAN;
     c->ready = 0;
     c->confirming = 0;
+    dms_ring_init(&c->heads_r, DMS_CAP_HEADS);
+    c->heads_t = NAN;
+    c->tentative = 0;
+    c->confidence = 1.0;
     restart_stage1(c);
     reset_motion(c);
     apply_seed(c, cfg);
@@ -414,37 +422,44 @@ static void learn_from(dms_calib_t *c, const int *idx, int n, const mode_result_
     c->centre_ear = median_in(c, c->samples, idx, n, S_EAR, m->yaw, m->pitch, m->radius, 1, &k);
 }
 
-static void check(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_t *ev)
+static void check(dms_calib_t *c, const dms_config_t *cfg, double t, int force, dms_evlist_t *ev)
 {
-    if (c->qual_s < C_.provisional_min_s || c->samples_r.n < 3) return;
+    if ((c->qual_s < C_.provisional_min_s && !force) || c->samples_r.n < 3) return;
     mode_result_t m;
     int n = ring_index(&c->samples_r, c->idx_all);
     if (!histogram_mode(c, cfg, c->samples, c->idx_all, n, &m)) return;
     int nc = candidates(c, cfg, &m);
     c->fraction = m.fraction;
-    int passed = 0;
+    int passed = 0, weak = 0;
     if (c->qual_s >= C_.collect_s && m.fraction >= C_.confidence_fraction) {
         passed = 1;
     } else if (c->qual_s >= C_.min_collect_s) {
         int deadline = isfinite(c->face_t0) && t - c->face_t0 >= C_.ready_deadline_s;
-        if (m.fraction >= C_.early_fraction || (deadline && m.fraction >= C_.deadline_fraction))
+        if (m.fraction >= C_.early_fraction || (deadline && m.fraction >= C_.deadline_fraction)) {
             passed = stable(c, cfg, c->idx_cand, nc, &m);
+            weak = passed && m.fraction < C_.early_fraction;   /* the looser deadline share: tentative too */
+        }
     }
+    const int tentative = (force && !passed) || weak;
+    if (tentative) passed = 1;   /* the deadline: ready on the best estimate, conservatively */
     if (passed) {
         double moved = c->has_centre ? sqrt(dms_py_sq(m.yaw - c->yaw) + dms_py_sq(m.pitch - c->pitch)) : 0.0;
         set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_STAGE1);
         learn_from(c, c->idx_cand, nc, &m);
         /* an early pass keeps collecting: at collect_s the full Stage 1 runs again */
-        c->confirming = c->qual_s < C_.collect_s;
+        c->confirming = c->qual_s < C_.collect_s || tentative;
         if (!c->confirming) {
             dms_ring_clear(&c->samples_r);
             c->samples_dirty = 1;
         }
         c->last_ema_t = t;
         reset_anchor(c);
+        c->tentative = tentative;
+        c->confidence = tentative ? 0.0 : 1.0;
+        c->last_check_qs = c->qual_s;
         if (!c->ready) {
             c->ready = 1;   /* the initial calibration of this epoch: detection is ready (once) */
-            dms_ev_push(ev, DMS_EV_CALIBRATED, t, t, m.radius, "stage1", 0, 0);
+            dms_ev_push(ev, DMS_EV_CALIBRATED, t, t, m.radius, tentative ? "tentative" : "stage1", 0, 0);
         } else {
             dms_ev_push(ev, DMS_EV_RECENTRED, t, t, moved, "stage1", 0, 0);
         }
@@ -464,6 +479,27 @@ static void check(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_
     }
 }
 
+/* Calibration._head_ready: no gaze sample by the deadline - ready on the head alone, tentatively */
+static void head_ready(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_t *ev)
+{
+    int n = c->heads_r.n;
+    for (int k = 0; k < n; ++k) c->scratch[k] = c->heads[dms_ring_at(&c->heads_r, k)][0];
+    double hy = dms_median(c->scratch, n);
+    for (int k = 0; k < n; ++k) c->scratch[k] = c->heads[dms_ring_at(&c->heads_r, k)][1];
+    double hp = dms_median(c->scratch, n);
+    set_centre(c, hy, hp, C_.default_radius_deg, DMS_CAL_CALIBRATED, DMS_SRC_STAGE1);
+    c->head_yaw = hy;
+    c->head_pitch = hp;
+    c->confirming = 1;
+    c->last_ema_t = t;
+    reset_anchor(c);
+    c->tentative = 1;
+    c->confidence = 0.0;
+    c->last_check_qs = c->qual_s;
+    c->ready = 1;
+    dms_ev_push(ev, DMS_EV_CALIBRATED, t, t, C_.default_radius_deg, "head", 0, 0);
+}
+
 /* Calibration._confirm: the full Stage 1 on the whole collection after an early pass */
 static void confirm(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_t *ev)
 {
@@ -481,9 +517,14 @@ static void confirm(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlis
             c->confirming = 0;
             dms_ring_clear(&c->samples_r);
             c->samples_dirty = 1;
+            if (!c->low_conf_emitted) {
+                c->low_conf_emitted = 1;
+                dms_ev_push(ev, DMS_EV_CALIBRATION_LOW_CONFIDENCE, t, t, m.fraction, "", 0, 0);
+            }
         }
         return;
     }
+    c->tentative = 0;
     double dy = m.yaw - c->yaw, dp = m.pitch - c->pitch;
     double d = sqrt(dy * dy + dp * dp);
     set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_STAGE1);
@@ -548,6 +589,7 @@ static void recheck(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlis
     if (!histogram_mode(c, cfg, c->win, c->idx_all, n, &m) || m.fraction < C_.confidence_fraction) return;
     double dy = m.yaw - c->yaw, dp = m.pitch - c->pitch;
     double d = sqrt(dy * dy + dp * dp);
+    if (c->tentative && d <= c->radius) c->tentative = 0;   /* a confident window confirms the tentative centre */
     int k;
     double ear_w = median_in(c, c->win, c->idx_all, n, S_EAR, m.yaw, m.pitch, m.radius, 1, &k);
     int posture = isfinite(c->posture_t) && t - c->posture_t <= C_.posture_hold_s;
@@ -595,6 +637,7 @@ static void recheck(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlis
         restart_stage1(c);
         detail = "posture_large";
     } else if (strcmp(detail, "bump") == 0 || strcmp(detail, "relock") == 0) {
+        c->tentative = 0;
         set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_RECENTRE);   /* a wrong centre: at once */
         c->last_ema_t = t;
         reset_anchor(c);
@@ -855,7 +898,17 @@ static void push_row(double *s, double qual_s, const dms_calib_frame_t *f)
 void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev)
 {
     if (f->face && !isfinite(c->face_t0)) c->face_t0 = f->t;
+    if (f->face && isfinite(f->head_yaw) && isfinite(f->head_pitch) && (!isfinite(c->heads_t) || f->t - c->heads_t >= 0.5)) {
+        c->heads_t = f->t;
+        double *h = c->heads[dms_ring_push(&c->heads_r)];
+        h[0] = f->head_yaw;
+        h[1] = f->head_pitch;
+    }
     glide_step(c, cfg, f->dt);
+    if (c->tentative)
+        c->confidence = 0.0;
+    else if (c->confidence < 1.0)
+        c->confidence = C_.confidence_ramp_s > 0.0 ? dms_py_min(1.0, c->confidence + f->dt / C_.confidence_ramp_s) : 1.0;
     update_baselines(c, cfg, f);
     driver_change(c, cfg, f, ev);
     if (c->change_pending) return;
@@ -885,9 +938,20 @@ void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_f
     }
     if (c->status != DMS_CAL_CALIBRATED && qualifies && c->qual_s - c->last_check_qs >= C_.check_interval_s) {
         c->last_check_qs = c->qual_s;
-        check(c, cfg, f->t, ev);
+        check(c, cfg, f->t, 0, ev);
     }
-    if (c->status == DMS_CAL_CALIBRATED && c->confirming && qualifies && c->qual_s >= C_.collect_s) confirm(c, cfg, f->t, ev);
+    /* detection begins at the latest ready_force_s after the face appeared (on any frame) */
+    if (!c->ready && isfinite(c->face_t0) && f->t - c->face_t0 >= C_.ready_force_s) {
+        if (c->samples_r.n >= 3)
+            check(c, cfg, f->t, 1, ev);
+        else if (c->heads_r.n >= 6 && f->calib_ok)
+            head_ready(c, cfg, f->t, ev);
+    }
+    if (c->status == DMS_CAL_CALIBRATED && c->confirming && qualifies && c->qual_s >= C_.collect_s &&
+        c->qual_s - c->last_check_qs >= C_.check_interval_s) {
+        c->last_check_qs = c->qual_s;
+        confirm(c, cfg, f->t, ev);
+    }
     if (c->status == DMS_CAL_CALIBRATED) {
         posture(c, cfg, f, ev);
         if (qualifies && c->qual_s - c->last_recheck_qs >= C_.recentre_interval_s) {

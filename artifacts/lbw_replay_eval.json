@@ -4,54 +4,66 @@
    "assumed_speed_kmh": 50.0,
    "sessions": 75,
    "covered_hours": 7.549,
-   "engine_frames_per_s": 4726,
+   "engine_frames_per_s": 8632,
    "quality_share": {
-    "TRACKING": 0.9883,
+    "TRACKING": 0.9879,
     "LOST": 0.0034,
-    "HEAD_ONLY": 0.0083
+    "HEAD_ONLY": 0.0087
    },
    "calibrated_sessions": 75,
    "time_to_calibrated_s": {
     "median": 46.2,
-    "p90": 87.3
+    "p90": 55.6
    },
    "ready_after_face_s": {
     "median": 46.2,
-    "p90": 87.3,
-    "max": 227.0,
-    "share_le_60s": 0.693
+    "p90": 55.6,
+    "max": 151.6,
+    "share_le_60s": 0.973
    },
    "centre_error_deg": {
-    "mean": 0.71,
-    "median": 0.59,
-    "p90": 1.35
+    "mean": 0.74,
+    "median": 0.61,
+    "p90": 1.59
    },
    "tracking_error_deg": {
-    "mean": 1.336,
-    "median": 0.919,
-    "p90": 2.297,
-    "n": 989
+    "mean": 1.478,
+    "median": 0.935,
+    "p90": 2.431,
+    "n": 1008
+   },
+   "tracking_error_grid_deg": {
+    "mean": 1.184,
+    "median": 0.899,
+    "p90": 2.167,
+    "n": 840
+   },
+   "centre_error_at_60s_deg": {
+    "median": 1.45,
+    "p90": 4.28,
+    "max": 33.14,
+    "n": 74,
+    "no_centre": 0
    },
    "anchor_events_per_hour": {
     "POSTURE_CHANGE": 6.23,
-    "RECENTRED": 16.69
+    "RECENTRED": 17.75
    },
    "radius_deg": {
     "median": 8.3,
     "min": 8.0,
     "max": 11.52
    },
-   "audible_per_hour_total": 1.987,
+   "audible_per_hour_total": 1.855,
    "audible_per_hour": {
     "FATIGUE_DROWSY": 0.132,
-    "LONG_GLANCE": 1.325,
+    "LONG_GLANCE": 1.192,
     "MICROSLEEP": 0.132,
     "UNRESPONSIVE": 0.265,
     "VATS": 0.132
    },
    "distraction_alert_classes": {
     "true_offroad": 7,
-    "label_uncertain": 1,
     "engine": 3
    },
    "engine_error_alerts_per_hour": 0.397,
@@ -67,18 +79,6 @@
      ],
      "true_zone": "OTHER",
      "class": "true_offroad"
-    },
-    {
-     "session": "Subject01_2_data",
-     "t": 291.2,
-     "type": "LONG_GLANCE",
-     "zone": "DRIVER_MIRROR",
-     "true_rel": [
-      -18.4,
-      2.2
-     ],
-     "true_zone": "FORWARD_ROAD",
-     "class": "label_uncertain"
     },
     {
      "session": "Subject04_3_data",
@@ -220,37 +220,50 @@
    "assumed_speed_kmh": 30.0,
    "sessions": 75,
    "covered_hours": 7.549,
-   "engine_frames_per_s": 4663,
+   "engine_frames_per_s": 8645,
    "quality_share": {
-    "TRACKING": 0.9883,
+    "TRACKING": 0.9879,
     "LOST": 0.0034,
-    "HEAD_ONLY": 0.0083
+    "HEAD_ONLY": 0.0087
    },
    "calibrated_sessions": 75,
    "time_to_calibrated_s": {
     "median": 46.2,
-    "p90": 87.3
+    "p90": 55.6
    },
    "ready_after_face_s": {
     "median": 46.2,
-    "p90": 87.3,
-    "max": 227.0,
-    "share_le_60s": 0.693
+    "p90": 55.6,
+    "max": 151.6,
+    "share_le_60s": 0.973
    },
    "centre_error_deg": {
-    "mean": 0.71,
-    "median": 0.59,
-    "p90": 1.35
+    "mean": 0.74,
+    "median": 0.61,
+    "p90": 1.59
    },
    "tracking_error_deg": {
-    "mean": 1.336,
-    "median": 0.919,
-    "p90": 2.297,
-    "n": 989
+    "mean": 1.478,
+    "median": 0.935,
+    "p90": 2.431,
+    "n": 1008
+   },
+   "tracking_error_grid_deg": {
+    "mean": 1.184,
+    "median": 0.899,
+    "p90": 2.167,
+    "n": 840
+   },
+   "centre_error_at_60s_deg": {
+    "median": 1.45,
+    "p90": 4.28,
+    "max": 33.14,
+    "n": 74,
+    "no_centre": 0
    },
    "anchor_events_per_hour": {
     "POSTURE_CHANGE": 6.23,
-    "RECENTRED": 16.69
+    "RECENTRED": 17.75
    },
    "radius_deg": {
     "median": 8.3,

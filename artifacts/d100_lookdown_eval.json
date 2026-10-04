@@ -1,4 +1,7 @@
 {
+ "eye_model": null,
+ "persons": "all",
+ "overrides": [],
  "runs": [
   {
    "fps": 7.5,
@@ -8,133 +11,133 @@
      "clips": 106,
      "closure_alert_share": 0.0094,
      "distraction_alert_share": 0.0094,
-     "eyes_closed_frame_share": 0.0243
+     "eyes_closed_frame_share": 0.024
     },
     "C2 sleep": {
      "clips": 97,
-     "closure_alert_share": 0.6186,
+     "closure_alert_share": 0.6289,
      "distraction_alert_share": 0.0309,
-     "eyes_closed_frame_share": 0.6716
+     "eyes_closed_frame_share": 0.675
     },
     "C3 yawn": {
      "clips": 95,
      "closure_alert_share": 0.1474,
-     "distraction_alert_share": 0.0105,
-     "eyes_closed_frame_share": 0.1766
+     "distraction_alert_share": 0.0,
+     "eyes_closed_frame_share": 0.1758
     },
     "C4": {
      "clips": 103,
      "closure_alert_share": 0.0485,
-     "distraction_alert_share": 0.0097,
+     "distraction_alert_share": 0.0,
      "eyes_closed_frame_share": 0.0749
     },
     "C5": {
      "clips": 102,
-     "closure_alert_share": 0.049,
-     "distraction_alert_share": 0.0392,
-     "eyes_closed_frame_share": 0.0775
+     "closure_alert_share": 0.0392,
+     "distraction_alert_share": 0.0294,
+     "eyes_closed_frame_share": 0.0786
     },
     "C6 text left": {
      "clips": 92,
-     "closure_alert_share": 0.087,
-     "distraction_alert_share": 0.413,
-     "eyes_closed_frame_share": 0.2028
+     "closure_alert_share": 0.0978,
+     "distraction_alert_share": 0.3913,
+     "eyes_closed_frame_share": 0.2003
     },
     "C7 text right": {
      "clips": 101,
      "closure_alert_share": 0.1386,
      "distraction_alert_share": 0.297,
-     "eyes_closed_frame_share": 0.2535
+     "eyes_closed_frame_share": 0.2605
     },
     "C8": {
      "clips": 90,
      "closure_alert_share": 0.0111,
-     "distraction_alert_share": 0.0444,
-     "eyes_closed_frame_share": 0.0422
+     "distraction_alert_share": 0.0333,
+     "eyes_closed_frame_share": 0.0415
     },
     "C9": {
      "clips": 98,
      "closure_alert_share": 0.0102,
-     "distraction_alert_share": 0.4184,
-     "eyes_closed_frame_share": 0.0045
+     "distraction_alert_share": 0.3571,
+     "eyes_closed_frame_share": 0.0037
     },
     "C10": {
      "clips": 100,
      "closure_alert_share": 0.01,
-     "distraction_alert_share": 0.65,
-     "eyes_closed_frame_share": 0.034
+     "distraction_alert_share": 0.59,
+     "eyes_closed_frame_share": 0.0342
     },
     "C11 look up": {
      "clips": 98,
      "closure_alert_share": 0.0204,
-     "distraction_alert_share": 0.0408,
-     "eyes_closed_frame_share": 0.0686
+     "distraction_alert_share": 0.0306,
+     "eyes_closed_frame_share": 0.066
     },
     "C12 look down": {
      "clips": 97,
      "closure_alert_share": 0.0309,
-     "distraction_alert_share": 0.7113,
-     "eyes_closed_frame_share": 0.1631
+     "distraction_alert_share": 0.6907,
+     "eyes_closed_frame_share": 0.1594
     },
     "C13": {
      "clips": 90,
      "closure_alert_share": 0.0111,
      "distraction_alert_share": 0.0333,
-     "eyes_closed_frame_share": 0.0265
+     "eyes_closed_frame_share": 0.0263
     },
     "C14": {
      "clips": 90,
      "closure_alert_share": 0.0222,
-     "distraction_alert_share": 0.0333,
-     "eyes_closed_frame_share": 0.0422
+     "distraction_alert_share": 0.0222,
+     "eyes_closed_frame_share": 0.0432
     },
     "C15": {
      "clips": 88,
      "closure_alert_share": 0.0114,
-     "distraction_alert_share": 0.0341,
+     "distraction_alert_share": 0.0114,
      "eyes_closed_frame_share": 0.0213
     },
     "C16": {
      "clips": 90,
      "closure_alert_share": 0.0111,
      "distraction_alert_share": 0.2,
-     "eyes_closed_frame_share": 0.0208
+     "eyes_closed_frame_share": 0.02
     },
     "C17": {
      "clips": 93,
      "closure_alert_share": 0.0215,
-     "distraction_alert_share": 0.1398,
-     "eyes_closed_frame_share": 0.0461
+     "distraction_alert_share": 0.129,
+     "eyes_closed_frame_share": 0.0433
     },
     "C18 radio": {
      "clips": 83,
      "closure_alert_share": 0.0482,
-     "distraction_alert_share": 0.4819,
-     "eyes_closed_frame_share": 0.1657
+     "distraction_alert_share": 0.4458,
+     "eyes_closed_frame_share": 0.1712
     },
     "C19 GPS": {
      "clips": 85,
-     "closure_alert_share": 0.0706,
-     "distraction_alert_share": 0.4235,
-     "eyes_closed_frame_share": 0.0786
+     "closure_alert_share": 0.0588,
+     "distraction_alert_share": 0.4,
+     "eyes_closed_frame_share": 0.0793
     },
     "C20": {
      "clips": 92,
      "closure_alert_share": 0.0109,
-     "distraction_alert_share": 0.2065,
-     "eyes_closed_frame_share": 0.0536
+     "distraction_alert_share": 0.1522,
+     "eyes_closed_frame_share": 0.0516
     },
     "C21": {
      "clips": 78,
      "closure_alert_share": 0.0385,
-     "distraction_alert_share": 0.0256,
-     "eyes_closed_frame_share": 0.0516
+     "distraction_alert_share": 0.0128,
+     "eyes_closed_frame_share": 0.0519
     },
     "C22 passenger": {
      "clips": 82,
      "closure_alert_share": 0.0854,
-     "distraction_alert_share": 0.4878,
-     "eyes_closed_frame_share": 0.1251
+     "distraction_alert_share": 0.439,
+     "eyes_closed_frame_share": 0.1247
     }
    }
   },
@@ -146,79 +149,79 @@
      "clips": 106,
      "closure_alert_share": 0.0094,
      "distraction_alert_share": 0.0,
-     "eyes_closed_frame_share": 0.0454
+     "eyes_closed_frame_share": 0.0514
     },
     "C2 sleep": {
      "clips": 97,
-     "closure_alert_share": 0.5979,
+     "closure_alert_share": 0.6082,
      "distraction_alert_share": 0.0103,
-     "eyes_closed_frame_share": 0.7158
+     "eyes_closed_frame_share": 0.7121
     },
     "C3 yawn": {
      "clips": 95,
      "closure_alert_share": 0.0526,
      "distraction_alert_share": 0.0,
-     "eyes_closed_frame_share": 0.2211
+     "eyes_closed_frame_share": 0.2237
     },
     "C4": {
      "clips": 103,
-     "closure_alert_share": 0.0291,
+     "closure_alert_share": 0.0388,
      "distraction_alert_share": 0.0097,
-     "eyes_closed_frame_share": 0.1164
+     "eyes_closed_frame_share": 0.1171
     },
     "C5": {
      "clips": 102,
      "closure_alert_share": 0.0098,
      "distraction_alert_share": 0.0294,
-     "eyes_closed_frame_share": 0.1025
+     "eyes_closed_frame_share": 0.1023
     },
     "C6 text left": {
      "clips": 92,
-     "closure_alert_share": 0.0435,
-     "distraction_alert_share": 0.1739,
-     "eyes_closed_frame_share": 0.2921
+     "closure_alert_share": 0.0326,
+     "distraction_alert_share": 0.1413,
+     "eyes_closed_frame_share": 0.2854
     },
     "C7 text right": {
      "clips": 101,
-     "closure_alert_share": 0.099,
-     "distraction_alert_share": 0.1287,
-     "eyes_closed_frame_share": 0.3318
+     "closure_alert_share": 0.0891,
+     "distraction_alert_share": 0.099,
+     "eyes_closed_frame_share": 0.3325
     },
     "C8": {
      "clips": 90,
      "closure_alert_share": 0.0111,
      "distraction_alert_share": 0.0,
-     "eyes_closed_frame_share": 0.0636
+     "eyes_closed_frame_share": 0.0668
     },
     "C9": {
      "clips": 98,
      "closure_alert_share": 0.0,
-     "distraction_alert_share": 0.1429,
-     "eyes_closed_frame_share": 0.006
+     "distraction_alert_share": 0.1327,
+     "eyes_closed_frame_share": 0.0057
     },
     "C10": {
      "clips": 100,
      "closure_alert_share": 0.0,
-     "distraction_alert_share": 0.2,
-     "eyes_closed_frame_share": 0.053
+     "distraction_alert_share": 0.19,
+     "eyes_closed_frame_share": 0.0542
     },
     "C11 look up": {
      "clips": 98,
      "closure_alert_share": 0.0306,
      "distraction_alert_share": 0.0204,
-     "eyes_closed_frame_share": 0.1116
+     "eyes_closed_frame_share": 0.1137
     },
     "C12 look down": {
      "clips": 97,
      "closure_alert_share": 0.0206,
-     "distraction_alert_share": 0.4536,
-     "eyes_closed_frame_share": 0.2469
+     "distraction_alert_share": 0.3918,
+     "eyes_closed_frame_share": 0.2496
     },
     "C13": {
      "clips": 90,
      "closure_alert_share": 0.0,
      "distraction_alert_share": 0.0111,
-     "eyes_closed_frame_share": 0.0373
+     "eyes_closed_frame_share": 0.0376
     },
     "C14": {
      "clips": 90,
@@ -230,49 +233,49 @@
      "clips": 88,
      "closure_alert_share": 0.0,
      "distraction_alert_share": 0.0114,
-     "eyes_closed_frame_share": 0.0319
+     "eyes_closed_frame_share": 0.0305
     },
     "C16": {
      "clips": 90,
      "closure_alert_share": 0.0111,
-     "distraction_alert_share": 0.0333,
-     "eyes_closed_frame_share": 0.0419
+     "distraction_alert_share": 0.0444,
+     "eyes_closed_frame_share": 0.0392
     },
     "C17": {
      "clips": 93,
      "closure_alert_share": 0.0,
      "distraction_alert_share": 0.0215,
-     "eyes_closed_frame_share": 0.0743
+     "eyes_closed_frame_share": 0.0741
     },
     "C18 radio": {
      "clips": 83,
      "closure_alert_share": 0.0241,
-     "distraction_alert_share": 0.2169,
-     "eyes_closed_frame_share": 0.2577
+     "distraction_alert_share": 0.1928,
+     "eyes_closed_frame_share": 0.2511
     },
     "C19 GPS": {
      "clips": 85,
      "closure_alert_share": 0.0235,
-     "distraction_alert_share": 0.2353,
-     "eyes_closed_frame_share": 0.1367
+     "distraction_alert_share": 0.1765,
+     "eyes_closed_frame_share": 0.1351
     },
     "C20": {
      "clips": 92,
      "closure_alert_share": 0.0,
      "distraction_alert_share": 0.0326,
-     "eyes_closed_frame_share": 0.0656
+     "eyes_closed_frame_share": 0.0622
     },
     "C21": {
      "clips": 78,
      "closure_alert_share": 0.0,
      "distraction_alert_share": 0.0128,
-     "eyes_closed_frame_share": 0.0676
+     "eyes_closed_frame_share": 0.067
     },
     "C22 passenger": {
      "clips": 82,
      "closure_alert_share": 0.0244,
-     "distraction_alert_share": 0.1707,
-     "eyes_closed_frame_share": 0.1646
+     "distraction_alert_share": 0.1585,
+     "eyes_closed_frame_share": 0.1652
     }
    }
   }

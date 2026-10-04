@@ -161,15 +161,15 @@ static void eyes_prob(dms_drowsiness_t *d, const dms_config_t *cfg, const dms_ey
 {
     double p = v->closed_p;
     if (d->ep_kind != DMS_EP_CLOSED) {
-        double enter = v->look_down ? D_.look_down_openness : D_.open_openness;
-        if (p >= D_.closed_prob && combined < enter)
+        double enter = v->look_down ? D_.look_down_openness : D_.prob_max_openness;
+        if (p >= (v->look_down ? D_.look_down_prob : D_.closed_prob) && combined < enter)
             ep_start(d, v, raw, open_b, DMS_EP_CLOSED, p >= D_.deep_prob);
         else
             d->lowered = v->look_down && combined < D_.closed_openness;
         return;
     }
-    double leave = d->ep_look_down ? D_.look_down_open_openness : D_.open_openness;
-    if (p < D_.open_prob || combined > leave) {
+    double leave = d->ep_look_down ? D_.look_down_open_openness : dms_py_max(D_.open_openness, D_.prob_max_openness);
+    if (p < (d->ep_look_down ? D_.look_down_open_prob : D_.open_prob) || combined > leave) {
         ep_end(d, cfg, v);
         d->lowered = v->look_down && combined < D_.closed_openness;
         return;

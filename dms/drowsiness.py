@@ -255,14 +255,14 @@ class Drowsiness:
         e = self.eye
         p = v.closed_p
         if self.ep_kind != EP_CLOSED:
-            enter = d.look_down_openness if v.look_down else d.open_openness
-            if p >= d.closed_prob and combined < enter:
+            enter = d.look_down_openness if v.look_down else d.prob_max_openness
+            if p >= (d.look_down_prob if v.look_down else d.closed_prob) and combined < enter:
                 self._start(v, raw, open_b, EP_CLOSED, p >= d.deep_prob)
             else:
                 e.lowered = v.look_down and combined < d.closed_openness
             return
-        leave = d.look_down_open_openness if self.ep_look_down else d.open_openness
-        if p < d.open_prob or combined > leave:
+        leave = d.look_down_open_openness if self.ep_look_down else max(d.open_openness, d.prob_max_openness)
+        if p < (d.look_down_open_prob if self.ep_look_down else d.open_prob) or combined > leave:
             self._end(v)
             e.lowered = v.look_down and combined < d.closed_openness
             return

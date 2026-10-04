@@ -131,7 +131,7 @@ typedef struct {            /* CalibFrame */
     double lid;                /* lower-lid offset (mean of readable eyes, frontal) */
 } dms_calib_frame_t;
 
-enum { DMS_HIST_CELLS = 16384, DMS_HIST_TAPS = 65, DMS_HIST_ROWS = 1024, DMS_CAP_POSE = 64 };
+enum { DMS_HIST_CELLS = 16384, DMS_HIST_TAPS = 65, DMS_HIST_ROWS = 1024, DMS_CAP_POSE = 64, DMS_CAP_HEADS = 120 };
 
 typedef struct {
     /* CalibState */
@@ -139,6 +139,8 @@ typedef struct {
     double yaw, pitch, radius, qual_s, fraction;
     double head_yaw, head_pitch, ear_open, mar_neutral, mouth_w_neutral, lower_lid;
     int unsettled;             /* a camera bump / seat slide is being re-locked: on-road zones widened */
+    int tentative;             /* ready on a forced (unconfirmed) centre: conservative detection */
+    double confidence;         /* 0 while tentative, then up to 1 over confidence_ramp_s */
     /* baselines (1 Hz on-road frontal rings) */
     double base_t, base_update_t;
     int base_cap;
@@ -181,6 +183,9 @@ typedef struct {
     double centre_ear;         /* median EAR of the samples the centre was learned from */
     int has_glide;
     double glide_y, glide_p;
+    dms_ring_t heads_r;        /* head poses of face frames (2 Hz): the no-gaze readiness fallback */
+    double heads[DMS_CAP_HEADS][2];
+    double heads_t;
     /* driver change */
     int change_pending;
     double gap_start_t, last_face_t;
@@ -238,6 +243,8 @@ typedef struct {            /* GazeView */
     int category, drain;    /* -1 / DMS_DRAIN_NONE when zone < 0 */
     double yaw, pitch, head_speed;
     int calibrated, gap_reset;
+    double budget_scale;    /* > 1 while the calibration is tentative */
+    int confident;          /* 0 while tentative: VATS / phone pattern silent */
 } dms_gaze_view_t;
 
 typedef struct {
@@ -275,6 +282,7 @@ typedef struct {
     double lap_times[DMS_CAP_SHORT];
     double last_phone_t, last_mirror_end;
     dms_bucketwin_t prc_w;
+    dms_bucketwin_t road_w;    /* on-road share (the tentative D1 gate) */
     dms_samplering_t disp;
     double last_concentration_t, last_scan_t;
     int no_scan_emitted;

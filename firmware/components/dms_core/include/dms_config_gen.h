@@ -60,6 +60,7 @@ typedef struct {
         double max_head_yaw_deg;
         double offaxis_head_yaw_deg;
         double offaxis_rel_deg;
+        double offaxis_min_usual_deg;
         double other_face_box;
         double other_face_iod_ratio;
         double other_face_accept_s;
@@ -131,6 +132,10 @@ typedef struct {
         double collect_s;
         double ready_deadline_s;
         double deadline_fraction;
+        double ready_force_s;
+        double tentative_widen_deg;
+        double tentative_budget_gain;
+        double confidence_ramp_s;
         double plausible_up_deg;
         double plausible_share;
         double plausible_ear_ratio;
@@ -217,6 +222,8 @@ typedef struct {
         double head_pitch_gaze_gain;
         double head_pitch_fuse_deg;
         double head_pitch_fuse_gaze_deg;
+        double tentative_onroad_share;
+        double tentative_share_window_s;
         double vats_window_s;
         double vats_threshold_s;
         double vats_rearm_fraction;
@@ -258,6 +265,9 @@ typedef struct {
         double closed_prob;
         double open_prob;
         double deep_prob;
+        double look_down_prob;
+        double look_down_open_prob;
+        double prob_max_openness;
         double look_down_openness;
         double look_down_open_openness;
         double look_down_min_s;

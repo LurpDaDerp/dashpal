@@ -19,7 +19,14 @@ square crops).  Gaze: the repository's ``gaze_direct.onnx`` (single pass), the s
 the driver's median over C1 frames.  The features are cached (``--cache``; the first run extracts,
 ~20 min).
 
-    python tools/d100_lookdown_eval.py [--fps 7.5] [--out artifacts/d100_lookdown_eval.json]
+With ``--eye-model`` the per-eye eye-closure probability of the eye model head
+(esp-eyestate ``eye_landmarks_compact.tflite``, output[42] = closed logit / 2) fills
+``closed_p_r/l``: each frame is shrunk to the XIAO's face scale (tracking ROI 270 px), quantized
+to RGB565 and the two 64 x 32 eye crops are cut with the firmware's sampler
+(``dms/compact_pipeline``), exactly as esp-eyestate's held-out evaluation does.  ``--persons test``
+keeps its held-out drivers (person id % 5 == 0), ``train`` the others (threshold tuning).
+
+    python tools/d100_lookdown_eval.py [--fps 7.5] [--eye-model PATH] [--persons all|train|test] [--set key=value ...]
 """
 
 from __future__ import annotations
@@ -45,6 +52,10 @@ from dms.features import FIELDS, from_row, to_row  # noqa: E402
 
 PACK = Path("/home/lurpd/DevelopmentWSL2/Datasets/100-driver/packed_landmarks")
 CACHE = Path("/mnt/c/Users/lurpd/Documents/dev/dms-student-work/dms_logic/d100_inputs.npz")
+EYE_MODEL = Path("/home/lurpd/DevelopmentWSL2/esp-eyestate/models/eye_landmarks_compact.tflite")
+IMG_DIRS = {"day": Path("/home/lurpd/DevelopmentWSL2/Datasets/100-driver/Day/Cam3"),
+            "night": Path("/home/lurpd/DevelopmentWSL2/Datasets/100-driver/Night/Cam3/Cam3")}
+ROI_PX = 270.0        # the XIAO's tracking-ROI side for a driver at the mount (esp-eyestate build_eval)
 KEY_RE = re.compile(r"^(C\d+)_[A-Za-z_]+/P(\d+)_V(\d+)_S(\d+)_(\d+)[a-z]?\.jpg$")
 CROP = 320            # landmarks are crop-normalized: any square size gives the same features
 FOCAL = 1.1614        # LBW framing (the crops were made LBW-like for the gaze network)
@@ -125,6 +136,82 @@ def extract(cache: Path) -> None:
     np.savez_compressed(cache, fields=np.array(FIELDS), **{k: np.array(v) for k, v in out.items()})
 
 
+# ------------------------------------------------------------------ the eye model head (closed_p_r / closed_p_l)
+_EYE = {}
+
+
+def _eye_init(model_path: str) -> None:
+    from ai_edge_litert.interpreter import Interpreter
+
+    it = Interpreter(model_path=model_path)
+    it.allocate_tensors()
+    _EYE["it"], _EYE["in"], _EYE["out"] = it, it.get_input_details()[0], it.get_output_details()[0]
+
+
+def _eye_job(args):
+    """(P right, P left) of one frame: the device-scale RGB565 frame, the firmware's eye crops, the int8 model."""
+    import cv2
+
+    from dms import compact_pipeline as cp
+
+    path, lm_px = args
+    img = cv2.imread(str(path))
+    if img is None:
+        return (math.nan, math.nan)
+    img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    h, w = img.shape[:2]
+    roi = 1.5 * max(float(np.ptp(lm_px[:, 0])), float(np.ptp(lm_px[:, 1])))
+    f = ROI_PX / roi
+    small = cv2.resize(img, (max(1, round(w * f)), max(1, round(h * f))), interpolation=cv2.INTER_AREA)
+    kx, ky = small.shape[1] / w, small.shape[0] / h
+    small = cp.quantize_rgb565(small)
+    ln = lm_px.copy()
+    ln[:, 0] /= w
+    ln[:, 1] /= h
+    it, inp, out = _EYE["it"], _EYE["in"], _EYE["out"]
+    s2d = int(round(math.sqrt(int(inp["shape"][3]) / 3)))
+    scale, zp = out["quantization"]
+    res = []
+    for r in cp.eye_rects(ln, w, h):     # right eye (mirrored) first, as the firmware
+        rr = cp.Rect((r.cx + 0.5) * kx - 0.5, (r.cy + 0.5) * ky - 0.5, r.w * kx, r.h * ky, r.rotation, r.flip)
+        it.set_tensor(inp["index"], cp.space_to_depth_int8(cp.crop(small, rr, cp.EYE_W, cp.EYE_H), s2d))
+        it.invoke()
+        y = it.get_tensor(out["index"]).reshape(-1)
+        if y.size <= 42:
+            return (math.nan, math.nan)
+        logit = 2.0 * (float(y[42]) - zp) * scale
+        res.append(1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, logit)))))
+    return tuple(res)
+
+
+def eye_probs(model: Path, cache_path: Path, workers: int = 10) -> np.ndarray:
+    """(N, 2) P(closed) right / left for every frame of the input cache (same order), cached."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    if cache_path.is_file():
+        return np.load(cache_path)["p"]
+    jobs = []
+    for mod in ("day", "night"):
+        keys = json.load(open(PACK / f"{mod}_cam3_keys.json"))
+        fx = np.load(PACK / f"{mod}_cam3_facex.npz")
+        det, lms, crop = fx["detected"], fx["landmarks"].astype(np.float64), fx["crop"].astype(np.float64)
+        for i, k in enumerate(keys):
+            if not det[i]:
+                jobs.append(None)
+                continue
+            px = lms[i].copy()
+            px[:, 0] = crop[i, 0] + lms[i][:, 0] * crop[i, 2]
+            px[:, 1] = crop[i, 1] + lms[i][:, 1] * crop[i, 2]
+            jobs.append((IMG_DIRS[mod] / k, px))
+    p = np.full((len(jobs), 2), np.nan)
+    idx = [k for k, j in enumerate(jobs) if j is not None]
+    with ProcessPoolExecutor(workers, initializer=_eye_init, initargs=(str(model),)) as ex:
+        for k, r in zip(idx, ex.map(_eye_job, [jobs[k] for k in idx], chunksize=64)):
+            p[k] = r
+    np.savez_compressed(cache_path, p=p)
+    return p
+
+
 def load(cache: Path):
     z = np.load(cache, allow_pickle=False)
     fields = [str(f) for f in z["fields"]]
@@ -134,8 +221,13 @@ def load(cache: Path):
     return full, z["label"], z["person"], z["mod"], z["clip"], z["frame_no"]
 
 
-def run(cfg: DmsConfig, fps: float, cache: Path, prefix_s: float = 75.0, limit: int | None = None) -> dict:
+def run(cfg: DmsConfig, fps: float, cache: Path, prefix_s: float = 75.0, limit: int | None = None,
+        probs: np.ndarray | None = None, persons: str = "all") -> dict:
     rows, lab, per, mod, clip, fno = load(cache)
+    if probs is not None:
+        rows = rows.copy()
+        rows[:, FIELDS.index("closed_p_r")] = probs[:, 0]
+        rows[:, FIELDS.index("closed_p_l")] = probs[:, 1]
     order = np.lexsort((fno, clip))
     clips: dict[str, list[int]] = defaultdict(list)
     for i in order:
@@ -149,6 +241,8 @@ def run(cfg: DmsConfig, fps: float, cache: Path, prefix_s: float = 75.0, limit: 
     per_clip = []
     n_drivers = 0
     for key, cnames in sorted(by_driver.items()):
+        if persons != "all" and (key[0] % 5 == 0) != (persons == "test"):
+            continue
         base = [i for c in cnames if int(lab[clips[c][0]]) == 1 for i in clips[c] if rows[i, FIELDS.index("face")] > 0.5]
         if len(base) < 20:
             continue
@@ -217,14 +311,24 @@ def main() -> int:
     ap.add_argument("--cache", type=Path, default=CACHE)
     ap.add_argument("--extract", action="store_true", help="re-extract the features even if the cache exists")
     ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "d100_lookdown_eval.json")
+    ap.add_argument("--eye-model", type=Path, nargs="?", const=EYE_MODEL, default=None,
+                    help="fill closed_p_r/l from this eye model (default esp-eyestate's)")
+    ap.add_argument("--persons", choices=("all", "train", "test"), default="all")
+    ap.add_argument("--set", nargs="*", default=[], help="config overrides key=value")
     args = ap.parse_args()
     if args.extract or not args.cache.is_file():
         extract(args.cache)
     cfg = DmsConfig()
     cfg.front_end.focal_scale = FOCAL
-    runs = [run(cfg, f, args.cache) for f in args.fps]
+    for kv in args.set:
+        k, v = kv.split("=")
+        cfg.set(k, float(v))
+    probs = eye_probs(args.eye_model, args.cache.with_name("d100_closedp.npz")) if args.eye_model else None
+    runs = [run(cfg, f, args.cache, probs=probs, persons=args.persons) for f in args.fps]
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps({"runs": [{k: v for k, v in r.items() if k != "clips"} for r in runs]}, indent=1) + "\n",
+    args.out.write_text(json.dumps({"eye_model": args.eye_model.name if args.eye_model else None,
+                                    "persons": args.persons + (" (held out: person id % 5 == 0)" if args.persons != "all" else ""),
+                                    "overrides": args.set, "runs": [{k: v for k, v in r.items() if k != "clips"} for r in runs]}, indent=1) + "\n",
                         encoding="utf-8")
     for r in runs:
         print(f"\n{r['fps']:g} fps, {r['drivers']} driver-sessions (day / night separately)")

@@ -555,6 +555,58 @@ def build_stationary_phone(fps: float = 10.0) -> Stream:
     return _stream(d)
 
 
+def build_look_around_start(fps: float = 15.0, stare_s: float = 0.0) -> Stream:
+    """The first minute: the driver keeps looking around (road only ~45 % of the time: mirrors, side
+    windows, the cluster, the centre stack, a phone), then drives normally.  ``stare_s`` > 0 adds a
+    stare at the centre stack 92 s in (while the calibration is still tentative); two infotainment
+    glances of 3.5 s follow at 170 s and 230 s."""
+
+    d = Driver(fps=fps, seed=95)
+    for _ in range(5):
+        d.road(5.0)
+        d.glance(-45, 0, 1.5)
+        d.glance(-70, 0, 2.0, head_share=0.8)
+        d.road(1.5)
+        d.glance(55, -5, 1.5, head_share=0.7)
+        d.gaze_down(1.0, -18, -5)
+        d.glance(30, -25, 1.5)
+    d.road(max(0.0, 92.0 - d.t))
+    if stare_s:
+        d.glance(30, -25, stare_s)
+    d.road(max(0.0, 170.0 - d.t))
+    d.glance(30, -25, 3.5)
+    d.road(56.5)
+    d.glance(30, -25, 3.5)
+    d.road(10)
+    return _stream(d)
+
+
+def build_phone_first_minute(fps: float = 15.0) -> Stream:
+    """The first minute mostly on a phone held low (~80 %: lowered lids and head), the road between,
+    then driving; a lap / phone glance of 3 s at 150 s must be detected."""
+
+    d = Driver(fps=fps, seed=96, pitch_gain=0.6)
+    while d.t < 58.0:
+        d.gaze_down(5.0, -35, -18)
+        d.road(1.2)
+    d.road(max(0.0, 150.0 - d.t))
+    d.glance(0, -40, 3.0, head_share=0.6)
+    d.road(10)
+    return _stream(d)
+
+
+def build_eyes_unreadable(fps: float = 15.0) -> Stream:
+    """Dark glasses: the eyes never readable (HEAD_ONLY all drive); a 12-s head turn to the side at 120 s."""
+    d = Driver(fps=fps, seed=97)
+    d.road(120)
+    d.glance(-75, 0, 12.0, head_share=0.9)
+    d.road(15)
+    for x in d.frames:
+        if x.face:
+            x.vis_r = x.vis_l = 0.1
+    return _stream(d)
+
+
 def build_drowsy_start(fps: float = 15.0) -> Stream:
     """Drowsy from the start: 0.7-s closures every 2.5 s for 13 minutes (PERCLOS ~0.25)."""
     d = Driver(fps=fps, seed=94, noise=0.3)
@@ -588,6 +640,12 @@ def edge_streams() -> list[tuple[str, Stream]]:
         ("fps_change", build_fps_change()),
         ("stationary_phone", build_stationary_phone()),
         ("drowsy_start", build_drowsy_start()),
+        ("look_around_start", build_look_around_start()),
+        ("look_around_start_stare", build_look_around_start(stare_s=12.0)),
+        ("look_around_start_8fps", build_look_around_start(fps=8.0)),
+        ("phone_first_minute", build_phone_first_minute()),
+        ("phone_first_minute_20fps", build_phone_first_minute(fps=20.0)),
+        ("eyes_unreadable", build_eyes_unreadable()),
     ]
     return out
 

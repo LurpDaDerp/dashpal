@@ -64,6 +64,7 @@ BASELINE_CAP = 600           # 10 min at 1 Hz
 SIGNATURE_CAP = 64
 MOTION_CAP = 160             # 80 s at 2 Hz
 POSE_CAP = 64                # posture samples (2 Hz, the last ~30 s)
+HEAD_CAP = 120               # head poses of any face frame (2 Hz, the last minute): the no-gaze readiness fallback
 REFINE_ITER = 1              # mean-shift steps of the mode refinement (1: the spec's single refinement)
 
 
@@ -206,6 +207,8 @@ class CalibState:
     mouth_w_neutral: float = math.nan
     lower_lid: float = math.nan      # on-road lower-lid offset (median)
     unsettled: bool = False          # a camera bump / seat slide is being re-locked: on-road zones widened
+    tentative: bool = False          # ready on a forced (unconfirmed) centre: conservative detection
+    confidence: float = 1.0          # 0 while tentative, then up to 1 over confidence_ramp_s (eases the conservative mode off)
 
     @property
     def calibrated(self) -> bool:
@@ -244,6 +247,10 @@ class Calibration:
         self.glide: tuple[float, float] | None = None   # a re-anchored centre still gliding to (yaw, pitch)
         self.centre_ear = math.nan       # median EAR of the samples the centre was learned from (wrong-lock test)
         self.confirming = False          # an early Stage-1 pass waits for the full collection (collect_s)
+        self.heads: list[tuple[float, float]] = []   # head poses of face frames (2 Hz) ...
+        self.heads_t = math.nan                       # ... last sample time
+        self.state.tentative = False
+        self.state.confidence = 1.0
         self.ready = False               # CALIBRATED emitted in this epoch (detection ready)
         self._apply_seed()
 
@@ -307,6 +314,9 @@ class Calibration:
         self.centre_ear = math.nan
         self.ready = False
         self.confirming = False
+        self.heads, self.heads_t = [], math.nan
+        self.state.tentative = False
+        self.state.confidence = 1.0
         self._restart_stage1()
         self.reset_motion()
         self._apply_seed()
@@ -377,7 +387,17 @@ class Calibration:
         s = self.state
         if f.face and not math.isfinite(self.face_t0):
             self.face_t0 = f.t
+        if (f.face and math.isfinite(f.head_yaw) and math.isfinite(f.head_pitch)
+                and (not math.isfinite(self.heads_t) or f.t - self.heads_t >= 0.5)):
+            self.heads_t = f.t
+            self.heads.append((f.head_yaw, f.head_pitch))
+            if len(self.heads) > HEAD_CAP:
+                del self.heads[0]
         self._glide_step(f.dt)
+        if s.tentative:
+            s.confidence = 0.0
+        elif s.confidence < 1.0:
+            s.confidence = min(1.0, s.confidence + f.dt / c.confidence_ramp_s) if c.confidence_ramp_s > 0.0 else 1.0
         self._update_baselines(f)
         events.extend(self._driver_change(f))
         if self.change_pending:
@@ -403,7 +423,15 @@ class Calibration:
         if s.status != CALIBRATED and qualifies and s.qual_s - self.last_check_qs >= c.check_interval_s:
             self.last_check_qs = s.qual_s
             events.extend(self._check(f.t))
-        if s.status == CALIBRATED and self.confirming and qualifies and s.qual_s >= c.collect_s:
+        # detection begins at the latest ready_force_s after the face appeared (on any frame)
+        if not self.ready and math.isfinite(self.face_t0) and f.t - self.face_t0 >= c.ready_force_s:
+            if len(self.samples) >= 3:
+                events.extend(self._check(f.t, force=True))
+            elif len(self.heads) >= 6 and f.calib_ok:
+                events.extend(self._head_ready(f.t))
+        if (s.status == CALIBRATED and self.confirming and qualifies and s.qual_s >= c.collect_s
+                and s.qual_s - self.last_check_qs >= c.check_interval_s):
+            self.last_check_qs = s.qual_s
             events.extend(self._confirm(f.t))
         if s.status == CALIBRATED:
             events.extend(self._posture(f))
@@ -416,10 +444,10 @@ class Calibration:
             s.head_pitch = median([x[4] for x in self.samples])
         return events
 
-    def _check(self, t: float) -> list[Event]:
+    def _check(self, t: float, force: bool = False) -> list[Event]:
         c = self.cfg.calibration
         s = self.state
-        if s.qual_s < c.provisional_min_s or len(self.samples) < 3:
+        if (s.qual_s < c.provisional_min_s and not force) or len(self.samples) < 3:
             return []
         m = histogram_mode([x[1] for x in self.samples], [x[2] for x in self.samples], self.cfg)
         if m is None:
@@ -430,13 +458,18 @@ class Calibration:
         # readiness: a confident mode that is stable over the collection (the driver may look away, at
         # the phone or the mirrors early on), the spec's 1-minute pass, or - at the deadline after the
         # face appeared - a stable mode with a looser share
-        passed = False
+        passed = weak = False
         if s.qual_s >= c.collect_s and m.fraction >= c.confidence_fraction:
             passed = True
         elif s.qual_s >= c.min_collect_s:
             deadline = math.isfinite(self.face_t0) and t - self.face_t0 >= c.ready_deadline_s
             if m.fraction >= c.early_fraction or (deadline and m.fraction >= c.deadline_fraction):
                 passed = self._stable(cand, m)
+                # a pass on the looser deadline share is tentative too (conservative until confirmed)
+                weak = passed and m.fraction < c.early_fraction
+        tentative = (force and not passed) or weak
+        if tentative:
+            passed = True          # the deadline: ready on the best estimate, conservatively, until a confident mode confirms it
         if passed:
             moved = math.sqrt((m.yaw - s.yaw) ** 2 + (m.pitch - s.pitch) ** 2) if s.has_centre else 0.0
             self._set_centre(m.yaw, m.pitch, m.radius, CALIBRATED, "stage1")
@@ -447,16 +480,20 @@ class Calibration:
             ears = [x[5] for x in cand if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius and math.isfinite(x[5])]
             self.centre_ear = median(ears) if ears else math.nan
             # an early pass keeps collecting: at collect_s the full Stage 1 runs again and confirms / refines it
-            self.confirming = s.qual_s < c.collect_s
+            self.confirming = s.qual_s < c.collect_s or tentative
             if not self.confirming:
                 self.samples = []
             self.last_ema_t = t
             self._reset_anchor()
+            s.tentative = tentative
+            s.confidence = 0.0 if tentative else 1.0
+            self.last_check_qs = s.qual_s
             extra = {"yaw": round(m.yaw, 2), "pitch": round(m.pitch, 2), "fraction": round(m.fraction, 3)}
             if not self.ready:
                 # the initial calibration of this epoch: detection is ready (once - never on a re-anchor)
                 self.ready = True
-                events.append(Event(EventType.CALIBRATED, t, t, value=m.radius, detail=s.source, extra=extra))
+                events.append(Event(EventType.CALIBRATED, t, t, value=m.radius, detail="tentative" if tentative else s.source,
+                                    extra=extra))
             else:
                 events.append(Event(EventType.RECENTRED, t, t, value=moved, detail="stage1", extra=extra))
             return events
@@ -472,6 +509,25 @@ class Calibration:
             self._set_centre(m.yaw, m.pitch, c.default_radius_deg, PROVISIONAL, "running")
         return events
 
+    def _head_ready(self, t: float) -> list[Event]:
+        """No gaze sample by the deadline (the eyes unreadable all minute: dark glasses, glare): ready on
+        the head alone - the resting head pose and a road centre along it - tentatively."""
+
+        c = self.cfg.calibration
+        s = self.state
+        hy, hp = median([h[0] for h in self.heads]), median([h[1] for h in self.heads])
+        self._set_centre(hy, hp, c.default_radius_deg, CALIBRATED, "stage1")
+        s.head_yaw, s.head_pitch = hy, hp
+        self.confirming = True
+        self.last_ema_t = t
+        self._reset_anchor()
+        s.tentative = True
+        s.confidence = 0.0
+        self.last_check_qs = s.qual_s
+        self.ready = True
+        return [Event(EventType.CALIBRATED, t, t, value=c.default_radius_deg, detail="head",
+                      extra={"yaw": round(hy, 2), "pitch": round(hp, 2), "fraction": 0.0})]
+
     def _confirm(self, t: float) -> list[Event]:
         """The full Stage 1 on the whole collection after an early pass: the centre moves to its mode
         (a short collection's mode is ~1-2 deg off; a long look elsewhere early on is corrected)."""
@@ -486,7 +542,11 @@ class Calibration:
         if m.fraction < c.confidence_fraction:
             if s.qual_s >= c.max_collect_s:
                 self.confirming, self.samples = False, []
+                if not self.low_conf_emitted:
+                    self.low_conf_emitted = True
+                    return [Event(EventType.CALIBRATION_LOW_CONFIDENCE, t, t, value=m.fraction)]
             return []
+        s.tentative = False
         dy, dp = m.yaw - s.yaw, m.pitch - s.pitch
         d = math.sqrt(dy * dy + dp * dp)
         self._set_centre(m.yaw, m.pitch, m.radius, CALIBRATED, "stage1")
@@ -590,6 +650,8 @@ class Calibration:
             return []
         dy, dp = m.yaw - s.yaw, m.pitch - s.pitch
         d = math.sqrt(dy * dy + dp * dp)
+        if s.tentative and d <= s.radius:
+            s.tentative = False      # a confident window agrees with the tentative centre (a far one re-locks below)
         r2 = m.radius * m.radius
         inside = [x for x in self.win if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= r2]
         ears = [x[5] for x in inside if math.isfinite(x[5])]
@@ -638,6 +700,7 @@ class Calibration:
             detail = "posture_large"
         elif detail in ("bump", "relock"):
             # a wrong centre is corrected at once
+            s.tentative = False
             self._set_centre(m.yaw, m.pitch, m.radius, CALIBRATED, "recentre")
             self.last_ema_t = t
             self._reset_anchor()

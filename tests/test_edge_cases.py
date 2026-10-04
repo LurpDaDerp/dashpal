@@ -129,6 +129,53 @@ class TestReadiness(unittest.TestCase):
         self.assertTrue(outs[-1].ready)
 
 
+class TestGuaranteedReadiness(unittest.TestCase):
+    """Detection begins within 60 s of the face appearing in every drive: on a tentative centre with
+    conservative detection when no confident mode exists yet, easing off as the centre is confirmed."""
+
+    def test_looking_around_the_first_minute(self):
+        for fps in (8.0, 15.0, 20.0):
+            s = ps.build_look_around_start(fps)
+            core, outs = run(s.frames, s.cfg)
+            t = ready_t(outs)
+            self.assertLessEqual(t, 60.0, fps)
+            self.assertEqual(len(events(outs, "CALIBRATED")), 1, fps)
+            # no alert storm at the readiness transition, nor while the calibration settles
+            self.assertEqual([e.type.value for e in events(outs, audible=True) if e.t < 165.0], [], fps)
+            # real distractions afterwards are detected
+            lg = [e for e in events(outs, "LONG_GLANCE", audible=True) if e.t > 165.0]
+            self.assertEqual(len(lg), 2, fps)
+            self.assertLess(math.hypot(outs[-1].centre_yaw - 8.0, outs[-1].centre_pitch + 6.0), 2.0, fps)
+            self.assertFalse(core.calibration.state.tentative, fps)
+            self.assertEqual(outs[-1].fatigue_level, "ALERT", fps)
+
+    def test_long_stare_while_tentative_is_detected(self):
+        s = ps.build_look_around_start(15.0, stare_s=12.0)
+        core, outs = run(s.frames, s.cfg)
+        tentative = [o.t for o in outs if o.ready and not o.calibrated or (o.ready and o.t < 100.0)]
+        self.assertTrue(tentative)
+        lg = [e for e in events(outs, "LONG_GLANCE", audible=True) if 92.0 <= e.t <= 102.0]
+        self.assertEqual(len(lg), 1)                 # the conservative (3x) budget still catches a 12-s stare
+
+    def test_eyes_never_readable(self):
+        s = ps.build_eyes_unreadable()
+        core, outs = run(s.frames, s.cfg)
+        self.assertLessEqual(ready_t(outs), 60.0)
+        self.assertEqual(events(outs, "CALIBRATED")[0].detail, "head")
+        self.assertEqual([e.type.value for e in events(outs, audible=True) if e.t < 120.0], [])
+        self.assertTrue([e for e in events(outs, "LONG_GLANCE", audible=True) if e.t > 120.0])
+
+    def test_phone_most_of_the_first_minute(self):
+        for fps in (15.0, 20.0):
+            s = ps.build_phone_first_minute(fps)
+            core, outs = run(s.frames, s.cfg)
+            self.assertLessEqual(ready_t(outs), 60.0, fps)
+            cal = events(outs, "CALIBRATED")[0]
+            self.assertLess(math.hypot(cal.extra["yaw"] - 8.0, cal.extra["pitch"] + 6.0), 4.0, fps)   # not the phone
+            self.assertEqual([e.type.value for e in events(outs, audible=True) if e.t < 145.0], [], fps)
+            self.assertTrue([e for e in events(outs, "LONG_GLANCE", audible=True) if e.t > 145.0], fps)
+
+
 class TestCalibrationEdges(unittest.TestCase):
     def centre_err(self, outs, want):
         o = outs[-1]

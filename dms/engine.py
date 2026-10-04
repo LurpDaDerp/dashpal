@@ -325,7 +325,7 @@ class DmsCore:
             # an off-axis mount (the driver's usual yaw past max - rel) tracks up to offaxis_head_yaw_deg
             usual = cs.head_yaw if math.isfinite(cs.head_yaw) else self.yaw_ema
             yaw_ok = abs(x.head_yaw) <= q.max_head_yaw_deg or (
-                abs(x.head_yaw) <= q.offaxis_head_yaw_deg and abs(usual) >= q.max_head_yaw_deg - q.offaxis_rel_deg
+                abs(x.head_yaw) <= q.offaxis_head_yaw_deg and abs(usual) >= q.offaxis_min_usual_deg
                 and abs(x.head_yaw - usual) <= q.offaxis_rel_deg)
             if yaw_ok and eyes_ok and gaze_ok and light_ok and x.in_frame >= q.min_in_frame_fraction:
                 quality = TRACKING
@@ -416,9 +416,9 @@ class DmsCore:
         out.gaze_yaw, out.gaze_pitch = gy, gp
 
         # --- calibration
-        # frontal: the head near the driver's resting yaw (camera-relative until that is known; an
-        # off-axis mount sees the driver's normal pose turned by the mount angle)
-        ref_yaw = cs.head_yaw if math.isfinite(cs.head_yaw) else 0.0
+        # frontal: the head facing the camera - or, on an off-axis mount (the resting yaw itself past
+        # frontal_head_yaw_deg), the head near the driver's resting yaw
+        ref_yaw = cs.head_yaw if math.isfinite(cs.head_yaw) and abs(cs.head_yaw) > cfg.calibration.frontal_head_yaw_deg else 0.0
         frontal = math.isfinite(x.head_yaw) and abs(x.head_yaw - ref_yaw) <= cfg.calibration.frontal_head_yaw_deg
         ear_read = lid_read = math.nan
         if frontal:
@@ -455,6 +455,8 @@ class DmsCore:
         if cs.has_centre:
             unconfirmed = cfg.calibration.widen_until_confirmed and self.calibration.confirming
             widen = (cfg.calibration.uncalibrated_widen_deg if (not calibrated or warmup or cs.unsettled or unconfirmed) else 0.0)
+            if ready:
+                widen += cfg.calibration.tentative_widen_deg * (1.0 - cs.confidence)   # eases off as the centre is confirmed
             if mode == HEAD:
                 widen += cfg.calibration.uncalibrated_widen_deg
             ext_left, ext_right = ctx.ext_left_deg, ctx.ext_right_deg
@@ -505,7 +507,8 @@ class DmsCore:
 
         # --- distraction
         gv = GazeView(t, dt, mode, zone, info.name if info else "", info.category if info else "",
-                      info.drain if info else "none", ry, rp, head_speed, calibrated, gap)
+                      info.drain if info else "none", ry, rp, head_speed, calibrated, gap,
+                      1.0 + cfg.calibration.tentative_budget_gain * (1.0 - cs.confidence), not cs.tentative)
         dev, ds = self.distraction.update(gv, ctx)
         events.extend(dev)
         out.buffer_s, out.buffer_max_s, out.glance_s, out.vats_s, out.prc = ds.buffer_s, ds.buffer_max_s, ds.glance_s, ds.vats_s, ds.prc

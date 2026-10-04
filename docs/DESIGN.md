@@ -79,7 +79,8 @@ all thresholds in a JSON config so you can tune without reflashing").
 
 **Quality states** (`engine.py`): LOST = no face, low detector score or < 50 % of the landmarks in
 frame, or another face (below); TRACKING = face, head within ±40° of the camera (up to 55° on an
-off-axis mount: the driver's usual yaw past 20° and the head within 20° of it), at least one
+off-axis mount: the driver's usual yaw past 30° and the head within 20° of it - at 20° the LBW
+drivers' big junction turns qualified and dragged the re-anchor windows), at least one
 readable eye, a fresh gaze, enough light (and sharpness when configured); HEAD_ONLY = anything in
 between.
 
@@ -133,7 +134,24 @@ appears, ~30 s typical, even when the driver keeps glancing around).  Stage 1 pa
   of the samples both lie within 3° of it (a driver who looked at the phone or out of a side
   window first and at the road later is calibrated on neither half alone);
 * the spec's pass after 60 qualifying seconds with ≥ 70 % (unchanged);
-* the **deadline**: 55 s after the face appeared (wall time), a stable mode holding ≥ 65 %.
+* the **deadline**: 55 s after the face appeared (wall time), a stable mode holding ≥ 65 % - a
+  *tentative* pass when it holds < 80 %;
+* the **guaranteed pass** (`calibration.ready_force_s` = 55 s after the face appeared, on any
+  frame, qualifying or not): with ≥ 3 gaze samples the densest road-like mode of the collection
+  (the phone / lap rejection below applies), otherwise - the eyes were never readable - the
+  median head pose of the face frames (2 Hz, `CALIBRATED` detail `head`).  Both are *tentative*.
+
+**A tentative centre detects conservatively and tightens smoothly.**  Its confidence starts at 0
+and ramps to 1 over `confidence_ramp_s` = 30 qualifying seconds once the full collection confirms
+it (the confirmation re-runs Stage 1 every check interval until it passes; a centre the collection
+never confirms by `max_collect_s` logs `CALIBRATION_LOW_CONFIDENCE` once and stays conservative).
+With confidence c: the on-road zones are widened by a further 5° × (1 − c), the D1 budget is
+multiplied by 1 + 2 × (1 − c), VATS and the phone pattern stay silent until the centre is
+confirmed, and a LONG_GLANCE sounds while tentative only if the gaze was on the road ≥ 50 % of the
+last 30 s (a driver whose "road" is wrong would read off-road most of the time).  A tentative
+centre the re-anchor check finds within the road radius is confirmed too; a bump or a re-lock
+replaces it at once.  `CALIBRATED` still fires exactly once per epoch, at the first pass (detail
+`stage1`, `tentative` or `head`); every later centre move is a `RECENTRED`.
 
 **Plausibility: a phone is never the road.**  Looking down lowers the lids and the head.  When a
 cluster ≥ 8° ABOVE the dominant one holds ≥ 20 % of the samples and has ≥ 8 % more open eyes or a
@@ -156,11 +174,23 @@ re-anchor, a camera bump, a posture change or a Stage 1 re-opened after a large 
 never do (they log `RECENTRED`).
 
 Measured on LBW (75 sessions recorded at junctions - long sideways looks are the norm there):
-ready after the face appeared median 82.6 → 46.2 s, p90 108 → 87 s, ≤ 60 s for 0 → 69 % of the
-sessions; the remaining 31 % have no stable dominant gaze within the first minute and pass later
-(variants measured: deadline share 0.55 gave 72 % ≤ 60 s but locked one session on a 25°-off
-junction look - one more engine-error alert; no deadline 61 %).  Steady synthetic driving is ready
-at 24 s at 8, 15 and 20 fps (`tests/test_edge_cases.py`).
+ready after the face appeared median 82.6 → 46.2 s, p90 108 → 55.6 s; ready ≤ 60 s (wall time) in
+73 of 75 sessions, and the other two are recording gaps, not the engine: no frame exists between
+55 and 60 s (Subject01_2 has a 144-s gap, Subject07_1 jumps from 36.0 to 60.4 s) and both are ready
+at the first frame after the deadline - with frames, 100 %.  31 sessions pass tentatively.  The
+road-centre error at 60 s after the face is median 1.45°, p90 4.28°; the six worst (11-33°:
+Subject07_1, 15_1, 17_3, 07_3, 01_3, 14_2) are locks on junction looks, which the conservative
+period kept silent (no alert in their first minutes) and the re-lock / re-anchoring corrected; at
+session end the error is median 0.61°, p90 1.59°.  Audible
+alerts fell 1.99 → 1.86 / h, engine errors stayed 3 (0.40 / h).  Variants measured: the deadline
+alone (share 0.65, no forced pass) 69 % ≤ 60 s; deadline share 0.55 locked one session on a 25°-off
+junction look (one more engine error); without the on-road share gate two label-uncertain
+LONG_GLANCEs during tentative periods (1.99 / h); a 30-s tentative re-check 1.99 / h.  Steady
+synthetic driving is ready at 24 s at 8, 15 and 20 fps; looking around for the whole first minute
+(mirrors, side windows, cluster) is ready by 55 s, silent, its later 3.5-s glances detected and its
+centre < 2° off once confirmed; 70 % of the first minute on the phone is learned on the road above
+it; a driver whose eyes are never readable gets the head-pose centre at 55 s
+(`tests/test_edge_cases.py` `TestGuaranteedReadiness`).
 
 **One calibration, fresh every drive.**  *Deviation from the spec's stored driver profiles* (the
 owner's call): the dashcam powers down with the car, and every power-up calibrates from scratch.
@@ -223,7 +253,7 @@ and posture changes — "Staying calibrated"):
   re-lock the centre (`RECENTRED` detail `relock`) - a long junction look learned at the start is
   corrected.  A move DOWN to lowered lids or a lowered head (a phone, the lap) is never a re-lock:
   three minutes on the phone at a stop leave the centre where it was (`tests/test_edge_cases.py`).
-* **No jumps.**  A drift / posture re-anchor glides the centre to its new place at ≤ 0.5°/s
+* **No jumps.**  A drift / posture re-anchor glides the centre to its new place at ≤ 1°/s
   instead of moving it at once (a wrong centre - bump, re-lock - still moves at once).
 * **Driver change**: a face gap of ≥ 30 s in camera-only operation (legacy replays with a
   measured stop use 5 s), or an accepted other face (§1), then 8 s of the new face compared with the old one: IOD change > 25 % (seat), face-box
@@ -231,7 +261,9 @@ and posture changes — "Staying calibrated"):
   everything restarts: a fresh calibration for the new driver (still only one).
 * **Baselines learned within the minute**: the open-eye EAR (p90), the lower lid and the neutral
   mouth (medians) from ≥ 10 one-hertz on-road frontal samples; "frontal" is relative to the
-  driver's resting head yaw once known (an off-axis mount still learns them); the resting head
+  driver's resting head yaw only when that rests past 20° (an off-axis mount still learns them;
+  relative to a 12° resting yaw it once read a turned head as frontal and its signature as a
+  different driver - LBW Subject06_3); the resting head
   pose from the Stage-1 samples after 3 s.
 
 **Edge cases** (each a stream in `tests/parity_streams.py`, asserted in `tests/test_edge_cases.py`
@@ -246,7 +278,9 @@ driver); the passenger first, then the driver (driver change, calibrated on the 
 and sun flicker with a 15 % EAR drop (silent); a mirrored camera (`vehicle.camera_mirrored`);
 15 → 5 → 20 fps with jitter and 5 % dropped frames (the microsleep and the glance detected);
 3 minutes at a stop on the phone (centre unmoved); drowsy from the start (fatigue reaches DROWSY:
-the learned baselines are capped, §6); a camera bump (above).
+the learned baselines are capped, §6); a camera bump (above); looking around for the whole first
+minute at 8 / 15 / 20 fps, with a 12-s stare while still tentative (detected); the phone for most
+of the first minute at 15 / 20 fps; eyes never readable (head-pose centre).
 * **Zone learning** (`zone_learning.py`): fixations (gaze within 2° for ≥ 200 ms outside the road
   centre) are kept for the trip (≤ 400); DBSCAN (ε 3.5°, 6 points); a cluster with ≥ 10 fixations
   recurring over ≥ 5 minutes (instead of the first draft's "≥ 2 drives": nothing survives a trip
@@ -338,9 +372,13 @@ Consecutive off-road samples count the whole interval.  At ≥ 2 fps nothing cha
   first, the head follows; looking down: eyes, lids and head go together).  A look-down episode
   whose evidence ends for 0.5 s while the lids stay low becomes a closure.  The closure clock
   counts only confirmed closures (the onset of a look down never feeds the nod rule).
-  *With an eye-closure probability* (`closed_p_r/l`, NaN = absent; the more open eye's value):
-  closed at p ≥ 0.5 (open below 0.35, deep ≥ 0.8) when the EAR agrees (openness < 0.45; while
-  looking down < 0.15 and F1 at 1.5 s) - a model glitch on an open eye cannot start a closure.
+  *With an eye-closure probability* (`closed_p_r/l`, NaN = absent; the more open eye's value; the
+  real source is esp-eyestate's eye head, P = sigmoid(2 × output[42]) of `eye_landmarks_compact`):
+  closed at p ≥ 0.5 (open below 0.3; a PERCLOS-grade "deep" frame at p ≥ 0.6) when the EAR agrees
+  (openness < 0.6 - a model glitch on an open eye cannot start a closure); while looking down the
+  model decides alone at p ≥ 0.7 (open below 0.5; the lids are low anyway) and F1 counts from
+  1.5 s.  Tuned on 100-Driver with the real head (§8).  Without the input (NaN) the landmark rule
+  above is unchanged.
   *Not separable from landmarks alone:* lids and head going down together with the lower lid NOT
   raised (an eyes-closed slump that looks like a look down) gives a distraction alert (lap budget
   2.4 s, D4 escalation) instead of a microsleep - the eye-closure probability resolves it.
@@ -409,8 +447,9 @@ checks per minute, per-zone time, the fatigue timeline and an attention score
 
 **Edge cases** (`tests/test_edge_cases.py`, 3.1): looking down vs closed at 8 / 15 / 20 fps with and
 without an eye-closure probability, a probability glitch on open eyes, readiness ≤ 60 s and once per
-epoch, nothing but closures before ready, no closure alert before the eye baseline, and every
-calibration edge case of §2.
+epoch, nothing but closures before ready, no closure alert before the eye baseline, every
+calibration edge case of §2 and the guaranteed readiness (looking around or on the phone for the
+first minute, eyes never readable).
 
 **Rule edges** (`tests/test_engine.py`, 59 tests): 2.99 / 3.01 s glances at 100 fps, the 1-s
 mirror grace, lap 2.39 / 2.41 s, far lateral 1.99 / 2.01 s, shoulder check, city 5.99 / 6.01 s,
@@ -427,20 +466,34 @@ change at 10 and 1 fps, a posture change beyond the road radius, glances inside 
 labelled LBW frame is gaze on the road scene, so the drivers are attentive and every audible
 alert is a nuisance alert from their point of view.  LBW has no speed, so the run assumes one:
 
-| assumed 50 km/h (3-s budget) | 2.x (before 3.1) | 3.1 |
-|---|---|---|
-| sessions calibrated / ready after the face appeared: median / p90 / ≤ 60 s | 75 / 83 s / 108 s / 0 % | 75 / 46 s / 87 s / 69 % |
-| road-centre error vs the oracle at session end (median / mean / p90) | 0.54° / 0.64° / 0.96° | 0.59° / 0.71° / 1.35° |
-| tracking error every 30 s vs the local ±90-s oracle (median / mean / p90; from an earlier start) | 0.87° / 1.07° / 2.00° | 0.92° / 1.34° / 2.30° |
-| re-anchor events / posture changes per hour (3.1 counts the early-pass confirmations too) | 6.9 / 6.8 | 16.7 / 6.2 |
-| audible alerts per hour, all types | 2.25 (17) | 1.99 (15) |
-| … distraction alerts on a labelled real sideways look (≥ 30° through a side window, typically at a junction) | 8 | 7 (one fell before ready) |
-| … on driver-side turns where LBW labels are censored | 2 | 1 (one fell before ready) |
-| … **engine errors** (the labelled gaze was on the forward road) | 3 = **0.40 / h** | 3 = **0.40 / h** (the same three) |
-| … closure (MICROSLEEP + its fatigue hold) / D4 escalations | 1 + 1 / 2 | 1 + 1 / 2 (the same) |
-| quality: TRACKING / HEAD_ONLY / LOST | 98.8 % / 0.9 % / 0.3 % | 98.8 % / 0.8 % / 0.3 % |
+| assumed 50 km/h (3-s budget) | 2.x (before 3.1) | 3.1 first cut | 3.1 (guaranteed readiness) |
+|---|---|---|---|
+| sessions calibrated / ready after the face appeared: median / p90 / ≤ 60 s | 75 / 83 s / 108 s / 0 % | 75 / 46 s / 87 s / 69 % | 75 / 46 s / 56 s / 97 % (73; the other 2 are recording gaps over the deadline: ready at their first frame after it) |
+| road-centre error 60 s after the face (median / p90) | 1.24° / 5.5° (provisional centre; 2 sessions none) | - | 1.45° / 4.28° (31 tentative) |
+| road-centre error vs the oracle at session end (median / mean / p90) | 0.54° / 0.64° / 0.96° | 0.59° / 0.71° / 1.35° | 0.61° / 0.74° / 1.59° |
+| tracking error every 30 s from calibration vs the local ±90-s oracle (median / mean / p90) | 0.87° / 1.07° / 2.00° | 0.92° / 1.34° / 2.30° | 0.94° / 1.48° / 2.43° |
+| … on a fixed grid (face + 120 s, every 30 s; points both engines have, p90) | 1.90° | - | 2.09° (all points 2.17°) |
+| re-anchor events / posture changes per hour (3.1 counts confirmations and the gliding steps' ends too) | 6.9 / 6.8 | 16.7 / 6.2 | 17.8 / 6.2 |
+| audible alerts per hour, all types | 2.25 (17) | 1.99 (15) | **1.86 (14)** |
+| … distraction alerts on a labelled real sideways look (≥ 30° through a side window, typically at a junction) | 8 | 7 | 7 |
+| … on driver-side turns where LBW labels are censored | 2 | 1 | 0 |
+| … **engine errors** (the labelled gaze was on the forward road) | 3 = **0.40 / h** | 3 = **0.40 / h** | 3 = **0.40 / h** (the same three) |
+| … closure (MICROSLEEP + its fatigue hold) / D4 escalations | 1 + 1 / 2 | 1 + 1 / 2 | 1 + 1 / 2 (the same) |
+| quality: TRACKING / HEAD_ONLY / LOST | 98.8 % / 0.9 % / 0.3 % | 98.8 % / 0.8 % / 0.3 % | 98.8 % / 0.9 % / 0.3 % |
 
-At an assumed 30 km/h: 0.66 → 0.66 audible alerts per hour, engine errors 1 (0.13 / h) in both.
+At an assumed 30 km/h: 0.66 audible alerts per hour in all three, engine errors 1 (0.13 / h).
+
+*The tracking-error p90 (2.00° → 2.30° → 2.43°) is mostly a sampling artefact, partly real.*  The
+metric samples every 30 s from the engine's own calibration time, so an engine that calibrates
+earlier samples more of the junction-heavy first minutes, where the ±90-s oracle itself is least
+stable.  On a fixed grid (the same instants for both engines) the p90 of the points both have is
+1.90° → 2.09° (mean 1.06° → 1.11°).  The real part, measured by ablation: a side effect of the
+off-axis tracking gate (big junction turns admitted as "off-axis", dragging Subject17_2's
+re-anchor window) - fixed (usual yaw ≥ 30°); the gliding re-anchor lagging behind real moves
+(0.02-0.04°, the glide rate raised 0.5 → 1°/s); the earlier, coarser start (~0.05°, the price of
+readiness); Subject06_3 crossing the 2° re-anchor threshold on a borderline drift (excluding it
+the p90 is 2.01°); and the tentative locks on junction looks (e.g. Subject17_3 25° off at 60 s,
+re-locked at 158 s).
 Every 3.1 audible alert is one the 2.x engine also raised.  Variants measured on the way (all with
 the 3.1 look-down rule): the first early-readiness version (no confirmation by the full
 collection, no re-lock) - 5.6 / h with 6 engine errors (a 20-s mode is 1-5° off on junction-heavy
@@ -480,28 +533,57 @@ calibration prefix of the same driver's drive-safe frames, every 4th video frame
 
 | clips with a closure alert (MICROSLEEP / SLEEP) | 2.x | 3.1 | 3.1 distraction alert |
 |---|---|---|---|
-| C12 look down (97) | 34.0 % | **3.1 %** | 71 % |
-| C6 / C7 texting (92 / 101) | 29.3 % / 30.7 % | **8.7 % / 13.9 %** | 41 % / 30 % |
-| C18 radio / C19 GPS (83 / 85) | 13.2 % / 8.2 % | 4.8 % / 7.1 % | 48 % / 42 % |
-| C2 sleep (97; per-clip labels, not every clip holds a ≥ 1-s closure) | 60.8 % | **61.9 %** | 3 % |
+| C12 look down (97) | 34.0 % | **3.1 %** | 69 % |
+| C6 / C7 texting (92 / 101) | 29.3 % / 30.7 % | **9.8 % / 13.9 %** | 39 % / 30 % |
+| C18 radio / C19 GPS (83 / 85) | 13.2 % / 8.2 % | 4.8 % / 5.9 % | 45 % / 40 % |
+| C2 sleep (97; per-clip labels, not every clip holds a ≥ 1-s closure) | 60.8 % | **62.9 %** | 3 % |
 | C1 drive safe (106) | 0.9 % | 0.9 % | 0.9 % |
 
 The remaining look-down closures are episodes with no evidence at onset (head < 8° down, lower lid
-not dropped: eyes-only looks) - the eye-closure probability input is the remaining lever.  LBW
+not dropped: eyes-only looks) - the eye-closure probability input is the remaining lever.
+
+**With the real eye-closure head** (`--eye-model`: esp-eyestate's `eye_landmarks_compact.tflite`,
+output[42], run on the device's crops - each frame shrunk to the XIAO's face scale, RGB565, the
+firmware's 64 × 32 eye sampler; the reproduction matches esp-eyestate's own held-out numbers:
+closed P ≥ 0.40 on 79 % of day closed frames vs its 78 %, look-down 1.6 % vs 1.7 %).  The thresholds
+were tuned on the drivers esp-eyestate trained on (person id % 5 ≠ 0, 76 driver-sessions; 12
+variants at 7.5 fps, 5 at 15 fps: the author's 0.40 / 0.25 (0.60 / 0.40 looking down) gave 62 %
+sleep recall with the 0.45 EAR agreement and 76-82 % without it, but then 2.3 % of drive-safe and
+20-26 % of yawn clips; the tuned set 81 % with 0 % drive-safe, 0 % look-down / texting / GPS and
+1.4 % radio) and are reported on its held-out drivers (person id % 5 = 0, 17 driver-sessions; small - 19
+sleep clips) and on all 93 (7.5 fps, the clips' true timing; `artifacts/d100_eyehead_heldout.json`,
+`artifacts/d100_eyehead_eval.json`):
+
+| clips with a closure alert | held out: landmarks only (NaN) | held out: first prob thresholds (0.5 / 0.35, EAR < 0.45) | **held out: tuned** | all: landmarks only | **all: tuned** |
+|---|---|---|---|---|---|
+| C12 look down | 0 % | 0 % | **0 %** | 3.1 % | **0 %** |
+| C6 / C7 texting | 5.6 % / 10.5 % | 0 / 0 | **0 / 0** | 9.8 % / 13.9 % | **0 / 0** |
+| C18 radio / C19 GPS | 7.7 % / 7.7 % | 0 / 0 | **0 / 0** | 4.8 % / 5.9 % | **1.2 % / 0** |
+| C2 sleep (recall) | 63.2 % | 42.1 % | **79.0 %** | 62.9 % | **80.4 %** |
+| C1 drive safe | 0 % | 0 % | 0 % | 0.9 % | 0 % |
+| C3 yawn | 5.9 % | 5.9 % | 11.8 % | 14.7 % | 13.7 % |
+
+(At an assumed 15 fps the clips play at double speed and every closure halves: sleep 63 % → 63 %
+held out, 61 % → 70 % all, false closures 0 %.)  The first thresholds were too strict for the real
+head: its P is a class probability, not a lid position (only ~46 % of closed frames reach 0.8, so
+the "deep" requirement failed), and the 0.45 EAR agreement vetoed closures the model was sure of.
+The NaN path is unchanged.  *Split note:* esp-eyestate holds out person id % 5 = 0 (its
+`eval_split`), not "divisible by 3"; the tuning respected that split so no driver the model was
+trained on is in the reported held-out column.  LBW
 holds almost no downward glances (29 of 101,074 calibrated frames below -12°), but already there
 the 2.x engine called eyes closed 3.4x more often at -6…-12° than at level gaze.
 
-**Python ↔ C parity** (`tests/test_c_core_parity.py`, streams in `tests/parity_streams.py`): 144
-synthetic streams (every rule-edge scenario including the posture / re-anchoring ones, 5 / 2 /
+**Python ↔ C parity** (`tests/test_c_core_parity.py`, streams in `tests/parity_streams.py`):
+synthetic streams (150; every rule-edge scenario including the posture / re-anchoring ones, 5 / 2 /
 0.2-fps resamplings, 14 seeded fuzz streams with random posture shifts and, on a third of them, an
 eye-closure probability input, and the 3.1 edge streams: every look-down kind at 8 / 15 / 20 fps
-and with a probability, bumps, every calibration edge case; 740,764 frames) and the LBW sessions
+and with a probability, bumps, every calibration edge case, the guaranteed-readiness streams; 757,926 frames) and the LBW sessions
 (12 by default, all 75 with `DMS_PARITY_FULL=1`): every event (type, detail, tier, audible, clip,
 times), every state enum and flag (incl. `ready`, `look_down`, `eyes_lowered`, `other_face`), the
 trip summary counts and the end-of-trip zone learning are identical; the largest difference in
 any double is 4e-14.  The C front end matches `features.extract` to ≤ 6e-7° in head pose, 3e-8 in
 the lower lids and 2e-5 in the signature on real landmarks (`tests/test_c_frontend_parity.py`).
-dms-core takes 558 KB (PSRAM on the ESP32; 502 KB before 3.1) and ≈ 6-10 µs per step on the host.
+dms-core takes 569 KB (PSRAM on the ESP32; 502 KB before 3.1) and ≈ 6-10 µs per step on the host.
 
 **Camera-only regression coverage (2.3).** `tests/test_camera_only.py` checks calibration
 without false alerts, the 2.99/3.01-second look-away boundary, prolonged eye closure and fatigue
@@ -576,13 +658,17 @@ Integrations in separate repositories are outside this deployment update.
   is deleted automatically, so clips worth keeping must be downloaded (`tools/dms_device.py pull`).
 * The yawn's hand-over-mouth rule is a proxy (head tilt + squint), untested on real data.
 * Looking down vs eyes closed from landmarks alone (3.1): eyes-only downward looks without a head
-  or lower-lid cue can still read as a closure (100-Driver texting: 9-14 % of clips, from 29-31 %),
+  or lower-lid cue can still read as a closure (100-Driver texting: 10-14 % of clips, from 29-31 %),
   and an eyes-closed slump with the head going down together and the lower lid not raised reads as
   a look down (a distraction alert at 2.4 s and D4 3 s later instead of a microsleep at 1 s).  The
-  eye-closure probability input (`closed_p_r/l`) resolves both; its stand-in in the tests is
-  synthetic - measure the real eye head on 100-Driver C2 / C6 / C7 / C12 before relying on it.
-* Readiness ≤ 60 s holds for 69 % of the junction-heavy LBW sessions; a driver who never settles on
-  one direction for most of a minute is calibrated later (p90 87 s, worst 227 s).
+  eye-closure probability input (`closed_p_r/l`) resolves both: with esp-eyestate's eye head
+  (100-Driver, §8) no look-down / texting clip raises a closure and sleep recall rises 63 → 80 %.
+  The firmware must fill it (in.closed_p_r/l from the eye model's output[42] after
+  `dms_frontend_process`); until it does, the landmark rule applies.  The held-out set is small
+  (17 driver-sessions, 19 sleep clips), and the head's night AUC (0.88) is lower than its day AUC.
+* Readiness ≤ 60 s is guaranteed by the clock (a tentative pass at 55 s), but a tentative centre
+  can be a junction look (LBW: 6 of 75 sessions 11-33° off at 60 s); it is kept quiet by the
+  conservative period and corrected by the re-lock, not instantly.
 * A camera bump moves the gaze read by an amount the network decides (~40 % of a yaw rotation for
   the shipped network): the centre is re-learned from post-bump data (~20-35 s), not shifted
   by the measured rotation.  A seat slide sideways is treated the same way.

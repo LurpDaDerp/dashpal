@@ -338,7 +338,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         double usual = isfinite(cs->head_yaw) ? cs->head_yaw : c->yaw_ema;
         int yaw_ok = fabs(x->head_yaw) <= cfg->quality.max_head_yaw_deg ||
                      (fabs(x->head_yaw) <= cfg->quality.offaxis_head_yaw_deg &&
-                      fabs(usual) >= cfg->quality.max_head_yaw_deg - cfg->quality.offaxis_rel_deg &&
+                      fabs(usual) >= cfg->quality.offaxis_min_usual_deg &&
                       fabs(x->head_yaw - usual) <= cfg->quality.offaxis_rel_deg);
         quality = yaw_ok && eyes_ok && gaze_ok && light_ok && x->in_frame >= cfg->quality.min_in_frame_fraction ? DMS_Q_TRACKING
                                                                                                              : DMS_Q_HEAD_ONLY;
@@ -449,8 +449,8 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     out->gaze_pitch = gp;
 
     /* --- calibration */
-    /* frontal: the head near the driver's resting yaw (camera-relative until that is known) */
-    const double ref_yaw = isfinite(cs->head_yaw) ? cs->head_yaw : 0.0;
+    /* frontal: the head facing the camera - or, on an off-axis mount, near the driver's resting yaw */
+    const double ref_yaw = isfinite(cs->head_yaw) && fabs(cs->head_yaw) > cfg->calibration.frontal_head_yaw_deg ? cs->head_yaw : 0.0;
     int frontal = isfinite(x->head_yaw) && fabs(x->head_yaw - ref_yaw) <= cfg->calibration.frontal_head_yaw_deg;
     double ear_read = NAN, lid_read = NAN;
     if (frontal) {
@@ -508,6 +508,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         const double uw = cfg->calibration.uncalibrated_widen_deg;
         const int unconfirmed = cfg->calibration.widen_until_confirmed != 0.0 && cs->confirming;
         double widen = !calibrated || warmup || cs->unsettled || unconfirmed ? uw : 0.0;
+        if (ready) widen += cfg->calibration.tentative_widen_deg * (1.0 - cs->confidence);   /* eases off as confirmed */
         if (mode == DMS_G_HEAD) widen += uw;
         double ext_pos = c->left_sign > 0 ? ctx->ext_left_deg : ctx->ext_right_deg;
         double ext_neg = c->left_sign > 0 ? ctx->ext_right_deg : ctx->ext_left_deg;
@@ -572,7 +573,8 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
 
     /* --- distraction */
     const dms_gaze_view_t gview = {t, dt, mode, zone, category, zone >= 0 ? dms_zones_drain(&c->zm, zone) : DMS_DRAIN_NONE,
-                                   ry, rp, head_speed, calibrated, gap};
+                                   ry, rp, head_speed, calibrated, gap,
+                                   1.0 + cfg->calibration.tentative_budget_gain * (1.0 - cs->confidence), !cs->tentative};
     dms_distraction_update(&c->dis, cfg, &c->zm, &gview, ctx, ev);
     out->buffer_s = c->dis.buffer_s;
     out->buffer_max_s = c->dis.buffer_max_s;

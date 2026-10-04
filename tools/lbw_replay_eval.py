@@ -66,6 +66,8 @@ def evaluate(assumed_speed: float, sessions, inputs, recentre: bool = True) -> d
     per_alert = []
     other_alerts = []
     ready_after_face = []
+    err60, track_grid = [], []
+    no_centre60 = 0
     calib_t, centre_err, radii, track_err = [], [], [], []
     anchor_events = Counter()
     quality = Counter()
@@ -128,6 +130,28 @@ def evaluate(assumed_speed: float, sessions, inputs, recentre: bool = True) -> d
                 if w.sum() >= 50:
                     local = unit(near_v[w].mean(axis=0))
                     track_err.append(angular_distance_deg(angles_to_vector(o.centre_yaw, o.centre_pitch), local))
+        # engine-independent sampling: the centre at fixed times after the face appeared (60 s: whatever centre
+        # the engine has then; from 120 s on every 30 s: the tracking error on the same grid for every engine)
+        if face_t is not None and len(near_t):
+            grid = [face_t + 60.0] + [face_t + 120.0 + 30.0 * k for k in range(1000)]
+            gi = 0
+            for o in outs:
+                if gi >= len(grid):
+                    break
+                if o.t < grid[gi]:
+                    continue
+                w = np.abs(near_t - o.t) <= 90.0
+                ok = w.sum() >= 50
+                if ok:
+                    local = unit(near_v[w].mean(axis=0))
+                if gi == 0:
+                    if math.isfinite(o.centre_yaw) and ok:
+                        err60.append(angular_distance_deg(angles_to_vector(o.centre_yaw, o.centre_pitch), local))
+                    elif not math.isfinite(o.centre_yaw):
+                        no_centre60 += 1
+                elif ok and o.calibrated and math.isfinite(o.centre_yaw):
+                    track_grid.append(angular_distance_deg(angles_to_vector(o.centre_yaw, o.centre_pitch), local))
+                gi += 1
         cs = core.calibration.state
         if first_cal is not None:
             calib_t.append(first_cal)
@@ -155,6 +179,10 @@ def evaluate(assumed_speed: float, sessions, inputs, recentre: bool = True) -> d
                              "p90": round(float(np.percentile(centre_err, 90)), 2)} if centre_err else None,
         "tracking_error_deg": {"mean": round(float(np.mean(track_err)), 3), "median": round(float(np.median(track_err)), 3),
                                "p90": round(float(np.percentile(track_err, 90)), 3), "n": len(track_err)} if track_err else None,
+        "tracking_error_grid_deg": {"mean": round(float(np.mean(track_grid)), 3), "median": round(float(np.median(track_grid)), 3),
+                                    "p90": round(float(np.percentile(track_grid, 90)), 3), "n": len(track_grid)} if track_grid else None,
+        "centre_error_at_60s_deg": {"median": round(float(np.median(err60)), 2), "p90": round(float(np.percentile(err60, 90)), 2),
+                                    "max": round(max(err60), 2), "n": len(err60), "no_centre": no_centre60} if err60 else None,
         "anchor_events_per_hour": {k: round(v / hours, 2) for k, v in sorted(anchor_events.items())},
         "radius_deg": {"median": round(float(np.median(radii)), 2), "min": round(min(radii), 2), "max": round(max(radii), 2)} if radii else None,
         "audible_per_hour_total": round(total / hours, 3),
