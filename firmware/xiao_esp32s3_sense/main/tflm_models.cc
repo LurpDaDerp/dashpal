@@ -14,6 +14,10 @@
 #include "esp_log.h"
 #include "det_compact.h"
 #include "models_store.h"
+#include "tensorflow/lite/micro/arena_allocator/non_persistent_arena_buffer_allocator.h"
+#include "tensorflow/lite/micro/arena_allocator/persistent_arena_buffer_allocator.h"
+#include "tensorflow/lite/micro/memory_planner/greedy_memory_planner.h"
+#include "tensorflow/lite/micro/micro_allocator.h"
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_log.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
@@ -56,6 +60,11 @@ struct Net {
     uint8_t *arena = nullptr;
     size_t arena_bytes = 0;
     bool internal = false;
+    /* split arena (build_split): the activations / scratch part apart from the persistent part */
+    uint8_t *np_arena = nullptr;
+    size_t np_bytes = 0;
+    bool np_internal = false;
+    void *parts = nullptr;   /* SplitParts */
     /* compact models: output de-normalization (tools/student_train*.py norm.pt -> <model>.norm) */
     const float *mean = nullptr, *std = nullptr;
     int n_norm = 0;
@@ -105,13 +114,45 @@ bool build_resolver()
            s_resolver->AddQuantize() == kTfLiteOk && s_resolver->AddLogistic() == kTfLiteOk;
 }
 
+/* A MicroAllocator over two arenas whose buffer allocators this file owns (TFLM's own two-arena
+ * MicroAllocator::Create keeps them private), so the persistent and the non-persistent use can be read. */
+class SplitAllocator : public tflite::MicroAllocator {
+ public:
+  SplitAllocator(tflite::IPersistentBufferAllocator *p, tflite::INonPersistentBufferAllocator *np, tflite::MicroMemoryPlanner *planner)
+      : tflite::MicroAllocator(p, np, planner)
+  {
+  }
+  ~SplitAllocator() override {}
+  void operator delete(void *) {}   /* placement-constructed (SplitParts): never freed through delete */
+};
+
+struct SplitParts {
+  tflite::PersistentArenaBufferAllocator p;
+  tflite::NonPersistentArenaBufferAllocator np;
+  tflite::GreedyMemoryPlanner planner;
+  SplitAllocator alloc;
+  SplitParts(uint8_t *p_arena, size_t p_bytes, uint8_t *np_arena, size_t np_bytes)
+      : p(p_arena, p_bytes), np(np_arena, np_bytes), planner(), alloc(&p, &np, &planner)
+  {
+  }
+};
+
 void release(Net &net)
 {
     delete net.interp;
     net.interp = nullptr;
+    if (net.parts) {
+        static_cast<SplitParts *>(net.parts)->~SplitParts();
+        heap_caps_free(net.parts);
+        net.parts = nullptr;
+    }
     heap_caps_free(net.arena);
     net.arena = nullptr;
     net.arena_bytes = 0;
+    heap_caps_free(net.np_arena);
+    net.np_arena = nullptr;
+    net.np_bytes = 0;
+    net.np_internal = false;
 }
 
 /* One interpreter on a fresh arena of arena_bytes (internal RAM when asked and it fits); false
@@ -131,6 +172,37 @@ bool build(Net &net, size_t arena_bytes, bool internal)
     return true;
 }
 
+/* One interpreter on a split arena: the persistent part (tensor structs, quantization parameters, op
+ * data: read once per op) in PSRAM, the non-persistent part (activations and the kernels' scratch
+ * buffers, the per-invoke working set) in internal RAM when np_internal.  p_used / np_used (optional):
+ * what each part really uses.  false (everything released) if it does not fit. */
+bool build_split(Net &net, size_t p_bytes, size_t np_bytes, bool np_internal, size_t *p_used = nullptr, size_t *np_used = nullptr)
+{
+    const uint32_t psram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    net.parts = heap_caps_aligned_alloc(16, sizeof(SplitParts), psram);
+    net.arena = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, p_bytes, psram));
+    net.np_arena = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, np_bytes, np_internal ? (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : psram));
+    if (!net.parts || !net.arena || !net.np_arena) {
+        heap_caps_free(net.parts);
+        net.parts = nullptr;
+        release(net);
+        return false;
+    }
+    net.arena_bytes = p_bytes;
+    net.np_bytes = np_bytes;
+    net.np_internal = np_internal;
+    net.internal = false;
+    SplitParts *sp = new (net.parts) SplitParts(net.arena, p_bytes, net.np_arena, np_bytes);
+    net.interp = new tflite::MicroInterpreter(net.model, *s_resolver, &sp->alloc, nullptr, s_prof);
+    if (!net.interp || net.interp->AllocateTensors() != kTfLiteOk) {
+        release(net);
+        return false;
+    }
+    if (p_used) *p_used = static_cast<tflite::IPersistentBufferAllocator &>(sp->p).GetPersistentUsedBytes();
+    if (np_used) *np_used = static_cast<tflite::INonPersistentBufferAllocator &>(sp->np).GetNonPersistentUsedBytes();
+    return true;
+}
+
 /* An arena of this size can go to internal RAM: a free block holds it and APP_INTERNAL_RESERVE_BYTES
  * stay free in all (the heap is several regions: the reserve need not be in the same block). */
 bool internal_fits(size_t bytes)
@@ -143,7 +215,7 @@ bool internal_fits(size_t bytes)
  * arena that the host planner never sees.  A probe interpreter on a large PSRAM arena reports what
  * this build really uses; the arena is then reallocated at that size plus a margin - in internal
  * RAM when ``prefer_internal`` and it leaves APP_INTERNAL_RESERVE_BYTES free (~8 % faster). */
-bool load(Net &net, const char *name, bool prefer_internal, bool copy_to_psram)
+bool load(Net &net, const char *name, bool prefer_internal, bool copy_to_psram, bool split_ok = false)
 {
     models_entry_t entry;
     net.name = name;
@@ -177,6 +249,25 @@ bool load(Net &net, const char *name, bool prefer_internal, bool copy_to_psram)
     release(net);
     size_t arena_bytes = ((used + APP_TFLM_ARENA_MARGIN_BYTES) + 15) & ~(size_t)15;
     bool internal = prefer_internal && internal_fits(arena_bytes) && build(net, arena_bytes, true);
+    /* the whole arena does not fit in internal RAM: its per-invoke working set (activations + scratch)
+     * may - measure the two parts on a PSRAM split, then move the non-persistent one */
+    if (!internal && prefer_internal && split_ok) {
+        size_t p_used = 0, np_used = 0;
+        if (build_split(net, arena_bytes, arena_bytes, false, &p_used, &np_used)) {
+            release(net);
+            const size_t p_bytes = (p_used + 1024 + 15) & ~(size_t)15, np_bytes = (np_used + 512 + 15) & ~(size_t)15;
+            if (internal_fits(np_bytes) && build_split(net, p_bytes, np_bytes, true)) {
+                const TfLiteTensor *in = net.interp->input(0);
+                ESP_LOGI(TAG, "%s: split arena, activations + scratch %u KB in internal RAM (%u bytes used) + persistent %u KB in PSRAM (%u used), "
+                         "input %d x %d x %d %s", name, (unsigned)(np_bytes / 1024), (unsigned)np_used, (unsigned)(p_bytes / 1024), (unsigned)p_used,
+                         in->dims->data[1], in->dims->data[2], in->dims->data[3], in->type == kTfLiteInt8 ? "int8" : "NOT int8");
+                return in->type == kTfLiteInt8;
+            }
+            ESP_LOGW(TAG, "%s: activations + scratch %u bytes do not fit in internal RAM (largest block %u, free %u): one PSRAM arena", name,
+                     (unsigned)np_bytes, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        }
+    }
     if (!internal && !build(net, arena_bytes, false)) {
         ESP_LOGE(TAG, "%s: AllocateTensors failed on the right-sized %u-byte arena (probe used %u)", name, (unsigned)arena_bytes,
                  (unsigned)used);
@@ -268,7 +359,7 @@ extern "C" int tflm_models_init(void)
                  s_eye_closed ? "21 points + the eye-state head: P(closed) per eye" : "21 points, no eye-state head");
     }
     /* the gaze model's eye CNN (core 0): it takes the eye model's very crop */
-    if (!load(s_gaze, "egaze_eye_int8.tflite", true, true)) return -1;
+    if (!load(s_gaze, "egaze_eye_int8.tflite", true, true, true)) return -1;
     if (input_s2d(s_gaze, 32, 64) != input_s2d(s_eye, 32, 64)) {
         ESP_LOGE(TAG, "egaze_eye_int8.tflite: its input is not the eye model's 64 x 32 crop layout");
         return -1;
@@ -517,7 +608,7 @@ void bench_net(Net &net)
   for (int i = 0; i < s_prof->n; ++i)
     printf("{\"prof\":\"%s\",\"op\":%d,\"name\":\"%s\",\"cyc\":%" PRIu32 "}\n", net.name, i, s_prof->tags[i], s_prof->c1[i] - s_prof->c0[i]);
   printf("{\"prof_total\":\"%s\",\"ops\":%d,\"cyc\":%" PRIu32 ",\"ms\":%.2f,\"arena\":\"%s\"}\n", net.name, s_prof->n, total, total / 240000.0,
-         net.internal ? "internal" : "psram");
+         net.internal ? "internal" : net.np_internal ? "split (activations internal)" : "psram");
   fflush(stdout);
 }
 }  // namespace
