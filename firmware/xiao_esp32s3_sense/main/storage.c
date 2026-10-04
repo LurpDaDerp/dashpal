@@ -26,6 +26,7 @@
 #include "app_config.h"
 #include "cJSON.h"
 #include "config_edit.h"
+#include "esp_attr.h"
 #include "retention.h"
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
@@ -43,7 +44,17 @@ static const char *TAG = "storage";
 #define JOB_QUEUE_LEN 16
 #define WRITER_STACK 6144
 #define PATH_MAX_LEN 128
+/* The free-space walk (esp_littlefs_info -> lfs_fs_size traverses every block of the file system)
+ * reads the flash with the cache off: on a full flash with ~150 trips it took 3.5-6.3 s and slowed
+ * core 1's models enough to cost a 10-s window ~3-4 fps (measured, firmware 3.2).  So the writer
+ * makes room for the trip's bounded feature ring once at boot (TRIP_RESERVE_BYTES above
+ * min_free_bytes), and afterwards walks at most every SPACE_CHECK_US, only when the bytes written
+ * since the last walk (minus the log segments the bounded rings deleted) come within
+ * SPACE_WALK_MARGIN of the space left above min_free_bytes, or SPACE_WALK_MAX_US has passed. */
 #define SPACE_CHECK_US (60LL * 1000000)
+#define SPACE_WALK_MAX_US (15LL * 60 * 1000000)
+#define SPACE_WALK_MARGIN (48 * 1024)
+#define TRIP_RESERVE_BYTES (5u * 64u * 1024u)   /* trip_log.c's feature ring: 4 x 64 KB segments + the one being written */
 #define CONFIG_MAX_BYTES (32 * 1024)
 #define HEADER_MAX 512
 
@@ -79,6 +90,9 @@ static void (*s_hooks[MAX_HOOKS])(void);
 static volatile uint32_t s_dropped = 0, s_write_errors = 0, s_files_deleted = 0;
 static uint64_t s_total = 0, s_free = 0;
 static int64_t s_next_space_check_us = 0;
+/* PSRAM: internal RAM is so tight that 16 bytes of .bss moved the egaze arena out of it (boot step 7) */
+EXT_RAM_BSS_ATTR static int64_t s_next_space_walk_us;
+EXT_RAM_BSS_ATTR static volatile int64_t s_net_written;   /* bytes written minus ring segments deleted, since the last walk (writer task) */
 
 /* synchronous jobs: one at a time; a generation number lets a timed-out job be cancelled safely */
 static SemaphoreHandle_t s_sync_mutex = NULL, s_sync_done = NULL;
@@ -155,6 +169,7 @@ static int write_all(int fd, const uint8_t *p, size_t n)
     while (n) {
         ssize_t w = write(fd, p, n);
         if (w <= 0) return -1;
+        s_net_written += w;
         p += w;
         n -= (size_t)w;
     }
@@ -184,6 +199,8 @@ static int delete_oldest(void)
 
 static void manage_space(void)
 {
+    s_net_written = 0;
+    s_next_space_walk_us = esp_timer_get_time() + SPACE_WALK_MAX_US;
     update_space();
     for (int guard = 0; guard < 64 && s_free < s_cfg.min_free_bytes && delete_oldest(); ++guard) update_space();
     bool low = s_free < s_cfg.min_free_bytes / 2;
@@ -192,9 +209,24 @@ static void manage_space(void)
     s_low_space = low;
 }
 
+static void reserve_job(void *arg)
+{
+    (void)arg;
+    if (storage_make_room(TRIP_RESERVE_BYTES) != 0)
+        ESP_LOGW(TAG, "flash: %llu KB free, less than this trip's feature log may use (%u KB above the %u KB floor)",
+                 (unsigned long long)(s_free >> 10), (unsigned)(TRIP_RESERVE_BYTES >> 10), (unsigned)(s_cfg.min_free_bytes >> 10));
+    s_next_space_walk_us = esp_timer_get_time() + SPACE_WALK_MAX_US;
+}
+
+void storage_reserve_trip_space(void)
+{
+    if (s_mounted) storage_submit(reserve_job, NULL);
+}
+
 int storage_make_room(uint32_t bytes)
 {
     if (!s_mounted) return -1;
+    s_net_written = 0;
     update_space();
     for (int guard = 0; guard < 64 && s_free < bytes + s_cfg.min_free_bytes && delete_oldest(); ++guard) update_space();
     return s_free >= bytes + s_cfg.min_free_bytes ? 0 : -1;
@@ -267,7 +299,12 @@ static int log_open_segment(struct storage_log *l)
     /* a bounded log keeps only its newest keep_segments segments */
     if (l->keep_segments && l->seg >= l->keep_segments) {
         segment_path(l, l->seg - l->keep_segments, path, sizeof path);
-        if (unlink(path) == 0) s_files_deleted++;
+        struct stat old;
+        const int64_t old_bytes = stat(path, &old) == 0 ? (int64_t)old.st_size : 0;
+        if (unlink(path) == 0) {
+            s_files_deleted++;
+            s_net_written -= old_bytes;
+        }
     }
     return 0;
 }
@@ -596,9 +633,11 @@ static void writer_task(void *arg)
             j.fn(j.arg);
         }
         flush_logs(false);
-        if (esp_timer_get_time() >= s_next_space_check_us) {
-            s_next_space_check_us = esp_timer_get_time() + SPACE_CHECK_US;
-            manage_space();
+        const int64_t t2 = esp_timer_get_time();
+        if (t2 >= s_next_space_check_us) {
+            s_next_space_check_us = t2 + SPACE_CHECK_US;
+            const int64_t headroom = s_free > s_cfg.min_free_bytes ? (int64_t)(s_free - s_cfg.min_free_bytes) : 0;
+            if (t2 >= s_next_space_walk_us || s_net_written >= headroom - SPACE_WALK_MARGIN) manage_space();
         }
     }
 }

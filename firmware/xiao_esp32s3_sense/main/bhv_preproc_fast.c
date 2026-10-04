@@ -7,13 +7,20 @@
 
 #include "bhv_preproc.h"
 
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#define BHV_TABLE_ATTR EXT_RAM_BSS_ATTR   /* PSRAM (cached while the crop runs): internal RAM is the per-frame models' */
+#else
+#define BHV_TABLE_ATTR
+#endif
+
 /* bhv_preprocess, bit for bit, faster on the device: the gray of an RGB565 pixel as the sum of two
  * 256-entry tables (77 R + 150 G + 29 B splits into a high-byte and a low-byte part: R and G's top
  * bits from the high byte, G's low bits and B from the low byte), no per-sample bounds test when
  * the whole crop lies inside the frame (the usual case; otherwise the reference runs).
  * bench ("behavior" line) checks it against bhv_preprocess on the bench frame. */
 _Static_assert(BHV_SS == 4, "behavior_preprocess unrolls 4 samples per output pixel");
-static uint16_t s_gray_hb[256], s_gray_lb[256];
+BHV_TABLE_ATTR static uint16_t s_gray_hb[256], s_gray_lb[256];
 static int s_gray_ready = 0;
 
 static void gray_tables(void)

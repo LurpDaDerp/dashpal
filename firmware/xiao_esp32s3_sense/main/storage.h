@@ -98,6 +98,10 @@ bool storage_low_space(void);
 /* Writer task only: delete the oldest optional data until bytes + the reserve are free.  Returns 0
  * when that much is free, -1 when it cannot be made. */
 int storage_make_room(uint32_t bytes);
+/* Asynchronously (writer task) delete the oldest trips' files until this trip's bounded feature log
+ * fits above min_free_bytes: afterwards the slow free-space walk is rarely needed (storage.c).  Call
+ * once after the settings are loaded (a deletion pass can keep the writer busy for seconds). */
+void storage_reserve_trip_space(void);
 /* 1 when rel (relative to /data) is the current trip directory or inside it (not deletable) */
 int storage_is_current_trip(const char *rel);
 
