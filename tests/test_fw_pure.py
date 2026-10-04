@@ -1,5 +1,5 @@
-"""Host tests of the firmware's camera image-quality statistics (image_quality.c) and KY-012 buzzer rhythms
-(buzzer_pattern.c), loaded from ``firmware/host/build/libfw_pure.so`` with ctypes.
+"""Host tests of the firmware's camera image-quality statistics (image_quality.c), KY-012 buzzer rhythms
+(buzzer_pattern.c) and passive-buzzer tones (buzzer_tones.c), loaded from ``firmware/host/build/libfw_pure.so`` with ctypes.
 
 The library is (re)built on first use: the ``fw_pure`` CMake target when cmake is available
 (the ESP-IDF tools' cmake is found automatically), otherwise plain ``cc``."""
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["image_quality.c", "buzzer_pattern.c", "alert_sounds.c", "bhv_preproc.c", "bhv_preproc_fast.c", "bhv_rule.c"]
+SOURCES = ["image_quality.c", "buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "bhv_preproc.c", "bhv_preproc_fast.c", "bhv_rule.c"]
 CORE_INCLUDE = ROOT / "firmware/components/dms_core/include"
 
 
@@ -84,6 +84,15 @@ class BuzzerPlayer(ctypes.Structure):
                 ("level", U32)]
 
 
+class ToneNote(ctypes.Structure):
+    _fields_ = [("f0", ctypes.c_uint16), ("f1", ctypes.c_uint16), ("ms", ctypes.c_uint16)]
+
+
+SOUND_COUNT = 19
+TONE_MIN_HZ, TONE_MAX_HZ = 800, 4200            # buzzer_tones.h
+WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
+
+
 class FwPure(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -105,6 +114,13 @@ class FwPure(unittest.TestCase):
         lib.alerts_sound_is_critical.restype = ctypes.c_bool
         lib.alert_category_of.argtypes = [ctypes.c_int]
         lib.alert_category_of.restype = ctypes.c_int
+        lib.buzzer_tone_tick.argtypes = [ctypes.POINTER(BuzzerPlayer), U32]
+        lib.buzzer_tone_tick.restype = U32
+        for name in ("buzzer_tone_ms", "buzzer_tone_levels", "buzzer_tone_level_ms"):
+            getattr(lib, name).argtypes = [ctypes.c_int]
+            getattr(lib, name).restype = U32
+        lib.buzzer_tone_notes.argtypes = [ctypes.c_int, U32, ctypes.POINTER(ToneNote), U32]
+        lib.buzzer_tone_notes.restype = U32
         cls.lib = lib
 
     # --- KY-012 buzzer rhythms ----------------------------------------------------------------
@@ -151,6 +167,9 @@ class FwPure(unittest.TestCase):
 
     def test_critical_is_faster_than_warning_and_escalates(self):
         levels, p = self.play(CRITICAL, 12_000, loop=True)
+        self.check_critical_escalation(levels)
+
+    def check_critical_escalation(self, levels: np.ndarray) -> None:
         # each 2-s level beeps shorter and faster: 200/200, 150/100, 100/60, then 70/30 for good
         for t_s, (on, off) in zip((1, 3, 5, 7, 11), ((200, 200), (150, 100), (100, 60), (70, 30), (70, 30))):
             with self.subTest(t_s=t_s):
@@ -333,6 +352,194 @@ class FwPure(unittest.TestCase):
         allowed = {1, 2, 3, 4, 5, 6, 7, 8, 9, 44}           # XIAO header D0-D5, D7-D10
         for gpio in range(-1, 49):
             self.assertEqual(bool(self.lib.buzzer_gpio_ok(gpio)), gpio in allowed, gpio)
+
+    # --- passive buzzer tones (CONFIG_DMS_BUZZER_PASSIVE) ------------------------------------------
+    def tones(self, sound: int, ms: int, loop: bool = False) -> tuple[np.ndarray, BuzzerPlayer]:
+        """The tone (Hz, 0 = silent) of every 10-ms tick of the alerts task."""
+        p = BuzzerPlayer()
+        self.lib.buzzer_player_start(ctypes.byref(p), sound, int(loop))
+        return np.array([self.lib.buzzer_tone_tick(ctypes.byref(p), TICK) for _ in range(ms // TICK)], np.int64), p
+
+    def notes(self, sound: int, level: int = 0) -> list[tuple[int, int, int]]:
+        n = self.lib.buzzer_tone_notes(sound, level, None, 0)
+        buf = (ToneNote * max(n, 1))()
+        self.lib.buzzer_tone_notes(sound, level, buf, n)
+        return [(t.f0, t.f1, t.ms) for t in buf[:n]]
+
+    def pips(self, sound: int, level: int = 0) -> list[int]:
+        """The start pitch of every sounding note of one pass."""
+        return [f0 for f0, f1, _ in self.notes(sound, level) if f0 or f1]
+
+    def centres(self, sound: int, level: int = 0) -> list[float]:
+        """The mid pitch of every sounding note of one pass (a glide's centre)."""
+        return [(f0 + f1) / 2 for f0, f1, _ in self.notes(sound, level) if f0 or f1]
+
+    def test_passive_every_sound_has_tones(self):
+        for sound in range(1, SOUND_COUNT):
+            with self.subTest(sound=sound):
+                total = self.lib.buzzer_tone_ms(sound)
+                self.assertGreater(total, 0)
+                for level in range(self.lib.buzzer_tone_levels(sound)):
+                    for f0, f1, ms in self.notes(sound, level):
+                        self.assertEqual(ms % TICK, 0)                       # whole alerts-task ticks
+                        self.assertGreater(ms, 0)
+                        for f in (f0, f1):
+                            self.assertTrue(f == 0 or TONE_MIN_HZ <= f <= TONE_MAX_HZ, f)
+                        self.assertEqual(f0 == 0, f1 == 0)                   # a rest, or a tone all along
+                hz, p = self.tones(sound, 30_000)                            # one-shot: plays once, then stops
+                if not self.lib.alerts_sound_is_continuous(sound):
+                    self.assertEqual(p.sound, NONE)
+                    self.assertTrue(hz[:10].any() or sound == NONE)
+                    self.assertFalse(hz[-100:].any())
+        hz, p = self.tones(NONE, 200)
+        self.assertFalse(hz.any())
+        self.assertEqual(self.lib.buzzer_tone_ms(SOUND_COUNT), 0)
+
+    def test_passive_keeps_the_active_timing(self):
+        """Pitch on top of the owner's rhythms: the on/off envelope of the tones IS the active buzzer's."""
+        for sound in (CHIME, WARNING, SYSTEM, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
+                      DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY):
+            with self.subTest(sound=sound):
+                loop = bool(self.lib.alerts_sound_is_continuous(sound))
+                ms = 20_000 if loop else self.lib.buzzer_pattern_ms(sound) + 500
+                active, _ = self.play(sound, ms, loop=loop)
+                hz, _ = self.tones(sound, ms, loop=loop)
+                np.testing.assert_array_equal(hz > 0, active)
+                if not loop and sound != TEST:   # (the tier test's last tone pass keeps its 30-ms rest in the length)
+                    self.assertEqual(self.lib.buzzer_tone_ms(sound), self.lib.buzzer_pattern_ms(sound))
+        # tier 3 plays two tones per pass: the same beep lengths, gaps and escalation steps
+        hz, _ = self.tones(CRITICAL, 12_000, loop=True)
+        self.check_critical_escalation(hz > 0)
+
+    def test_passive_tone_design(self):
+        # looking away: two mid pips rising inside 1.8-2.2 kHz
+        dist = self.pips(DISTRACTION)
+        self.assertEqual(len(dist), 2)
+        self.assertTrue(1800 <= dist[0] < dist[1] <= 2200, dist)
+        # drowsy: a fast high staccato alternating pitch inside 2.7-3 kHz
+        drowsy = self.pips(DROWSY)
+        self.assertEqual(len(drowsy), 4)
+        self.assertTrue(all(2700 <= f <= 3000 for f in drowsy), drowsy)
+        self.assertTrue(drowsy[0] > drowsy[1] < drowsy[2] > drowsy[3], drowsy)
+        # no face: a low slow pulse around 1 kHz (a falling glide)
+        (f0, f1, ms), = [n for n in self.notes(NO_FACE) if n[0]]
+        self.assertTrue(900 <= f1 < f0 <= 1150 and ms == 450, (f0, f1, ms))
+        # unsafe behaviour: three descending pips
+        unsafe = self.pips(UNSAFE)
+        self.assertEqual(len(unsafe), 3)
+        self.assertTrue(unsafe[0] > unsafe[1] > unsafe[2], unsafe)
+        # detection ready: a rising major triad (4:5:6), boot an ascending arpeggio
+        ready = self.pips(READY)
+        self.assertEqual(len(ready), 3)
+        self.assertAlmostEqual(ready[1] / ready[0], 5 / 4, delta=0.01)
+        self.assertAlmostEqual(ready[2] / ready[0], 6 / 4, delta=0.01)
+        boot = self.pips(BOOT)
+        self.assertGreaterEqual(len(boot), 3)
+        self.assertEqual(boot, sorted(set(boot)))
+        # button: a soft tick, below the piezo's loud 2-4 kHz band
+        self.assertLess(max(self.pips(TAG_ACK)), 2000)
+        # eyes closed: a two-tone siren; tier 3 tones sit above the tier-2 ones
+        crit = self.pips(DROWSY_CRITICAL)
+        self.assertEqual(len(set(crit)), 2)
+        self.assertGreaterEqual(max(crit) - min(crit), 400)
+        mean = {s: np.mean(self.centres(s)) for s in (NO_FACE, DISTRACTION, UNSAFE, DROWSY, DROWSY_CRITICAL)}
+        self.assertLess(mean[NO_FACE], mean[DISTRACTION])
+        self.assertLess(mean[DISTRACTION], mean[DROWSY])
+        self.assertLess(mean[DISTRACTION], mean[UNSAFE])
+        self.assertLess(mean[DROWSY], np.mean(self.centres(DROWSY_CRITICAL, 3)))
+        # every kind of alert has its own pitch contour
+        kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM)
+        contours = [tuple(self.notes(s)) for s in kinds]
+        self.assertEqual(len(set(contours)), len(kinds))
+
+    def test_passive_warnings_rise_in_pitch_while_they_last(self):
+        for sound in (DISTRACTION, DROWSY, NO_FACE, UNSAFE):
+            with self.subTest(sound=sound):
+                self.assertEqual(self.lib.buzzer_tone_levels(sound), 3)
+                self.assertEqual(self.lib.buzzer_tone_level_ms(sound), WARNING_STEP_MS)
+                period = self.lib.buzzer_pattern_ms(sound)
+                hz, _ = self.tones(sound, 30_000, loop=True)
+                # the pitch of each pass (its first tick), the level latched when the pass starts
+                starts = np.arange(0, len(hz) - period // TICK, period // TICK)
+                first = [int(hz[i]) for i in starts]
+                expected = [self.pips(sound, min(i * period // WARNING_STEP_MS, 2))[0] for i in range(len(starts))]
+                self.assertEqual(first, expected)
+                self.assertLess(np.mean(self.centres(sound, 0)), np.mean(self.centres(sound, 1)))
+                self.assertLess(np.mean(self.centres(sound, 1)), np.mean(self.centres(sound, 2)))
+                # the one-shot advisory is the first level, once
+                once = {DISTRACTION: DISTRACTION_ONCE, DROWSY: DROWSY_ONCE, NO_FACE: NO_FACE_ONCE, UNSAFE: UNSAFE_ONCE}[sound]
+                self.assertEqual(self.lib.buzzer_tone_levels(once), 1)
+                self.assertEqual(self.pips(once), self.pips(sound, 0))
+
+    def test_passive_eyes_closed_escalates(self):
+        self.assertEqual(self.lib.buzzer_tone_levels(DROWSY_CRITICAL), 4)
+        self.assertEqual(self.lib.buzzer_tone_level_ms(DROWSY_CRITICAL), CRITICAL_STEP_MS)
+        hz, _ = self.tones(DROWSY_CRITICAL, 12_000, loop=True)
+        on = hz > 0
+        self.assertGreater(self.onsets(on[1000:1200]), self.onsets(on[:200]))           # faster ...
+        self.assertGreater(hz[1000:1200][on[1000:1200]].mean(), hz[:200][on[:200]].mean() + 200)   # ... and higher
+        # levels 0-1: steady two-tone pips; levels 2-3: every pip a rising chirp
+        for level in range(4):
+            sounding = [(f0, f1) for f0, f1, _ in self.notes(DROWSY_CRITICAL, level) if f0]
+            self.assertTrue(all((f1 > f0) == (level >= 2) for f0, f1 in sounding), (level, sounding))
+        chirp = hz[1000:1200]
+        runs = np.split(chirp, np.where(np.diff(chirp > 0))[0] + 1)
+        tones = [r for r in runs if r[0] > 0 and len(r) == 7]
+        self.assertTrue(tones and all(np.all(np.diff(r) > 0) for r in tones))           # rising inside each 70-ms chirp
+        # the tier-sounds siren alternates two tones and climbs with every level
+        for level in range(4):
+            a, b = self.pips(CRITICAL, level)
+            self.assertGreaterEqual(b - a, 400)
+            if level:
+                self.assertGreater(a, self.pips(CRITICAL, level - 1)[0])
+
+    def test_passive_beep_test_plays_every_sound(self):
+        test = self.notes(TEST_TYPES)
+
+        def contains(part):
+            return any(test[i:i + len(part)] == part for i in range(len(test) - len(part) + 1))
+
+        for sound in (BOOT, DISTRACTION, DROWSY, NO_FACE, UNSAFE, READY):
+            with self.subTest(sound=sound):
+                self.assertTrue(contains(self.notes(sound)[:-1] or self.notes(sound)))
+        self.assertTrue(contains(self.notes(TAG_ACK)))
+        for level in range(4):                                # the eyes-closed escalation, level by level
+            self.assertTrue(contains(self.notes(DROWSY_CRITICAL, level)), level)
+        for sound in (DISTRACTION, DROWSY, NO_FACE, UNSAFE):  # and each warning at its top level
+            self.assertTrue(contains(self.notes(sound, 2)[:-1]), sound)
+        total = self.lib.buzzer_tone_ms(TEST_TYPES)
+        self.assertLess(total, 25_000)
+        hz, p = self.tones(TEST_TYPES, total + 100)
+        self.assertEqual(p.sound, NONE)
+        self.assertFalse(hz[-10:].any())
+        # the tier-sounds test: the active test rhythm with the tier tones
+        tier = self.notes(TEST)
+        for sound in (CHIME, WARNING):
+            self.assertTrue(any(tier[i:i + len(self.notes(sound))] == self.notes(sound) for i in range(len(tier))), sound)
+        self.assertEqual(set(self.pips(CRITICAL, 0)) | set(self.pips(CRITICAL, 3)) <= set(f for f, _, _ in tier), True)
+
+    def test_passive_glide_is_linear(self):
+        hz, _ = self.tones(NO_FACE, 800, loop=True)
+        (f0, f1, ms), = [n for n in self.notes(NO_FACE) if n[0]]
+        expected = [f0 - (f0 - f1) * t // ms for t in range(0, ms, TICK)]   # C integer division (towards zero) of a falling glide
+        self.assertEqual(hz[:ms // TICK].tolist(), expected)
+        self.assertFalse(hz[ms // TICK:].any())
+
+    def test_passive_variant_switch(self):
+        """The Kconfig choice, the sdkconfig fragments and the release names stay in step."""
+        fw = ROOT / "firmware/xiao_esp32s3_sense"
+        kconfig = (fw / "main/Kconfig.projbuild").read_text()
+        self.assertIn("default DMS_BUZZER_ACTIVE", kconfig)       # today's firmware unless asked
+        self.assertIn("config DMS_BUZZER_PASSIVE", kconfig)
+        self.assertIn("CONFIG_DMS_BUZZER_PASSIVE=y", (fw / "sdkconfig.buzzer_passive").read_text())
+        self.assertIn("CONFIG_DMS_BUZZER_ACTIVE=y", (fw / "sdkconfig.buzzer_active").read_text())
+        self.assertNotIn("DMS_BUZZER", (fw / "sdkconfig.defaults").read_text())
+        cam = (fw / "main/camera_xiao.c").read_text()
+        cfg = (fw / "main/app_config.h").read_text()
+        self.assertIn("LEDC_TIMER_0", cam)
+        self.assertIn("LEDC_CHANNEL_0", cam)
+        self.assertIn("#define APP_BUZZER_LEDC_TIMER 1", cfg)    # not the camera's XCLK timer / channel
+        self.assertIn("#define APP_BUZZER_LEDC_CHANNEL 1", cfg)
 
     # --- image quality ----------------------------------------------------------------------
     @staticmethod

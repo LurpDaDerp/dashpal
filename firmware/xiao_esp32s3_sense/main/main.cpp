@@ -54,7 +54,15 @@
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 3.2 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0, compact detector, ~17.5 fps tracked; KY-012 buzzer, on-board flash, USB viewer, HIL replay)"
+/* the buzzer variant (main/Kconfig.projbuild): the active (KY-012) or the passive-buzzer firmware */
+#if APP_BUZZER_FW_PASSIVE
+#define BUZZER_FW_TXT "passive"
+#define BUZZER_BANNER "passive buzzer (PWM tones)"
+#else
+#define BUZZER_FW_TXT "active"
+#define BUZZER_BANNER "KY-012 buzzer"
+#endif
+#define FIRMWARE_VERSION "dms-core 3.2 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0, compact detector, ~17.5 fps tracked; " BUZZER_BANNER ", on-board flash, USB viewer, HIL replay)"
 
 EXT_RAM_BSS_ATTR static app_settings_t s_settings;
 static dms_core_t *s_core = nullptr;
@@ -233,11 +241,11 @@ static void handle_commands(double t)
             storage_get_stats(&ss); clips_get_stats(&cs);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
                    "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,"
-                   "\"sensor_mode\":\"camera_only\",\"buzzer_gpio\":%d,\"muted\":%d,\"clips\":%u,"
+                   "\"sensor_mode\":\"camera_only\",\"buzzer_gpio\":%d,\"buzzer_fw\":\"%s\",\"buzzer_drive\":\"%s\",\"muted\":%d,\"clips\":%u,"
                    "\"temp\":%.1f,\"reset\":\"%s\",\"wake\":\"%s\"}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
-                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), s_muted ? 1 : 0,
+                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), BUZZER_FW_TXT, alerts_buzzer_drive(), s_muted ? 1 : 0,
                    (unsigned)cs.clips_written, power_temperature_c(),
                    power_reset_reason_str(), power_wakeup_cause_str());
             break;
@@ -922,7 +930,7 @@ extern "C" void app_main(void)
     alerts_set_typed(dev->alert_sounds != 0);
     alert_sounds_init(&s_alert_sounds, dev->alert_sounds);
     alert_sounds_set_ready_beep(&s_alert_sounds, s_settings.engine.alerts.calib_done_beep != 0.0);
-    if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0) != 0) ESP_LOGW(TAG, "alerts unavailable");
+    if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0, dev->buzzer_type) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");
 

@@ -1,4 +1,5 @@
-/* Driver-facing outputs: the KY-012 active buzzer (four alert tiers + system sounds), the built-in
+/* Driver-facing outputs: the buzzer (the KY-012 active one, or a passive one on the passive firmware
+ * variant: alert tiers or one sound per kind of alert, + system sounds), the built-in
  * LED patterns and the BOOT button, all run by one 100 Hz task on core 0.  Every call here is
  * non-blocking and safe from any task. */
 #ifndef ALERTS_H
@@ -9,7 +10,8 @@
 extern "C" {
 #endif
 
-/* Rhythms in buzzer_pattern.c; the KY-012 has one fixed tone, so only the rhythm differs. */
+/* Rhythms in buzzer_pattern.c (the KY-012 has one fixed tone, so only the rhythm differs); a
+ * passive buzzer plays each with its own pitches (buzzer_tones.c, the same timing). */
 typedef enum {
     SOUND_NONE = 0,
     SOUND_CHIME,      /* tier 1 advisory: one 150-ms beep */
@@ -54,9 +56,14 @@ typedef enum { BUTTON_NONE = 0, BUTTON_SHORT, BUTTON_LONG } button_event_t;
 
 /* Built-in LED (GPIO21), BOOT button (GPIO0) and the buzzer signal pin (buzzer_gpio, -1 = no
  * buzzer, otherwise a pin buzzer_gpio_ok() accepts; active_low for a module that sounds when its
- * pin is LOW).  Returns 0, or -1 when the task could not start. */
-int alerts_init(int buzzer_gpio, bool buzzer_active_low);
+ * pin is LOW; buzzer_type: device.buzzer_type, 0 active = on/off, 1 passive = PWM tones on the
+ * passive firmware variant, 50 Hz clicks on the active one).  Returns 0, or -1 when the task could
+ * not start. */
+int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type);
 int alerts_buzzer_gpio(void);   /* -1 = none */
+/* How the pin is driven: "none", "on-off" (active buzzer), "tones" (passive, PWM), "click" (passive
+ * buzzer on the active firmware). */
+const char *alerts_buzzer_drive(void);
 
 /* The sounds alerts_set_continuous takes (WARNING / CRITICAL and the continuous typed sounds), and
  * the tier-3 ones among them (nothing else is heard while they play). */
@@ -88,7 +95,8 @@ void alerts_set_led(led_mode_t mode);
  * released between 1 and 3 s is ignored.  Poll from the pipeline loop between frames. */
 button_event_t alerts_button_poll(void);
 
-/* Silence the buzzer, turn the LED off, and hold both pins in that state through deep sleep. */
+/* Silence the buzzer (a passive buzzer's PWM stopped, the pin back to a plain GPIO), turn the LED
+ * off, and hold both pins in that state through deep sleep. */
 void alerts_prepare_sleep(void);
 
 #ifdef __cplusplus
