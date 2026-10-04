@@ -247,10 +247,13 @@ class FwPure(unittest.TestCase):
         lib = self.lib
 
         class State(ctypes.Structure):
-            _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double)]
+            _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double),
+                        ("ready_beep", ctypes.c_int)]
 
         lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int]
         lib.alert_sounds_init.restype = None
+        lib.alert_sounds_set_ready_beep.argtypes = [ctypes.POINTER(State), ctypes.c_int]
+        lib.alert_sounds_set_ready_beep.restype = None
         lib.alert_sounds_select.argtypes = [ctypes.POINTER(State), ctypes.POINTER(Output), ctypes.c_double,
                                             ctypes.POINTER(ctypes.c_int), ctypes.c_int * 4]
         lib.alert_sounds_select.restype = ctypes.c_int
@@ -301,6 +304,26 @@ class FwPure(unittest.TestCase):
         # calibration done: the detection-ready sound (tiers: the system beep)
         self.assertEqual(step(typed, 16.0, SND_NONE, events=["CALIBRATED"]), (NONE, [READY]))
         self.assertEqual(step(tiers_mode, 16.0, SND_NONE, events=["CALIBRATED"]), (NONE, [SYSTEM]))
+        # alerts.calib_done_beep = 0: detection ready is silent in both modes; everything else unchanged
+        self.assertEqual(typed.ready_beep, 1)                 # the default (dms/config.py AlertConfig.calib_done_beep)
+        lib.alert_sounds_set_ready_beep(ctypes.byref(typed), 0)
+        lib.alert_sounds_set_ready_beep(ctypes.byref(tiers_mode), 0)
+        self.assertEqual(step(typed, 17.0, SND_NONE, events=["CALIBRATED"]), (NONE, []))
+        self.assertEqual(step(tiers_mode, 17.0, SND_NONE, events=["CALIBRATED"]), (NONE, []))
+        self.assertEqual(step(typed, 18.0, SND_NONE, chime=1, events=["CALIBRATED", "PHONE_PATTERN"]), (NONE, [UNSAFE_ONCE]))
+        self.assertEqual(step(typed, 19.0, SND_WARNING, events=["CALIBRATED", "LONG_GLANCE"]), (DISTRACTION, []))
+        lib.alert_sounds_set_ready_beep(ctypes.byref(typed), 1)
+        self.assertEqual(step(typed, 20.0, SND_NONE, events=["CALIBRATED"]), (NONE, [READY]))
+
+    def test_calib_done_beep_default_matches_engine(self):
+        """The firmware's default (ready beep on) is the engine config's alerts.calib_done_beep default."""
+        from dms.config import DmsConfig
+        self.assertTrue(DmsConfig().alerts.calib_done_beep)
+        gen = (ROOT / "firmware/components/dms_core/src/dms_config_gen.c").read_text()
+        self.assertIn("cfg->alerts.calib_done_beep = 1.0;", gen)
+        main = (ROOT / "firmware/xiao_esp32s3_sense/main/main.cpp").read_text()
+        self.assertEqual(main.count("alert_sounds_set_ready_beep(&s_alert_sounds, s_settings.engine.alerts.calib_done_beep"),
+                         main.count("alert_sounds_init(&s_alert_sounds"))   # every (re)init applies the flag
 
     def test_buzzer_pins(self):
         allowed = {1, 2, 3, 4, 5, 6, 7, 8, 9, 44}           # XIAO header D0-D5, D7-D10
@@ -370,6 +393,7 @@ class FwPure(unittest.TestCase):
         self.assertAlmostEqual(mean, 125.0, places=4)
         self.assertEqual(self.stats(img, (50, 0, 60, 10))[0], 0)   # outside the frame
         self.assertEqual(self.stats(img, (10, 10, 10, 20))[0], 0)  # empty box
+
 
 
 if __name__ == "__main__":

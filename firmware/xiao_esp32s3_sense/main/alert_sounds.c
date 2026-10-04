@@ -54,7 +54,10 @@ void alert_sounds_init(alert_sounds_t *a, int typed)
     a->typed = typed != 0;
     a->warn_type = -1;
     a->fatigue_until = -INFINITY;
+    a->ready_beep = 1;
 }
+
+void alert_sounds_set_ready_beep(alert_sounds_t *a, int on) { a->ready_beep = on != 0; }
 
 static sound_t continuous_of(alert_category_t c)
 {
@@ -92,8 +95,8 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
     int chimed = 0;
     for (int i = 0; i < out->n_events; ++i) {
         const dms_event_t *e = &out->events[i];
-        if (e->type == DMS_EV_CALIBRATED) {
-            n_once = add_once(once, n_once, a->typed ? SOUND_READY : SOUND_SYSTEM);
+        if (e->type == DMS_EV_CALIBRATED) {   /* detection ready: a dev / diagnostic beep (alerts.calib_done_beep) */
+            if (a->ready_beep) n_once = add_once(once, n_once, a->typed ? SOUND_READY : SOUND_SYSTEM);
             continue;
         }
         if (!e->audible) continue;

@@ -644,6 +644,7 @@ static void backend_task(void *arg)
             dms_core_reset(s_core);
             dms_frontend_reset(s_fe);
             alert_sounds_init(&s_alert_sounds, s_settings.device.alert_sounds);
+            alert_sounds_set_ready_beep(&s_alert_sounds, s_settings.engine.alerts.calib_done_beep != 0.0);
             s_fin.last_summary_t = f->t;
             s_fin.status_t = s_fin.status_window_t = f->t;   /* the status window restarts on the new clock */
             s_fin.status_frames = 0;
@@ -862,6 +863,7 @@ extern "C" void app_main(void)
     alerts_set_muted(s_muted);   /* before the task starts: a shadow-mode boot never beeps */
     alerts_set_typed(dev->alert_sounds != 0);
     alert_sounds_init(&s_alert_sounds, dev->alert_sounds);
+    alert_sounds_set_ready_beep(&s_alert_sounds, s_settings.engine.alerts.calib_done_beep != 0.0);
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");

@@ -33,9 +33,13 @@ typedef struct {
     int typed;                /* device.alert_sounds */
     int warn_type;            /* the event that started the current tier-2 distraction warning (-1 none) */
     double fatigue_until;     /* a drowsy tier-2 warning sounds until then */
+    int ready_beep;           /* the engine's alerts.calib_done_beep: sound the detection-ready beep on CALIBRATED */
 } alert_sounds_t;
 
+/* typed: device.alert_sounds; the ready beep starts on (alerts.calib_done_beep's default) */
 void alert_sounds_init(alert_sounds_t *a, int typed);
+/* alerts.calib_done_beep: 0 = CALIBRATED (detection ready) plays no sound */
+void alert_sounds_set_ready_beep(alert_sounds_t *a, int on);
 
 /* From one engine step: the continuous sound to request (SOUND_NONE stops) and the one-shots to
  * queue now (at most ALERT_SOUNDS_MAX_ONCE, the count returned).  warning_beeps_s: the engine's
