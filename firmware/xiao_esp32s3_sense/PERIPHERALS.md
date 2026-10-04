@@ -10,7 +10,7 @@ Follow [the installation guide](README.md#3-flash-the-firmware).
 | Camera | Face detection, 478 landmarks, gaze direction, head pose, eye/mouth features, image quality and event clips |
 | ESP32-S3 + 8 MB PSRAM | All inference and decision rules locally |
 | 8 MB flash | Firmware, models, settings, logs and clips; same partition layout |
-| **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per kind of alert (or per tier), plus boot / detection-ready / button sounds |
+| **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per kind of alert (or per tier), plus boot / detection-ready / button sounds. A passive buzzer instead needs the passive firmware variant ([below](#passive-buzzer-optional-firmware-variant)): the same rhythms with a pitch per alert |
 | GPIO21 user LED, active low | Status patterns; solid while an alert sounds |
 | GPIO0 BOOT button | Short press tags an alert; 3-s press recalibrates; wake after explicit sleep |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
@@ -70,6 +70,123 @@ it at every reset, which would chirp the buzzer. `device.buzzer_gpio -1` disable
 same name, usually with a transistor): `set device.buzzer_active_low true`, reboot. Such a board may
 sound for the ~1 s between reset and firmware start, before the pin is configured.
 
+## Passive buzzer (optional firmware variant)
+
+A **passive** buzzer has no oscillator of its own: a steady level on its pin only clicks. The
+firmware has to put the tone on the pin itself, so a passive buzzer needs the **passive firmware
+variant** (`CONFIG_DMS_BUZZER_PASSIVE`, image `dms_xiao_esp32s3_sense_passive.bin`). That variant
+drives the pin with a 50 % square wave from the LEDC peripheral at the note's frequency (low-speed
+timer 1 / channel 1; the camera's XCLK config names timer 0 / channel 0). Every alert then gets its
+own pitch and contour on top of the rhythm. Telling the two apart: an active buzzer beeps on its own
+when connected straight to 3V3 and GND; a passive one only clicks. Many passive buzzers have no
+sealed sticker and their coil measures 16–42 Ω.
+
+**Which firmware for which buzzer.** The variant is chosen when the firmware is built (README
+section 11) or flashed (`flash.sh <port> passive`, `flash.bat COMx passive`, or the second button of
+the browser installer). `python tools/dms_device.py stats` reports `"buzzer_fw":"active"|"passive"`
+(the variant) and `"buzzer_drive"` (how the pin is driven right now). The setting
+`device.buzzer_type` (`active` / `passive`, or 0 / 1) says which buzzer is wired; its default is the
+variant's own type, so it normally stays unset.
+
+| firmware | buzzer wired | `buzzer_drive` | result |
+|---|---|---|---|
+| active (default) | KY-012 active | `on-off` | the rhythms below, one fixed tone |
+| active | passive, `device.buzzer_type passive` | `click` | **only a quiet 50 Hz buzz** (the pin toggles every 10 ms while a beep is on), and the boot log says to flash the passive variant. Without the setting a passive buzzer stays **silent** apart from a click at each edge |
+| passive | passive (default) | `tones` | the tones below |
+| passive | KY-012 active, `device.buzzer_type active` | `on-off` | exactly the active firmware's rhythms |
+| passive | KY-012 active, setting left at its default | `tones` | still audible: the square wave switches the active buzzer's own tone on and off, so it beeps with a rougher sound |
+
+The only silent combination is a passive buzzer on the active firmware with the setting unset.
+Run `beep` after changing the buzzer or the firmware: the reply names `buzzer_drive`.
+
+### Passive buzzer wiring
+
+The ESP32-S3's GPIOs are 3.3 V only. Each pin can source about 40 mA at its strongest drive setting
+(IOH at VOH ≥ 2.64 V) and sink 28 mA (IOL at 0.495 V). Plan for **≤ 20 mA per pin** (the default
+drive, which the passive variant uses). The XIAO's `3V3` pin comes from the on-board regulator and
+`5V` is the USB supply (VBUS).
+
+**Piezo element** (a bare disc, or a "passive piezo buzzer" with two leads; capacitive, no coil):
+drive it directly.
+
+```
+D0 (GPIO1) ──[ 100–220 Ω ]──┬── piezo (+)
+                            │
+GND ────────────────────────┴── piezo (−)
+```
+
+The series resistor limits the current spikes that charge and discharge the piezo's capacitance
+(about 10–30 nF). Average current is under 1 mA. Piezo elements are loudest at 2–4 kHz, where the
+alert tones sit.
+
+**Magnetic passive buzzer** (a small round buzzer with a coil, 16–42 Ω, typically "3–5 V passive",
+resonance about 2.3–2.7 kHz) or a **KY-006**-style module: it draws 30–100 mA, more than a GPIO
+should source. Switch it with a small NPN transistor:
+
+```
+                 3V3 (or 5V: louder) ──┬──────────┐
+                                       │          │
+                               buzzer (+)    1N4148 (cathode to +)
+                               buzzer (−)         │
+                                       ├──────────┘
+                                       │
+D0 (GPIO1) ──[ 1 kΩ ]──┬──── base   collector
+                       │      NPN: 2N2222 / S8050 / BC337 / MMBT3904
+                  [ 10 kΩ ]   emitter
+                       │          │
+GND ───────────────────┴──────────┘
+```
+
+* 1 kΩ base resistor: (3.3 − 0.7) V / 1 kΩ ≈ 2.6 mA from the pin, enough to saturate the transistor
+  for up to about 100 mA.
+* 10 kΩ base pull-down keeps the transistor off while the pin floats during reset and boot. A
+  passive buzzer cannot sound from a steady level anyway, so it never chirps at power-up.
+* Flyback diode across the coil (1N4148 or 1N5819, cathode to `+`) absorbs the coil's turn-off spike.
+* From `5V`, a 16 Ω coil can draw about 280 mA. Add 22–47 Ω in series with the buzzer, or stay on `3V3`.
+* With this NPN wiring the pin is active high: leave `device.buzzer_active_low` false. A module with
+  a PNP transistor that sounds while its pin is LOW needs `device.buzzer_active_low true` (the PWM
+  output is then inverted, and silence holds the pin HIGH).
+
+**Pins.** The same header pins as the KY-012 (`device.buzzer_gpio`, D0 by default). D6 stays
+refused: the boot ROM's serial output on it would chirp a passive buzzer too. Avoid D2 (GPIO3, a
+strapping pin) for a transistor stage. For sleep, the PWM is stopped and the pin is held at its
+"off" level.
+
+### Passive tones
+
+Defined in `main/buzzer_tones.c` and tested on the host by `tests/test_fw_pure.py`. Where the
+active buzzer has a rhythm, the tones keep its on/off timing exactly and add pitch:
+
+| sound | notes (Hz, ms) | escalation |
+|---|---|---|
+| looking away | 1900 / 100, rest 100, 2200 / 100, rest 1500 (rising pair) | 2100/2450 after 4 s, 2300/2700 after 8 s |
+| drowsy | (3000 / 70, rest 60, 2700 / 70, rest 60) × 2, the last rest 500: a jittery hi-lo staccato | 3150/2800 after 4 s, 3300/2900 after 8 s |
+| eyes closed / no response | the staccato as a wide two-tone siren 2800/3300, pause 500 | every 2 s: 2900/3400 with pause 300; rising chirps 2600→3600 with pause 150; chirps 2800→3900 with pause 60 |
+| no face | 1100→950 glide over 450, rest 350 (a low falling "boop", deliberately quiet off resonance) | 1300→1100 after 4 s, 1600→1350 after 8 s |
+| unsafe behaviour (phone) | 2900, 2500, 2100 / 100 each, rests 100, rest 1500 ("no-no-no") | 3100/2700/2300 after 4 s, 3300/2900/2500 after 8 s |
+| detection ready | C7 2093 / 80, rest 80, E7 2637 / 80, rest 80, G7 3136 / 400 (major chord upwards) | |
+| boot | G6 1568, C7 2093, E7 2637 / 60 each, G7 3136 / 120, rests 30 | |
+| button | 1400 / 40, rest 80, 1800 / 40 (soft: below the loud band) | |
+| tier 1 / 2 / 3 (`alert_sounds 0`) | chime 2600→2350 / 150; warning 2400 / 150, rest 100, 2900 / 150, rest 600; critical two-tone 2800/3300 | critical every 2 s: 2900/3400, 3000/3500, 3100/3600, with the active buzzer's faster rhythm |
+| `beep` | typed: every sound above, each warning also at its top level, eyes closed through all four levels (~21 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
+
+The tier-2 warnings escalate only in pitch, so their timing stays as specified. The level is read
+at the start of each set, so a set is never cut off part-way.
+
+**Why these pitches.**
+
+* Loudness: small passive buzzers are loudest near resonance (2–4 kHz for piezos, about 2.3–2.7 kHz
+  for magnetic ones). The ear is also most sensitive at 2–5 kHz (ISO 226), and cabin noise sits
+  mostly below 1 kHz, so the alerts use 2–3.6 kHz.
+* Upper limit: nothing goes above about 3.9 kHz, where age-related hearing loss begins.
+* Urgency: warning-design studies (Edworthy, Loxley & Dennis 1991; Hellier, Edworthy & Dennis 1993;
+  IEC 60601-1-8 alarm melodies) find that perceived urgency rises with pitch, pulse rate and wide or
+  irregular pitch movement. So drowsiness sits above distraction, and eyes-closed climbs and speeds
+  up into chirps. No face is low and calm, because it reports a device state rather than an
+  intervention.
+* Recognition: each alert has its own contour (rising, alternating, falling, descending, chord), so
+  the driver can tell them apart without looking.
+
 ## Not used
 
 No GPS, IMU, external LED, IR light, microSD card or other addon is supported. The built-in
@@ -80,7 +197,7 @@ The camera cannot measure vehicle speed or determine whether the car is parked. 
 stays active while powered and uses the conservative 3-second default look-away budget.
 No automatic parked sleep, motion wake, turn-based adjustment or wall-clock night multiplier is
 applied. Use `sleep` over USB explicitly; press BOOT or RESET to resume. Use the button while parked.
-During sleep the buzzer pin is held off.
+During sleep the buzzer pin is held off (a passive buzzer's PWM stopped first).
 
 Alerts sound on the buzzer, show on the built-in LED and are recorded in USB event lines and flash
 logs. `mute` / `shadow_mode` silence the buzzer and the LED alert indication while every alert is

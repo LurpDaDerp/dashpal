@@ -49,6 +49,13 @@ LED (GPIO21), and the on-board BOOT button (GPIO0). If the buzzer is on another 
 `device.buzzer_gpio` (section 4). See [`PERIPHERALS.md`](PERIPHERALS.md) for the wiring, the pin
 choices and every buzzer sound.
 
+**Passive buzzer instead of the KY-012?** A passive buzzer (no oscillator of its own) needs the
+**passive firmware variant**, which drives the pin with PWM tones: a piezo element goes directly on
+D0 through 100–220 Ω, and a magnetic buzzer goes through a small NPN transistor
+([wiring and tones](PERIPHERALS.md#passive-buzzer-optional-firmware-variant)). Flash that variant
+with `flash.sh <port> passive` / `flash.bat COMx passive`, or build it as in section 11. The
+standard firmware only clicks a passive buzzer.
+
 ## 3. Flash the firmware
 
 The release is one merged image: bootloader, partition table, application and the models
@@ -157,6 +164,7 @@ refused. Device settings:
 | `log_features`, `serial_frames` | on, on | the feature log; the per-frame JSON on USB |
 | `buzzer_gpio` | 1 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
 | `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
+| `buzzer_type` | the firmware variant's | `active` (0): on/off rhythms for an active buzzer; `passive` (1): PWM tones, passive firmware variant only (on the active firmware a passive buzzer only gets 50 Hz clicks). Normally left unset ([table](PERIPHERALS.md#passive-buzzer-optional-firmware-variant)) |
 | `alert_sounds` | 1 | 1: one rhythm per kind of alert (looking away, drowsy, no face, unsafe behaviour, detection ready); 0: one per tier |
 | `behavior` | 1 | the phone-at-ear model (~1.25 Hz on core 0, only with a face): PHONE_HANDHELD, a tier-1 advisory with the "unsafe behaviour" rhythm; 0 = off |
 | `behavior_margin_q` | 32 | its hit margin in int8 logit steps: 32 strict (no false alerts on 10.8 h of held-out video), 12 balanced (higher recall; only after a shadow-mode check on your own driving) |
@@ -522,6 +530,10 @@ where it stopped.
   that `-` goes to GND; `stats` shows `"muted":1` when `mute` / `shadow_mode` is on.
 * **Buzzer sounds all the time and goes quiet on alerts** — a low-trigger board:
   `set device.buzzer_active_low true`, reboot.
+* **A passive buzzer only clicks or stays silent** — it needs the passive firmware variant:
+  `stats` shows `"buzzer_fw":"active"` on the standard firmware. Flash
+  `flash.sh <port> passive` (section 11 builds it). With `"buzzer_drive":"tones"` and still no sound,
+  check the transistor stage (PERIPHERALS.md).
 * **LED "monitoring limited" all the time** — the face is too dark (use adequate visible cabin light), the
   camera is too far off-axis (> 40° from the face), or dark sunglasses.
 * **No logs / clips** — `stats` shows `"storage":0` when the storage partition could not be mounted
@@ -544,6 +556,24 @@ idf.py -B build build                           # app + bootloader + partition t
 python ../../tools/build_models_partition.py    # models partition (int8 models + gazenet_weights_f16.bin)
 python ../../tools/release_firmware.py          # -> firmware/release/: images, flash_args.txt, merged image (same shell: needs esptool)
 ```
+
+**Two firmware variants, one per buzzer type** (`main/Kconfig.projbuild`, menuconfig "Driver monitor
+(DMS)" → "Buzzer type"). The default, `CONFIG_DMS_BUZZER_ACTIVE`, is the KY-012 active-buzzer
+firmware above. `CONFIG_DMS_BUZZER_PASSIVE` drives a passive buzzer with LEDC PWM tones. Build it into
+its own directory with its own sdkconfig, so the default build is untouched:
+```
+idf.py -B build_passive -D SDKCONFIG=build_passive/sdkconfig \
+       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.buzzer_passive" build
+python ../../tools/release_firmware.py --buzzer passive   # -> dms_xiao_esp32s3_sense_passive.bin, ..._passive_merged.bin,
+                                                          #    flash_args_passive.txt, release_manifest_passive.json
+```
+`release_firmware.py` checks that the build directory was configured for the variant it is asked
+for (default directories: `build/` active, `build_passive/` passive). Both variants share the
+bootloader, partition table and models partition, so flashing either keeps settings and logs. The
+fragments `sdkconfig.buzzer_active` / `sdkconfig.buzzer_passive` differ only in that one option. The
+passive variant uses about 0.5 KB more internal RAM (the IDF LEDC driver's IRAM functions and
+state). The active variant has no LEDC code, and its internal RAM is identical to before the variants
+existed.
 After changing any threshold's default in `dms/config.py`, the event vocabulary or the face
 geometry: `python tools/gen_config_header.py`.  Verification on the host:
 `python -m unittest discover -s tests` (rule edges, Python ↔ C engine parity, front-end parity, gaze
