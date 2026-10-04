@@ -1,4 +1,5 @@
 {
+  "buzzer": "active",
   "flash_mode": "dio",
   "flash_freq": "80m",
   "flash_size": "8MB",
@@ -15,8 +16,8 @@
     },
     "dms_xiao_esp32s3_sense.bin": {
       "offset": "0x10000",
-      "bytes": 877152,
-      "sha256": "502787510d59692cde854eedb1e0e62cb6c7473d4c633e6b1453881cf0f7c138"
+      "bytes": 878416,
+      "sha256": "df4b3d207b4cb8abc1f3e6c34675cfda9c7bf7e5ce5fab8c6d374672942535f5"
     },
     "models_partition.bin": {
       "offset": "0x110000",
@@ -28,6 +29,6 @@
     "file": "dms_xiao_esp32s3_sense_merged.bin",
     "offset": "0x0",
     "bytes": 2438128,
-    "sha256": "f33376e77fbbe36d3cddc1a457ff52ced07d59506868a3b32f25d986497bf68f"
+    "sha256": "d629f91bba3d2a0ccb0c49a79e3f7dfbe12f5ccebec984ef0d32d5b5f83eb3e1"
   }
 }
