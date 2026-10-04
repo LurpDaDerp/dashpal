@@ -37,9 +37,14 @@ def requested_names() -> set[str]:
     return names
 
 
+# loaded only when the partition lacks the preferred file (tflm_models.cc: the BlazeFace int8 detector
+# when there is no face_detector_compact.tflite)
+FALLBACKS = {"face_detector_int8.tflite"}
+
+
 class ModelsPartitionTest(unittest.TestCase):
     def test_every_requested_model_resolves_exactly_once(self):
-        wanted = requested_names()
+        wanted = requested_names() - FALLBACKS
         self.assertGreaterEqual(len(wanted), 3, wanted)   # detector, mesh, gaze weights
         names = stored_names(RELEASE_IMAGE.read_bytes())
         for want in sorted(wanted):

@@ -109,6 +109,14 @@ extern const uint16_t MP_LEFT_EYE_SLOTS[MP_EYE_POINTS];
  * (No anti-aliasing pre-filter: measured worth 0.015 deg of gaze error at ~13 ms per face crop.)
  * Returns 0. */
 int mp_crop_compact(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out);
+/* The crop's per-column / per-row tables: mp_crop_compact uses a static one (one caller at a time);
+ * a second task cropping at the same time passes its own. */
+#define MP_CROP_MAX_COLS 256
+typedef struct {
+    float cqxs[MP_CROP_MAX_COLS], sqxs[MP_CROP_MAX_COLS];
+    int col_off[MP_CROP_MAX_COLS], xs[MP_CROP_MAX_COLS], ys[MP_CROP_MAX_COLS];
+} mp_crop_ws_t;
+int mp_crop_compact_ws(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, mp_crop_ws_t *ws);
 /* The two eye crops' rectangles (right eye first, mirrored) from normalized landmarks. */
 void mp_eye_rects(const float *landmarks, int width, int height, mp_rect_t out[2]);
 /* n crop-pixel points (x, y at pts[i * stride]) -> normalized (x/W, y/H) at dst[i * dst_stride]. */

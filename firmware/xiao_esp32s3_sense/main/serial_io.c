@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "alerts.h"
+#include "camcheck.h"
 #include "app_config.h"
 #include "app_settings.h"
 #include "console_fs.h"
@@ -32,7 +33,7 @@ static volatile int s_replay = 0;
 int serial_io_bench_arg(void) { return s_bench_arg; }
 int serial_io_replay(void) { return s_replay; }
 
-static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"bench [arg]\",\"replay [on|off]\",\"stream [on|preview|off] [full|half]\"";
+static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"bench [arg]\",\"replay [on|off]\",\"camcheck [frames]\",\"stream [on|preview|off] [full|half]\"";
 
 /* ---- the file / settings console on the flash file system (console_fs.c) ---- */
 static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
@@ -90,6 +91,15 @@ static void reader_task(void *arg)
                             : "camera image");
             continue;
         }
+        if (!strncmp(line, "camcheck", 8)) {
+            /* test equipment (camcheck.h): the pipeline checks the next N live frames */
+            char *end = NULL;
+            int n = line[8] ? (int)strtol(line + 9, &end, 0) : 300;
+            int pattern = end && *end ? (int)strtol(end, NULL, 0) : 0;
+            camcheck_request(n > 0 ? n : 300, pattern);
+            printf("{\"ok\":\"camcheck\",\"frames\":%d}\n", n > 0 ? n : 300);
+            continue;
+        }
         if (!strcmp(line, "bench") || !strncmp(line, "bench ", 6))   /* its argument, before console_fs_handle tokenizes the line */
             s_bench_arg = line[5] ? (int)strtol(line + 6, NULL, 0) : -1;
         if (console_fs_handle(&CONSOLE_ENV, line)) continue;
@@ -117,6 +127,7 @@ static void reader_task(void *arg)
                    gpio >= 0 && cont == SOUND_NONE,
                    gpio < 0 ? "no buzzer configured (device.buzzer_gpio)"
                    : cont != SOUND_NONE ? "an alert is sounding: that is the buzzer"
+                   : alerts_typed() ? "looking away, drowsy, no face, unsafe behaviour, detection ready over ~13 s (also when muted)"
                    : "tier 1, tier 2, tier 3 over ~5 s (also when muted)");
             continue;
         }

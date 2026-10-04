@@ -10,7 +10,7 @@ Follow [the installation guide](README.md#3-flash-the-firmware).
 | Camera | Face detection, 478 landmarks, gaze direction, head pose, eye/mouth features, image quality and event clips |
 | ESP32-S3 + 8 MB PSRAM | All inference and decision rules locally |
 | 8 MB flash | Firmware, models, settings, logs and clips; same partition layout |
-| **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per alert tier, plus boot / calibration / button sounds |
+| **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per kind of alert (or per tier), plus boot / detection-ready / button sounds |
 | GPIO21 user LED, active low | Status patterns; solid while an alert sounds |
 | GPIO0 BOOT button | Short press tags an alert; 3-s press recalibrates; wake after explicit sleep |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
@@ -28,7 +28,24 @@ The KY-012's buzzer is fed from its `S` pin, so the firmware switches that pin f
 the ESP32-S3's strongest drive (~40 mA; the buzzer draws ~20–30 mA at 3.3 V). No transistor or
 resistor is needed. Never connect `S` or the middle pin to 5 V: the XIAO's GPIOs are 3.3 V only.
 
-An active buzzer sounds one fixed tone (~2.3 kHz) while powered, so the tiers differ by rhythm:
+An active buzzer sounds one fixed tone (~2.3 kHz) while powered, so alerts differ by rhythm.
+
+**One rhythm per kind of alert** (`device.alert_sounds` 1, the default for development;
+`main/alert_sounds.c` maps the engine's events to them, `main/buzzer_pattern.c` holds the rhythms).
+The engine still decides when an alert sounds and how urgent it is; the rhythm says what it is about:
+
+| alert | rhythm (on / off) | events | why |
+|---|---|---|---|
+| looking away (distraction) | double pip: 100 / 100 / 100 ms, 1.5 s between sets | LONG_GLANCE, VATS warning until the eyes are back on the road; one set for a REPEATED_DISTRACTION advisory | short and crisp, a tap on the shoulder, not an alarm |
+| drowsy | staccato: 4 × (70 on / 60 off), 500 ms between sets | FATIGUE_DROWSY / FATIGUE_SEVERE warning; one set for a FATIGUE_EARLY advisory | rapid and jarring, cuts through drowsiness |
+| eyes closed / no response (most urgent) | the drowsy staccato, its pause shrinking 500 → 300 → 150 → 60 ms every 2 s | MICROSLEEP, SLEEP, UNRESPONSIVE (no response to a warning), until the eyes are open and on the road | the same family as drowsy, escalating |
+| no face (tracking lost) | long slow pulse: 450 / 350 ms, continuous | FACE_LOST warning; one pulse for a MONITORING_LIMITED advisory | a flat "searching" device state, apart from driving interventions |
+| unsafe behaviour (phone use) | triple pip: 3 × (100 / 100 ms), 1.5 s between sets | PHONE_PATTERN advisory (one set) | added: a prompt like distraction, told apart by its third pip |
+| detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts | added (development) |
+| boot | three short blips | monitoring started | |
+| button | two clicks | BOOT press registered (tag / recalibrate) | |
+
+**One rhythm per tier** (`device.alert_sounds` 0: `python tools/dms_device.py set device.alert_sounds 0`, then `reboot`):
 
 | sound | rhythm | when |
 |---|---|---|
@@ -40,8 +57,9 @@ An active buzzer sounds one fixed tone (~2.3 kHz) while powered, so the tiers di
 | button | two clicks | BOOT press registered (tag / recalibrate) |
 
 **Check the wiring** after flashing: `python tools/dms_device.py beep` (or type `beep` in a serial
-terminal) plays tier 1, tier 2 and tier 3 in turn (~5 s), even in shadow mode. The reply names the
-pin in use.
+terminal) plays every rhythm in turn, even in shadow mode: with typed sounds looking away, drowsy,
+no face, unsafe behaviour and detection ready (~13 s); with tier sounds tier 1, 2 and 3 (~5 s). The
+reply names the pin in use.
 
 **Soldered to another pin?** Any of D0–D5 or D7–D10 works; set its GPIO number and reboot:
 `python tools/dms_device.py set device.buzzer_gpio 2` (D0 = 1, D1 = 2, D2 = 3, D3 = 4, D4 = 5,

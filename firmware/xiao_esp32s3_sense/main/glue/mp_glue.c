@@ -11,8 +11,13 @@
 #define INTER_REMAP_COEF_BITS 15
 #define INTER_REMAP_COEF_SCALE (1 << INTER_REMAP_COEF_BITS)
 
-static float s_anchors[MP_NUM_ANCHORS * 2];
-static int16_t s_bilinear[INTER_TAB_SIZE][INTER_TAB_SIZE][4];
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"   /* the tables live in PSRAM on the device: internal RAM is short */
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
+EXT_RAM_BSS_ATTR static float s_anchors[MP_NUM_ANCHORS * 2];
+EXT_RAM_BSS_ATTR static int16_t s_bilinear[INTER_TAB_SIZE][INTER_TAB_SIZE][4];
 static int s_initialised = 0;
 
 /* --------------------------------------------------------------------------- tables */
@@ -128,7 +133,8 @@ void mp_crop_rotated_rect(const mp_image_t *img, const mp_roi_t *roi, int out_w,
      * commutes with the rounding of the addition, so per pixel one double add + lrint reproduces
      * the original bit for bit while the (p1 + fu*du) * 32 column terms are computed once per
      * crop (the per-pixel form cost ~11 libgcc double calls on the FPU-less-for-double Xtensa). */
-    static double ax32[MP_CROP_MAX_SIDE], ay32[MP_CROP_MAX_SIDE];
+    EXT_RAM_BSS_ATTR static double ax32[MP_CROP_MAX_SIDE];
+    EXT_RAM_BSS_ATTR static double ay32[MP_CROP_MAX_SIDE];
     if (out_w > MP_CROP_MAX_SIDE) out_w = MP_CROP_MAX_SIDE;
     for (int u = 0; u < out_w; u++) {
         double fu = (double)u / out_w;
@@ -137,6 +143,49 @@ void mp_crop_rotated_rect(const mp_image_t *img, const mp_roi_t *roi, int out_w,
     }
     const int interior_w = img->width - 1, interior_h = img->height - 1;
     const size_t bpp = img->format == MP_PIX_RGB888 ? 3 : 2;
+    if (dvx == 0.0 && duy == 0.0 && img->format == MP_PIX_RGB565_BE) {
+        /* axis-aligned (the detector's letterbox): the sample column depends on u only, the row on v
+         * only - (p1y + fu * 0) * 32 is p1y * 32 for every u and fv * 0 * 32 adds a zero - so the
+         * same lrint values come from one table per axis, and the pixel loop is integer only */
+        EXT_RAM_BSS_ATTR static int col_x0[MP_CROP_MAX_SIDE];
+        EXT_RAM_BSS_ATTR static int col_fx[MP_CROP_MAX_SIDE];
+        for (int u = 0; u < out_w; u++) {
+            long X = lrint(ax32[u] + 0.0);
+            col_x0[u] = (int)(X >> INTER_BITS);
+            col_fx[u] = (int)(X & (INTER_TAB_SIZE - 1));
+        }
+        size_t o = 0;
+        for (int v = 0; v < out_h; v++) {
+            const double fv = (double)v / out_h;
+            const long Y = lrint(ay32[0] + fv * dvy * INTER_TAB_SIZE);
+            const int y0 = (int)(Y >> INTER_BITS), fy = (int)(Y & (INTER_TAB_SIZE - 1));
+            const int row_in = y0 >= 0 && y0 < interior_h;
+            const uint8_t *row0 = row_in ? img->data + (size_t)y0 * img->width * 2 : NULL;
+            const uint8_t *row1 = row_in ? row0 + (size_t)img->width * 2 : NULL;
+            for (int u = 0; u < out_w; u++, o += 3) {
+                const int x0 = col_x0[u];
+                const int16_t *w = s_bilinear[fy][col_fx[u]];
+                int p00[3], p01[3], p10[3], p11[3];
+                if (row_in && x0 >= 0 && x0 < interior_w) {
+                    unpack_pixel(img, row0 + (size_t)x0 * 2, p00); unpack_pixel(img, row0 + (size_t)x0 * 2 + 2, p01);
+                    unpack_pixel(img, row1 + (size_t)x0 * 2, p10); unpack_pixel(img, row1 + (size_t)x0 * 2 + 2, p11);
+                } else {
+                    fetch_pixel(img, x0, y0, p00);
+                    fetch_pixel(img, x0 + 1, y0, p01);
+                    fetch_pixel(img, x0, y0 + 1, p10);
+                    fetch_pixel(img, x0 + 1, y0 + 1, p11);
+                }
+                for (int ch = 0; ch < 3; ch++) {
+                    int acc = p00[ch] * w[0] + p01[ch] * w[1] + p10[ch] * w[2] + p11[ch] * w[3];
+                    int val = (acc + (1 << (INTER_REMAP_COEF_BITS - 1))) >> INTER_REMAP_COEF_BITS;
+                    val = val < 0 ? 0 : (val > 255 ? 255 : val);
+                    if (out_u8) out_u8[o + ch] = (uint8_t)val;
+                    if (out_i8) out_i8[o + ch] = (int8_t)(val - 128);
+                }
+            }
+        }
+        return;
+    }
     size_t o = 0;
     for (int v = 0; v < out_h; v++) {
         double fv = (double)v / out_h;

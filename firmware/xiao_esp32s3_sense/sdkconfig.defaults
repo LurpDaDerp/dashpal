@@ -37,6 +37,28 @@ CONFIG_ESP_BROWNOUT_DET_LVL_SEL_7=y
 # storage: LittleFS on the on-board flash (partitions.csv "storage"), no microSD card.  No file
 # times (camera-only operation has no wall clock; LittleFS then skips one metadata write per sync).
 CONFIG_LITTLEFS_USE_MTIME=n
-# the camera DMA writes the frame straight into its PSRAM buffer: no per-frame memcpy on core 0,
-# where the gaze network runs
-CONFIG_CAMERA_PSRAM_DMA=y
+# camera: the DMA writes a 30 KB ring in internal RAM and the driver's copy task moves it into the
+# PSRAM frame buffers.  CONFIG_CAMERA_PSRAM_DMA (the DMA writing PSRAM directly) lost bytes whenever
+# PSRAM / flash was busy: shifted rows, false colours (main/camera_xiao.h, "camcheck").  The ISR in
+# IRAM keeps counting DMA events while a flash write disables the cache: a stalled copy then
+# abandons the frame instead of delivering one the DMA overwrote.
+# CONFIG_CAMERA_PSRAM_DMA is not set
+CONFIG_LCD_CAM_ISR_IRAM_SAFE=y
+# static buffers marked EXT_RAM_BSS_ATTR (landmark arrays, frame slots...) live in PSRAM: internal
+# RAM is the scarce resource
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# camera sensors: the Sense board ships with an OV2640 or an OV3660; the other drivers' register
+# tables would sit in internal RAM (.data)
+# CONFIG_OV7670_SUPPORT is not set
+# CONFIG_OV7725_SUPPORT is not set
+# CONFIG_NT99141_SUPPORT is not set
+# CONFIG_OV5640_SUPPORT is not set
+# CONFIG_GC2145_SUPPORT is not set
+# CONFIG_GC032A_SUPPORT is not set
+# CONFIG_GC0308_SUPPORT is not set
+# CONFIG_BF3005_SUPPORT is not set
+# CONFIG_BF20A6_SUPPORT is not set
+# CONFIG_SC030IOT_SUPPORT is not set
+# CONFIG_HM1055_SUPPORT is not set
+# CONFIG_HM0360_SUPPORT is not set
+# CONFIG_MEGA_CCM_SUPPORT is not set

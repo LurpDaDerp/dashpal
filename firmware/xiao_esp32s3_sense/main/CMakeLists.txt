@@ -9,6 +9,7 @@ idf_component_register(SRCS "main.cpp"
                             "serial_io.c"
                             "alerts.c"
                             "buzzer_pattern.c"
+                            "alert_sounds.c"
                             "storage.c"
                             "retention.c"
                             "fs_proto.c"
@@ -19,9 +20,12 @@ idf_component_register(SRCS "main.cpp"
                             "status_log.c"
                             "stream.c"
                             "image_quality.c"
+                            "camcheck.c"
                             "glue/mp_glue.c"
                             "glue/mp_compact.c"
+                            "glue/det_compact.c"
                             "gaze_worker.c"
+                            "egaze.c"
                        INCLUDE_DIRS "." "glue"
                        REQUIRES dms_core esp_timer esp_partition esp_mm
                                 esp_driver_gpio esp_driver_tsens esp_driver_usb_serial_jtag json esp32-camera joltwallet__littlefs)
@@ -30,3 +34,8 @@ target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wall -Wextra -Wno-missing-f
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=DebugLog")
 # the compact crop reproduces dms/compact_pipeline.py bit for bit: no fused multiply-adds
 set_source_files_properties(glue/mp_compact.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+# the gaze model's head / geometry (egaze.c, from the esp-gaze repository): the same float operations
+# as its host build and Python twin
+set_source_files_properties(egaze.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+# the compact detector's decode (esp-eyestate repository): bit-parity with its Python twin
+set_source_files_properties(glue/det_compact.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")

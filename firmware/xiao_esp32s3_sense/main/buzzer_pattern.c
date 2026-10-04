@@ -1,6 +1,17 @@
 /* KY-012 rhythms (buzzer_pattern.h).  Every rhythm alternates on / off, starting on; durations in
  * ms, multiples of the alerts task's 10-ms tick.  Euro NCAP asks sleep warnings to sound more
- * urgent than distraction warnings: tier 3 beeps faster than tier 2 and speeds up while it lasts. */
+ * urgent than distraction warnings: tier 3 beeps faster than tier 2 and speeds up while it lasts.
+ *
+ * Typed sounds (device.alert_sounds = 1, development): one rhythm per kind of alert, so the driver
+ * hears what the alert is about (alert_sounds.h maps the engine's events to them):
+ *   looking away      double pip    100 on / 100 off / 100 on, 1.5 s between sets   a tap on the shoulder
+ *   drowsy            staccato      4 x (70 on / 60 off), 500 ms between sets        rapid, jarring
+ *   eyes closed /     the staccato  with the pause shrinking 500 -> 300 -> 150 -> 60 ms every 2 s
+ *     unresponsive
+ *   tracking lost     slow pulse    450 on / 350 off, continuous                     a device "searching" state
+ *   unsafe behaviour  triple pip    3 x (100 on / 100 off), 1.5 s between sets       (phone use)
+ *   detection ready   pip-pip-beeeep 80 / 80 / 80 / 80 / 400, once                  calibration done
+ * A one-shot pass of a rhythm (loop 0) ends at its last beep: a trailing pause is not waited out. */
 #include "buzzer_pattern.h"
 
 #include <stddef.h>
@@ -17,6 +28,25 @@ static const uint16_t R_TEST[] = {                                /* "beep" cons
     200, 200, 200, 200,                                           /* tier 3, first level ... */
     70, 30, 70, 30, 70, 30, 70, 30, 70, 30, 70, 30, 70, 30, 70, 30, 70, 30, 70,   /* ... and last */
 };
+/* typed sounds */
+static const uint16_t R_DISTRACTION[] = {100, 100, 100, 1500};
+static const uint16_t R_DROWSY[] = {70, 60, 70, 60, 70, 60, 70, 500};
+static const uint16_t R_DROWSY_CRITICAL[4][8] = {
+    {70, 60, 70, 60, 70, 60, 70, 500},
+    {70, 60, 70, 60, 70, 60, 70, 300},
+    {70, 60, 70, 60, 70, 60, 70, 150},
+    {70, 60, 70, 60, 70, 60, 70, 60},
+};
+static const uint16_t R_NO_FACE[] = {450, 350};
+static const uint16_t R_UNSAFE[] = {100, 100, 100, 100, 100, 1500};
+static const uint16_t R_READY[] = {80, 80, 80, 80, 400};
+static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
+    100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
+    70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */
+    450, 350, 450, 350, 450, 1000,                                /* tracking lost, three pulses */
+    100, 100, 100, 100, 100, 1500, 100, 100, 100, 100, 100, 1000, /* unsafe behaviour, two sets */
+    80, 80, 80, 80, 400,                                          /* detection ready */
+};
 #define N(a) ((uint32_t)(sizeof(a) / sizeof(a[0])))
 
 static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
@@ -29,9 +59,28 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_BOOT: *n = N(R_BOOT); return R_BOOT;
     case SOUND_TAG_ACK: *n = N(R_TAG_ACK); return R_TAG_ACK;
     case SOUND_TEST: *n = N(R_TEST); return R_TEST;
+    case SOUND_DISTRACTION:
+    case SOUND_DISTRACTION_ONCE: *n = N(R_DISTRACTION); return R_DISTRACTION;
+    case SOUND_DROWSY:
+    case SOUND_DROWSY_ONCE: *n = N(R_DROWSY); return R_DROWSY;
+    case SOUND_DROWSY_CRITICAL: *n = 8; return R_DROWSY_CRITICAL[p->level];
+    case SOUND_NO_FACE:
+    case SOUND_NO_FACE_ONCE: *n = N(R_NO_FACE); return R_NO_FACE;
+    case SOUND_UNSAFE:
+    case SOUND_UNSAFE_ONCE: *n = N(R_UNSAFE); return R_UNSAFE;
+    case SOUND_READY: *n = N(R_READY); return R_READY;
+    case SOUND_TEST_TYPES: *n = N(R_TEST_TYPES); return R_TEST_TYPES;
     default: *n = 0; return NULL;
     }
 }
+
+/* the steps one pass plays: a one-shot stops at its last beep */
+static uint32_t steps(const buzzer_player_t *p, uint32_t n)
+{
+    return (!p->loop && n > 1 && (n & 1u) == 0) ? n - 1 : n;
+}
+
+static int escalates(int sound) { return sound == SOUND_CRITICAL || sound == SOUND_DROWSY_CRITICAL; }
 
 void buzzer_player_start(buzzer_player_t *p, sound_t s, int loop)
 {
@@ -45,10 +94,11 @@ int buzzer_player_tick(buzzer_player_t *p, uint32_t dt_ms)
     uint32_t n;
     const uint16_t *r = rhythm(p, &n);
     if (!r) { p->sound = SOUND_NONE; return 0; }
+    n = steps(p, n);
     if (p->step >= n) {
         if (!p->loop) { p->sound = SOUND_NONE; return 0; }
         p->step = 0;
-        if (p->sound == SOUND_CRITICAL) {     /* the level is latched per on/off cycle */
+        if (escalates(p->sound)) {     /* the level is latched per rhythm cycle */
             uint32_t level = p->total_ms / BUZZER_CRITICAL_STEP_MS;
             p->level = level > 3 ? 3 : level;
             r = rhythm(p, &n);
@@ -70,6 +120,14 @@ uint32_t buzzer_pattern_ms(sound_t s)
     for (uint32_t i = 0; r && i < n; ++i) ms += r[i];
     return ms;
 }
+
+bool alerts_sound_is_continuous(sound_t s)
+{
+    return s == SOUND_WARNING || s == SOUND_CRITICAL || s == SOUND_DISTRACTION || s == SOUND_DROWSY || s == SOUND_DROWSY_CRITICAL ||
+           s == SOUND_NO_FACE || s == SOUND_UNSAFE;
+}
+
+bool alerts_sound_is_critical(sound_t s) { return s == SOUND_CRITICAL || s == SOUND_DROWSY_CRITICAL; }
 
 int buzzer_gpio_ok(int gpio)
 {

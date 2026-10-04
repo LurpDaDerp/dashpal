@@ -1,0 +1,122 @@
+/* See alert_sounds.h.  The engine's alert manager (dms_core_alerts.c) holds a tier-2 warning while
+ * a distraction warning (LONG_GLANCE / VATS / FACE_LOST, until the eyes are back on the road) or a
+ * drowsy warning (FATIGUE_DROWSY / FATIGUE_SEVERE, for alerts.warning_beeps_s) is active, and a
+ * tier-3 critical alert for eye closure (MICROSLEEP / SLEEP) and no response (UNRESPONSIVE); a
+ * tier-1 advisory is one chime.  This follows the same events to pick each sound's rhythm. */
+#include "alert_sounds.h"
+
+#include <math.h>
+
+alert_category_t alert_category_of(int event_type)
+{
+    switch (event_type) {
+    case DMS_EV_LONG_GLANCE:
+    case DMS_EV_VATS:
+    case DMS_EV_GLANCE:
+    case DMS_EV_LOOK_BACK:
+    case DMS_EV_REPEATED_DISTRACTION:
+    case DMS_EV_GAZE_CONCENTRATION:
+    case DMS_EV_NO_SCANNING:
+        return ALERT_CAT_DISTRACTION;
+    case DMS_EV_MICROSLEEP:
+    case DMS_EV_SLEEP:
+    case DMS_EV_UNRESPONSIVE:            /* no response to a warning: the most urgent rhythm */
+    case DMS_EV_REPEAT_MICROSLEEP:
+    case DMS_EV_FATIGUE_DROWSY:
+    case DMS_EV_FATIGUE_SEVERE:
+    case DMS_EV_FATIGUE_EARLY:
+    case DMS_EV_FATIGUE_LEVEL:
+    case DMS_EV_YAWN:
+    case DMS_EV_HEAD_NOD:
+        return ALERT_CAT_DROWSY;
+    case DMS_EV_FACE_LOST:
+    case DMS_EV_MONITORING_LIMITED:
+        return ALERT_CAT_NO_FACE;
+    case DMS_EV_PHONE_PATTERN:
+        return ALERT_CAT_UNSAFE;
+    case DMS_EV_CALIBRATED:
+    case DMS_EV_CALIBRATION_LOW_CONFIDENCE:
+    case DMS_EV_CALIBRATION_RESET:
+    case DMS_EV_CAMERA_BUMP:
+    case DMS_EV_DRIVER_CHANGE:
+    case DMS_EV_RECENTRED:
+    case DMS_EV_POSTURE_CHANGE:
+    case DMS_EV_ZONE_LEARNED:
+    case DMS_EV_MONITORING_RESTORED:
+        return ALERT_CAT_SYSTEM;
+    default:
+        return ALERT_CAT_NONE;
+    }
+}
+
+void alert_sounds_init(alert_sounds_t *a, int typed)
+{
+    a->typed = typed != 0;
+    a->warn_type = -1;
+    a->fatigue_until = -INFINITY;
+}
+
+static sound_t continuous_of(alert_category_t c)
+{
+    switch (c) {
+    case ALERT_CAT_DROWSY: return SOUND_DROWSY;
+    case ALERT_CAT_NO_FACE: return SOUND_NO_FACE;
+    case ALERT_CAT_UNSAFE: return SOUND_UNSAFE;
+    default: return SOUND_DISTRACTION;
+    }
+}
+
+static sound_t once_of(alert_category_t c)
+{
+    switch (c) {
+    case ALERT_CAT_DISTRACTION: return SOUND_DISTRACTION_ONCE;
+    case ALERT_CAT_DROWSY: return SOUND_DROWSY_ONCE;
+    case ALERT_CAT_NO_FACE: return SOUND_NO_FACE_ONCE;
+    case ALERT_CAT_UNSAFE: return SOUND_UNSAFE_ONCE;
+    default: return SOUND_CHIME;
+    }
+}
+
+static int add_once(sound_t once[ALERT_SOUNDS_MAX_ONCE], int n, sound_t s)
+{
+    for (int i = 0; i < n; ++i)
+        if (once[i] == s) return n;
+    if (n < ALERT_SOUNDS_MAX_ONCE) once[n++] = s;
+    return n;
+}
+
+int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warning_beeps_s, sound_t *continuous,
+                        sound_t once[ALERT_SOUNDS_MAX_ONCE])
+{
+    int n_once = 0;
+    int chimed = 0;
+    for (int i = 0; i < out->n_events; ++i) {
+        const dms_event_t *e = &out->events[i];
+        if (e->type == DMS_EV_CALIBRATED) {
+            n_once = add_once(once, n_once, a->typed ? SOUND_READY : SOUND_SYSTEM);
+            continue;
+        }
+        if (!e->audible) continue;
+        alert_category_t c = alert_category_of(e->type);
+        if (e->tier == 2) {
+            if (e->type == DMS_EV_FATIGUE_DROWSY || e->type == DMS_EV_FATIGUE_SEVERE) a->fatigue_until = out->t + warning_beeps_s;
+            else a->warn_type = e->type;
+        } else if (e->tier == 1 && out->chime && a->typed) {
+            n_once = add_once(once, n_once, once_of(c));
+            chimed = 1;
+        }
+    }
+    if (out->chime && !chimed) n_once = add_once(once, n_once, SOUND_CHIME);   /* tiers, or no typed cause found */
+
+    if (out->sound == DMS_SOUND_CRITICAL) {
+        *continuous = a->typed ? SOUND_DROWSY_CRITICAL : SOUND_CRITICAL;
+    } else if (out->sound == DMS_SOUND_WARNING) {
+        if (!a->typed) *continuous = SOUND_WARNING;
+        else if (out->t < a->fatigue_until) *continuous = SOUND_DROWSY;
+        else *continuous = continuous_of(a->warn_type >= 0 ? alert_category_of(a->warn_type) : ALERT_CAT_DISTRACTION);
+    } else {
+        *continuous = SOUND_NONE;
+        a->warn_type = -1;
+    }
+    return n_once;
+}

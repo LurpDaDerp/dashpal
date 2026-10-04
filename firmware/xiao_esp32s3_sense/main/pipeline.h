@@ -18,6 +18,9 @@ typedef struct {
     float capture_ms, detect_ms, crop_ms, face_ms, eye_ms;
 } pipeline_times_t;
 
+/* the eye model's int8 input tensor: 64 x 32 RGB, space-to-depth (tflm_eye_s2d), pixel - 128 */
+#define PIPELINE_EYE_INPUT_BYTES (MP_EYE_W * MP_EYE_H * 3)
+
 typedef struct {
     int face;                  /* 1 when a face with presence >= 0.5 was found */
     float presence;
@@ -25,6 +28,10 @@ typedef struct {
     int ran_detector;
     mp_roi_t roi;
     float landmarks[MP_NUM_LANDMARKS * 3];   /* MediaPipe normalized (x/W, y/H, z/W) */
+    /* when face: the two eye crops exactly as the eye model got them ([0] right eye, mirrored; [1]
+     * left eye) - the input of the int8 gaze model the back end runs on this frame */
+    int8_t eye_input[2][PIPELINE_EYE_INPUT_BYTES];
+    mp_rect_t eye_rect[2];     /* the rectangles those crops were taken with (mp_eye_rects) */
     pipeline_times_t times;
 } pipeline_result_t;
 

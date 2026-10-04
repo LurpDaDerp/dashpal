@@ -4,32 +4,11 @@
 #include <string.h>
 
 #include "app_config.h"
-#include "esp_cache.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "camera";
-
-/* recursive: a storage job may flush the logs, which takes it again; static: no heap needed */
-static StaticSemaphore_t s_quiet_buf;
-static SemaphoreHandle_t s_quiet = NULL;
-
-void camera_quiet_init(void)
-{
-    if (!s_quiet) s_quiet = xSemaphoreCreateRecursiveMutexStatic(&s_quiet_buf);
-}
-
-void camera_quiet_lock(void)
-{
-    if (s_quiet) xSemaphoreTakeRecursive(s_quiet, portMAX_DELAY);
-}
-
-void camera_quiet_unlock(void)
-{
-    if (s_quiet) xSemaphoreGiveRecursive(s_quiet);
-}
 
 int camera_xiao_init(void)
 {
@@ -58,7 +37,7 @@ int camera_xiao_init(void)
     config.jpeg_quality = 12;
     config.fb_count = APP_CAM_FB_COUNT;
     config.fb_location = CAMERA_FB_IN_PSRAM;
-    config.grab_mode = CAMERA_GRAB_LATEST;       /* captures continuously (app_config.h APP_CAM_FB_COUNT) */
+    config.grab_mode = CAMERA_GRAB_LATEST;       /* captures continuously, the newest frame waits (app_config.h APP_CAM_FB_COUNT) */
     esp_err_t err = esp_camera_init(&config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_camera_init failed: %s (check the Sense board is seated and PSRAM is enabled)", esp_err_to_name(err));
@@ -80,43 +59,27 @@ int camera_xiao_init(void)
     return 0;
 }
 
-static int64_t frame_start_us(const camera_fb_t *fb) { return (int64_t)fb->timestamp.tv_sec * 1000000 + fb->timestamp.tv_usec; }
-
-int camera_xiao_capture_into(camera_fb_t *dst, int64_t not_before_us)
+camera_fb_t *camera_xiao_grab(void)
 {
-    /* the camera runs continuously (app_config.h APP_CAM_FB_COUNT): the frame waiting in the
-     * driver and the one being captured began before not_before_us, while PSRAM was busy - skip
-     * them; the next one begins at the following VSYNC, back to back with the previous one */
     camera_fb_t *fb = esp_camera_fb_get();
-    for (int i = 0; fb && i <= APP_CAM_FB_COUNT && frame_start_us(fb) < not_before_us; ++i) {
-        esp_camera_fb_return(fb);
-        fb = esp_camera_fb_get();
-    }
     if (!fb) {
-        ESP_LOGW(TAG, "esp_camera_fb_get returned NULL (frame timeout)");
-        return -1;
+        uint32_t d[4];
+        esp_camera_drop_counts(&d[0], &d[1], &d[2], &d[3]);
+        ESP_LOGW(TAG, "esp_camera_fb_get returned NULL (frame timeout); dropped so far: %u event overflows, %u late copies, %u wrong size, %u idle",
+                 (unsigned)d[0], (unsigned)d[1], (unsigned)d[2], (unsigned)d[3]);
+        return NULL;
     }
-    if (fb->format != PIXFORMAT_RGB565 || fb->width != APP_FRAME_W || fb->height != APP_FRAME_H || frame_start_us(fb) < not_before_us) {
+    if (fb->format != PIXFORMAT_RGB565 || fb->width != APP_FRAME_W || fb->height != APP_FRAME_H || fb->len < (size_t)APP_FRAME_W * APP_FRAME_H * 2) {
         ESP_LOGW(TAG, "unexpected frame %ux%u format %d", (unsigned)fb->width, (unsigned)fb->height, (int)fb->format);
         esp_camera_fb_return(fb);
-        return -1;
+        return NULL;
     }
-    /* the DMA wrote the frame straight into PSRAM, past the data cache, and the driver syncs the
-     * cache only for JPEG: drop the lines left cached from this buffer's previous frame.  Whole
-     * lines inside the buffer only (an M2C sync must be line-aligned; invalidating a line shared
-     * with the neighbouring memory could lose its writes), so at most 63 bytes at either end keep
-     * whatever was cached */
-    const uintptr_t line = CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE;
-    const uintptr_t a = ((uintptr_t)fb->buf + line - 1) & ~(line - 1);
-    const uintptr_t e = ((uintptr_t)fb->buf + fb->len) & ~(line - 1);
-    if (e > a) esp_cache_msync((void *)a, e - a, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_DATA);
-    /* copied out and returned at once: the driver keeps a free buffer and keeps capturing */
-    memcpy(dst->buf, fb->buf, (size_t)APP_FRAME_W * APP_FRAME_H * 2);
-    dst->len = (size_t)APP_FRAME_W * APP_FRAME_H * 2;
-    dst->width = APP_FRAME_W;
-    dst->height = APP_FRAME_H;
-    dst->format = PIXFORMAT_RGB565;
-    dst->timestamp = fb->timestamp;
-    esp_camera_fb_return(fb);
-    return 0;
+    return fb;
 }
+
+void camera_xiao_release(camera_fb_t *fb)
+{
+    if (fb) esp_camera_fb_return(fb);
+}
+
+void camera_xiao_drops(uint32_t out[4]) { esp_camera_drop_counts(&out[0], &out[1], &out[2], &out[3]); }

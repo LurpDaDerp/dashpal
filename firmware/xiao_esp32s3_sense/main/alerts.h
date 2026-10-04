@@ -19,6 +19,21 @@ typedef enum {
     SOUND_BOOT,       /* three blips: monitoring started */
     SOUND_TAG_ACK,    /* two clicks: a button press was registered */
     SOUND_TEST,       /* "beep" console command: tiers 1, 2 and 3 in turn (~4.7 s); plays even when muted */
+    /* Per-alert-type sounds (device.alert_sounds = 1, development; alert_sounds.h maps events to them).
+     * Continuous ones (alerts_set_continuous): */
+    SOUND_DISTRACTION,       /* looking away: double pip 100 on / 100 off / 100 on, 1.5 s between sets */
+    SOUND_DROWSY,            /* drowsy (tier 2): staccato 4 x (70 on / 60 off), 500 ms between sets */
+    SOUND_DROWSY_CRITICAL,   /* eyes closed / unresponsive (tier 3): the staccato, the pause shrinking
+                                500 -> 300 -> 150 -> 60 ms every BUZZER_CRITICAL_STEP_MS */
+    SOUND_NO_FACE,           /* tracking lost: long slow pulse 450 on / 350 off, continuous */
+    SOUND_UNSAFE,            /* unsafe behaviour (phone use): triple pip 3 x (100 on / 100 off), 1.5 s between sets */
+    /* ... and one set of each as a one-shot (tier-1 advisories of that type): */
+    SOUND_DISTRACTION_ONCE,
+    SOUND_DROWSY_ONCE,
+    SOUND_NO_FACE_ONCE,
+    SOUND_UNSAFE_ONCE,
+    SOUND_READY,             /* calibration done, detection ready: pip-pip-beeeep (80/80/80/80/400) */
+    SOUND_TEST_TYPES,        /* "beep" with typed sounds: each type in turn (~9 s); plays even when muted */
     SOUND_COUNT
 } sound_t;
 
@@ -43,13 +58,20 @@ typedef enum { BUTTON_NONE = 0, BUTTON_SHORT, BUTTON_LONG } button_event_t;
 int alerts_init(int buzzer_gpio, bool buzzer_active_low);
 int alerts_buzzer_gpio(void);   /* -1 = none */
 
-/* Continuous tier sounds (SOUND_WARNING / SOUND_CRITICAL; SOUND_NONE stops).  Idempotent: calling
+/* The sounds alerts_set_continuous takes (WARNING / CRITICAL and the continuous typed sounds), and
+ * the tier-3 ones among them (nothing else is heard while they play). */
+bool alerts_sound_is_continuous(sound_t s);
+bool alerts_sound_is_critical(sound_t s);
+/* Typed sounds on (device.alert_sounds): the "beep" test plays SOUND_TEST_TYPES instead of SOUND_TEST. */
+void alerts_set_typed(bool typed);
+bool alerts_typed(void);
+/* Continuous sounds (SOUND_WARNING / SOUND_CRITICAL or a continuous typed sound; SOUND_NONE stops).  Idempotent: calling
  * it every frame with the same sound keeps the rhythm running without restarting it.  While
  * either plays the LED is solid (unless muted). */
 void alerts_set_continuous(sound_t s);
-/* One-shot sounds (CHIME / SYSTEM / BOOT / TAG_ACK / TEST): queued (up to 4) behind the current
- * one-shot, held while a WARNING plays (dropped if still waiting after 5 s), never played during
- * CRITICAL.  Also holds the LED on for APP_ALERT_LED_HOLD_MS. */
+/* One-shot sounds (CHIME / SYSTEM / BOOT / TAG_ACK / TEST / the *_ONCE / READY / TEST_TYPES): queued (up to 4) behind the current
+ * one-shot, held while a continuous sound plays (dropped if still waiting after 5 s), never played
+ * during a critical one.  Also holds the LED on for APP_ALERT_LED_HOLD_MS. */
 void alerts_play_once(sound_t s);
 /* Dispatch: WARNING / CRITICAL / NONE -> alerts_set_continuous, the rest -> alerts_play_once. */
 void alerts_play(sound_t s);

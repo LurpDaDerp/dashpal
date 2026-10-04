@@ -25,7 +25,6 @@
 
 #include "app_config.h"
 #include "cJSON.h"
-#include "camera_xiao.h"
 #include "config_edit.h"
 #include "retention.h"
 #include "esp_heap_caps.h"
@@ -284,7 +283,6 @@ static void log_flush(struct storage_log *l, bool force)
     if (!force && pending < s_cfg.flush_bytes && now - l->last_flush_us < l->flush_us) return;
 
     int ok = 0;
-    camera_quiet_lock();   /* a flash write pauses PSRAM: never during a camera capture */
     if (l->fd >= 0 && l->file_bytes >= s_cfg.rotate_bytes) { log_close(l); l->seg++; }
     if (l->fd >= 0 || log_open_segment(l) == 0) {
         uint32_t off = tail & (l->cap - 1);
@@ -293,7 +291,6 @@ static void log_flush(struct storage_log *l, bool force)
              fsync(l->fd) == 0;
         if (ok) l->file_bytes += pending;
     }
-    camera_quiet_unlock();
     if (!ok) {
         /* flash full or failing: drop this chunk (the ring must not jam) and reopen next time */
         s_write_errors++;
@@ -585,11 +582,7 @@ int storage_load_config(storage_cfg_num_cb num_cb, storage_cfg_str_cb str_cb, vo
 static void writer_task(void *arg)
 {
     (void)arg;
-    /* every job and space check touches the flash, which pauses PSRAM: never during a camera
-     * capture (camera_xiao.h); log_flush takes the lock itself, only when it writes */
-    camera_quiet_lock();
     manage_space();
-    camera_quiet_unlock();
     s_next_space_check_us = esp_timer_get_time() + SPACE_CHECK_US;
     for (;;) {
         job_t j;
@@ -600,16 +593,12 @@ static void writer_task(void *arg)
             have = xQueueReceive(s_jobs, &j, 0) == pdTRUE;
         }
         if (have) {
-            camera_quiet_lock();
             j.fn(j.arg);
-            camera_quiet_unlock();
         }
         flush_logs(false);
         if (esp_timer_get_time() >= s_next_space_check_us) {
             s_next_space_check_us = esp_timer_get_time() + SPACE_CHECK_US;
-            camera_quiet_lock();
             manage_space();
-            camera_quiet_unlock();
         }
     }
 }

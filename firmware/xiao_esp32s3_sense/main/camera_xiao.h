@@ -1,23 +1,29 @@
+/* The camera (esp32-camera, the project's patched copy in ../components/esp32-camera).
+ *
+ * The LCD_CAM DMA writes into a 30 KB ring in internal RAM and the driver's copy task (core 0,
+ * high priority) moves each 12-line half into the PSRAM frame buffer: CPU writes go through the
+ * cache, so PSRAM / flash traffic from the models, the JPEG encoders and the storage writer can no
+ * longer make the camera lose bytes (they did with CONFIG_CAMERA_PSRAM_DMA, where the DMA wrote
+ * PSRAM directly).  A copy the DMA overtook drops the frame; a stall the ISR notices abandons it.
+ * The camera captures continuously; the newest complete frame waits for the pipeline, a newer one
+ * replaces it (app_config.h APP_CAM_FB_COUNT). */
 #ifndef CAMERA_XIAO_H
 #define CAMERA_XIAO_H
+#include <stdint.h>
 #include "esp_camera.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
 int camera_xiao_init(void);
-/* The camera's DMA writes each frame straight into PSRAM and loses bytes (rows shifted, false
- * colours) whenever PSRAM, or the flash on the same bus, is busy for long: the models, a JPEG
- * encode, a flash write.  The pipeline task holds this lock while the camera captures; the other
- * heavy PSRAM / flash work (the storage writer, the clip and viewer JPEG encoders) holds it while it
- * runs, so the two never overlap.  camera_quiet_init() first, before any of those tasks start. */
-void camera_quiet_init(void);
-void camera_quiet_lock(void);
-void camera_quiet_unlock(void);
-/* Blocks until a frame whose capture began at or after not_before_us (esp_timer time) is complete,
- * skipping older ones, and copies it into dst (dst->buf: APP_FRAME_W x APP_FRAME_H RGB565; the
- * other fields are set).  The camera buffer goes straight back to the driver.  0, or -1 (timeout,
- * unexpected frame). */
-int camera_xiao_capture_into(camera_fb_t *dst, int64_t not_before_us);
+/* Blocks until a complete frame the caller has not had yet is available and returns it (the newest:
+ * older ones were replaced).  The caller owns the buffer until camera_xiao_release; it may hold up
+ * to APP_CAM_FB_COUNT - 2 at a time without the camera ever stopping.  NULL on a timeout /
+ * unexpected frame. */
+camera_fb_t *camera_xiao_grab(void);
+void camera_xiao_release(camera_fb_t *fb);
+/* frames the driver dropped since boot: ISR event overflows (copy task stalled), copies the DMA
+ * overtook, wrong-size frames, captures that waited for a free buffer */
+void camera_xiao_drops(uint32_t out[4]);
 #ifdef __cplusplus
 }
 #endif

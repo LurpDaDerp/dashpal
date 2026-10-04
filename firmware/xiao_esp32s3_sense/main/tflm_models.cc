@@ -7,9 +7,11 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "esp_attr.h"
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "det_compact.h"
 #include "models_store.h"
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_log.h"
@@ -41,9 +43,10 @@ extern "C" void __wrap_DebugLog(const char *format, va_list args)
 namespace {
 
 /* The op set of the three graphs:
- * detector      : CONV_2D DEPTHWISE_CONV_2D ADD PAD MAX_POOL_2D DEQUANTIZE RESHAPE CONCATENATION
+ * detector      : CONV_2D DEPTHWISE_CONV_2D ADD PAD MAX_POOL_2D DEQUANTIZE RESHAPE CONCATENATION (a fully int8
+ *                 detector may add QUANTIZE / LOGISTIC and give int8 outputs: tflm_detector_run de-quantizes them)
  * face, eye     : CONV_2D DEPTHWISE_CONV_2D RESHAPE FULLY_CONNECTED (tools/student_nets.py) */
-using Resolver = tflite::MicroMutableOpResolver<9>;
+using Resolver = tflite::MicroMutableOpResolver<11>;
 
 struct Net {
     const char *name = nullptr;
@@ -60,7 +63,9 @@ struct Net {
 };
 
 Resolver *s_resolver = nullptr;
-Net s_detector, s_face, s_eye;
+Net s_detector, s_face, s_eye, s_eye2, s_gaze;
+bool s_det_compact = false;                       /* s_detector is face_detector_compact.tflite */
+const float *s_detc_mean = nullptr, *s_detc_std = nullptr;   /* its regressor de-normalization */   /* s_gaze: the egaze eye CNN (core 0) */   /* s_eye2: a second eye interpreter (same model) for core 0 */
 
 /* Per-operator cycle counts for the "bench" command; attached to the interpreters at construction
  * (TFLM's op loop only reports to that profiler) and idle unless enabled. */
@@ -93,7 +98,9 @@ bool build_resolver()
            s_resolver->AddAdd() == kTfLiteOk && s_resolver->AddPad() == kTfLiteOk &&
            s_resolver->AddMaxPool2D() == kTfLiteOk && s_resolver->AddDequantize() == kTfLiteOk &&
            s_resolver->AddReshape() == kTfLiteOk && s_resolver->AddConcatenation() == kTfLiteOk &&
-           s_resolver->AddFullyConnected() == kTfLiteOk;
+           s_resolver->AddFullyConnected() == kTfLiteOk &&
+           /* a fully int8 detector (models partition face_detector_int8.tflite) may quantize its input / use a sigmoid */
+           s_resolver->AddQuantize() == kTfLiteOk && s_resolver->AddLogistic() == kTfLiteOk;
 }
 
 void release(Net &net)
@@ -122,6 +129,14 @@ bool build(Net &net, size_t arena_bytes, bool internal)
     return true;
 }
 
+/* An arena of this size can go to internal RAM: a free block holds it and APP_INTERNAL_RESERVE_BYTES
+ * stay free in all (the heap is several regions: the reserve need not be in the same block). */
+bool internal_fits(size_t bytes)
+{
+    return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= bytes + 64 &&
+           heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= bytes + APP_INTERNAL_RESERVE_BYTES;
+}
+
 /* The arena is sized on the device: ESP-NN's optimized kernels request scratch buffers in the
  * arena that the host planner never sees.  A probe interpreter on a large PSRAM arena reports what
  * this build really uses; the arena is then reallocated at that size plus a margin - in internal
@@ -147,7 +162,10 @@ bool load(Net &net, const char *name, bool prefer_internal, bool copy_to_psram)
         return false;
     }
     size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-    size_t probe = largest < APP_TFLM_PROBE_ARENA_BYTES ? largest & ~(size_t)15 : APP_TFLM_PROBE_ARENA_BYTES;
+    /* the probe takes what PSRAM offers up to the cap, leaving the block's last 64 KB (alignment, the
+     * interpreter's own allocations) */
+    const size_t avail = largest > 64 * 1024 ? largest - 64 * 1024 : 0;
+    size_t probe = (avail < APP_TFLM_PROBE_ARENA_BYTES ? avail : APP_TFLM_PROBE_ARENA_BYTES) & ~(size_t)15;
     if (!build(net, probe, false)) {
         ESP_LOGE(TAG, "%s: does not fit even a %u-byte arena (largest free PSRAM block %u; see the TFLM line above)", name,
                  (unsigned)probe, (unsigned)largest);
@@ -156,9 +174,7 @@ bool load(Net &net, const char *name, bool prefer_internal, bool copy_to_psram)
     size_t used = net.interp->arena_used_bytes();
     release(net);
     size_t arena_bytes = ((used + APP_TFLM_ARENA_MARGIN_BYTES) + 15) & ~(size_t)15;
-    bool internal = prefer_internal &&
-                    heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= arena_bytes + APP_INTERNAL_RESERVE_BYTES &&
-                    build(net, arena_bytes, true);
+    bool internal = prefer_internal && internal_fits(arena_bytes) && build(net, arena_bytes, true);
     if (!internal && !build(net, arena_bytes, false)) {
         ESP_LOGE(TAG, "%s: AllocateTensors failed on the right-sized %u-byte arena (probe used %u)", name, (unsigned)arena_bytes,
                  (unsigned)used);
@@ -170,6 +186,26 @@ bool load(Net &net, const char *name, bool prefer_internal, bool copy_to_psram)
              in->dims->data[3], in->type == kTfLiteInt8 ? "int8" : "NOT int8");
     if (in->type != kTfLiteInt8) ESP_LOGE(TAG, "%s: the input must be int8 (stale model file?)", name);
     return in->type == kTfLiteInt8;
+}
+
+/* A second interpreter of an already loaded model (own arena, shared weights and output scaling):
+ * two tasks may then run the model at the same time (ESP-NN's scratch pointers are per task: the
+ * project's esp-nn copy). */
+bool load_clone(Net &net, const Net &src, const char *name, bool prefer_internal)
+{
+    net = Net();
+    net.name = name;
+    net.model = src.model;
+    const size_t arena_bytes = src.arena_bytes;
+    bool internal = prefer_internal && internal_fits(arena_bytes) && build(net, arena_bytes, true);
+    if (!internal && !build(net, arena_bytes, false)) return false;
+    net.mean = src.mean;
+    net.std = src.std;
+    net.n_norm = src.n_norm;
+    net.out_scale = src.out_scale;
+    net.out_zp = src.out_zp;
+    ESP_LOGI(TAG, "%s: arena %u KB in %s", name, (unsigned)(arena_bytes / 1024), net.internal ? "internal RAM" : "PSRAM");
+    return true;
 }
 
 /* A compact model's output de-normalization: "<model stem>.norm" = float32 mean[n] then std[n]. */
@@ -208,6 +244,8 @@ void read_outputs(const Net &net, float *dst, int count)
 
 }  // namespace
 
+static int input_s2d(const Net &net, int out_h, int out_w);
+
 extern "C" int tflm_models_init(void)
 {
     if (!build_resolver()) {
@@ -221,7 +259,40 @@ extern "C" int tflm_models_init(void)
         return -1;
     if (!load(s_eye, "eye_landmarks_compact.tflite", true, true) || !load_norm(s_eye, "eye_landmarks_compact.norm", TFLM_EYE_POINTS * 2))
         return -1;
-    if (!load(s_detector, "face_detector_int8.tflite", false, false)) return -1;
+    /* the gaze model's eye CNN (core 0): it takes the eye model's very crop */
+    if (!load(s_gaze, "egaze_eye_int8.tflite", true, true)) return -1;
+    if (input_s2d(s_gaze, 32, 64) != input_s2d(s_eye, 32, 64)) {
+        ESP_LOGE(TAG, "egaze_eye_int8.tflite: its input is not the eye model's 64 x 32 crop layout");
+        return -1;
+    }
+    /* the detector (face acquisition only; PSRAM arena): the compact fully int8 one when the
+     * partition has it (space-to-depth input, int8 outputs: det_compact.c), else the BlazeFace int8 */
+    models_entry_t det_entry;
+    if (models_store_get("face_detector_compact.tflite", &det_entry) == 0) {
+        models_entry_t ne;
+        if (!load(s_detector, "face_detector_compact.tflite", false, true)) return -1;
+        if (models_store_get("face_detector_compact.norm", &ne) != 0 || ne.size != 32 * sizeof(float) || ((uintptr_t)ne.data & 3u) ||
+            input_s2d(s_detector, 128, 128) != 4) {
+            ESP_LOGE(TAG, "face_detector_compact: its .norm (32 floats) is missing or its input is not the 128-px crop in space-to-depth 4");
+            return -1;
+        }
+        s_detc_mean = (const float *)ne.data;
+        s_detc_std = s_detc_mean + 16;
+        s_det_compact = true;
+    } else if (!load(s_detector, "face_detector_int8.tflite", false, false)) {
+        return -1;
+    } else {
+        /* the crop writes pixel - 128 (mp_crop_rotated_rect): the input must be int8 with that scale */
+        const TfLiteTensor *in = s_detector.interp->input(0);
+        const TfLiteTensor *o0 = s_detector.interp->output(0);
+        ESP_LOGI(TAG, "detector input scale %.6f zero point %d (the crop feeds pixel - 128), outputs %s", (double)in->params.scale,
+                 (int)in->params.zero_point, o0->type == kTfLiteInt8 ? "int8 (de-quantized after the invoke)" : "float32");
+    }
+#if APP_EYE_ON_BOTH_CORES
+    if (!load_clone(s_eye2, s_eye, "eye model, 2nd interpreter (core 0)", APP_EYE2_ARENA_INTERNAL))
+        ESP_LOGW(TAG, "no memory for the second eye interpreter: both eyes run on core 1");
+#endif
+
     if (!tflm_face_s2d() || !tflm_eye_s2d()) {
         ESP_LOGE(TAG, "the face / eye model input is not a space-to-depth square / 32 x 64 crop (stale models?)");
         return -1;
@@ -269,9 +340,37 @@ extern "C" int tflm_face_size(void)
 }
 extern "C" int tflm_eye_s2d(void) { return input_s2d(s_eye, 32, 64); }
 
+extern "C" int tflm_detector_compact(void) { return s_det_compact ? 1 : 0; }
+
+extern "C" int tflm_detector_run_compact(detc_outputs_t *o)
+{
+    if (!s_det_compact || s_detector.interp->Invoke() != kTfLiteOk) return -1;
+    memset(o, 0, sizeof *o);
+    for (size_t i = 0; i < s_detector.interp->outputs_size(); i++) {
+        const TfLiteTensor *t = s_detector.interp->output(i);
+        if (t->type != kTfLiteInt8) return -1;
+        detc_tensor_t v = {t->data.int8, t->params.scale, t->params.zero_point};
+        switch (t->dims->data[t->dims->size - 1]) {   /* cls8 2, reg8 32, cls16 6, reg16 96 */
+        case 2: o->cls8 = v; break;
+        case 32: o->reg8 = v; break;
+        case 6: o->cls16 = v; break;
+        case 96: o->reg16 = v; break;
+        default: return -1;
+        }
+    }
+    o->mean = s_detc_mean;
+    o->std = s_detc_std;
+    return (o->cls8.data && o->reg8.data && o->cls16.data && o->reg16.data) ? 0 : -1;
+}
+
 extern "C" int8_t *tflm_detector_input(void) { return s_detector.interp ? s_detector.interp->input(0)->data.int8 : nullptr; }
 extern "C" int8_t *tflm_face_input(void) { return s_face.interp ? s_face.interp->input(0)->data.int8 : nullptr; }
 extern "C" int8_t *tflm_eye_input(void) { return s_eye.interp ? s_eye.interp->input(0)->data.int8 : nullptr; }
+
+/* The detector's outputs as float: a float32 output is used in place, an int8 one (a fully int8
+ * detector, no DEQUANTIZE heads) is de-quantized into these */
+EXT_RAM_BSS_ATTR static float s_det_reg[896 * 16];
+EXT_RAM_BSS_ATTR static float s_det_score[896];
 
 extern "C" int tflm_detector_run(const float **regressors, const float **scores)
 {
@@ -280,10 +379,22 @@ extern "C" int tflm_detector_run(const float **regressors, const float **scores)
     *scores = nullptr;
     for (size_t i = 0; i < s_detector.interp->outputs_size(); i++) {
         TfLiteTensor *t = s_detector.interp->output(i);
-        if (t->type != kTfLiteFloat32) return -1;
-        int last = t->dims->data[t->dims->size - 1];
-        if (last == 16) *regressors = t->data.f;
-        else if (last == 1) *scores = t->data.f;
+        const int last = t->dims->data[t->dims->size - 1];
+        int count = 1;
+        for (int d = 0; d < t->dims->size; d++) count *= t->dims->data[d];
+        if (last != 16 && last != 1) continue;
+        const float **dst = last == 16 ? regressors : scores;
+        if (t->type == kTfLiteFloat32) {
+            *dst = t->data.f;
+        } else if (t->type == kTfLiteInt8 && count <= (last == 16 ? 896 * 16 : 896)) {
+            float *buf = last == 16 ? s_det_reg : s_det_score;
+            const float sc = t->params.scale;
+            const int zp = t->params.zero_point;
+            for (int k = 0; k < count; ++k) buf[k] = sc * (float)((int)t->data.int8[k] - zp);
+            *dst = buf;
+        } else {
+            return -1;
+        }
     }
     return (*regressors && *scores) ? 0 : -1;
 }
@@ -291,10 +402,39 @@ extern "C" int tflm_detector_run(const float **regressors, const float **scores)
 extern "C" int tflm_face_run(float *landmarks_px, float *presence_logit)
 {
     if (!s_face.interp || s_face.interp->Invoke() != kTfLiteOk) return -1;
-    static float out[TFLM_FACE_POINTS * 3 + 1];
+    EXT_RAM_BSS_ATTR static float out[TFLM_FACE_POINTS * 3 + 1];
     read_outputs(s_face, out, TFLM_FACE_POINTS * 3 + 1);
     memcpy(landmarks_px, out, sizeof(float) * TFLM_FACE_POINTS * 3);
     *presence_logit = out[TFLM_FACE_POINTS * 3];
+    return 0;
+}
+
+extern "C" int8_t *tflm_eye2_input(void) { return s_eye2.interp ? s_eye2.interp->input(0)->data.int8 : nullptr; }
+extern "C" int tflm_eye2_run(float *points_px)
+{
+    if (!s_eye2.interp || s_eye2.interp->Invoke() != kTfLiteOk) return -1;
+    read_outputs(s_eye2, points_px, TFLM_EYE_POINTS * 2);
+    return 0;
+}
+
+extern "C" int8_t *tflm_gaze_input(void) { return s_gaze.interp ? s_gaze.interp->input(0)->data.int8 : nullptr; }
+
+extern "C" int tflm_gaze_output_info(int *count, float *scale, int *zero_point)
+{
+    if (!s_gaze.interp) return -1;
+    const TfLiteTensor *out = s_gaze.interp->output(0);
+    int n = 1;
+    for (int d = 0; d < out->dims->size; d++) n *= out->dims->data[d];
+    *count = n;
+    *scale = out->params.scale;
+    *zero_point = out->params.zero_point;
+    return out->type == kTfLiteInt8 ? 0 : -1;
+}
+
+extern "C" int tflm_gaze_run(int8_t *emb, int n_emb)
+{
+    if (!s_gaze.interp || s_gaze.interp->Invoke() != kTfLiteOk) return -1;
+    memcpy(emb, s_gaze.interp->output(0)->data.int8, (size_t)n_emb);
     return 0;
 }
 
@@ -330,6 +470,7 @@ extern "C" void tflm_bench(void)
   bench_net(s_detector);
   bench_net(s_face);
   bench_net(s_eye);
+  bench_net(s_gaze);
 }
 
 extern "C" size_t tflm_face_arena_used(void) { return s_face.interp ? s_face.interp->arena_used_bytes() : 0; }

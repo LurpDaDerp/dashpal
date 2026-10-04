@@ -28,6 +28,7 @@ typedef struct {
     int serial_frames;         /* one JSON line per frame on USB */
     int buzzer_gpio;           /* KY-012 signal pin (a free header GPIO, buzzer_gpio_ok), -1 = no buzzer */
     int buzzer_active_low;     /* 1: the module sounds while its pin is LOW */
+    int alert_sounds;          /* 0: one rhythm per alert tier; 1: one rhythm per kind of alert (development; alert_sounds.h) */
 } app_device_t;
 
 typedef struct {

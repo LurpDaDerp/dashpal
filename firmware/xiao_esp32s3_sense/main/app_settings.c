@@ -33,6 +33,7 @@ void app_settings_defaults(app_settings_t *s)
     d->serial_frames = 1;
     d->buzzer_gpio = APP_BUZZER_GPIO;
     d->buzzer_active_low = APP_BUZZER_ACTIVE_LOW;
+    d->alert_sounds = APP_ALERT_SOUNDS;
 }
 
 /* the spec's short install names */
@@ -68,6 +69,10 @@ static int device_num(app_device_t *d, const char *key, double v)
         d->buzzer_gpio = (int)v;
     }
     else if (!strcmp(key, "buzzer_active_low")) d->buzzer_active_low = v != 0.0;
+    else if (!strcmp(key, "alert_sounds")) {
+        if (v != 0.0 && v != 1.0) return -1;
+        d->alert_sounds = (int)v;
+    }
     else return -1;
     return 0;
 }

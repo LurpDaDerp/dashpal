@@ -1,7 +1,10 @@
-# Compact on-device pipeline (firmware 3.0): 0.1 fps → 5 fps
+# Compact on-device pipeline (firmware 3.1): 0.1 fps → 18 fps
 
-Firmware 3.0 replaces the MediaPipe Face Mesh V2 + full gaze transformer pipeline with three
-compact int8 / float networks distilled for this board, and spreads the work over both cores.
+Firmware 3.0 replaced the MediaPipe Face Mesh V2 + full gaze transformer pipeline with compact
+networks distilled for this board and spread the work over both cores (5 fps).  Firmware 3.1 makes
+the camera capture overlap the models without corrupting frames, replaces the float gaze network
+with the int8 egaze model and the BlazeFace detector with a compact int8 one, and cuts the
+per-frame work on both cores: 18.5 fps with a face tracked, 13 fps while searching for one.
 Everything below was **measured on the XIAO ESP32S3 Sense** (240 MHz, OV3660) unless marked
 otherwise.
 
@@ -16,97 +19,143 @@ Firmware 2.6 with a face in view, from its own status line:
 The viewer's "one frame every 10–20 s" was the pipeline itself: the 478-point Face Mesh V2 (3.7 MB
 int8) took 3 s and the float16 gaze transformer 9 s per frame.
 
-## 2. Result
+## 2. Result (firmware 3.1)
 
 `replay on` feeds the stored test frame (a held-out LBW driver at the mount's size, 640 × 480,
 `tools/make_bench_frame.py`) through the whole pipeline in place of the camera image, so the speed
-with a face in view can be measured without anyone in front of the camera. The camera keeps
-capturing at its own rate.
+with a face in view can be measured without anyone in front of the camera.  The camera keeps
+capturing at full rate meanwhile (its DMA, copies and buffers load the chip exactly as with live
+frames); `camcheck` (below) checks the live frames' integrity under that load.
 
-| condition | frames per second |
+| condition (status-line 10-s windows) | frames per second |
 |---|---|
-| face tracked, USB viewer closed | **5.0** |
-| face tracked, USB viewer streaming 640 × 480 (~2.3 viewer fps) | **2.5** |
-| face tracked, USB viewer streaming 320 × 240 (`--half`, ~2.3 viewer fps) | 4.4 |
-| USB viewer's camera preview (`p`: monitoring paused, camera only; 640 × 480) | ~3.3 viewer fps |
-| no face in view (the BlazeFace detector runs on every frame to find one) | 1.0 |
-| firmware 2.6, face in view | 0.07–0.11 |
-
-**The camera capture cannot overlap the models.**  The first 3.0 measurements (12.1 fps tracked,
-10.6 with the viewer, the status lines below) let the camera DMA fill buffers while the models
-ran.  In PSRAM DMA mode the camera's DMA then loses bytes to the models' PSRAM traffic: rows
-shifted, false colours, 9 of 10 live frames with the detector running (still 2 of 10 at the
-driver's slow 5.5-fps clock).  `replay on` hid it, since the pipeline then never looks at the camera image.
-Flash writes (they pause PSRAM) and JPEG encodes (the viewer's, the dashcam ring's) do the same.
-Since 2026-10-01 the camera still captures continuously (2 buffers, `CAMERA_GRAB_LATEST`), but the
-pipeline uses only a frame that began after both cores finished their models, with the storage
-writer and the encoders held off by a lock (`camera_quiet_lock`, `camera_xiao.h`), and copies it
-into its own buffer at once.  The copy matters: a capture restarted from idle (the driver had no
-free buffer at a VSYNC) garbles its first DMA node, the top 3 rows, and now and then shifts the
-whole frame by a byte; with the camera buffer handed straight back the driver never idles.  Core 1's
-landmarks still overlap core 0's back end, but every frame period now includes the capture: ~30 ms
-on average to the next frame start, 60 ms readout and a ~12 ms copy.  Measured: 89 of 90 live
-frames without a shifted row or false colours (the 90th: a finger on the lens), against 9 of 10
-corrupted before.
-
-Once the flash is full (the steady state after enough driving), the storage task's once-a-minute
-retention pass deletes the oldest logs; LittleFS's free-space walk takes ~0.8 s of core 0 per
-step, so one 10-s window a minute drops by ~1 fps (to ~11 without the viewer, ~9 with it).
-
-The status line (every 10 s) shows where the time goes, averaged over the window (this one from
-before the capture change: the camera wait is now ~100 ms):
+| face tracked, egaze gaze every frame, viewer closed | **18.5–18.7** |
+| face tracked, USB viewer streaming 320 × 240 (~2.5 viewer fps) | 17.4–17.9 |
+| face tracked, USB viewer streaming 640 × 480 (~0.5–1 viewer fps) | 16.4–18.1 |
+| no face in view (the compact detector runs on every frame) | 13.1 |
+| firmware 3.0: tracked / no face | 5.0 / 1.2 (with ~37 % corrupted live frames, below) |
 
 ```
-status: up 154 s | 123 frames, 12.25 fps over 10 s | last frame: camera 0 + crop 14.6 + face 30.0 + eyes 22.9 ms (core 1) | gaze 64 ms (core 0) | engine 6.0 ms
-        window averages: frame period 81.6 ms (core 1) = camera wait 0.1 + landmarks 69.7 + image quality 3.8 + waiting for core 0 6.5 + other 1.5 | core 0 back end 77.4 ms per frame = gaze 63.7 + engine 4.7 + outputs 9.0
+status: up 42 s | 187 frames, 18.69 fps over 10 s | last frame: camera 0 + crop 8.7 + face 29.3 + eyes 11.3 ms (core 1) | gaze 14 ms (core 0) | engine 4.9 ms
+        window averages: frame period 53.5 ms (core 1) = camera wait 0.4 + landmarks 52.2 + waiting for core 0 0.0 + other 0.9 | core 0 back end 26.3 ms per frame = image quality 3.8 + gaze 14.1 + engine 5.0 + outputs 3.4 (stream 0.0, events / trip log 0.6, JSON 0.6, clip frame 2.0)
+        camera frames dropped since boot: 33 copy task stalled, 0 copy overtaken, 2 wrong size; 0 captures waited for a free buffer
+        face yes, tracked (presence 1.00) | TRACKING (face and eyes readable) | gaze yaw -0.5 pitch 2.7, zone ROAD_CENTRE | calibration CALIBRATED 100% | sound none | LED short blink every 2 s = monitoring | 57.3 C | free RAM 54 KB internal (lowest since boot 38), 2459 KB PSRAM, stack free 3468 B pipeline / 4364 B back end
 ```
+
+Core 1 is the bottleneck at ~53 ms per frame (face crop 7 + face model 26–30 + eye crop 1.3 +
+right-eye model 8.4 + waiting for the left eye ~1 + projections); core 0 needs ~27 ms (image
+quality 3.8, egaze 14, engine 5, outputs 3.5) plus the left-eye job (~10 ms, its own task) and the
+camera copies' interrupts, so it has ~40 % idle time (the storage writer, the clip encoder and the
+viewer stream use it).  The sensor delivers a frame every 48 ms, so the pipeline always finds a
+fresh one.  Once a minute, when the flash is full, the storage task's LittleFS space walk shares
+core 0 for ~1 s; it now runs below the back end.
+
+### Camera integrity
+
+`camcheck N [pattern]` (camcheck.h) switches the OV3660 to a digital test pattern and compares
+each of the next N live frames the pipeline gets with a reference, pixel by pixel, while all models
+run.  Default pattern 0x82, a coloured checkerboard that varies along x and y and repeats bit for
+bit (any lost byte, shifted row or substituted ring half shows).
+
+| firmware / mode | frames | corrupted |
+|---|---|---|
+| 3.0 (PSRAM DMA, quiet-window capture), `replay on` | 200 | **74** (rows shifted from some row on, false colours) |
+| 3.0, live (detector running) | 38 | 5 |
+| 3.1, 0x88 / 0x8C / 0x82 patterns, `replay on`, viewer on / off, egaze / gaze stand-in | 400 + 500 + 400 + 400 + 400 | **0** (0x82: 400 of 400 bit-exact) |
+| 3.1, live with the detector and the 640 × 480 viewer streaming | 120 | **0** |
+
+(One 0x88 run flagged 2 of 400 frames with up to 56 levels of difference spread over all rows:
+that pattern's colour gradient carries ±32 of ISP noise; a byte loss differs by ~250, and the
+bit-exact 0x82 pattern under the same load showed nothing.)
+
+### How the capture works now
+
+* `CONFIG_CAMERA_PSRAM_DMA` is off: the LCD_CAM DMA writes a 30 KB ring in internal RAM (two
+  12-line halves), and the driver's copy task (core 0, priority 23) moves each half into the PSRAM
+  frame buffer **with the GDMA** (async memcpy, 64-byte bursts): the CPU stays free and the 600 KB
+  a frame no longer streams through the 64 KB data cache both cores share (a CPU memcpy slowed the
+  face model by ~15 %).  The frame buffer's cache lines are invalidated when it is handed out.
+* The project carries a patched copy of esp32-camera 2.1.7 (`firmware/xiao_esp32s3_sense/
+  components/esp32-camera`, changes marked `DMS patch`): GRAB_LATEST keeps **one** completed
+  frame waiting (a newer one replaces it and frees its buffer at once), so with 5 buffers the
+  pipeline (1) and the back end (up to 2) hold frames and the driver always has one to capture
+  into; a copy the DMA overtook (the camera ISR, now in IRAM, flags an EOF that finds the copy
+  still running) or that stalled (a flash write keeps the cache off) drops the frame instead of
+  delivering a garbled one; drop counters on the status line.  The ROM printf in the ISR's
+  overflow path was removed (it tripped the interrupt watchdog).
+* No more `camera_quiet_lock`: flash writes and JPEG encodes run whenever they like.
+* OV3660 PLL ×15 / PCLK ÷3: 48 ms per VGA frame (20.8 fps); ×15 dropped frames with the old PSRAM
+  DMA, it is clean with the internal ring.
 
 ## 3. The pipeline
 
 ```
-core 1 (pipeline task)                         core 0 (back end, one frame behind)
-camera (OV3660 VGA RGB565, 4 buffers)
-face crop 96 x 96 along the tracked ROI         compact gaze network (gazec)        64 ms
-  -> face model, int8 (478 points + presence)   front end + dms-core                 4 ms
-two eye crops 64 x 32 (right eye mirrored)      buzzer / LED, stream, logs, JSON     1-7 ms
-  -> eye model, int8 (16 lid + 5 iris points)
-image-quality statistics
-       ~75 ms per frame                                   ~77 ms per frame
+camera (OV3660 VGA RGB565, 20.8 fps, 5 buffers, the newest frame waits)
+core 1 (pipeline task, prio 5)                       core 0
+face crop 96 x 96 along the tracked ROI  7 ms
+  -> face model, int8, arena internal   26-30 ms
+two eye crops 64 x 32 (right mirrored)              left eye: crop + eye model (2nd
+  -> right eye model, int8, internal     ~10 ms  ||  interpreter, task prio 6)   ~10 ms
+(frame k+1)                                         back end on frame k (prio 2, queue of 2):
+                                                    image quality 4, egaze gaze 14 (int8 CNN on
+                                                    both crops + head), front end + engine 5,
+                                                    buzzer / LED, stream, logs, JSON   ~27 ms
 ```
 
-* The back end runs frame k on core 0 while core 1 captures and runs the models on frame k+1.
-  Each core needs about 75 ms per frame, so the frame period is ~80 ms.
-* The BlazeFace detector (633 ms) runs only to acquire a face: the face model's presence output
-  says when tracking is lost (MediaPipe's VIDEO policy, `redetect_every_n` 0).
-* The eye model's points replace the face model's lid and iris points (the gaze network's most
-  important inputs); its crops are two eye widths wide along the face roll.
+* The back end runs frame k while core 1 runs frame k+1; up to two frames queue for it, so a slow
+  back-end frame (a flash space walk) does not hold core 1 up.
+* The two eye models overlap: core 1 runs the right eye, a task on core 0 the left one with a
+  second interpreter of the same model.  ESP-NN keeps its kernels' scratch pointers in globals; the
+  project's copy (`components/esp-nn`, `DMS patch`) makes them per task (TLS), which any TFLM
+  model running on core 0 while core 1 runs another needs (the egaze CNN does).  Results are bit
+  for bit the same as one after the other (`bench` lmcheck hashes).
+* The compact detector (`face_detector_compact.tflite`, fully int8, 55 ms) runs only to acquire a
+  face: the face model's presence output says when tracking is lost (MediaPipe's VIDEO policy,
+  `redetect_every_n` 0).  With the old BlazeFace int8 detector in the partition instead, the
+  firmware uses that (633 ms).
+* The eye model's points replace the face model's lid and iris points; its crops are two eye
+  widths wide along the face roll.  The same two int8 crops feed egaze.
 * The crops write the models' space-to-depth int8 input directly
   (`main/glue/mp_compact.c`; its Python twin `dms/compact_pipeline.py` is bit-identical,
-  `tests/test_compact_crop.py`).
+  `tests/test_compact_crop.py`).  3.1 evaluates the bilinear sum with two 16-bit lanes per word
+  (the top and bottom row of a column packed) and skips the bounds test for rows inside the frame:
+  face crop 10.3 → 6.8 ms, eye crop 2.07 → 1.3 ms, identical output.
 
 ### Models
 
 | model | input | MACs | file | device time |
 |---|---|---|---|---|
-| face (`face_landmarks_compact.tflite`) | 96 × 96 RGB → 24 × 24 × 48 (space-to-depth 4) | 4.94 M | 309 KB int8 | 31 ms |
-| eye (`eye_landmarks_compact.tflite`) | 64 × 32 RGB → 8 × 16 × 48 | 1.76 M per eye | 85 KB int8 | 9.2 ms per eye |
-| gaze (`gazec_weights.bin`, `dms_core/gazec.c`) | 98 eye-region landmark tokens + an eye stream | 3.67 M | 319 KB float32 | 63 ms |
-| detector (`face_detector_int8.tflite`, unchanged) | 128 × 128 | — | 217 KB int8 | 633 ms (acquisition only) |
+| face (`face_landmarks_compact.tflite`) | 96 × 96 RGB → 24 × 24 × 48 (space-to-depth 4) | 4.94 M | 309 KB int8 | 26.2 ms (arena internal; 28.4 in PSRAM) |
+| eye (`eye_landmarks_compact.tflite`) | 64 × 32 RGB → 8 × 16 × 48 | 1.76 M per eye | 85 KB int8 | 8.4 ms per eye (internal; 9.3 PSRAM) |
+| gaze: egaze eye CNN (`egaze_eye_int8.tflite`) + head (`egaze_head.bin`, `main/egaze.c`) | the two eye crops (as the eye model) + eye rays + head rotation from non-eye landmarks | 0.86 M per eye + 2 × 2.8 k float | 66 KB int8 + 11 KB float32 | 5.0 ms per eye (PSRAM arena); 14 ms per frame on core 0 incl. the head |
+| detector (`face_detector_compact.tflite` + `.norm`, `main/glue/det_compact.c`) | 128 × 128 letterbox → 32 × 32 × 48 (space-to-depth 4) | 9.73 M | 99 KB int8 | 55.1 ms + crop 14.5 ms (acquisition only) |
+| (3.0) gaze `gazec_weights.bin`, `dms_core/gazec.c` | 98 eye-region landmark tokens + an eye stream | 3.67 M | 319 KB float32 | 63 ms (internal workspace), 92 ms (PSRAM) — removed in 3.1 |
+| (3.0) detector `face_detector_int8.tflite` | 128 × 128 | — | 217 KB int8 | 633 ms — still used when the compact one is absent |
 
+* egaze (repository `esp-gaze`, INTEGRATION.md / REPORT.md there): held-out LBW 5.33° against
+  gazec's 5.96°, far better vertically.  Device parity: on the replay frame the firmware's gaze
+  (TFLM + ESP-NN eye CNN, `egaze.c` head and geometry) equals the host reference (LiteRT
+  reference int8 kernels + the Python twin) to 8.5e-7° (`bench` prints the gaze and its inputs).
+  `APP_FOCAL_SCALE` 0.770 is still the OV2640 66° lens value; egaze's output rotates with the eye
+  ray, so the OV3660 module's real fx / W should be measured (fx = x_px · Z / w).
+* The compact detector (repository `esp-eyestate`): same anchors, score threshold, NMS and
+  un-letterbox as BlazeFace; its letterbox goes through `mp_crop_compact` (the sampling it was
+  trained on).
 * Face and eye models: MobileOne-style convolution nets with re-parameterizable training branches
   (fused for deployment), distilled from the mirror-averaged MediaPipe mesh on Look Both Ways
   drivers (held-out drivers 03, 07, 11, 15, 19, 23, 27 never seen in training), quantization-aware
   trained with per-channel int8 weights, outputs normalized per coordinate (`.norm` files) and
   written as int8 TFLite by `tools/tflite_int8.py`. TFLM + ESP-NN run them; the model input shape
   sets the crop size and space-to-depth block (`tflm_face_size`, `tflm_face_s2d`).
-* Gaze: the research DirectGazeNet two-stream recipe (`configs/promoted.json`) shrunk to a
-  32-wide one-layer face stream on the 98 eye-region tokens and a 40-wide one-layer eye stream
-  (79,517 parameters, seed chosen by the sweep's validation metric). `dms_core/gazec.c` runs it
-  in float32 with an inline-assembly 4 × 2 multiply-accumulate kernel, a polynomial softmax
-  exponential, a GELU table and blocked attention, with its 97 KB workspace in internal RAM.
-  `tests/test_gazec_parity.py`: max 0.0003° from PyTorch over 200 LBW frames.
+* (3.0) gazec: the research DirectGazeNet two-stream recipe shrunk to 79,517 parameters, run in
+  float32 by `dms_core/gazec.c` with a 97 KB workspace in internal RAM; replaced by egaze in 3.1
+  (it cost core 0 63–92 ms per frame and the internal RAM the face model's arena now uses).
 
 ## 4. Accuracy (held-out LBW drivers, 600 frames)
+
+(Firmware 3.0's models; the 3.1 gaze model egaze scores 5.33° on the held-out LBW drivers, see the
+esp-gaze REPORT.md, and the compact detector's end-to-end acquisition rate equals BlazeFace's,
+see the esp-eyestate REPORT.md.)
 
 `tools/student_eval.py`: each frame is shrunk so the face is the size the XIAO's VGA camera sees
 at the mount, quantized to RGB565 like the OV3660 frame, and run through the firmware's
@@ -155,6 +204,17 @@ accurate end to end (6.01° tracked) and would not reach 10 fps.
 | viewer stream: `esp_new_jpeg` (S3 SIMD) instead of `fmt2jpg`, opened per frame (its buffers take internal RAM) | 61 → 32 ms per 320 × 240 JPEG |
 | viewer stream above the back end on core 0, at most 3 fps (`APP_STREAM_MAX_FPS`) | the viewer gets ~2.3 fps, the pipeline keeps 2.5 of its 5.0 (4.4 with `--half`) (on core 1, time-sliced with the models, both ran ~2× slower) |
 | back end below the service tasks (console, storage, clips) | they no longer starve (the stream used to stop: no keepalive read) |
+| **3.1**: camera DMA into an internal ring, GDMA copy to PSRAM, patched GRAB_LATEST (5 buffers), capture overlapping the models | frame period no longer includes capture (~30 ms wait + 60 ms readout + 12 ms copy); live frames clean (0 corrupted in 2,220 checked, section 2; 3.0: 37 %) |
+| GDMA instead of the copy task's memcpy | face model 33 → 28.4 ms, detector 679 → 635 ms (the CPU copy evicted the shared data cache) |
+| OV3660 PLL ×15 | sensor 16.7 → 20.8 fps (48 ms per frame) |
+| crop: two 16-bit lanes per word, no bounds test inside the frame (bit-identical) | face 10.3 → 6.8 ms, eye 2.07 → 1.3 ms |
+| detector letterbox: axis-aligned path, one lrint per row / column (bit-identical) | 56.5 → 20.7 ms (the compact detector's crop: 14.5 ms) |
+| left eye model on core 0 at the same time (second interpreter; per-task ESP-NN scratch) | core 1's eye stage 19 → 11 ms |
+| image-quality statistics moved to the back end | −3.3 ms on core 1 |
+| face arena (90 KB) and eye arena (37 KB) in internal RAM (freed: gazec workspace, .bss to PSRAM via `EXT_RAM_BSS_ATTR`, JPEG tables, unused sensor drivers, static task stacks) | face 28.4 → 26.2 ms alone, more under load |
+| egaze int8 gaze instead of gazec | core 0: 63–92 → 14 ms per frame |
+| compact int8 detector | acquisition 633 → 55 ms: no-face path 1.2 → 13 fps |
+| back end queue of 2 frames; back end above the storage writer, viewer stream and clip encoder (idle priority, fmt2jpg with PSRAM buffers) | a flash space walk or a JPEG encode no longer stalls the frame path; the viewer costs the pipeline ~1 fps |
 
 ## 6. Reproduce
 
@@ -180,5 +240,12 @@ python tools/student_eval.py --face $W/runs/lm_e --eye $W/runs/eye_c --gaze-chec
 ```
 
 On the board: `replay on` / `replay off` (the stored test frame instead of the camera image),
-`bench` (camera timing, crops, a profiled invoke of each model, one gaze pass; one JSON line per
-measurement), and the status line every 10 s.
+`bench` (camera timing, crops, a profiled invoke of each model, the replay frame's landmarks
+through the pipeline with a hash of the floats (`lmcheck`: 3.1 left them bit for bit unchanged
+until the detector model changed), the gaze and its inputs for a host parity check; one JSON line
+per measurement; `bench 0x2MP` sets the OV3660 PLL first), `camcheck N [pattern]` (live-frame
+integrity, section 2), and the status line every 10 s (per-core window averages, camera drop
+counters, free internal RAM and its lowest since the boot finished).
+
+The esp-gaze egaze models come from `/home/lurpd/DevelopmentWSL2/esp-gaze` (models/, c/egaze.c),
+the compact detector from `esp-eyestate` (models/face_detector_compact.*, c/det_compact.c).

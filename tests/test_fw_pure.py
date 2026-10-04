@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["image_quality.c", "buzzer_pattern.c"]
+SOURCES = ["image_quality.c", "buzzer_pattern.c", "alert_sounds.c"]
+CORE_INCLUDE = ROOT / "firmware/components/dms_core/include"
 
 
 def _find_cmake() -> str | None:
@@ -33,7 +34,7 @@ def _find_cmake() -> str | None:
 def build_library() -> Path:
     lib = BUILD / "libfw_pure.so"
     deps = ([FW_MAIN / s for s in SOURCES] + [FW_MAIN / s.replace(".c", ".h") for s in SOURCES]
-            + [FW_MAIN / "alerts.h", HOST / "CMakeLists.txt"])
+            + [FW_MAIN / "alerts.h", HOST / "CMakeLists.txt", CORE_INCLUDE / "dms_core.h", CORE_INCLUDE / "dms_config_gen.h"])
     if lib.is_file() and lib.stat().st_mtime >= max(d.stat().st_mtime for d in deps):
         return lib
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -45,7 +46,7 @@ def build_library() -> Path:
         cc = shutil.which("cc") or shutil.which("gcc")
         if not cc:
             raise unittest.SkipTest("no C compiler")
-        subprocess.run([cc, "-O2", "-std=c99", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", f"-I{FW_MAIN}",
+        subprocess.run([cc, "-O2", "-std=c99", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", f"-I{FW_MAIN}", f"-I{CORE_INCLUDE}",
                         *[str(FW_MAIN / s) for s in SOURCES], "-lm", "-o", str(lib)], check=True)
     return lib
 
@@ -54,7 +55,27 @@ F32 = ctypes.c_float
 U32 = ctypes.c_uint32
 
 # sound_t (alerts.h)
-NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST = range(8)
+(NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
+ DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES) = range(19)
+# alert_category_t (alert_sounds.h)
+CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE, CAT_SYSTEM = range(6)
+
+
+def event_types() -> dict[str, int]:
+    """dms_event_type_t from the generated header: name -> value."""
+    text = (CORE_INCLUDE / "dms_config_gen.h").read_text()
+    end = text.index("} dms_event_type_t;")
+    body = text[text.rindex("typedef enum {", 0, end):end]
+    names = [line.strip().rstrip(",") for line in body.splitlines() if line.strip().startswith("DMS_EV_")]
+    return {n[len("DMS_EV_"):]: i for i, n in enumerate(names)}
+
+
+def event_tiers() -> list[int]:
+    """DMS_EVENT_TIER from the generated source."""
+    text = (ROOT / "firmware/components/dms_core/src/dms_config_gen.c").read_text()
+    body = text[text.index("DMS_EVENT_TIER[DMS_EVENT_COUNT] = {"):]
+    body = body[body.index("{") + 1:body.index("}")]
+    return [int(x) for x in body.split(",") if x.strip()]
 TICK = 10   # the alerts task's period, ms
 
 
@@ -78,6 +99,12 @@ class FwPure(unittest.TestCase):
         lib.buzzer_pattern_ms.restype = U32
         lib.buzzer_gpio_ok.argtypes = [ctypes.c_int]
         lib.buzzer_gpio_ok.restype = ctypes.c_int
+        lib.alerts_sound_is_continuous.argtypes = [ctypes.c_int]
+        lib.alerts_sound_is_continuous.restype = ctypes.c_bool
+        lib.alerts_sound_is_critical.argtypes = [ctypes.c_int]
+        lib.alerts_sound_is_critical.restype = ctypes.c_bool
+        lib.alert_category_of.argtypes = [ctypes.c_int]
+        lib.alert_category_of.restype = ctypes.c_int
         cls.lib = lib
 
     # --- KY-012 buzzer rhythms ----------------------------------------------------------------
@@ -142,6 +169,138 @@ class FwPure(unittest.TestCase):
         self.assertEqual(p.sound, NONE)
         self.assertEqual(self.onsets(levels), 1 + 4 + 2 + 10)
         self.assertFalse(levels[-10:].any())
+
+    # --- typed alert sounds (device.alert_sounds = 1) ---------------------------------------------
+    def test_typed_continuous_rhythms(self):
+        expected = {
+            DISTRACTION: [(True, 100), (False, 100), (True, 100), (False, 1500)],
+            DROWSY: [(True, 70), (False, 60)] * 3 + [(True, 70), (False, 500)],
+            NO_FACE: [(True, 450), (False, 350)],
+            UNSAFE: [(True, 100), (False, 100)] * 2 + [(True, 100), (False, 1500)],
+        }
+        for sound, period in expected.items():
+            with self.subTest(sound=sound):
+                total = sum(d for _, d in period)
+                self.assertEqual(self.lib.buzzer_pattern_ms(sound), total)
+                levels, p = self.play(sound, 3 * total, loop=True)
+                self.assertEqual(p.sound, sound)
+                self.assertEqual(self.runs(levels)[:2 * len(period)], period + period)
+                self.assertTrue(self.lib.alerts_sound_is_continuous(sound))
+                self.assertFalse(self.lib.alerts_sound_is_critical(sound))
+
+    def test_typed_one_shots_stop_at_their_last_beep(self):
+        expected = {
+            DISTRACTION_ONCE: [(True, 100), (False, 100), (True, 100)],
+            DROWSY_ONCE: [(True, 70), (False, 60)] * 3 + [(True, 70)],
+            NO_FACE_ONCE: [(True, 450)],
+            UNSAFE_ONCE: [(True, 100), (False, 100)] * 2 + [(True, 100)],
+            READY: [(True, 80), (False, 80), (True, 80), (False, 80), (True, 400)],
+        }
+        for sound, rhythm in expected.items():
+            with self.subTest(sound=sound):
+                levels, p = self.play(sound, sum(d for _, d in rhythm) + 300)
+                self.assertEqual(self.runs(levels), rhythm + [(False, 300)])
+                self.assertEqual(p.sound, NONE)
+                self.assertFalse(self.lib.alerts_sound_is_continuous(sound))
+
+    def test_drowsy_critical_staccato_escalates(self):
+        levels, p = self.play(DROWSY_CRITICAL, 12_000, loop=True)
+        self.assertTrue(self.lib.alerts_sound_is_critical(DROWSY_CRITICAL))
+        self.assertTrue(self.lib.alerts_sound_is_critical(CRITICAL))
+        runs = self.runs(levels)
+        self.assertEqual(runs[:8], [(True, 70), (False, 60)] * 3 + [(True, 70), (False, 500)])
+        self.assertTrue(all(d == 70 for v, d in runs[:-1] if v))        # every beep stays a 70-ms staccato beep
+        pauses = [d for v, d in runs[:-1] if not v and d != 60]
+        self.assertEqual(pauses[0], 500)
+        self.assertEqual(sorted(set(pauses), reverse=True), [500, 300, 150])
+        tail = self.runs(levels[-200:])[1:-1]                            # last level: the pause is 60 ms too
+        self.assertTrue(tail and all(d == (70 if v else 60) for v, d in tail), tail)
+        self.assertGreater(self.onsets(levels[1000:1200]), self.onsets(levels[:200]))
+
+    def test_typed_wiring_test_plays_every_type(self):
+        total = self.lib.buzzer_pattern_ms(TEST_TYPES)
+        levels, p = self.play(TEST_TYPES, total + 100)
+        self.assertEqual(p.sound, NONE)
+        self.assertEqual(self.onsets(levels), 2 * 2 + 2 * 4 + 3 + 2 * 3 + 3)
+        self.assertLess(total, 15_000)
+
+    def test_event_categories(self):
+        ev = event_types()
+        tiers = event_tiers()
+        self.assertEqual(len(tiers), len(ev))
+        cat = {name: self.lib.alert_category_of(v) for name, v in ev.items()}
+        for name in ("LONG_GLANCE", "VATS", "GLANCE", "LOOK_BACK", "REPEATED_DISTRACTION"):
+            self.assertEqual(cat[name], CAT_DISTRACTION, name)
+        for name in ("MICROSLEEP", "SLEEP", "UNRESPONSIVE", "FATIGUE_DROWSY", "FATIGUE_SEVERE", "FATIGUE_EARLY", "YAWN", "HEAD_NOD"):
+            self.assertEqual(cat[name], CAT_DROWSY, name)
+        for name in ("FACE_LOST", "MONITORING_LIMITED"):
+            self.assertEqual(cat[name], CAT_NO_FACE, name)
+        self.assertEqual(cat["PHONE_PATTERN"], CAT_UNSAFE)
+        self.assertEqual(cat["CALIBRATED"], CAT_SYSTEM)
+        for name, v in ev.items():   # every event that can sound has a rhythm of its own kind
+            if tiers[v] >= 1:
+                self.assertIn(cat[name], (CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE), name)
+
+    def test_alert_sounds_select(self):
+        """main.cpp's per-frame choice: the engine's tier sound -> the rhythm of the alert's kind."""
+        from tests.test_c_core_parity import Output   # the ctypes mirror of dms_output_t
+        lib = self.lib
+
+        class State(ctypes.Structure):
+            _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double)]
+
+        lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int]
+        lib.alert_sounds_init.restype = None
+        lib.alert_sounds_select.argtypes = [ctypes.POINTER(State), ctypes.POINTER(Output), ctypes.c_double,
+                                            ctypes.POINTER(ctypes.c_int), ctypes.c_int * 4]
+        lib.alert_sounds_select.restype = ctypes.c_int
+        ev = event_types()
+        tiers = event_tiers()
+        SND_NONE, SND_WARNING, SND_CRITICAL = 0, 2, 3      # DMS_SOUND_*
+
+        def step(st, t, sound, chime=0, events=()):
+            o = Output()
+            o.t, o.sound, o.chime, o.n_events = t, sound, chime, len(events)
+            for i, name in enumerate(events):
+                o.events[i].type = ev[name]
+                o.events[i].tier = tiers[ev[name]]
+                o.events[i].audible = 1 if tiers[ev[name]] else 0
+                o.events[i].t = t
+            cont = ctypes.c_int(-1)
+            once = (ctypes.c_int * 4)()
+            n = lib.alert_sounds_select(ctypes.byref(st), ctypes.byref(o), 5.0, ctypes.byref(cont), once)
+            return cont.value, list(once[:n])
+
+        typed, tiers_mode = State(), State()
+        lib.alert_sounds_init(ctypes.byref(typed), 1)
+        lib.alert_sounds_init(ctypes.byref(tiers_mode), 0)
+        # looking away: the tier-2 warning sounds the double pip until the eyes return
+        self.assertEqual(step(typed, 1.0, SND_WARNING, events=["LONG_GLANCE"]), (DISTRACTION, []))
+        self.assertEqual(step(typed, 1.1, SND_WARNING), (DISTRACTION, []))
+        self.assertEqual(step(typed, 1.2, SND_NONE), (NONE, []))
+        self.assertEqual(step(tiers_mode, 1.0, SND_WARNING, events=["LONG_GLANCE"]), (WARNING, []))
+        # tracking lost: the slow pulse
+        self.assertEqual(step(typed, 2.0, SND_WARNING, events=["FACE_LOST"]), (NO_FACE, []))
+        self.assertEqual(step(typed, 2.5, SND_NONE), (NONE, []))
+        # drowsy warning: the staccato for warning_beeps_s, and it wins over a distraction warning meanwhile
+        self.assertEqual(step(typed, 3.0, SND_WARNING, events=["FATIGUE_DROWSY"]), (DROWSY, []))
+        self.assertEqual(step(typed, 4.0, SND_WARNING, events=["VATS"]), (DROWSY, []))
+        self.assertEqual(step(typed, 8.5, SND_WARNING), (DISTRACTION, []))   # the drowsy warning is over, VATS still holds
+        self.assertEqual(step(typed, 9.0, SND_NONE), (NONE, []))
+        # eyes closed: the escalating staccato (tiers: the critical beeping)
+        self.assertEqual(step(typed, 10.0, SND_CRITICAL, events=["MICROSLEEP"]), (DROWSY_CRITICAL, []))
+        self.assertEqual(step(tiers_mode, 10.0, SND_CRITICAL, events=["MICROSLEEP"]), (CRITICAL, []))
+        # advisories: one set of the kind's rhythm (tiers: the chime)
+        self.assertEqual(step(typed, 11.0, SND_NONE, chime=1, events=["PHONE_PATTERN"]), (NONE, [UNSAFE_ONCE]))
+        self.assertEqual(step(typed, 12.0, SND_NONE, chime=1, events=["FATIGUE_EARLY"]), (NONE, [DROWSY_ONCE]))
+        self.assertEqual(step(typed, 13.0, SND_NONE, chime=1, events=["MONITORING_LIMITED"]), (NONE, [NO_FACE_ONCE]))
+        self.assertEqual(step(typed, 14.0, SND_NONE, chime=1, events=["REPEATED_DISTRACTION"]), (NONE, [DISTRACTION_ONCE]))
+        self.assertEqual(step(tiers_mode, 11.0, SND_NONE, chime=1, events=["PHONE_PATTERN"]), (NONE, [CHIME]))
+        # an advisory the engine kept silent (no chime) stays silent
+        self.assertEqual(step(typed, 15.0, SND_NONE, chime=0, events=["PHONE_PATTERN"]), (NONE, []))
+        # calibration done: the detection-ready sound (tiers: the system beep)
+        self.assertEqual(step(typed, 16.0, SND_NONE, events=["CALIBRATED"]), (NONE, [READY]))
+        self.assertEqual(step(tiers_mode, 16.0, SND_NONE, events=["CALIBRATED"]), (NONE, [SYSTEM]))
 
     def test_buzzer_pins(self):
         allowed = {1, 2, 3, 4, 5, 6, 7, 8, 9, 44}           # XIAO header D0-D5, D7-D10

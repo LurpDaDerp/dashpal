@@ -16,7 +16,7 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py pull dms/trip_0012 --dest ~/drives
     python tools/dms_device.py rm dms/trip_0003             # free space (the current trip is protected)
     python tools/dms_device.py stats                        # memory, storage, buzzer pin, mute state
-    python tools/dms_device.py beep                         # sound every buzzer tier once (KY-012 wiring check)
+    python tools/dms_device.py beep                         # sound every buzzer rhythm once (KY-012 wiring check)
     python tools/dms_device.py monitor                      # print the live per-frame / event lines
     python tools/dms_device.py view                         # live camera window: the gaze demo's driver screen
     python tools/dms_device.py view --engineering           # ... landmarks, face box and the pipeline's numbers instead
@@ -556,7 +556,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dest", type=Path, nargs="?")
     p = sub.add_parser("rm", help="delete a file or an old trip directory")
     p.add_argument("path")
-    sub.add_parser("beep", help="play every buzzer tier once (~5 s): checks the KY-012 wiring")
+    sub.add_parser("beep", help="play every buzzer rhythm once (~13 s typed / ~5 s tiers): checks the KY-012 wiring")
     sub.add_parser("reboot", help="restart the board (applies config changes)")
     sub.add_parser("stats", help="memory, storage, buzzer pin, mute state")
     sub.add_parser("summary", help="the current trip summary")

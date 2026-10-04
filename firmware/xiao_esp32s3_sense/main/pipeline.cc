@@ -4,27 +4,71 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "status_log.h"
 #include "tflm_models.h"
 
 static const char *TAG = "pipeline";
 
-static float s_prev[MP_NUM_LANDMARKS * 3];
+EXT_RAM_BSS_ATTR static float s_prev[MP_NUM_LANDMARKS * 3];
 static int s_have_prev = 0;
 static int s_frames_since_detect = 0;
 static int s_redetect_every = APP_REDETECT_EVERY_N_FRAMES;
+static_assert(sizeof(detc_detection_t) == sizeof(mp_detection_t), "det_compact.h detections must be laid out like mp_detection_t");
 
 static inline float ms_since(int64_t t0) { return (float)(esp_timer_get_time() - t0) * 1e-3f; }
+
+/* ---- the second eye on the other core (APP_EYE_ON_BOTH_CORES) ----
+ * After the face model the pipeline task (core 1) hands the left eye to this task (core 0, above
+ * the back end) and runs the right eye itself: the two eye models overlap.  The results are the
+ * same as one after the other: the same model (its own interpreter and arena), the same crop
+ * (its own crop workspace). */
+typedef struct {
+    const mp_image_t *img;
+    mp_rect_t rect;
+    int8_t *keep;   /* the crop is also copied here (the gaze model's input; NULL: not kept) */
+    float pts[MP_EYE_POINTS * 2];
+    int rc;
+} eye_job_t;
+static TaskHandle_t s_eye_task = nullptr;
+static SemaphoreHandle_t s_eye_done = nullptr;
+static eye_job_t s_eye_job;
+
+static void eye_task(void *arg)
+{
+    (void)arg;
+    static mp_crop_ws_t ws;   /* the pipeline task's crop uses the static one in mp_compact.c */
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        eye_job_t *j = &s_eye_job;
+        j->rc = mp_crop_compact_ws(j->img, &j->rect, MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye2_input(), &ws);
+        if (j->rc == 0 && j->keep) memcpy(j->keep, tflm_eye2_input(), PIPELINE_EYE_INPUT_BYTES);   /* before the invoke reuses the arena */
+        if (j->rc == 0) j->rc = tflm_eye2_run(j->pts);
+        xSemaphoreGive(s_eye_done);
+    }
+}
 
 extern "C" int pipeline_init(void)
 {
     mp_glue_init();
     pipeline_reset();
+#if APP_EYE_ON_BOTH_CORES
+    if (tflm_eye2_input() && !s_eye_task) {
+        static StaticSemaphore_t done_buf;
+        static StackType_t stack[APP_EYE_TASK_STACK / sizeof(StackType_t)];
+        static StaticTask_t tcb;
+        s_eye_done = xSemaphoreCreateBinaryStatic(&done_buf);
+        s_eye_task = xTaskCreateStaticPinnedToCore(eye_task, "eye2", APP_EYE_TASK_STACK, nullptr, APP_EYE_TASK_PRIORITY, stack, &tcb,
+                                                   APP_EYE_TASK_CORE);
+        ESP_LOGI(TAG, "eye models on both cores: right eye core %d, left eye core %d", APP_PIPELINE_CORE, APP_EYE_TASK_CORE);
+    }
+#endif
     return 0;
 }
 
@@ -43,16 +87,32 @@ static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_ti
     status_log_stage("face detector");
     int64_t t0 = esp_timer_get_time();
     mp_roi_t pad = mp_letterbox_roi(img->width, img->height, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE);
-    mp_crop_rotated_rect(img, &pad, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, NULL, tflm_detector_input());
-    times->crop_ms += ms_since(t0);
-    t0 = esp_timer_get_time();
-    const float *reg = NULL, *scores = NULL;
-    if (tflm_detector_run(&reg, &scores) != 0) {
-        ESP_LOGE(TAG, "detector invoke failed");
-        return -1;
-    }
     mp_detection_t cand[MP_MAX_DETECTIONS], kept[MP_MAX_DETECTIONS];
-    int n = mp_decode_detections(reg, scores, MP_DETECTOR_MIN_SCORE, cand, MP_MAX_DETECTIONS);
+    int n = 0;
+    if (tflm_detector_compact()) {
+        /* the compact detector: the letterbox through the compact crop (space-to-depth 4, the
+         * sampling it was trained on), int8 outputs decoded by det_compact.c */
+        const mp_rect_t lb = {(float)pad.cx, (float)pad.cy, (float)pad.w, (float)pad.h, 0.0f, 0};
+        mp_crop_compact(img, &lb, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, 4, tflm_detector_input());
+        times->crop_ms += ms_since(t0);
+        t0 = esp_timer_get_time();
+        detc_outputs_t outs;
+        if (tflm_detector_run_compact(&outs) != 0) {
+            ESP_LOGE(TAG, "detector invoke failed");
+            return -1;
+        }
+        n = detc_decode(&outs, MP_DETECTOR_MIN_SCORE, (detc_detection_t *)cand, MP_MAX_DETECTIONS);
+    } else {
+        mp_crop_rotated_rect(img, &pad, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, NULL, tflm_detector_input());
+        times->crop_ms += ms_since(t0);
+        t0 = esp_timer_get_time();
+        const float *reg = NULL, *scores = NULL;
+        if (tflm_detector_run(&reg, &scores) != 0) {
+            ESP_LOGE(TAG, "detector invoke failed");
+            return -1;
+        }
+        n = mp_decode_detections(reg, scores, MP_DETECTOR_MIN_SCORE, cand, MP_MAX_DETECTIONS);
+    }
     n = mp_weighted_nms(cand, n, MP_NMS_IOU, kept, MP_MAX_DETECTIONS);
     times->detect_ms += ms_since(t0);
     if (n <= 0) return 0;
@@ -64,7 +124,8 @@ static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_ti
 }
 
 /* Face model on the ROI, then the eye model on both eyes: landmarks (normalized) and presence. */
-static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *landmarks, float *presence, pipeline_times_t *times)
+static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *landmarks, float *presence, pipeline_times_t *times,
+                         int8_t (*eye_input)[PIPELINE_EYE_INPUT_BYTES], mp_rect_t *eye_rect)
 {
     status_log_stage("face landmarks");
     const mp_rect_t fr = {(float)roi->cx, (float)roi->cy, (float)roi->w, (float)roi->h, (float)roi->rotation, 0};
@@ -73,7 +134,7 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
     if (mp_crop_compact(img, &fr, fs, fs, tflm_face_s2d(), tflm_face_input()) != 0) return -1;
     times->crop_ms += ms_since(t0);
     t0 = esp_timer_get_time();
-    static float raw[MP_NUM_LANDMARKS * 3];
+    EXT_RAM_BSS_ATTR static float raw[MP_NUM_LANDMARKS * 3];
     float logit = 0.0f;
     if (tflm_face_run(raw, &logit) != 0) {
         ESP_LOGE(TAG, "face model invoke failed");
@@ -88,26 +149,56 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
 
     /* the eyes: lid and iris points from the eye model (both eyes through one model, the right one mirrored) */
     status_log_stage("eye landmarks");
+    const float crop_before_eyes = times->crop_ms;
     mp_rect_t er[2];
     mp_eye_rects(landmarks, img->width, img->height, er);
-    for (int e = 0; e < 2; ++e) {
+    if (eye_rect) {
+        eye_rect[0] = er[0];
+        eye_rect[1] = er[1];
+    }
+    const bool split = s_eye_task != nullptr;
+    if (split) {   /* the left eye on the other core meanwhile */
+        s_eye_job.img = img;
+        s_eye_job.rect = er[1];
+        s_eye_job.keep = eye_input ? eye_input[1] : nullptr;
+        xTaskNotifyGive(s_eye_task);
+    }
+    const int64_t t_eyes = esp_timer_get_time();
+    float pts[2][MP_EYE_POINTS * 2];
+    for (int e = 0; e < (split ? 1 : 2); ++e) {
         t0 = esp_timer_get_time();
-        if (mp_crop_compact(img, &er[e], MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye_input()) != 0) return -1;
-        times->crop_ms += ms_since(t0);
-        t0 = esp_timer_get_time();
-        float pts[MP_EYE_POINTS * 2], proj[MP_EYE_POINTS * 2];
-        if (tflm_eye_run(pts) != 0) {
-            ESP_LOGE(TAG, "eye model invoke failed");
+        if (mp_crop_compact(img, &er[e], MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye_input()) != 0) {
+            if (split) xSemaphoreTake(s_eye_done, portMAX_DELAY);
             return -1;
         }
-        mp_project_points(pts, MP_EYE_POINTS, 2, &er[e], MP_EYE_W, MP_EYE_H, img->width, img->height, proj, 2);
+        times->crop_ms += ms_since(t0);
+        if (eye_input) memcpy(eye_input[e], tflm_eye_input(), PIPELINE_EYE_INPUT_BYTES);   /* before the invoke reuses the arena */
+        if (tflm_eye_run(pts[e]) != 0) {
+            ESP_LOGE(TAG, "eye model invoke failed");
+            if (split) xSemaphoreTake(s_eye_done, portMAX_DELAY);
+            return -1;
+        }
+    }
+    if (split) {
+        xSemaphoreTake(s_eye_done, portMAX_DELAY);
+        if (s_eye_job.rc != 0) {
+            ESP_LOGE(TAG, "eye model invoke failed (core %d)", APP_EYE_TASK_CORE);
+            return -1;
+        }
+        memcpy(pts[1], s_eye_job.pts, sizeof pts[1]);
+    }
+    for (int e = 0; e < 2; ++e) {
+        float proj[MP_EYE_POINTS * 2];
+        mp_project_points(pts[e], MP_EYE_POINTS, 2, &er[e], MP_EYE_W, MP_EYE_H, img->width, img->height, proj, 2);
         const uint16_t *slots = e == 0 ? MP_RIGHT_EYE_SLOTS : MP_LEFT_EYE_SLOTS;
         for (int k = 0; k < MP_EYE_POINTS; ++k) {
             landmarks[3 * slots[k]] = proj[2 * k];
             landmarks[3 * slots[k] + 1] = proj[2 * k + 1];
         }
-        times->eye_ms += ms_since(t0);
     }
+    /* eye_ms: core 1's eye stage (its eye model(s), waiting for the other core, the projection)
+     * without the eye crops, which crop_ms counts */
+    times->eye_ms += ms_since(t_eyes) - (times->crop_ms - crop_before_eyes);
     return 0;
 }
 
@@ -143,7 +234,7 @@ extern "C" int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out)
             roi = mp_detection_to_roi(&det, img.width, img.height);
         }
         float presence = 0.0f;
-        if (run_landmarks(&img, &roi, out->landmarks, &presence, &out->times) != 0) return -1;
+        if (run_landmarks(&img, &roi, out->landmarks, &presence, &out->times, out->eye_input, out->eye_rect) != 0) return -1;
         out->presence = presence;
         out->roi = roi;
         out->tracked = tracked;

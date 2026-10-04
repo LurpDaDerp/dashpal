@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "esp_attr.h"
 #include "camera_xiao.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
@@ -39,7 +40,7 @@ static stream_mode_t s_frame_mode;
 static bool s_has_ov;
 static stream_overlay_t s_ov;
 static bool s_has_lm;
-static uint16_t s_lm[LM_N * 2];
+EXT_RAM_BSS_ATTR static uint16_t s_lm[LM_N * 2];
 static uint32_t s_seq = 0;
 
 static const char *mode_name(stream_mode_t m) { return m == STREAM_ON ? "on" : m == STREAM_PREVIEW ? "preview" : "off"; }
@@ -175,14 +176,28 @@ static bool encode(jpeg_sink_t *sink)
     cfg.src_type = JPEG_PIXEL_FORMAT_RGB565_BE;   /* the camera's byte order */
     cfg.subsampling = JPEG_SUBSAMPLE_420;
     cfg.quality = APP_STREAM_JPEG_QUALITY;
+    /* esp_new_jpeg's work buffers: its allocations below CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (16 KB)
+     * land in internal RAM - measured 38,816 B at 320 x 240 and 8-29 KB at 640 x 480.  It is used
+     * only while that leaves APP_STREAM_MIN_INTERNAL_BYTES free, else fmt2jpg (its buffers PSRAM:
+     * the project's esp32-camera copy; ~3x slower, it runs in core 0's idle time anyway).  Preset,
+     * not probed: a probing open dipped the free internal RAM to 9 KB. */
+    static const size_t need[2] = {40 * 1024, 32 * 1024};
+    const int k = s_w == APP_FRAME_W ? 1 : 0;
+    const size_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     jpeg_enc_handle_t enc = NULL;
-    if (jpeg_enc_open(&cfg, &enc) == JPEG_ERR_OK) {
+    if (free_before >= need[k] + APP_STREAM_MIN_INTERNAL_BYTES && jpeg_enc_open(&cfg, &enc) == JPEG_ERR_OK) {
         int out = 0;
         jpeg_error_t err = jpeg_enc_process(enc, s_stage, s_w * s_h * 2, sink->buf, JPEG_CAP, &out);
         jpeg_enc_close(enc);
         if (err != JPEG_ERR_OK || out <= 0) return false;
         sink->len = (size_t)out;
         return true;
+    }
+    static bool warned[2] = {false, false};
+    if (!warned[k]) {
+        warned[k] = true;
+        ESP_LOGW(TAG, "%dx%d: esp_new_jpeg would leave too little internal RAM (%u B free): fmt2jpg instead, ~3x slower", s_w, s_h,
+                 (unsigned)free_before);
     }
     return fmt2jpg_cb(s_stage, (size_t)s_w * s_h * 2, (uint16_t)s_w, (uint16_t)s_h, PIXFORMAT_RGB565, APP_STREAM_JPEG_QUALITY, jpeg_out, sink);
 }
@@ -198,9 +213,7 @@ static void stream_task(void *arg)
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         int64_t t0 = esp_timer_get_time();
         jpeg_sink_t sink = {s_jpeg, 0, false};
-        camera_quiet_lock();   /* the encode streams through PSRAM: never during a capture */
         bool ok = encode(&sink);
-        camera_quiet_unlock();
         int64_t t1 = esp_timer_get_time();
         if (ok && !sink.overflow && sink.len) {
             s_seq++;

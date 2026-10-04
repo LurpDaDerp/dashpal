@@ -1,7 +1,7 @@
 /* Dashcam event clips on the on-board flash.  Three stages so the pipeline never waits:
  *   pipeline (core 1)   clips_push_frame: 2x2-average the VGA RGB565 frame into a 150 KB staging
  *                       buffer (dropped if the encoder is still busy), clips_request: mark a window;
- *   encoder task (core 0) JPEG-encode the staging frame (esp32-camera fmt2jpg_cb, quality 60) into
+ *   encoder task (core 0, idle priority) JPEG-encode the staging frame (esp32-camera fmt2jpg_cb, quality 60) into
  *                       a PSRAM byte ring of variable-size frames, evicting the oldest;
  *   storage writer (core 0) the "pump" job first makes room on the flash (storage_make_room: the
  *                       oldest data goes), then streams the window's frames to the file as they
@@ -413,9 +413,10 @@ static void encoder_task(void *arg)
                 ring_store(s_stage, s_stage_len, s_stage_t);
             } else {
                 jpeg_sink_t sink = {s_jpeg, JPEG_MAX_BYTES, 0, false};
-                camera_quiet_lock();   /* the encode streams through PSRAM: never during a capture */
+                /* fmt2jpg, not esp_new_jpeg: ~3x slower, but its work memory is PSRAM (esp_new_jpeg's
+                 * takes ~38 KB of internal RAM while it encodes) and this task only runs in core 0's
+                 * idle time anyway */
                 bool ok = fmt2jpg_cb(s_stage, STAGE_BYTES, OUT_W, OUT_H, PIXFORMAT_RGB565, (uint8_t)s_quality, jpeg_out, &sink);
-                camera_quiet_unlock();
                 if (ok && !sink.overflow) ring_store(s_jpeg, (uint32_t)sink.len, s_stage_t);
                 else s_stats.frames_dropped_ring++;
             }

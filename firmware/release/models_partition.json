@@ -1,48 +1,60 @@
 {
   "partition_offset": "0x110000",
   "partition_size": 5767168,
-  "image_bytes": 1556624,
-  "image_sha256": "abf9cdc938c81235a5d734e21db7feba80cb197648b661286d0a9622b482e78e",
+  "image_bytes": 1196160,
+  "image_sha256": "fedb9f4efed1c42f52b7f57f6f00dbf65b31a09faa5f6c7df4ffbf4a676ecf4a",
   "entries": [
     {
-      "name": "face_detector_int8.tflite",
-      "offset": 512,
-      "size": 217360,
-      "sha256": "2eb95beab9dfe24b2bc22ad3bb4d6f11365b4cf85bf67ec66968273ffe95612c"
+      "name": "face_detector_compact.tflite",
+      "offset": 640,
+      "size": 98568,
+      "sha256": "a8a081564e0a2ed6925e35597d05cbaad3fb8327ef61cfd0d7ebb4584a4b9201"
+    },
+    {
+      "name": "face_detector_compact.norm",
+      "offset": 99216,
+      "size": 128,
+      "sha256": "fd477d80ef819b719637b688382da4d29a2d39dec0e830ef1b2284835e3cc56a"
     },
     {
       "name": "face_landmarks_compact.tflite",
-      "offset": 217872,
+      "offset": 99344,
       "size": 308528,
       "sha256": "325467412e88645db0fd18dc35a5d8757a8cc09cfd3169daac33d698ca745b69"
     },
     {
       "name": "face_landmarks_compact.norm",
-      "offset": 526400,
+      "offset": 407872,
       "size": 11472,
       "sha256": "3fcdedd313b7b353b99cd2a05f0accc363d01b3b52c93e0eb22edbd91aafd993"
     },
     {
       "name": "eye_landmarks_compact.tflite",
-      "offset": 537872,
+      "offset": 419344,
       "size": 85248,
       "sha256": "d441df1e104181fc378f9616a2d3baebd75db07a45156e3bc6ab9ba13d5a14ce"
     },
     {
       "name": "eye_landmarks_compact.norm",
-      "offset": 623120,
+      "offset": 504592,
       "size": 336,
       "sha256": "8387b33c6951ab360cbaa5d7fc4dabd87d9f81507418a98697a00b6e5996dcc6"
     },
     {
-      "name": "gazec_weights.bin",
-      "offset": 623456,
-      "size": 318768,
-      "sha256": "9ed0267f7e216284411a97eac908b3cfb990aebb956e99db95d5bed68e5abbb2"
+      "name": "egaze_eye_int8.tflite",
+      "offset": 504928,
+      "size": 65512,
+      "sha256": "903273d6edcd6c7760be281ca7e00519d9ee8cf40ac64b740c2aac7804426d14"
+    },
+    {
+      "name": "egaze_head.bin",
+      "offset": 570448,
+      "size": 11308,
+      "sha256": "370e97b1f7837f05d7e913d1c8602ddcacf7f91e8f95cf09dcea03eceda3ed30"
     },
     {
       "name": "bench_face.rgb565",
-      "offset": 942224,
+      "offset": 581760,
       "size": 614400,
       "sha256": "2ff3ed2646e938e953fed055d912a879cdd7733e20a7f085022fe7ceabfca37f"
     }

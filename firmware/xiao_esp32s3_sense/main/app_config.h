@@ -32,42 +32,57 @@
 #define APP_FRAME_W 320
 #define APP_FRAME_H 240
 #endif
-/* Two buffers + CAMERA_GRAB_LATEST: the camera captures continuously, but the pipeline uses only a
- * frame that began after both cores finished their models, with flash writes and JPEG encodes held
- * off (camera_quiet_lock), and copies it out at once (camera_xiao_capture_into).  The camera DMA
- * writes straight into PSRAM and loses bytes while the models stream from PSRAM (rows shifted, false
- * colours: 9 of 10 frames with the detector running, 2 of 10 even at the driver's slow clock); a
- * capture restarted from idle (no free buffer at a VSYNC) garbles its first DMA node (the top 3 rows)
- * and now and then shifts the whole frame by a byte (false colours), so the driver must never run
- * out of free buffers: the pipeline holds no camera buffer, only its copies. */
-#define APP_CAM_FB_COUNT 2
+/* Five buffers + CAMERA_GRAB_LATEST (the project's esp32-camera copy: one completed frame waits, a
+ * newer one replaces it): the pipeline task holds one frame for the landmarks, the back end up to
+ * APP_BACKEND_QUEUE more until it has finished them, and the driver always has a buffer to
+ * capture into, so the camera never stops between frames.  The DMA writes an internal-RAM ring and
+ * the GDMA copies it into PSRAM (camera_xiao.h): live frames stay intact while both cores run their
+ * models ("camcheck": 0 corrupted in 2,220 frames at full load; with CONFIG_CAMERA_PSRAM_DMA 37 %). */
+#define APP_CAM_FB_COUNT 5
 /* OV3660 (the Sense board's sensor on current revisions): esp32-camera clocks RGB565 above HVGA at
- * SYSCLK = XCLK * 4 / 8 (5.5 fps at VGA).  PLL multiplier 12, PCLK divider 3: SYSCLK 30 MHz, PCLK
- * 20 MHz -> 60 ms per VGA frame (16.7 fps), measured with "bench 0x2c3"; multiplier 15 dropped
- * frames (FB-SIZE errors).  The OV2640 keeps the driver's clock. */
-#define APP_OV3660_PLL_MULT 12
+ * SYSCLK = XCLK * 4 / 8 (5.5 fps at VGA).  PLL multiplier 15, PCLK divider 3: SYSCLK 37.5 MHz,
+ * PCLK 25 MHz -> 48 ms per VGA frame (20.8 fps), measured with "bench 0x2f3"; the pipeline takes
+ * ~55 ms per frame, so it always finds a fresh frame.  (Multiplier 15 dropped frames with the old
+ * PSRAM DMA; with the internal ring it is clean.)  The OV2640 keeps the driver's clock. */
+#define APP_OV3660_PLL_MULT 15
 #define APP_OV3660_PCLK_DIV 3
 #define APP_CAM_HMIRROR 0              /* 1 if the mount mirrors the driver (the rules use driver-relative zones) */
 #define APP_CAM_VFLIP 0
 
 /* fx / width of the OV2640 with the stock XIAO lens.  Seeed quotes a 66 deg horizontal field of
  * view for the module: fx / W = 0.5 / tan(66 / 2 deg) = 0.770.  (The research LBW camera was
- * 1.16, a webcam ~0.75; the gaze network takes this as its camera-context input.) */
+ * 1.16, a webcam ~0.75.)  egaze builds each eye's viewing ray with it: for an eye 10 deg off the
+ * axis a 10 % error turns the gaze by ~1 deg.  Not yet measured for the OV3660 module the board
+ * now has (fx = x_px * Z / w with an object of width w at distance Z). */
 #define APP_FOCAL_SCALE 0.770f
 
 /* --- scheduling --- */
-#define APP_GAZE_EVERY_N_FRAMES 1      /* run the gaze network every Nth landmark frame; 1 = every frame */
+/* run the gaze model every Nth landmark frame (the engine holds the last gaze with its age); 1 = every
+ * frame (egaze: ~10 ms of core 0 per frame) */
+#define APP_GAZE_EVERY_N_FRAMES 1
 #define APP_REDETECT_EVERY_N_FRAMES 0  /* 0 = the face detector only acquires a face (MediaPipe VIDEO policy: the landmarks' presence
                                           output says when the track is lost); N > 0 = also after N tracked frames */
+/* the two eye models overlap: core 1 runs the right eye, a task on core 0 (above the back end and
+ * the viewer stream) the left one with a second interpreter (tflm_models.cc; arena in PSRAM:
+ * internal RAM goes to core 1's face / eye arenas first).  The results are bit-identical to one
+ * after the other ("bench" lmcheck hashes).  0: both on core 1. */
+#define APP_EYE_ON_BOTH_CORES 1
+#define APP_EYE2_ARENA_INTERNAL 0
+#define APP_EYE_TASK_CORE 0
+#define APP_EYE_TASK_PRIORITY 6
+#define APP_EYE_TASK_STACK 6144
 #define APP_PIPELINE_CORE 1
 #define APP_PIPELINE_STACK 12288        /* the status line reports its unused part ("stack free") */
 #define APP_PIPELINE_PRIORITY 5
-/* the back end (gaze network, front end, engine, buzzer / LED, stream, logs) runs here on frame k
- * while core 1 runs frame k+1's camera capture, face and eye models */
+/* the back end (image quality, gaze model, front end, engine, buzzer / LED, stream, logs) runs here
+ * on frame k while core 1 runs frame k+1's face and eye models */
 #define APP_BACKEND_CORE 0
 #define APP_BACKEND_STACK 8192          /* the status line reports its unused part (~4 KB) */
-#define APP_BACKEND_PRIORITY 1         /* below every service task on core 0 (console, storage, clips, stream, alerts: short bounded
-                                          work each); the back end is compute-bound at ~90% of the core and would starve them */
+#define APP_BACKEND_PRIORITY 2         /* above the storage writer, the viewer stream and the clip encoder (they use core 0's idle
+                                          time: a flash space walk or a JPEG encode no longer delays a frame), below the console,
+                                          the JSON writer, the alerts tick and the second-eye task.  (When the back end was
+                                          compute-bound at ~90 % of the core it had to be below them all.) */
+#define APP_BACKEND_QUEUE 2            /* frames queued for the back end (the pipeline runs ahead by this much: absorbs a slow frame) */
 #define APP_BACKEND_POLL_MS 100        /* console commands are served at least this often while no frame arrives */
 
 /* --- outputs --- */
@@ -76,6 +91,7 @@
 #define APP_BUZZER_GPIO 1              /* D0: KY-012 active buzzer "S" pin (config.json device.buzzer_gpio; -1 = none) */
 #define APP_BUZZER_ACTIVE_LOW 0        /* KY-012 sounds while S is HIGH (device.buzzer_active_low for low-trigger modules) */
 #define APP_ALERT_LED_HOLD_MS 1500
+#define APP_ALERT_SOUNDS 1             /* device.alert_sounds: 1 = one rhythm per kind of alert (development), 0 = per tier */
 /* deprecated alias: the on-board LED (the old single status LED) */
 #define APP_LED_GPIO APP_ONBOARD_LED_GPIO
 
@@ -89,42 +105,42 @@
 /* USB video stream for the PC viewer (stream.c) */
 #define APP_STREAM_KEEPALIVE_S 10       /* the stream stops this long after the viewer's last command */
 #define APP_STREAM_JPEG_QUALITY 50      /* esp32-camera scale, 1-100 (higher = better, bigger) */
-#define APP_STREAM_MAX_FPS 3.0f         /* each streamed frame costs core 0 ~48 ms (the JPEG 32): 3 fps keeps the pipeline above 10 fps */
+#define APP_STREAM_MAX_FPS 3.0f         /* the encode runs in core 0's idle time (measured: ~2.6 fps at 320 x 240, ~1 at 640 x 480 with a face tracked) */
+#define APP_STREAM_MIN_INTERNAL_BYTES (24 * 1024)   /* the viewer's fast JPEG encoder only while this much internal RAM stays free */
 
 /* --- storage: the on-board flash, no microSD card (partitions.csv) --- */
 #define APP_DATA_MOUNT_POINT "/data"   /* LittleFS: config.json, dms/trip_NNNN/ */
 #define APP_DATA_PARTITION "storage"
 
-/* --- background tasks (core 0, above the back end) --- */
+/* --- background tasks (core 0) --- */
 #define APP_PERIPH_CORE 0
 #define APP_ALERTS_TASK_PRIORITY 6     /* 100 Hz LED / button tick: keep the timing tight */
-#define APP_CLIPS_TASK_PRIORITY 2      /* JPEG encode of the dashcam ring */
-#define APP_STORAGE_TASK_PRIORITY 2    /* every flash file-system access */
+#define APP_CLIPS_TASK_PRIORITY 0      /* JPEG encode of the dashcam ring (~100 ms per 320 x 240 frame, 1 a second): only in core 0's idle time, never delaying a frame (at 2 it preempted the back end for ~100 ms a second) */
+#define APP_STORAGE_TASK_PRIORITY 1    /* every flash file-system access, in core 0's idle time: level with the back end, the
+                                          once-a-minute LittleFS space walk (~1 s of CPU when the flash is full) halved the back
+                                          end's speed for its duration.  Core 0 must not be saturated (it starves then: a console
+                                          "set" fails with "storage busy"): see APP_GAZE_EVERY_N_FRAMES */
 #define APP_CONSOLE_TASK_PRIORITY 3    /* USB commands (and the file transfers they run) */
 #define APP_SERIAL_OUT_PRIORITY 4      /* writes the per-frame JSON lines the back end queues (short bursts; mostly waits for USB) */
-/* the viewer stream's JPEG encode + USB write: on core 0 above the back end (on core 1, time-sliced with the
- * face / eye models, both ran ~2x slower: cache and PSRAM contention), at most
- * APP_STREAM_MAX_FPS frames a second */
+/* the viewer stream's JPEG encode + USB write: on core 0 (on core 1, time-sliced with the face / eye
+ * models, both ran ~2x slower: cache and PSRAM contention), below the back end: the viewer gets
+ * core 0's idle time and never slows the pipeline; at most APP_STREAM_MAX_FPS frames a second */
 #define APP_STREAM_CORE 0
-#define APP_STREAM_TASK_PRIORITY 5
+#define APP_STREAM_TASK_PRIORITY 1
 
 /* --- memory --- */
 /* TFLM arenas are measured on the device (tflm_models.cc): a probe arena of at most this size, then
- * the bytes the interpreter really used plus the margin.  The host planner (reference kernels:
- * detector 475,488, mesh 890,768 bytes) does not see ESP-NN's scratch buffers. */
-#define APP_TFLM_PROBE_ARENA_BYTES  (4096 * 1024)
+ * the bytes the interpreter really used plus the margin.  The host planner does not see ESP-NN's
+ * scratch buffers. */
+#define APP_TFLM_PROBE_ARENA_BYTES  (2048 * 1024)   /* the BlazeFace int8 detector used ~600 KB */
 #define APP_TFLM_ARENA_MARGIN_BYTES (4 * 1024)
-/* PSRAM kept free when deciding to copy the gaze weights out of flash: the camera frame buffer
- * (600 KB), the engine (0.5 MB), its front end and headroom */
+/* PSRAM kept free when deciding to copy a model's weights out of flash */
 #define APP_PSRAM_RESERVE_BYTES   (2048 * 1024)
-/* internal RAM kept free when placing the per-frame models' arenas and the gaze workspace there
- * (stacks, the USB / camera DMA buffers, FreeRTOS objects created later) */
-#define APP_INTERNAL_RESERVE_BYTES (48 * 1024)
-/* the gaze workspace (~100 KB) takes internal RAM first (boot step 6) and leaves at least this much
- * of its block (the pipeline and back-end task stacks are created at the end of the boot) */
-#define APP_GAZE_INTERNAL_MARGIN_BYTES (16 * 1024)
-/* ... reserved at the very start of the boot so it is one contiguous internal block (the compact
- * network of tools/gen_gaze_compact.py needs ~97 KB; a larger one falls back to PSRAM) */
-#define APP_GAZE_WS_RESERVE_BYTES (100 * 1024)   /* the gh_s474 network: 98848 bytes */
+/* internal RAM kept free in all when placing a model's arena there (boot step 7, after the camera's
+ * 30 KB DMA ring; in load order: face 90 KB, eye 37 KB, egaze, ...): a ~32 KB transient during the
+ * TFLM boot, the viewer stream's task stack, FreeRTOS objects created later.  The pipeline / back-end
+ * / second-eye stacks are static (.bss).  Measured: 41 KB free after the boot, 38 KB lowest at run
+ * time (the viewer's esp_new_jpeg is used only while APP_STREAM_MIN_INTERNAL_BYTES stay free). */
+#define APP_INTERNAL_RESERVE_BYTES (40 * 1024)
 
 #endif /* APP_CONFIG_H */

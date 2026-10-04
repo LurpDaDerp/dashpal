@@ -37,6 +37,7 @@ static int64_t s_led_hold_until_us = 0;
 static int s_buzzer_gpio = -1;
 static int s_buzzer_on_level = 1;   /* KY-012: active high */
 static bool s_ready = false;
+static volatile bool s_typed = false;
 
 /* ---- outputs (task only) ---------------------------------------------------------------- */
 
@@ -87,7 +88,7 @@ static void alerts_task(void *arg)
         sound_t want = s_cont_req;
         if ((sound_t)cont.sound != want) {
             buzzer_player_start(&cont, want, 1);
-            if (want == SOUND_CRITICAL) xQueueReset(s_once_q);   /* nothing else is heard during tier 3 */
+            if (alerts_sound_is_critical(want)) xQueueReset(s_once_q);   /* nothing else is heard during tier 3 */
         }
         bool beep = false;
         if (cont.sound != SOUND_NONE) {
@@ -101,7 +102,7 @@ static void alerts_task(void *arg)
                 }
             }
             if (once.sound != SOUND_NONE) {
-                bool test = once.sound == SOUND_TEST;   /* an explicit test sounds even when muted */
+                bool test = once.sound == SOUND_TEST || once.sound == SOUND_TEST_TYPES;   /* an explicit test sounds even when muted */
                 beep = buzzer_player_tick(&once, TICK_MS) && (test || !s_muted);
             }
         }
@@ -188,14 +189,15 @@ int alerts_buzzer_gpio(void) { return s_buzzer_gpio; }
 
 void alerts_set_continuous(sound_t s)
 {
-    if (s != SOUND_WARNING && s != SOUND_CRITICAL) s = SOUND_NONE;
+    if (!alerts_sound_is_continuous(s)) s = SOUND_NONE;
     s_cont_req = s;
 }
 
 void alerts_play_once(sound_t s)
 {
-    if (!s_ready || s == SOUND_NONE || (unsigned)s >= SOUND_COUNT || s == SOUND_WARNING || s == SOUND_CRITICAL) return;
-    if (s_cont_req == SOUND_CRITICAL) return;
+    if (!s_ready || s == SOUND_NONE || (unsigned)s >= SOUND_COUNT || alerts_sound_is_continuous(s)) return;
+    if (alerts_sound_is_critical(s_cont_req)) return;
+    if (s == SOUND_TEST && s_typed) s = SOUND_TEST_TYPES;
     int64_t now = esp_timer_get_time();
     once_req_t r = {s, now};
     xQueueSend(s_once_q, &r, 0);   /* full: dropped */
@@ -207,11 +209,13 @@ void alerts_play_once(sound_t s)
 
 void alerts_play(sound_t s)
 {
-    if (s == SOUND_NONE || s == SOUND_WARNING || s == SOUND_CRITICAL) alerts_set_continuous(s);
+    if (s == SOUND_NONE || alerts_sound_is_continuous(s)) alerts_set_continuous(s);
     else alerts_play_once(s);
 }
 
 sound_t alerts_continuous(void) { return s_cont_req; }
+void alerts_set_typed(bool typed) { s_typed = typed; }
+bool alerts_typed(void) { return s_typed; }
 void alerts_set_muted(bool muted) { s_muted = muted; }
 bool alerts_muted(void) { return s_muted; }
 void alerts_set_led(led_mode_t mode) { if ((unsigned)mode < LED_MODE_COUNT) s_led_mode = mode; }

@@ -1,9 +1,10 @@
 /* Driver monitoring dashcam firmware for the Seeed XIAO ESP32S3 Sense.
  *
- * core 1: camera (OV3660 / OV2640, VGA) -> compact int8 face model + compact int8 eye model (TFLM /
- * ESP-NN, pipeline.cc; BlazeFace only to acquire a face) -> 478 landmarks;
- * core 0, the back end, on that frame while core 1 runs the next one: compact gaze network
- * (gaze_worker.c) -> dms_frontend
+ * camera (OV3660 / OV2640, VGA, 20.8 fps, captured continuously: camera_xiao.h) ->
+ * core 1: compact int8 face model + compact int8 eye model, the left eye's on core 0 at the same time
+ * (TFLM / ESP-NN, pipeline.cc; the compact int8 detector only to acquire a face) -> 478 landmarks;
+ * core 0, the back end, on that frame while core 1 runs the next one: image quality, the int8 egaze
+ * gaze model on the two eye crops (gaze_worker.c) -> dms_frontend
  * (landmark head pose, eyes, mouth, face signature) -> dms_core (road-centre calibration, zones,
  * distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> KY-012 buzzer + on-board LED /
  * logs and event clips on the on-board flash (no microSD card) / USB-serial JSON and file /
@@ -15,18 +16,23 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "alert_sounds.h"
 #include "alerts.h"
 #include "app_config.h"
+#include "esp_attr.h"
 #include "app_settings.h"
+#include "camcheck.h"
 #include "camera_xiao.h"
 #include "clips.h"
 #include "dms_core.h"
 #include "dms_frontend.h"
 #include "esp_chip_info.h"
+#include "esp_cpu.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gaze_worker.h"
@@ -42,33 +48,34 @@
 #include "trip_log.h"
 
 static const char *TAG = "dms";
-#define FIRMWARE_VERSION "dms-core 3.0 (compact int8 face + eye models, compact gaze network on core 0, ~5 fps; camera + KY-012 buzzer, on-board flash, USB camera viewer)"
+#define FIRMWARE_VERSION "dms-core 3.1 (compact int8 face + eye models, int8 egaze gaze on core 0, compact int8 face detector, ~18 fps tracked, clean continuous camera capture; KY-012 buzzer, on-board flash, USB camera viewer)"
 
-static app_settings_t s_settings;
+EXT_RAM_BSS_ATTR static app_settings_t s_settings;
 static dms_core_t *s_core = nullptr;
 static dms_frontend_t *s_fe = nullptr;
 static bool s_muted = false;
+static alert_sounds_t s_alert_sounds;   /* device.alert_sounds: the rhythm per alert (alert_sounds.h) */
 /* set by the back end's command handler, applied by the pipeline task before its next frame */
 static volatile bool s_pipeline_reset_req = false;
 
 static void log_heap(const char *when)
 {
-    ESP_LOGI(TAG, "[%s] free internal %u (largest %u), free PSRAM %u", when,
+    ESP_LOGI(TAG, "[%s] free internal %u (largest %u, lowest so far %u), free PSRAM %u", when,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
 /* ---------------------------------------------------------------- trip control */
 static void write_summary(void)
 {
-    static dms_summary_t sum;
+    EXT_RAM_BSS_ATTR static dms_summary_t sum;
     dms_core_summary(s_core, &sum);
     trip_log_summary(&sum, dms_core_config(s_core));
 }
 
 static void end_trip_and_sleep(double t)
 {
-    static dms_output_t out;
+    EXT_RAM_BSS_ATTR static dms_output_t out;
     ESP_LOGI(TAG, "trip end: explicit sleep command -> deep sleep");
     dms_core_end_trip(s_core, t, &out);
     for (int i = 0; i < out.n_events; ++i) { serial_io_print_event(&out.events[i]); trip_log_event(&out.events[i], -1.0); }
@@ -89,6 +96,7 @@ static void new_trip(void)
 
 /* ---------------------------------------------------------------- "bench" */
 static volatile bool s_bench_pending = false;
+static void bench_landmarks(void);
 
 /* Runs on the pipeline task between frames (no frame held, the back end idle): camera
  * period, the crops, a profiled invoke of each model on the real camera image, one gaze-network
@@ -137,7 +145,12 @@ static void run_bench(void)
     mp_image_t img = {fb->buf, (int)fb->width, (int)fb->height, MP_PIX_RGB565_BE};
     mp_roi_t pad = mp_letterbox_roi(img.width, img.height, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE);
     int64_t t0 = esp_timer_get_time();
-    mp_crop_rotated_rect(&img, &pad, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, NULL, tflm_detector_input());
+    if (tflm_detector_compact()) {
+        const mp_rect_t lb = {(float)pad.cx, (float)pad.cy, (float)pad.w, (float)pad.h, 0.0f, 0};
+        mp_crop_compact(&img, &lb, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, 4, tflm_detector_input());
+    } else {
+        mp_crop_rotated_rect(&img, &pad, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, NULL, tflm_detector_input());
+    }
     int64_t t1 = esp_timer_get_time();
     /* a face-sized ROI at the centre (the size a driver at the mount gives) and an eye-sized one */
     mp_rect_t fr = {img.width * 0.5f, img.height * 0.5f, 270.0f, 270.0f, 0.1f, 0};
@@ -147,10 +160,49 @@ static void run_bench(void)
     mp_crop_compact(&img, &er, MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye_input());
     int64_t t3 = esp_timer_get_time();
     printf("{\"bench\":\"crop\",\"detector_ms\":%.2f,\"face_ms\":%.2f,\"eye_ms\":%.2f}\n", (t1 - t0) * 1e-3, (t2 - t1) * 1e-3, (t3 - t2) * 1e-3);
+    {
+        /* where the crop time goes: the same 64 x 32 eye-size crop from a small image in internal
+         * RAM / in PSRAM, into internal RAM / the eye tensor; and plain PSRAM read throughput */
+        const int sw = 96, sh = 72;
+        uint8_t *si = static_cast<uint8_t *>(heap_caps_malloc(sw * sh * 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        uint8_t *sp = static_cast<uint8_t *>(heap_caps_malloc(sw * sh * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        int8_t *oi = static_cast<int8_t *>(heap_caps_malloc(64 * 32 * 3, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        if (si && sp && oi) {
+            for (int y = 0; y < sh; ++y) memcpy(si + y * sw * 2, fb->buf + (size_t)(y + 200) * img.width * 2 + 270 * 2, sw * 2);
+            memcpy(sp, si, sw * sh * 2);
+            mp_rect_t r = {48.0f, 36.0f, 70.0f, 35.0f, 0.1f, 1};
+            mp_image_t ii = {si, sw, sh, MP_PIX_RGB565_BE}, ip = {sp, sw, sh, MP_PIX_RGB565_BE};
+            int64_t a0 = esp_timer_get_time();
+            mp_crop_compact(&ii, &r, 64, 32, 4, oi);
+            int64_t a1 = esp_timer_get_time();
+            mp_crop_compact(&ip, &r, 64, 32, 4, oi);
+            int64_t a2 = esp_timer_get_time();
+            mp_crop_compact(&ii, &r, 64, 32, 4, tflm_eye_input());
+            int64_t a3 = esp_timer_get_time();
+            mp_crop_compact(&ip, &r, 64, 32, 4, tflm_eye_input());
+            int64_t a4 = esp_timer_get_time();
+            /* PSRAM read throughput: 32-bit sum over the camera frame; memcpy PSRAM -> internal */
+            uint32_t sum = 0;
+            const uint32_t *w = reinterpret_cast<const uint32_t *>(fb->buf);
+            int64_t b0 = esp_timer_get_time();
+            for (size_t k = 0; k < (size_t)APP_FRAME_W * APP_FRAME_H / 2; ++k) sum += w[k];
+            int64_t b1 = esp_timer_get_time();
+            for (int k = 0; k < 40; ++k) memcpy(si, fb->buf + (size_t)k * 13824, 13824);
+            int64_t b2 = esp_timer_get_time();
+            printf("{\"bench\":\"crop_where\",\"int_to_int\":%.3f,\"psram_to_int\":%.3f,\"int_to_tensor\":%.3f,\"psram_to_tensor\":%.3f,"
+                   "\"psram_read_MBps\":%.1f,\"psram_memcpy_MBps\":%.1f,\"sum\":%u}\n",
+                   (a1 - a0) * 1e-3, (a2 - a1) * 1e-3, (a3 - a2) * 1e-3, (a4 - a3) * 1e-3, 614400.0 / (b1 - b0), 40 * 13824.0 / (b2 - b1), (unsigned)(sum & 1));
+        } else {
+            printf("{\"bench\":\"crop_where\",\"error\":\"alloc\",\"largest_internal\":%u}\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+        }
+        heap_caps_free(si);
+        heap_caps_free(sp);
+        heap_caps_free(oi);
+    }
     esp_camera_fb_return(fb);
     fflush(stdout);
     tflm_bench();
-    printf("{\"bench\":\"gaze\",\"ms\":%.1f,\"core\":%d}\n", gaze_worker_bench(), xPortGetCoreID());
+    bench_landmarks();
     printf("{\"bench\":\"done\"}\n");
     fflush(stdout);
 }
@@ -204,19 +256,19 @@ static const char *quality_txt(int q) { return QUALITY_TXT[(q >= 0 && q < 3) ? q
 /* A captured frame on its way through the two stages: landmarks (core 1, the pipeline task) and the
  * back end (core 0: gaze, front end, engine, outputs) while core 1 runs the next frame. */
 typedef struct {
-    camera_fb_t *fb;        /* the image the pipeline processes: &img, or the replay frame */
-    camera_fb_t img;        /* this frame's copy of the camera image (its own PSRAM buffer) */
+    camera_fb_t *fb;        /* the image the pipeline processes: cam, or the replay frame */
+    camera_fb_t *cam;       /* the camera's buffer (held until the back end has finished the frame) */
     uint32_t index;
     double t;
-    int64_t t_cap;
-    float cap_ms;
+    int64_t t_cap;          /* the frame's capture start (esp_timer) */
+    float cap_ms;           /* core 1 waiting for the frame */
     stream_mode_t stream;
     pipeline_result_t res;
     float luma, sharp;
     int want_gaze;          /* a face, and gaze_every_n selects this frame */
-    float post_ms;          /* image-quality statistics (core 1, after the landmarks) */
+    float post_ms;          /* image-quality statistics (core 0, before the engine) */
     float wait_ms;          /* core 1 waiting for the back end to finish the previous frame */
-    float period_ms;        /* from the previous frame's capture to this one's */
+    float period_ms;        /* core 1: from the previous frame's grab to this one's */
 } frame_t;
 
 static TaskHandle_t s_pipeline_task = nullptr, s_backend_task = nullptr;
@@ -229,6 +281,7 @@ typedef struct {
     uint32_t status_frames;
     /* sums over the status window, for its average timings */
     double sum_period, sum_cap, sum_lm, sum_iq, sum_wait, sum_backend, sum_gaze, sum_engine;
+    double sum_stream, sum_log, sum_json, sum_clips;   /* the back end's outputs */
     uint32_t n_period, n_backend;
 } finish_state_t;
 
@@ -251,14 +304,23 @@ static void log_status(uint32_t frames, double window_s, const frame_t *f, float
     if (st->n_period && st->n_backend) {   /* the window's averages: where each core's frame time goes */
         const double np = st->n_period, nb = st->n_backend;
         const double period = st->sum_period / np, cap = st->sum_cap / np, lm = st->sum_lm / np, iq = st->sum_iq / np, wait = st->sum_wait / np;
-        ESP_LOGI(TAG, "        window averages: frame period %.1f ms (core 1) = camera wait %.1f + landmarks %.1f + image quality %.1f + "
-                      "waiting for core 0 %.1f + other %.1f | core 0 back end %.1f ms per frame = gaze %.1f + engine %.1f + outputs %.1f",
-                 period, cap, lm, iq, wait, period - cap - lm - iq - wait, st->sum_backend / nb, st->sum_gaze / nb, st->sum_engine / nb,
-                 (st->sum_backend - st->sum_gaze - st->sum_engine) / nb);
+        ESP_LOGI(TAG, "        window averages: frame period %.1f ms (core 1) = camera wait %.1f + landmarks %.1f + waiting for core 0 %.1f + "
+                      "other %.1f | core 0 back end %.1f ms per frame = image quality %.1f + gaze %.1f + engine %.1f + outputs %.1f "
+                      "(stream %.1f, events / trip log %.1f, JSON %.1f, clip frame %.1f)",
+                 period, cap, lm, wait, period - cap - lm - wait, st->sum_backend / nb, iq, st->sum_gaze / nb, st->sum_engine / nb,
+                 (st->sum_backend - st->sum_gaze - st->sum_engine) / nb - iq, st->sum_stream / nb, st->sum_log / nb, st->sum_json / nb,
+                 st->sum_clips / nb);
     }
     if (r->ran_detector) ESP_LOGI(TAG, "        face detector %.0f ms (only to find a face; tracking needs none)", r->times.detect_ms);
+    {
+        uint32_t d[4];
+        camera_xiao_drops(d);
+        if (d[0] || d[1] || d[2] || d[3])
+            ESP_LOGI(TAG, "        camera frames dropped since boot: %" PRIu32 " copy task stalled, %" PRIu32 " copy overtaken, %" PRIu32
+                          " wrong size; %" PRIu32 " captures waited for a free buffer", d[0], d[1], d[2], d[3]);
+    }
     ESP_LOGI(TAG, "        face %s%s (presence %.2f) | %s | %s, zone %s | calibration %s %.0f%% | sound %s%s | LED %s | %.1f C | "
-                  "free RAM %u KB internal (lowest %u), %u KB PSRAM, stack free %u B pipeline / %u B back end",
+                  "free RAM %u KB internal (lowest since boot %u), %u KB PSRAM, stack free %u B pipeline / %u B back end",
              r->face ? "yes" : "no", r->face ? (r->tracked ? ", tracked" : ", detected") : "", r->presence, quality_txt(o->quality), gaze,
              zone, CAL_TXT[o->calib_status & 3], o->calib_progress * 100.0, SOUND_TXT[o->sound & 3], s_muted ? " (muted)" : "",
              LED_TXT[led], power_temperature_c(), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -314,6 +376,66 @@ static camera_fb_t *replay_frame(void)
     return &s_replay_fb;
 }
 
+/* "bench": the replay frame's landmarks through the whole pipeline (detector, then tracked twice):
+ * a hash of the landmark floats, to show a change left the results bit for bit the same */
+static void bench_landmarks(void)
+{
+    camera_fb_t *rf = replay_frame();
+    if (!rf) return;
+    pipeline_result_t *rp = static_cast<pipeline_result_t *>(heap_caps_malloc(sizeof(pipeline_result_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!rp) return;
+    pipeline_result_t &r = *rp;
+    pipeline_reset();
+    for (int i = 0; i < 3; ++i) {
+        rf->timestamp.tv_sec = 0;
+        if (pipeline_process(rf, &r) != 0) { printf("{\"bench\":\"lmcheck\",\"error\":1}\n"); break; }
+        uint32_t h = 2166136261u;
+        const uint8_t *p = (const uint8_t *)r.landmarks;
+        for (size_t k = 0; k < sizeof r.landmarks; ++k) h = (h ^ p[k]) * 16777619u;
+        printf("{\"bench\":\"lmcheck\",\"i\":%d,\"face\":%d,\"det\":%d,\"presence\":%.6f,\"hash\":\"%08" PRIx32 "\",\"lm1\":[%.6f,%.6f,%.6f],"
+               "\"lm468\":[%.6f,%.6f],\"lm473\":[%.6f,%.6f],\"crop_ms\":%.2f,\"face_ms\":%.2f,\"eye_ms\":%.2f,\"det_ms\":%.1f}\n",
+               i, r.face, r.ran_detector, (double)r.presence, h, (double)r.landmarks[3], (double)r.landmarks[4], (double)r.landmarks[5],
+               (double)r.landmarks[468 * 3], (double)r.landmarks[468 * 3 + 1], (double)r.landmarks[473 * 3], (double)r.landmarks[473 * 3 + 1],
+               (double)r.times.crop_ms, (double)r.times.face_ms, (double)r.times.eye_ms, (double)r.times.detect_ms);
+    }
+    if (r.face) {
+        /* the gaze model on the last (tracked) result, and its inputs for a host parity check:
+         * {"bench":"gaze", gaze, ms, rects, landmarks (float32 LE), eye crops (int8), base64} */
+        float gaze[3] = {0, 0, 0}, ms = 0.0f;
+        const int ok = gaze_worker_compute(&r, APP_FRAME_W, APP_FRAME_H, (float)s_settings.engine.front_end.focal_scale, gaze, &ms);
+        static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const size_t nb = sizeof r.landmarks + sizeof r.eye_input;
+        char *txt = static_cast<char *>(heap_caps_malloc(nb / 3 * 4 + 16, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        uint8_t *raw = static_cast<uint8_t *>(heap_caps_malloc(nb + 3, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (txt && raw) {
+            memcpy(raw, r.landmarks, sizeof r.landmarks);
+            memcpy(raw + sizeof r.landmarks, r.eye_input, sizeof r.eye_input);
+            size_t o = 0;
+            for (size_t k = 0; k < nb; k += 3) {
+                const uint32_t v = (uint32_t)raw[k] << 16 | (k + 1 < nb ? (uint32_t)raw[k + 1] << 8 : 0) | (k + 2 < nb ? raw[k + 2] : 0);
+                txt[o++] = B64[(v >> 18) & 63];
+                txt[o++] = B64[(v >> 12) & 63];
+                txt[o++] = k + 1 < nb ? B64[(v >> 6) & 63] : '=';
+                txt[o++] = k + 2 < nb ? B64[v & 63] : '=';
+            }
+            txt[o] = 0;
+            printf("{\"bench\":\"gaze\",\"ok\":%d,\"ms\":%.2f,\"gaze\":[%.9g,%.9g,%.9g],\"focal_scale\":%.9g,\"rects\":[[%.9g,%.9g,%.9g,%.9g,%.9g],"
+                   "[%.9g,%.9g,%.9g,%.9g,%.9g]],\"payload\":\"",
+                   ok, (double)ms, (double)gaze[0], (double)gaze[1], (double)gaze[2], (double)(float)s_settings.engine.front_end.focal_scale,
+                   (double)r.eye_rect[0].cx, (double)r.eye_rect[0].cy, (double)r.eye_rect[0].w, (double)r.eye_rect[0].h,
+                   (double)r.eye_rect[0].rotation, (double)r.eye_rect[1].cx, (double)r.eye_rect[1].cy, (double)r.eye_rect[1].w,
+                   (double)r.eye_rect[1].h, (double)r.eye_rect[1].rotation);
+            fwrite(txt, 1, o, stdout);
+            printf("\"}\n");
+        }
+        heap_caps_free(txt);
+        heap_caps_free(raw);
+    }
+    heap_caps_free(rp);
+    pipeline_reset();
+    fflush(stdout);
+}
+
 static void face_box(const float *lm, int *x0, int *y0, int *x1, int *y1)
 {
     float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
@@ -330,8 +452,9 @@ static void face_box(const float *lm, int *x0, int *y0, int *x1, int *y1)
  * buzzer / LED, the viewer stream, logs and events.  The frame buffer is returned by the caller. */
 static void finish_frame(frame_t *f, finish_state_t *st)
 {
-    static dms_input_t in, ctx;
-    static dms_output_t out;
+    EXT_RAM_BSS_ATTR static dms_input_t in;
+    EXT_RAM_BSS_ATTR static dms_input_t ctx;
+    EXT_RAM_BSS_ATTR static dms_output_t out;
     const app_device_t *dev = &s_settings.device;
     const dms_config_t *cfg = dms_core_config(s_core);
     const pipeline_result_t *r = &f->res;
@@ -340,11 +463,9 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     float gaze[3], gaze_ms = 0.0f;
     int gaze_ran = 0;
     if (f->want_gaze) {
-        float med[4];
-        dms_frontend_stat_median(s_fe, med);
-        gaze_ran = gaze_worker_compute(r->landmarks, APP_FRAME_W, APP_FRAME_H, (float)s_settings.engine.front_end.focal_scale, med, gaze,
-                                       &gaze_ms);
-        if (!gaze_ran) ESP_LOGW(TAG, "gaze network failed on frame %" PRIu32, f->index);
+        /* egaze: the eye CNN on the two eye crops core 1 kept, then the head and the geometry */
+        gaze_ran = gaze_worker_compute(r, APP_FRAME_W, APP_FRAME_H, (float)s_settings.engine.front_end.focal_scale, gaze, &gaze_ms);
+        if (!gaze_ran) ESP_LOGW(TAG, "gaze model failed on frame %" PRIu32, f->index);
     }
 
     /* No vehicle sensors: preserve unknowns in the log and use the core's existing
@@ -364,13 +485,18 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     dms_frontend_set_openness(s_fe, out.openness);
 
     /* KY-012 buzzer + LED: the warning / critical rhythm while the engine requests it, one beep per advisory */
-    alerts_set_continuous(out.sound == DMS_SOUND_CRITICAL ? SOUND_CRITICAL : out.sound == DMS_SOUND_WARNING ? SOUND_WARNING : SOUND_NONE);
-    if (out.chime) alerts_play_once(SOUND_CHIME);
+    {
+        sound_t cont, once[ALERT_SOUNDS_MAX_ONCE];
+        const int n_once = alert_sounds_select(&s_alert_sounds, &out, cfg->alerts.warning_beeps_s, &cont, once);
+        alerts_set_continuous(cont);
+        for (int i = 0; i < n_once; ++i) alerts_play_once(once[i]);   /* incl. the detection-ready sound on DMS_EV_CALIBRATED */
+    }
     led_mode_t led = led_for(&out, false);
     alerts_set_led(led);
 
     /* the PC viewer's stream: this frame and what the pipeline saw in it (skipped while the
      * previous frame is still going out) */
+    const int64_t t_out0 = esp_timer_get_time();
     if (f->stream == STREAM_ON && !stream_busy()) {
         stream_overlay_t ov = {};
         ov.t = t;
@@ -395,6 +521,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         stream_offer(f->fb, &ov);
     }
 
+    const int64_t t_out1 = esp_timer_get_time();
     /* state changes, in words */
     if (out.quality != st->prev_quality) {
         ESP_LOGI(TAG, "face: %s", quality_txt(out.quality));
@@ -427,14 +554,17 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         serial_io_print_event(e);
         trip_log_event(e, -1.0);
         if (e->clip && dev->clips) clips_request(DMS_EVENT_NAMES[e->type], e->t);
-        if (e->type == DMS_EV_CALIBRATED) alerts_play_once(SOUND_SYSTEM);
     }
     trip_log_frame(&in);
+    const int64_t t_out2 = esp_timer_get_time();
     if (dev->serial_frames) {
         serial_frame_extra_t x = {f->cap_ms, r->times.detect_ms, r->times.crop_ms, r->times.face_ms, r->times.eye_ms,
                                   gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f, gaze_ran, r->tracked, r->presence, power_temperature_c()};
         serial_io_print_frame(&out, cfg, &x);
     }
+    st->sum_stream += (double)(t_out1 - t_out0) * 1e-3;
+    st->sum_log += (double)(t_out2 - t_out1) * 1e-3;
+    st->sum_json += (double)(esp_timer_get_time() - t_out2) * 1e-3;
 
     /* BOOT: short press tags the last alert; long press recalibrates.
      * The user operates it while parked; the camera cannot determine vehicle speed. */
@@ -473,53 +603,69 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         st->status_window_t = t;
         st->status_frames = 0;
         st->sum_period = st->sum_cap = st->sum_lm = st->sum_iq = st->sum_wait = st->sum_backend = st->sum_gaze = st->sum_engine = 0.0;
+        st->sum_stream = st->sum_log = st->sum_json = st->sum_clips = 0.0;
         st->n_period = st->n_backend = 0;
     }
 }
 
 /* ---------------------------------------------------------------- the back end (core 0) */
-static SemaphoreHandle_t s_backend_idle = nullptr;   /* given while no frame is in the back end */
-static frame_t *volatile s_handoff = nullptr;         /* the frame in the back end */
+/* Up to APP_BACKEND_QUEUE frames wait for / are in the back end while the pipeline task fills the
+ * next slot: a slow back-end frame (a gaze pass, a flash write) no longer holds core 1 up. */
+#define FRAME_SLOTS (APP_BACKEND_QUEUE + 1)
+static QueueHandle_t s_backend_q = nullptr;          /* frames for the back end, in order */
+static SemaphoreHandle_t s_free_slots = nullptr;     /* frame slots the pipeline task may fill */
+static SemaphoreHandle_t s_backend_done = nullptr;   /* given after each finished frame */
+static volatile uint32_t s_submitted = 0, s_finished = 0;
 
 /* Serves the console commands (at least every APP_BACKEND_POLL_MS) and finishes each frame the
- * pipeline task hands over. */
+ * pipeline task hands over, then gives its camera buffer and its slot back. */
 static void backend_task(void *arg)
 {
     (void)arg;
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(APP_BACKEND_POLL_MS));
-        frame_t *f = s_handoff;
+        frame_t *f = nullptr;
+        xQueueReceive(s_backend_q, &f, pdMS_TO_TICKS(APP_BACKEND_POLL_MS));
         handle_commands(f ? f->t : (double)esp_timer_get_time() * 1e-6);
         if (!f) continue;
         int64_t t0 = esp_timer_get_time();
+        /* image quality of the face region (camera-only quality gate: the engine's context) */
+        {
+            int x0 = 0, y0 = 0, x1 = APP_FRAME_W - 1, y1 = APP_FRAME_H - 1;
+            if (f->res.face) face_box(f->res.landmarks, &x0, &y0, &x1, &y1);
+            iq_luma_stats_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, x0, y0, x1, y1, f->res.face ? 2 : 8, &f->luma, &f->sharp);
+        }
+        f->post_ms = (float)(esp_timer_get_time() - t0) * 1e-3f;
         finish_frame(f, &s_fin);
+        const int64_t t_clip = esp_timer_get_time();
         if (s_settings.device.clips) clips_push_frame(f->fb, f->t);   /* 1 frame/s by default: a 2x2 average into the encoder's staging */
+        s_fin.sum_clips += (double)(esp_timer_get_time() - t_clip) * 1e-3;
+        camera_xiao_release(f->cam);
+        f->cam = nullptr;
         s_fin.sum_backend += (double)(esp_timer_get_time() - t0) * 1e-3;
         s_fin.n_backend++;
-        s_handoff = nullptr;
-        xSemaphoreGive(s_backend_idle);
+        s_finished++;
+        xSemaphoreGive(s_free_slots);
+        xSemaphoreGive(s_backend_done);
     }
 }
 
-/* The pipeline task: wait until the back end has finished its frame. */
+/* The pipeline task: wait until the back end has finished every frame handed to it. */
 static void backend_wait_idle(void)
 {
-    xSemaphoreTake(s_backend_idle, portMAX_DELAY);
-    xSemaphoreGive(s_backend_idle);
+    while (s_finished != s_submitted) xSemaphoreTake(s_backend_done, pdMS_TO_TICKS(50));
 }
 
-/* The pipeline task: hand frame f to the back end once it has finished the previous one. */
+/* The pipeline task: hand frame f (its slot taken with take_slot) to the back end. */
 static void backend_submit(frame_t *f)
 {
-    int64_t t0 = esp_timer_get_time();
-    xSemaphoreTake(s_backend_idle, portMAX_DELAY);
-    f->wait_ms += (float)(esp_timer_get_time() - t0) * 1e-3f;
-    s_handoff = f;
-    xTaskNotifyGive(s_backend_task);
+    s_submitted++;
+    xQueueSend(s_backend_q, &f, portMAX_DELAY);   /* never blocks: the slots bound the queue */
 }
 
 /* ---------------------------------------------------------------- the pipeline (core 1) */
-static frame_t s_frames[2];   /* alternate: the back end finishes one while the pipeline task fills the other */
+/* FRAME_SLOTS frames in rotation: the pipeline task fills one while the back end works through the
+ * others (PSRAM: the landmarks are 5.7 KB each and internal RAM is short) */
+static frame_t *s_frames = nullptr;
 
 static void pipeline_task(void *arg)
 {
@@ -528,34 +674,26 @@ static void pipeline_task(void *arg)
     const app_device_t *dev = &s_settings.device;
     uint32_t frame_index = 0;
     int slot = 0;
-    int64_t last_cap = 0;
+    int64_t last_grab = 0;
     int cam_fails = 0;
     stream_mode_t prev_stream = STREAM_OFF;
-    frame_t *pending = nullptr;        /* landmarks done: to the back end once the next frame is captured */
     ESP_LOGI(TAG, "pipeline running: camera -> face model -> eye model (core %d) | gaze network -> engine -> buzzer / LED / logs "
                   "(core %d, on each frame while core %d runs the next)", xPortGetCoreID(), APP_BACKEND_CORE, xPortGetCoreID());
 
     for (;;) {
-        /* the frame used is captured while neither core runs a model (app_config.h
-         * APP_CAM_FB_COUNT): the back end finishes its frame, the camera captures the next one into
-         * this slot (the pending frame is in the other), and only then the pending frame goes to the
-         * back end */
+        /* a free frame slot (the back end has finished the frame that used it last) */
         status_log_stage("waiting for the back end (core 0: gaze, engine, outputs)");
-        const int64_t t_wait = esp_timer_get_time();
-        backend_wait_idle();
-        const float wait_ms = (float)(esp_timer_get_time() - t_wait) * 1e-3f;
-        status_log_stage("camera capture");
-        int64_t t_cap = esp_timer_get_time();
-        camera_quiet_lock();   /* no flash write or JPEG encode while the DMA runs (camera_xiao.h) */
-        const int captured = camera_xiao_capture_into(&frames[slot].img, esp_timer_get_time());
-        camera_quiet_unlock();
-        if (pending) {
-            pending->wait_ms = wait_ms;
-            backend_submit(pending);
-            pending = nullptr;
-        }
-        if (captured != 0) {
-            backend_wait_idle();
+        const int64_t t_slot = esp_timer_get_time();
+        xSemaphoreTake(s_free_slots, portMAX_DELAY);
+        const float slot_wait_ms = (float)(esp_timer_get_time() - t_slot) * 1e-3f;
+        /* the newest complete camera frame (the camera captures continuously; camera_xiao.h): this
+         * task holds it for the landmarks, the back end until it has finished it */
+        status_log_stage("camera: waiting for a new frame");
+        const int64_t t_grab = esp_timer_get_time();
+        camera_fb_t *cam = camera_xiao_grab();
+        const int64_t t_got = esp_timer_get_time();
+        if (!cam) {
+            xSemaphoreGive(s_free_slots);
             if (++cam_fails == APP_CAMERA_FAIL_ALARM) {
                 ESP_LOGE(TAG, "camera: %d captures in a row failed - reseat the Sense camera board / its ribbon cable; retrying", cam_fails);
                 alerts_set_led(LED_ERROR);
@@ -565,24 +703,27 @@ static void pipeline_task(void *arg)
             continue;
         }
         if (cam_fails >= APP_CAMERA_FAIL_ALARM) ESP_LOGI(TAG, "camera: frames arriving again after %d failed captures", cam_fails);
-        else if (frame_index == 0) ESP_LOGI(TAG, "camera: first frame %ux%u received", (unsigned)frames[slot].img.width, (unsigned)frames[slot].img.height);
+        else if (frame_index == 0) ESP_LOGI(TAG, "camera: first frame %ux%u received", (unsigned)cam->width, (unsigned)cam->height);
         cam_fails = 0;
-        frame_t *f = &frames[slot];
-        slot ^= 1;
-        f->fb = &f->img;
+        camcheck_frame(cam);   /* test equipment, idle unless "camcheck N" */
+        frame_t *f = &frames[slot];   /* the slot just taken: frames are finished in order */
+        slot = (slot + 1) % FRAME_SLOTS;
+        f->cam = cam;
+        f->fb = cam;
         if (serial_io_replay()) {
             if (camera_fb_t *rf = replay_frame()) {
-                rf->timestamp = f->img.timestamp;
+                rf->timestamp = cam->timestamp;
                 f->fb = rf;
             }
         }
         f->index = frame_index;
-        f->t = (double)esp_timer_get_time() * 1e-6;
-        f->t_cap = t_cap;
-        f->cap_ms = (float)(esp_timer_get_time() - t_cap) * 1e-3f;
+        f->t = (double)t_got * 1e-6;
+        f->t_cap = (int64_t)cam->timestamp.tv_sec * 1000000 + cam->timestamp.tv_usec;   /* the frame's capture start */
+        f->cap_ms = (float)(t_got - t_grab) * 1e-3f;
         f->want_gaze = 0;
-        f->period_ms = last_cap ? (float)(t_cap - last_cap) * 1e-3f : 0.0f;
-        last_cap = t_cap;
+        f->wait_ms = slot_wait_ms;
+        f->period_ms = last_grab ? (float)(t_slot - last_grab) * 1e-3f : 0.0f;
+        last_grab = t_slot;
 
         if (s_pipeline_reset_req) {   /* "reset" (a new trip) on the console */
             s_pipeline_reset_req = false;
@@ -591,6 +732,8 @@ static void pipeline_task(void *arg)
 
         /* a hot cabin: pause inference until the chip cools (spec "Power from the 12 V socket") */
         if (power_overheated((float)dev->overheat_c, (float)dev->overheat_clear_c)) {
+            camera_xiao_release(cam);
+            xSemaphoreGive(s_free_slots);
             backend_wait_idle();
             alerts_set_continuous(SOUND_NONE);
             alerts_set_led(LED_OVERHEAT);
@@ -615,7 +758,9 @@ static void pipeline_task(void *arg)
         if (sm == STREAM_PREVIEW) {
             backend_wait_idle();
             alerts_set_continuous(SOUND_NONE);
-            stream_offer(&f->img, nullptr);
+            stream_offer(cam, nullptr);   /* copies the frame */
+            camera_xiao_release(cam);
+            xSemaphoreGive(s_free_slots);
             status_log_frame_done(frame_index++);
             vTaskDelay(1);
             continue;
@@ -623,35 +768,26 @@ static void pipeline_task(void *arg)
 
         /* stage 1 (core 1): landmarks */
         if (pipeline_process(f->fb, &f->res) != 0) {
+            camera_xiao_release(cam);
+            xSemaphoreGive(s_free_slots);
             ESP_LOGE(TAG, "pipeline error on frame %" PRIu32, frame_index++);
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
-        /* image quality of the face region (camera-only quality gate); the dashcam ring takes the
-         * frame on the back end */
-        int64_t t_post = esp_timer_get_time();
-        {
-            int x0 = 0, y0 = 0, x1 = APP_FRAME_W - 1, y1 = APP_FRAME_H - 1;
-            if (f->res.face) face_box(f->res.landmarks, &x0, &y0, &x1, &y1);
-            iq_luma_stats_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, x0, y0, x1, y1, f->res.face ? 2 : 8, &f->luma, &f->sharp);
-        }
-        f->post_ms = (float)(esp_timer_get_time() - t_post) * 1e-3f;
-
-        /* stage 2 on core 0 once the next frame is captured, while this task runs that one's landmarks */
+        /* stage 2 on core 0 (once it has finished the previous frame), while this task takes the
+         * next frame's landmarks */
         f->want_gaze = f->res.face && ((dev->gaze_every_n <= 1) || (frame_index % (uint32_t)dev->gaze_every_n == 0));
-        pending = f;
+        backend_submit(f);
         status_log_frame_done(frame_index++);
 
         if (s_bench_pending) {
-            /* the bench times the models on its own frames: the pending frame is dropped */
+            /* the bench times the models on its own frames */
             backend_wait_idle();
-            pending = nullptr;
             s_bench_pending = false;
             status_log_stage("bench");
             run_bench();
             pipeline_reset();
         }
-        vTaskDelay(1);
     }
 }
 
@@ -661,8 +797,6 @@ static void pipeline_task(void *arg)
 extern "C" void app_main(void)
 {
     status_log_init();   /* first: every later line is also kept for the "log" command */
-    camera_quiet_init();   /* before the storage writer and the encoders, which take it */
-    gaze_worker_reserve(APP_GAZE_WS_RESERVE_BYTES);   /* before the heap fragments: the gaze workspace's internal RAM */
     power_init();
     esp_chip_info_t info;
     esp_chip_info(&info);
@@ -682,6 +816,8 @@ extern "C" void app_main(void)
 
     status_log_boot_step(3, BOOT_STEPS, "buzzer, LED and BOOT button");
     alerts_set_muted(s_muted);   /* before the task starts: a shadow-mode boot never beeps */
+    alerts_set_typed(dev->alert_sounds != 0);
+    alert_sounds_init(&s_alert_sounds, dev->alert_sounds);
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");
@@ -695,17 +831,23 @@ extern "C" void app_main(void)
         ESP_LOGI(TAG, "clips off (device.clips)");
     }
 
+    log_heap("before models");
     status_log_boot_step(5, BOOT_STEPS, "models partition");
     if (models_store_init() != 0) status_log_halt("models partition missing or damaged - flash the merged release image");
     load_replay_frame();
-    /* the gaze network first: its workspace gets the internal RAM (it runs on core 0 while core 1's
-     * models and the camera DMA load PSRAM, where PSRAM traffic costs it the most) */
-    status_log_boot_step(6, BOOT_STEPS, "gaze network");
-    if (gaze_worker_init() != 0) status_log_halt("the gaze network failed to load (see the lines above)");
+    /* internal RAM in order of need: the camera's 30 KB DMA ring (it must be internal), then the
+     * per-frame models' arenas (tflm_models.cc: internal when they leave APP_INTERNAL_RESERVE_BYTES),
+     * then the gaze network's workspace (internal if it still fits, else PSRAM) */
+    status_log_boot_step(6, BOOT_STEPS, "camera");
+    if (camera_xiao_init() != 0) status_log_halt("camera init failed - reseat the Sense camera board and its ribbon cable");
+    log_heap("after camera");
     status_log_boot_step(7, BOOT_STEPS, "face detector, face and eye models (TFLM)");
     if (tflm_models_init() != 0) status_log_halt("the face detector / face / eye models failed to load (see the lines above)");
+    log_heap("after TFLM");
+    status_log_boot_step(8, BOOT_STEPS, "gaze network");
+    if (gaze_worker_init() != 0) status_log_halt("the gaze network failed to load (see the lines above)");
 
-    status_log_boot_step(8, BOOT_STEPS, "driver-monitoring engine");
+    status_log_boot_step(9, BOOT_STEPS, "driver-monitoring engine");
     s_core = static_cast<dms_core_t *>(heap_caps_malloc(dms_core_sizeof(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     s_fe = static_cast<dms_frontend_t *>(heap_caps_malloc(dms_frontend_sizeof(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!s_core || !s_fe) status_log_halt("out of PSRAM for the engine");
@@ -716,14 +858,9 @@ extern "C" void app_main(void)
      * keeps adapting it while driving, and nothing is stored between trips */
     ESP_LOGI(TAG, "engine: %u bytes, front end %u bytes (PSRAM)", (unsigned)dms_core_sizeof(), (unsigned)dms_frontend_sizeof());
 
-    status_log_boot_step(9, BOOT_STEPS, "camera");
-    if (camera_xiao_init() != 0) status_log_halt("camera init failed - reseat the Sense camera board and its ribbon cable");
-
     status_log_boot_step(10, BOOT_STEPS, "frame pipeline and trip log");
-    for (frame_t &fr : s_frames) {   /* the pipeline's copies of the camera image (camera_xiao_capture_into); aligned like the camera's */
-        fr.img.buf = static_cast<uint8_t *>(heap_caps_aligned_alloc(16, (size_t)APP_FRAME_W * APP_FRAME_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (!fr.img.buf) status_log_halt("out of PSRAM for the pipeline's frame copies");
-    }
+    s_frames = static_cast<frame_t *>(heap_caps_calloc(FRAME_SLOTS, sizeof(frame_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!s_frames) status_log_halt("out of PSRAM for the pipeline's frame slots");
     pipeline_init();
     pipeline_set_redetect_every(dev->redetect_every_n);
     log_heap("after init");
@@ -745,12 +882,20 @@ extern "C" void app_main(void)
     s_fin.prev_sound = DMS_SOUND_NONE;
     s_fin.prev_led = LED_BOOT;
     s_fin.status_t = -1e9;
-    s_backend_idle = xSemaphoreCreateBinary();
-    if (!s_backend_idle) status_log_halt("out of internal RAM for the back end");
-    xSemaphoreGive(s_backend_idle);
-    if (xTaskCreatePinnedToCore(backend_task, "backend", APP_BACKEND_STACK, nullptr, APP_BACKEND_PRIORITY, &s_backend_task, APP_BACKEND_CORE) != pdPASS)
-        status_log_halt("back-end task creation failed (out of internal RAM)");
-    if (xTaskCreatePinnedToCore(pipeline_task, "pipeline", APP_PIPELINE_STACK, nullptr, APP_PIPELINE_PRIORITY, &s_pipeline_task, APP_PIPELINE_CORE) != pdPASS)
-        status_log_halt("pipeline task creation failed (out of internal RAM)");
+    s_backend_q = xQueueCreate(APP_BACKEND_QUEUE, sizeof(frame_t *));
+    s_free_slots = xSemaphoreCreateCounting(FRAME_SLOTS, FRAME_SLOTS);
+    s_backend_done = xSemaphoreCreateBinary();
+    if (!s_backend_q || !s_free_slots || !s_backend_done) status_log_halt("out of internal RAM for the back end");
+    /* static stacks (.bss, internal RAM): reserved at link time, so the models' arenas placed
+     * before can never leave too little for them (the boot used to halt here) */
+    static StackType_t backend_stack[APP_BACKEND_STACK / sizeof(StackType_t)], pipeline_stack[APP_PIPELINE_STACK / sizeof(StackType_t)];
+    static StaticTask_t backend_tcb, pipeline_tcb;
+    s_backend_task = xTaskCreateStaticPinnedToCore(backend_task, "backend", APP_BACKEND_STACK, nullptr, APP_BACKEND_PRIORITY, backend_stack,
+                                                   &backend_tcb, APP_BACKEND_CORE);
+    s_pipeline_task = xTaskCreateStaticPinnedToCore(pipeline_task, "pipeline", APP_PIPELINE_STACK, nullptr, APP_PIPELINE_PRIORITY, pipeline_stack,
+                                                    &pipeline_tcb, APP_PIPELINE_CORE);
+    if (!s_backend_task || !s_pipeline_task) status_log_halt("pipeline / back-end task creation failed");
     stream_boot_done();
+    /* the status line's "lowest" internal RAM counts from here: the boot's transients are over */
+    heap_caps_monitor_local_minimum_free_size_start();
 }

@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "det_compact.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -14,8 +16,8 @@ extern "C" {
 #define TFLM_FACE_POINTS 478
 #define TFLM_EYE_POINTS 21
 
-/* Load face_landmarks_compact.tflite, eye_landmarks_compact.tflite (+ their .norm files) and
- * face_detector_int8.tflite from the models store; the per-frame models' arenas go to internal RAM
+/* Load face_landmarks_compact.tflite, eye_landmarks_compact.tflite (+ their .norm files),
+ * egaze_eye_int8.tflite and face_detector_int8.tflite from the models store; the per-frame models' arenas go to internal RAM
  * when it has room.  Returns 0 or -1 (logged: unresolved op, arena too small...). */
 int tflm_models_init(void);
 
@@ -31,10 +33,25 @@ int tflm_eye_s2d(void);
 /* Run the detector: regressors (896 x 16) and raw scores (896) as float pointers into the
  * output tensors (valid until the next invoke).  Returns 0 or -1. */
 int tflm_detector_run(const float **regressors, const float **scores);
+/* 1 when the detector is face_detector_compact.tflite (input: the 128-px letterbox crop in
+ * space-to-depth 4 written by mp_crop_compact; outputs: int8, decoded by det_compact.c) */
+int tflm_detector_compact(void);
+/* Run it and hand out its four int8 outputs and the .norm (detc_decode's input).  0 or -1. */
+int tflm_detector_run_compact(detc_outputs_t *o);
 /* Run the face model: 478 x (x, y, z) in face-crop pixels and the face-presence logit. */
 int tflm_face_run(float *landmarks_px, float *presence_logit);
 /* Run the eye model: 21 x (x, y) in eye-crop pixels (16 lid points, 5 iris points; mp_glue.h slots). */
 int tflm_eye_run(float *points_px);
+/* The second eye interpreter (APP_EYE_ON_BOTH_CORES: the back-end core runs one eye while the
+ * pipeline core runs the other): its input tensor (NULL when not loaded) and run. */
+int8_t *tflm_eye2_input(void);
+int tflm_eye2_run(float *points_px);
+/* The gaze model's eye CNN (egaze_eye_int8.tflite, run by gaze_worker.c on core 0): its input tensor
+ * (the eye model's 64 x 32 crop, int8 space-to-depth), its embedding's size / quantization, and a
+ * run that copies the int8 embedding out (n_emb values). */
+int8_t *tflm_gaze_input(void);
+int tflm_gaze_output_info(int *count, float *scale, int *zero_point);
+int tflm_gaze_run(int8_t *emb, int n_emb);
 
 /* "bench": one profiled invoke of each model on its current input; one JSON line per operator
  * ({"prof":"face_landmarks_compact.tflite","op":12,"name":"CONV_2D","cyc":123456}) and a total line. */
