@@ -45,9 +45,9 @@ int gaze_worker_init(void)
         return -1;
     }
     s_ready = 1;
-    ESP_LOGI(TAG, "egaze: int8 eye CNN (%d-value embedding per eye, scale %g, zero point %d) + %s float head (%d features, %d hidden) on core %d",
-             s_head.n_emb, (double)s_head.emb_scale, s_head.emb_zero_point, s_head.joint ? "joint" : "per-eye", s_head.n_feat,
-             s_head.n_hidden, APP_BACKEND_CORE);
+    ESP_LOGI(TAG, "egaze: int8 eye CNN x %d (%d-value embedding per eye, scale %g, zero point %d) + %s float head x %d (%d features, %d hidden) on core %d",
+             s_head.n_models, s_head.n_emb, (double)s_head.emb_scale, s_head.emb_zero_point, s_head.joint ? "joint" : "per-eye",
+             s_head.n_models, s_head.n_feat, s_head.n_hidden, APP_BACKEND_CORE);
     return 0;
 }
 
