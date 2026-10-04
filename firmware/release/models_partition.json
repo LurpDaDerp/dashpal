@@ -1,8 +1,8 @@
 {
   "partition_offset": "0x110000",
   "partition_size": 5767168,
-  "image_bytes": 1324016,
-  "image_sha256": "9e2e24ac66023b703f330805d938a8593fd7f37b420c0781b222cd570953f734",
+  "image_bytes": 1334256,
+  "image_sha256": "749ee0c508c61cf73093f6b4b3eef46cbfccf9e14f1389e329efda9b4468d506",
   "entries": [
     {
       "name": "face_detector_compact.tflite",
@@ -44,23 +44,23 @@
       "name": "egaze_eye_int8.tflite",
       "offset": 505376,
       "size": 65512,
-      "sha256": "903273d6edcd6c7760be281ca7e00519d9ee8cf40ac64b740c2aac7804426d14"
+      "sha256": "4c567b23b646747f44df0030b8593c3dac77021ff404b8689003634b2d5486c8"
     },
     {
       "name": "egaze_head.bin",
       "offset": 570896,
-      "size": 11308,
-      "sha256": "370e97b1f7837f05d7e913d1c8602ddcacf7f91e8f95cf09dcea03eceda3ed30"
+      "size": 21548,
+      "sha256": "2fae857c0053eb2102771585201b584e8da65da856b951bf76c99d3efe1cfc0b"
     },
     {
       "name": "behavior_int8.tflite",
-      "offset": 582208,
+      "offset": 592448,
       "size": 127400,
       "sha256": "bc0a93e991a6e4dde7a1c7f034a787431edaf58dee4791fa913e24a34eab5663"
     },
     {
       "name": "bench_face.rgb565",
-      "offset": 709616,
+      "offset": 719856,
       "size": 614400,
       "sha256": "2ff3ed2646e938e953fed055d912a879cdd7733e20a7f085022fe7ceabfca37f"
     }
