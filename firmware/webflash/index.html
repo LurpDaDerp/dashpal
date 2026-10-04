@@ -28,11 +28,18 @@ no GPS, IMU, external light or microSD card is needed.</p>
       (115200 baud) to see the JSON status lines.</li>
 </ol>
 <div class="box">
+  <p><b>KY-012 active buzzer</b> (the standard build):</p>
   <esp-web-install-button manifest="manifest.json"></esp-web-install-button>
+</div>
+<div class="box">
+  <p><b>Passive buzzer</b> (a buzzer without its own oscillator, driven with tones; wiring in
+  <code>xiao_esp32s3_sense/PERIPHERALS.md</code>). Flashing the wrong variant is not harmful: a passive
+  buzzer on the standard build only clicks, an active buzzer on this build still beeps.</p>
+  <esp-web-install-button manifest="manifest_passive.json"></esp-web-install-button>
 </div>
 <p>The image contains the bootloader, the partition table, the application and the models
 partition (int8 face detector, int8 face mesh, float16 gaze network) at offset 0, so no other
 files are needed. Command-line alternative: <code>xiao_esp32s3_sense/flash.sh /dev/ttyACM0</code>
-or <code>flash.bat COM7</code>.</p>
+or <code>flash.bat COM7</code> (add <code>passive</code> for the passive-buzzer build).</p>
 </body>
 </html>
