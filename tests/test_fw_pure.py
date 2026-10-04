@@ -236,6 +236,7 @@ class FwPure(unittest.TestCase):
         for name in ("FACE_LOST", "MONITORING_LIMITED"):
             self.assertEqual(cat[name], CAT_NO_FACE, name)
         self.assertEqual(cat["PHONE_PATTERN"], CAT_UNSAFE)
+        self.assertEqual(cat["PHONE_HANDHELD"], CAT_UNSAFE)
         self.assertEqual(cat["CALIBRATED"], CAT_SYSTEM)
         for name, v in ev.items():   # every event that can sound has a rhythm of its own kind
             if tiers[v] >= 1:
@@ -299,6 +300,9 @@ class FwPure(unittest.TestCase):
         self.assertEqual(step(typed, 13.0, SND_NONE, chime=1, events=["MONITORING_LIMITED"]), (NONE, [NO_FACE_ONCE]))
         self.assertEqual(step(typed, 14.0, SND_NONE, chime=1, events=["REPEATED_DISTRACTION"]), (NONE, [DISTRACTION_ONCE]))
         self.assertEqual(step(tiers_mode, 11.0, SND_NONE, chime=1, events=["PHONE_PATTERN"]), (NONE, [CHIME]))
+        self.assertEqual(step(typed, 11.5, SND_NONE, chime=1, events=["PHONE_HANDHELD"]), (NONE, [UNSAFE_ONCE]))
+        self.assertEqual(step(tiers_mode, 11.5, SND_NONE, chime=1, events=["PHONE_HANDHELD"]), (NONE, [CHIME]))
+        self.assertEqual(step(typed, 11.7, SND_NONE, chime=0, events=["PHONE_HANDHELD"]), (NONE, []))   # kept silent by the engine
         # an advisory the engine kept silent (no chime) stays silent
         self.assertEqual(step(typed, 15.0, SND_NONE, chime=0, events=["PHONE_PATTERN"]), (NONE, []))
         # calibration done: the detection-ready sound (tiers: the system beep)

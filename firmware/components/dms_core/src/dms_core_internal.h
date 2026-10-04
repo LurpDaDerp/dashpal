@@ -462,6 +462,7 @@ struct dms_core {
     int limited_emitted;
     double face_seen_s, face_gone_s;   /* FACE_LOST */
     int face_lost_armed;
+    double last_handheld_t;            /* the last PHONE_HANDHELD */
 };
 
 #endif /* DMS_CORE_INTERNAL_H */

@@ -138,6 +138,7 @@ static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
     /* the eye-closure probability is never copied from the context (a zeroed context would read
      * "certainly open"): the caller sets it after this call when an eye model provides it */
     out->closed_p_r = out->closed_p_l = NAN;
+    out->phone_handheld = NAN;
     if (!context) {
         out->brightness = out->sharpness = NAN;
         out->speed_kmh = out->yaw_rate_dps = out->local_min = NAN;

@@ -175,6 +175,7 @@ class DmsCore:
         self.face_seen_s = 0.0        # FACE_LOST: how long the face has been in view ...
         self.face_lost_armed = False  # ... long enough (with a road centre) to arm the rule ...
         self.face_gone_s = 0.0        # ... and how long it has been gone since
+        self.last_handheld_t = -1e9   # the last PHONE_HANDHELD
         self.learner.fixations = []
         self.learner.reset_candidate()
         self.learner.last_run_t = math.nan
@@ -511,6 +512,10 @@ class DmsCore:
                       1.0 + cfg.calibration.tentative_budget_gain * (1.0 - cs.confidence), not cs.tentative)
         dev, ds = self.distraction.update(gv, ctx)
         events.extend(dev)
+        # a handheld phone at the ear: the device's behaviour model and its k-of-n rule (NaN: no model, never fires)
+        if x.phone_handheld >= 0.5 and t - self.last_handheld_t >= cfg.distraction.handheld_repeat_s:
+            self.last_handheld_t = t
+            events.append(Event(EventType.PHONE_HANDHELD, t, t, value=float(x.phone_handheld), audible=ctx.alert_ok))
         out.buffer_s, out.buffer_max_s, out.glance_s, out.vats_s, out.prc = ds.buffer_s, ds.buffer_max_s, ds.glance_s, ds.vats_s, ds.prc
 
         # --- drowsiness (rest) and fatigue

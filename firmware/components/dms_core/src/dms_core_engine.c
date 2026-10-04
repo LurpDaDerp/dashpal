@@ -67,6 +67,7 @@ void dms_core_reset(dms_core_t *c)
     c->monitored_run = 0.0;
     c->face_seen_s = c->face_gone_s = 0.0;
     c->face_lost_armed = 0;
+    c->last_handheld_t = -1e9;
     dms_learner_clear(&c->lrn);
     dms_learner_reset_candidate(&c->lrn);
     c->lrn.last_run_t = NAN;
@@ -576,6 +577,11 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
                                    ry, rp, head_speed, calibrated, gap,
                                    1.0 + cfg->calibration.tentative_budget_gain * (1.0 - cs->confidence), !cs->tentative};
     dms_distraction_update(&c->dis, cfg, &c->zm, &gview, ctx, ev);
+    /* a handheld phone at the ear: the device's behaviour model and its k-of-n rule (NaN: no model, never fires) */
+    if (x->phone_handheld >= 0.5 && t - c->last_handheld_t >= cfg->distraction.handheld_repeat_s) {
+        c->last_handheld_t = t;
+        dms_ev_push(ev, DMS_EV_PHONE_HANDHELD, t, t, x->phone_handheld, "", ctx->alert_ok, 0);
+    }
     out->buffer_s = c->dis.buffer_s;
     out->buffer_max_s = c->dis.buffer_max_s;
     out->glance_s = c->dis.glance_s;

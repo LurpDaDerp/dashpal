@@ -50,6 +50,8 @@ typedef struct {
     double lower_lid_r, lower_lid_l;  /* lower-lid offset from the eye-corner line, eye widths, + = down (front end) */
     double closed_p_r, closed_p_l;    /* eye-closure probability 0..1 of an eye model head (closed vs looking down);
                                        * NaN = absent (the front end sets NaN: set them after dms_frontend_process) */
+    double phone_handheld;            /* 1 on the frame the device's behaviour model + temporal rule saw a handheld phone at the
+                                       * ear, 0 otherwise; NaN = no behaviour model (the front end sets NaN) */
 } dms_input_t;
 
 typedef struct {

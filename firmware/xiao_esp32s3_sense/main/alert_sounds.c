@@ -33,6 +33,7 @@ alert_category_t alert_category_of(int event_type)
     case DMS_EV_MONITORING_LIMITED:
         return ALERT_CAT_NO_FACE;
     case DMS_EV_PHONE_PATTERN:
+    case DMS_EV_PHONE_HANDHELD:          /* the behaviour model: a handheld phone at the ear */
         return ALERT_CAT_UNSAFE;
     case DMS_EV_CALIBRATED:
     case DMS_EV_CALIBRATION_LOW_CONFIDENCE:

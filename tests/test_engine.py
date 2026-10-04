@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import parity_streams as ps  # noqa: E402
-from scenarios import events, run  # noqa: E402
+from scenarios import Driver, events, run  # noqa: E402
 
 from dms.alerts import SOUND_CHIME, SOUND_CRITICAL, SOUND_NONE, SOUND_WARNING  # noqa: E402
 from dms.config import DmsConfig  # noqa: E402
@@ -358,6 +358,58 @@ class TestFatigue(unittest.TestCase):
         self.assertTrue(core.fatigue.learning)
         self.assertEqual(outs[-1].fatigue_level, "ALERT")
         self.assertLess(max(o.fatigue_score for o in outs), 40.0)
+
+
+class TestPhoneHandheld(unittest.TestCase):
+    """PHONE_HANDHELD: the device's behaviour model + k-of-n rule (FrameInput.phone_handheld = 1 on the frame it
+    fired, 0 while it watched, NaN = no model).  Tier 1, gated like the other distraction advisories."""
+
+    @staticmethod
+    def drive(fires, seconds=420.0, watched=True, cfg=None):
+        d = Driver(cfg=cfg, fps=10.0)
+        d.road(seconds)
+        for x in d.frames:
+            x.phone_handheld = 0.0 if watched else math.nan
+        for tf in fires:
+            min(d.frames, key=lambda x: abs(x.t - tf)).phone_handheld = 1.0
+        return run(d.frames, cfg)
+
+    def test_absent_input_never_fires(self):
+        _, outs = self.drive([], watched=False)
+        self.assertEqual(events(outs, "PHONE_HANDHELD"), [])
+        _, outs = self.drive([])
+        self.assertEqual(events(outs, "PHONE_HANDHELD"), [])
+
+    def test_tier_and_gating(self):
+        _, outs = self.drive([10.0, 100.0, 130.0, 200.0])
+        ev = events(outs, "PHONE_HANDHELD")
+        self.assertEqual([round(e.t) for e in ev], [10, 100, 200])   # 130: within handheld_repeat_s (60 s) of 100
+        self.assertTrue(all(int(e.tier) == 1 for e in ev))
+        self.assertFalse(ev[0].audible)                              # before detection is ready / in the warm-up: logged, silent
+        self.assertTrue(ev[1].audible)                               # ready, past the warm-up: one advisory chime
+        self.assertFalse(ev[2].audible)                              # the advisory rate limit (alerts.advisory_repeat_s)
+        chimes = [round(o.t) for o in outs if o.chime]
+        self.assertEqual(chimes, [100])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))    # an advisory: no continuous warning
+        self.assertEqual(ev[1].message, "Phone at your ear. Hands on the wheel, eyes on the road.")
+
+    def test_shadow_mode_logs_without_sound(self):
+        _, outs = self.drive([100.0], cfg=ps.shadow_cfg())
+        ev = events(outs, "PHONE_HANDHELD")
+        self.assertEqual(len(ev), 1)
+        self.assertTrue(ev[0].audible)                               # "would sound" (validation logs)
+        self.assertFalse(any(o.chime for o in outs))
+
+    def test_trip_reset_clears_repeat_limit(self):
+        core, outs = self.drive([100.0])
+        core.reset()
+        d = Driver(fps=10.0, t0=200.0)
+        d.road(5.0)
+        for x in d.frames:
+            x.phone_handheld = 1.0
+        outs = [core.step(x) for x in d.frames]
+        self.assertEqual(len(events(outs, "PHONE_HANDHELD")), 1)     # a new trip: fires again (once), silent before ready
+        self.assertFalse(events(outs, "PHONE_HANDHELD")[0].audible)
 
 
 class TestAlerts(unittest.TestCase):

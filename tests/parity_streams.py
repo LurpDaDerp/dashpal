@@ -949,6 +949,18 @@ def build_fuzz(seed: int, minutes: float = 8.0) -> Stream:
                     x.closed_p_l = math.nan
                 else:
                     x.gaze_yaw = math.nan
+    if seed % 2 == 0:
+        # the device's behaviour model on half the streams: 0 on every frame it watched, 1 where its rule fired
+        # (bursts, so the repeat limit and the advisory rate limit are exercised); NaN elsewhere (no model)
+        prng = random.Random(5000 + seed)
+        burst = 0
+        for x in d.frames:
+            x.phone_handheld = 0.0 if x.face or prng.random() < 0.5 else math.nan
+            if burst == 0 and prng.random() < 0.004:
+                burst = prng.choice([1, 3, 12])
+            if burst and prng.random() < 0.4:
+                x.phone_handheld = 1.0
+                burst -= 1
     # the Driver writes t rounded to 1e-9; jumps backwards by < 1 s keep one stream, > 1 s start a new one
     return Stream(d.frames, cfg, actions, d.t)
 

@@ -3,7 +3,8 @@
  *   0 "tiers": the tier rhythms (advisory chime, warning double beep, escalating critical beeping);
  *   1 "typed" (development): one rhythm per kind of alert (buzzer_pattern.c) -
  *     looking away / distraction, drowsy (escalating staccato while eyes are closed or the driver
- *     does not respond), tracking lost (no face), unsafe behaviour (phone use), detection ready.
+ *     does not respond), tracking lost (no face), unsafe behaviour (phone use: PHONE_PATTERN, PHONE_HANDHELD),
+ *     detection ready.
  * Pure C (no ESP-IDF): tests/test_fw_pure.py runs it on the host. */
 #ifndef ALERT_SOUNDS_H
 #define ALERT_SOUNDS_H

@@ -336,6 +336,8 @@ class DistractionConfig:
     phone_count: int = 3                   # ... this many ...
     phone_window_s: float = 30.0           # ... within this
     phone_repeat_s: float = 600.0
+    handheld_repeat_s: float = 60.0        # PHONE_HANDHELD (the device's behaviour model): logged at most once in this; it
+                                           # sounds like any advisory (silent in the warm-up / before ready, alerts.advisory_repeat_s)
     unresponsive_s: float = 3.0            # D4: no forward-road gaze this long after a D1 / D2 warning
     repeat_count: int = 3                  # anti-annoyance 8: this many Tier-2 distraction warnings ...
     repeat_window_s: float = 600.0         # ... in this window give one Tier-1 voice line

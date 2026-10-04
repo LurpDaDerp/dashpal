@@ -56,6 +56,9 @@ class EventType(Enum):
     ZONE_LEARNED = "ZONE_LEARNED"                # a mirror zone was reshaped from the driver's fixations
     NUISANCE_TAG = "NUISANCE_TAG"                # the driver tagged the last alert as wrong (detail = its type)
     MONITORING_RESTORED = "MONITORING_RESTORED"
+    # Tier 1 (appended: the C enum's order stays stable for the earlier events)
+    PHONE_HANDHELD = "PHONE_HANDHELD"            # a handheld phone at the ear: the device's behaviour model, k of n runs
+                                                 # (FrameInput.phone_handheld; at most once per distraction.handheld_repeat_s)
 
 
 TIER: dict[EventType, Tier] = {
@@ -71,6 +74,7 @@ TIER: dict[EventType, Tier] = {
     EventType.PHONE_PATTERN: Tier.ADVISORY,
     EventType.REPEATED_DISTRACTION: Tier.ADVISORY,
     EventType.MONITORING_LIMITED: Tier.ADVISORY,
+    EventType.PHONE_HANDHELD: Tier.ADVISORY,
 }
 
 DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS, EventType.FACE_LOST})
@@ -90,6 +94,7 @@ MESSAGE: dict[EventType, str] = {
     EventType.PHONE_PATTERN: "Looks like phone use. Keep your eyes on the road.",
     EventType.REPEATED_DISTRACTION: "Several long glances away. Keep your eyes on the road.",
     EventType.MONITORING_LIMITED: "Driver monitoring is blocked. Check the camera view.",
+    EventType.PHONE_HANDHELD: "Phone at your ear. Hands on the wheel, eyes on the road.",
 }
 
 SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL = 0, 1, 2, 3

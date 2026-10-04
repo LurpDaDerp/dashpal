@@ -58,6 +58,8 @@ class FrameInput:
     lower_lid_l: float = NAN      # closing the eyes raises it: dms/drowsiness.py look-down evidence)
     closed_p_r: float = NAN       # eye-closure probability 0..1 of an eye model head (closed vs looking down); NaN = absent
     closed_p_l: float = NAN
+    phone_handheld: float = NAN   # 1 on the frame the device's behaviour model + temporal rule saw a handheld phone at the
+                                  # ear, 0 otherwise; NaN = no behaviour model (PHONE_HANDHELD never fires)
 
 
 SCALAR_FIELDS = [f.name for f in fields(FrameInput) if f.name != "sig"]

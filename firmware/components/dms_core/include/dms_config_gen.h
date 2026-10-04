@@ -231,6 +231,7 @@ typedef struct {
         double phone_count;
         double phone_window_s;
         double phone_repeat_s;
+        double handheld_repeat_s;
         double unresponsive_s;
         double repeat_count;
         double repeat_window_s;
@@ -411,6 +412,7 @@ typedef enum {
     DMS_EV_ZONE_LEARNED,
     DMS_EV_NUISANCE_TAG,
     DMS_EV_MONITORING_RESTORED,
+    DMS_EV_PHONE_HANDHELD,
     DMS_EVENT_COUNT
 } dms_event_type_t;
 extern const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT];

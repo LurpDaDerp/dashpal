@@ -188,6 +188,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->distraction.phone_count = 3.0;
     cfg->distraction.phone_window_s = 30.0;
     cfg->distraction.phone_repeat_s = 600.0;
+    cfg->distraction.handheld_repeat_s = 60.0;
     cfg->distraction.unresponsive_s = 3.0;
     cfg->distraction.repeat_count = 3.0;
     cfg->distraction.repeat_window_s = 600.0;
@@ -550,6 +551,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"distraction.phone_count", offsetof(dms_config_t, distraction.phone_count)},
     {"distraction.phone_window_s", offsetof(dms_config_t, distraction.phone_window_s)},
     {"distraction.phone_repeat_s", offsetof(dms_config_t, distraction.phone_repeat_s)},
+    {"distraction.handheld_repeat_s", offsetof(dms_config_t, distraction.handheld_repeat_s)},
     {"distraction.unresponsive_s", offsetof(dms_config_t, distraction.unresponsive_s)},
     {"distraction.repeat_count", offsetof(dms_config_t, distraction.repeat_count)},
     {"distraction.repeat_window_s", offsetof(dms_config_t, distraction.repeat_window_s)},
@@ -677,7 +679,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 308;
+const int DMS_CONFIG_KEY_COUNT = 309;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -760,9 +762,10 @@ const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {
     "ZONE_LEARNED",
     "NUISANCE_TAG",
     "MONITORING_RESTORED",
+    "PHONE_HANDHELD",
 };
 const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT] = {
-    3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1
 };
 const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Wake up! Your eyes closed.",
@@ -795,6 +798,7 @@ const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "",
     "",
     "",
+    "Phone at your ear. Hands on the wheel, eyes on the road.",
 };
 
 const int DMS_PROCRUSTES_BASIS[DMS_PROCRUSTES_N] = {4, 6, 10, 33, 54, 67, 117, 119, 121, 127, 129, 132, 133, 136, 143, 147, 198, 205, 263, 284, 297, 346, 348, 350, 356, 358, 361, 362, 365, 372, 376, 420, 425};
