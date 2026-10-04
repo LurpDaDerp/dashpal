@@ -26,7 +26,7 @@ class Driver:
     def __init__(self, cfg: DmsConfig | None = None, fps: float = 30.0, centre=(8.0, -6.0), head_base=(12.0, -4.0),
                  ear_open: float = 0.30, closed_frac: float = 0.25, mar_neutral: float = 0.03, mouth_w: float = 0.95,
                  speed: float = 60.0, yaw_rate: float = 0.0, seed: int = 1, noise: float = 0.6, blinks: bool = True,
-                 signature=None, t0: float = 0.0):
+                 signature=None, t0: float = 0.0, pitch_gain: float = 1.0, lid_base: float = 0.10):
         self.cfg = cfg or DmsConfig()
         self.sign = driver_frame_sign(self.cfg)
         self.fps = fps
@@ -46,6 +46,12 @@ class Driver:
         self.box = (0.5, 0.45)
         self.iod = 0.12
         self.local_min = math.nan
+        # the gaze network's vertical gain (real networks under-read vertical gaze: LBW ~0.1-0.3, 100-Driver
+        # look-down ~0.25) and the lower-lid model: it drops 0.0012 eye widths per degree the eyes look below
+        # the head and rises 0.04 x (1 - openness) when the lids close at a level gaze
+        self.pitch_gain = pitch_gain
+        self.lid_base = lid_base
+        self.closed_p = None     # an eye-closure probability model: callable(openness, eye-in-head pitch) -> p
 
     # ------------------------------------------------------------------ one frame
     def frame(self, yaw_p: float = 0.0, pitch: float = 0.0, head=None, openness: float = 1.0, mar=None, mouth_w=None,
@@ -55,7 +61,7 @@ class Driver:
                        yaw_rate_dps=self.yaw_rate if yaw_rate is None else yaw_rate, local_min=self.local_min)
         if face:
             gy = yaw_p + self.rng.gauss(0.0, n)
-            gp = pitch + self.rng.gauss(0.0, n)
+            gp = self.pitch_gain * pitch + self.rng.gauss(0.0, n)
             v = self.rot @ angles_to_vector(gy / self.sign, gp)
             if gaze:
                 x.gaze_yaw, x.gaze_pitch = vector_to_angles(v)
@@ -77,6 +83,12 @@ class Driver:
             x.box_y = self.box[1] + self.rng.gauss(0.0, 0.002)
             x.brightness = 120.0
             x.sig = [s + self.rng.gauss(0.0, 0.4) for s in self.signature]
+            ip = pitch - hp                    # eye-in-head pitch
+            lid = self.lid_base + 0.0012 * max(0.0, -ip) - (0.04 * max(0.0, 1.0 - openness) if ip > -5.0 else 0.0)
+            x.lower_lid_r = lid + self.rng.gauss(0.0, 0.002)
+            x.lower_lid_l = lid + self.rng.gauss(0.0, 0.002)
+            if self.closed_p is not None:
+                x.closed_p_r = x.closed_p_l = self.closed_p(openness, ip)
         self.frames.append(x)
         self.t += 1.0 / self.fps
         return x
@@ -181,6 +193,30 @@ class Driver:
         for k in range(n):
             f = 1 - (k + 1) / n
             self.frame(0.0, gaze_pitch * f, head=(0.0, head_pitch * f), **kw)
+        return self
+
+    @staticmethod
+    def lid_openness(eye_in_head_pitch: float) -> float:
+        """Lid openness while the eyes look down: the upper lid follows the eye (100-Driver Cam3:
+        ~0.3 at ~20 deg below the head, a quarter of look-down frames < 0.08)."""
+
+        return min(1.0, max(0.02, 1.0 + 0.035 * eye_in_head_pitch))
+
+    def gaze_down(self, seconds: float, gaze_pitch: float, head_pitch: float, yaw: float = 0.0, eyes_s: float = 0.2,
+                  head_s: float = 0.6, **kw) -> "Driver":
+        """A realistic downward look: the eyes get there in ``eyes_s``, the head follows in ``head_s``
+        (it may move little: an eyes-only look), the lids follow the eyes, then the same back."""
+
+        n = self._n(seconds)
+        ne, nh = max(1, self._n(eyes_s)), max(1, self._n(head_s))
+        for k in range(n):
+            fe, fh = min(1.0, (k + 1) / ne), min(1.0, (k + 1) / nh)
+            gp, hp = gaze_pitch * fe, head_pitch * fh
+            self.frame(yaw * fe, gp, head=(0.5 * yaw * fh, hp), openness=self.lid_openness(gp - hp), **kw)
+        for k in range(nh):
+            fe, fh = max(0.0, 1.0 - (k + 1) / ne), 1.0 - (k + 1) / nh
+            gp, hp = gaze_pitch * fe, head_pitch * fh
+            self.frame(yaw * fe, gp, head=(0.5 * yaw * fh, hp), openness=self.lid_openness(gp - hp), **kw)
         return self
 
     def calibrated(self, seconds: float = 75.0) -> "Driver":

@@ -11,6 +11,7 @@
 #include "dms_geometry.h"
 
 #define HEAD_SPEED_WINDOW_S 0.5
+#define OTHER_FACE_MAX_PERIOD_S 0.5   /* the other-face test needs >= 2 fps */
 
 size_t dms_core_sizeof(void) { return sizeof(dms_core_t); }
 size_t dms_input_sizeof(void) { return sizeof(dms_input_t); }
@@ -31,6 +32,7 @@ static void reset_gaze(dms_core_t *c)
     c->look_back_until = NAN;
     c->look_back_zone = -1;
     c->last_rel_pitch = NAN;
+    c->last_rel_t = NAN;
 }
 
 void dms_core_reset(dms_core_t *c)
@@ -55,6 +57,9 @@ void dms_core_reset(dms_core_t *c)
     reset_gaze(c);
     c->last_face_t = NAN;
     c->last_face_head_yaw = c->last_face_head_pitch = NAN;
+    c->yaw_ema = NAN;
+    for (int k = 0; k < 4; ++k) c->ref_face[k] = NAN;
+    c->other_since = NAN;
     dms_ring_init(&c->head_r, DMS_CAP_HEAD_SPEED);
     c->has_prev_head = 0;
     c->unmonitored_s = 0.0;
@@ -222,6 +227,75 @@ static void output_defaults(dms_output_t *out, double t)
     out->prc = out->openness = out->perclos = NAN;
 }
 
+/* engine._eye_reads: (lower lid, eye-closure probability) of the readable eyes, as the openness reads them */
+static void eye_reads(const dms_core_t *c, const dms_input_t *x, double *lid, double *p)
+{
+    const double min_vis = c->cfg.quality.min_eye_visibility;
+    int rr = isfinite(x->ear_r) && x->vis_r >= min_vis;
+    int rl = isfinite(x->ear_l) && x->vis_l >= min_vis;
+    if (isfinite(x->head_yaw) && fabs(x->head_yaw) > c->cfg.drowsiness.near_eye_yaw_deg) {
+        if (x->eye_w_r >= x->eye_w_l)
+            rl = 0;
+        else
+            rr = 0;
+    }
+    double lsum = 0.0;
+    int ln = 0;
+    if (rr && isfinite(x->lower_lid_r)) {
+        lsum += x->lower_lid_r;
+        ln++;
+    }
+    if (rl && isfinite(x->lower_lid_l)) {
+        lsum += x->lower_lid_l;
+        ln++;
+    }
+    *lid = ln ? lsum / ln : NAN;
+    int pr = rr && isfinite(x->closed_p_r), pl = rl && isfinite(x->closed_p_l);
+    *p = pr && pl ? dms_py_min(x->closed_p_r, x->closed_p_l) : pr ? x->closed_p_r : pl ? x->closed_p_l : NAN;
+}
+
+/* engine._other_face: this frame's face jumped across the image at another size / yaw (a passenger) */
+static int other_face(dms_core_t *c, double t, const dms_input_t *x)
+{
+    const dms_config_t *cfg = &c->cfg;
+    if (!(isfinite(x->box_x) && isfinite(x->box_y) && isfinite(x->iod) && x->iod > 0.0)) return 0;
+    double *ref = c->ref_face;
+    if (!isfinite(ref[2]) || (isfinite(c->last_face_t) && t - c->last_face_t > cfg->quality.other_face_accept_s) ||
+        c->period > OTHER_FACE_MAX_PERIOD_S) {
+        ref[0] = x->box_x;
+        ref[1] = x->box_y;
+        ref[2] = x->iod;
+        ref[3] = x->head_yaw;
+        c->other_since = NAN;
+        return 0;
+    }
+    const double ratio = x->iod / ref[2];
+    int jump = hypot(x->box_x - ref[0], x->box_y - ref[1]) > cfg->quality.other_face_box &&
+               (ratio < 1.0 - cfg->quality.other_face_iod_ratio || ratio * (1.0 - cfg->quality.other_face_iod_ratio) > 1.0);
+    if (!jump) {
+        if (fabs(x->head_yaw) <= cfg->quality.max_head_yaw_deg) {
+            ref[0] = x->box_x;
+            ref[1] = x->box_y;
+            ref[2] = x->iod;
+            ref[3] = x->head_yaw;
+        }
+        c->other_since = NAN;
+        return 0;
+    }
+    if (!isfinite(c->other_since)) c->other_since = t;
+    double accept = x->iod > ref[2] ? cfg->quality.other_face_closer_s : cfg->quality.other_face_accept_s;
+    if (t - c->other_since >= accept) {
+        ref[0] = x->box_x;
+        ref[1] = x->box_y;
+        ref[2] = x->iod;
+        ref[3] = x->head_yaw;
+        c->other_since = NAN;
+        dms_calib_begin_compare(&c->cal, cfg);
+        return 0;
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ the step */
 int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
 {
@@ -242,8 +316,16 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     dms_calib_t *cs = &c->cal;
     const double min_vis = cfg->quality.min_eye_visibility;
 
-    /* --- quality state */
+    /* --- quality state (another face - a passenger - is no face: the driver is not in view) */
     int face = x->face && isfinite(x->head_yaw);
+    if (face && other_face(c, t, x)) {
+        face = 0;
+        out->other_face = 1;
+    }
+    if (face) {
+        double a = dms_py_min(1.0, dt / 20.0);
+        c->yaw_ema = !isfinite(c->yaw_ema) ? x->head_yaw : c->yaw_ema + a * (x->head_yaw - c->yaw_ema);
+    }
     int quality;
     if (!face || !(x->det_score >= cfg->quality.min_detector_score) || !(x->in_frame >= cfg->quality.lost_in_frame_fraction)) {
         quality = DMS_Q_LOST;
@@ -252,8 +334,14 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         int gaze_ok = isfinite(x->gaze_yaw) && isfinite(x->gaze_pitch) && x->gaze_age <= cfg->quality.gaze_max_age_s;
         int light_ok = !(x->brightness < cfg->quality.min_brightness) &&
                        !(cfg->quality.min_sharpness > 0.0 && x->sharpness < cfg->quality.min_sharpness);
-        quality = fabs(x->head_yaw) <= cfg->quality.max_head_yaw_deg && eyes_ok && gaze_ok && light_ok &&
-                  x->in_frame >= cfg->quality.min_in_frame_fraction ? DMS_Q_TRACKING : DMS_Q_HEAD_ONLY;
+        /* an off-axis mount (the driver's usual yaw past max - rel) tracks up to offaxis_head_yaw_deg */
+        double usual = isfinite(cs->head_yaw) ? cs->head_yaw : c->yaw_ema;
+        int yaw_ok = fabs(x->head_yaw) <= cfg->quality.max_head_yaw_deg ||
+                     (fabs(x->head_yaw) <= cfg->quality.offaxis_head_yaw_deg &&
+                      fabs(usual) >= cfg->quality.offaxis_min_usual_deg &&
+                      fabs(x->head_yaw - usual) <= cfg->quality.offaxis_rel_deg);
+        quality = yaw_ok && eyes_ok && gaze_ok && light_ok && x->in_frame >= cfg->quality.min_in_frame_fraction ? DMS_Q_TRACKING
+                                                                                                             : DMS_Q_HEAD_ONLY;
     }
     out->quality = quality;
 
@@ -296,17 +384,29 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     out->head_rel_pitch = head_rel_pitch;
 
     /* --- eyes (before the gaze: a closed eye holds or voids the gaze) */
+    double lid, closed_p;
+    eye_reads(c, x, &lid, &closed_p);
+    /* look-down evidence: the lower lid dropped, or the head / the last open gaze is down - unless the
+     * lower lid is clearly RAISED (the lids closing: a head that drops with closed eyes is nodding off) */
     const double ld = cfg->drowsiness.look_down_deg;
-    int look_down = (isfinite(head_rel_pitch) && head_rel_pitch < -ld) || (isfinite(c->last_rel_pitch) && c->last_rel_pitch < -ld);
+    const double lid_d = isfinite(lid) && isfinite(cs->lower_lid) ? lid - cs->lower_lid : NAN;
+    int look_down = (isfinite(lid_d) && lid_d >= cfg->drowsiness.look_down_lid) ||
+                    (((isfinite(head_rel_pitch) && head_rel_pitch <= -cfg->drowsiness.look_down_head_deg) ||
+                      (isfinite(c->last_rel_pitch) && t - c->last_rel_t <= cfg->drowsiness.look_down_gaze_age_s &&
+                       c->last_rel_pitch <= -ld)) &&
+                     !(isfinite(lid_d) && lid_d <= -cfg->drowsiness.look_down_lid_veto));
     const dms_eye_view_t eview = {t, dt, quality, x->ear_r, x->ear_l, x->eye_w_r, x->eye_w_l, x->vis_r, x->vis_l,
-                                  x->head_yaw, cs->ear_open, look_down, c->period, gap};
+                                  x->head_yaw, cs->ear_open, look_down, c->period, gap, closed_p, isfinite(cs->ear_open)};
     dms_drowsiness_eyes(&c->drw, cfg, &eview, ctx, ev);
     /* the engine keeps this frame's eye read even if a driver change resets the module below */
-    const int eye_closed = c->drw.closed, eye_look_down = c->drw.look_down;
-    const double eye_closure_s = c->drw.closure_s;
+    const int eye_closed = c->drw.closed, eye_look_down = c->drw.look_down, eye_lowered = c->drw.lowered;
+    const double eye_closure_s = c->drw.closure_s, eye_openness = c->drw.openness;
     out->openness = c->drw.openness;
     out->eyes_closed = eye_closed;
     out->closure_s = eye_closure_s;
+    out->look_down = look_down;
+    out->eyes_lowered = eye_lowered;
+
 
     /* --- gaze pipeline */
     int mode = DMS_G_NONE, fresh = 0;
@@ -315,10 +415,13 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     if (quality == DMS_Q_TRACKING) {
         if (eye_closed) {
             dms_ring_clear(&c->med_r);
-            if (eye_closure_s < cfg->smoothing.blink_hold_s && c->has_held)
+            if (eye_look_down && isfinite(head_rel_yaw) && cs->has_centre)
+                mode = DMS_G_HEAD;   /* lids going down with the gaze: the head and the lids say where */
+            else if (eye_closure_s < cfg->smoothing.blink_hold_s && c->has_held)
                 mode = DMS_G_VALID;
-            else if (eye_look_down && isfinite(head_rel_yaw) && cs->has_centre)
-                mode = DMS_G_HEAD;   /* lowered lids while looking down: the head still says where */
+        } else if (eye_lowered) {
+            dms_ring_clear(&c->med_r);
+            if (isfinite(head_rel_yaw) && cs->has_centre) mode = DMS_G_HEAD;   /* lids lowered by a downward look */
         } else {
             median_push(c, t, x->gaze_yaw, x->gaze_pitch, &gy, &gp);
             mode = DMS_G_VALID;
@@ -346,11 +449,13 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     out->gaze_pitch = gp;
 
     /* --- calibration */
-    int frontal = isfinite(x->head_yaw) && fabs(x->head_yaw) <= cfg->calibration.frontal_head_yaw_deg;
-    double ear_read = NAN;
+    /* frontal: the head facing the camera - or, on an off-axis mount, near the driver's resting yaw */
+    const double ref_yaw = isfinite(cs->head_yaw) && fabs(cs->head_yaw) > cfg->calibration.frontal_head_yaw_deg ? cs->head_yaw : 0.0;
+    int frontal = isfinite(x->head_yaw) && fabs(x->head_yaw - ref_yaw) <= cfg->calibration.frontal_head_yaw_deg;
+    double ear_read = NAN, lid_read = NAN;
     if (frontal) {
-        double sum = 0.0;
-        int n = 0;
+        double sum = 0.0, lsum = 0.0;
+        int n = 0, ln = 0;
         if (isfinite(x->ear_r) && x->vis_r >= min_vis) {
             sum += x->ear_r;
             n++;
@@ -360,12 +465,21 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
             n++;
         }
         if (n) ear_read = sum / n;
+        if (isfinite(x->lower_lid_r) && x->vis_r >= min_vis) {
+            lsum += x->lower_lid_r;
+            ln++;
+        }
+        if (isfinite(x->lower_lid_l) && x->vis_l >= min_vis) {
+            lsum += x->lower_lid_l;
+            ln++;
+        }
+        if (ln) lid_read = lsum / ln;
     }
     int sig_ok = x->face;
     for (int k = 0; k < DMS_SIGNATURE_LEN && sig_ok; ++k) sig_ok = isfinite(x->sig[k]);
     const dms_calib_frame_t cf = {t, dt, face, quality == DMS_Q_TRACKING, fresh, gy, gp, x->head_yaw, x->head_pitch, frontal,
                                   ear_read, x->mar, x->mouth_w, sig_ok ? x->sig : NULL, x->iod, x->box_x, x->box_y,
-                                  ctx->calib_ok, ctx->straight, ctx->stationary, ctx->speed_known, c->period};
+                                  ctx->calib_ok, ctx->straight, ctx->stationary, ctx->speed_known, c->period, lid_read};
     int n0 = ev->n;
     dms_calib_update(cs, cfg, &cf, ev);
     for (int i = n0; i < ev->n; ++i) {
@@ -378,16 +492,23 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
             c->first_calibrated_t = ctx->trip_s;
     }
 
+    /* detection is ready once the initial calibration of this epoch passed (DMS_EV_CALIBRATED, once per
+     * trip / driver / manual recalibration - never on a re-anchor, a camera bump or a posture change) */
+    const int ready = cs->ready;
+
     /* --- driver-relative direction and zone */
     int calibrated = cs->status == DMS_CAL_CALIBRATED;
     int warmup = ctx->drive_s < cfg->alerts.warmup_s;
     out->calibrated = calibrated;
     out->warmup = warmup;
+    out->ready = ready;
     double ry = NAN, rp = NAN;
     int zone = -1;
     if (cs->has_centre) {
         const double uw = cfg->calibration.uncalibrated_widen_deg;
-        double widen = !calibrated || warmup ? uw : 0.0;
+        const int unconfirmed = cfg->calibration.widen_until_confirmed != 0.0 && cs->confirming;
+        double widen = !calibrated || warmup || cs->unsettled || unconfirmed ? uw : 0.0;
+        if (ready) widen += cfg->calibration.tentative_widen_deg * (1.0 - cs->confidence);   /* eases off as confirmed */
         if (mode == DMS_G_HEAD) widen += uw;
         double ext_pos = c->left_sign > 0 ? ctx->ext_left_deg : ctx->ext_right_deg;
         double ext_neg = c->left_sign > 0 ? ctx->ext_right_deg : ctx->ext_left_deg;
@@ -401,6 +522,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
             ry = c->sign * a;
             rp = b;
             c->last_rel_pitch = rp;
+            c->last_rel_t = t;
             const double gain = cfg->distraction.head_pitch_gaze_gain;
             if (gain > 0.0 && isfinite(head_rel_pitch) && head_rel_pitch <= -cfg->distraction.head_pitch_fuse_deg &&
                 rp <= -cfg->distraction.head_pitch_fuse_gaze_deg && gain * head_rel_pitch < rp)
@@ -421,6 +543,12 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         } else if (mode == DMS_G_HEAD) {
             ry = cfg->quality.head_only_gain * head_rel_yaw;
             rp = cfg->quality.head_only_gain * head_rel_pitch;
+            if ((eye_lowered || (eye_closed && eye_look_down)) && isfinite(eye_openness)) {
+                /* lids lowered by a downward look: the eyes look below the head by about as much as the lids dropped */
+                double lid_pitch = head_rel_pitch - cfg->drowsiness.lid_pitch_gain_deg *
+                                                        dms_py_max(0.0, 1.0 - eye_openness / cfg->drowsiness.lid_pitch_openness);
+                if (lid_pitch < rp) rp = lid_pitch;
+            }
             zone = dms_zones_classify(&c->zm, cfg, ry, rp, cs->radius, widen, ext_pos, ext_neg, c->zone);
         } else if (mode == DMS_G_LOOK_BACK) {
             zone = c->look_back_zone;
@@ -445,7 +573,8 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
 
     /* --- distraction */
     const dms_gaze_view_t gview = {t, dt, mode, zone, category, zone >= 0 ? dms_zones_drain(&c->zm, zone) : DMS_DRAIN_NONE,
-                                   ry, rp, head_speed, calibrated, gap};
+                                   ry, rp, head_speed, calibrated, gap,
+                                   1.0 + cfg->calibration.tentative_budget_gain * (1.0 - cs->confidence), !cs->tentative};
     dms_distraction_update(&c->dis, cfg, &c->zm, &gview, ctx, ev);
     out->buffer_s = c->dis.buffer_s;
     out->buffer_max_s = c->dis.buffer_max_s;
@@ -460,7 +589,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     out->blink_rate_pm = c->drw.blink_rate_pm;
     out->yawns_15min = c->drw.yawns_15min;
     dms_fatigue_update(&c->fat, cfg, t, ctx, c->drw.perclos, &c->drw, mode == DMS_G_VALID && fresh && calibrated, ry, rp,
-                       out->fps, ev);
+                       out->fps, ready, ev);
     dms_ring_clear(&c->drw.new_blinks_r);
     out->fatigue_score = c->fat.score;
     out->fatigue_level = c->fat.level;
@@ -513,7 +642,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     int forward_ok = (mode == DMS_G_VALID || mode == DMS_G_HEAD) && zone >= 0 && category == DMS_CAT_ON_ROAD;
     int eyes_open = quality != DMS_Q_LOST && !eye_closed;
     dms_alert_out_t ao;
-    dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ctx, &ao);
+    dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ready, ctx, &ao);
     out->sound = ao.sound;
     out->chime = ao.chime;
     out->critical_level = ao.critical_level;

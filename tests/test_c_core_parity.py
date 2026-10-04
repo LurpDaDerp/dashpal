@@ -83,11 +83,12 @@ D, I, UC = ctypes.c_double, ctypes.c_int, ctypes.c_ubyte
 INPUT_SCALARS = ["det_score", "in_frame", "gaze_yaw", "gaze_pitch", "gaze_age", "head_yaw", "head_pitch", "head_roll",
                  "ear_r", "ear_l", "eye_w_r", "eye_w_l", "vis_r", "vis_l", "mar", "mouth_w", "iod", "box_x", "box_y",
                  "brightness", "sharpness"]
+INPUT_TAIL = ["lower_lid_r", "lower_lid_l", "closed_p_r", "closed_p_l"]
 
 
 class Input(ctypes.Structure):
     _fields_ = ([("t", D), ("face", I)] + [(n, D) for n in INPUT_SCALARS] + [("sig", D * SIGNATURE_LEN)]
-                + [("speed_kmh", D), ("yaw_rate_dps", D), ("local_min", D)])
+                + [("speed_kmh", D), ("yaw_rate_dps", D), ("local_min", D)] + [(n, D) for n in INPUT_TAIL])
 
 
 class Event(ctypes.Structure):
@@ -106,7 +107,7 @@ class Output(ctypes.Structure):
         ("t", D), ("quality", I), ("gaze_mode", I), ("fps", D), ("gaze_yaw", D), ("gaze_pitch", D),
         ("head_yaw", D), ("head_pitch", D), ("head_roll", D), ("head_rel_yaw", D), ("head_rel_pitch", D),
         ("rel_yaw", D), ("rel_pitch", D), ("zone", I), ("zone_category", I), ("calib_status", I), ("calib_source", I),
-        ("calibrated", I), ("centre_yaw", D), ("centre_pitch", D), ("radius", D), ("calib_progress", D),
+        ("calibrated", I), ("ready", I), ("look_down", I), ("eyes_lowered", I), ("other_face", I), ("centre_yaw", D), ("centre_pitch", D), ("radius", D), ("calib_progress", D),
         ("warmup", I), ("speed_kmh", D), ("speed_known", I), ("buffer_s", D), ("buffer_max_s", D), ("glance_s", D),
         ("vats_s", D), ("prc", D), ("openness", D), ("eyes_closed", I), ("closure_s", D), ("perclos", D),
         ("blink_rate_pm", D), ("yawns_15min", D), ("fatigue_score", D), ("fatigue_level", I), ("fatigue_active", I),
@@ -198,6 +199,8 @@ class CEngine:
             setattr(inp, n, getattr(x, n))
         inp.sig[:] = [float(v) for v in x.sig]
         inp.speed_kmh, inp.yaw_rate_dps, inp.local_min = x.speed_kmh, x.yaw_rate_dps, x.local_min
+        for n in INPUT_TAIL:
+            setattr(inp, n, getattr(x, n))
         t0 = time.perf_counter()
         self.lib.dms_core_step(self.buf, ctypes.byref(inp), ctypes.byref(self.out))
         self.step_s += time.perf_counter() - t0
@@ -270,7 +273,8 @@ def compare_frame(r: Report, where: str, o, c: Output, cfg: DmsConfig) -> None:
         "zone_category": (CATEGORIES.index(o.zone_category) if o.zone_category else -1, c.zone_category),
         "calib_status": (STATUSES.index(o.calib_status), c.calib_status),
         "calib_source": (SOURCES.index(o.calib_source), c.calib_source), "calibrated": (int(o.calibrated), c.calibrated),
-        "warmup": (int(o.warmup), c.warmup), "speed_known": (int(o.speed_known), c.speed_known),
+        "warmup": (int(o.warmup), c.warmup), "ready": (int(o.ready), c.ready), "look_down": (int(o.look_down), c.look_down),
+        "eyes_lowered": (int(o.eyes_lowered), c.eyes_lowered), "other_face": (int(o.other_face), c.other_face), "speed_known": (int(o.speed_known), c.speed_known),
         "eyes_closed": (int(o.eyes_closed), c.eyes_closed), "fatigue_level": (LEVELS.index(o.fatigue_level), c.fatigue_level),
         "fatigue_active": (int(o.fatigue_active), c.fatigue_active), "sound": (o.sound, c.sound),
         "chime": (int(o.chime), c.chime), "critical_level": (o.critical_level, c.critical_level), "t": (o.t, c.t),

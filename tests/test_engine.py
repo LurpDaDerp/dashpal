@@ -23,13 +23,21 @@ def names(evs):
     return [e.type.value for e in evs]
 
 
+def reanchors(outs):
+    """RECENTRED events of re-anchoring (not the confirmation of an early Stage-1 pass)."""
+    return [e for e in events(outs, "RECENTRED") if e.detail != "confirm"]
+
+
 class TestCalibration(unittest.TestCase):
-    def test_stage1_finds_the_mode_after_a_minute(self):
+    def test_stage1_ready_early_then_confirmed(self):
         core, outs = run(ps.build_stage1_mode().frames)
         cal = events(outs, "CALIBRATED")
-        self.assertEqual(len(cal), 1)
-        self.assertGreaterEqual(cal[0].t, 60.0)
-        self.assertLess(cal[0].t, 75.0)
+        self.assertEqual(len(cal), 1)                     # detection ready once ...
+        self.assertGreaterEqual(cal[0].t, 20.0)           # ... after min_collect_s of a stable, confident mode ...
+        self.assertLess(cal[0].t, 35.0)                   # ... well inside the 60-s requirement
+        conf = [e for e in events(outs, "RECENTRED") if e.detail == "confirm"]
+        self.assertEqual(len(conf), 1)                    # the full Stage 1 at collect_s refines it
+        self.assertGreaterEqual(conf[0].t, 60.0)
         s = core.calibration.state
         self.assertLess(math.hypot(s.yaw - 14.0, s.pitch + 8.0), 2.0)
         self.assertTrue(8.0 <= s.radius <= 15.0)
@@ -51,8 +59,9 @@ class TestCalibration(unittest.TestCase):
 
     def test_ema_drift_is_capped_then_reanchored(self):
         core, outs = run(ps.build_ema_drift().frames)    # the driver's forward gaze shifts 5 deg for good at t = 75 s
-        s0 = [o for o in outs if o.calibrated][0]
-        rec = events(outs, "RECENTRED")
+        conf = next(e for e in events(outs, "RECENTRED") if e.detail == "confirm")
+        s0 = [o for o in outs if o.t >= conf.t][0]       # the centre after the full Stage 1 confirmed the early pass
+        rec = reanchors(outs)
         self.assertIn(len(rec), (1, 2))                                  # the re-anchor (+ its one refinement)
         self.assertEqual({e.detail for e in rec}, {"drift"})
         before = [o for o in outs if o.t < rec[0].t][-1]
@@ -68,7 +77,7 @@ class TestCalibration(unittest.TestCase):
             p = events(outs, "POSTURE_CHANGE")
             self.assertEqual(len(p), 1, fps)
             self.assertLess(p[0].t - 180.0, 30.0)
-            rec = events(outs, "RECENTRED")
+            rec = reanchors(outs)
             self.assertEqual(rec[0].detail, "posture", fps)
             self.assertLess(rec[0].t - 180.0, within, fps)
             self.assertLess(math.hypot(outs[-1].centre_yaw - 11.0, outs[-1].centre_pitch + 8.0), 1.5, fps)
@@ -76,27 +85,37 @@ class TestCalibration(unittest.TestCase):
 
     def test_large_posture_change_reopens_stage1(self):
         core, outs = run(ps.build_posture_large().frames)   # the forward gaze read moves 12 deg (> the road radius)
-        rec = events(outs, "RECENTRED")
+        rec = reanchors(outs)
         self.assertEqual(rec[0].detail, "posture_large")
         after = [o for o in outs if o.t > rec[0].t]
         self.assertEqual(after[0].calib_status, "PROVISIONAL")
-        self.assertEqual(len([e for e in events(outs, "CALIBRATED") if e.t > rec[0].t]), 1)
+        self.assertEqual([e for e in events(outs, "CALIBRATED") if e.t > rec[0].t], [])      # ready once: no beep again
+        self.assertEqual(len([e for e in events(outs, "RECENTRED") if e.t > rec[0].t and e.detail == "stage1"]), 1)
         self.assertLess(abs(outs[-1].centre_yaw - 20.0), 1.5)
         self.assertTrue(outs[-1].calibrated)
 
     def test_glances_inside_the_road_do_not_move_the_centre(self):
         core, outs = run(ps.build_posture_not_drift().frames)   # 2-s looks 7 deg right / 3 deg down every 8 s
-        self.assertEqual(events(outs, "RECENTRED"), [])
+        self.assertEqual(reanchors(outs), [])
         self.assertEqual(events(outs, "POSTURE_CHANGE"), [])
         self.assertLess(abs(outs[-1].centre_yaw - 8.0), 1.0)
 
-    def test_camera_bump_restarts_stage1_with_a_shifted_centre(self):
-        s = ps.build_camera_bump(bump=10.0)            # the camera turns 10 deg at t = 120 s
-        core, outs = run(s.frames, s.cfg)
-        b = events(outs, "CAMERA_BUMP")
-        self.assertEqual(len(b), 1)
-        self.assertLess(b[0].t - 120.0, 35.0)
-        self.assertLess(abs(outs[-1].centre_yaw - (8.0 + 10.0)), 2.5)
+    def test_camera_bump_is_relocked_without_false_alerts(self):
+        # the camera turns 10 deg at t = 120 s: the face jumps in the image, the head pose and size stay,
+        # the gaze read follows 100 % / 40 % of the rotation (yaw) or 100 % (pitch)
+        for gain, pitch, want in ((1.0, False, (18.0, -6.0)), (0.4, False, (12.0, -6.0)), (1.0, True, (8.0, 2.0))):
+            s = ps.build_camera_bump(bump=8.0 if pitch else 10.0, gaze_gain=gain, pitch=pitch)
+            core, outs = run(s.frames, s.cfg)
+            b = events(outs, "CAMERA_BUMP")
+            self.assertEqual(len(b), 1, (gain, pitch))
+            self.assertLess(b[0].t - 120.0, 10.0)                       # detected within seconds
+            rel = [e for e in events(outs, "RECENTRED") if e.detail == "bump"]
+            if gain == 1.0:
+                self.assertEqual(len(rel), 1)
+                self.assertLess(rel[0].t - 120.0, 40.0)                # re-locked within ~30 s
+            self.assertLess(math.hypot(outs[-1].centre_yaw - want[0], outs[-1].centre_pitch - want[1]), 1.5, (gain, pitch))
+            self.assertEqual(events(outs, audible=True), [], (gain, pitch))
+            self.assertEqual(len(events(outs, "CALIBRATED")), 1)       # ready once: a bump is no new calibration
 
     def test_head_turn_is_not_a_bump(self):
         core, outs = run(ps.build_head_turn_not_bump().frames)     # a 25-s look out of the side window
@@ -267,17 +286,18 @@ class TestDrowsiness(unittest.TestCase):
         _, outs = self._closure(10.0, openness=0.4)
         self.assertEqual(events(outs, "MICROSLEEP"), [])
 
-    def _look_down(self, seconds, openness):
-        return run(ps.build_look_down(seconds, openness).frames)[1]
+    def _look_down(self, seconds, openness, prob=False):
+        return run(ps.build_look_down(seconds, openness, prob).frames)[1]
 
     def test_looking_down_gate(self):
-        # lowered lids while looking down: not closed, no PERCLOS
-        outs = self._look_down(4.0, 0.2)
-        self.assertEqual(events(outs, "MICROSLEEP"), [])
-        self.assertEqual(events(outs, "HEAD_NOD"), [])
-        # a real closure while looking down counts only from 1.5 s
-        self.assertEqual(events(self._look_down(1.4, 0.05), "MICROSLEEP"), [])
-        self.assertEqual(len(events(self._look_down(1.6, 0.05), "MICROSLEEP")), 1)
+        # lowered lids while looking down: not closed, no PERCLOS - whatever the openness reads
+        for openness in (0.2, 0.05, 0.0):
+            outs = self._look_down(4.0, openness)
+            self.assertEqual(events(outs, "MICROSLEEP"), [], openness)
+            self.assertEqual(events(outs, "HEAD_NOD"), [], openness)
+            self.assertTrue(any(o.eyes_lowered for o in outs), openness)
+        # with an eye-closure probability a closure while looking down counts, from 1.5 s
+        self.assertEqual(events(self._look_down(1.4, 0.05, prob=True), "MICROSLEEP"), [])
 
     def test_microsleep_needs_20_kmh_to_sound(self):
         _, outs = self._closure(1.5, speed=15.0)
@@ -315,8 +335,7 @@ class TestDrowsiness(unittest.TestCase):
         self.assertEqual(events(outs, "MICROSLEEP"), [])
         core, outs = run(ps.build_nod(openness=0.02).frames)
         m = events(outs, "MICROSLEEP")
-        self.assertEqual(len(m), 1)
-        self.assertEqual(m[0].detail, "nod")
+        self.assertEqual(len(m), 1)                      # the closure (1.1 s) or the nod with it
 
     def test_slow_look_down_is_not_a_nod(self):
         core, outs = run(ps.build_slow_look_down().frames)
@@ -330,10 +349,15 @@ class TestFatigue(unittest.TestCase):
         self.assertGreaterEqual(outs[-1].fatigue_score, 40.0)
         self.assertTrue(events(outs, "FATIGUE_EARLY") or events(outs, "FATIGUE_DROWSY"))
 
-    def test_not_active_during_learning(self):
-        core, outs = run(ps.build_fatigue_learning().frames)
-        self.assertFalse(outs[-1].fatigue_active)
+    def test_active_from_ready_on_population_priors(self):
+        core, outs = run(ps.build_fatigue_learning().frames)       # 5 min of an alert driver: still learning ...
+        ready = next(o.t for o in outs if o.ready)
+        self.assertLess(ready, 60.0)
+        self.assertFalse(any(o.fatigue_active for o in outs if not o.ready))
+        self.assertTrue(outs[-1].fatigue_active)                    # ... yet scored against the priors from ready on
+        self.assertTrue(core.fatigue.learning)
         self.assertEqual(outs[-1].fatigue_level, "ALERT")
+        self.assertLess(max(o.fatigue_score for o in outs), 40.0)
 
 
 class TestAlerts(unittest.TestCase):

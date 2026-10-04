@@ -65,9 +65,9 @@ def build_no_learning_below_20_kmh() -> Stream:
 
 def build_low_confidence() -> Stream:
     d = Driver(fps=10, seed=8)
-    for _ in range(40):      # alternate between two far-apart directions: no dominant mode
+    for _ in range(40):      # alternate between two far-apart directions at one height: no dominant mode
         d.road(2.5)
-        d.glance(40, -20, 2.5)
+        d.glance(40, 0, 2.5)
     return _stream(d)
 
 
@@ -78,15 +78,24 @@ def build_ema_drift() -> Stream:
     return _stream(d)
 
 
-def build_camera_bump(bump: float = 10.0) -> Stream:
-    d = Driver(fps=10, seed=9, noise=0.3)
+def build_camera_bump(bump: float = 10.0, gaze_gain: float = 1.0, pitch: bool = False, fps: float = 10.0) -> Stream:
+    """The camera is knocked / re-aimed by ``bump`` deg at t = 120 s.  Physically (re-projected LBW
+    landmarks, docs/DESIGN.md): the face's image moves by focal x angle, the landmark head pose and
+    the face size stay, and the gaze network's camera-frame read follows ``gaze_gain`` of the rotation
+    (the shipped network ~0.4 in yaw)."""
+
+    d = Driver(fps=fps, seed=9, noise=0.3)
     d.road(120)
-    _recentre(d, bump)
-    d.head_base = (d.head_base[0] + bump, d.head_base[1])
     cfg = DmsConfig()
     k = cfg.front_end.focal_scale * math.pi / 180.0
-    d.box = (d.box[0] + k * bump, d.box[1])
-    d.road(60)
+    if pitch:
+        d.centre = (d.centre[0], d.centre[1] + gaze_gain * bump)
+        d.rot = reference_rotation(angles_to_vector(*d.centre))
+        d.box = (d.box[0], d.box[1] - k * bump)
+    else:
+        _recentre(d, gaze_gain * bump)
+        d.box = (d.box[0] + k * bump, d.box[1])
+    d.road(90)
     return _stream(d, cfg)
 
 
@@ -277,11 +286,368 @@ def build_closure(seconds, openness=0.02, speed=60.0, head=None, pitch=0.0) -> S
     return _stream(d)
 
 
-def build_look_down(seconds, openness) -> Stream:
+def closure_prob(openness: float, eye_in_head_pitch: float) -> float:
+    """A stand-in eye-closure model head: lids low at a level gaze are closed, lids low because the
+    eyes look down are not."""
+
+    return (0.95 if openness < 0.3 else 0.05) if eye_in_head_pitch > -8.0 else 0.05
+
+
+def build_look_down(seconds, openness, prob: bool = False) -> Stream:
     d = calibrated_driver()
+    if prob:
+        d.closed_p = closure_prob
     d.look_down(seconds, openness)
     d.road(4)
     return _stream(d)
+
+
+# ------------------------------------------------------------------ looking down vs eyes closed (realistic lids)
+def _nod_off(d: Driver) -> None:
+    """Falling asleep: the lids close first, then the head drops."""
+    d.closure(0.8)
+    n = d._n(0.5)
+    for k in range(n):
+        f = (k + 1) / n
+        d.frame(0.0, -20 * f, head=(0.0, -20 * f), openness=0.03)
+    d.hold(1.5, pitch=-20, head=(0.0, -20), openness=0.03)
+
+
+def _head_down_closure(d: Driver) -> None:
+    """Lids and head go down together (ambiguous without an eye-closure model)."""
+    n = d._n(0.6)
+    for k in range(n):
+        f = (k + 1) / n
+        d.frame(0.0, -20 * f, head=(0.0, -20 * f), openness=1.0 - 0.97 * f)
+    d.hold(3.0, pitch=-20, head=(0.0, -20), openness=0.03)
+
+
+GAZE_DOWN_KINDS = ("lizard_glance", "lizard_text", "owl_text", "texting", "cluster", "deep_cluster", "microsleep", "nod_off",
+                   "head_down_closure")
+
+
+def build_gaze_down(kind: str, fps: float = 15.0, prob: bool = False, seed: int = 71) -> Stream:
+    """Calibrated driving, then a downward look with lids that follow the eyes (Driver.gaze_down) or
+    a closure; the gaze network reads vertical gaze at a gain of 0.3."""
+
+    d = Driver(fps=fps, seed=seed, pitch_gain=0.3)
+    if prob:
+        d.closed_p = closure_prob
+    d.road(80)
+    if kind == "lizard_glance":          # eyes-only look at a phone 2 s (eyes 30 deg down, head 3)
+        d.gaze_down(2.0, -30, -3)
+    elif kind == "lizard_text":          # eyes-only texting 5 s
+        d.gaze_down(5.0, -35, -4)
+    elif kind == "owl_text":             # head and eyes down 5 s
+        d.gaze_down(5.0, -40, -25)
+    elif kind == "texting":              # five 1.5-s looks at the phone within 30 s
+        for _ in range(5):
+            d.gaze_down(1.5, -35, -6)
+            d.road(4)
+    elif kind == "cluster":              # speedometer checks
+        for _ in range(10):
+            d.gaze_down(1.5, -18, -5)
+            d.road(8)
+    elif kind == "deep_cluster":
+        for _ in range(5):
+            d.gaze_down(2.0, -24, -3)
+            d.road(8)
+    elif kind == "microsleep":
+        d.closure(1.5)
+    elif kind == "nod_off":
+        _nod_off(d)
+    elif kind == "head_down_closure":
+        _head_down_closure(d)
+    d.road(10)
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ calibration edge cases
+def build_calib_glances(fps: float = 15.0) -> Stream:
+    """The first minute: mirror, cluster and phone checks between looks at the road."""
+    d = Driver(fps=fps, seed=81)
+    for _ in range(6):
+        d.road(6)
+        d.glance(-45, 0, 1.2)
+        d.road(3)
+        d.gaze_down(1.0, -18, -5)
+        d.road(2)
+        d.gaze_down(1.5, -35, -8)
+    d.road(60)
+    return _stream(d)
+
+
+def build_calib_phone_start(fps: float = 15.0) -> Stream:
+    """Distracted from the start: 70 % of the first 50 s on a phone held low (head down), then driving."""
+    d = Driver(fps=fps, seed=82, pitch_gain=0.6)
+    for _ in range(10):
+        d.gaze_down(3.5, -35, -20)
+        d.road(1.5)
+    d.road(90)
+    return _stream(d)
+
+
+def build_calib_side_start(fps: float = 15.0) -> Stream:
+    """A long look to the side at a junction right at the start (18 s), then driving."""
+    d = Driver(fps=fps, seed=83)
+    d.road(4)
+    d.glance(-30, 0, 18, head_share=0.8)
+    d.road(120)
+    return _stream(d)
+
+
+def build_offaxis(mount: float = 45.0, fps: float = 15.0) -> Stream:
+    """A camera far to the side: the driver's straight-ahead pose reads ``mount`` deg of head yaw."""
+    d = Driver(fps=fps, seed=84, centre=(mount, -6.0), head_base=(mount, -4.0))
+    d.road(90)
+    d.glance(30, -25, 3.5)        # an infotainment glance: must still be detected
+    d.road(10)
+    return _stream(d)
+
+
+def build_glare(fps: float = 15.0) -> Stream:
+    """Glasses glare / sun flicker: 10 % of the frames read one or both eyes nearly shut."""
+    import random
+    d = Driver(fps=fps, seed=85)
+    d.road(150)
+    rng = random.Random(85)
+    for x in d.frames:
+        if x.face and rng.random() < 0.10:
+            x.ear_r *= 0.3
+            if rng.random() < 0.5:
+                x.ear_l *= 0.3
+    return _stream(d)
+
+
+def build_occlusion(fps: float = 15.0) -> Stream:
+    """A hand / cup in front of the face during calibration: short losses and unreadable eyes."""
+    d = Driver(fps=fps, seed=86)
+    for _ in range(6):
+        d.road(7)
+        d.lost(1.5)
+        n0 = len(d.frames)
+        d.road(1.5)
+        for x in d.frames[n0:]:
+            x.vis_r = x.vis_l = 0.1          # eyes covered: HEAD_ONLY
+    d.road(60)
+    return _stream(d)
+
+
+def build_face_regained(fps: float = 15.0) -> Stream:
+    """The face is lost 20 s during calibration and 12 s later in the drive (not long enough for a driver change)."""
+    d = Driver(fps=fps, seed=87)
+    d.road(15)
+    d.lost(20)
+    d.road(70)
+    d.lost(12)
+    d.road(20)
+    return _stream(d)
+
+
+def build_passenger(fps: float = 15.0) -> Stream:
+    """Calibrated; the driver turns away and the detector picks the passenger (another place, size
+    and head yaw) for 8 s, looking at a phone; then the driver is back."""
+    d = Driver(fps=fps, seed=88)
+    d.road(90)
+    d.lost(0.5)
+    n0 = len(d.frames)
+    d.glance(20, -30, 8.0, head_share=0.2)
+    for x in d.frames[n0:]:
+        x.box_x += 0.35
+        x.iod *= 0.45
+        x.head_yaw -= 30.0
+    d.road(20)
+    return _stream(d)
+
+
+def build_passenger_first(fps: float = 15.0) -> Stream:
+    """The passenger's face is in view first (20 s), then the driver (nearer) sits down."""
+    d = Driver(fps=fps, seed=89)
+    n0 = len(d.frames)
+    d.road(20)
+    for x in d.frames[n0:]:
+        x.box_x += 0.35
+        x.iod *= 0.45
+        x.head_yaw -= 30.0
+        x.sig = [v * 1.06 for v in x.sig]
+    d.road(90)
+    return _stream(d)
+
+
+def build_lighting(fps: float = 15.0) -> Stream:
+    """Tunnels (8 s too dark for the eyes) and sun flicker (dark every other 0.2 s for 5 s), the eyes
+    reading 15 % narrower in the dim light."""
+    d = Driver(fps=fps, seed=90)
+    d.road(80)
+    for _ in range(2):
+        n0 = len(d.frames)
+        d.road(8)
+        for x in d.frames[n0:]:
+            x.brightness = 12.0
+            x.ear_r *= 0.85
+            x.ear_l *= 0.85
+        d.road(20)
+    n0 = len(d.frames)
+    d.road(5)
+    for x in d.frames[n0:]:
+        if int(x.t / 0.2) % 2:
+            x.brightness = 15.0
+            x.ear_r *= 0.85
+            x.ear_l *= 0.85
+    d.road(20)
+    return _stream(d)
+
+
+def mirrored_cfg() -> DmsConfig:
+    cfg = DmsConfig()
+    cfg.vehicle.camera_mirrored = True
+    return cfg
+
+
+def build_mirrored(fps: float = 15.0) -> Stream:
+    cfg = mirrored_cfg()
+    d = Driver(cfg=cfg, fps=fps, seed=91)
+    d.road(80)
+    for _ in range(5):
+        d.glance(-45, 0, 1.5)        # driver-side mirror checks: no alert
+        d.road(6)
+    d.glance(30, -25, 3.5)           # the centre stack: LONG_GLANCE
+    d.road(10)
+    return _stream(d, cfg)
+
+
+def build_fps_change() -> Stream:
+    """15 fps, then 5 fps (the USB viewer), then 20 fps with jitter and dropped frames; a microsleep
+    at 5 fps and an infotainment glance at 20 fps."""
+    import random
+    d = Driver(fps=15.0, seed=92)
+    d.road(70)
+    d.fps = 5.0
+    d.road(20)
+    d.closure(1.5)
+    d.road(20)
+    d.fps = 20.0
+    d.road(20)
+    d.glance(30, -25, 3.5)
+    d.road(10)
+    rng = random.Random(92)
+    out = []
+    for x in d.frames:
+        if x.t > 110.0 and rng.random() < 0.05:
+            continue                                        # a dropped frame
+        if x.t > 110.0:
+            x.t = round(x.t + rng.uniform(-0.015, 0.015), 9)   # timestamp jitter
+        out.append(x)
+    return Stream(out, None, end_t=d.t)
+
+
+def build_stationary_phone(fps: float = 10.0) -> Stream:
+    """Calibrated; then 3 minutes at a stop looking at a phone in the lap most of the time (camera
+    only: the stop is unknown, so distraction alerts sound), then driving again: the road centre must
+    never move to the phone."""
+    d = Driver(fps=fps, seed=93, pitch_gain=0.6)
+    d.road(90)
+    t_end = d.t + 180
+    while d.t < t_end:
+        d.gaze_down(8.0, -40, -22)
+        d.road(2.0)
+    d.road(60)
+    return _stream(d)
+
+
+def build_look_around_start(fps: float = 15.0, stare_s: float = 0.0) -> Stream:
+    """The first minute: the driver keeps looking around (road only ~45 % of the time: mirrors, side
+    windows, the cluster, the centre stack, a phone), then drives normally.  ``stare_s`` > 0 adds a
+    stare at the centre stack 92 s in (while the calibration is still tentative); two infotainment
+    glances of 3.5 s follow at 170 s and 230 s."""
+
+    d = Driver(fps=fps, seed=95)
+    for _ in range(5):
+        d.road(5.0)
+        d.glance(-45, 0, 1.5)
+        d.glance(-70, 0, 2.0, head_share=0.8)
+        d.road(1.5)
+        d.glance(55, -5, 1.5, head_share=0.7)
+        d.gaze_down(1.0, -18, -5)
+        d.glance(30, -25, 1.5)
+    d.road(max(0.0, 92.0 - d.t))
+    if stare_s:
+        d.glance(30, -25, stare_s)
+    d.road(max(0.0, 170.0 - d.t))
+    d.glance(30, -25, 3.5)
+    d.road(56.5)
+    d.glance(30, -25, 3.5)
+    d.road(10)
+    return _stream(d)
+
+
+def build_phone_first_minute(fps: float = 15.0) -> Stream:
+    """The first minute mostly on a phone held low (~80 %: lowered lids and head), the road between,
+    then driving; a lap / phone glance of 3 s at 150 s must be detected."""
+
+    d = Driver(fps=fps, seed=96, pitch_gain=0.6)
+    while d.t < 58.0:
+        d.gaze_down(5.0, -35, -18)
+        d.road(1.2)
+    d.road(max(0.0, 150.0 - d.t))
+    d.glance(0, -40, 3.0, head_share=0.6)
+    d.road(10)
+    return _stream(d)
+
+
+def build_eyes_unreadable(fps: float = 15.0) -> Stream:
+    """Dark glasses: the eyes never readable (HEAD_ONLY all drive); a 12-s head turn to the side at 120 s."""
+    d = Driver(fps=fps, seed=97)
+    d.road(120)
+    d.glance(-75, 0, 12.0, head_share=0.9)
+    d.road(15)
+    for x in d.frames:
+        if x.face:
+            x.vis_r = x.vis_l = 0.1
+    return _stream(d)
+
+
+def build_drowsy_start(fps: float = 15.0) -> Stream:
+    """Drowsy from the start: 0.7-s closures every 2.5 s for 13 minutes (PERCLOS ~0.25)."""
+    d = Driver(fps=fps, seed=94, noise=0.3)
+    t_end = d.t + 780
+    while d.t < t_end:
+        d.road(1.8)
+        d.closure(0.7, openness=0.05)
+    return _stream(d)
+
+
+def edge_streams() -> list[tuple[str, Stream]]:
+    out: list[tuple[str, Stream]] = []
+    for kind in GAZE_DOWN_KINDS:
+        for fps in (8.0, 15.0, 20.0):
+            out.append((f"gaze_down_{kind}_{fps:g}", build_gaze_down(kind, fps)))
+        out.append((f"gaze_down_{kind}_prob", build_gaze_down(kind, 15.0, prob=True)))
+    out += [
+        ("camera_bump_gain04", build_camera_bump(10.0, 0.4)),
+        ("camera_bump_pitch", build_camera_bump(8.0, 1.0, pitch=True)),
+        ("calib_glances", build_calib_glances()),
+        ("calib_phone_start", build_calib_phone_start()),
+        ("calib_side_start", build_calib_side_start()),
+        ("offaxis", build_offaxis()),
+        ("glare", build_glare()),
+        ("occlusion", build_occlusion()),
+        ("face_regained", build_face_regained()),
+        ("passenger", build_passenger()),
+        ("passenger_first", build_passenger_first()),
+        ("lighting", build_lighting()),
+        ("mirrored", build_mirrored()),
+        ("fps_change", build_fps_change()),
+        ("stationary_phone", build_stationary_phone()),
+        ("drowsy_start", build_drowsy_start()),
+        ("look_around_start", build_look_around_start()),
+        ("look_around_start_stare", build_look_around_start(stare_s=12.0)),
+        ("look_around_start_8fps", build_look_around_start(fps=8.0)),
+        ("phone_first_minute", build_phone_first_minute()),
+        ("phone_first_minute_20fps", build_phone_first_minute(fps=20.0)),
+        ("eyes_unreadable", build_eyes_unreadable()),
+    ]
+    return out
 
 
 def build_repeat_microsleep() -> Stream:
@@ -512,6 +878,8 @@ def build_fuzz(seed: int, minutes: float = 8.0) -> Stream:
                centre=(rng.uniform(-15, 20), rng.uniform(-12, 4)), head_base=(rng.uniform(-10, 25), rng.uniform(-10, 4)),
                speed=rng.choice([60.0, 35.0, math.nan]))
     d.local_min = rng.choice([math.nan, 120.0, 900.0])
+    if seed % 3 == 1:
+        d.closed_p = closure_prob            # an eye-closure probability input on a third of the streams
     actions: list[tuple[int, str, float]] = []
     d.road(rng.uniform(40, 90))
     t_stop = d.t + 60.0 * minutes
@@ -576,6 +944,9 @@ def build_fuzz(seed: int, minutes: float = 8.0) -> Stream:
                 elif u < 0.85:
                     x.mar = math.nan
                     x.mouth_w = math.nan
+                elif u < 0.9:
+                    x.lower_lid_r = math.nan
+                    x.closed_p_l = math.nan
                 else:
                     x.gaze_yaw = math.nan
     # the Driver writes t rounded to 1e-9; jumps backwards by < 1 s keep one stream, > 1 s start a new one
@@ -626,7 +997,7 @@ def engine_streams() -> list[tuple[str, Stream]]:
     ]
     for args in ((0.99,), (1.01,), (6.2,), (5.0,), (10.0, 0.4), (1.5, 0.02, 15.0), (1.3,)):
         out.append((f"closure{args}", build_closure(*args)))
-    for args in ((4.0, 0.2), (1.4, 0.05), (1.6, 0.05)):
+    for args in ((4.0, 0.2), (1.4, 0.05), (1.6, 0.05), (1.4, 0.05, True), (1.6, 0.05, True)):
         out.append((f"look_down{args}", build_look_down(*args)))
     out += [
         ("repeat_microsleep", build_repeat_microsleep()),
@@ -663,4 +1034,5 @@ def engine_streams() -> list[tuple[str, Stream]]:
         f = build_fuzz(seed, 12.0)
         f.end_trip = True
         out.append((f"fuzz_end_trip{seed}", f))
+    out += edge_streams()
     return out

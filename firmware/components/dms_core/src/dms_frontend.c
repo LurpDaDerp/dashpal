@@ -110,6 +110,17 @@ static double dist3(const float *c, int a, int b)
     return sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+/* features.lower_lid_offsets: the lower lid's offset from the midpoint of the eye corners a (outer)
+ * and b (inner), along the eye's normal, in eye widths, + = down in the face */
+static double lower_lid(const float *c, int a, int b, int lower, double sign)
+{
+    double ux = (double)c[b * 3] - c[a * 3], uy = (double)c[b * 3 + 1] - c[a * 3 + 1];
+    double w = sqrt(ux * ux + uy * uy);
+    if (!(w > 1e-9)) return NAN;
+    double mx = 0.5 * ((double)c[a * 3] + c[b * 3]), my = 0.5 * ((double)c[a * 3 + 1] + c[b * 3 + 1]);
+    return sign * (((double)c[lower * 3] - mx) * (-uy) + ((double)c[lower * 3 + 1] - my) * ux) / (w * w);
+}
+
 static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
 {
     if (context) *out = *context;
@@ -123,6 +134,10 @@ static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
     out->ear_r = out->ear_l = out->eye_w_r = out->eye_w_l = out->vis_r = out->vis_l = NAN;
     out->mar = out->mouth_w = out->iod = out->box_x = out->box_y = NAN;
     for (int k = 0; k < DMS_SIGNATURE_LEN; ++k) out->sig[k] = NAN;
+    out->lower_lid_r = out->lower_lid_l = NAN;
+    /* the eye-closure probability is never copied from the context (a zeroed context would read
+     * "certainly open"): the caller sets it after this call when an eye model provides it */
+    out->closed_p_r = out->closed_p_l = NAN;
     if (!context) {
         out->brightness = out->sharpness = NAN;
         out->speed_kmh = out->yaw_rate_dps = out->local_min = NAN;
@@ -188,5 +203,7 @@ int dms_frontend_process(dms_frontend_t *fe, double t, const float *landmarks, i
     out->box_x = gi->eye_center_x;
     out->box_y = gi->eye_center_y;
     dms_signature(c, out->sig);
+    out->lower_lid_r = lower_lid(c, MP_RIGHT_OUTER, MP_RIGHT_INNER, 145, 1.0);
+    out->lower_lid_l = lower_lid(c, MP_LEFT_OUTER, MP_LEFT_INNER, 374, -1.0);
     return ran;
 }

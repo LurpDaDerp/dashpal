@@ -108,10 +108,11 @@ out = monitor.process(landmark_frame)          # EngineOutput: zone, buffer, ope
 
 | | |
 |---|---|
-| rule edges (2.99 / 3.01-s glances, mirror grace, blink hold-through, looking-down gate, …) | 51 tests pass |
-| Look Both Ways, 75 sessions / 28 attentive drivers / 7.55 h: calibrated | 75 / 75, median 83 s; centre 0.66° median from the oracle |
-| … audible alerts per hour at an assumed 50 km/h / 30 km/h (LBW records no speed) | 2.39 / 0.66, of which engine errors (labelled gaze on the road) 0.40 / 0.13 — the spec's nuisance target is < 0.5 |
-| staged scenarios (17 behaviours) | 17 / 17 at 2–30 fps; no false alarm at any rate; long events only at ≤ 0.5 fps |
+| rule edges + edge cases (2.99 / 3.01-s glances, mirror grace, blink hold-through, looking down vs closed, calibration edge cases, …) | 59 + 27 tests pass |
+| Look Both Ways, 75 sessions / 28 attentive drivers / 7.55 h: detection ready | 75 / 75, median 46 s after the face appears, ≤ 60 s guaranteed (a tentative, conservatively used centre at 55 s; 73 / 75 by the clock, the other 2 are recording gaps over the deadline; before 3.1: 83 s, none); centre 0.61° median from the oracle |
+| … audible alerts per hour at an assumed 50 km/h / 30 km/h (LBW records no speed) | 1.86 / 0.66 (before 3.1: 2.25 / 0.66), of which engine errors (labelled gaze on the road) 0.40 / 0.13 — the spec's nuisance target is < 0.5 |
+| 100-Driver looking-down clips raising a closure alert (engine 3.1) | 3 % (before: 34 %); texting 10-14 % (29-31 %); sleep clips 63 % (61 %) - with esp-eyestate's eye-closure head: 0 %, 0 %, sleep 80 % (held-out drivers 0 %, 0 %, 79 %) |
+| staged scenarios (29 behaviours) | 29 / 29 at 5–30 fps (8, 15 and 20 included); long events only at ≤ 0.5 fps |
 | face-shape signature (driver change after a stop) | AUC 0.976 on 28 LBW drivers |
 | Python ↔ C engine parity | identical events at identical frames (`tests/test_c_core_parity.py`) |
 

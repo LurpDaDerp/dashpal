@@ -45,6 +45,8 @@ class GazeView:
     head_speed: float = 0.0        # max head angular speed over the last 0.5 s, deg/s
     calibrated: bool = False
     gap_reset: bool = False
+    budget_scale: float = 1.0      # > 1 while the calibration is tentative (conservative detection)
+    confident: bool = True         # False while tentative: the cumulative rules (VATS, phone pattern) stay silent
 
 
 @dataclass
@@ -104,6 +106,7 @@ class Distraction:
         self.last_phone_t = -1e9
         self.last_mirror_end = -1e9
         self.prc = BucketWindow(int(round(d.prc_window_s)), 1.0)
+        self.road_w = BucketWindow(int(round(d.tentative_share_window_s)), 1.0)   # on-road share (tentative D1 gate)
         self.disp = SampleRing(int(d.prc_window_s * 2.0) + 2, 0.5)
         self.last_concentration_t = -1e9
         self.last_scan_t = math.nan
@@ -159,7 +162,7 @@ class Distraction:
         s = self.state
         events: list[Event] = []
         t, dt = g.t, g.dt
-        b = self.budget(ctx)
+        b = self.budget(ctx) * g.budget_scale
         if not self.initialised:
             s.buffer_s = b
             self.initialised = True
@@ -224,6 +227,7 @@ class Distraction:
                         capped_append(self.lap_times, t, CAP_SHORT)
             z = self.stats.zone_s
             z[g.name] = z.get(g.name, 0.0) + dt
+            self.road_w.add(t, dt if s.on_road else 0.0, dt)
         self.prev_offroad = known and g.category != ON_ROAD
         s.shoulder = self.shoulder
         s.glance_s = (t - self.glance_start) if s.glance_active else 0.0
@@ -241,14 +245,18 @@ class Distraction:
             s.buffer_s = 0.0
             if self.armed and known and not s.on_road:
                 self.armed = False
+                trusted = g.confident
+                if not trusted:
+                    ra, rb = self.road_w.sums(t)
+                    trusted = rb > 0.0 and ra >= d.tentative_onroad_share * rb
                 events.append(Event(EventType.LONG_GLANCE, t, self.glance_start, value=s.glance_s,
-                                    detail=g.name, audible=ctx.alert_ok and not ctx.stationary))
+                                    detail=g.name, audible=ctx.alert_ok and not ctx.stationary and trusted))
         if not self.armed and s.buffer_s >= d.rearm_fraction * b:
             self.armed = True
 
         # D2
         s.vats_s = self.vats.total(t)
-        if self.vats_armed and s.vats_s >= d.vats_threshold_s and g.calibrated:
+        if self.vats_armed and s.vats_s >= d.vats_threshold_s and g.calibrated and g.confident:
             self.vats_armed = False
             events.append(Event(EventType.VATS, t, t - d.vats_window_s, value=s.vats_s,
                                 audible=ctx.alert_ok and not ctx.stationary))
@@ -257,7 +265,7 @@ class Distraction:
 
         # D3
         prune_before(self.lap_times, t - d.phone_window_s)
-        if (len(self.lap_times) >= d.phone_count and ctx.alert_ok and g.calibrated
+        if (len(self.lap_times) >= d.phone_count and ctx.alert_ok and g.calibrated and g.confident
                 and t - self.last_phone_t >= d.phone_repeat_s):
             self.last_phone_t = t
             events.append(Event(EventType.PHONE_PATTERN, t, self.lap_times[0], value=float(len(self.lap_times)), audible=True))

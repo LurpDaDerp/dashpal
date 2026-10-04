@@ -128,40 +128,44 @@ typedef struct {            /* CalibFrame */
     double iod, box_x, box_y;
     int calib_ok, straight, stationary, speed_known;
     double period;
+    double lid;                /* lower-lid offset (mean of readable eyes, frontal) */
 } dms_calib_frame_t;
 
-enum { DMS_HIST_CELLS = 16384, DMS_HIST_TAPS = 65, DMS_HIST_ROWS = 1024, DMS_CAP_POSE = 64 };
+enum { DMS_HIST_CELLS = 16384, DMS_HIST_TAPS = 65, DMS_HIST_ROWS = 1024, DMS_CAP_POSE = 64, DMS_CAP_HEADS = 120 };
 
 typedef struct {
     /* CalibState */
     int status, source, has_centre;
     double yaw, pitch, radius, qual_s, fraction;
-    double head_yaw, head_pitch, ear_open, mar_neutral, mouth_w_neutral;
+    double head_yaw, head_pitch, ear_open, mar_neutral, mouth_w_neutral, lower_lid;
+    int unsettled;             /* a camera bump / seat slide is being re-locked: on-road zones widened */
+    int tentative;             /* ready on a forced (unconfirmed) centre: conservative detection */
+    double confidence;         /* 0 while tentative, then up to 1 over confidence_ramp_s */
     /* baselines (1 Hz on-road frontal rings) */
     double base_t, base_update_t;
     int base_cap;
-    dms_ring_t ear_r, mar_r, mw_r;
-    double ear_v[DMS_CAP_BASELINE], mar_v[DMS_CAP_BASELINE], mw_v[DMS_CAP_BASELINE];
+    dms_ring_t ear_r, mar_r, mw_r, lid_r;
+    double ear_v[DMS_CAP_BASELINE], mar_v[DMS_CAP_BASELINE], mw_v[DMS_CAP_BASELINE], lid_v[DMS_CAP_BASELINE];
     /* face-shape signature ring */
     dms_ring_t sig_r;
     double sig_time[DMS_CAP_SIGNATURE];
     double sig_v[DMS_CAP_SIGNATURE][DMS_SIGNATURE_LEN];
     double sig_t;
-    /* camera bump: (t, head yaw, head pitch, box x, box y) at 2 Hz */
+    /* camera bump: (t, head yaw, head pitch, box x, box y, iod) at 2 Hz */
     dms_ring_t motion_r;
-    double motion[DMS_CAP_MOTION][5];
+    double motion[DMS_CAP_MOTION][6];
     double motion_t, bump_since;
-    /* Stage 1: (qual_s, yaw, pitch, head yaw, head pitch) */
+    /* Stage 1: (qual_s, yaw, pitch, head yaw, head pitch, EAR) */
     dms_ring_t samples_r;
-    double samples[DMS_CAP_STAGE1][5];
+    double samples[DMS_CAP_STAGE1][6];
     int samples_dirty;         /* the cached resting-head medians need recomputing */
     double samples_head_yaw, samples_head_pitch;
     double sample_t, last_check_qs;
     int low_conf_emitted;
     double last_ema_t;
-    /* re-anchoring window: (qual_s, yaw, pitch, head yaw, head pitch) while calibrated */
+    /* re-anchoring window: (qual_s, yaw, pitch, head yaw, head pitch, EAR) while calibrated */
     dms_ring_t win_r;
-    double win[DMS_CAP_STAGE1][5];
+    double win[DMS_CAP_STAGE1][6];
     double win_start_qs, last_recheck_qs;
     /* posture: (t, iod, box x, box y) of on-road frames at 2 Hz, the reference of the last anchor */
     dms_ring_t pose_r;
@@ -170,6 +174,18 @@ typedef struct {
     int has_pose_ref;
     int refine;                /* the next check follows a re-anchor: the finer threshold */
     double pose_ref[3];
+    int has_far;               /* a far window mode seen by the last check (re-lock candidate) */
+    double far_y, far_p;
+    /* readiness, early-pass confirmation, gliding re-anchors */
+    double face_t0;            /* the face's first frame of this epoch (the readiness deadline) */
+    int ready;                 /* CALIBRATED emitted in this epoch */
+    int confirming;            /* an early Stage-1 pass waits for the full collection */
+    double centre_ear;         /* median EAR of the samples the centre was learned from */
+    int has_glide;
+    double glide_y, glide_p;
+    dms_ring_t heads_r;        /* head poses of face frames (2 Hz): the no-gaze readiness fallback */
+    double heads[DMS_CAP_HEADS][2];
+    double heads_t;
     /* driver change */
     int change_pending;
     double gap_start_t, last_face_t;
@@ -185,6 +201,7 @@ typedef struct {
     double scratch[DMS_CAP_STAGE1 > DMS_CAP_POST_GAP ? DMS_CAP_STAGE1 : DMS_CAP_POST_GAP];
     unsigned short hist[DMS_HIST_CELLS];
     double col_tmp[DMS_HIST_ROWS];
+    int idx_all[DMS_CAP_STAGE1], idx_cand[DMS_CAP_STAGE1], idx_sub[DMS_CAP_STAGE1];   /* sample subsets (scratch) */
 } dms_calib_t;
 
 void dms_calib_reset(dms_calib_t *c, const dms_config_t *cfg);
@@ -192,6 +209,8 @@ void dms_calib_force_restart(dms_calib_t *c, const dms_config_t *cfg);
 /* 1 and sig filled when the ring holds a trusted signature (Calibration.signature) */
 int dms_calib_signature(const dms_calib_t *c, const dms_config_t *cfg, double sig[DMS_SIGNATURE_LEN]);
 void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev);
+/* the engine's other-face test accepted a new face: compare it with the driver's (Calibration.begin_compare) */
+void dms_calib_begin_compare(dms_calib_t *c, const dms_config_t *cfg);
 /* 0 on success, -1 when the configured histogram exceeds the fixed grid */
 int dms_calib_check_config(const dms_config_t *cfg);
 
@@ -224,6 +243,8 @@ typedef struct {            /* GazeView */
     int category, drain;    /* -1 / DMS_DRAIN_NONE when zone < 0 */
     double yaw, pitch, head_speed;
     int calibrated, gap_reset;
+    double budget_scale;    /* > 1 while the calibration is tentative */
+    int confident;          /* 0 while tentative: VATS / phone pattern silent */
 } dms_gaze_view_t;
 
 typedef struct {
@@ -261,6 +282,7 @@ typedef struct {
     double lap_times[DMS_CAP_SHORT];
     double last_phone_t, last_mirror_end;
     dms_bucketwin_t prc_w;
+    dms_bucketwin_t road_w;    /* on-road share (the tentative D1 gate) */
     dms_samplering_t disp;
     double last_concentration_t, last_scan_t;
     int no_scan_emitted;
@@ -276,10 +298,14 @@ typedef struct {            /* EyeView */
     double t, dt;
     int quality;
     double ear_r, ear_l, eye_w_r, eye_w_l, vis_r, vis_l, head_yaw, ear_open;
-    int look_down;
+    int look_down;                  /* look-down evidence on this frame */
     double period;
     int gap_reset;
+    double closed_p;                /* eye-closure probability, NaN = absent */
+    int baseline;                   /* the open-eye baseline is established (closure alerts may fire) */
 } dms_eye_view_t;
+
+enum { DMS_EP_NONE = 0, DMS_EP_PENDING = 1, DMS_EP_CLOSED = 2, DMS_EP_LOWERED = 3 };
 
 typedef struct {
     /* EyeState */
@@ -288,6 +314,10 @@ typedef struct {
     int closed;
     double closure_s, counted_s;
     int look_down;
+    int lowered;                    /* lids lowered by a downward look (not a closure) */
+    double last_p;
+    int ep_kind, ep_frames, ep_ld_frames;
+    double ep_t0, ep_ld_last;
     /* DrowsinessState */
     double perclos, blink_rate_pm, blink_mean_s, yawns_15min;
     int nods_10min, yawn_active;
@@ -349,7 +379,7 @@ typedef struct {
 void dms_fatigue_reset(dms_fatigue_t *f, const dms_config_t *cfg);
 void dms_fatigue_update(dms_fatigue_t *f, const dms_config_t *cfg, double t, const dms_context_t *ctx, double perclos,
                         const dms_drowsiness_t *drw, int has_gaze, double gaze_yaw, double gaze_pitch, double fps,
-                        dms_evlist_t *ev);
+                        int ready, dms_evlist_t *ev);
 
 /* ------------------------------------------------------------------ alert_manager.py */
 typedef struct {
@@ -370,7 +400,7 @@ typedef struct { int sound, critical_level, chime; } dms_alert_out_t;
 void dms_alerts_reset(dms_alerts_t *a);
 /* voices the frame's events (ev[0..n) at call time) and appends D4 / F3 / repeat events */
 void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, double dt, dms_evlist_t *ev, int forward_ok,
-                       int eyes_open, int warmup, const dms_context_t *ctx, dms_alert_out_t *out);
+                       int eyes_open, int warmup, int ready, const dms_context_t *ctx, dms_alert_out_t *out);
 
 /* ------------------------------------------------------------------ zone_learning.py */
 typedef struct {
@@ -419,8 +449,11 @@ struct dms_core {
     int zone;
     double look_back_until;
     int look_back_zone;
-    double last_rel_pitch;
+    double last_rel_pitch, last_rel_t;
     double last_face_t, last_face_head_yaw, last_face_head_pitch;
+    double yaw_ema;              /* the driver's usual head yaw (off-axis mounts) */
+    double ref_face[4];          /* the driver's face: box x, box y, IOD, head yaw (other-face test) */
+    double other_since;
     dms_ring_t head_r;
     double head_hist[DMS_CAP_HEAD_SPEED][2];
     int has_prev_head;

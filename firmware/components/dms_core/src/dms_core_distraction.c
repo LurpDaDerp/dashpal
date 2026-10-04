@@ -41,6 +41,7 @@ void dms_distraction_reset(dms_distraction_t *d, const dms_config_t *cfg)
     d->last_phone_t = -1e9;
     d->last_mirror_end = -1e9;
     dms_bucketwin_init(&d->prc_w, (int)nearbyint(D_.prc_window_s), 1.0);
+    dms_bucketwin_init(&d->road_w, (int)nearbyint(D_.tentative_share_window_s), 1.0);
     dms_samplering_init(&d->disp, (int)(D_.prc_window_s * 2.0) + 2, 0.5);
     d->last_concentration_t = -1e9;
     d->last_scan_t = NAN;
@@ -136,7 +137,7 @@ void dms_distraction_update(dms_distraction_t *d, const dms_config_t *cfg, const
                             const dms_gaze_view_t *g, const dms_context_t *ctx, dms_evlist_t *ev)
 {
     double t = g->t, dt = g->dt;
-    double b = budget(cfg, ctx);
+    double b = budget(cfg, ctx) * g->budget_scale;
     if (!d->initialised) {
         d->buffer_s = b;
         d->initialised = 1;
@@ -200,6 +201,7 @@ void dms_distraction_update(dms_distraction_t *d, const dms_config_t *cfg, const
             }
         }
         if (g->zone >= 0 && g->zone <= DMS_MAX_ZONES) d->zone_s[g->zone] += dt;
+        dms_bucketwin_add(&d->road_w, t, d->on_road ? dt : 0.0, dt);
     }
     d->prev_offroad = known && g->category != DMS_CAT_ON_ROAD;
     d->shoulder_state = d->shoulder;
@@ -211,15 +213,21 @@ void dms_distraction_update(dms_distraction_t *d, const dms_config_t *cfg, const
         d->buffer_s = 0.0;
         if (d->armed && known && !d->on_road) {
             d->armed = 0;
+            int trusted = g->confident;
+            if (!trusted) {   /* tentative: only if the gaze was mostly on the road by the tentative centre */
+                double ra, rb;
+                dms_bucketwin_sums(&d->road_w, t, &ra, &rb);
+                trusted = rb > 0.0 && ra >= D_.tentative_onroad_share * rb;
+            }
             dms_ev_push(ev, DMS_EV_LONG_GLANCE, t, d->glance_start, d->glance_s, dms_zones_name(zm, g->zone),
-                        ctx->alert_ok && !ctx->stationary, 0);
+                        ctx->alert_ok && !ctx->stationary && trusted, 0);
         }
     }
     if (!d->armed && d->buffer_s >= D_.rearm_fraction * b) d->armed = 1;
 
     /* D2 */
     d->vats_s = dms_segwin_total(&d->vats, t);
-    if (d->vats_armed && d->vats_s >= D_.vats_threshold_s && g->calibrated) {
+    if (d->vats_armed && d->vats_s >= D_.vats_threshold_s && g->calibrated && g->confident) {
         d->vats_armed = 0;
         dms_ev_push(ev, DMS_EV_VATS, t, t - D_.vats_window_s, d->vats_s, "", ctx->alert_ok && !ctx->stationary, 0);
     }
@@ -227,7 +235,7 @@ void dms_distraction_update(dms_distraction_t *d, const dms_config_t *cfg, const
 
     /* D3 */
     while (d->lap_r.n > 0 && d->lap_times[d->lap_r.head] < t - D_.phone_window_s) dms_ring_pop(&d->lap_r);
-    if (d->lap_r.n >= D_.phone_count && ctx->alert_ok && g->calibrated && t - d->last_phone_t >= D_.phone_repeat_s) {
+    if (d->lap_r.n >= D_.phone_count && ctx->alert_ok && g->calibrated && g->confident && t - d->last_phone_t >= D_.phone_repeat_s) {
         d->last_phone_t = t;
         dms_ev_push(ev, DMS_EV_PHONE_PATTERN, t, d->lap_times[d->lap_r.head], (double)d->lap_r.n, "", 1, 0);
         dms_ring_clear(&d->lap_r);

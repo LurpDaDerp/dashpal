@@ -54,6 +54,10 @@ class FrameInput:
     speed_kmh: float = NAN        # NaN = no speed source
     yaw_rate_dps: float = NAN     # + = turning left; NaN = unknown
     local_min: float = NAN        # local minutes since midnight; NaN = unknown
+    lower_lid_r: float = NAN      # lower-lid offset from the eye-corner line, eye widths, + = down (looking down drops it,
+    lower_lid_l: float = NAN      # closing the eyes raises it: dms/drowsiness.py look-down evidence)
+    closed_p_r: float = NAN       # eye-closure probability 0..1 of an eye model head (closed vs looking down); NaN = absent
+    closed_p_l: float = NAN
 
 
 SCALAR_FIELDS = [f.name for f in fields(FrameInput) if f.name != "sig"]
@@ -133,7 +137,27 @@ def extract(t: float, landmarks: np.ndarray | None, width: int, height: int, gaz
     centre, iod = eye_center_and_iod(lm, width, height)
     x.iod, x.box_x, x.box_y = float(iod), float(centre[0]), float(centre[1])
     x.sig = [float(v) for v in signature(c)]
+    x.lower_lid_r, x.lower_lid_l = lower_lid_offsets(c)
     return x
+
+
+def lower_lid_offsets(c: np.ndarray) -> tuple[float, float]:
+    """(right, left) lower-lid offset (landmarks 145 / 374) from the midpoint of the eye's corners,
+    along the eye's normal, in eye widths, + = down in the face.  Looking down drops the lower lid
+    with the eyeball; closing the eyes raises it (100-Driver Cam3: +0.027 vs -0.040 eye widths from
+    the driver's own drive-safe median on low-openness frames, tools/d100_lookdown_eval.py)."""
+
+    out = []
+    for (a, b), lower, sign in (((33, 133), 145, 1.0), ((263, 362), 374, -1.0)):
+        ux, uy = c[b, 0] - c[a, 0], c[b, 1] - c[a, 1]
+        w = math.sqrt(ux * ux + uy * uy)
+        if not w > 1e-9:
+            out.append(NAN)
+            continue
+        mx, my = 0.5 * (c[a, 0] + c[b, 0]), 0.5 * (c[a, 1] + c[b, 1])
+        # normal v = (-uy, ux) / w: + = image down for the right eye (outer -> inner points to image right)
+        out.append(sign * ((c[lower, 0] - mx) * (-uy) + (c[lower, 1] - my) * ux) / (w * w))
+    return out[0], out[1]
 
 
 def empty(t: float, **context) -> FrameInput:
