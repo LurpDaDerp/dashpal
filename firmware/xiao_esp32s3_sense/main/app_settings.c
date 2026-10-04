@@ -33,6 +33,7 @@ void app_settings_defaults(app_settings_t *s)
     d->serial_frames = 1;
     d->buzzer_gpio = APP_BUZZER_GPIO;
     d->buzzer_active_low = APP_BUZZER_ACTIVE_LOW;
+    d->buzzer_type = APP_BUZZER_TYPE;   /* the firmware variant's buzzer */
     d->alert_sounds = APP_ALERT_SOUNDS;
     d->behavior = APP_BEHAVIOR;
     d->behavior_margin_q = APP_BEHAVIOR_MARGIN_Q;
@@ -71,6 +72,10 @@ static int device_num(app_device_t *d, const char *key, double v)
         d->buzzer_gpio = (int)v;
     }
     else if (!strcmp(key, "buzzer_active_low")) d->buzzer_active_low = v != 0.0;
+    else if (!strcmp(key, "buzzer_type")) {
+        if (v != 0.0 && v != 1.0) return -1;   /* 0 active, 1 passive */
+        d->buzzer_type = (int)v;
+    }
     else if (!strcmp(key, "alert_sounds")) {
         if (v != 0.0 && v != 1.0) return -1;
         d->alert_sounds = (int)v;
@@ -96,11 +101,21 @@ static void on_num(void *user, const char *key, double value)
     }
 }
 
+/* device.buzzer_type also as a word: "active" / "passive" */
+static int device_str(app_device_t *d, const char *key, const char *value)
+{
+    if (strcmp(key, "device.buzzer_type") != 0) return -1;
+    if (!strcmp(value, "active")) d->buzzer_type = 0;
+    else if (!strcmp(value, "passive")) d->buzzer_type = 1;
+    else return -1;
+    return 0;
+}
+
 static void on_str(void *user, const char *key, const char *value)
 {
     app_settings_t *s = (app_settings_t *)user;
     const char *k = app_settings_canonical(key);
-    if (dms_config_set_str(&s->engine, k, value) == 0) {
+    if (device_str(&s->device, k, value) == 0 || dms_config_set_str(&s->engine, k, value) == 0) {
         s->keys_applied++;
     } else {
         s->keys_rejected++;

@@ -91,10 +91,10 @@ int main(int argc, char **argv)
             app_settings_defaults(&s);
             int applied = app_settings_load(&s);
             printf("{\"load\":%d,\"rejected\":%d,\"invalid\":%s,\"driver_side\":%g,\"sensitivity\":%g,\"buffer_highway_s\":%g,"
-                   "\"gaze_every_n\":%d,\"clip_fps\":%g,\"serial_frames\":%d,\"buzzer_gpio\":%d,\"buzzer_active_low\":%d}\n",
+                   "\"gaze_every_n\":%d,\"clip_fps\":%g,\"serial_frames\":%d,\"buzzer_gpio\":%d,\"buzzer_active_low\":%d,\"buzzer_type\":%d}\n",
                    applied, s.keys_rejected, s.invalid ? "true" : "false", s.engine.vehicle.driver_side, s.engine.vehicle.sensitivity,
                    s.engine.distraction.buffer_highway_s, s.device.gaze_every_n, s.device.clip_fps, s.device.serial_frames,
-                   s.device.buzzer_gpio, s.device.buzzer_active_low);
+                   s.device.buzzer_gpio, s.device.buzzer_active_low, s.device.buzzer_type);
         } else if (!strcmp(line, "reboot")) {
             printf("{\"ok\":\"rebooting\"}\n");
         } else {

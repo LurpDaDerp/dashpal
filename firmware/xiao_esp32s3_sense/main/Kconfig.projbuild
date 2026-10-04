@@ -1,0 +1,31 @@
+menu "Driver monitor (DMS)"
+
+    choice DMS_BUZZER_TYPE
+        prompt "Buzzer type (firmware variant)"
+        default DMS_BUZZER_ACTIVE
+        help
+            Which buzzer the firmware drives on device.buzzer_gpio.  Build both variants with the
+            sdkconfig fragments next to sdkconfig.defaults (README.md section 11):
+              sdkconfig.buzzer_active  -> build/          dms_xiao_esp32s3_sense.bin
+              sdkconfig.buzzer_passive -> build_passive/  dms_xiao_esp32s3_sense_passive.bin
+
+        config DMS_BUZZER_ACTIVE
+            bool "Active buzzer (KY-012): on/off rhythms"
+            help
+                An active buzzer has its own oscillator: the pin is switched on and off (one fixed
+                tone, the alerts differ by rhythm).  The default: the firmware as released.
+                A passive buzzer on this firmware (device.buzzer_type 1) only clicks: the pin is
+                toggled at 50 Hz while a beep is on, a quiet buzz instead of silence.
+
+        config DMS_BUZZER_PASSIVE
+            bool "Passive buzzer: PWM tones (LEDC)"
+            help
+                A passive buzzer has no oscillator: the pin carries a 50 % square wave at the tone's
+                frequency (LEDC low-speed timer 1 / channel 1; the camera's XCLK config names
+                timer 0 / channel 0), so every alert has its own pitch and contour
+                (main/buzzer_tones.c).  device.buzzer_type 0 still drives an active buzzer with the
+                on/off rhythms on this firmware.  Costs ~100 bytes of internal RAM (the LEDC driver).
+
+    endchoice
+
+endmenu

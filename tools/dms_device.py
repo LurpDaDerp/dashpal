@@ -43,7 +43,7 @@ CHUNK = 3072                      # console_fs.h CONSOLE_FS_CHUNK
 PUT_MAX = 64 * 1024               # console_fs.h CONSOLE_FS_PUT_MAX
 ESPRESSIF_VID = 0x303A
 DEVICE_KEYS = {"gaze_every_n", "redetect_every_n", "overheat_c", "overheat_clear_c", "clips", "clip_pre_s",
-               "clip_post_s", "clip_quality", "clip_fps", "log_features", "serial_frames", "buzzer_gpio", "buzzer_active_low",
+               "clip_post_s", "clip_quality", "clip_fps", "log_features", "serial_frames", "buzzer_gpio", "buzzer_active_low", "buzzer_type",
                "alert_sounds", "behavior", "behavior_margin_q"}
 ALIASES = {"driver_side": "vehicle.driver_side", "sensitivity": "vehicle.sensitivity", "tz_offset_min": "vehicle.tz_offset_min",
            "units": "vehicle.units", "camera_mirrored": "vehicle.camera_mirrored", "shadow_mode": "alerts.shadow_mode"}

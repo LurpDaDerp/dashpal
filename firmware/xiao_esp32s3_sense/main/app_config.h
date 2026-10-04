@@ -90,6 +90,24 @@
 #define APP_BUTTON_GPIO 0              /* BOOT button, active low, RTC GPIO (deep-sleep wake) */
 #define APP_BUZZER_GPIO 1              /* D0: KY-012 active buzzer "S" pin (config.json device.buzzer_gpio; -1 = none) */
 #define APP_BUZZER_ACTIVE_LOW 0        /* KY-012 sounds while S is HIGH (device.buzzer_active_low for low-trigger modules) */
+/* The firmware variant (main/Kconfig.projbuild, CONFIG_DMS_BUZZER_PASSIVE) and device.buzzer_type's
+ * default: 0 = active buzzer (on/off rhythms, buzzer_pattern.c), 1 = passive (PWM tones, buzzer_tones.c). */
+#if defined(__has_include)
+#if __has_include("sdkconfig.h")
+#include "sdkconfig.h"
+#endif
+#endif
+#if defined(CONFIG_DMS_BUZZER_PASSIVE)
+#define APP_BUZZER_FW_PASSIVE 1
+#else
+#define APP_BUZZER_FW_PASSIVE 0
+#endif
+#define APP_BUZZER_TYPE APP_BUZZER_FW_PASSIVE
+/* passive buzzer: LEDC low-speed timer / channel (the camera config names timer 0 / channel 0 for its
+ * XCLK), 10-bit duty: 50 % = 512 at every frequency (only the clock divider changes with the pitch) */
+#define APP_BUZZER_LEDC_TIMER 1
+#define APP_BUZZER_LEDC_CHANNEL 1
+#define APP_BUZZER_LEDC_RES_BITS 10
 #define APP_ALERT_LED_HOLD_MS 1500
 #define APP_ALERT_SOUNDS 1             /* device.alert_sounds: 1 = one rhythm per kind of alert (development), 0 = per tier */
 #define APP_BEHAVIOR 1                 /* device.behavior: the phone-at-ear model (behavior.h) on the back end, ~1.25 Hz */

@@ -28,6 +28,8 @@ typedef struct {
     int serial_frames;         /* one JSON line per frame on USB */
     int buzzer_gpio;           /* KY-012 signal pin (a free header GPIO, buzzer_gpio_ok), -1 = no buzzer */
     int buzzer_active_low;     /* 1: the module sounds while its pin is LOW */
+    int buzzer_type;           /* 0: active buzzer (on/off rhythms), 1: passive (PWM tones; the passive firmware variant,
+                                  CONFIG_DMS_BUZZER_PASSIVE; the active variant only clicks it); default: the variant's */
     int alert_sounds;          /* 0: one rhythm per alert tier; 1: one rhythm per kind of alert (development; alert_sounds.h) */
     int behavior;              /* 1: the phone-at-ear model runs (~1.25 Hz, behavior.h) and feeds PHONE_HANDHELD */
     int behavior_margin_q;     /* its hit margin in int8 logit steps: 32 strict (default), 12 balanced (esp-behavior REPORT.md) */
