@@ -55,7 +55,10 @@ static void out_bytes(const char *s, size_t n)
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
     if (usb_serial_jtag_is_driver_installed()) {
         while (n) {
-            int w = usb_serial_jtag_write_bytes(s, n, pdMS_TO_TICKS(500));
+            /* at most 1 KB per call: the driver queues a write as one ring-buffer item and refuses
+             * (returns 0 at once) one larger than its TX ring (serial_io.c: 4 KB) - a result line
+             * with landmarks is ~4.4 KB */
+            int w = usb_serial_jtag_write_bytes(s, n < 1024 ? n : 1024, pdMS_TO_TICKS(500));
             if (w <= 0) break;   /* nobody reading for 500 ms: drop the rest */
             s += w;
             n -= (size_t)w;
@@ -425,5 +428,6 @@ void hil_report_frame(const hil_frame_info_t *info, const pipeline_result_t *res
     r.ms_dec = info->dec_ms;
     const size_t n = hil_format_result(s_line, HIL_RESULT_MAX, &r);
     if (n) out_bytes(s_line, n);
+    else ESP_LOGW(TAG, "result line of seq %u did not fit its buffer", (unsigned)info->seq);
     s_st.reported++;
 }

@@ -36,6 +36,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gaze_worker.h"
+#include "hil.h"   /* HIL: dataset replay over USB (HIL_INTEGRATION.md) */
 #include "image_quality.h"
 #include "models_store.h"
 #include "pipeline.h"
@@ -269,6 +270,9 @@ typedef struct {
     float post_ms;          /* image-quality statistics (core 0, before the engine) */
     float wait_ms;          /* core 1 waiting for the back end to finish the previous frame */
     float period_ms;        /* core 1: from the previous frame's grab to this one's */
+    int is_hil;             /* HIL: a replayed dataset frame (written into the grabbed camera buffer), not the camera's */
+    int reset_engine;       /* HIL: the back end resets the engine before this frame (a replay starts / ends) */
+    hil_frame_info_t hil;   /* HIL: its seq, dataset time, first flag */
 } frame_t;
 
 static TaskHandle_t s_pipeline_task = nullptr, s_backend_task = nullptr;
@@ -552,16 +556,18 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         ESP_LOGI(TAG, "event %s: tier %d%s%s%s%s", known ? DMS_EVENT_NAMES[e->type] : "?", e->tier, e->audible ? ", audible" : "",
                  e->clip && dev->clips ? ", clip saved" : "", msg[0] ? " - " : "", msg);
         serial_io_print_event(e);
-        trip_log_event(e, -1.0);
-        if (e->clip && dev->clips) clips_request(DMS_EVENT_NAMES[e->type], e->t);
+        if (!f->is_hil) trip_log_event(e, -1.0);   /* HIL: replays stay out of the trip log */
+        if (e->clip && dev->clips && !f->is_hil) clips_request(DMS_EVENT_NAMES[e->type], e->t);   /* HIL: no clips of replays */
     }
-    trip_log_frame(&in);
+    if (!f->is_hil) trip_log_frame(&in);   /* HIL: replays stay out of the trip log */
     const int64_t t_out2 = esp_timer_get_time();
     if (dev->serial_frames) {
         serial_frame_extra_t x = {f->cap_ms, r->times.detect_ms, r->times.crop_ms, r->times.face_ms, r->times.eye_ms,
                                   gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f, gaze_ran, r->tracked, r->presence, power_temperature_c()};
         serial_io_print_frame(&out, cfg, &x);
     }
+    /* HIL: the replay's result line (seq, landmarks, gaze, engine state, events, timings) */
+    if (f->is_hil) hil_report_frame(&f->hil, r, &out, cfg, gaze_ran, gaze, f->luma, f->sharp, gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f);
     st->sum_stream += (double)(t_out1 - t_out0) * 1e-3;
     st->sum_log += (double)(t_out2 - t_out1) * 1e-3;
     st->sum_json += (double)(esp_timer_get_time() - t_out2) * 1e-3;
@@ -582,7 +588,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     }
 
     /* periodic saves (power can vanish at any moment) */
-    if (t - st->last_summary_t >= cfg->log.fatigue_timeline_s) { write_summary(); st->last_summary_t = t; }
+    if (!f->is_hil && t - st->last_summary_t >= cfg->log.fatigue_timeline_s) { write_summary(); st->last_summary_t = t; }   /* HIL: not of replays */
 
     /* the status line: after the first frame, then every APP_STATUS_LOG_S */
     st->status_frames++;
@@ -625,9 +631,21 @@ static void backend_task(void *arg)
     for (;;) {
         frame_t *f = nullptr;
         xQueueReceive(s_backend_q, &f, pdMS_TO_TICKS(APP_BACKEND_POLL_MS));
-        handle_commands(f ? f->t : (double)esp_timer_get_time() * 1e-6);
+        handle_commands(f ? f->t : hil_clock((double)esp_timer_get_time() * 1e-6));   /* HIL: the dataset clock between frames */
         if (!f) continue;
         int64_t t0 = esp_timer_get_time();
+        if (f->reset_engine) {   /* HIL: a replay starts (dataset time from ~0) or ends (the wall clock again): a fresh trip */
+            dms_core_reset(s_core);
+            dms_frontend_reset(s_fe);
+            alert_sounds_init(&s_alert_sounds, s_settings.device.alert_sounds);
+            s_fin.last_summary_t = f->t;
+            s_fin.status_t = s_fin.status_window_t = f->t;   /* the status window restarts on the new clock */
+            s_fin.status_frames = 0;
+            s_fin.sum_period = s_fin.sum_cap = s_fin.sum_lm = s_fin.sum_iq = s_fin.sum_wait = s_fin.sum_backend = s_fin.sum_gaze = s_fin.sum_engine = 0.0;
+            s_fin.sum_stream = s_fin.sum_log = s_fin.sum_json = s_fin.sum_clips = 0.0;
+            s_fin.n_period = s_fin.n_backend = 0;
+            ESP_LOGI(TAG, "engine reset: %s", f->is_hil ? "a dataset replay starts (engine on the dataset's clock)" : "the replay ended (camera, wall clock)");
+        }
         /* image quality of the face region (camera-only quality gate: the engine's context) */
         {
             int x0 = 0, y0 = 0, x1 = APP_FRAME_W - 1, y1 = APP_FRAME_H - 1;
@@ -637,7 +655,7 @@ static void backend_task(void *arg)
         f->post_ms = (float)(esp_timer_get_time() - t0) * 1e-3f;
         finish_frame(f, &s_fin);
         const int64_t t_clip = esp_timer_get_time();
-        if (s_settings.device.clips) clips_push_frame(f->fb, f->t);   /* 1 frame/s by default: a 2x2 average into the encoder's staging */
+        if (s_settings.device.clips && !f->is_hil) clips_push_frame(f->fb, f->t);   /* 1 frame/s by default: a 2x2 average into the encoder's staging */
         s_fin.sum_clips += (double)(esp_timer_get_time() - t_clip) * 1e-3;
         camera_xiao_release(f->cam);
         f->cam = nullptr;
@@ -666,6 +684,7 @@ static void backend_submit(frame_t *f)
 /* FRAME_SLOTS frames in rotation: the pipeline task fills one while the back end works through the
  * others (PSRAM: the landmarks are 5.7 KB each and internal RAM is short) */
 static frame_t *s_frames = nullptr;
+static bool s_hil_was_active = false;   /* HIL: the previous frame was a replay frame */
 
 static void pipeline_task(void *arg)
 {
@@ -691,7 +710,7 @@ static void pipeline_task(void *arg)
         status_log_stage("camera: waiting for a new frame");
         const int64_t t_grab = esp_timer_get_time();
         camera_fb_t *cam = camera_xiao_grab();
-        const int64_t t_got = esp_timer_get_time();
+        int64_t t_got = esp_timer_get_time();
         if (!cam) {
             xSemaphoreGive(s_free_slots);
             if (++cam_fails == APP_CAMERA_FAIL_ALARM) {
@@ -705,20 +724,39 @@ static void pipeline_task(void *arg)
         if (cam_fails >= APP_CAMERA_FAIL_ALARM) ESP_LOGI(TAG, "camera: frames arriving again after %d failed captures", cam_fails);
         else if (frame_index == 0) ESP_LOGI(TAG, "camera: first frame %ux%u received", (unsigned)cam->width, (unsigned)cam->height);
         cam_fails = 0;
-        camcheck_frame(cam);   /* test equipment, idle unless "camcheck N" */
         frame_t *f = &frames[slot];   /* the slot just taken: frames are finished in order */
+        /* HIL: while a dataset replay runs, its next frame is copied into this camera buffer (no extra
+         * PSRAM: the slot owns the buffer until the back end has finished it); none within 100 ms:
+         * the buffer and the slot go back and the loop serves again (the PC may pause) */
+        const bool hil = hil_active();
+        if (hil) {
+            status_log_stage("waiting for a replay frame (USB)");
+            if (hil_take_frame(cam, &f->hil, 100) != 0) {
+                camera_xiao_release(cam);
+                xSemaphoreGive(s_free_slots);
+                continue;
+            }
+            t_got = esp_timer_get_time();
+        } else {
+            camcheck_frame(cam);   /* test equipment, idle unless "camcheck N" */
+        }
+        f->is_hil = hil ? 1 : 0;
+        /* HIL: tracking and engine restart on a replay's first frame and on the first camera frame after one */
+        f->reset_engine = hil ? f->hil.first : (s_hil_was_active ? 1 : 0);
+        if (f->reset_engine) s_pipeline_reset_req = true;   /* -> pipeline_reset() before this frame's landmarks */
+        s_hil_was_active = hil;
         slot = (slot + 1) % FRAME_SLOTS;
         f->cam = cam;
         f->fb = cam;
-        if (serial_io_replay()) {
+        if (!hil && serial_io_replay()) {   /* "replay on" only for camera frames */
             if (camera_fb_t *rf = replay_frame()) {
                 rf->timestamp = cam->timestamp;
                 f->fb = rf;
             }
         }
         f->index = frame_index;
-        f->t = (double)t_got * 1e-6;
-        f->t_cap = (int64_t)cam->timestamp.tv_sec * 1000000 + cam->timestamp.tv_usec;   /* the frame's capture start */
+        f->t = hil ? f->hil.t : (double)t_got * 1e-6;   /* HIL: the engine runs on the dataset's clock */
+        f->t_cap = (int64_t)cam->timestamp.tv_sec * 1000000 + cam->timestamp.tv_usec;   /* the frame's capture start (HIL: its hand-over) */
         f->cap_ms = (float)(t_got - t_grab) * 1e-3f;
         f->want_gaze = 0;
         f->wait_ms = slot_wait_ms;
