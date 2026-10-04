@@ -22,6 +22,8 @@ idf_component_register(SRCS "main.cpp"
                             "glue/mp_glue.c"
                             "glue/mp_compact.c"
                             "gaze_worker.c"
+                            "hil.c"
+                            "hil_proto.c"
                        INCLUDE_DIRS "." "glue"
                        REQUIRES dms_core esp_timer esp_partition esp_mm
                                 esp_driver_gpio esp_driver_tsens esp_driver_usb_serial_jtag json esp32-camera joltwallet__littlefs)

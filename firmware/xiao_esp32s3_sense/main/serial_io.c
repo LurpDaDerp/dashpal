@@ -18,6 +18,7 @@
 #include "freertos/message_buffer.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "hil.h"   /* HIL replay: "hil ..." / "hilf ..." lines (hil.h) */
 #include "status_log.h"
 #include "storage.h"
 #include "stream.h"
@@ -76,6 +77,8 @@ static void reader_task(void *arg)
         }
         while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' ')) line[--n] = 0;
         if (!n) continue;
+        /* HIL replay (hil.h): before anything else - "hilf" reads its binary payload right here */
+        if (hil_console_line(line)) continue;
         if (!strcmp(line, "stream") || !strncmp(line, "stream ", 7)) {
             /* before console_fs_handle (it tokenizes the line in place), and here, not in the
              * pipeline loop: the viewer's keepalive must not wait for a frame */

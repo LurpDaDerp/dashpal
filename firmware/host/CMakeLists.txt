@@ -28,3 +28,11 @@ add_library(fw_pure SHARED ${FW_MAIN}/image_quality.c ${FW_MAIN}/buzzer_pattern.
 target_include_directories(fw_pure PUBLIC ${FW_MAIN})
 target_compile_options(fw_pure PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(fw_pure PUBLIC m)
+
+# The hardware-in-the-loop replay's host twin of the back end (gazec -> front end -> dms-core -> the
+# device's result line) plus the protocol helpers (hil_proto.c) for tools/hil_twin.py and
+# tests/test_hil.py.
+add_library(hil_host SHARED ${DMS_CORE_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/hil_host.c ${FW_MAIN}/hil_proto.c ${FW_MAIN}/image_quality.c)
+target_include_directories(hil_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../components/dms_core/include ${FW_MAIN})
+target_compile_options(hil_host PRIVATE -O2 -Wall -Wextra -Werror)
+target_link_libraries(hil_host PUBLIC m)
