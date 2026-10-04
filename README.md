@@ -2,12 +2,12 @@
 
 A camera-only driver monitor for the **Seeed XIAO ESP32S3 Sense with its supplied camera** and a
 **KY-012 active buzzer** soldered to its header (D0). It infers gaze direction from 478 face
-landmarks, flags prolonged looks away, eye closures, and fatigue indicators from blinks, yawns and
-head nods, and sounds them on the buzzer. No GPS, IMU, external light, external LED, microphone
+landmarks, flags prolonged looks away, eye closures, a handheld phone at the ear, and fatigue
+indicators from blinks, yawns and head nods, and sounds them on the buzzer. No GPS, IMU, external light, external LED, microphone
 input, or microSD card is needed or used.
 
 The per-drive calibration, zone rules, fatigue scoring, event logs and clips are retained;
-firmware 3.0 runs compact face, eye and gaze networks distilled for the board
+firmware 3.x runs compact face, eye (with an eye-closure head), gaze and phone-at-ear networks distilled for the board
 ([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)). The camera-only deployment uses the engine's existing unknown-context policy:
 a **3-second default look-away budget**, no vehicle-turn adjustment, and no wall-clock night
 weighting. The legacy `vehicle.assumed_speed_kmh=50` setting selects that policy; it is neither
@@ -30,11 +30,20 @@ Only the Sense board with its camera and USB power/data cable are needed. Models
 and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`.
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
-**Frame rate, measured on the board: 5 frames per second** with a face in view (2.5 while
-the USB viewer streams; firmware 2.x ran 0.07–0.1), with a lower gaze error than the 2.x pipeline
-on held-out drivers ([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)). While no face is
-in view the detector looks for one at 1 frame per second. Camera-only monitoring also requires
-enough visible light to read the face.
+**Frame rate, measured on the board (firmware 3.2): 17.4–18.0 frames per second** with a face
+tracked and every model running (16.8–17.5 while the USB viewer streams; firmware 2.x ran
+0.07–0.1), with a lower gaze error than the 2.x pipeline on held-out drivers
+([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)). While no face is in view the detector
+looks for one at 10–13 frames per second. Camera-only monitoring also requires enough visible
+light to read the face.
+
+**Hardware in the loop:** dataset video replayed through the board itself
+([`HIL_INTEGRATION.md`](firmware/xiao_esp32s3_sense/HIL_INTEGRATION.md)): on 3 held-out Look Both
+Ways sessions (5,507 frames, 23 min of driving) the board (its config.json: the demo settings, `demo_config.json`) and its host twin raise the same audible
+alerts at the same frames (3 LONG_GLANCE, all on labelled off-road gaze), detection is ready
+28.8 / 29.4 / 60.4 s after the face appears (the last on the first frame after a 24-s recording
+gap), and the gaze error against the labels is 4.8 / 4.8 / 6.0°
+(device) vs 4.8 / 4.8 / 6.0° (host).
 
 ## Layout
 

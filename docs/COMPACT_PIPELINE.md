@@ -1,12 +1,75 @@
-# Compact on-device pipeline (firmware 3.1): 0.1 fps → 18 fps
+# Compact on-device pipeline (firmware 3.2): 0.1 fps → 17.5 fps
 
 Firmware 3.0 replaced the MediaPipe Face Mesh V2 + full gaze transformer pipeline with compact
 networks distilled for this board and spread the work over both cores (5 fps).  Firmware 3.1 makes
 the camera capture overlap the models without corrupting frames, replaces the float gaze network
 with the int8 egaze model and the BlazeFace detector with a compact int8 one, and cuts the
-per-frame work on both cores: 18.5 fps with a face tracked, 13 fps while searching for one.
+per-frame work on both cores: 18.5 fps with a face tracked, 13 fps while searching for one.  Firmware
+3.2 adds the eye model's eye-closure head, the phone-at-ear model on core 0 and the hardware-in-the-loop
+dataset replay, at 17.4–18.0 fps tracked (section below).
 Everything below was **measured on the XIAO ESP32S3 Sense** (240 MHz, OV3660) unless marked
 otherwise.
+
+## Firmware 3.2: eye-state head, phone-at-ear model, HIL replay (measured 2026-10-03/04)
+
+| | measured on the board |
+|---|---|
+| face tracked (`replay on`), every model on, 3 min after the boot | **17.42–18.02 fps** in all 18 status windows |
+| same, USB viewer streaming 320 × 240 (~1.9 viewer fps) | 16.77–17.52 fps |
+| no face in view (live camera) | 12–13 fps on an empty scene; 9.6–12.0 when a face-like object makes the detector fire (39 % of frames in the measured scene ran the face model, which rejected it) |
+| `camcheck 650 0x82` with the face tracked | 650 / 650 live frames bit-exact |
+| reboots (3) | boot 2.1–2.2 s; free internal 40.7–41.1 KB after init, 38–39 KB lowest at run time |
+
+```
+status: up 203 s | 177 frames, 17.66 fps over 10 s | last frame: camera 0 + crop 8.6 + face 30.6 + eyes 12.3 ms (core 1) | gaze 13 ms (core 0) | engine 5.2 ms
+        window averages: frame period 56.6 ms (core 1) = camera wait 0.9 + landmarks 54.2 + waiting for core 0 0.5 + other 1.0 | core 0 back end 32.6 ms per frame = image quality 3.8 + gaze 14.0 + phone model 4.6 + engine 6.2 + outputs 4.1 (stream 0.0, events / trip log 1.0, JSON 0.7, clip frame 2.1)
+        phone-at-ear model: 12 runs in the window, crop 15.5 + model 51.2 ms per run (longest 71.9), last margin 9 (fires at 5 of 10 runs >= 32), fired 0
+        face yes, tracked (presence 1.00) | TRACKING (face and eyes readable) | ... | free RAM 55 KB internal (lowest since boot 39), 2147 KB PSRAM, stack free 3308 B pipeline / 4300 B back end
+```
+
+* **Eye-state head** (esp-eyestate `eye_landmarks_compact.tflite`, 43 outputs, `.norm` unchanged):
+  both eye-model call sites (core 1's right eye, core 0's left-eye task) read output[42], P(closed)
+  = sigmoid(2 × out), carried per eye in `pipeline_result_t.closed_p` (NaN = unknown) and set as
+  `dms_input_t.closed_p_r / _l` after the front end, before `dms_core_step`.  Same invoke time
+  (9.34 ms per eye); on the bench frame (eyes open) P = 0.006 / 0.005 at detection, 0.03 / 0.02
+  tracked.  The face model's landmarks are unchanged; the iris points move ~0.2 px (new weights).
+* **Phone-at-ear model** (esp-behavior `behavior_int8.tflite`, 5.5 M MACs, PSRAM arena 89 KB,
+  weights copied to PSRAM): on the back end, at most once per 800 ms of engine time and only with a
+  face, on that frame's buffer and its tracking ROI; strict margin 32 (`device.behavior_margin_q`)
+  and esp-behavior's 5-of-10 rule give the engine's `phone_handheld` input -> `PHONE_HANDHELD`
+  (tier 1, the "unsafe behaviour" rhythm).  Isolated (bench) 12.9 ms crop + 28.3 ms invoke; live
+  ~16 + 51–55 ms per run (PSRAM / cache contention with core 1 and the left-eye task's preemption),
+  4.6–5.0 ms per frame on average.  esp-behavior's reference crop took 25.9 ms and cost ~1 fps;
+  `bhv_preproc_fast.c` (two 256-entry gray tables, no per-sample bounds test inside the frame) is
+  bit-exact with it (host test on random frames / ROIs, and `bench`).  The bench frame's phone_ear
+  margin is 12 (host LiteRT: 11): well below the strict 32, but at the balanced 12 - use balanced
+  only after a shadow-mode check.
+* **Free-space walk**: LittleFS's `lfs_fs_size` walk took 3.5–6.3 s on the board's nearly full
+  flash with the flash cache off, once a minute: one 10-s window a minute fell to 14.0–15.4 fps.
+  It now runs after a boot-time pass that makes room for the trip's feature ring, then only when the
+  writes could have used the remaining headroom (at most every 15 min).
+* **Internal RAM is on a knife edge**: 16 bytes of new internal `.bss` moved the egaze arena (29 KB)
+  out of internal RAM at boot (egaze 13.8 -> 15.5 ms).  New statics go to PSRAM (`EXT_RAM_BSS_ATTR`).
+
+### HIL dataset replay on the board (3 held-out LBW sessions)
+
+The board replays dataset video through its own pipeline (`HIL_INTEGRATION.md`); the host twin
+(`tools/hil_twin.py`: LiteRT models + the device's own C) runs the same frames with the board's
+config.json (the demo settings: collect 15 s, 2-s buffer, 5-s warm-up).
+
+| session | frames | device = host frames decoded | landmarks device vs host (all / eye region) | network gaze diff | P(closed) diff | zone / cal / closed agreement | gaze error vs label, device / host (after the centre offset) | ready after the face | audible alerts (device = host) |
+|---|---|---|---|---|---|---|---|---|---|
+| Subject03_1 | 1946 | 1946 / 0 CRC mismatches | 0.90 / 0.24 px | 0.62° | 0.007 | 98.6 / 99.7 / 100 % | 4.82 / 4.81° (3.92 / 3.92) | 29.4 s (host 30.4) | none |
+| Subject07_1 | 1426 | 1426 / 0 | 0.70 / 0.20 px | 0.81° | 0.007 | 98.6 / 100 / 99.9 % | 4.80 / 4.77° (4.25 / 4.25) | 60.4 s, first frame after a 24-s recording gap (host 60.4) | LONG_GLANCE at 342.47 s (labelled gaze off the road) |
+| Subject11_1 | 2135 | 2135 / 0 | 0.75 / 0.22 px | 0.57° | 0.017 | 99.0 / 99.9 / 99.8 % | 6.00 / 6.00° (5.07 / 5.08) | 28.8 s (host 29.2) | LONG_GLANCE at 408.20 s and 444.47 s (both labelled off-road) |
+
+The landmarks agree exactly on a detection frame and drift apart by ~0.5 px per point under
+tracking: one output step of the face model is ~0.76 crop px (~2.6 frame px on some points), and
+LiteRT and ESP-NN round some outputs one step apart; the tracked ROI then carries it on.  The
+phone model ran on the same frames on both (425 / 317 / 460 runs, margins within 2–4 steps on
+average) and never fired.  The final firmware reproduced the earlier device run bit for bit on its
+first 300 frames (landmarks, gaze, P(closed), behaviour runs, events).  The replay itself is
+limited by the USB-serial-JTAG receive rate (~110 KB/s): 1.1–1.5 frames per second.
 
 ## 1. Why: the old pipeline was slow on the chip, not in the stream
 

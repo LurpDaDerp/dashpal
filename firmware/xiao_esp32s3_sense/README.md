@@ -13,13 +13,14 @@ The int8 BlazeFace detector runs only to find a face.  Calibration, thresholds, 
 retention policy are unchanged.  The models and measurements: [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md).
 
 **No microSD card needed.**  Everything lives in the board's own 8 MB flash (see "Memory map" below):
-the firmware, the three models, and a 1.44 MB file system for the settings, the trip logs and the
+the firmware, the models, and a 1.44 MB file system for the settings, the trip logs and the
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
-**Frame rate (measured on the board, section 9):** 5 fps with a face in view, 2.5 fps while
-the USB viewer streams (4.4 with `--half`); 1 fps while no face is in view (the detector looks for one on every
-frame).  Firmware 2.x ran 0.07–0.1 fps.
+**Frame rate (firmware 3.2, measured on the board, section 9):** 17.4–18.0 fps with a face
+tracked (every model on: face, eyes with the eye-state head, egaze gaze, the phone-at-ear model),
+16.8–17.5 fps while the USB viewer streams (`--half`, ~1.9 viewer fps); 9.6–13 fps while no face is
+in view (the compact detector looks for one on every frame).  Firmware 2.x ran 0.07–0.1 fps.
 
 ---
 
@@ -156,6 +157,9 @@ refused. Device settings:
 | `log_features`, `serial_frames` | on, on | the feature log; the per-frame JSON on USB |
 | `buzzer_gpio` | 1 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
 | `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
+| `alert_sounds` | 1 | 1: one rhythm per kind of alert (looking away, drowsy, no face, unsafe behaviour, detection ready); 0: one per tier |
+| `behavior` | 1 | the phone-at-ear model (~1.25 Hz on core 0, only with a face): PHONE_HANDHELD, a tier-1 advisory with the "unsafe behaviour" rhythm; 0 = off |
+| `behavior_margin_q` | 32 | its hit margin in int8 logit steps: 32 strict (no false alerts on 10.8 h of held-out video), 12 balanced (higher recall; only after a shadow-mode check on your own driving) |
 
 ### Upgrading from firmware 2.7
 
@@ -274,7 +278,9 @@ screen or passenger > 3 s, at the lap / phone > 2.4 s, far sideways > 2 s (3 s f
 check), at a mirror or the instruments > 4 s; 10 s of looking away within 30 s; a face that was
 in view for 5 s then gone for 3 s (turned around, out of the camera's view: `FACE_LOST`, from 2.7,
 the warning beep until the gaze is back on the road, critical 3 s later); three phone glances
-in 30 s (advisory); eyes closed ≥ 1 s (microsleep) / ≥ 3 s (sleep); no return to the road within
+in 30 s (advisory); a handheld phone at the ear in 5 of 10 runs of the phone-at-ear model, ~8 s
+(`PHONE_HANDHELD`, advisory, firmware 3.2); eyes closed ≥ 1 s (microsleep) / ≥ 3 s (sleep; the eye
+model's eye-state head tells closed eyes from eyes looking down); no return to the road within
 3 s of a warning; a fatigue score from PERCLOS, blinks, yawns and nods (advisory at 40, warning at
 60 / 80). These are rule durations, subject to the actual frame rate described below.
 
@@ -467,24 +473,21 @@ Event timestamps use monotonic seconds since boot; `unix=-1` means no wall-clock
 Measured on the board (`replay on`: the stored test frame of a driver at the mount's size in place
 of the camera image; details in [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)):
 
-| condition | fps |
+| condition (firmware 3.2, status-line 10-s windows) | fps |
 |---|---|
-| face tracked | 5.0 |
-| face tracked, USB viewer streaming 640 × 480 (the viewer shows ~2.3 fps) | 2.5 |
-| face tracked, USB viewer streaming 320 × 240 (`view --half`) | 4.4 |
-| the viewer's camera preview (`p`; monitoring paused; 640 × 480) | the viewer shows ~3.3 fps |
-| no face in view: the detector (0.7 s) looks for one on every frame | 1.0 |
+| face tracked, every model on (3 min, 18 windows) | 17.4–18.0 |
+| face tracked, USB viewer streaming 320 × 240 (`view --half`, the viewer shows ~1.9 fps) | 16.8–17.5 |
+| no face in view: the compact detector (57 ms) on every frame | 12–13 on an empty scene; 9.6–12 when a face-like object makes the detector fire (the face model then runs and rejects it) |
+| `camcheck 650 0x82` with a face tracked: 650 of 650 live frames bit-exact | ~13 while it compares |
 
-The pipeline uses only camera frames captured while neither core runs a model and no flash write
-or JPEG encode runs (`app_config.h` `APP_CAM_FB_COUNT`, `camera_xiao.h`): the camera DMA writes the
-frame straight into PSRAM and loses bytes whenever PSRAM is busy (rows shifted, false colours; 9 of
-10 frames with the detector running).  Waiting for the next frame and reading it out (~100 ms) is
-therefore part of every frame period.  Until 2026-10-01 the capture overlapped the models: 12 fps,
-but on corrupted camera frames (the `replay on` measurements did not show it).
+The camera captures continuously into an internal-RAM ring copied to PSRAM by the GDMA, so live
+frames stay intact while both cores run their models (`docs/COMPACT_PIPELINE.md`).
 
-A lost track (the head turned away, a hand over the face) costs one detector frame, ~0.7 s, to
-find the face again.  Once the flash is full, the once-a-minute retention pass (deleting the
-oldest logs) slows that minute's frames by ~1 fps for a few seconds.  Everything is timed in seconds, so the frame rate changes what can be seen,
+A lost track (the head turned away, a hand over the face) costs one detector frame, ~0.1 s, to
+find the face again.  The flash's free-space walk (seconds on a full flash, with the flash cache
+off) now runs once after boot - when it makes room for the trip's feature log - and then only when
+the writes could have used the remaining space, at most every 15 min; before 3.2 it ran every
+minute and dropped that minute's 10-s window to 14–15 fps.  Everything is timed in seconds, so the frame rate changes what can be seen,
 not correctness.  From the scenario battery (`python tools/scenario_battery.py`):
 
 | frame rate | catches |
@@ -493,8 +496,7 @@ not correctness.  From the scenario battery (`python tools/scenario_battery.py`)
 | 1 fps | all but 1-s microsleeps (a closure must span three frames) |
 | 0.2–0.5 fps (firmware 2.x) | sustained looks away (≳ 2 frame periods), eyes closed for long, a missing driver, fatigue trends — **not** 1–3-s glances or microsleeps; no false alarms from normal driving |
 
-At 5 fps every staged behaviour is caught; the refinements that need ≥ 10–12 fps (a yawn's slow
-opening, talking rejected by openness reversals, `docs/DESIGN.md`) are not applied.
+At 17 fps every staged behaviour is caught (the scenario battery runs 5–30 fps).
 
 ## 10. Troubleshooting
 
