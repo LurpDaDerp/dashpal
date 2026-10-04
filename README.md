@@ -51,9 +51,9 @@ gap), and the gaze error against the labels is 4.8 / 4.8 / 6.0°
 (device) vs 4.8 / 4.8 / 6.0° (host) with the round-1 gaze model.  With C3, Subject03_1 on the
 board: 5.10° (host 5.10°), 3.86° after the road-centre calibration's offset (round 1: 3.92°), the
 same readiness (29.4 s) and no audible alert, as the host twin.  With R3 and the round-3
-landmark models, Subject03_1 on the board: 4.49° (host 4.50°), 3.74° after the offset, every event
-on the same frame as the host twin, ready after 32.2 s, and one LONG_GLANCE on the labelled
-off-road glance C3 missed.
+landmark models, Subject03_1 / Subject11_1 on the board: 4.49 / 6.92° (host 4.50 / 6.91°), 3.74 /
+4.94° after the offset, every event on the same frame as the host twin, ready after 32.2 / 29.2 s,
+and every audible alert on labelled off-road gaze (including the Subject03_1 glance C3 missed).
 
 ## Layout
 

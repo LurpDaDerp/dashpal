@@ -200,7 +200,8 @@ gaze: egaze: int8 eye CNN x 2 (64-value embedding per eye, scale 0.0182205, zero
   in the pipeline.
 * **Viewer**: the stream encodes only in core 0's idle time, which R3 leaves none of: while
   monitoring, the `view` window updates about once every 10 s (the pipeline keeps ≥ 16 fps).
-  `view --preview` (monitoring paused) is unaffected and remains the way to aim the mount.  A
+  `view --preview` (monitoring paused) is unaffected (10.2 viewer fps at 320 × 240, monitoring back
+  at 17.5 fps once it stops) and remains the way to aim the mount.  A
   priority boost for a starved encode was tried and dropped (0.17 viewer fps, the encode is
   fmt2jpg: esp_new_jpeg needs ~64 KB of free internal RAM, which neither 3.2 nor R3 leave).  The
   single-member fallback would give core 0 back ~10 ms a frame (C3's cost) at the accuracy above.
@@ -220,11 +221,11 @@ HIL (board's demo config.json, host twin with the same settings), R3 + new landm
 |---|---|---|---|---|
 | Subject03_1, board | **4.49° (3.74°)**; C3 5.10° (3.86°) | host 4.50° (3.75°); network gaze diff 0.66° (C3 0.83°), engine gaze 0.47°, landmarks 0.98 / 0.27 px (all / eye region), zone agreement 99.1 %, every event on the same frame (14), 1946 / 1946 frames | 32.2 s (= host; C3 29.4 s) | LONG_GLANCE at 48.6 s on the labelled off-road glance at 45.6–48.0 s that C3 missed (= host) |
 | Subject07_1, host twin | 4.92° (4.36°); C3 4.80° (4.48°) | — | 60.4 s, as C3 | LONG_GLANCE at 342.27 s (labelled off-road), C3 at 342.47 s |
-| Subject11_1, host twin | 6.91° (4.93°); C3 6.36° (4.85°) | — | 29.2 s, as C3 | LONG_GLANCE at 97.0, 408.4 and 444.47 s, all on labelled off-road gaze, + REPEATED_DISTRACTION (C3: 97.0 and 408.2 s) |
+| Subject11_1, board | 6.92° (4.94°); C3 (host) 6.36° (4.85°) | host 6.91° (4.93°); network gaze diff 0.71°, engine gaze 0.52°, landmarks 0.79 / 0.22 px, zone agreement 99.2 %, every event on the same frame (17), 2135 / 2135 frames | 29.2 s (= host, = C3) | LONG_GLANCE at 97.0, 408.4 and 444.47 s, all on labelled off-road gaze, + REPEATED_DISTRACTION (= host; C3: 97.0 and 408.2 s) |
 
 On Subject03_1 R3 removes most of C3's constant pitch offset (yaw / pitch bias −0.9 / +2.3° vs
-−0.9 / +3.1°): raw 5.10 → 4.49°, after the road-centre offset 3.86 → 3.74°.  On the host twin
-Subject07_1 / 11_1 read 4.92 / 6.91° raw (C3 4.80 / 6.36°) and 4.36 / 4.93° after the offset (C3
+−0.9 / +3.1°): raw 5.10 → 4.49°, after the road-centre offset 3.86 → 3.74°.  Subject07_1 (host
+twin) / 11_1 (board) read 4.92 / 6.92° raw (C3 4.80 / 6.36°) and 4.36 / 4.94° after the offset (C3
 4.48 / 4.85°); Subject11_1's larger raw error is a bigger pitch bias (−4.6 vs −3.8°) the calibration
 removes.  Every audible alert on the three sessions falls on labelled off-road gaze, and R3 alerts
 on each of the 4 labelled off-road glances of ≥ 2 s (C3: 3 of 4, it missed Subject03_1's); the extra
