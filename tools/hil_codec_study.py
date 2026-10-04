@@ -68,7 +68,7 @@ def main() -> int:
             res = pipe.process(raw)   # the reference: tracked on the exact frame
             info = dict(seq=i, t=m.t)
             luma, sharp = backs["raw"].image_quality(raw, res["landmarks"] if res["face"] else None)
-            r_raw = backs["raw"].step(i, m.t, res, luma, sharp, bool(res["face"]), False)
+            r_raw = backs["raw"].step(i, m.t, res, luma, sharp, bool(res["face"]), False, frame=raw)
             acc["raw"]["frames"] += 1
             if r_raw["gv"] and m.label is not None:
                 acc["raw"]["err"].append(ang_err(r_raw["gv"], m.label))
@@ -84,9 +84,10 @@ def main() -> int:
                     vres = {"face": 0, "presence": 0.0, "tracked": 0, "ran_detector": 1, "landmarks": None}
                 else:
                     img = hp.rgb565_be_to_rgb(frame)
-                    lm, pres = pipe._landmarks(img, res["roi"])
+                    lres, pres = pipe._landmarks(img, res["roi"])
+                    lm = None if lres is None else lres["landmarks"]
                     vres = {"face": int(lm is not None), "presence": pres, "tracked": res["tracked"], "ran_detector": res["ran_detector"],
-                            "landmarks": lm}
+                            "landmarks": lm, **(lres or {})}
                     if res["face"]:
                         a["pres"].append(abs(pres - res["presence"]))
                         if lm is None:
@@ -98,7 +99,7 @@ def main() -> int:
                             a["lm_iris"].append(float(d[IRIS].mean()))
                 b = backs[name_of(v)]
                 l2, s2 = b.image_quality(frame, vres["landmarks"] if vres["face"] else None)
-                r = b.step(i, m.t, vres, l2, s2, bool(vres["face"]), False)
+                r = b.step(i, m.t, vres, l2, s2, bool(vres["face"]), False, frame=frame)
                 if r["gv"] and r_raw["gv"]:
                     a["gaze_vs_raw"].append(ang_err(r["gv"], r_raw["gv"]))
                 if r["gv"] and m.label is not None:

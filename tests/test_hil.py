@@ -172,28 +172,26 @@ class TestHostBackend(unittest.TestCase):
         for k in range(len(z["landmarks"])):
             lm = z["landmarks"][k].astype(np.float32)
             face = bool(np.abs(lm[33, :2] - lm[263, :2]).sum() > 1e-6)
+            # landmarks only (the fixture has no images): no eye crops, so no egaze gaze and no behaviour run
             r = back.step(k, 0.2 * k, {"face": int(face), "tracked": int(k > 0), "ran_detector": int(k == 0), "presence": 0.95,
-                                       "landmarks": lm if face else None}, 120.0, 300.0)   # a well-lit, sharp face box
+                                       "landmarks": lm if face else None, "closed_p": [0.1, 0.7]}, 120.0, 300.0)   # a well-lit, sharp face box
             lines.append(r)
         self.assertEqual([r["seq"] for r in lines], list(range(len(lines))))
-        with_gaze = [r for r in lines if r["gv"]]
-        self.assertGreater(len(with_gaze), 150)
-        for r in with_gaze[:20]:
-            self.assertAlmostEqual(float(np.linalg.norm(r["gv"])), 1.0, places=3)
-        for key in ("q", "zone", "cal", "calp", "open", "closed", "sound", "ev", "evt", "ms", "hrel", "head", "g"):
+        self.assertTrue(all(r["gv"] is None and r["gaze_ran"] == 0 for r in lines))
+        for key in ("q", "zone", "cal", "calp", "open", "closed", "sound", "ev", "evt", "ms", "hrel", "head", "g", "cp", "bhv"):
             self.assertIn(key, lines[-1])
+        rf = next(r for r in lines if r["face"])
+        self.assertEqual(rf["cp"], [0.1, 0.7])                   # the eye model's P(closed) passes through (4 decimals)
+        self.assertEqual(rf["bhv"], [0, None, 0])                # no frame: the behaviour model never ran
         r0 = next(r for r in lines if r.get("lm"))
         lm0 = hp.decode_landmarks(r0["lm"], 800, 800)
         np.testing.assert_allclose(lm0[:, :2], z["landmarks"][r0["seq"]][:, :2], atol=1 / 32 / 800 + 1e-9)
-        self.assertGreater(sum(r["q"] == "TRACKING" for r in lines), 150)   # the fixture's frames come from many sessions: no calibration
-        # the network gaze against LBW's label: a sane error for the compact network
-        errs = [math.degrees(math.acos(min(1.0, float(np.dot(r["gv"], z["gaze"][r["seq"]] / np.linalg.norm(z["gaze"][r["seq"]]))))))
-                for r in with_gaze]
-        self.assertLess(float(np.median(errs)), 15.0)
+        self.assertGreater(sum(r["q"] in ("TRACKING", "HEAD_ONLY") for r in lines), 150)   # many sessions: no calibration
         back.reset()
         r = back.step(0, 0.0, {"face": 0, "tracked": 0, "ran_detector": 1, "presence": 0.0, "landmarks": None}, 0.0, 0.0)
         self.assertEqual(r["face"], 0)
         self.assertIsNone(r["gv"])
+        self.assertEqual(r["cp"], [None, None])
         self.assertEqual(r["q"], "LOST")
 
 
@@ -437,7 +435,12 @@ class TestTwin(unittest.TestCase):
         r1 = twin(frame, {"seq": 1, "t": 0.2, "first": 0})
         self.assertEqual((r0["face"], r0["det"], r0["trk"]), (1, 1, 0))
         self.assertEqual((r1["face"], r1["det"], r1["trk"]), (1, 0, 1))
-        self.assertIsNotNone(r1["gv"])
+        self.assertIsNotNone(r1["gv"])                           # egaze on the eye model's crops
+        self.assertAlmostEqual(float(np.linalg.norm(r1["gv"])), 1.0, places=3)
+        self.assertTrue(all(0.0 <= p < 0.2 for p in r1["cp"]), r1["cp"])   # eyes open: low P(closed)
+        self.assertEqual(r0["bhv"][0], 1)                        # the phone-at-ear model's first run (frame 0) ...
+        self.assertLess(r0["bhv"][1], 32)                        # ... below the strict margin (the device: 12 on this frame)
+        self.assertEqual(r1["bhv"], [0, None, 0])                # next run 0.8 s later
         lm = hp.decode_landmarks(r1["lm"])
         box = (lm[:, 0].max() - lm[:, 0].min()) * hp.W
         self.assertTrue(120 < box < 300, box)

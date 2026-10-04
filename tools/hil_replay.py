@@ -359,7 +359,11 @@ def summarize(rows: list[dict], label_glance_s: float = 2.0) -> dict:
     # calibration
     t0 = ts[0]
     cal_t = next((e[1] - t0 for x in R for e in x.get("evt", []) if e[0] == "CALIBRATED"), None)
-    s["calibration"] = {"time_to_calibrated_s": None if cal_t is None else round(cal_t, 2), "final": R[-1].get("cal"),
+    face_t = next((x["t"] - t0 for x in R if x.get("face")), None)
+    s["calibration"] = {"time_to_calibrated_s": None if cal_t is None else round(cal_t, 2),
+                        "first_face_s": None if face_t is None else round(face_t, 2),
+                        "calibrated_after_face_s": None if cal_t is None or face_t is None else round(cal_t - face_t, 2),
+                        "final": R[-1].get("cal"),
                         "final_progress": R[-1].get("calp"), "share_calibrated": round(float(np.mean([x.get("cal") == "CALIBRATED" for x in R])), 4),
                         "recentred": int(sum(e[0] == "RECENTRED" for x in R for e in x.get("evt", [])))}
     # events / alerts
@@ -470,7 +474,8 @@ def compare(a_path: Path, b_path: Path) -> dict:
     rep["face_agreement"] = round(float(np.mean([a == b for a, b in face])), 4)
     rep["face_only_in_a"] = int(sum(a and not b for a, b in face))
     rep["face_only_in_b"] = int(sum(b and not a for a, b in face))
-    lm_d, eye_d, gv_d, g_d, op_d, pres_d = [], [], [], [], [], []
+    lm_d, eye_d, gv_d, g_d, op_d, pres_d, cp_d, lm_same = [], [], [], [], [], [], [], []
+    bhv_ran, bhv_margin_d, bhv_fired = [], [], [0, 0]
     for s in common:
         ra, rb = A[s]["res"], B[s]["res"]
         if ra.get("face") and rb.get("face"):
@@ -480,6 +485,17 @@ def compare(a_path: Path, b_path: Path) -> dict:
                 d = np.linalg.norm((la[:, :2] - lb[:, :2]) * (hp.W, hp.H), axis=1)
                 lm_d.append(float(d.mean()))
                 eye_d.append(float(d[EYE_IDX].mean()))
+                lm_same.append(bool(ra["lm"] == rb["lm"]))
+            for pa, pb in zip(ra.get("cp") or [], rb.get("cp") or []):
+                if pa is not None and pb is not None:
+                    cp_d.append(abs(pa - pb))
+        ba, bb = ra.get("bhv"), rb.get("bhv")
+        if ba and bb:
+            bhv_ran.append(ba[0] == bb[0])
+            if ba[0] and bb[0]:
+                bhv_margin_d.append(abs(ba[1] - bb[1]))
+            bhv_fired[0] += int(ba[2])
+            bhv_fired[1] += int(bb[2])
         if ra.get("gv") and rb.get("gv"):
             gv_d.append(ang_err(ra["gv"], rb["gv"]))
         if ra.get("g") and rb.get("g") and None not in ra["g"] and None not in rb["g"]:
@@ -491,6 +507,10 @@ def compare(a_path: Path, b_path: Path) -> dict:
     rep["network_gaze_deg_diff"] = stats(gv_d)
     rep["engine_gaze_deg_diff"] = stats(g_d)
     rep["openness_abs_diff"] = stats(op_d, 4)
+    rep["landmarks_identical_frames"] = round(float(np.mean(lm_same)), 4) if lm_same else None
+    rep["closed_p_abs_diff"] = stats(cp_d, 4)
+    rep["behavior"] = {"runs_same_frames": round(float(np.mean(bhv_ran)), 4) if bhv_ran else None,
+                       "margin_abs_diff": stats(bhv_margin_d), "fired_a": bhv_fired[0], "fired_b": bhv_fired[1]}
     for key in ("closed", "zone", "cal", "sound", "q"):
         rep[f"{key}_agreement"] = round(float(np.mean([A[s]["res"].get(key) == B[s]["res"].get(key) for s in common])), 4)
     ev_a = Counter((e[0], s) for s in common for e in A[s]["res"].get("evt", []))

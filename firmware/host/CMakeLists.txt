@@ -30,10 +30,12 @@ target_include_directories(fw_pure PUBLIC ${FW_MAIN} ${CMAKE_CURRENT_SOURCE_DIR}
 target_compile_options(fw_pure PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(fw_pure PUBLIC m)
 
-# The hardware-in-the-loop replay's host twin of the back end (gazec -> front end -> dms-core -> the
-# device's result line) plus the protocol helpers (hil_proto.c) for tools/hil_twin.py and
+# The hardware-in-the-loop replay's host twin of the back end (compact detector decode, egaze head,
+# phone-at-ear crop / rule -> front end -> dms-core -> the device's result line) plus the protocol helpers (hil_proto.c) for tools/hil_twin.py and
 # tests/test_hil.py.
-add_library(hil_host SHARED ${DMS_CORE_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/hil_host.c ${FW_MAIN}/hil_proto.c ${FW_MAIN}/image_quality.c)
-target_include_directories(hil_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../components/dms_core/include ${FW_MAIN})
+add_library(hil_host SHARED ${DMS_CORE_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/hil_host.c ${FW_MAIN}/hil_proto.c ${FW_MAIN}/image_quality.c
+            ${FW_MAIN}/egaze.c ${FW_MAIN}/glue/mp_glue.c ${FW_MAIN}/glue/det_compact.c ${FW_MAIN}/bhv_preproc.c ${FW_MAIN}/bhv_rule.c)
+target_include_directories(hil_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../components/dms_core/include ${FW_MAIN} ${FW_MAIN}/glue)
+set_source_files_properties(${FW_MAIN}/egaze.c ${FW_MAIN}/glue/det_compact.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 target_compile_options(hil_host PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(hil_host PUBLIC m)
