@@ -1,16 +1,21 @@
 /* dms-core road-centre calibration: the twin of dms/calibration.py.
  *
  * Stage 1 (the smoothed-histogram MODE of straight-driving gaze, refined to the sample mean,
- * radius = clamped p85 of the main cluster), the staying-calibrated EMA, re-anchoring on the mode
- * of the recent window, posture changes (head distance / position), the camera bump, the driver
- * change after a stop, the driver baselines (open-eye EAR, neutral mouth, resting head pose) and
- * the face-shape signature ring.  Every drive starts fresh: there are no stored profiles.
+ * radius = clamped p85 of the main cluster) with its readiness rules (an early stable, confident
+ * pass after min_collect_s, the spec's 1-minute pass, the deadline after the face appeared, the
+ * plausibility test that never learns a phone / the lap as the road, and the confirmation by the
+ * full collection), the staying-calibrated EMA, re-anchoring on the mode of the recent window
+ * (gliding, re-locking a wrong centre, re-locking after a camera bump), posture changes, the camera
+ * bump (an image step at an unchanged face size and pose), the driver change after a stop or a new
+ * face, the driver baselines (open-eye EAR, lower lid, neutral mouth, resting head pose) and the
+ * face-shape signature ring.  Every drive starts fresh: there are no stored profiles.
  *
  * histogram_mode keeps numpy's arithmetic: the separable Gaussian is accumulated tap by tap in
  * the order k = -r..r into a zeroed accumulator, skipping taps outside the sub-grid, and the
  * argmax is the first maximum in row-major (pitch row, yaw column) order.  The smoothing is
  * evaluated one column at a time (every smoothed cell only depends on its own column of the
- * row-blurred grid), so only the integer count grid is stored. */
+ * row-blurred grid), so only the integer count grid is stored.  Sample subsets are index lists in
+ * the Python list order (sums are order dependent). */
 #include "dms_core_internal.h"
 #include "dms_geometry.h"
 
@@ -21,7 +26,9 @@ typedef struct {
     int n;
 } mode_result_t;
 
-enum { S_QUAL = 0, S_YAW = 1, S_PITCH = 2, S_HYAW = 3, S_HPITCH = 4 };
+enum { S_QUAL = 0, S_YAW = 1, S_PITCH = 2, S_HYAW = 3, S_HPITCH = 4, S_EAR = 5 };
+
+typedef double row6_t[6];
 
 static void grid_dims(const dms_config_t *cfg, int *ny, int *npit, int *r)
 {
@@ -49,13 +56,14 @@ static int bin_of(const dms_config_t *cfg, double y, double p, int ny, int npit,
     return 1;
 }
 
-static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, const dms_ring_t *sr, double (*samples)[5], mode_result_t *m)
+/* histogram_mode over rows[idx[0..n)] */
+static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, row6_t *rows, const int *idx, int n, mode_result_t *m)
 {
     int ny, npit, r;
     grid_dims(cfg, &ny, &npit, &r);
     int nb = 0, bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
-    for (int k = 0; k < sr->n; ++k) {
-        const double *s = samples[dms_ring_at(sr, k)];
+    for (int k = 0; k < n; ++k) {
+        const double *s = rows[idx[k]];
         int bx, by;
         if (!bin_of(cfg, s[S_YAW], s[S_PITCH], ny, npit, &bx, &by)) continue;
         if (nb == 0 || bx < bx0) bx0 = bx;
@@ -67,11 +75,11 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, const dms_rin
     if (nb == 0) return 0;
     int y0 = bx0 - r > 0 ? bx0 - r : 0, y1 = bx1 + r < ny - 1 ? bx1 + r : ny - 1;
     int p0 = by0 - r > 0 ? by0 - r : 0, p1 = by1 + r < npit - 1 ? by1 + r : npit - 1;
-    int rows = p1 - p0 + 1, cols = y1 - y0 + 1;
+    int rws = p1 - p0 + 1, cols = y1 - y0 + 1;
     unsigned short *h = c->hist;
-    memset(h, 0, (size_t)rows * cols * sizeof *h);
-    for (int k = 0; k < sr->n; ++k) {
-        const double *s = samples[dms_ring_at(sr, k)];
+    memset(h, 0, (size_t)rws * cols * sizeof *h);
+    for (int k = 0; k < n; ++k) {
+        const double *s = rows[idx[k]];
         int bx, by;
         if (bin_of(cfg, s[S_YAW], s[S_PITCH], ny, npit, &bx, &by)) h[(by - p0) * cols + (bx - y0)]++;
     }
@@ -81,7 +89,7 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, const dms_rin
     long best_flat = -1;
     double *tmp = c->col_tmp;
     for (int col = 0; col < cols; ++col) {
-        for (int row = 0; row < rows; ++row) {      /* the row blur of this column */
+        for (int row = 0; row < rws; ++row) {      /* the row blur of this column */
             double acc = 0.0;
             for (int k = -r; k <= r; ++k) {
                 int cc = col + k;
@@ -89,11 +97,11 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, const dms_rin
             }
             tmp[row] = acc;
         }
-        for (int row = 0; row < rows; ++row) {      /* then the column blur */
+        for (int row = 0; row < rws; ++row) {      /* then the column blur */
             double acc = 0.0;
             for (int k = -r; k <= r; ++k) {
                 int rr = row + k;
-                if (rr >= 0 && rr < rows) acc += w[k + r] * tmp[rr];
+                if (rr >= 0 && rr < rws) acc += w[k + r] * tmp[rr];
             }
             long flat = (long)row * cols + col;
             if (best_flat < 0 || acc > best || (acc == best && flat < best_flat)) {
@@ -107,8 +115,8 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, const dms_rin
     double peak_p = C_.pitch_lo + ((double)(p0 + row) + 0.5) * C_.bin_deg;
     double sy = 0.0, sp = 0.0;
     int n_in = 0;
-    for (int k = 0; k < sr->n; ++k) {
-        const double *s = samples[dms_ring_at(sr, k)];
+    for (int k = 0; k < n; ++k) {
+        const double *s = rows[idx[k]];
         double dy = s[S_YAW] - peak_y, dp = s[S_PITCH] - peak_p;
         if (dy * dy + dp * dp <= C_.refine_deg * C_.refine_deg) {
             sy += s[S_YAW];
@@ -118,8 +126,8 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, const dms_rin
     }
     double my = n_in ? sy / n_in : peak_y, mp = n_in ? sp / n_in : peak_p;
     int nd = 0;
-    for (int k = 0; k < sr->n; ++k) {
-        const double *s = samples[dms_ring_at(sr, k)];
+    for (int k = 0; k < n; ++k) {
+        const double *s = rows[idx[k]];
         double d = sqrt(dms_py_sq(s[S_YAW] - my) + dms_py_sq(s[S_PITCH] - mp));
         if (d <= C_.cluster_deg) c->scratch[nd++] = d;
     }
@@ -130,10 +138,32 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, const dms_rin
     }
     m->yaw = my;
     m->pitch = mp;
-    m->fraction = (double)nd / sr->n;
+    m->fraction = (double)nd / n;
     m->radius = dms_py_min(C_.radius_max_deg, dms_py_max(C_.radius_min_deg, radius));
-    m->n = sr->n;
+    m->n = n;
     return 1;
+}
+
+/* the ring's slots in logical order */
+static int ring_index(const dms_ring_t *r, int *idx)
+{
+    for (int k = 0; k < r->n; ++k) idx[k] = dms_ring_at(r, k);
+    return r->n;
+}
+
+static int in_circle(const double *s, double y, double p, double r) { return dms_py_sq(s[S_YAW] - y) + dms_py_sq(s[S_PITCH] - p) <= r * r; }
+
+/* the median of column k over rows[idx] inside the circle (y, p, r); finite_only skips NaN values */
+static double median_in(dms_calib_t *c, row6_t *rows, const int *idx, int n, int k, double y, double p, double r, int finite_only,
+                        int *n_out)
+{
+    int m = 0;
+    for (int i = 0; i < n; ++i) {
+        const double *s = rows[idx[i]];
+        if (in_circle(s, y, p, r) && (!finite_only || isfinite(s[k]))) c->scratch[m++] = s[k];
+    }
+    *n_out = m;
+    return m ? dms_median(c->scratch, m) : NAN;
 }
 
 /* ------------------------------------------------------------------ resets */
@@ -145,6 +175,7 @@ static void set_centre(dms_calib_t *c, double yaw, double pitch, double radius, 
     c->status = status;
     c->source = source;
     c->has_centre = 1;
+    c->has_glide = 0;
 }
 
 static void apply_seed(dms_calib_t *c, const dms_config_t *cfg)
@@ -162,7 +193,8 @@ static void reset_baselines(dms_calib_t *c, const dms_config_t *cfg)
     dms_ring_init(&c->ear_r, c->base_cap);
     dms_ring_init(&c->mar_r, c->base_cap);
     dms_ring_init(&c->mw_r, c->base_cap);
-    c->ear_open = c->mar_neutral = c->mouth_w_neutral = NAN;
+    dms_ring_init(&c->lid_r, c->base_cap);
+    c->ear_open = c->mar_neutral = c->mouth_w_neutral = c->lower_lid = NAN;
     c->head_yaw = c->head_pitch = NAN;
 }
 
@@ -191,12 +223,15 @@ static void reset_anchor(dms_calib_t *c)
     c->posture_since = NAN;
     c->posture_t = NAN;
     c->refine = 0;
+    c->has_far = 0;
+    c->unsettled = 0;
 }
 
 static void restart_stage1(dms_calib_t *c)
 {
     dms_ring_init(&c->samples_r, DMS_CAP_STAGE1);
     c->samples_dirty = 1;
+    c->confirming = 0;
     c->qual_s = 0.0;
     c->sample_t = NAN;
     c->last_check_qs = -1e9;
@@ -213,6 +248,7 @@ void dms_calib_reset(dms_calib_t *c, const dms_config_t *cfg)
     c->yaw = c->pitch = NAN;
     c->radius = C_.default_radius_deg;
     c->qual_s = c->fraction = 0.0;
+    c->unsettled = 0;
     reset_baselines(c, cfg);
     reset_signature(c);
     reset_motion(c);
@@ -227,6 +263,12 @@ void dms_calib_reset(dms_calib_t *c, const dms_config_t *cfg)
     dms_ring_init(&c->post_sig_r, DMS_CAP_POST_GAP);
     c->gap_stationary = c->gap_known_stop = 0;
     c->recent_iod = c->recent_bx = c->recent_by = NAN;
+    c->face_t0 = NAN;
+    c->has_glide = 0;
+    c->glide_y = c->glide_p = NAN;
+    c->centre_ear = NAN;
+    c->confirming = 0;
+    c->ready = 0;
     apply_seed(c, cfg);
 }
 
@@ -237,9 +279,31 @@ void dms_calib_force_restart(dms_calib_t *c, const dms_config_t *cfg)
     c->has_centre = 0;
     c->yaw = c->pitch = NAN;
     c->radius = C_.default_radius_deg;
+    c->has_glide = 0;
+    c->face_t0 = NAN;
+    c->centre_ear = NAN;
+    c->ready = 0;
+    c->confirming = 0;
     restart_stage1(c);
     reset_motion(c);
     apply_seed(c, cfg);
+}
+
+/* Calibration._glide_step: a re-anchored centre moves toward its target at glide_deg_per_s */
+static void glide_step(dms_calib_t *c, const dms_config_t *cfg, double dt)
+{
+    if (!c->has_glide) return;
+    double dy = c->glide_y - c->yaw, dp = c->glide_p - c->pitch;
+    double d = sqrt(dy * dy + dp * dp);
+    double step = C_.glide_deg_per_s * dt;
+    if (d <= step) {
+        c->yaw = c->glide_y;
+        c->pitch = c->glide_p;
+        c->has_glide = 0;
+    } else if (step > 0.0) {
+        c->yaw += dy * step / d;
+        c->pitch += dp * step / d;
+    }
 }
 
 /* ------------------------------------------------------------------ signature / baselines */
@@ -276,6 +340,7 @@ static void update_baselines(dms_calib_t *c, const dms_config_t *cfg, const dms_
             if (isfinite(f->ear)) c->ear_v[dms_ring_push(&c->ear_r)] = f->ear;
             if (isfinite(f->mar)) c->mar_v[dms_ring_push(&c->mar_r)] = f->mar;
             if (isfinite(f->mouth_w)) c->mw_v[dms_ring_push(&c->mw_r)] = f->mouth_w;
+            if (isfinite(f->lid)) c->lid_v[dms_ring_push(&c->lid_r)] = f->lid;
         }
     }
     if (c->ear_r.n >= 10 && (!isfinite(c->base_update_t) || f->t - c->base_update_t >= 10.0)) {
@@ -283,6 +348,7 @@ static void update_baselines(dms_calib_t *c, const dms_config_t *cfg, const dms_
         c->ear_open = ring_percentile(c, &c->ear_r, c->ear_v, C_.ear_open_percentile);
         if (c->mar_r.n >= 10) c->mar_neutral = ring_percentile(c, &c->mar_r, c->mar_v, C_.mar_neutral_percentile);
         if (c->mw_r.n >= 10) c->mouth_w_neutral = ring_percentile(c, &c->mw_r, c->mw_v, 50.0);
+        if (c->lid_r.n >= 10) c->lower_lid = ring_percentile(c, &c->lid_r, c->lid_v, 50.0);
     }
     if (f->tracking && f->frontal && f->signature && (!isfinite(c->sig_t) || f->t - c->sig_t >= 0.5)) {
         c->sig_t = f->t;
@@ -292,36 +358,96 @@ static void update_baselines(dms_calib_t *c, const dms_config_t *cfg, const dms_
     }
 }
 
-/* ------------------------------------------------------------------ Stage 1 check, EMA */
+/* ------------------------------------------------------------------ Stage 1 readiness */
+/* Calibration._stable: the modes of the older and the newer half of the samples lie within stable_deg */
+static int stable(dms_calib_t *c, const dms_config_t *cfg, const int *idx, int n, const mode_result_t *m)
+{
+    int h = n / 2;
+    if (h < 3 || n - h < 3) return 0;
+    for (int part = 0; part < 2; ++part) {
+        int lo = part ? h : 0, cnt = part ? n - h : h;
+        for (int k = 0; k < cnt; ++k) c->idx_sub[k] = idx[lo + k];
+        mode_result_t p;
+        if (!histogram_mode(c, cfg, c->samples, c->idx_sub, cnt, &p)) return 0;
+        double dy = p.yaw - m->yaw, dp = p.pitch - m->pitch;
+        if (dy * dy + dp * dp > C_.stable_deg * C_.stable_deg) return 0;
+    }
+    return 1;
+}
+
+/* Calibration._candidates: all samples, or the ones above a dominant phone / lap cluster.  Fills
+ * c->idx_cand, returns its length and replaces *m by the candidates' mode. */
+static int candidates(dms_calib_t *c, const dms_config_t *cfg, mode_result_t *m)
+{
+    int n = ring_index(&c->samples_r, c->idx_all);
+    int nu = 0;
+    for (int k = 0; k < n; ++k)
+        if (c->samples[c->idx_all[k]][S_PITCH] >= m->pitch + C_.plausible_up_deg) c->idx_sub[nu++] = c->idx_all[k];
+    memcpy(c->idx_cand, c->idx_all, (size_t)n * sizeof(int));
+    if (nu < 3 || nu < C_.plausible_share * n) return n;
+    mode_result_t mu;
+    if (!histogram_mode(c, cfg, c->samples, c->idx_sub, nu, &mu)) return n;
+    int n_em, n_eu, n_hm, n_hu;
+    double ear_m = median_in(c, c->samples, c->idx_all, n, S_EAR, m->yaw, m->pitch, m->radius, 1, &n_em);
+    double ear_u = median_in(c, c->samples, c->idx_sub, nu, S_EAR, mu.yaw, mu.pitch, mu.radius, 1, &n_eu);
+    double hp_m = median_in(c, c->samples, c->idx_all, n, S_HPITCH, m->yaw, m->pitch, m->radius, 1, &n_hm);
+    double hp_u = median_in(c, c->samples, c->idx_sub, nu, S_HPITCH, mu.yaw, mu.pitch, mu.radius, 1, &n_hu);
+    int more_open = n_em >= 3 && n_eu >= 3 && ear_u >= C_.plausible_ear_ratio * ear_m;
+    int higher = n_hm >= 3 && n_hu >= 3 && hp_u >= hp_m + C_.plausible_head_deg;
+    if (more_open || higher) {
+        memcpy(c->idx_cand, c->idx_sub, (size_t)nu * sizeof(int));
+        *m = mu;
+        return nu;
+    }
+    return n;
+}
+
+/* the resting head pose and the centre's EAR from the candidates inside the mode's circle */
+static void learn_from(dms_calib_t *c, const int *idx, int n, const mode_result_t *m)
+{
+    int k;
+    double hy = median_in(c, c->samples, idx, n, S_HYAW, m->yaw, m->pitch, m->radius, 0, &k);
+    if (k) {
+        c->head_yaw = hy;
+        c->head_pitch = median_in(c, c->samples, idx, n, S_HPITCH, m->yaw, m->pitch, m->radius, 0, &k);
+    }
+    c->centre_ear = median_in(c, c->samples, idx, n, S_EAR, m->yaw, m->pitch, m->radius, 1, &k);
+}
+
 static void check(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_t *ev)
 {
     if (c->qual_s < C_.provisional_min_s || c->samples_r.n < 3) return;
     mode_result_t m;
-    if (!histogram_mode(c, cfg, &c->samples_r, c->samples, &m)) return;
+    int n = ring_index(&c->samples_r, c->idx_all);
+    if (!histogram_mode(c, cfg, c->samples, c->idx_all, n, &m)) return;
+    int nc = candidates(c, cfg, &m);
     c->fraction = m.fraction;
+    int passed = 0;
     if (c->qual_s >= C_.collect_s && m.fraction >= C_.confidence_fraction) {
+        passed = 1;
+    } else if (c->qual_s >= C_.min_collect_s) {
+        int deadline = isfinite(c->face_t0) && t - c->face_t0 >= C_.ready_deadline_s;
+        if (m.fraction >= C_.early_fraction || (deadline && m.fraction >= C_.deadline_fraction))
+            passed = stable(c, cfg, c->idx_cand, nc, &m);
+    }
+    if (passed) {
+        double moved = c->has_centre ? sqrt(dms_py_sq(m.yaw - c->yaw) + dms_py_sq(m.pitch - c->pitch)) : 0.0;
         set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_STAGE1);
-        const dms_ring_t *sr = &c->samples_r;
-        int n = 0;
-        for (int k = 0; k < sr->n; ++k) {
-            const double *s = c->samples[dms_ring_at(sr, k)];
-            if (dms_py_sq(s[S_YAW] - m.yaw) + dms_py_sq(s[S_PITCH] - m.pitch) <= m.radius * m.radius) c->scratch[n++] = s[S_HYAW];
+        learn_from(c, c->idx_cand, nc, &m);
+        /* an early pass keeps collecting: at collect_s the full Stage 1 runs again */
+        c->confirming = c->qual_s < C_.collect_s;
+        if (!c->confirming) {
+            dms_ring_clear(&c->samples_r);
+            c->samples_dirty = 1;
         }
-        if (n) {
-            double hy = dms_median(c->scratch, n);
-            n = 0;
-            for (int k = 0; k < sr->n; ++k) {
-                const double *s = c->samples[dms_ring_at(sr, k)];
-                if (dms_py_sq(s[S_YAW] - m.yaw) + dms_py_sq(s[S_PITCH] - m.pitch) <= m.radius * m.radius) c->scratch[n++] = s[S_HPITCH];
-            }
-            c->head_yaw = hy;
-            c->head_pitch = dms_median(c->scratch, n);
-        }
-        dms_ring_clear(&c->samples_r);
-        c->samples_dirty = 1;
         c->last_ema_t = t;
         reset_anchor(c);
-        dms_ev_push(ev, DMS_EV_CALIBRATED, t, t, m.radius, "stage1", 0, 0);
+        if (!c->ready) {
+            c->ready = 1;   /* the initial calibration of this epoch: detection is ready (once) */
+            dms_ev_push(ev, DMS_EV_CALIBRATED, t, t, m.radius, "stage1", 0, 0);
+        } else {
+            dms_ev_push(ev, DMS_EV_RECENTRED, t, t, moved, "stage1", 0, 0);
+        }
         return;
     }
     if (c->qual_s >= C_.max_collect_s) {
@@ -336,6 +462,44 @@ static void check(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_
     } else if (c->qual_s >= C_.provisional_min_s && (c->source == DMS_SRC_NONE || c->source == DMS_SRC_RUNNING)) {
         set_centre(c, m.yaw, m.pitch, C_.default_radius_deg, DMS_CAL_PROVISIONAL, DMS_SRC_RUNNING);
     }
+}
+
+/* Calibration._confirm: the full Stage 1 on the whole collection after an early pass */
+static void confirm(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_t *ev)
+{
+    mode_result_t m;
+    int n = ring_index(&c->samples_r, c->idx_all);
+    if (n < 3 || !histogram_mode(c, cfg, c->samples, c->idx_all, n, &m)) {
+        c->confirming = 0;
+        dms_ring_clear(&c->samples_r);
+        c->samples_dirty = 1;
+        return;
+    }
+    int nc = candidates(c, cfg, &m);
+    if (m.fraction < C_.confidence_fraction) {
+        if (c->qual_s >= C_.max_collect_s) {
+            c->confirming = 0;
+            dms_ring_clear(&c->samples_r);
+            c->samples_dirty = 1;
+        }
+        return;
+    }
+    double dy = m.yaw - c->yaw, dp = m.pitch - c->pitch;
+    double d = sqrt(dy * dy + dp * dp);
+    set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_STAGE1);
+    int k;
+    double hy = median_in(c, c->samples, c->idx_cand, nc, S_HYAW, m.yaw, m.pitch, m.radius, 0, &k);
+    if (k) {
+        c->head_yaw = hy;
+        c->head_pitch = median_in(c, c->samples, c->idx_cand, nc, S_HPITCH, m.yaw, m.pitch, m.radius, 0, &k);
+    }
+    c->centre_ear = median_in(c, c->samples, c->idx_cand, nc, S_EAR, m.yaw, m.pitch, m.radius, 1, &k);
+    c->confirming = 0;
+    dms_ring_clear(&c->samples_r);
+    c->samples_dirty = 1;
+    c->last_ema_t = t;
+    reset_anchor(c);
+    dms_ev_push(ev, DMS_EV_RECENTRED, t, t, d, "confirm", 0, 0);
 }
 
 static void ema(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f)
@@ -374,48 +538,73 @@ static void ema(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t
 }
 
 /* ------------------------------------------------------------------ re-anchoring */
-/* the median of column k of the window samples inside the circle (y, p, r) */
-static double win_median_in(dms_calib_t *c, int k, double y, double p, double r, int *n_out)
-{
-    int n = 0;
-    for (int i = 0; i < c->win_r.n; ++i) {
-        const double *s = c->win[dms_ring_at(&c->win_r, i)];
-        if (dms_py_sq(s[S_YAW] - y) + dms_py_sq(s[S_PITCH] - p) <= r * r) c->scratch[n++] = s[k];
-    }
-    *n_out = n;
-    return dms_median(c->scratch, n);
-}
-
 static void recheck(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlist_t *ev)
 {
-    if (c->win_r.n < (int)C_.recentre_min_samples || c->qual_s - c->win_start_qs < C_.recentre_min_s) return;
+    int relock = c->unsettled;   /* after a camera bump / seat slide the post-bump window decides at any distance */
+    double min_s = relock ? C_.bump_relock_s : C_.recentre_min_s;
+    if (c->win_r.n < (int)C_.recentre_min_samples || c->qual_s - c->win_start_qs < min_s) return;
     mode_result_t m;
-    if (!histogram_mode(c, cfg, &c->win_r, c->win, &m) || m.fraction < C_.confidence_fraction) return;
+    int n = ring_index(&c->win_r, c->idx_all);
+    if (!histogram_mode(c, cfg, c->win, c->idx_all, n, &m) || m.fraction < C_.confidence_fraction) return;
     double dy = m.yaw - c->yaw, dp = m.pitch - c->pitch;
     double d = sqrt(dy * dy + dp * dp);
+    int k;
+    double ear_w = median_in(c, c->win, c->idx_all, n, S_EAR, m.yaw, m.pitch, m.radius, 1, &k);
     int posture = isfinite(c->posture_t) && t - c->posture_t <= C_.posture_hold_s;
-    double threshold = posture ? C_.recentre_posture_deg : C_.recentre_drift_deg;
-    if (c->refine) {
-        c->refine = 0;
-        threshold = dms_py_min(threshold, C_.recentre_refine_deg);
+    const char *detail;
+    if (relock) {
+        c->unsettled = 0;
+        if (d < C_.recentre_refine_deg) return;
+        detail = "bump";
+    } else {
+        if (d <= c->radius) c->has_far = 0;
+        double threshold = posture ? C_.recentre_posture_deg : C_.recentre_drift_deg;
+        if (c->refine) {
+            c->refine = 0;
+            threshold = dms_py_min(threshold, C_.recentre_refine_deg);
+        }
+        if (d < threshold) return;
+        detail = posture ? "posture" : "drift";
+        if (d > c->radius && !posture) {
+            /* a long look elsewhere was learned: re-lock when two checks agree; never DOWN to a phone / the lap */
+            double hp_w = median_in(c, c->win, c->idx_all, n, S_HPITCH, m.yaw, m.pitch, m.radius, 1, &k);
+            int lower_eyes = isfinite(ear_w) && isfinite(c->centre_ear) && ear_w * C_.plausible_ear_ratio <= c->centre_ear;
+            int lower_head = isfinite(hp_w) && isfinite(c->head_pitch) && hp_w <= c->head_pitch - C_.plausible_head_deg;
+            if (dp <= -C_.plausible_up_deg && (lower_eyes || lower_head)) {
+                c->has_far = 0;
+                return;
+            }
+            if (!c->has_far || dms_py_sq(m.yaw - c->far_y) + dms_py_sq(m.pitch - c->far_p) > C_.stable_deg * C_.stable_deg) {
+                c->has_far = 1;
+                c->far_y = m.yaw;
+                c->far_p = m.pitch;
+                return;
+            }
+            detail = "relock";
+        }
     }
-    if (d < threshold) return;
-    if (d > c->radius && !posture) return;   /* a big unexplained jump is not drift */
-    int large = d > c->radius;
-    int n;
-    double hy = win_median_in(c, S_HYAW, m.yaw, m.pitch, m.radius, &n);
-    if (n) {
+    double hy = median_in(c, c->win, c->idx_all, n, S_HYAW, m.yaw, m.pitch, m.radius, 0, &k);
+    if (k) {
         c->head_yaw = hy;
-        c->head_pitch = win_median_in(c, S_HPITCH, m.yaw, m.pitch, m.radius, &n);
+        c->head_pitch = median_in(c, c->win, c->idx_all, n, S_HPITCH, m.yaw, m.pitch, m.radius, 0, &k);
     }
-    const char *detail = posture ? "posture" : "drift";
-    if (large) {
+    if (isfinite(ear_w)) c->centre_ear = ear_w;
+    if (strcmp(detail, "posture") == 0 && d > c->radius) {
         /* the old road is off the road now: Stage 1 again, from the new mode */
         set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_PROVISIONAL, DMS_SRC_RECENTRE);
         restart_stage1(c);
         detail = "posture_large";
+    } else if (strcmp(detail, "bump") == 0 || strcmp(detail, "relock") == 0) {
+        set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_RECENTRE);   /* a wrong centre: at once */
+        c->last_ema_t = t;
+        reset_anchor(c);
+        c->refine = 1;
     } else {
-        set_centre(c, m.yaw, m.pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_RECENTRE);
+        /* drift / posture: the centre glides to the new mode */
+        set_centre(c, c->yaw, c->pitch, m.radius, DMS_CAL_CALIBRATED, DMS_SRC_RECENTRE);
+        c->has_glide = 1;
+        c->glide_y = m.yaw;
+        c->glide_p = m.pitch;
         c->last_ema_t = t;
         reset_anchor(c);
         c->refine = 1;   /* one finer check on the clean window that follows */
@@ -474,6 +663,7 @@ static void posture(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_fra
     dms_ring_clear(&c->ear_r);
     dms_ring_clear(&c->mar_r);
     dms_ring_clear(&c->mw_r);
+    dms_ring_clear(&c->lid_r);
     dms_ev_push(ev, DMS_EV_POSTURE_CHANGE, f->t, f->t - C_.posture_persist_s, ratio, "", 0, 0);
 }
 
@@ -491,7 +681,7 @@ static double motion_median(dms_calib_t *c, int k, double lo, double hi, int lo_
 
 static void bump(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev)
 {
-    if (!(f->tracking && isfinite(f->head_yaw) && isfinite(f->box_x))) return;
+    if (!(f->tracking && isfinite(f->head_yaw) && isfinite(f->box_x) && isfinite(f->iod))) return;
     if (isfinite(c->motion_t) && f->t - c->motion_t < 0.5) return;
     c->motion_t = f->t;
     double *slot = c->motion[dms_ring_push(&c->motion_r)];
@@ -500,6 +690,7 @@ static void bump(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_
     slot[2] = f->head_pitch;
     slot[3] = f->box_x;
     slot[4] = f->box_y;
+    slot[5] = f->iod;
     while (c->motion_r.n > 0 && c->motion[c->motion_r.head][0] < f->t - C_.bump_long_s - C_.bump_short_s * 2.0)
         dms_ring_pop(&c->motion_r);
     double short_s = dms_py_max(C_.bump_short_s, 3.0 * f->period);
@@ -515,34 +706,37 @@ static void bump(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_
             n_long++;
         }
     }
-    if (n_short < 3 || n_long < 4 || long_last - long_first < C_.bump_min_long_s || !c->has_centre) {
+    if (n_short < 3 || n_long < 4 || long_last - long_first < C_.bump_min_long_s) {
         c->bump_since = NAN;
         return;
     }
-    double d[4];
-    for (int k = 1; k <= 4; ++k) {
-        double ms = motion_median(c, k, s_lo, 0.0, 1);
-        d[k - 1] = ms - motion_median(c, k, l_lo, l_hi, 0);
+    double ms[5], ml[5];
+    for (int k = 1; k <= 5; ++k) {
+        ms[k - 1] = motion_median(c, k, s_lo, 0.0, 1);
+        ml[k - 1] = motion_median(c, k, l_lo, l_hi, 0);
     }
-    double dh = sqrt(d[0] * d[0] + d[1] * d[1]);
-    double kk = cfg->front_end.focal_scale * 3.14159265358979323846 / 180.0;
-    double px = kk * d[0], py = -kk * d[1];
-    double pred = sqrt(px * px + py * py);
-    double obs = sqrt(d[2] * d[2] + d[3] * d[3]);
-    double cosv = pred > 0.0 && obs > 0.0 ? (px * d[2] + py * d[3]) / (pred * obs) : 0.0;
-    if (dh >= C_.bump_head_deg && obs >= C_.bump_box_ratio * pred && cosv >= C_.bump_cos) {
+    double hy = ms[0] - ml[0], hp = ms[1] - ml[1];
+    double dh = sqrt(hy * hy + hp * hp);
+    double bx = ms[2] - ml[2], by = ms[3] - ml[3];
+    double shift = dms_degrees(sqrt(bx * bx + by * by) / cfg->front_end.focal_scale);
+    int same_size = ml[4] > 0.0 && fabs(ms[4] / ml[4] - 1.0) <= C_.bump_iod_ratio;
+    if (shift >= C_.bump_ray_deg && same_size && dh <= C_.bump_head_deg) {
         if (!isfinite(c->bump_since)) c->bump_since = f->t;
         if (f->t - c->bump_since >= C_.bump_persist_s) {
-            /* a camera rotation moves the gaze read exactly as it moves the head read */
-            double ny = c->yaw + d[0], np = c->pitch + d[1];
-            if (isfinite(c->head_yaw)) {
-                c->head_yaw += d[0];
-                c->head_pitch += d[1];
-            }
-            set_centre(c, ny, np, c->radius, DMS_CAL_PROVISIONAL, DMS_SRC_BUMP);
-            restart_stage1(c);
             reset_motion(c);
-            dms_ev_push(ev, DMS_EV_CAMERA_BUMP, f->t, f->t - C_.bump_persist_s, dh, "", 0, 0);
+            if (c->status == DMS_CAL_CALIBRATED) {
+                dms_ring_clear(&c->win_r);
+                c->win_start_qs = c->qual_s;
+                c->last_recheck_qs = c->qual_s;
+                c->refine = 0;
+                c->has_pose_ref = 0;
+                c->posture_since = NAN;
+                c->has_glide = 0;
+            } else {
+                restart_stage1(c);   /* Stage 1 learned from the old view: start again */
+            }
+            c->unsettled = 1;
+            dms_ev_push(ev, DMS_EV_CAMERA_BUMP, f->t, f->t - C_.bump_persist_s, shift, "", 0, 0);
         }
     } else {
         c->bump_since = NAN;
@@ -570,6 +764,26 @@ static double post_median(dms_calib_t *c, const double *v)
     return dms_median(c->scratch, c->post_r.n);
 }
 
+static void begin_pending(dms_calib_t *c)
+{
+    c->change_pending = 1;
+    c->post_gap_s = 0.0;
+    dms_ring_clear(&c->post_r);
+    dms_ring_clear(&c->post_sig_r);
+}
+
+void dms_calib_begin_compare(dms_calib_t *c, const dms_config_t *cfg)
+{
+    if (c->change_pending || !isfinite(c->recent_iod)) return;
+    c->has_pre_gap = 1;
+    c->pre_iod = c->recent_iod;
+    c->pre_bx = c->recent_bx;
+    c->pre_by = c->recent_by;
+    c->pre_has_sig = dms_calib_signature(c, cfg, c->pre_sig);
+    c->gap_start_t = NAN;
+    begin_pending(c);
+}
+
 static void driver_change(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev)
 {
     if (!f->face) {
@@ -594,12 +808,7 @@ static void driver_change(dms_calib_t *c, const dms_config_t *cfg, const dms_cal
         double gap = f->t - c->gap_start_t;
         c->gap_start_t = NAN;
         double need = c->gap_known_stop ? C_.change_gap_s : C_.change_gap_unknown_speed_s;
-        if (gap >= need && c->gap_stationary && c->has_pre_gap) {
-            c->change_pending = 1;
-            c->post_gap_s = 0.0;
-            dms_ring_clear(&c->post_r);
-            dms_ring_clear(&c->post_sig_r);
-        }
+        if (gap >= need && c->gap_stationary && c->has_pre_gap) begin_pending(c);
     }
     c->last_face_t = f->t;
     if (f->tracking && isfinite(f->iod)) recent_track(c, f);
@@ -633,8 +842,20 @@ static void driver_change(dms_calib_t *c, const dms_config_t *cfg, const dms_cal
 }
 
 /* ------------------------------------------------------------------ the step */
+static void push_row(double *s, double qual_s, const dms_calib_frame_t *f)
+{
+    s[S_QUAL] = qual_s;
+    s[S_YAW] = f->gaze_yaw;
+    s[S_PITCH] = f->gaze_pitch;
+    s[S_HYAW] = f->head_yaw;
+    s[S_HPITCH] = f->head_pitch;
+    s[S_EAR] = f->ear;
+}
+
 void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev)
 {
+    if (f->face && !isfinite(c->face_t0)) c->face_t0 = f->t;
+    glide_step(c, cfg, f->dt);
     update_baselines(c, cfg, f);
     driver_change(c, cfg, f, ev);
     if (c->change_pending) return;
@@ -645,25 +866,16 @@ void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_f
         c->qual_s += f->dt;
         if (!isfinite(c->sample_t) || f->t - c->sample_t >= C_.sample_interval_s) {
             c->sample_t = f->t;
-            if (c->status != DMS_CAL_CALIBRATED) {
-                double *s = c->samples[dms_ring_push(&c->samples_r)];
-                s[S_QUAL] = c->qual_s;
-                s[S_YAW] = f->gaze_yaw;
-                s[S_PITCH] = f->gaze_pitch;
-                s[S_HYAW] = f->head_yaw;
-                s[S_HPITCH] = f->head_pitch;
+            if (c->status != DMS_CAL_CALIBRATED || c->confirming) {
+                push_row(c->samples[dms_ring_push(&c->samples_r)], c->qual_s, f);
                 while (c->samples_r.n > 0 && c->samples[c->samples_r.head][S_QUAL] < c->qual_s - C_.max_collect_s)
                     dms_ring_pop(&c->samples_r);
                 c->samples_dirty = 1;
-            } else {
+            }
+            if (c->status == DMS_CAL_CALIBRATED) {
                 ema(c, cfg, f);
                 if (f->straight) {
-                    double *w = c->win[dms_ring_push(&c->win_r)];
-                    w[S_QUAL] = c->qual_s;
-                    w[S_YAW] = f->gaze_yaw;
-                    w[S_PITCH] = f->gaze_pitch;
-                    w[S_HYAW] = f->head_yaw;
-                    w[S_HPITCH] = f->head_pitch;
+                    push_row(c->win[dms_ring_push(&c->win_r)], c->qual_s, f);
                     while (c->win_r.n > 0 && c->win[c->win_r.head][S_QUAL] < c->qual_s - C_.recentre_window_s &&
                            c->win_r.n > (int)C_.recentre_min_samples)
                         dms_ring_pop(&c->win_r);
@@ -675,6 +887,7 @@ void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_f
         c->last_check_qs = c->qual_s;
         check(c, cfg, f->t, ev);
     }
+    if (c->status == DMS_CAL_CALIBRATED && c->confirming && qualifies && c->qual_s >= C_.collect_s) confirm(c, cfg, f->t, ev);
     if (c->status == DMS_CAL_CALIBRATED) {
         posture(c, cfg, f, ev);
         if (qualifies && c->qual_s - c->last_recheck_qs >= C_.recentre_interval_s) {

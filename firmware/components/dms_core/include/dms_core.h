@@ -47,6 +47,9 @@ typedef struct {
     double speed_kmh;                 /* NaN = no speed source */
     double yaw_rate_dps;              /* + = turning left; NaN unknown */
     double local_min;                 /* local minutes since midnight; NaN unknown */
+    double lower_lid_r, lower_lid_l;  /* lower-lid offset from the eye-corner line, eye widths, + = down (front end) */
+    double closed_p_r, closed_p_l;    /* eye-closure probability 0..1 of an eye model head (closed vs looking down);
+                                       * NaN = absent (the front end sets NaN: set them after dms_frontend_process) */
 } dms_input_t;
 
 typedef struct {
@@ -76,6 +79,10 @@ typedef struct {
     int zone_category;                /* dms_category_t, -1 = none */
     int calib_status, calib_source;   /* dms_calib_status_t, dms_calib_source_t */
     int calibrated;
+    int ready;                        /* the initial calibration passed (DMS_EV_CALIBRATED): every rule may alert */
+    int look_down;                    /* look-down evidence on this frame */
+    int eyes_lowered;                 /* lids lowered by a downward look (not a closure) */
+    int other_face;                   /* the face in view is not the driver's (treated as no face) */
     double centre_yaw, centre_pitch, radius, calib_progress;
     int warmup;
     double speed_kmh;

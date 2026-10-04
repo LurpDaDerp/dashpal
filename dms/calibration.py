@@ -4,12 +4,16 @@ Stage 1 (every drive): gaze samples taken while the quality is TRACKING and the 
 straight at >= 20 km/h fill a 1-deg 2-D histogram of camera-frame gaze yaw / pitch; the road
 centre is the peak of the histogram smoothed with a sigma = 2 deg Gaussian (the MODE, never the
 mean), refined to the sample mean within 4 deg of the peak; the road-centre radius is the 85th
-percentile of the sample distances inside the 15-deg main cluster, clamped to 8-15 deg; the
-calibration passes after 60 qualifying seconds once >= 70 % of the samples lie within 15 deg of
-the mode.  Until then the rules run on a provisional centre (the install seed, or the running
-mode after 15 s) with the on-road zones widened by 5 deg; after 3 min without a pass the centre is
-used in low-confidence mode and the window slides.  Every drive calibrates afresh: nothing is
-carried over from an earlier trip, and there is only ever one calibration - the current driver's.
+percentile of the sample distances inside the 15-deg main cluster, clamped to 8-15 deg.  It passes
+- CALIBRATED, emitted once per epoch: detection is READY - early (20 qualifying s, >= 80 % within
+15 deg, the modes of both halves of the collection agreeing), after 60 qualifying s at >= 70 %, or
+55 s after the face appeared with a stable mode at >= 65 %; a dominant cluster BELOW a road-like
+one (lowered lids / head: a phone) is never learned as the road; an early pass is confirmed by the
+full collection at 60 s.  Until then the rules run on a provisional centre (the install seed, or
+the running mode after 15 s) with the on-road zones widened by 5 deg; after 3 min without a pass
+the centre is used in low-confidence mode and the window slides.  Every drive calibrates afresh:
+nothing is carried over from an earlier trip, and there is only ever one calibration - the
+current driver's.
 
 Staying calibrated (the calibration never stops):
 * an EMA (tau 3 min) of straight-driving on-road samples moves the centre at most 0.5 deg per
@@ -25,9 +29,12 @@ Staying calibrated (the calibration never stops):
   posture is anchored after 45 s instead of waiting for the window to turn over; for 3 min a
   shift larger than the road radius then re-opens Stage 1 from the new mode) and re-learns the
   eye / mouth baselines;
-* a camera bump (head pose and face box shift together, as a camera rotation predicts) shifts the
-  centre by the measured rotation and restarts Stage 1; a driver change (a face gap at a stop, then
-  a different face shape or seat position) restarts everything.
+* a camera bump (the face jumps in the image at an unchanged size and head pose - a camera
+  rotation only translates the face's image) restarts the re-anchor window, widens the on-road
+  zones and re-locks the centre on the post-bump samples at any distance; a big jump of the
+  window's mode confirmed by two checks re-locks a wrong centre (never down to a phone); drift /
+  posture re-anchors glide (<= 0.5 deg/s); a driver change (a face gap at a stop, or an accepted
+  other face, then a different face shape or seat position) restarts everything.
 
 Everything the rules compare against the driver lives here too: the open-eye EAR (90th
 percentile), the neutral mouth openness and width (medians), the resting head pose and the
@@ -57,6 +64,7 @@ BASELINE_CAP = 600           # 10 min at 1 Hz
 SIGNATURE_CAP = 64
 MOTION_CAP = 160             # 80 s at 2 Hz
 POSE_CAP = 64                # posture samples (2 Hz, the last ~30 s)
+REFINE_ITER = 1              # mean-shift steps of the mode refinement (1: the spec's single refinement)
 
 
 def percentile(sorted_vals: list[float], q: float) -> float:
@@ -125,15 +133,21 @@ def histogram_mode(yaws: list[float], pitches: list[float], cfg: DmsConfig) -> M
     row, col = divmod(flat, cols)
     peak_y = c.yaw_lo + (y0 + col + 0.5) * c.bin_deg
     peak_p = c.pitch_lo + (p0 + row + 0.5) * c.bin_deg
-    sy = sp = 0.0
-    m = 0
-    for y, p in zip(yaws, pitches):
-        dy, dp = y - peak_y, p - peak_p
-        if dy * dy + dp * dp <= c.refine_deg * c.refine_deg:
-            sy += y
-            sp += p
-            m += 1
-    my, mp = (sy / m, sp / m) if m else (peak_y, peak_p)
+    # refine: the sample mean within refine_deg, re-centred REFINE_ITER times (a mean shift: the truncated
+    # mean of a short collection no longer leans toward a peak bin that sits off the cluster's centre)
+    my, mp = peak_y, peak_p
+    for _ in range(REFINE_ITER):
+        sy = sp = 0.0
+        m = 0
+        for y, p in zip(yaws, pitches):
+            dy, dp = y - my, p - mp
+            if dy * dy + dp * dp <= c.refine_deg * c.refine_deg:
+                sy += y
+                sp += p
+                m += 1
+        if not m:
+            break
+        my, mp = sy / m, sp / m
     dists: list[float] = []
     for y, p in zip(yaws, pitches):
         d = math.sqrt((y - my) ** 2 + (p - mp) ** 2)
@@ -172,6 +186,7 @@ class CalibFrame:
     stationary: bool = False
     speed_known: bool = False
     period: float = 0.0              # typical frame period
+    lid: float = math.nan            # lower-lid offset (mean of readable eyes, frontal)
 
 
 @dataclass
@@ -189,6 +204,8 @@ class CalibState:
     ear_open: float = math.nan
     mar_neutral: float = math.nan
     mouth_w_neutral: float = math.nan
+    lower_lid: float = math.nan      # on-road lower-lid offset (median)
+    unsettled: bool = False          # a camera bump / seat slide is being re-locked: on-road zones widened
 
     @property
     def calibrated(self) -> bool:
@@ -223,6 +240,11 @@ class Calibration:
         self.gap_stationary = False
         self.gap_known_stop = False
         self.recent_iod = self.recent_bx = self.recent_by = math.nan
+        self.face_t0 = math.nan          # the face's first frame of this calibration epoch (the readiness deadline)
+        self.glide: tuple[float, float] | None = None   # a re-anchored centre still gliding to (yaw, pitch)
+        self.centre_ear = math.nan       # median EAR of the samples the centre was learned from (wrong-lock test)
+        self.confirming = False          # an early Stage-1 pass waits for the full collection (collect_s)
+        self.ready = False               # CALIBRATED emitted in this epoch (detection ready)
         self._apply_seed()
 
     def _apply_seed(self) -> None:
@@ -236,7 +258,8 @@ class Calibration:
         self.ear_ring: list[float] = []
         self.mar_ring: list[float] = []
         self.mw_ring: list[float] = []
-        self.state.ear_open = self.state.mar_neutral = self.state.mouth_w_neutral = math.nan
+        self.lid_ring: list[float] = []
+        self.state.ear_open = self.state.mar_neutral = self.state.mouth_w_neutral = self.state.lower_lid = math.nan
         self.state.head_yaw = self.state.head_pitch = math.nan
 
     def reset_signature(self) -> None:
@@ -249,7 +272,8 @@ class Calibration:
         self.bump_since = math.nan
 
     def _restart_stage1(self) -> None:
-        self.samples: list[tuple[float, float, float, float, float]] = []   # (qual_s, yaw, pitch, head yaw, head pitch)
+        self.samples: list[tuple] = []   # (qual_s, yaw, pitch, head yaw, head pitch, EAR)
+        self.confirming = False
         self.state.qual_s = 0.0
         self.sample_t = math.nan
         self.last_check_qs = -1e9
@@ -269,6 +293,8 @@ class Calibration:
         self.posture_since = math.nan
         self.posture_t = math.nan
         self.refine = False              # the next check follows a re-anchor: a clean window, a finer threshold
+        self.far: tuple[float, float] | None = None   # a far window mode seen by the last check (re-lock candidate)
+        self.state.unsettled = False
 
     def force_restart(self) -> None:
         """Manual recalibration (button long press / app): Stage 1 from scratch, baselines kept."""
@@ -276,6 +302,11 @@ class Calibration:
         self.state.status, self.state.source, self.state.has_centre = NONE, "none", False
         self.state.yaw = self.state.pitch = math.nan
         self.state.radius = self.cfg.calibration.default_radius_deg
+        self.glide = None
+        self.face_t0 = math.nan
+        self.centre_ear = math.nan
+        self.ready = False
+        self.confirming = False
         self._restart_stage1()
         self.reset_motion()
         self._apply_seed()
@@ -283,6 +314,23 @@ class Calibration:
     def _set_centre(self, yaw: float, pitch: float, radius: float, status: str, source: str) -> None:
         s = self.state
         s.yaw, s.pitch, s.radius, s.status, s.source, s.has_centre = yaw, pitch, radius, status, source, True
+        self.glide = None
+
+    def _glide_step(self, dt: float) -> None:
+        """Move a re-anchored centre toward its target at glide_deg_per_s (no jump in the zone map)."""
+
+        if self.glide is None:
+            return
+        s = self.state
+        dy, dp = self.glide[0] - s.yaw, self.glide[1] - s.pitch
+        d = math.sqrt(dy * dy + dp * dp)
+        step = self.cfg.calibration.glide_deg_per_s * dt
+        if d <= step:
+            s.yaw, s.pitch = self.glide
+            self.glide = None
+        elif step > 0.0:
+            s.yaw += dy * step / d
+            s.pitch += dp * step / d
 
     # ------------------------------------------------------------------ signature / baselines
     def signature(self) -> list[float] | None:
@@ -302,7 +350,7 @@ class Calibration:
             if on_road:
                 self.base_t = f.t
                 cap = self.cfg.drowsiness.ear_open_window
-                for ring, v in ((self.ear_ring, f.ear), (self.mar_ring, f.mar), (self.mw_ring, f.mouth_w)):
+                for ring, v in ((self.ear_ring, f.ear), (self.mar_ring, f.mar), (self.mw_ring, f.mouth_w), (self.lid_ring, f.lid)):
                     if math.isfinite(v):
                         ring.append(v)
                         if len(ring) > cap:
@@ -314,6 +362,8 @@ class Calibration:
                 s.mar_neutral = percentile(sorted(self.mar_ring), c.mar_neutral_percentile)
             if len(self.mw_ring) >= 10:
                 s.mouth_w_neutral = percentile(sorted(self.mw_ring), 50.0)
+            if len(self.lid_ring) >= 10:
+                s.lower_lid = percentile(sorted(self.lid_ring), 50.0)
         if f.tracking and f.frontal and f.signature is not None and (not math.isfinite(self.sig_t) or f.t - self.sig_t >= 0.5):
             self.sig_t = f.t
             self.sig_ring.append((f.t, list(f.signature)))
@@ -325,6 +375,9 @@ class Calibration:
         events: list[Event] = []
         c = self.cfg.calibration
         s = self.state
+        if f.face and not math.isfinite(self.face_t0):
+            self.face_t0 = f.t
+        self._glide_step(f.dt)
         self._update_baselines(f)
         events.extend(self._driver_change(f))
         if self.change_pending:
@@ -336,20 +389,22 @@ class Calibration:
             s.qual_s += f.dt
             if not math.isfinite(self.sample_t) or f.t - self.sample_t >= c.sample_interval_s:
                 self.sample_t = f.t
-                if s.status != CALIBRATED:
-                    self.samples.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch))
+                if s.status != CALIBRATED or self.confirming:
+                    self.samples.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch, f.ear))
                     while self.samples and (self.samples[0][0] < s.qual_s - c.max_collect_s or len(self.samples) > STAGE1_CAP):
                         del self.samples[0]
-                else:
+                if s.status == CALIBRATED:
                     self._ema(f)
                     if f.straight:
-                        self.win.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch))
+                        self.win.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch, f.ear))
                         while self.win and ((self.win[0][0] < s.qual_s - c.recentre_window_s and len(self.win) > c.recentre_min_samples)
                                             or len(self.win) > STAGE1_CAP):
                             del self.win[0]
         if s.status != CALIBRATED and qualifies and s.qual_s - self.last_check_qs >= c.check_interval_s:
             self.last_check_qs = s.qual_s
             events.extend(self._check(f.t))
+        if s.status == CALIBRATED and self.confirming and qualifies and s.qual_s >= c.collect_s:
+            events.extend(self._confirm(f.t))
         if s.status == CALIBRATED:
             events.extend(self._posture(f))
             if qualifies and s.qual_s - self.last_recheck_qs >= c.recentre_interval_s:
@@ -369,19 +424,41 @@ class Calibration:
         m = histogram_mode([x[1] for x in self.samples], [x[2] for x in self.samples], self.cfg)
         if m is None:
             return []
+        cand, m = self._candidates(self.samples, m)
         s.fraction = m.fraction
         events: list[Event] = []
+        # readiness: a confident mode that is stable over the collection (the driver may look away, at
+        # the phone or the mirrors early on), the spec's 1-minute pass, or - at the deadline after the
+        # face appeared - a stable mode with a looser share
+        passed = False
         if s.qual_s >= c.collect_s and m.fraction >= c.confidence_fraction:
+            passed = True
+        elif s.qual_s >= c.min_collect_s:
+            deadline = math.isfinite(self.face_t0) and t - self.face_t0 >= c.ready_deadline_s
+            if m.fraction >= c.early_fraction or (deadline and m.fraction >= c.deadline_fraction):
+                passed = self._stable(cand, m)
+        if passed:
+            moved = math.sqrt((m.yaw - s.yaw) ** 2 + (m.pitch - s.pitch) ** 2) if s.has_centre else 0.0
             self._set_centre(m.yaw, m.pitch, m.radius, CALIBRATED, "stage1")
-            yaws = [x[3] for x in self.samples if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
-            pits = [x[4] for x in self.samples if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
+            yaws = [x[3] for x in cand if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
+            pits = [x[4] for x in cand if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
             if yaws:
                 s.head_yaw, s.head_pitch = median(yaws), median(pits)
-            self.samples = []
+            ears = [x[5] for x in cand if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius and math.isfinite(x[5])]
+            self.centre_ear = median(ears) if ears else math.nan
+            # an early pass keeps collecting: at collect_s the full Stage 1 runs again and confirms / refines it
+            self.confirming = s.qual_s < c.collect_s
+            if not self.confirming:
+                self.samples = []
             self.last_ema_t = t
             self._reset_anchor()
-            events.append(Event(EventType.CALIBRATED, t, t, value=m.radius, detail=s.source,
-                                extra={"yaw": round(m.yaw, 2), "pitch": round(m.pitch, 2), "fraction": round(m.fraction, 3)}))
+            extra = {"yaw": round(m.yaw, 2), "pitch": round(m.pitch, 2), "fraction": round(m.fraction, 3)}
+            if not self.ready:
+                # the initial calibration of this epoch: detection is ready (once - never on a re-anchor)
+                self.ready = True
+                events.append(Event(EventType.CALIBRATED, t, t, value=m.radius, detail=s.source, extra=extra))
+            else:
+                events.append(Event(EventType.RECENTRED, t, t, value=moved, detail="stage1", extra=extra))
             return events
         if s.qual_s >= c.max_collect_s:
             if not self.low_conf_emitted:
@@ -394,6 +471,78 @@ class Calibration:
         elif s.qual_s >= c.provisional_min_s and s.source in ("none", "running"):
             self._set_centre(m.yaw, m.pitch, c.default_radius_deg, PROVISIONAL, "running")
         return events
+
+    def _confirm(self, t: float) -> list[Event]:
+        """The full Stage 1 on the whole collection after an early pass: the centre moves to its mode
+        (a short collection's mode is ~1-2 deg off; a long look elsewhere early on is corrected)."""
+
+        c = self.cfg.calibration
+        s = self.state
+        m = histogram_mode([x[1] for x in self.samples], [x[2] for x in self.samples], self.cfg) if len(self.samples) >= 3 else None
+        if m is None:
+            self.confirming, self.samples = False, []
+            return []
+        cand, m = self._candidates(self.samples, m)
+        if m.fraction < c.confidence_fraction:
+            if s.qual_s >= c.max_collect_s:
+                self.confirming, self.samples = False, []
+            return []
+        dy, dp = m.yaw - s.yaw, m.pitch - s.pitch
+        d = math.sqrt(dy * dy + dp * dp)
+        self._set_centre(m.yaw, m.pitch, m.radius, CALIBRATED, "stage1")
+        r2 = m.radius * m.radius
+        inside = [x for x in cand if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= r2]
+        if inside:
+            s.head_yaw, s.head_pitch = median([x[3] for x in inside]), median([x[4] for x in inside])
+        ears = [x[5] for x in inside if math.isfinite(x[5])]
+        self.centre_ear = median(ears) if ears else math.nan
+        self.confirming, self.samples = False, []
+        self.last_ema_t = t
+        self._reset_anchor()
+        return [Event(EventType.RECENTRED, t, t, value=d, detail="confirm",
+                      extra={"dyaw": round(dy, 2), "dpitch": round(dp, 2), "fraction": round(m.fraction, 3)})]
+
+    def _stable(self, samples: list, m: ModeResult) -> bool:
+        """The modes of the older and the newer half of the samples both lie within stable_deg of the
+        mode: a driver who looked at the phone first and at the road later is not calibrated on
+        either half alone."""
+
+        c = self.cfg.calibration
+        h = len(samples) // 2
+        if h < 3 or len(samples) - h < 3:
+            return False
+        for part in (samples[:h], samples[h:]):
+            p = histogram_mode([x[1] for x in part], [x[2] for x in part], self.cfg)
+            if p is None:
+                return False
+            dy, dp = p.yaw - m.yaw, p.pitch - m.pitch
+            if dy * dy + dp * dp > c.stable_deg * c.stable_deg:
+                return False
+        return True
+
+    def _candidates(self, samples: list, m: ModeResult) -> tuple[list, ModeResult]:
+        """The samples the road centre is learned from and their mode: all of them, or - when a cluster
+        ABOVE the dominant one holds a fair share and has more open eyes or a higher head (the road
+        seen past a phone in the lap / hand) - the samples above it.  Looking down lowers the lids and
+        the head; the dominant cluster is then never learned as the road."""
+
+        c = self.cfg.calibration
+        upper = [x for x in samples if x[2] >= m.pitch + c.plausible_up_deg]
+        if len(upper) < 3 or len(upper) < c.plausible_share * len(samples):
+            return samples, m
+        mu = histogram_mode([x[1] for x in upper], [x[2] for x in upper], self.cfg)
+        if mu is None:
+            return samples, m
+        r2m, r2u = m.radius * m.radius, mu.radius * mu.radius
+        ear_m = [x[5] for x in samples if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= r2m and math.isfinite(x[5])]
+        ear_u = [x[5] for x in upper if (x[1] - mu.yaw) ** 2 + (x[2] - mu.pitch) ** 2 <= r2u and math.isfinite(x[5])]
+        hp_m = [x[4] for x in samples if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= r2m and math.isfinite(x[4])]
+        hp_u = [x[4] for x in upper if (x[1] - mu.yaw) ** 2 + (x[2] - mu.pitch) ** 2 <= r2u and math.isfinite(x[4])]
+        more_open = len(ear_m) >= 3 and len(ear_u) >= 3 and median(ear_u) >= c.plausible_ear_ratio * median(ear_m)
+        higher = len(hp_m) >= 3 and len(hp_u) >= 3 and median(hp_u) >= median(hp_m) + c.plausible_head_deg
+        if more_open or higher:
+            return upper, mu
+        return samples, m
 
     def _ema(self, f: CalibFrame) -> None:
         c = self.cfg.calibration
@@ -432,38 +581,74 @@ class Calibration:
 
         c = self.cfg.calibration
         s = self.state
-        if len(self.win) < c.recentre_min_samples or s.qual_s - self.win_start_qs < c.recentre_min_s:
+        relock = s.unsettled          # after a camera bump / seat slide the post-bump window decides at any distance
+        min_s = c.bump_relock_s if relock else c.recentre_min_s
+        if len(self.win) < c.recentre_min_samples or s.qual_s - self.win_start_qs < min_s:
             return []
         m = histogram_mode([x[1] for x in self.win], [x[2] for x in self.win], self.cfg)
         if m is None or m.fraction < c.confidence_fraction:
             return []
         dy, dp = m.yaw - s.yaw, m.pitch - s.pitch
         d = math.sqrt(dy * dy + dp * dp)
+        r2 = m.radius * m.radius
+        inside = [x for x in self.win if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= r2]
+        ears = [x[5] for x in inside if math.isfinite(x[5])]
+        ear_w = median(ears) if ears else math.nan
         posture = math.isfinite(self.posture_t) and t - self.posture_t <= c.posture_hold_s
-        threshold = c.recentre_posture_deg if posture else c.recentre_drift_deg
-        if self.refine:
-            self.refine = False
-            threshold = min(threshold, c.recentre_refine_deg)
-        if d < threshold:
-            return []
-        if d > s.radius and not posture:
-            return []      # a big unexplained jump is not drift: the EMA / the bump test / a restart handle it
-        large = d > s.radius
-        yaws = [x[3] for x in self.win if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
-        pits = [x[4] for x in self.win if (x[1] - m.yaw) ** 2 + (x[2] - m.pitch) ** 2 <= m.radius * m.radius]
+        if relock:
+            s.unsettled = False
+            if d < c.recentre_refine_deg:
+                return []
+            detail = "bump"
+        else:
+            if d <= s.radius:
+                self.far = None
+            threshold = c.recentre_posture_deg if posture else c.recentre_drift_deg
+            if self.refine:
+                self.refine = False
+                threshold = min(threshold, c.recentre_refine_deg)
+            if d < threshold:
+                return []
+            detail = "posture" if posture else "drift"
+            if d > s.radius and not posture:
+                # a big jump: the centre was learned on a long look elsewhere (a junction, a phone) and the
+                # driver has looked at the road since - re-locked when two checks in a row agree on it.  A
+                # move DOWN to lowered lids / a lowered head (a phone, the lap) is never a re-lock.
+                hps = [x[4] for x in inside if math.isfinite(x[4])]
+                hp_w = median(hps) if hps else math.nan
+                lower_eyes = math.isfinite(ear_w) and math.isfinite(self.centre_ear) and ear_w * c.plausible_ear_ratio <= self.centre_ear
+                lower_head = math.isfinite(hp_w) and math.isfinite(s.head_pitch) and hp_w <= s.head_pitch - c.plausible_head_deg
+                if dp <= -c.plausible_up_deg and (lower_eyes or lower_head):
+                    self.far = None
+                    return []
+                if self.far is None or (m.yaw - self.far[0]) ** 2 + (m.pitch - self.far[1]) ** 2 > c.stable_deg * c.stable_deg:
+                    self.far = (m.yaw, m.pitch)
+                    return []
+                detail = "relock"
+        yaws = [x[3] for x in inside]
+        pits = [x[4] for x in inside]
         if yaws:
             s.head_yaw, s.head_pitch = median(yaws), median(pits)
-        detail = "posture" if posture else "drift"
-        if large:
+        if math.isfinite(ear_w):
+            self.centre_ear = ear_w
+        if detail == "posture" and d > s.radius:
             # the driver moved so much that the old road is off the road: Stage 1 again, from the new mode
             self._set_centre(m.yaw, m.pitch, m.radius, PROVISIONAL, "recentre")
             self._restart_stage1()
             detail = "posture_large"
-        else:
+        elif detail in ("bump", "relock"):
+            # a wrong centre is corrected at once
             self._set_centre(m.yaw, m.pitch, m.radius, CALIBRATED, "recentre")
             self.last_ema_t = t
             self._reset_anchor()
-            self.refine = detail == "drift" or detail == "posture"   # one finer check on the clean window that follows
+            self.refine = True
+        else:
+            # drift / posture: the centre glides to the new mode (no jump in the zone map)
+            self._set_centre(s.yaw, s.pitch, m.radius, CALIBRATED, "recentre")
+            self.glide = (m.yaw, m.pitch)
+            self.last_ema_t = t
+            self._reset_anchor()
+            self.refine = True          # one finer check on the clean window that follows
         return [Event(EventType.RECENTRED, t, t, value=d, detail=detail,
                       extra={"dyaw": round(dy, 2), "dpitch": round(dp, 2), "fraction": round(m.fraction, 3)})]
 
@@ -507,49 +692,57 @@ class Calibration:
         self.posture_t = f.t
         self.win = []
         self.win_start_qs = s.qual_s
-        self.ear_ring, self.mar_ring, self.mw_ring = [], [], []
+        self.ear_ring, self.mar_ring, self.mw_ring, self.lid_ring = [], [], [], []
         return [Event(EventType.POSTURE_CHANGE, f.t, f.t - c.posture_persist_s, value=med[0] / r[0],
                       extra={"dbox": round(math.sqrt(bx * bx + by * by), 4)})]
 
     # ------------------------------------------------------------------ camera bump
     def _bump(self, f: CalibFrame) -> list[Event]:
+        """A camera bump / re-aim (or a seat slide): the face jumps in the image at an unchanged size
+        and head pose.  The centre is then re-locked on the samples after the step (any distance),
+        with the on-road zones widened meanwhile, instead of trusting the old one."""
+
         c = self.cfg.calibration
         s = self.state
-        if not (f.tracking and math.isfinite(f.head_yaw) and math.isfinite(f.box_x)):
+        if not (f.tracking and math.isfinite(f.head_yaw) and math.isfinite(f.box_x) and math.isfinite(f.iod)):
             return []
         if math.isfinite(self.motion_t) and f.t - self.motion_t < 0.5:
             return []
         self.motion_t = f.t
-        self.motion.append((f.t, f.head_yaw, f.head_pitch, f.box_x, f.box_y))
+        self.motion.append((f.t, f.head_yaw, f.head_pitch, f.box_x, f.box_y, f.iod))
         while self.motion and (self.motion[0][0] < f.t - c.bump_long_s - c.bump_short_s * 2.0 or len(self.motion) > MOTION_CAP):
             del self.motion[0]
         short_s = max(c.bump_short_s, 3.0 * f.period)
         short = [m for m in self.motion if m[0] > f.t - short_s]
         long_ = [m for m in self.motion if f.t - short_s - c.bump_long_s <= m[0] <= f.t - short_s]
-        if len(short) < 3 or len(long_) < 4 or long_[-1][0] - long_[0][0] < c.bump_min_long_s or not s.has_centre:
+        if len(short) < 3 or len(long_) < 4 or long_[-1][0] - long_[0][0] < c.bump_min_long_s:
             self.bump_since = math.nan
             return []
-        d = [median([m[k] for m in short]) - median([m[k] for m in long_]) for k in (1, 2, 3, 4)]
-        dh = math.sqrt(d[0] * d[0] + d[1] * d[1])
-        k = self.cfg.front_end.focal_scale * math.pi / 180.0
-        px, py = k * d[0], -k * d[1]
-        pred = math.sqrt(px * px + py * py)
-        obs = math.sqrt(d[2] * d[2] + d[3] * d[3])
-        cos = (px * d[2] + py * d[3]) / (pred * obs) if pred > 0.0 and obs > 0.0 else 0.0
-        if dh >= c.bump_head_deg and obs >= c.bump_box_ratio * pred and cos >= c.bump_cos:
+        ms = [median([m[k] for m in short]) for k in (1, 2, 3, 4, 5)]
+        ml = [median([m[k] for m in long_]) for k in (1, 2, 3, 4, 5)]
+        hy, hp = ms[0] - ml[0], ms[1] - ml[1]
+        dh = math.sqrt(hy * hy + hp * hp)
+        bx, by = ms[2] - ml[2], ms[3] - ml[3]
+        shift = math.degrees(math.sqrt(bx * bx + by * by) / self.cfg.front_end.focal_scale)
+        same_size = ml[4] > 0.0 and abs(ms[4] / ml[4] - 1.0) <= c.bump_iod_ratio
+        if shift >= c.bump_ray_deg and same_size and dh <= c.bump_head_deg:
             if not math.isfinite(self.bump_since):
                 self.bump_since = f.t
             if f.t - self.bump_since >= c.bump_persist_s:
-                # a camera rotation moves the gaze read exactly as it moves the head read
-                ny, np_ = s.yaw + d[0], s.pitch + d[1]
-                if math.isfinite(s.head_yaw):
-                    s.head_yaw += d[0]
-                    s.head_pitch += d[1]
-                self._set_centre(ny, np_, s.radius, PROVISIONAL, "bump")
-                self._restart_stage1()
                 self.reset_motion()
-                return [Event(EventType.CAMERA_BUMP, f.t, f.t - c.bump_persist_s, value=dh,
-                              extra={"dyaw": round(d[0], 2), "dpitch": round(d[1], 2)})]
+                if s.status == CALIBRATED:
+                    self.win = []
+                    self.win_start_qs = s.qual_s
+                    self.last_recheck_qs = s.qual_s
+                    self.refine = False
+                    self.pose_ref = None
+                    self.posture_since = math.nan
+                    self.glide = None
+                else:
+                    self._restart_stage1()      # Stage 1 learned from the old view: start again
+                s.unsettled = True
+                return [Event(EventType.CAMERA_BUMP, f.t, f.t - c.bump_persist_s, value=shift,
+                              extra={"dx": round(bx, 4), "dy": round(by, 4), "dhead": round(dh, 2)})]
         else:
             self.bump_since = math.nan
         return []
@@ -608,6 +801,18 @@ class Calibration:
                     events.append(Event(EventType.DRIVER_CHANGE, f.t, f.t - self.post_gap_s, value=dist if math.isfinite(dist) else 0.0,
                                         detail="+".join(reasons)))
         return events
+
+    def begin_compare(self) -> None:
+        """A different face took over the view (the engine's other-face test): compare it with the
+        driver's as after a stop - a DRIVER_CHANGE follows when seat, position or face shape differ."""
+
+        if self.change_pending or not math.isfinite(self.recent_iod):
+            return
+        self.pre_gap = (self.recent_iod, self.recent_bx, self.recent_by, self.signature())
+        self.gap_start_t = math.nan
+        self.change_pending = True
+        self.post_gap_s = 0.0
+        self.post_iod, self.post_bx, self.post_by, self.post_sig = [], [], [], []
 
     def _recent_track(self, f: CalibFrame) -> None:
         """Slow EMA (tau 10 s) of the tracked face geometry: the pre-gap reference of the driver-change test."""

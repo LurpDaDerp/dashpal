@@ -16,6 +16,12 @@ static void reset_episode(dms_drowsiness_t *d)
     d->ep_start = 0.0;
     d->deep_frames = 0;
     d->fired[0] = d->fired[1] = d->fired[2] = 0;
+    d->lowered = 0;
+    d->ep_kind = DMS_EP_NONE;
+    d->ep_t0 = 0.0;
+    d->ep_frames = 0;
+    d->ep_ld_frames = 0;
+    d->ep_ld_last = 0.0;
 }
 
 static void reset_yawn(dms_drowsiness_t *d)
@@ -45,6 +51,7 @@ void dms_drowsiness_reset(dms_drowsiness_t *d, const dms_config_t *cfg)
     d->yawn_active = 0;
     d->mouth_ratio = NAN;
     d->closed_frac = D_.closed_ear_prior;
+    d->last_p = NAN;
     dms_ring_init(&d->closed_mins_r, DMS_CAP_CLOSED_MINS);
     reset_episode(d);
     dms_ring_init(&d->blinks_r, DMS_CAP_BLINKS);
@@ -94,6 +101,131 @@ static void microsleep(dms_drowsiness_t *d, const dms_config_t *cfg, double t, d
     }
 }
 
+/* --- episode bookkeeping shared by both paths (drowsiness.py _start / _continue / _end) */
+static void ep_start(dms_drowsiness_t *d, const dms_eye_view_t *v, double raw, double open_b, int kind, int deep)
+{
+    d->closed = 1;
+    d->lowered = 0;
+    d->closure_s = v->dt;
+    d->closed_frames = 1;
+    d->deep_frames = deep ? 1 : 0;
+    d->ep_look_down = v->look_down;
+    d->ep_min_ratio = raw / open_b;
+    d->fired[0] = d->fired[1] = d->fired[2] = 0;
+    d->ep_start = v->t - v->dt;
+    d->ep_kind = kind;
+    d->ep_t0 = v->t;
+    d->ep_frames = 1;
+    d->ep_ld_frames = v->look_down ? 1 : 0;
+    d->ep_ld_last = v->look_down ? v->t : -1e9;
+}
+
+static void ep_continue(dms_drowsiness_t *d, const dms_eye_view_t *v, double raw, double open_b, int deep)
+{
+    d->closure_s += v->dt;
+    d->closed_frames++;
+    if (deep) d->deep_frames++;
+    double r = raw / open_b;
+    if (r < d->ep_min_ratio) d->ep_min_ratio = r;
+}
+
+static void ep_end(dms_drowsiness_t *d, const dms_config_t *cfg, const dms_eye_view_t *v)
+{
+    double dur = d->closure_s;
+    if (d->ep_kind != DMS_EP_LOWERED && dur >= D_.min_blink_s && d->closed_frames >= need_frames(cfg, v->period)) {
+        int i = dms_ring_push(&d->blinks_r);
+        d->blinks[i][0] = v->t;
+        d->blinks[i][1] = dur;
+        i = dms_ring_push(&d->new_blinks_r);
+        d->new_blinks[i][0] = v->t;
+        d->new_blinks[i][1] = dur;
+        int fps_ok = v->period > 0.0 && 1.0 / v->period >= cfg->timing.blink_stats_min_fps;
+        if (fps_ok && dur < D_.microsleep_s && !d->ep_look_down && d->ep_ld_frames == 0) {
+            d->closed_mins[dms_ring_push(&d->closed_mins_r)] = d->ep_min_ratio;
+            int m = d->closed_mins_r.n;
+            if (m >= D_.closed_learn_count) {
+                double srt[DMS_CAP_CLOSED_MINS];
+                for (int k = 0; k < m; ++k) srt[k] = d->closed_mins[dms_ring_at(&d->closed_mins_r, k)];
+                dms_sort(srt, m);
+                double med = m % 2 ? srt[m / 2] : 0.5 * (srt[m / 2 - 1] + srt[m / 2]);
+                d->closed_frac = dms_py_min(D_.closed_ear_max, dms_py_max(D_.closed_ear_min, med));
+            }
+        }
+    }
+    reset_episode(d);
+}
+
+/* an eye-closure probability is present: it separates a closure from lids lowered by a downward look */
+static void eyes_prob(dms_drowsiness_t *d, const dms_config_t *cfg, const dms_eye_view_t *v, double combined, double raw,
+                      double open_b)
+{
+    double p = v->closed_p;
+    if (d->ep_kind != DMS_EP_CLOSED) {
+        double enter = v->look_down ? D_.look_down_openness : D_.open_openness;
+        if (p >= D_.closed_prob && combined < enter)
+            ep_start(d, v, raw, open_b, DMS_EP_CLOSED, p >= D_.deep_prob);
+        else
+            d->lowered = v->look_down && combined < D_.closed_openness;
+        return;
+    }
+    double leave = d->ep_look_down ? D_.look_down_open_openness : D_.open_openness;
+    if (p < D_.open_prob || combined > leave) {
+        ep_end(d, cfg, v);
+        d->lowered = v->look_down && combined < D_.closed_openness;
+        return;
+    }
+    ep_continue(d, v, raw, open_b, p >= D_.deep_prob);
+    d->ep_look_down = d->ep_look_down || v->look_down;
+}
+
+/* openness alone: a low-lid episode is classified over its onset window (drowsiness.py _eyes_ear) */
+static void eyes_ear(dms_drowsiness_t *d, const dms_config_t *cfg, const dms_eye_view_t *v, double combined, double raw,
+                     double open_b)
+{
+    int deep = combined < D_.perclos_openness;
+    if (d->ep_kind == DMS_EP_NONE) {
+        if (combined < D_.closed_openness) ep_start(d, v, raw, open_b, DMS_EP_PENDING, deep);
+        return;
+    }
+    if (combined > D_.open_openness) {
+        ep_end(d, cfg, v);
+        return;
+    }
+    if (v->look_down) d->ep_ld_last = v->t;
+    if (d->ep_kind == DMS_EP_PENDING) {
+        d->ep_frames++;
+        if (v->look_down) d->ep_ld_frames++;
+        ep_continue(d, v, raw, open_b, deep);
+        if (v->t - d->ep_t0 >= D_.look_down_onset_s && d->ep_frames >= 2) {
+            if (d->ep_ld_frames >= D_.look_down_share * d->ep_frames) {
+                d->ep_kind = DMS_EP_LOWERED;
+                d->closed = 0;
+                d->lowered = 1;
+                d->closure_s = 0.0;
+                d->closed_frames = 0;
+                d->deep_frames = 0;
+            } else {
+                d->ep_kind = DMS_EP_CLOSED;
+                d->ep_look_down = 0;
+            }
+        }
+    } else if (d->ep_kind == DMS_EP_CLOSED) {
+        ep_continue(d, v, raw, open_b, deep);
+    } else if (v->t - d->ep_ld_last >= D_.look_down_onset_s) {
+        /* the lids stayed low after the look-down evidence ended: from then on it is a closure */
+        d->ep_kind = DMS_EP_CLOSED;
+        d->closed = 1;
+        d->lowered = 0;
+        d->ep_start = d->ep_ld_last;
+        d->closure_s = v->t - d->ep_ld_last;
+        d->closed_frames = 1;
+        d->deep_frames = deep ? 1 : 0;
+        d->fired[0] = d->fired[1] = d->fired[2] = 0;
+        d->ep_look_down = 0;
+        d->ep_min_ratio = raw / open_b;
+    }
+}
+
 void dms_drowsiness_eyes(dms_drowsiness_t *d, const dms_config_t *cfg, const dms_eye_view_t *v,
                          const dms_context_t *ctx, dms_evlist_t *ev)
 {
@@ -130,57 +262,18 @@ void dms_drowsiness_eyes(dms_drowsiness_t *d, const dms_config_t *cfg, const dms
     d->readable = isfinite(combined);
     d->openness = combined;
     d->look_down = v->look_down;
+    d->last_p = v->closed_p;
     if (v->quality != DMS_Q_TRACKING || !d->readable || v->gap_reset) {
         reset_episode(d);
         return;
     }
-    double enter = v->look_down ? D_.look_down_openness : D_.closed_openness;
-    double leave = v->look_down ? D_.look_down_open_openness : D_.open_openness;
-    double deep = v->look_down ? D_.look_down_openness : D_.perclos_openness;
-    if (!d->closed) {
-        if (combined < enter) {
-            d->closed = 1;
-            d->closure_s = v->dt;
-            d->closed_frames = 1;
-            d->deep_frames = combined < deep ? 1 : 0;
-            d->ep_look_down = v->look_down;
-            d->ep_min_ratio = raw / open_b;
-            d->fired[0] = d->fired[1] = d->fired[2] = 0;
-            d->ep_start = v->t - v->dt;
-        }
-    } else if (combined > leave) {
-        double dur = d->closure_s;
-        if (dur >= D_.min_blink_s && d->closed_frames >= need_frames(cfg, v->period)) {
-            int i = dms_ring_push(&d->blinks_r);
-            d->blinks[i][0] = v->t;
-            d->blinks[i][1] = dur;
-            i = dms_ring_push(&d->new_blinks_r);
-            d->new_blinks[i][0] = v->t;
-            d->new_blinks[i][1] = dur;
-            int fps_ok = v->period > 0.0 && 1.0 / v->period >= cfg->timing.blink_stats_min_fps;
-            if (fps_ok && dur < D_.microsleep_s && !d->ep_look_down) {
-                d->closed_mins[dms_ring_push(&d->closed_mins_r)] = d->ep_min_ratio;
-                int m = d->closed_mins_r.n;
-                if (m >= D_.closed_learn_count) {
-                    double srt[DMS_CAP_CLOSED_MINS];
-                    for (int k = 0; k < m; ++k) srt[k] = d->closed_mins[dms_ring_at(&d->closed_mins_r, k)];
-                    dms_sort(srt, m);
-                    double med = m % 2 ? srt[m / 2] : 0.5 * (srt[m / 2 - 1] + srt[m / 2]);
-                    d->closed_frac = dms_py_min(D_.closed_ear_max, dms_py_max(D_.closed_ear_min, med));
-                }
-            }
-        }
-        reset_episode(d);
-    } else {
-        d->closure_s += v->dt;
-        d->closed_frames++;
-        if (combined < deep) d->deep_frames++;
-        d->ep_look_down = d->ep_look_down || v->look_down;
-        double r = raw / open_b;
-        if (r < d->ep_min_ratio) d->ep_min_ratio = r;
-    }
-    d->counted_s = d->closed && d->closed_frames >= need_frames(cfg, v->period) ? d->closure_s : 0.0;
-    if (d->closed && d->counted_s > 0.0 && d->deep_frames >= D_.deep_share * d->closed_frames) {
+    if (isfinite(v->closed_p))
+        eyes_prob(d, cfg, v, combined, raw, open_b);
+    else
+        eyes_ear(d, cfg, v, combined, raw, open_b);
+    /* a closure counts once it is confirmed (not while its onset may still turn out to be a look down) */
+    d->counted_s = d->closed && d->ep_kind == DMS_EP_CLOSED && d->closed_frames >= need_frames(cfg, v->period) ? d->closure_s : 0.0;
+    if (d->closed && d->counted_s > 0.0 && v->baseline && d->deep_frames >= D_.deep_share * d->closed_frames) {
         double f1 = d->ep_look_down ? dms_py_max(D_.microsleep_s, D_.look_down_min_s) : D_.microsleep_s;
         if (!d->fired[0] && d->counted_s >= f1) {
             d->fired[0] = 1;
@@ -273,9 +366,13 @@ void dms_drowsiness_rules(dms_drowsiness_t *d, const dms_config_t *cfg, double t
     int tracking = quality == DMS_Q_TRACKING;
     double fps = period > 0.0 ? 1.0 / period : 0.0;
 
-    /* PERCLOS (P80) over valid, not-looking-down tracked time */
-    if (tracking && d->readable && !d->look_down)
-        dms_bucketwin_add(&d->perclos_w, t, d->openness < D_.perclos_openness ? dt : 0.0, dt);
+    /* PERCLOS (P80) over valid, not-looking-down tracked time (an eye-closure probability, when
+     * present, must agree that the eye is closed) */
+    if (tracking && d->readable && !d->look_down && !d->lowered) {
+        int shut = d->openness < D_.perclos_openness && d->closed && d->closure_s >= D_.perclos_min_s &&
+                   !(isfinite(d->last_p) && d->last_p < D_.closed_prob);
+        dms_bucketwin_add(&d->perclos_w, t, shut ? dt : 0.0, dt);
+    }
     double closed_s, valid_s;
     dms_bucketwin_sums(&d->perclos_w, t, &closed_s, &valid_s);
     d->perclos = valid_s >= 0.5 * D_.perclos_window_s && fps >= D_.perclos_min_fps ? closed_s / valid_s : NAN;
@@ -328,7 +425,8 @@ void dms_drowsiness_rules(dms_drowsiness_t *d, const dms_config_t *cfg, double t
                 d->nods[dms_ring_push(&d->nods_r)] = t;
                 d->new_nod = 1;
                 dms_ev_push(ev, DMS_EV_HEAD_NOD, t, d->nod_t, d->nod_depth, "", 0, 0);
-                if (d->nod_closure >= D_.nod_closure_s && !d->fired[0]) {
+                /* (once: not when the closure itself already raised a microsleep during the nod) */
+                if (d->nod_closure >= D_.nod_closure_s && !d->fired[0] && d->last_microsleep_t < d->nod_t) {
                     d->fired[0] = 1;
                     microsleep(d, cfg, t, d->nod_t, d->nod_closure, "nod", ctx, ev);
                 }

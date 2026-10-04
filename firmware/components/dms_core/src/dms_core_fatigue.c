@@ -20,7 +20,13 @@ void dms_fatigue_reset(dms_fatigue_t *f, const dms_config_t *cfg)
     f->learn_long = f->learn_bd_n = f->learn_nods = f->learn_n = 0;
     f->learn_bd_sum = f->learn_yawns = 0.0;
     f->learn_sx = f->learn_sy = f->learn_sxx = f->learn_syy = 0.0;
-    f->base_perclos = f->base_long_blinks = f->base_blink_s = f->base_nods = f->base_yawns = f->base_dispersion = NAN;
+    /* until the personal baseline is learned the score runs against population priors */
+    f->base_perclos = F_.prior_perclos;
+    f->base_long_blinks = F_.prior_long_blinks_pm;
+    f->base_blink_s = F_.prior_blink_s;
+    f->base_nods = F_.prior_nods;
+    f->base_yawns = F_.prior_yawns;
+    f->base_dispersion = NAN;
     f->last_update_t = NAN;
     f->last_early_t = f->last_drowsy_t = f->last_severe_t = -1e9;
 }
@@ -37,11 +43,12 @@ static void finish_learning(dms_fatigue_t *f, const dms_config_t *cfg)
     double minutes = F_.learn_s / 60.0;
     double pc = 0.0;
     for (int k = 0; k < f->learn_perclos_r.n; ++k) pc += f->learn_perclos[dms_ring_at(&f->learn_perclos_r, k)];
-    f->base_perclos = f->learn_perclos_r.n ? pc / f->learn_perclos_r.n : 0.0;
-    f->base_long_blinks = f->learn_long / minutes;
-    f->base_blink_s = f->learn_bd_n >= 3 ? f->learn_bd_sum / f->learn_bd_n : NAN;
-    f->base_nods = f->learn_nods * F_.nod_window_s / F_.learn_s;
-    f->base_yawns = f->learn_yawns * F_.yawn_window_s / F_.learn_s;
+    /* the personal baseline, never above the most an alert driver shows (drowsy from the start is not normal) */
+    f->base_perclos = dms_py_min(f->learn_perclos_r.n ? pc / f->learn_perclos_r.n : 0.0, F_.base_max_perclos);
+    f->base_long_blinks = dms_py_min(f->learn_long / minutes, F_.base_max_long_blinks_pm);
+    f->base_blink_s = f->learn_bd_n >= 3 ? dms_py_min(f->learn_bd_sum / f->learn_bd_n, F_.base_max_blink_s) : F_.prior_blink_s;
+    f->base_nods = dms_py_min(f->learn_nods * F_.nod_window_s / F_.learn_s, F_.base_max_nods);
+    f->base_yawns = dms_py_min(f->learn_yawns * F_.yawn_window_s / F_.learn_s, F_.base_max_yawns);
     if (f->learn_n >= 20) {
         double n = (double)f->learn_n;
         double vx = f->learn_sxx / n - dms_py_sq(f->learn_sx / n);
@@ -99,7 +106,7 @@ static const char *const LEVEL_NAMES[4] = {"ALERT", "EARLY", "DROWSY", "SEVERE"}
 
 void dms_fatigue_update(dms_fatigue_t *f, const dms_config_t *cfg, double t, const dms_context_t *ctx, double perclos,
                         const dms_drowsiness_t *drw, int has_gaze, double gaze_yaw, double gaze_pitch, double fps,
-                        dms_evlist_t *ev)
+                        int ready, dms_evlist_t *ev)
 {
     int driving = ctx->speed_kmh >= F_.min_speed_kmh;
     for (int k = 0; k < drw->new_blinks_r.n; ++k) {
@@ -147,11 +154,11 @@ void dms_fatigue_update(dms_fatigue_t *f, const dms_config_t *cfg, double t, con
         if (ctx->drive_s >= F_.learn_s) finish_learning(f, cfg);
     }
     double score = f->score;
-    if (!f->learning && tick) {
+    f->active = ready || !f->learning;
+    if (f->active && tick) {
         score = score_now(f, cfg, t, ctx, perclos, fps);
         f->score = score;
     }
-    f->active = !f->learning;
 
     int level = 0;
     if (f->active) {

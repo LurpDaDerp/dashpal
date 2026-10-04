@@ -96,7 +96,7 @@ class FrontEndConfig:
 
     focal_scale: float = 0.75           # fx / image width (1.1614 for the LBW replay, 0.770 for the XIAO OV2640)
     tta: bool = False                   # network mirror TTA (measured worth < 0.02 deg on single-pass landmarks)
-    extraction: str = "mesh_roi"        # "mesh_roi" (gaze-direct log §46, mirror-averaged) | "task_graph" (one pass)
+    extraction: str = "mesh_roi"        # "mesh_roi" (gaze-direct log Â§46, mirror-averaged) | "task_graph" (one pass)
     stat_warmup_frames: int = 30        # frames before the subject statistic replaces the training mean
     stat_window_s: float = 120.0
     stat_hist_lo: float = -0.2
@@ -126,7 +126,15 @@ class QualityConfig:
     min_detector_score: float = 0.5
     min_in_frame_fraction: float = 0.9     # below: HEAD_ONLY ...
     lost_in_frame_fraction: float = 0.5    # ... below this: LOST
-    max_head_yaw_deg: float = 40.0         # head yaw against the camera axis beyond this: eyes unreliable
+    max_head_yaw_deg: float = 40.0         # head yaw against the camera axis beyond this: eyes unreliable ...
+    offaxis_head_yaw_deg: float = 55.0     # ... except up to this when the head is within offaxis_rel_deg of the driver's
+    offaxis_rel_deg: float = 20.0          #     usual yaw (an off-axis mount sees the normal pose turned; 0 = off)
+    other_face_box: float = 0.15           # another face: the face box jumped this many frame widths from the driver's ...
+    other_face_iod_ratio: float = 0.4      # ... at a size this much smaller (or 1 / (1 - this) larger): treated as no face
+                                           #     (a passenger seen from the driver's camera is ~60 % smaller; a turned head
+                                           #     shrinks the projected IOD only by cos(yaw)) ...
+    other_face_accept_s: float = 30.0      # ... until it stays this long (a farther face) ...
+    other_face_closer_s: float = 3.0       # ... or this long (a nearer one: the driver's seat) - then the driver-change test runs
     min_eye_visibility: float = 0.5        # far-eye gate value for an eye to count as readable
     min_brightness: float = 20.0           # mean face luma (0-255) below this: HEAD_ONLY (NaN input = unknown = pass)
     min_sharpness: float = 0.0             # Laplacian variance of the face region (0 = test off: camera dependent)
@@ -204,7 +212,17 @@ class CalibrationConfig:
     refine_deg: float = 4.0                # the peak is refined to the sample mean within this (sub-bin precision)
     sample_interval_s: float = 0.1         # samples at most at 10 Hz
     min_speed_kmh: float = 20.0            # Stage 1 learns at or above this speed
-    collect_s: float = 60.0                # qualifying seconds before the first check (Euro NCAP / ADDW 1-minute allowance)
+    min_collect_s: float = 20.0            # Stage 1 passes after this many qualifying seconds once the mode holds
+    early_fraction: float = 0.8            # this share of the samples and is stable (the modes of the older and the
+    stable_deg: float = 3.0                # newer half of the samples agree within this) ...
+    collect_s: float = 60.0                # ... or after this many on confidence alone (the spec's 1-minute pass) ...
+    ready_deadline_s: float = 55.0         # ... or, this long after the face appeared (wall time), with a stable mode
+    deadline_fraction: float = 0.65        #     holding this share of the samples (a driver who keeps glancing around)
+    plausible_up_deg: float = 8.0          # plausibility: a cluster this far ABOVE the mode ...
+    plausible_share: float = 0.2           # ... holding this share of the samples ...
+    plausible_ear_ratio: float = 1.08      # ... with eyes this much more open ...
+    plausible_head_deg: float = 6.0        # ... or the head this much higher is the road: the dominant cluster is a
+                                           #     phone / the lap (lowered lids and head), never learned as the road
     max_collect_s: float = 180.0           # no pass by then: low-confidence mode; the sample window slides
     check_interval_s: float = 1.0
     cluster_deg: float = 15.0              # main cluster and confidence radius
@@ -223,23 +241,31 @@ class CalibrationConfig:
     recentre_drift_deg: float = 2.0        # ... replaces the centre when it sits this far from it (drift the EMA is too slow for) ...
     recentre_posture_deg: float = 2.0      # ... or this far after a posture change (then from post-change samples only; LBW: 2 beats 1 / 1.5)
     recentre_refine_deg: float = 1.5       # ... or this far on the first check after a re-anchor (a clean post-anchor window; LBW: 1.5 beats 0.7 / 1 / off)
+    glide_deg_per_s: float = 0.5           # a re-anchored centre glides to its new place at most this fast (no jumps)
     posture_short_s: float = 10.0          # posture change: medians of the last this-many seconds of on-road frames ...
     posture_iod_ratio: float = 0.10        # ... head distance changed by this share (IOD ratio) ...
     posture_box_shift: float = 0.06        # ... or the face moved this many frame widths (~5 cm) ...
     posture_persist_s: float = 10.0        # ... for this long, against the position at the last (re-)anchor (head rotation is no
                                            #     posture signal: on LBW it swings 6-12 deg while the gaze stays on the road)
     posture_hold_s: float = 180.0          # a posture change lowers the re-anchor threshold for this long
-    uncalibrated_widen_deg: float = 5.0    # on-road zones widened by this until calibrated
+    uncalibrated_widen_deg: float = 5.0    # on-road zones widened by this until calibrated ...
+    widen_until_confirmed: bool = True     # ... and until an early pass is confirmed by the full collection
     ear_open_percentile: float = 90.0      # open-eye EAR = this percentile of the on-road EAR during calibration
     mar_neutral_percentile: float = 50.0
     frontal_head_yaw_deg: float = 20.0     # eye / mouth / signature baselines learn only while the head is this frontal
-    bump_short_s: float = 10.0             # camera bump: short medians of head pose and face box ...
-    bump_long_s: float = 60.0              # ... against long ones
-    bump_head_deg: float = 6.0             # head-pose shift that starts a bump test ...
-    bump_box_ratio: float = 0.5            # ... the box must move >= this share of what a camera rotation predicts ...
-    bump_cos: float = 0.7                  # ... in the predicted direction ...
-    bump_persist_s: float = 20.0           # ... for this long (a camera bump is permanent; a look out of the side window is not)
-    bump_min_long_s: float = 30.0          # tracked seconds the long baseline needs
+    # Camera bump / re-aim (or the seat slid): the face JUMPS in the image while the landmark head pose
+    # and the face size stay (a camera rotation only translates the face's image - measured by
+    # re-projecting LBW landmarks: 10 deg of camera yaw move the face 10 deg of focal length and the
+    # head pose < 1 deg; the gaze network follows only ~40 % of it).  Short medians ...
+    bump_short_s: float = 3.0
+    bump_long_s: float = 30.0              # ... against the preceding long ones:
+    bump_ray_deg: float = 4.0              # the face moved this far (box shift / focal length) ...
+    bump_iod_ratio: float = 0.1            # ... at an unchanged distance (IOD ratio within this) ...
+    bump_head_deg: float = 6.0             # ... and an unchanged head pose (within this: a head turn is no bump) ...
+    bump_persist_s: float = 3.0            # ... for this long
+    bump_min_long_s: float = 20.0          # tracked seconds the long baseline needs
+    bump_relock_s: float = 15.0            # then: the re-anchor window restarts, the on-road zones stay widened and the
+                                           #     centre re-locks on this many post-bump qualifying seconds (any distance)
     change_gap_s: float = 5.0              # driver change: a face gap this long at a stop ...
     change_gap_unknown_speed_s: float = 30.0  # ... (this long when no speed source says the car stopped) ...
     change_compare_s: float = 8.0          # ... then this many tracked seconds compared with before:
@@ -326,10 +352,29 @@ class DrowsinessConfig:
     ear_open_prior: float = 0.30           # MediaPipe open-eye EAR before any baseline
     ear_open_window: int = 600             # open-eye baseline samples kept (1 Hz)
     ear_open_sample_s: float = 1.0
-    look_down_deg: float = 15.0            # gaze or head this far below centre: the lids drop naturally ...
-    look_down_openness: float = 0.15       # ... so a closure needs openness < this ...
-    look_down_open_openness: float = 0.225  # ... (open again above this: the normal 1.5x hysteresis) ...
-    look_down_min_s: float = 1.5           # ... and this long before it counts
+    # Looking down lowers the lids (the upper lid follows the eye): low openness alone cannot tell a
+    # look at the lap / phone from a closure (100-Driver Cam3: a quarter of look-down frames read
+    # openness < 0.08).  Look-down evidence on a frame: the head this far below its resting pitch ...
+    look_down_head_deg: float = 8.0
+    look_down_deg: float = 15.0            # ... or the last eyes-open gaze this far below the road centre ...
+    look_down_gaze_age_s: float = 1.0      # ... (at most this old) ...
+    look_down_lid: float = 0.012           # ... or the lower lid dropped this many eye widths below the driver's own
+                                           #     on-road median (closing the eyes raises the lower lid instead) ...
+    look_down_lid_veto: float = 0.03       # ... while a lower lid RAISED this much vetoes the head / gaze evidence (the
+                                           #     lids closing; 100-Driver sleep frames: median -0.040)
+    look_down_onset_s: float = 0.5         # A low-lid episode with look-down evidence on >= look_down_share of its
+    look_down_share: float = 0.5           #     frames within this of its onset is a LOOK DOWN (eyes off the road: the
+                                           #     distraction rules), not a closure; lids that close first and a head
+                                           #     that drops after them (nodding off) stay a closure.  A look-down
+                                           #     episode becomes a closure once this long passes without evidence.
+    lid_pitch_gain_deg: float = 30.0       # lowered lids while looking down: eye-in-head pitch ~ -gain x (1 - openness /
+    lid_pitch_openness: float = 0.6        #     lid_pitch_openness) (the gaze network under-reads vertical gaze)
+    closed_prob: float = 0.5               # eye-closure probability input (eye model head; NaN = absent): closed at or above ...
+    open_prob: float = 0.35                # ... open again below this ...
+    deep_prob: float = 0.8                 # ... and a deep (PERCLOS-grade) closure at or above this
+    look_down_openness: float = 0.15       # with a closure probability: while looking down a closure also needs openness < this ...
+    look_down_open_openness: float = 0.225  # ... (open again above this) ...
+    look_down_min_s: float = 1.5           # ... and this long before F1 counts
     deep_share: float = 0.5                # F1-F3 need this share of the closure's frames >= 80 % closed (squints stay out)
     microsleep_s: float = 1.0              # F1
     sleep_s: float = 3.0                   # F2
@@ -340,7 +385,9 @@ class DrowsinessConfig:
     microsleep_hold_s: float = 900.0       # a single F1 holds fatigue >= Drowsy this long
     long_blink_s: float = 0.5
     min_blink_s: float = 0.05
-    perclos_openness: float = 0.2          # P80: >= 80 % closed
+    perclos_openness: float = 0.2          # P80: >= 80 % closed ...
+    perclos_min_s: float = 0.25            # ... in closures at least this long (ordinary blinks and one-frame glare
+                                           #     dropouts are excluded - a spec-listed P80 variant)
     perclos_window_s: float = 60.0
     perclos_min_fps: float = 4.0           # below this frame rate PERCLOS is not reported (12 samples a minute at 0.2 fps are noise)
     yawn_ratio: float = 2.5                # yawn: mouth openness >= this x neutral ...
@@ -372,7 +419,18 @@ class FatigueConfig:
     """Spec "Fatigue score"."""
 
     min_speed_kmh: float = 20.0
-    learn_s: float = 600.0                 # driving seconds of personal baseline before the score is active
+    learn_s: float = 600.0                 # driving seconds that set the personal baseline; until then (from detection
+                                           # ready on) the score runs against the population priors below
+    prior_perclos: float = 0.02            # population baselines (an alert driver; PERCLOS without ordinary blinks) ...
+    prior_long_blinks_pm: float = 1.0
+    prior_blink_s: float = 0.25
+    prior_nods: float = 0.5                # per nod_window_s
+    prior_yawns: float = 0.5               # per yawn_window_s
+    base_max_perclos: float = 0.05         # ... and the most a learned personal baseline may be: a driver drowsy from the
+    base_max_long_blinks_pm: float = 2.0   #     start is not learned as "normal"
+    base_max_blink_s: float = 0.35
+    base_max_nods: float = 1.0
+    base_max_yawns: float = 1.0
     update_s: float = 60.0
     perclos_target: float = 0.15
     perclos_weight: float = 0.30
@@ -416,6 +474,8 @@ class AlertConfig:
     advisory_repeat_s: float = 600.0       # Tier 1: at most one per type in this
     warmup_s: float = 60.0                 # first minute of a drive: only Tier 3 and D1 (zones widened)
     shadow_mode: bool = False              # alerts computed and logged, never sounded (validation stage 3)
+    calib_done_beep: bool = True           # dev / diagnostic: the device beeps once on CALIBRATED (detection ready);
+                                           # read by the firmware's sound mapping, the engine itself does not sound it
 
 
 @dataclass
@@ -461,6 +521,8 @@ class DmsConfig:
             raise ValueError("drowsiness: need 0 < closed_openness < open_openness < 1")
         if not d.microsleep_s < d.sleep_s < d.unresponsive_s:
             raise ValueError("drowsiness: need microsleep_s < sleep_s < unresponsive_s")
+        if not 0.0 < d.open_prob < d.closed_prob <= d.deep_prob <= 1.0:
+            raise ValueError("drowsiness: need 0 < open_prob < closed_prob <= deep_prob <= 1")
         c = self.calibration
         if not c.radius_min_deg <= c.default_radius_deg <= c.radius_max_deg:
             raise ValueError("calibration: default_radius_deg must lie within [radius_min_deg, radius_max_deg]")

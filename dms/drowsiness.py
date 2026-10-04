@@ -7,10 +7,14 @@ EAR - so the closed level is subtracted: a prior share of the open EAR, replaced
 minimum of the driver's own blinks once enough were seen at >= 15 fps.)  The open EAR is the
 90th percentile of on-road frontal EAR from the calibration.  Closed below 0.3 in both eyes (or
 in the eye nearer the camera once the head is turned past 25 deg), open again above 0.45.
-Looking down (gaze or head >= 15 deg below centre) lowers the lids: a closure then needs
-openness < 0.15 and 1.5 s before it counts.  Closure rules pause (the episode is dropped) while
-the quality is not TRACKING.  At a low frame rate a closure needs three consecutive closed
-frames.
+Looking down lowers the lids (the upper lid follows the eye), so a low-lid episode is classified
+over its 0.5-s onset: with look-down evidence (the engine's: lower lid dropped, head or last open
+gaze down) on most of its frames it is a LOOK DOWN (``lowered``: no closure, no blink, no PERCLOS;
+the distraction rules take it), else a CLOSURE - which stays one if the head drops afterwards
+(nodding off).  An eye-closure probability input, when present, decides instead (the EAR must
+agree the lids are down; looking down needs openness < 0.15 and 1.5 s).  Closure alerts need the
+driver's open-eye baseline.  Closure rules pause (the episode is dropped) while the quality is not
+TRACKING.  At a low frame rate a closure needs three consecutive closed frames.
 
 F1 MICROSLEEP >= 1 s (at >= 20 km/h), F2 SLEEP >= 3 s, F3 UNRESPONSIVE >= 6 s (the no-return
 half of F3 is the alert manager's), F4 two F1 in 10 min -> REPEAT_MICROSLEEP (fatigue forced
@@ -45,9 +49,15 @@ class EyeView:
     vis_l: float
     head_yaw: float              # camera frame
     ear_open: float              # driver baseline (NaN: prior)
-    look_down: bool
+    look_down: bool              # look-down evidence on this frame (head / last open gaze / lower lid)
     period: float                # typical frame period
     gap_reset: bool = False
+    closed_p: float = math.nan   # eye-closure probability (eye model head), NaN = absent
+    baseline: bool = True        # the driver's open-eye baseline is established (closure alerts may fire)
+
+
+# low-lid episode kinds
+EP_NONE, EP_PENDING, EP_CLOSED, EP_LOWERED = 0, 1, 2, 3
 
 
 @dataclass
@@ -58,6 +68,7 @@ class EyeState:
     closure_s: float = 0.0       # raw duration of the running closure
     counted_s: float = 0.0       # the same once it counts (low-rate frame guard)
     look_down: bool = False
+    lowered: bool = False        # lids lowered because the eyes look down (not a closure)
 
 
 @dataclass
@@ -82,6 +93,7 @@ class Drowsiness:
         self.state = DrowsinessState()
         self.closed_frac = d.closed_ear_prior
         self.closed_mins: list[float] = []
+        self.last_p = math.nan
         self._reset_episode()
         self.blinks: list[tuple[float, float]] = []          # (t_end, duration)
         self.new_blinks: list[tuple[float, float]] = []
@@ -104,6 +116,7 @@ class Drowsiness:
 
     def _reset_episode(self) -> None:
         self.eye.closed = False
+        self.eye.lowered = False
         self.eye.closure_s = 0.0
         self.eye.counted_s = 0.0
         self.closed_frames = 0
@@ -112,6 +125,11 @@ class Drowsiness:
         self.ep_start = 0.0
         self.deep_frames = 0
         self.fired = [False, False, False]
+        self.ep_kind = EP_NONE
+        self.ep_t0 = 0.0             # episode onset (first low-lid frame)
+        self.ep_frames = 0           # frames of the onset window ...
+        self.ep_ld_frames = 0        # ... with look-down evidence
+        self.ep_ld_last = 0.0        # last look-down evidence inside the episode
 
     def _reset_yawn(self) -> None:
         self.y_phase = 0
@@ -157,49 +175,18 @@ class Drowsiness:
         e.readable = math.isfinite(combined)
         e.openness = combined
         e.look_down = v.look_down
+        self.last_p = v.closed_p
         if v.quality != TRACKING or not e.readable or v.gap_reset:
             self._reset_episode()
             return events, e
-        enter = d.look_down_openness if v.look_down else d.closed_openness
-        leave = d.look_down_open_openness if v.look_down else d.open_openness
-        deep = d.look_down_openness if v.look_down else d.perclos_openness
-        if not e.closed:
-            if combined < enter:
-                e.closed = True
-                e.closure_s = v.dt
-                self.closed_frames = 1
-                self.deep_frames = 1 if combined < deep else 0
-                self.ep_look_down = v.look_down
-                self.ep_min_ratio = raw / open_b
-                self.fired = [False, False, False]
-                self.ep_start = v.t - v.dt
-        elif combined > leave:
-            dur = e.closure_s
-            if dur >= d.min_blink_s and self.closed_frames >= self._need_frames(v.period):
-                capped_append(self.blinks, (v.t, dur), CAP_BLINKS)
-                capped_append(self.new_blinks, (v.t, dur), CAP_SHORT)
-                fps_ok = v.period > 0.0 and 1.0 / v.period >= self.cfg.timing.blink_stats_min_fps
-                if fps_ok and dur < d.microsleep_s and not self.ep_look_down:
-                    self.closed_mins.append(self.ep_min_ratio)
-                    if len(self.closed_mins) > 20:
-                        del self.closed_mins[0]
-                    if len(self.closed_mins) >= d.closed_learn_count:
-                        srt = sorted(self.closed_mins)
-                        m = len(srt)
-                        med = srt[m // 2] if m % 2 else 0.5 * (srt[m // 2 - 1] + srt[m // 2])
-                        self.closed_frac = min(d.closed_ear_max, max(d.closed_ear_min, med))
-            self._reset_episode()
+        if math.isfinite(v.closed_p):
+            self._eyes_prob(v, combined, raw, open_b)
         else:
-            e.closure_s += v.dt
-            self.closed_frames += 1
-            if combined < deep:
-                self.deep_frames += 1
-            self.ep_look_down = self.ep_look_down or v.look_down
-            r = raw / open_b
-            if r < self.ep_min_ratio:
-                self.ep_min_ratio = r
-        e.counted_s = e.closure_s if (e.closed and self.closed_frames >= self._need_frames(v.period)) else 0.0
-        if e.closed and e.counted_s > 0.0 and self.deep_frames >= d.deep_share * self.closed_frames:
+            self._eyes_ear(v, combined, raw, open_b)
+        # a closure counts once it is confirmed (not while its onset may still turn out to be a look down)
+        e.counted_s = (e.closure_s if (e.closed and self.ep_kind == EP_CLOSED and self.closed_frames >= self._need_frames(v.period))
+                       else 0.0)
+        if e.closed and e.counted_s > 0.0 and v.baseline and self.deep_frames >= d.deep_share * self.closed_frames:
             f1 = max(d.microsleep_s, d.look_down_min_s) if self.ep_look_down else d.microsleep_s
             if not self.fired[0] and e.counted_s >= f1:
                 self.fired[0] = True
@@ -212,6 +199,124 @@ class Drowsiness:
                 events.append(Event(EventType.UNRESPONSIVE, v.t, self.ep_start, value=e.counted_s, detail="eyes_closed",
                                     audible=ctx.critical_ok, clip=True))
         return events, e
+
+    # --- episode bookkeeping shared by both paths
+    def _start(self, v: EyeView, raw: float, open_b: float, kind: int, deep: bool) -> None:
+        e = self.eye
+        e.closed = True
+        e.lowered = False
+        e.closure_s = v.dt
+        self.closed_frames = 1
+        self.deep_frames = 1 if deep else 0
+        self.ep_look_down = v.look_down
+        self.ep_min_ratio = raw / open_b
+        self.fired = [False, False, False]
+        self.ep_start = v.t - v.dt
+        self.ep_kind = kind
+        self.ep_t0 = v.t
+        self.ep_frames = 1
+        self.ep_ld_frames = 1 if v.look_down else 0
+        self.ep_ld_last = v.t if v.look_down else -1e9
+
+    def _continue(self, v: EyeView, raw: float, open_b: float, deep: bool) -> None:
+        e = self.eye
+        e.closure_s += v.dt
+        self.closed_frames += 1
+        if deep:
+            self.deep_frames += 1
+        r = raw / open_b
+        if r < self.ep_min_ratio:
+            self.ep_min_ratio = r
+
+    def _end(self, v: EyeView) -> None:
+        d = self.cfg.drowsiness
+        dur = self.eye.closure_s
+        if self.ep_kind != EP_LOWERED and dur >= d.min_blink_s and self.closed_frames >= self._need_frames(v.period):
+            capped_append(self.blinks, (v.t, dur), CAP_BLINKS)
+            capped_append(self.new_blinks, (v.t, dur), CAP_SHORT)
+            fps_ok = v.period > 0.0 and 1.0 / v.period >= self.cfg.timing.blink_stats_min_fps
+            if fps_ok and dur < d.microsleep_s and not self.ep_look_down and self.ep_ld_frames == 0:
+                self.closed_mins.append(self.ep_min_ratio)
+                if len(self.closed_mins) > 20:
+                    del self.closed_mins[0]
+                if len(self.closed_mins) >= d.closed_learn_count:
+                    srt = sorted(self.closed_mins)
+                    m = len(srt)
+                    med = srt[m // 2] if m % 2 else 0.5 * (srt[m // 2 - 1] + srt[m // 2])
+                    self.closed_frac = min(d.closed_ear_max, max(d.closed_ear_min, med))
+        self._reset_episode()
+
+    def _eyes_prob(self, v: EyeView, combined: float, raw: float, open_b: float) -> None:
+        """An eye-closure probability is present: it separates a closure from lids lowered by a
+        downward look.  The EAR must agree that the lids are down (a model glitch on an open eye
+        cannot start a closure); while looking down the stricter openness / duration apply."""
+
+        d = self.cfg.drowsiness
+        e = self.eye
+        p = v.closed_p
+        if self.ep_kind != EP_CLOSED:
+            enter = d.look_down_openness if v.look_down else d.open_openness
+            if p >= d.closed_prob and combined < enter:
+                self._start(v, raw, open_b, EP_CLOSED, p >= d.deep_prob)
+            else:
+                e.lowered = v.look_down and combined < d.closed_openness
+            return
+        leave = d.look_down_open_openness if self.ep_look_down else d.open_openness
+        if p < d.open_prob or combined > leave:
+            self._end(v)
+            e.lowered = v.look_down and combined < d.closed_openness
+            return
+        self._continue(v, raw, open_b, p >= d.deep_prob)
+        self.ep_look_down = self.ep_look_down or v.look_down
+
+    def _eyes_ear(self, v: EyeView, combined: float, raw: float, open_b: float) -> None:
+        """Openness alone: a low-lid episode is classified over its onset window - lids that drop
+        with look-down evidence (head / gaze down, lower lid dropped) are a look down, lids that
+        close first are a closure, even if the head drops afterwards (nodding off)."""
+
+        d = self.cfg.drowsiness
+        e = self.eye
+        deep = combined < d.perclos_openness
+        if self.ep_kind == EP_NONE:
+            if combined < d.closed_openness:
+                self._start(v, raw, open_b, EP_PENDING, deep)
+            return
+        if combined > d.open_openness:
+            self._end(v)
+            return
+        if v.look_down:
+            self.ep_ld_last = v.t
+        if self.ep_kind == EP_PENDING:
+            self.ep_frames += 1
+            if v.look_down:
+                self.ep_ld_frames += 1
+            self._continue(v, raw, open_b, deep)
+            if v.t - self.ep_t0 >= d.look_down_onset_s and self.ep_frames >= 2:
+                if self.ep_ld_frames >= d.look_down_share * self.ep_frames:
+                    self.ep_kind = EP_LOWERED
+                    e.closed = False
+                    e.lowered = True
+                    e.closure_s = 0.0
+                    self.closed_frames = 0
+                    self.deep_frames = 0
+                else:
+                    self.ep_kind = EP_CLOSED
+                    self.ep_look_down = False
+        elif self.ep_kind == EP_CLOSED:
+            self._continue(v, raw, open_b, deep)
+        elif v.t - self.ep_ld_last >= d.look_down_onset_s:
+            # the lids stayed low after the look-down evidence ended (head back up, lower lid up):
+            # from then on it is a closure
+            self.ep_kind = EP_CLOSED
+            e.closed = True
+            e.lowered = False
+            self.ep_start = self.ep_ld_last
+            e.closure_s = v.t - self.ep_ld_last
+            self.closed_frames = 1
+            self.deep_frames = 1 if deep else 0
+            self.fired = [False, False, False]
+            self.ep_look_down = False
+            self.ep_min_ratio = raw / open_b
 
     def _need_frames(self, period: float) -> int:
         t = self.cfg.timing
@@ -242,9 +347,12 @@ class Drowsiness:
         tracking = quality == TRACKING
         fps = 1.0 / period if period > 0.0 else 0.0
 
-        # PERCLOS (P80) over valid, not-looking-down tracked time
-        if tracking and e.readable and not e.look_down:
-            self.perclos.add(t, dt if e.openness < d.perclos_openness else 0.0, dt)
+        # PERCLOS (P80) over valid, not-looking-down tracked time (an eye-closure probability, when
+        # present, must agree that the eye is closed)
+        if tracking and e.readable and not e.look_down and not e.lowered:
+            shut = (e.openness < d.perclos_openness and e.closed and e.closure_s >= d.perclos_min_s
+                    and not (math.isfinite(self.last_p) and self.last_p < d.closed_prob))
+            self.perclos.add(t, dt if shut else 0.0, dt)
         closed_s, valid_s = self.perclos.sums(t)
         s.perclos = closed_s / valid_s if (valid_s >= 0.5 * d.perclos_window_s and fps >= d.perclos_min_fps) else math.nan
 
@@ -289,7 +397,8 @@ class Drowsiness:
                     capped_append(self.nods, t, CAP_EVENTS_LIST)
                     self.new_nod = True
                     events.append(Event(EventType.HEAD_NOD, t, self.nod_t, value=self.nod_depth))
-                    if self.nod_closure >= d.nod_closure_s and not self.fired[0]:
+                    # (once: not when the closure itself already raised a microsleep during the nod)
+                    if self.nod_closure >= d.nod_closure_s and not self.fired[0] and self.last_microsleep_t < self.nod_t:
                         self.fired[0] = True
                         events.extend(self._microsleep(t, self.nod_t, self.nod_closure, "nod", ctx))
                     self.nod_t = math.nan

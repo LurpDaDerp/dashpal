@@ -34,6 +34,7 @@ from .zones import ZoneMap, driver_frame_sign, vehicle_left_sign
 
 MEDIAN_CAP = 16
 HEAD_SPEED_WINDOW_S = 0.5
+OTHER_FACE_MAX_PERIOD_S = 0.5   # the other-face test needs >= 2 fps
 
 
 @dataclass
@@ -56,6 +57,10 @@ class EngineOutput:
     calib_status: str = "NONE"
     calib_source: str = "none"
     calibrated: bool = False
+    ready: bool = False                 # the initial calibration finished: every rule may alert
+    look_down: bool = False             # look-down evidence on this frame
+    eyes_lowered: bool = False          # lids lowered by a downward look (not a closure)
+    other_face: bool = False            # the face in view is not the driver's (treated as no face)
     centre_yaw: float = math.nan
     centre_pitch: float = math.nan
     radius: float = math.nan
@@ -159,6 +164,9 @@ class DmsCore:
         self._reset_gaze()
         self.last_face_t = math.nan
         self.last_face_head = (math.nan, math.nan)
+        self.yaw_ema = math.nan                                  # the driver's usual head yaw (off-axis mounts)
+        self.ref_face = (math.nan, math.nan, math.nan, math.nan)  # the driver's face: box x, box y, IOD, head yaw (EMA)
+        self.other_since = math.nan
         self.head_hist: list[tuple[float, float]] = []
         self.prev_head: tuple[float, float, float] | None = None
         self.unmonitored_s = 0.0
@@ -179,6 +187,7 @@ class DmsCore:
         self.look_back_until = math.nan
         self.look_back_zone = -1
         self.last_rel_pitch = math.nan
+        self.last_rel_t = math.nan
 
     def force_recalibration(self, t: float) -> None:
         """Button long press / app: restart Stage 1 (driver baselines kept)."""
@@ -200,6 +209,63 @@ class DmsCore:
         return self.learner.run(t, self.zones)
 
     # ------------------------------------------------------------------ helpers
+    def _eye_reads(self, x: FrameInput) -> tuple[float, float]:
+        """(lower-lid offset, eye-closure probability) of the readable eyes, as the openness reads
+        them: past ``near_eye_yaw_deg`` of head yaw the eye nearer the camera only, else the mean
+        lid of both and the closure probability of the more open eye (a closure needs both)."""
+
+        q = self.cfg.quality
+        rr = math.isfinite(x.ear_r) and x.vis_r >= q.min_eye_visibility
+        rl = math.isfinite(x.ear_l) and x.vis_l >= q.min_eye_visibility
+        if math.isfinite(x.head_yaw) and abs(x.head_yaw) > self.cfg.drowsiness.near_eye_yaw_deg:
+            if x.eye_w_r >= x.eye_w_l:
+                rl = False
+            else:
+                rr = False
+        lids = [v for v, ok in ((x.lower_lid_r, rr), (x.lower_lid_l, rl)) if ok and math.isfinite(v)]
+        ps = [v for v, ok in ((x.closed_p_r, rr), (x.closed_p_l, rl)) if ok and math.isfinite(v)]
+        lid = sum(lids) / len(lids) if lids else math.nan
+        p = min(ps) if ps else math.nan
+        return lid, p
+
+    def _other_face(self, t: float, dt: float, x: FrameInput) -> bool:
+        """True when this frame's face is not the driver's: from one face frame to the next it JUMPED
+        across the image (more than other_face_box) at a very different size - the detector
+        picked a passenger while the driver looked away.  The driver moving, turning or a camera bump
+        never jumps like that (a bump moves the face at an unchanged size and pose).  It stays other
+        until a face is back near the driver's last one; a nearer face that stays other_face_closer_s
+        (someone took the driver's seat) or any face that stays other_face_accept_s is accepted and the
+        driver-change test runs on it."""
+
+        q = self.cfg.quality
+        if not (math.isfinite(x.box_x) and math.isfinite(x.box_y) and math.isfinite(x.iod) and x.iod > 0.0):
+            return False
+        cur = (x.box_x, x.box_y, x.iod, x.head_yaw)
+        ref = self.ref_face
+        if (not math.isfinite(ref[2]) or (math.isfinite(self.last_face_t) and t - self.last_face_t > q.other_face_accept_s)
+                or self.period > OTHER_FACE_MAX_PERIOD_S):
+            # the first face, one after a long absence, or a frame rate too low to tell a jump from a movement
+            self.ref_face = cur
+            self.other_since = math.nan
+            return False
+        ratio = x.iod / ref[2]
+        jump = (math.hypot(x.box_x - ref[0], x.box_y - ref[1]) > q.other_face_box
+                and (ratio < 1.0 - q.other_face_iod_ratio or ratio * (1.0 - q.other_face_iod_ratio) > 1.0))
+        if not jump:
+            if abs(x.head_yaw) <= q.max_head_yaw_deg:
+                self.ref_face = cur                      # the driver: follow the face frame by frame (not a turned head)
+            self.other_since = math.nan
+            return False
+        if not math.isfinite(self.other_since):
+            self.other_since = t
+        accept = q.other_face_closer_s if x.iod > ref[2] else q.other_face_accept_s
+        if t - self.other_since >= accept:
+            self.ref_face = cur
+            self.other_since = math.nan
+            self.calibration.begin_compare()
+            return False
+        return True
+
     def _median_push(self, t: float, yaw: float, pitch: float) -> tuple[float, float]:
         sm = self.cfg.smoothing
         self.med.append((t, yaw, pitch))
@@ -241,8 +307,14 @@ class DmsCore:
         cs = self.calibration.state
         q = cfg.quality
 
-        # --- quality state
+        # --- quality state (another face - a passenger - is no face: the driver is not in view)
         face = x.face and math.isfinite(x.head_yaw)
+        if face and self._other_face(t, dt, x):
+            face = False
+            out.other_face = True
+        if face:
+            a = min(1.0, dt / 20.0)
+            self.yaw_ema = x.head_yaw if not math.isfinite(self.yaw_ema) else self.yaw_ema + a * (x.head_yaw - self.yaw_ema)
         if not face or not (x.det_score >= q.min_detector_score) or not (x.in_frame >= q.lost_in_frame_fraction):
             quality = LOST
         else:
@@ -250,7 +322,12 @@ class DmsCore:
                        or (math.isfinite(x.ear_l) and x.vis_l >= q.min_eye_visibility))
             gaze_ok = math.isfinite(x.gaze_yaw) and math.isfinite(x.gaze_pitch) and x.gaze_age <= q.gaze_max_age_s
             light_ok = not (x.brightness < q.min_brightness) and not (q.min_sharpness > 0.0 and x.sharpness < q.min_sharpness)
-            if abs(x.head_yaw) <= q.max_head_yaw_deg and eyes_ok and gaze_ok and light_ok and x.in_frame >= q.min_in_frame_fraction:
+            # an off-axis mount (the driver's usual yaw past max - rel) tracks up to offaxis_head_yaw_deg
+            usual = cs.head_yaw if math.isfinite(cs.head_yaw) else self.yaw_ema
+            yaw_ok = abs(x.head_yaw) <= q.max_head_yaw_deg or (
+                abs(x.head_yaw) <= q.offaxis_head_yaw_deg and abs(usual) >= q.max_head_yaw_deg - q.offaxis_rel_deg
+                and abs(x.head_yaw - usual) <= q.offaxis_rel_deg)
+            if yaw_ok and eyes_ok and gaze_ok and light_ok and x.in_frame >= q.min_in_frame_fraction:
                 quality = TRACKING
             else:
                 quality = HEAD_ONLY
@@ -283,12 +360,21 @@ class DmsCore:
 
         # --- eyes (before the gaze: a closed eye holds or voids the gaze)
         d = cfg.drowsiness
-        look_down = ((math.isfinite(head_rel_pitch) and head_rel_pitch < -d.look_down_deg)
-                     or (math.isfinite(self.last_rel_pitch) and self.last_rel_pitch < -d.look_down_deg))
+        lid, closed_p = self._eye_reads(x)
+        lid_d = lid - cs.lower_lid if math.isfinite(lid) and math.isfinite(cs.lower_lid) else math.nan
+        # look-down evidence: the lower lid dropped, or the head / the last open gaze is down - unless the
+        # lower lid is clearly RAISED (the lids closing: a head that drops with closed eyes is nodding off)
+        look_down = ((math.isfinite(lid_d) and lid_d >= d.look_down_lid)
+                     or (((math.isfinite(head_rel_pitch) and head_rel_pitch <= -d.look_down_head_deg)
+                          or (math.isfinite(self.last_rel_pitch) and t - self.last_rel_t <= d.look_down_gaze_age_s
+                              and self.last_rel_pitch <= -d.look_down_deg))
+                         and not (math.isfinite(lid_d) and lid_d <= -d.look_down_lid_veto)))
         ev, eye = self.drowsiness.eyes(EyeView(t, dt, quality, x.ear_r, x.ear_l, x.eye_w_r, x.eye_w_l, x.vis_r, x.vis_l,
-                                               x.head_yaw, cs.ear_open, look_down, self.period, gap), ctx)
+                                               x.head_yaw, cs.ear_open, look_down, self.period, gap, closed_p,
+                                               math.isfinite(cs.ear_open)), ctx)
         events.extend(ev)
         out.openness, out.eyes_closed, out.closure_s = eye.openness, eye.closed, eye.closure_s
+        out.look_down, out.eyes_lowered = look_down, eye.lowered
 
         # --- gaze pipeline
         mode = NONE
@@ -299,10 +385,14 @@ class DmsCore:
         if quality == TRACKING:
             if eye.closed:
                 self.med = []
-                if eye.closure_s < cfg.smoothing.blink_hold_s and self.held is not None:
+                if eye.look_down and math.isfinite(head_rel_yaw) and cs.has_centre:
+                    mode = HEAD       # lids going down with the gaze: the head and the lids say where (spec: D1's job)
+                elif eye.closure_s < cfg.smoothing.blink_hold_s and self.held is not None:
                     mode = VALID
-                elif eye.look_down and math.isfinite(head_rel_yaw) and cs.has_centre:
-                    mode = HEAD       # lowered lids while looking down: the head still says where (spec: D1's job)
+            elif eye.lowered:
+                self.med = []
+                if math.isfinite(head_rel_yaw) and cs.has_centre:
+                    mode = HEAD       # lids lowered by a downward look: the head and the lids say where
             else:
                 gy, gp = self._median_push(t, x.gaze_yaw, x.gaze_pitch)
                 mode, fresh = VALID, True
@@ -326,16 +416,22 @@ class DmsCore:
         out.gaze_yaw, out.gaze_pitch = gy, gp
 
         # --- calibration
-        frontal = math.isfinite(x.head_yaw) and abs(x.head_yaw) <= cfg.calibration.frontal_head_yaw_deg
-        ear_read = math.nan
+        # frontal: the head near the driver's resting yaw (camera-relative until that is known; an
+        # off-axis mount sees the driver's normal pose turned by the mount angle)
+        ref_yaw = cs.head_yaw if math.isfinite(cs.head_yaw) else 0.0
+        frontal = math.isfinite(x.head_yaw) and abs(x.head_yaw - ref_yaw) <= cfg.calibration.frontal_head_yaw_deg
+        ear_read = lid_read = math.nan
         if frontal:
             vals = [e for e, v in ((x.ear_r, x.vis_r), (x.ear_l, x.vis_l)) if math.isfinite(e) and v >= q.min_eye_visibility]
             if vals:
                 ear_read = sum(vals) / len(vals)
+            lids = [e for e, v in ((x.lower_lid_r, x.vis_r), (x.lower_lid_l, x.vis_l)) if math.isfinite(e) and v >= q.min_eye_visibility]
+            if lids:
+                lid_read = sum(lids) / len(lids)
         sig = x.sig if x.face and all(math.isfinite(v) for v in x.sig) else None
         cf = CalibFrame(t, dt, face, quality == TRACKING, fresh, gy, gp, x.head_yaw, x.head_pitch, frontal, ear_read,
                         x.mar, x.mouth_w, sig, x.iod, x.box_x, x.box_y, ctx.calib_ok, ctx.straight, ctx.stationary,
-                        ctx.speed_known, self.period)
+                        ctx.speed_known, self.period, lid_read)
         cev = self.calibration.update(cf)
         for e in cev:
             if e.type == EventType.DRIVER_CHANGE:
@@ -346,15 +442,19 @@ class DmsCore:
                 self.stats.first_calibrated_t = ctx.trip_s
         events.extend(cev)
         cs = self.calibration.state
+        # detection is ready once the initial calibration of this epoch passed (CALIBRATED, emitted once per
+        # trip / driver / manual recalibration - never on a re-anchor, a camera bump or a posture change)
+        ready = self.calibration.ready
 
         # --- driver-relative direction and zone
         calibrated = cs.status == CALIBRATED
         warmup = ctx.drive_s < cfg.alerts.warmup_s
-        out.calibrated, out.warmup = calibrated, warmup
+        out.calibrated, out.warmup, out.ready = calibrated, warmup, ready
         ry = rp = math.nan
         zone = -1
         if cs.has_centre:
-            widen = (cfg.calibration.uncalibrated_widen_deg if (not calibrated or warmup) else 0.0)
+            unconfirmed = cfg.calibration.widen_until_confirmed and self.calibration.confirming
+            widen = (cfg.calibration.uncalibrated_widen_deg if (not calibrated or warmup or cs.unsettled or unconfirmed) else 0.0)
             if mode == HEAD:
                 widen += cfg.calibration.uncalibrated_widen_deg
             ext_left, ext_right = ctx.ext_left_deg, ctx.ext_right_deg
@@ -364,6 +464,7 @@ class DmsCore:
                 a, b = vector_to_angles(rel)
                 ry, rp = self.sign * a, b
                 self.last_rel_pitch = rp
+                self.last_rel_t = t
                 gain = cfg.distraction.head_pitch_gaze_gain
                 if (gain > 0.0 and math.isfinite(head_rel_pitch) and head_rel_pitch <= -cfg.distraction.head_pitch_fuse_deg
                         and rp <= -cfg.distraction.head_pitch_fuse_gaze_deg and gain * head_rel_pitch < rp):
@@ -376,6 +477,12 @@ class DmsCore:
                 mode = NONE            # a camera bump reset the held gaze during a blink
             elif mode == HEAD:
                 ry, rp = q.head_only_gain * head_rel_yaw, q.head_only_gain * head_rel_pitch
+                if (eye.lowered or (eye.closed and eye.look_down)) and math.isfinite(eye.openness):
+                    # lids lowered by a downward look: the eyes look below the head by about as much as
+                    # the lids dropped (the upper lid follows the eye)
+                    lid_pitch = head_rel_pitch - d.lid_pitch_gain_deg * max(0.0, 1.0 - eye.openness / d.lid_pitch_openness)
+                    if lid_pitch < rp:
+                        rp = lid_pitch
                 zone = self.zones.classify(ry, rp, cs.radius, widen, ext_pos, ext_neg, self.zone)
             elif mode == LOOK_BACK:
                 zone = self.look_back_zone
@@ -411,7 +518,7 @@ class DmsCore:
         gaze_rel = (ry, rp) if (mode == VALID and fresh and calibrated) else None
         fev, fstate = self.fatigue.update(t, ctx, dstate.perclos, self.drowsiness.new_blinks, self.drowsiness.new_nod,
                                           self.drowsiness.new_yawn, gaze_rel, out.fps, self.drowsiness.last_microsleep_t,
-                                          self.drowsiness.last_repeat_t)
+                                          self.drowsiness.last_repeat_t, ready)
         self.drowsiness.new_blinks = []
         events.extend(fev)
         out.fatigue_score, out.fatigue_level, out.fatigue_active = fstate.score, fstate.level, fstate.active
@@ -458,7 +565,7 @@ class DmsCore:
         # --- alerts
         forward_ok = mode in (VALID, HEAD) and info is not None and info.category == ON_ROAD
         eyes_open = quality != LOST and not eye.closed
-        extra, ao = self.alerts.update(t, dt, events, AlertView(forward_ok, eyes_open, warmup), ctx)
+        extra, ao = self.alerts.update(t, dt, events, AlertView(forward_ok, eyes_open, warmup, ready), ctx)
         events.extend(extra)
         out.sound, out.chime, out.critical_level = ao.sound, ao.chime, ao.critical_level
 

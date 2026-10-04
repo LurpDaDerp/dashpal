@@ -1,0 +1,280 @@
+{
+ "runs": [
+  {
+   "fps": 7.5,
+   "drivers": 93,
+   "classes": {
+    "C1 drive safe": {
+     "clips": 106,
+     "closure_alert_share": 0.0094,
+     "distraction_alert_share": 0.0094,
+     "eyes_closed_frame_share": 0.0243
+    },
+    "C2 sleep": {
+     "clips": 97,
+     "closure_alert_share": 0.6186,
+     "distraction_alert_share": 0.0309,
+     "eyes_closed_frame_share": 0.6716
+    },
+    "C3 yawn": {
+     "clips": 95,
+     "closure_alert_share": 0.1474,
+     "distraction_alert_share": 0.0105,
+     "eyes_closed_frame_share": 0.1766
+    },
+    "C4": {
+     "clips": 103,
+     "closure_alert_share": 0.0485,
+     "distraction_alert_share": 0.0097,
+     "eyes_closed_frame_share": 0.0749
+    },
+    "C5": {
+     "clips": 102,
+     "closure_alert_share": 0.049,
+     "distraction_alert_share": 0.0392,
+     "eyes_closed_frame_share": 0.0775
+    },
+    "C6 text left": {
+     "clips": 92,
+     "closure_alert_share": 0.087,
+     "distraction_alert_share": 0.413,
+     "eyes_closed_frame_share": 0.2028
+    },
+    "C7 text right": {
+     "clips": 101,
+     "closure_alert_share": 0.1386,
+     "distraction_alert_share": 0.297,
+     "eyes_closed_frame_share": 0.2535
+    },
+    "C8": {
+     "clips": 90,
+     "closure_alert_share": 0.0111,
+     "distraction_alert_share": 0.0444,
+     "eyes_closed_frame_share": 0.0422
+    },
+    "C9": {
+     "clips": 98,
+     "closure_alert_share": 0.0102,
+     "distraction_alert_share": 0.4184,
+     "eyes_closed_frame_share": 0.0045
+    },
+    "C10": {
+     "clips": 100,
+     "closure_alert_share": 0.01,
+     "distraction_alert_share": 0.65,
+     "eyes_closed_frame_share": 0.034
+    },
+    "C11 look up": {
+     "clips": 98,
+     "closure_alert_share": 0.0204,
+     "distraction_alert_share": 0.0408,
+     "eyes_closed_frame_share": 0.0686
+    },
+    "C12 look down": {
+     "clips": 97,
+     "closure_alert_share": 0.0309,
+     "distraction_alert_share": 0.7113,
+     "eyes_closed_frame_share": 0.1631
+    },
+    "C13": {
+     "clips": 90,
+     "closure_alert_share": 0.0111,
+     "distraction_alert_share": 0.0333,
+     "eyes_closed_frame_share": 0.0265
+    },
+    "C14": {
+     "clips": 90,
+     "closure_alert_share": 0.0222,
+     "distraction_alert_share": 0.0333,
+     "eyes_closed_frame_share": 0.0422
+    },
+    "C15": {
+     "clips": 88,
+     "closure_alert_share": 0.0114,
+     "distraction_alert_share": 0.0341,
+     "eyes_closed_frame_share": 0.0213
+    },
+    "C16": {
+     "clips": 90,
+     "closure_alert_share": 0.0111,
+     "distraction_alert_share": 0.2,
+     "eyes_closed_frame_share": 0.0208
+    },
+    "C17": {
+     "clips": 93,
+     "closure_alert_share": 0.0215,
+     "distraction_alert_share": 0.1398,
+     "eyes_closed_frame_share": 0.0461
+    },
+    "C18 radio": {
+     "clips": 83,
+     "closure_alert_share": 0.0482,
+     "distraction_alert_share": 0.4819,
+     "eyes_closed_frame_share": 0.1657
+    },
+    "C19 GPS": {
+     "clips": 85,
+     "closure_alert_share": 0.0706,
+     "distraction_alert_share": 0.4235,
+     "eyes_closed_frame_share": 0.0786
+    },
+    "C20": {
+     "clips": 92,
+     "closure_alert_share": 0.0109,
+     "distraction_alert_share": 0.2065,
+     "eyes_closed_frame_share": 0.0536
+    },
+    "C21": {
+     "clips": 78,
+     "closure_alert_share": 0.0385,
+     "distraction_alert_share": 0.0256,
+     "eyes_closed_frame_share": 0.0516
+    },
+    "C22 passenger": {
+     "clips": 82,
+     "closure_alert_share": 0.0854,
+     "distraction_alert_share": 0.4878,
+     "eyes_closed_frame_share": 0.1251
+    }
+   }
+  },
+  {
+   "fps": 15.0,
+   "drivers": 93,
+   "classes": {
+    "C1 drive safe": {
+     "clips": 106,
+     "closure_alert_share": 0.0094,
+     "distraction_alert_share": 0.0,
+     "eyes_closed_frame_share": 0.0454
+    },
+    "C2 sleep": {
+     "clips": 97,
+     "closure_alert_share": 0.5979,
+     "distraction_alert_share": 0.0103,
+     "eyes_closed_frame_share": 0.7158
+    },
+    "C3 yawn": {
+     "clips": 95,
+     "closure_alert_share": 0.0526,
+     "distraction_alert_share": 0.0,
+     "eyes_closed_frame_share": 0.2211
+    },
+    "C4": {
+     "clips": 103,
+     "closure_alert_share": 0.0291,
+     "distraction_alert_share": 0.0097,
+     "eyes_closed_frame_share": 0.1164
+    },
+    "C5": {
+     "clips": 102,
+     "closure_alert_share": 0.0098,
+     "distraction_alert_share": 0.0294,
+     "eyes_closed_frame_share": 0.1025
+    },
+    "C6 text left": {
+     "clips": 92,
+     "closure_alert_share": 0.0435,
+     "distraction_alert_share": 0.1739,
+     "eyes_closed_frame_share": 0.2921
+    },
+    "C7 text right": {
+     "clips": 101,
+     "closure_alert_share": 0.099,
+     "distraction_alert_share": 0.1287,
+     "eyes_closed_frame_share": 0.3318
+    },
+    "C8": {
+     "clips": 90,
+     "closure_alert_share": 0.0111,
+     "distraction_alert_share": 0.0,
+     "eyes_closed_frame_share": 0.0636
+    },
+    "C9": {
+     "clips": 98,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.1429,
+     "eyes_closed_frame_share": 0.006
+    },
+    "C10": {
+     "clips": 100,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.2,
+     "eyes_closed_frame_share": 0.053
+    },
+    "C11 look up": {
+     "clips": 98,
+     "closure_alert_share": 0.0306,
+     "distraction_alert_share": 0.0204,
+     "eyes_closed_frame_share": 0.1116
+    },
+    "C12 look down": {
+     "clips": 97,
+     "closure_alert_share": 0.0206,
+     "distraction_alert_share": 0.4536,
+     "eyes_closed_frame_share": 0.2469
+    },
+    "C13": {
+     "clips": 90,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.0111,
+     "eyes_closed_frame_share": 0.0373
+    },
+    "C14": {
+     "clips": 90,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.0111,
+     "eyes_closed_frame_share": 0.0612
+    },
+    "C15": {
+     "clips": 88,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.0114,
+     "eyes_closed_frame_share": 0.0319
+    },
+    "C16": {
+     "clips": 90,
+     "closure_alert_share": 0.0111,
+     "distraction_alert_share": 0.0333,
+     "eyes_closed_frame_share": 0.0419
+    },
+    "C17": {
+     "clips": 93,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.0215,
+     "eyes_closed_frame_share": 0.0743
+    },
+    "C18 radio": {
+     "clips": 83,
+     "closure_alert_share": 0.0241,
+     "distraction_alert_share": 0.2169,
+     "eyes_closed_frame_share": 0.2577
+    },
+    "C19 GPS": {
+     "clips": 85,
+     "closure_alert_share": 0.0235,
+     "distraction_alert_share": 0.2353,
+     "eyes_closed_frame_share": 0.1367
+    },
+    "C20": {
+     "clips": 92,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.0326,
+     "eyes_closed_frame_share": 0.0656
+    },
+    "C21": {
+     "clips": 78,
+     "closure_alert_share": 0.0,
+     "distraction_alert_share": 0.0128,
+     "eyes_closed_frame_share": 0.0676
+    },
+    "C22 passenger": {
+     "clips": 82,
+     "closure_alert_share": 0.0244,
+     "distraction_alert_share": 0.1707,
+     "eyes_closed_frame_share": 0.1646
+    }
+   }
+  }
+ ]
+}

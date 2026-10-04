@@ -27,6 +27,11 @@ from .windows import CAP_SHORT, capped_append, prune_before
 # Tier 1 / 2 events that sound during the warm-up (see AlertManager._voice).
 WARMUP_AUDIBLE = frozenset({EventType.LONG_GLANCE, EventType.FACE_LOST, EventType.FATIGUE_EARLY, EventType.FATIGUE_DROWSY,
                             EventType.FATIGUE_SEVERE})
+# Before the initial calibration is done (CALIBRATED: detection ready) only the eyes-closed rules may sound: they
+# need no road centre, and the closure rules themselves wait for the driver's open-eye baseline
+# (the fatigue warnings here can only be the hold that follows a microsleep).
+PRE_READY_AUDIBLE = frozenset({EventType.MICROSLEEP, EventType.SLEEP, EventType.UNRESPONSIVE, EventType.FATIGUE_DROWSY,
+                               EventType.FATIGUE_SEVERE})
 
 
 @dataclass
@@ -34,6 +39,7 @@ class AlertView:
     forward_ok: bool          # gaze (or head proxy) known and on the forward road
     eyes_open: bool
     warmup: bool
+    ready: bool = True        # the initial calibration is done
 
 
 @dataclass
@@ -67,6 +73,9 @@ class AlertManager:
     def _voice(self, e: Event, t: float, ctx: ContextState, view: AlertView, out: AlertOutput) -> None:
         tier = e.tier
         if tier == Tier.LOG or not e.audible:
+            e.audible = False
+            return
+        if not view.ready and e.type not in PRE_READY_AUDIBLE:
             e.audible = False
             return
         # The warm-up (the first alerts.warmup_s of driving, while the gaze calibration settles)
@@ -107,7 +116,8 @@ class AlertManager:
     def update(self, t: float, dt: float, events: list[Event], view: AlertView, ctx: ContextState) -> tuple[list[Event], AlertOutput]:
         out = AlertOutput()
         extra: list[Event] = []
-        ok = view.forward_ok and view.eyes_open
+        # before the initial calibration no gaze can be judged: open eyes clear a critical alert
+        ok = view.eyes_open and (view.forward_ok or not view.ready)
         for e in sorted(events, key=lambda x: -int(x.tier)):
             self._voice(e, t, ctx, view, out)
 

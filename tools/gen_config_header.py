@@ -184,6 +184,8 @@ def emit_source(cfg: DmsConfig) -> str:
           "        return \"drowsiness: need 0 < closed_openness < open_openness < 1\";",
           "    if (!(cfg->drowsiness.microsleep_s < cfg->drowsiness.sleep_s && cfg->drowsiness.sleep_s < cfg->drowsiness.unresponsive_s))",
           "        return \"drowsiness: need microsleep_s < sleep_s < unresponsive_s\";",
+          "    if (!(cfg->drowsiness.open_prob > 0.0 && cfg->drowsiness.open_prob < cfg->drowsiness.closed_prob && cfg->drowsiness.closed_prob <= cfg->drowsiness.deep_prob && cfg->drowsiness.deep_prob <= 1.0))",
+          "        return \"drowsiness: need 0 < open_prob < closed_prob <= deep_prob <= 1\";",
           "    if (!(cfg->calibration.radius_min_deg <= cfg->calibration.default_radius_deg && cfg->calibration.default_radius_deg <= cfg->calibration.radius_max_deg))",
           "        return \"calibration: default_radius_deg outside [radius_min_deg, radius_max_deg]\";",
           "    if (!(cfg->calibration.collect_s <= cfg->calibration.max_collect_s)) return \"calibration: collect_s > max_collect_s\";",

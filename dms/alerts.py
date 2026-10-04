@@ -43,7 +43,10 @@ class EventType(Enum):
     GAZE_CONCENTRATION = "GAZE_CONCENTRATION"    # cognitive indicator: PRC high and gaze SD low over 60 s
     NO_SCANNING = "NO_SCANNING"                  # cognitive indicator: no glance off the road centre for 15 s at speed
     FATIGUE_LEVEL = "FATIGUE_LEVEL"              # the fatigue level changed (detail = new level, value = score)
-    CALIBRATED = "CALIBRATED"                    # Stage 1 passed (value = radius)
+    CALIBRATED = "CALIBRATED"                    # the initial calibration is done: detection is READY (value = radius).  Exactly
+                                                 # once per epoch (trip start, driver change, manual recalibration); a Stage 1
+                                                 # passed again after a re-anchor / bump is RECENTRED "stage1".  The firmware
+                                                 # beeps on it (alerts.calib_done_beep)
     CALIBRATION_LOW_CONFIDENCE = "CALIBRATION_LOW_CONFIDENCE"  # 3 min without a confident mode
     CALIBRATION_RESET = "CALIBRATION_RESET"      # manual / button recalibration
     CAMERA_BUMP = "CAMERA_BUMP"                  # head pose and face box jumped together: Stage 1 restarts

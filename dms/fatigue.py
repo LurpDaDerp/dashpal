@@ -59,7 +59,10 @@ class Fatigue:
         self.learn_yawns = 0.0
         self.learn_n = 0
         self.learn_sx = self.learn_sy = self.learn_sxx = self.learn_syy = 0.0
-        self.base: dict[str, float] = {}
+        # until the personal baseline is learned the score runs against population priors
+        self.base: dict[str, float] = {"perclos": f.prior_perclos, "long_blinks": f.prior_long_blinks_pm,
+                                       "blink_s": f.prior_blink_s, "nods": f.prior_nods, "yawns": f.prior_yawns,
+                                       "dispersion": math.nan}
         self.last_update_t = math.nan
         self.last_early_t = -1e9
         self.last_drowsy_t = -1e9
@@ -68,7 +71,7 @@ class Fatigue:
 
     def update(self, t: float, ctx: ContextState, perclos: float, new_blinks: list[tuple[float, float]], new_nod: bool,
                new_yawn: float, gaze_rel: tuple[float, float] | None, fps: float, last_microsleep_t: float,
-               last_repeat_t: float) -> tuple[list[Event], FatigueState]:
+               last_repeat_t: float, ready: bool = True) -> tuple[list[Event], FatigueState]:
         f = self.cfg.fatigue
         d = self.cfg.drowsiness
         s = self.state
@@ -113,11 +116,11 @@ class Fatigue:
             if ctx.drive_s >= f.learn_s:
                 self._finish_learning()
         score = s.score
-        if not self.learning and tick:
+        s.active = ready or not self.learning
+        if s.active and tick:
             score = self._score(t, ctx, perclos, fps)
             s.score = score
             capped_append(self.timeline, (t, score, s.level), CAP_TIMELINE)
-        s.active = not self.learning
 
         level = 0
         if s.active:
@@ -155,11 +158,12 @@ class Fatigue:
         pc = 0.0
         for x in self.learn_perclos:
             pc += x
-        self.base["perclos"] = pc / len(self.learn_perclos) if self.learn_perclos else 0.0
-        self.base["long_blinks"] = self.learn_long / minutes
-        self.base["blink_s"] = self.learn_bd_sum / self.learn_bd_n if self.learn_bd_n >= 3 else math.nan
-        self.base["nods"] = self.learn_nods * f.nod_window_s / f.learn_s
-        self.base["yawns"] = self.learn_yawns * f.yawn_window_s / f.learn_s
+        # the personal baseline, never above the most an alert driver shows (drowsy from the start is not normal)
+        self.base["perclos"] = min(pc / len(self.learn_perclos) if self.learn_perclos else 0.0, f.base_max_perclos)
+        self.base["long_blinks"] = min(self.learn_long / minutes, f.base_max_long_blinks_pm)
+        self.base["blink_s"] = min(self.learn_bd_sum / self.learn_bd_n, f.base_max_blink_s) if self.learn_bd_n >= 3 else f.prior_blink_s
+        self.base["nods"] = min(self.learn_nods * f.nod_window_s / f.learn_s, f.base_max_nods)
+        self.base["yawns"] = min(self.learn_yawns * f.yawn_window_s / f.learn_s, f.base_max_yawns)
         if self.learn_n >= 20:
             n = float(self.learn_n)
             vx = self.learn_sxx / n - (self.learn_sx / n) ** 2

@@ -27,6 +27,12 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->quality.min_in_frame_fraction = 0.9;
     cfg->quality.lost_in_frame_fraction = 0.5;
     cfg->quality.max_head_yaw_deg = 40.0;
+    cfg->quality.offaxis_head_yaw_deg = 55.0;
+    cfg->quality.offaxis_rel_deg = 20.0;
+    cfg->quality.other_face_box = 0.15;
+    cfg->quality.other_face_iod_ratio = 0.4;
+    cfg->quality.other_face_accept_s = 30.0;
+    cfg->quality.other_face_closer_s = 3.0;
     cfg->quality.min_eye_visibility = 0.5;
     cfg->quality.min_brightness = 20.0;
     cfg->quality.min_sharpness = 0.0;
@@ -80,7 +86,16 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->calibration.refine_deg = 4.0;
     cfg->calibration.sample_interval_s = 0.1;
     cfg->calibration.min_speed_kmh = 20.0;
+    cfg->calibration.min_collect_s = 20.0;
+    cfg->calibration.early_fraction = 0.8;
+    cfg->calibration.stable_deg = 3.0;
     cfg->calibration.collect_s = 60.0;
+    cfg->calibration.ready_deadline_s = 55.0;
+    cfg->calibration.deadline_fraction = 0.65;
+    cfg->calibration.plausible_up_deg = 8.0;
+    cfg->calibration.plausible_share = 0.2;
+    cfg->calibration.plausible_ear_ratio = 1.08;
+    cfg->calibration.plausible_head_deg = 6.0;
     cfg->calibration.max_collect_s = 180.0;
     cfg->calibration.check_interval_s = 1.0;
     cfg->calibration.cluster_deg = 15.0;
@@ -99,22 +114,25 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->calibration.recentre_drift_deg = 2.0;
     cfg->calibration.recentre_posture_deg = 2.0;
     cfg->calibration.recentre_refine_deg = 1.5;
+    cfg->calibration.glide_deg_per_s = 0.5;
     cfg->calibration.posture_short_s = 10.0;
     cfg->calibration.posture_iod_ratio = 0.1;
     cfg->calibration.posture_box_shift = 0.06;
     cfg->calibration.posture_persist_s = 10.0;
     cfg->calibration.posture_hold_s = 180.0;
     cfg->calibration.uncalibrated_widen_deg = 5.0;
+    cfg->calibration.widen_until_confirmed = 1.0;
     cfg->calibration.ear_open_percentile = 90.0;
     cfg->calibration.mar_neutral_percentile = 50.0;
     cfg->calibration.frontal_head_yaw_deg = 20.0;
-    cfg->calibration.bump_short_s = 10.0;
-    cfg->calibration.bump_long_s = 60.0;
+    cfg->calibration.bump_short_s = 3.0;
+    cfg->calibration.bump_long_s = 30.0;
+    cfg->calibration.bump_ray_deg = 4.0;
+    cfg->calibration.bump_iod_ratio = 0.1;
     cfg->calibration.bump_head_deg = 6.0;
-    cfg->calibration.bump_box_ratio = 0.5;
-    cfg->calibration.bump_cos = 0.7;
-    cfg->calibration.bump_persist_s = 20.0;
-    cfg->calibration.bump_min_long_s = 30.0;
+    cfg->calibration.bump_persist_s = 3.0;
+    cfg->calibration.bump_min_long_s = 20.0;
+    cfg->calibration.bump_relock_s = 15.0;
     cfg->calibration.change_gap_s = 5.0;
     cfg->calibration.change_gap_unknown_speed_s = 30.0;
     cfg->calibration.change_compare_s = 8.0;
@@ -183,7 +201,18 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->drowsiness.ear_open_prior = 0.3;
     cfg->drowsiness.ear_open_window = 600.0;
     cfg->drowsiness.ear_open_sample_s = 1.0;
+    cfg->drowsiness.look_down_head_deg = 8.0;
     cfg->drowsiness.look_down_deg = 15.0;
+    cfg->drowsiness.look_down_gaze_age_s = 1.0;
+    cfg->drowsiness.look_down_lid = 0.012;
+    cfg->drowsiness.look_down_lid_veto = 0.03;
+    cfg->drowsiness.look_down_onset_s = 0.5;
+    cfg->drowsiness.look_down_share = 0.5;
+    cfg->drowsiness.lid_pitch_gain_deg = 30.0;
+    cfg->drowsiness.lid_pitch_openness = 0.6;
+    cfg->drowsiness.closed_prob = 0.5;
+    cfg->drowsiness.open_prob = 0.35;
+    cfg->drowsiness.deep_prob = 0.8;
     cfg->drowsiness.look_down_openness = 0.15;
     cfg->drowsiness.look_down_open_openness = 0.225;
     cfg->drowsiness.look_down_min_s = 1.5;
@@ -198,6 +227,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->drowsiness.long_blink_s = 0.5;
     cfg->drowsiness.min_blink_s = 0.05;
     cfg->drowsiness.perclos_openness = 0.2;
+    cfg->drowsiness.perclos_min_s = 0.25;
     cfg->drowsiness.perclos_window_s = 60.0;
     cfg->drowsiness.perclos_min_fps = 4.0;
     cfg->drowsiness.yawn_ratio = 2.5;
@@ -224,6 +254,16 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->drowsiness.nod_closure_s = 0.5;
     cfg->fatigue.min_speed_kmh = 20.0;
     cfg->fatigue.learn_s = 600.0;
+    cfg->fatigue.prior_perclos = 0.02;
+    cfg->fatigue.prior_long_blinks_pm = 1.0;
+    cfg->fatigue.prior_blink_s = 0.25;
+    cfg->fatigue.prior_nods = 0.5;
+    cfg->fatigue.prior_yawns = 0.5;
+    cfg->fatigue.base_max_perclos = 0.05;
+    cfg->fatigue.base_max_long_blinks_pm = 2.0;
+    cfg->fatigue.base_max_blink_s = 0.35;
+    cfg->fatigue.base_max_nods = 1.0;
+    cfg->fatigue.base_max_yawns = 1.0;
     cfg->fatigue.update_s = 60.0;
     cfg->fatigue.perclos_target = 0.15;
     cfg->fatigue.perclos_weight = 0.3;
@@ -261,6 +301,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->alerts.advisory_repeat_s = 600.0;
     cfg->alerts.warmup_s = 60.0;
     cfg->alerts.shadow_mode = 0.0;
+    cfg->alerts.calib_done_beep = 1.0;
     cfg->log.feature_rate_hz = 10.0;
     cfg->log.fatigue_timeline_s = 60.0;
     cfg->n_zones = 10;
@@ -338,6 +379,12 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"quality.min_in_frame_fraction", offsetof(dms_config_t, quality.min_in_frame_fraction)},
     {"quality.lost_in_frame_fraction", offsetof(dms_config_t, quality.lost_in_frame_fraction)},
     {"quality.max_head_yaw_deg", offsetof(dms_config_t, quality.max_head_yaw_deg)},
+    {"quality.offaxis_head_yaw_deg", offsetof(dms_config_t, quality.offaxis_head_yaw_deg)},
+    {"quality.offaxis_rel_deg", offsetof(dms_config_t, quality.offaxis_rel_deg)},
+    {"quality.other_face_box", offsetof(dms_config_t, quality.other_face_box)},
+    {"quality.other_face_iod_ratio", offsetof(dms_config_t, quality.other_face_iod_ratio)},
+    {"quality.other_face_accept_s", offsetof(dms_config_t, quality.other_face_accept_s)},
+    {"quality.other_face_closer_s", offsetof(dms_config_t, quality.other_face_closer_s)},
     {"quality.min_eye_visibility", offsetof(dms_config_t, quality.min_eye_visibility)},
     {"quality.min_brightness", offsetof(dms_config_t, quality.min_brightness)},
     {"quality.min_sharpness", offsetof(dms_config_t, quality.min_sharpness)},
@@ -391,7 +438,16 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"calibration.refine_deg", offsetof(dms_config_t, calibration.refine_deg)},
     {"calibration.sample_interval_s", offsetof(dms_config_t, calibration.sample_interval_s)},
     {"calibration.min_speed_kmh", offsetof(dms_config_t, calibration.min_speed_kmh)},
+    {"calibration.min_collect_s", offsetof(dms_config_t, calibration.min_collect_s)},
+    {"calibration.early_fraction", offsetof(dms_config_t, calibration.early_fraction)},
+    {"calibration.stable_deg", offsetof(dms_config_t, calibration.stable_deg)},
     {"calibration.collect_s", offsetof(dms_config_t, calibration.collect_s)},
+    {"calibration.ready_deadline_s", offsetof(dms_config_t, calibration.ready_deadline_s)},
+    {"calibration.deadline_fraction", offsetof(dms_config_t, calibration.deadline_fraction)},
+    {"calibration.plausible_up_deg", offsetof(dms_config_t, calibration.plausible_up_deg)},
+    {"calibration.plausible_share", offsetof(dms_config_t, calibration.plausible_share)},
+    {"calibration.plausible_ear_ratio", offsetof(dms_config_t, calibration.plausible_ear_ratio)},
+    {"calibration.plausible_head_deg", offsetof(dms_config_t, calibration.plausible_head_deg)},
     {"calibration.max_collect_s", offsetof(dms_config_t, calibration.max_collect_s)},
     {"calibration.check_interval_s", offsetof(dms_config_t, calibration.check_interval_s)},
     {"calibration.cluster_deg", offsetof(dms_config_t, calibration.cluster_deg)},
@@ -410,22 +466,25 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"calibration.recentre_drift_deg", offsetof(dms_config_t, calibration.recentre_drift_deg)},
     {"calibration.recentre_posture_deg", offsetof(dms_config_t, calibration.recentre_posture_deg)},
     {"calibration.recentre_refine_deg", offsetof(dms_config_t, calibration.recentre_refine_deg)},
+    {"calibration.glide_deg_per_s", offsetof(dms_config_t, calibration.glide_deg_per_s)},
     {"calibration.posture_short_s", offsetof(dms_config_t, calibration.posture_short_s)},
     {"calibration.posture_iod_ratio", offsetof(dms_config_t, calibration.posture_iod_ratio)},
     {"calibration.posture_box_shift", offsetof(dms_config_t, calibration.posture_box_shift)},
     {"calibration.posture_persist_s", offsetof(dms_config_t, calibration.posture_persist_s)},
     {"calibration.posture_hold_s", offsetof(dms_config_t, calibration.posture_hold_s)},
     {"calibration.uncalibrated_widen_deg", offsetof(dms_config_t, calibration.uncalibrated_widen_deg)},
+    {"calibration.widen_until_confirmed", offsetof(dms_config_t, calibration.widen_until_confirmed)},
     {"calibration.ear_open_percentile", offsetof(dms_config_t, calibration.ear_open_percentile)},
     {"calibration.mar_neutral_percentile", offsetof(dms_config_t, calibration.mar_neutral_percentile)},
     {"calibration.frontal_head_yaw_deg", offsetof(dms_config_t, calibration.frontal_head_yaw_deg)},
     {"calibration.bump_short_s", offsetof(dms_config_t, calibration.bump_short_s)},
     {"calibration.bump_long_s", offsetof(dms_config_t, calibration.bump_long_s)},
+    {"calibration.bump_ray_deg", offsetof(dms_config_t, calibration.bump_ray_deg)},
+    {"calibration.bump_iod_ratio", offsetof(dms_config_t, calibration.bump_iod_ratio)},
     {"calibration.bump_head_deg", offsetof(dms_config_t, calibration.bump_head_deg)},
-    {"calibration.bump_box_ratio", offsetof(dms_config_t, calibration.bump_box_ratio)},
-    {"calibration.bump_cos", offsetof(dms_config_t, calibration.bump_cos)},
     {"calibration.bump_persist_s", offsetof(dms_config_t, calibration.bump_persist_s)},
     {"calibration.bump_min_long_s", offsetof(dms_config_t, calibration.bump_min_long_s)},
+    {"calibration.bump_relock_s", offsetof(dms_config_t, calibration.bump_relock_s)},
     {"calibration.change_gap_s", offsetof(dms_config_t, calibration.change_gap_s)},
     {"calibration.change_gap_unknown_speed_s", offsetof(dms_config_t, calibration.change_gap_unknown_speed_s)},
     {"calibration.change_compare_s", offsetof(dms_config_t, calibration.change_compare_s)},
@@ -494,7 +553,18 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"drowsiness.ear_open_prior", offsetof(dms_config_t, drowsiness.ear_open_prior)},
     {"drowsiness.ear_open_window", offsetof(dms_config_t, drowsiness.ear_open_window)},
     {"drowsiness.ear_open_sample_s", offsetof(dms_config_t, drowsiness.ear_open_sample_s)},
+    {"drowsiness.look_down_head_deg", offsetof(dms_config_t, drowsiness.look_down_head_deg)},
     {"drowsiness.look_down_deg", offsetof(dms_config_t, drowsiness.look_down_deg)},
+    {"drowsiness.look_down_gaze_age_s", offsetof(dms_config_t, drowsiness.look_down_gaze_age_s)},
+    {"drowsiness.look_down_lid", offsetof(dms_config_t, drowsiness.look_down_lid)},
+    {"drowsiness.look_down_lid_veto", offsetof(dms_config_t, drowsiness.look_down_lid_veto)},
+    {"drowsiness.look_down_onset_s", offsetof(dms_config_t, drowsiness.look_down_onset_s)},
+    {"drowsiness.look_down_share", offsetof(dms_config_t, drowsiness.look_down_share)},
+    {"drowsiness.lid_pitch_gain_deg", offsetof(dms_config_t, drowsiness.lid_pitch_gain_deg)},
+    {"drowsiness.lid_pitch_openness", offsetof(dms_config_t, drowsiness.lid_pitch_openness)},
+    {"drowsiness.closed_prob", offsetof(dms_config_t, drowsiness.closed_prob)},
+    {"drowsiness.open_prob", offsetof(dms_config_t, drowsiness.open_prob)},
+    {"drowsiness.deep_prob", offsetof(dms_config_t, drowsiness.deep_prob)},
     {"drowsiness.look_down_openness", offsetof(dms_config_t, drowsiness.look_down_openness)},
     {"drowsiness.look_down_open_openness", offsetof(dms_config_t, drowsiness.look_down_open_openness)},
     {"drowsiness.look_down_min_s", offsetof(dms_config_t, drowsiness.look_down_min_s)},
@@ -509,6 +579,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"drowsiness.long_blink_s", offsetof(dms_config_t, drowsiness.long_blink_s)},
     {"drowsiness.min_blink_s", offsetof(dms_config_t, drowsiness.min_blink_s)},
     {"drowsiness.perclos_openness", offsetof(dms_config_t, drowsiness.perclos_openness)},
+    {"drowsiness.perclos_min_s", offsetof(dms_config_t, drowsiness.perclos_min_s)},
     {"drowsiness.perclos_window_s", offsetof(dms_config_t, drowsiness.perclos_window_s)},
     {"drowsiness.perclos_min_fps", offsetof(dms_config_t, drowsiness.perclos_min_fps)},
     {"drowsiness.yawn_ratio", offsetof(dms_config_t, drowsiness.yawn_ratio)},
@@ -535,6 +606,16 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"drowsiness.nod_closure_s", offsetof(dms_config_t, drowsiness.nod_closure_s)},
     {"fatigue.min_speed_kmh", offsetof(dms_config_t, fatigue.min_speed_kmh)},
     {"fatigue.learn_s", offsetof(dms_config_t, fatigue.learn_s)},
+    {"fatigue.prior_perclos", offsetof(dms_config_t, fatigue.prior_perclos)},
+    {"fatigue.prior_long_blinks_pm", offsetof(dms_config_t, fatigue.prior_long_blinks_pm)},
+    {"fatigue.prior_blink_s", offsetof(dms_config_t, fatigue.prior_blink_s)},
+    {"fatigue.prior_nods", offsetof(dms_config_t, fatigue.prior_nods)},
+    {"fatigue.prior_yawns", offsetof(dms_config_t, fatigue.prior_yawns)},
+    {"fatigue.base_max_perclos", offsetof(dms_config_t, fatigue.base_max_perclos)},
+    {"fatigue.base_max_long_blinks_pm", offsetof(dms_config_t, fatigue.base_max_long_blinks_pm)},
+    {"fatigue.base_max_blink_s", offsetof(dms_config_t, fatigue.base_max_blink_s)},
+    {"fatigue.base_max_nods", offsetof(dms_config_t, fatigue.base_max_nods)},
+    {"fatigue.base_max_yawns", offsetof(dms_config_t, fatigue.base_max_yawns)},
     {"fatigue.update_s", offsetof(dms_config_t, fatigue.update_s)},
     {"fatigue.perclos_target", offsetof(dms_config_t, fatigue.perclos_target)},
     {"fatigue.perclos_weight", offsetof(dms_config_t, fatigue.perclos_weight)},
@@ -572,10 +653,11 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"alerts.advisory_repeat_s", offsetof(dms_config_t, alerts.advisory_repeat_s)},
     {"alerts.warmup_s", offsetof(dms_config_t, alerts.warmup_s)},
     {"alerts.shadow_mode", offsetof(dms_config_t, alerts.shadow_mode)},
+    {"alerts.calib_done_beep", offsetof(dms_config_t, alerts.calib_done_beep)},
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 257;
+const int DMS_CONFIG_KEY_COUNT = 298;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -611,6 +693,8 @@ const char *dms_config_validate(const dms_config_t *cfg)
         return "drowsiness: need 0 < closed_openness < open_openness < 1";
     if (!(cfg->drowsiness.microsleep_s < cfg->drowsiness.sleep_s && cfg->drowsiness.sleep_s < cfg->drowsiness.unresponsive_s))
         return "drowsiness: need microsleep_s < sleep_s < unresponsive_s";
+    if (!(cfg->drowsiness.open_prob > 0.0 && cfg->drowsiness.open_prob < cfg->drowsiness.closed_prob && cfg->drowsiness.closed_prob <= cfg->drowsiness.deep_prob && cfg->drowsiness.deep_prob <= 1.0))
+        return "drowsiness: need 0 < open_prob < closed_prob <= deep_prob <= 1";
     if (!(cfg->calibration.radius_min_deg <= cfg->calibration.default_radius_deg && cfg->calibration.default_radius_deg <= cfg->calibration.radius_max_deg))
         return "calibration: default_radius_deg outside [radius_min_deg, radius_max_deg]";
     if (!(cfg->calibration.collect_s <= cfg->calibration.max_collect_s)) return "calibration: collect_s > max_collect_s";
