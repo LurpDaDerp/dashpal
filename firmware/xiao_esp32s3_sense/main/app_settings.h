@@ -25,7 +25,7 @@ typedef struct {
     int clip_quality;
     double clip_fps;           /* frame-rate cap of the clip ring (JPEGs per second) */
     int log_features;          /* features.csv on the flash file system (a bounded ring per trip) */
-    int serial_frames;         /* one JSON line per frame on USB */
+    int serial_frames;         /* one JSON line per frame on USB: 0 off, 1 while a USB host is attached (the default), 2 always */
     int buzzer_gpio;           /* KY-012 signal pin (a free header GPIO, buzzer_gpio_ok), -1 = no buzzer */
     int buzzer_active_low;     /* 1: the module sounds while its pin is LOW */
     int buzzer_type;           /* 0: active buzzer (on/off rhythms), 1: passive (PWM tones; the passive firmware variant,

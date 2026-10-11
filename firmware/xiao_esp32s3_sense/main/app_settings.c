@@ -68,7 +68,7 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "clip_quality")) d->clip_quality = (int)v;
     else if (!strcmp(key, "clip_fps")) d->clip_fps = v > 0.0 ? v : 1.0;
     else if (!strcmp(key, "log_features")) d->log_features = v != 0.0;
-    else if (!strcmp(key, "serial_frames")) d->serial_frames = v != 0.0;
+    else if (!strcmp(key, "serial_frames")) d->serial_frames = v >= 2.0 ? 2 : v != 0.0;   /* 0 off, 1 (true) while a USB host is attached, 2 always */
     else if (!strcmp(key, "buzzer_gpio")) {
         if (!(v >= -1.0 && v <= 48.0) || v != floor(v) || (v != -1.0 && !buzzer_gpio_ok((int)v))) return -1;   /* camera / mic / USB / LED / BOOT pins */
         d->buzzer_gpio = (int)v;

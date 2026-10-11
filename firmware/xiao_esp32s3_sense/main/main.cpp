@@ -35,6 +35,7 @@
 #include "clips.h"
 #include "dms_core.h"
 #include "dms_frontend.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_chip_info.h"
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
@@ -710,7 +711,9 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     }
     if (!f->is_hil) trip_log_frame(&in);   /* HIL: replays stay out of the trip log */
     const int64_t t_out2 = esp_timer_get_time();
-    if (dev->serial_frames) {
+    /* the per-frame JSON line only while a USB host reads it (a PC: SOF packets; in the car the port only
+     * powers the board): formatting it costs the back end ~0.6 ms a frame and the USB writer task its time */
+    if (dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())) {
         serial_frame_extra_t x = {f->cap_ms, r->times.detect_ms, r->times.crop_ms, r->times.face_ms, r->times.eye_ms,
                                   gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f, gaze_ran, r->tracked, r->presence, power_temperature_c()};
         serial_io_print_frame(&out, cfg, &x);

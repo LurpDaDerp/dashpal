@@ -166,7 +166,7 @@ refused. Device settings:
 | `overheat_c` / `overheat_clear_c` | 80 / 70 | pause processing when the chip is this hot (parked in the sun) |
 | `clips`, `clip_pre_s`, `clip_post_s` | on, 10, 5 | dashcam clips around every warning / critical alert |
 | `clip_fps`, `clip_quality` | 1, 60 | JPEGs per second in a clip and their quality (a 15 s clip ≈ 150 KB of flash) |
-| `log_features`, `serial_frames` | on, on | the feature log; the per-frame JSON on USB |
+| `log_features`, `serial_frames` | on, 1 | the feature log; the per-frame JSON on USB (`serial_frames` 0 off, 1 while a USB host — a PC — is attached, 2 always) |
 | `buzzer_gpio` | 1 | GPIO of the KY-012 `S` wire: D0–D5 = 1–6, D7 = 44, D8–D10 = 7–9 (D6 refused); -1 = no buzzer |
 | `buzzer_active_low` | false | true for a low-trigger buzzer board (sounds while its pin is LOW) |
 | `buzzer_type` | the firmware variant's | `active` (0): on/off rhythms for an active buzzer; `passive` (1): PWM tones, passive firmware variant only (on the active firmware a passive buzzer only gets 50 Hz clicks). Normally left unset ([table](PERIPHERALS.md#passive-buzzer-optional-firmware-variant)) |
@@ -442,7 +442,7 @@ drawn here by `tools/driver_screen.py`), mirrored like the demo (`--no-mirror` t
   dms-core, not the demo's rule set: the screen shows what the buzzer sounds (an event the board
   only logs, `audible` 0, shows nothing).
 
-The screen reads the per-frame JSON line below (`serial_frames`, on by default) and the event lines;
+The screen reads the per-frame JSON line below (`serial_frames`, on while a PC is attached by default) and the event lines;
 with `serial_frames` 0 it falls back to the frame's own overlay and the gaze target has no dot.  The
 zone table and the driver side come from the board's `config.json`.
 
@@ -482,7 +482,8 @@ events print in the terminal meanwhile.
 Any terminal can drive it too: `stream on`, `stream preview`, `stream off`, plus `full` / `half`;
 each frame is one line `{"frame":{...},"jpeg":"<base64>"}` (format in `main/stream.h`).
 
-**Per-frame JSON.**  Every frame also prints one JSON line (`serial_frames`), e.g.
+**Per-frame JSON.**  While a USB host (a PC) is attached, every frame also prints one JSON line
+(`serial_frames`: 1 by default; 2 prints it with no host too, 0 never), e.g.
 
 ```
 {"t":312.41,"q":"TRACKING","mode":"VALID","fps":12.372,"ms":{"cap":0,"det":0,"crop":15.1,"face":31.3,"eye":21.5,"gaze":63.6,"core":4.2},
