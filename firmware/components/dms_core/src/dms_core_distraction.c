@@ -64,6 +64,10 @@ static double budget(const dms_config_t *cfg, const dms_context_t *ctx)
     double s = cfg->vehicle.sensitivity;
     double scale = s == DMS_VEHICLE_SENSITIVITY_LOW ? D_.sensitivity_low : (s == DMS_VEHICLE_SENSITIVITY_HIGH ? D_.sensitivity_high : 1.0);
     int low = s == DMS_VEHICLE_SENSITIVITY_LOW;
+    if (!ctx->speed_known) {   /* no speed source: the unknown-speed budget */
+        double b = D_.buffer_unknown_s * scale;
+        return low ? dms_py_min(b, D_.low_cap_highway_s) : b;
+    }
     if (ctx->highway) {
         double b = D_.buffer_highway_s * scale;
         return low ? dms_py_min(b, D_.low_cap_highway_s) : b;

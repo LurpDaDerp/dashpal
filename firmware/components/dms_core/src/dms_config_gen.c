@@ -45,7 +45,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->quality.lost_turn_max_s = 8.0;
     cfg->quality.occlusion_notice_s = 10.0;
     cfg->quality.face_lost_arm_s = 5.0;
-    cfg->quality.face_lost_s = 3.0;
+    cfg->quality.face_lost_s = 4.0;
     cfg->timing.max_dt_s = 0.5;
     cfg->timing.dt_clip_period_factor = 2.5;
     cfg->timing.dt_gap_factor = 6.0;
@@ -60,9 +60,12 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->smoothing.glance_end_s = 0.1;
     cfg->smoothing.blink_hold_s = 0.5;
     cfg->context.alert_min_speed_kmh = 20.0;
+    cfg->context.alert_off_kmh = 15.0;
+    cfg->context.alert_off_hold_s = 2.0;
     cfg->context.critical_min_speed_kmh = 10.0;
     cfg->context.highway_speed_kmh = 50.0;
     cfg->context.stationary_kmh = 10.0;
+    cfg->context.stop_hold_s = 3.0;
     cfg->context.straight_max_yaw_rate_dps = 2.0;
     cfg->context.straight_hold_s = 3.0;
     cfg->context.straight_min_speed_kmh = 30.0;
@@ -159,21 +162,23 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->zone_learning.axis_sd = 2.0;
     cfg->zone_learning.margin_deg = 1.5;
     cfg->zone_learning.run_interval_s = 300.0;
-    cfg->distraction.buffer_highway_s = 3.0;
+    cfg->distraction.buffer_highway_s = 3.5;
     cfg->distraction.buffer_city_s = 6.0;
+    cfg->distraction.buffer_unknown_s = 3.5;
     cfg->distraction.sensitivity_low = 1.15;
     cfg->distraction.sensitivity_high = 0.85;
-    cfg->distraction.low_cap_highway_s = 3.5;
+    cfg->distraction.low_cap_highway_s = 4.0;
     cfg->distraction.low_cap_city_s = 6.0;
     cfg->distraction.refill_rate = 1.0;
     cfg->distraction.refill_delay_s = 0.1;
     cfg->distraction.rearm_fraction = 0.5;
-    cfg->distraction.grace_driving_s = 1.0;
-    cfg->distraction.grace_shoulder_s = 1.0;
+    cfg->distraction.grace_driving_s = 1.5;
+    cfg->distraction.grace_shoulder_s = 1.5;
     cfg->distraction.drain_driving = 1.0;
     cfg->distraction.drain_standard = 1.0;
     cfg->distraction.drain_lap = 1.25;
-    cfg->distraction.drain_far = 1.5;
+    cfg->distraction.drain_far = 1.25;
+    cfg->distraction.realert_min_s = 15.0;
     cfg->distraction.shoulder_head_speed_dps = 100.0;
     cfg->distraction.shoulder_after_mirror_s = 3.0;
     cfg->distraction.head_pitch_gaze_gain = 1.5;
@@ -184,12 +189,14 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->distraction.vats_window_s = 30.0;
     cfg->distraction.vats_threshold_s = 10.0;
     cfg->distraction.vats_rearm_fraction = 0.5;
+    cfg->distraction.vats_after_glance_s = 30.0;
     cfg->distraction.phone_glance_s = 1.0;
     cfg->distraction.phone_count = 3.0;
     cfg->distraction.phone_window_s = 30.0;
     cfg->distraction.phone_repeat_s = 600.0;
     cfg->distraction.handheld_repeat_s = 60.0;
-    cfg->distraction.unresponsive_s = 3.0;
+    cfg->distraction.unresponsive_s = 5.0;
+    cfg->distraction.unresponsive_return_s = 2.0;
     cfg->distraction.repeat_count = 3.0;
     cfg->distraction.repeat_window_s = 600.0;
     cfg->distraction.log_glance_s = 2.0;
@@ -306,13 +313,15 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->fatigue.drowsy_repeat_s = 300.0;
     cfg->fatigue.severe_repeat_s = 120.0;
     cfg->alerts.warning_beeps_s = 3.0;
+    cfg->alerts.warning_max_s = 10.0;
     cfg->alerts.critical_step_s = 2.0;
     cfg->alerts.critical_levels = 4.0;
     cfg->alerts.critical_clear_s = 1.0;
+    cfg->alerts.face_gone_stop_s = 30.0;
     cfg->alerts.advisory_repeat_s = 600.0;
     cfg->alerts.warmup_s = 60.0;
     cfg->alerts.shadow_mode = 0.0;
-    cfg->alerts.calib_done_beep = 1.0;
+    cfg->alerts.calib_done_beep = 0.0;
     cfg->log.feature_rate_hz = 10.0;
     cfg->log.fatigue_timeline_s = 60.0;
     cfg->n_zones = 10;
@@ -423,9 +432,12 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"smoothing.glance_end_s", offsetof(dms_config_t, smoothing.glance_end_s)},
     {"smoothing.blink_hold_s", offsetof(dms_config_t, smoothing.blink_hold_s)},
     {"context.alert_min_speed_kmh", offsetof(dms_config_t, context.alert_min_speed_kmh)},
+    {"context.alert_off_kmh", offsetof(dms_config_t, context.alert_off_kmh)},
+    {"context.alert_off_hold_s", offsetof(dms_config_t, context.alert_off_hold_s)},
     {"context.critical_min_speed_kmh", offsetof(dms_config_t, context.critical_min_speed_kmh)},
     {"context.highway_speed_kmh", offsetof(dms_config_t, context.highway_speed_kmh)},
     {"context.stationary_kmh", offsetof(dms_config_t, context.stationary_kmh)},
+    {"context.stop_hold_s", offsetof(dms_config_t, context.stop_hold_s)},
     {"context.straight_max_yaw_rate_dps", offsetof(dms_config_t, context.straight_max_yaw_rate_dps)},
     {"context.straight_hold_s", offsetof(dms_config_t, context.straight_hold_s)},
     {"context.straight_min_speed_kmh", offsetof(dms_config_t, context.straight_min_speed_kmh)},
@@ -524,6 +536,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"zone_learning.run_interval_s", offsetof(dms_config_t, zone_learning.run_interval_s)},
     {"distraction.buffer_highway_s", offsetof(dms_config_t, distraction.buffer_highway_s)},
     {"distraction.buffer_city_s", offsetof(dms_config_t, distraction.buffer_city_s)},
+    {"distraction.buffer_unknown_s", offsetof(dms_config_t, distraction.buffer_unknown_s)},
     {"distraction.sensitivity_low", offsetof(dms_config_t, distraction.sensitivity_low)},
     {"distraction.sensitivity_high", offsetof(dms_config_t, distraction.sensitivity_high)},
     {"distraction.low_cap_highway_s", offsetof(dms_config_t, distraction.low_cap_highway_s)},
@@ -537,6 +550,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"distraction.drain_standard", offsetof(dms_config_t, distraction.drain_standard)},
     {"distraction.drain_lap", offsetof(dms_config_t, distraction.drain_lap)},
     {"distraction.drain_far", offsetof(dms_config_t, distraction.drain_far)},
+    {"distraction.realert_min_s", offsetof(dms_config_t, distraction.realert_min_s)},
     {"distraction.shoulder_head_speed_dps", offsetof(dms_config_t, distraction.shoulder_head_speed_dps)},
     {"distraction.shoulder_after_mirror_s", offsetof(dms_config_t, distraction.shoulder_after_mirror_s)},
     {"distraction.head_pitch_gaze_gain", offsetof(dms_config_t, distraction.head_pitch_gaze_gain)},
@@ -547,12 +561,14 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"distraction.vats_window_s", offsetof(dms_config_t, distraction.vats_window_s)},
     {"distraction.vats_threshold_s", offsetof(dms_config_t, distraction.vats_threshold_s)},
     {"distraction.vats_rearm_fraction", offsetof(dms_config_t, distraction.vats_rearm_fraction)},
+    {"distraction.vats_after_glance_s", offsetof(dms_config_t, distraction.vats_after_glance_s)},
     {"distraction.phone_glance_s", offsetof(dms_config_t, distraction.phone_glance_s)},
     {"distraction.phone_count", offsetof(dms_config_t, distraction.phone_count)},
     {"distraction.phone_window_s", offsetof(dms_config_t, distraction.phone_window_s)},
     {"distraction.phone_repeat_s", offsetof(dms_config_t, distraction.phone_repeat_s)},
     {"distraction.handheld_repeat_s", offsetof(dms_config_t, distraction.handheld_repeat_s)},
     {"distraction.unresponsive_s", offsetof(dms_config_t, distraction.unresponsive_s)},
+    {"distraction.unresponsive_return_s", offsetof(dms_config_t, distraction.unresponsive_return_s)},
     {"distraction.repeat_count", offsetof(dms_config_t, distraction.repeat_count)},
     {"distraction.repeat_window_s", offsetof(dms_config_t, distraction.repeat_window_s)},
     {"distraction.log_glance_s", offsetof(dms_config_t, distraction.log_glance_s)},
@@ -669,9 +685,11 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"fatigue.drowsy_repeat_s", offsetof(dms_config_t, fatigue.drowsy_repeat_s)},
     {"fatigue.severe_repeat_s", offsetof(dms_config_t, fatigue.severe_repeat_s)},
     {"alerts.warning_beeps_s", offsetof(dms_config_t, alerts.warning_beeps_s)},
+    {"alerts.warning_max_s", offsetof(dms_config_t, alerts.warning_max_s)},
     {"alerts.critical_step_s", offsetof(dms_config_t, alerts.critical_step_s)},
     {"alerts.critical_levels", offsetof(dms_config_t, alerts.critical_levels)},
     {"alerts.critical_clear_s", offsetof(dms_config_t, alerts.critical_clear_s)},
+    {"alerts.face_gone_stop_s", offsetof(dms_config_t, alerts.face_gone_stop_s)},
     {"alerts.advisory_repeat_s", offsetof(dms_config_t, alerts.advisory_repeat_s)},
     {"alerts.warmup_s", offsetof(dms_config_t, alerts.warmup_s)},
     {"alerts.shadow_mode", offsetof(dms_config_t, alerts.shadow_mode)},
@@ -679,7 +697,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 309;
+const int DMS_CONFIG_KEY_COUNT = 318;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -763,9 +781,10 @@ const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {
     "NUISANCE_TAG",
     "MONITORING_RESTORED",
     "PHONE_HANDHELD",
+    "CRITICAL_STAND_DOWN",
 };
 const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT] = {
-    3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1
+    3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0
 };
 const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Wake up! Your eyes closed.",
@@ -799,6 +818,7 @@ const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "",
     "",
     "Phone at your ear. Hands on the wheel, eyes on the road.",
+    "",
 };
 
 const int DMS_PROCRUSTES_BASIS[DMS_PROCRUSTES_N] = {4, 6, 10, 33, 54, 67, 117, 119, 121, 127, 129, 132, 133, 136, 143, 147, 198, 205, 263, 284, 297, 346, 348, 350, 356, 358, 361, 362, 365, 372, 376, 420, 425};

@@ -1,12 +1,13 @@
 """Distraction rules (spec "Distraction detection rules").
 
-D1: an AttenD-style attention buffer of B seconds (3 s at >= 50 km/h, 6 s at 20-50, logging only
-below 20; x1.15 / x0.85 for Low / High sensitivity, Low capped at ADDW's 3.5 / 6 s).  It drains
-while the gaze is off the road at the zone's rate (mirrors / cluster 1.0x after 1 s of grace,
-centre stack / passenger / other 1.0x, lap 1.25x, far lateral 1.5x - 1 s of grace when it looks
-like a shoulder check) and refills at 1 s/s once the gaze has been back on the road for 100 ms.
-LONG_GLANCE fires when it empties while the gaze is still off the road; the next one only after
-the buffer refilled to 50 % (anti-annoyance 2).
+D1: an AttenD-style attention buffer of B seconds (3.5 s at >= 50 km/h, 6 s at 20-50, logging only
+below 20, 3.5 s while no speed source reports; x1.15 / x0.85 for Low / High sensitivity, Low capped
+at 4.0 / 6 s).  It drains while the gaze is off the road at the zone's rate (mirrors / cluster 1.0x
+after 1.5 s of grace, centre stack / passenger / other 1.0x, lap 1.25x, far lateral 1.25x - 1.5 s
+of grace when it looks like a shoulder check) and refills at 1 s/s once the gaze has been back on
+the road for 100 ms.  LONG_GLANCE fires when it empties while the gaze is still off the road; the
+next one only after the buffer refilled to 50 % (anti-annoyance 2) - and the alert manager keeps a
+repeat within 15 s of the last one that sounded quiet.
 D2 (Euro NCAP VATS): non-driving gaze time within the last 30 s reaches 10 s -> VATS.
 D3: three lap glances of >= 1 s within 30 s at >= 20 km/h -> PHONE_PATTERN (advisory, 10 min).
 D4 (unresponsive after a warning) lives in the alert manager: it needs to know what sounded.
@@ -115,6 +116,9 @@ class Distraction:
     def budget(self, ctx: ContextState) -> float:
         d = self.cfg.distraction
         scale = self.cfg.budget_scale()
+        if not ctx.speed_known:
+            b = d.buffer_unknown_s * scale
+            return min(b, d.low_cap_highway_s) if self.cfg.vehicle.sensitivity == "low" else b
         if ctx.highway:
             b = d.buffer_highway_s * scale
             return min(b, d.low_cap_highway_s) if self.cfg.vehicle.sensitivity == "low" else b

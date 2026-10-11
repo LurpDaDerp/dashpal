@@ -385,7 +385,9 @@ class Calibration:
         events: list[Event] = []
         c = self.cfg.calibration
         s = self.state
-        if f.face and not math.isfinite(self.face_t0):
+        # the readiness deadlines count from the face's first frame - with a known speed, from its first frame the
+        # calibration may learn on (a parked start: the clock starts when the car drives off, not while parked)
+        if f.face and not math.isfinite(self.face_t0) and (f.calib_ok or not f.speed_known):
             self.face_t0 = f.t
         if (f.face and math.isfinite(f.head_yaw) and math.isfinite(f.head_pitch)
                 and (not math.isfinite(self.heads_t) or f.t - self.heads_t >= 0.5)):

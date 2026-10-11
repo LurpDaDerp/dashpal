@@ -1,5 +1,5 @@
 """Rule-edge tests of dms-core (spec "Validation plan" stage 1: "Unit-test every rule edge: a
-2.99 s vs 3.01 s glance, a 1.0 s mirror grace, blink hold-through, the looking-down gate")."""
+3.49 s vs 3.51 s glance, a 1.5 s mirror grace, blink hold-through, the looking-down gate")."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from scenarios import Driver, events, run  # noqa: E402
 
 from dms.alerts import SOUND_CHIME, SOUND_CRITICAL, SOUND_NONE, SOUND_WARNING  # noqa: E402
 from dms.config import DmsConfig  # noqa: E402
+from dms.context import VehicleContext  # noqa: E402
 from dms.engine import DmsCore  # noqa: E402
 
 
@@ -139,47 +140,52 @@ class TestDistraction(unittest.TestCase):
         core, outs = run(s.frames, s.cfg)
         return [e for e in events(outs, "LONG_GLANCE")], outs
 
-    def test_3_s_budget_edges(self):
-        self.assertEqual(self._glance(30, -25, 2.99)[0], [])
-        hit = self._glance(30, -25, 3.01)[0]
+    def test_highway_budget_edges(self):
+        """3.5 s at >= 50 km/h (EU ADDW's limit)."""
+        self.assertEqual(self._glance(30, -25, 3.49)[0], [])
+        hit, outs = self._glance(30, -25, 3.51)
         self.assertEqual(len(hit), 1)
         self.assertTrue(hit[0].audible)
         self.assertEqual(hit[0].detail, "CENTRE_STACK")
+        self.assertEqual(max(o.buffer_max_s for o in outs), 3.5)
 
     def test_mirror_grace(self):
-        self.assertEqual(self._glance(-45, 0, 3.99)[0], [])
-        self.assertEqual(len(self._glance(-45, 0, 4.01)[0]), 1)
+        self.assertEqual(self._glance(-45, 0, 4.99)[0], [])          # 1.5 s grace + 3.5 s
+        self.assertEqual(len(self._glance(-45, 0, 5.01)[0]), 1)
 
     def test_lap_drains_faster(self):
-        self.assertEqual(self._glance(0, -40, 2.39)[0], [])
-        self.assertEqual(len(self._glance(0, -40, 2.41)[0]), 1)
+        self.assertEqual(self._glance(0, -40, 2.79)[0], [])          # 3.5 / 1.25
+        self.assertEqual(len(self._glance(0, -40, 2.81)[0]), 1)
 
     def test_far_lateral_and_shoulder_check(self):
         cfg = ps.shoulder_cfg()      # an instantaneous synthetic turn is not a shoulder check here
-        self.assertEqual(self._glance(-75, 0, 1.99, head_share=0.8, cfg=cfg)[0], [])
-        self.assertEqual(len(self._glance(-75, 0, 2.01, head_share=0.8, cfg=cfg)[0]), 1)
-        # a fast head turn into the far zone is a shoulder check: 1 s of grace first
-        core, outs = run(ps.build_shoulder_check().frames)     # 0.1 s head swing at > 100 deg/s
+        self.assertEqual(self._glance(-75, 0, 2.79, head_share=0.8, cfg=cfg)[0], [])     # 3.5 / 1.25
+        self.assertEqual(len(self._glance(-75, 0, 2.81, head_share=0.8, cfg=cfg)[0]), 1)
+        # a fast head turn into the far zone is a shoulder check: 1.5 s of grace first
+        s = ps.build_shoulder_check()                           # 0.1 s head swing at > 100 deg/s, 3.4 s far lateral
+        core, outs = run(s.frames)
         self.assertEqual(events(outs, "LONG_GLANCE"), [])
+        core, outs = run(s.frames, ps.shoulder_cfg())          # the same look without the shoulder-check grace
+        self.assertEqual(len(events(outs, "LONG_GLANCE")), 1)
 
     def test_city_budget(self):
         self.assertEqual(self._glance(30, -25, 5.99, speed=35.0)[0], [])
         self.assertEqual(len(self._glance(30, -25, 6.01, speed=35.0)[0]), 1)
 
-    def test_logging_only_below_20_kmh(self):
-        hit, _ = self._glance(30, -25, 7.0, speed=15.0)
+    def test_logging_only_below_the_alert_speed(self):
+        hit, _ = self._glance(30, -25, 7.0, speed=12.0)        # below alert_off_kmh (15) for > 2 s
         self.assertEqual(len(hit), 1)
         self.assertFalse(hit[0].audible)
 
-    def test_sensitivity_low_is_capped_at_addw(self):
+    def test_sensitivity_low_is_capped(self):
         cfg = ps.low_sensitivity_cfg()
-        self.assertEqual(self._glance(30, -25, 3.40, cfg=cfg)[0], [])
-        self.assertEqual(len(self._glance(30, -25, 3.51, cfg=cfg)[0]), 1)      # 3 x 1.15 = 3.45 < ADDW 3.5
+        self.assertEqual(self._glance(30, -25, 3.99, cfg=cfg)[0], [])
+        self.assertEqual(len(self._glance(30, -25, 4.01, cfg=cfg)[0]), 1)      # 3.5 x 1.15 = 4.025, capped at 4.0
 
     def test_blink_hold_through(self):
         # a 0.3-s blink inside a glance does not end it; a blink on the road does not start one
         core, outs = run(ps.build_blink_hold_through().frames)
-        self.assertEqual(len(events(outs, "LONG_GLANCE")), 1)       # 1.8 + 0.3 + 1.0 = 3.1 s
+        self.assertEqual(len(events(outs, "LONG_GLANCE")), 1)       # 1.8 + 0.3 + 1.6 = 3.7 s
         self.assertEqual(len(events(outs, "GLANCE")), 1)
 
     def test_short_return_does_not_end_the_glance(self):
@@ -188,7 +194,23 @@ class TestDistraction(unittest.TestCase):
 
     def test_rearm_after_half_refill(self):
         core, outs = run(ps.build_rearm().frames)
-        self.assertEqual(len(events(outs, "LONG_GLANCE")), 2)
+        lg = events(outs, "LONG_GLANCE")
+        self.assertEqual(len(lg), 2)
+        self.assertTrue(lg[0].audible)
+        self.assertFalse(lg[1].audible)                      # ~9 s after the first one that sounded: logged, quiet
+
+    def test_realert_needs_15_s(self):
+        """A LONG_GLANCE within distraction.realert_min_s (15 s) of the last one that sounded is logged without
+        sound; later it sounds again."""
+        for road_s, audible in ((10.0, False), (12.0, True)):
+            core, outs = run(ps.build_realert(road_s).frames)
+            lg = events(outs, "LONG_GLANCE")
+            self.assertEqual(len(lg), 2, road_s)
+            self.assertTrue(lg[0].audible)
+            self.assertAlmostEqual(lg[1].t - lg[0].t, road_s + 4.0, delta=0.05)
+            self.assertEqual(lg[1].audible, audible, road_s)
+            during = [o.sound for o in outs if lg[1].t <= o.t < lg[1].t + 0.3]
+            self.assertEqual(set(during), {SOUND_WARNING} if audible else {SOUND_NONE}, road_s)
 
     def test_vats(self):
         core, outs = run(ps.build_vats().frames)
@@ -196,6 +218,20 @@ class TestDistraction(unittest.TestCase):
         self.assertEqual(len(v), 1)
         self.assertTrue(v[0].audible)
         self.assertEqual(events(outs, "LONG_GLANCE"), [])
+
+    def test_vats_after_a_long_glance_is_quiet_but_arms_d4(self):
+        core, outs = run(ps.build_vats_after_glance().frames)
+        lg, v, u = events(outs, "LONG_GLANCE"), events(outs, "VATS"), events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(lg), 1)
+        self.assertTrue(lg[0].audible)
+        self.assertEqual(len(v), 1)
+        self.assertLess(v[0].t - lg[0].t, 30.0)
+        self.assertFalse(v[0].audible)                       # a LONG_GLANCE sounded in the last 30 s
+        self.assertEqual(len(u), 1)                          # ... yet the quiet VATS armed D4
+        self.assertEqual(u[0].detail, "no_return")
+        self.assertTrue(u[0].audible)
+        self.assertAlmostEqual(u[0].t_start, v[0].t, delta=1e-9)
+        self.assertAlmostEqual(u[0].t - v[0].t, 5.0, delta=0.05)
 
     def test_mirrors_never_count_for_vats(self):
         core, outs = run(ps.build_mirrors_vats().frames)
@@ -208,15 +244,48 @@ class TestDistraction(unittest.TestCase):
         self.assertTrue(p[0].audible)
 
     def test_d4_unresponsive_after_warning(self):
-        core, outs = run(ps.build_glance_then_road(7.0, 3).frames)
+        core, outs = run(ps.build_glance_then_road(10.0, 3).frames)
         u = events(outs, "UNRESPONSIVE")
         self.assertEqual(len(u), 1)
         self.assertEqual(u[0].detail, "no_return")
         lg = events(outs, "LONG_GLANCE")[0]
-        self.assertAlmostEqual(u[0].t - lg.t, 3.0, delta=0.05)
+        self.assertAlmostEqual(u[0].t - lg.t, 5.0, delta=0.05)
+        self.assertAlmostEqual(u[0].t_start, lg.t, delta=1e-9)      # the condition began with the warning
+
+    def test_d4_survives_short_returns(self):
+        """Three 4-s looks with 1.5-s returns at 100 km/h: returns under 2 s do not cancel D4 - it fires by the
+        third look (during the second); 2.5-s returns cancel it every time."""
+        core, outs = run(ps.build_glance_train().frames)
+        lg, u = events(outs, "LONG_GLANCE"), events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(u), 1)
+        self.assertEqual(u[0].detail, "no_return")
+        self.assertTrue(u[0].audible)
+        self.assertAlmostEqual(u[0].t - lg[0].t, 5.0, delta=0.05)
+        third_end = 75.0 + 3 * 4.0 + 2 * 1.5
+        self.assertLess(u[0].t, third_end)
+        core, outs = run(ps.build_glance_train(return_s=2.5).frames)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        lg = events(outs, "LONG_GLANCE")
+        self.assertEqual([e.audible for e in lg], [True, False, False])   # repeats within 15 s: logged, quiet
+        self.assertFalse(events(outs, "VATS")[0].audible)
+        r = events(outs, "REPEATED_DISTRACTION")
+        self.assertEqual(len(r), 1)                                      # the quiet repeats still count
+        self.assertFalse(r[0].audible)
+
+    def test_warning_sound_capped_at_10_s(self):
+        """The distraction warning sounds at most alerts.warning_max_s (10 s); D4 keeps its own deadline."""
+        s = ps.build_warning_cap()                       # D4 at 30 s here (warning_cap_cfg), a 40-s look away
+        core, outs = run(s.frames, s.cfg)
+        lg = events(outs, "LONG_GLANCE")[0]
+        self.assertTrue(all(o.sound == SOUND_WARNING for o in outs if lg.t <= o.t < lg.t + 9.95))
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if lg.t + 10.05 <= o.t < lg.t + 29.95))
+        u = events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(u), 1)
+        self.assertAlmostEqual(u[0].t - lg.t, 30.0, delta=0.05)
+        self.assertTrue(any(o.sound == SOUND_CRITICAL for o in outs if o.t > u[0].t))
 
     def test_warning_stops_on_return(self):
-        core, outs = run(ps.build_glance_then_road(3.5, 2).frames)
+        core, outs = run(ps.build_glance_then_road(4.0, 2).frames)
         fired = [o for o in outs if any(e.type.value == "LONG_GLANCE" for e in o.events)][0]
         self.assertEqual(fired.sound, SOUND_WARNING)
         after = [o for o in outs if o.t > fired.t + 0.6]
@@ -229,7 +298,7 @@ class TestDistraction(unittest.TestCase):
         self.assertEqual(events(outs, "LONG_GLANCE"), [])
 
     def test_look_back_after_fast_turn(self):
-        core, outs = run(ps.build_look_back().frames)
+        core, outs = run(ps.build_look_back().frames)      # 5 s out of view after a fast turn: far lateral, shoulder grace
         self.assertEqual(len(events(outs, "LOOK_BACK")), 1)
         self.assertEqual(len(events(outs, "LONG_GLANCE")), 1)
 
@@ -272,7 +341,15 @@ class TestDrowsiness(unittest.TestCase):
         self.assertEqual(names(e for e in events(outs) if e.type.value in ("MICROSLEEP", "SLEEP", "UNRESPONSIVE")),
                          ["MICROSLEEP", "SLEEP", "UNRESPONSIVE"])
         u = events(outs, "UNRESPONSIVE")
-        self.assertIn(u[0].detail, ("eyes_closed", "no_return"))
+        self.assertEqual(u[0].detail, "eyes_closed")
+
+    def test_no_return_after_a_critical(self):
+        """F3: the eyes open after a microsleep but stay off the road 3 s: UNRESPONSIVE no_return_critical."""
+        _, outs = run(ps.build_critical_no_return().frames)
+        m, u = events(outs, "MICROSLEEP"), events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(u), 1)
+        self.assertEqual(u[0].detail, "no_return_critical")
+        self.assertAlmostEqual(u[0].t - m[0].t, 3.0, delta=0.05)
 
     def test_critical_louder_every_2_s_and_clears_after_1_s(self):
         _, outs = self._closure(5.0)
@@ -414,35 +491,45 @@ class TestPhoneHandheld(unittest.TestCase):
 
 class TestAlerts(unittest.TestCase):
     def test_shadow_mode_is_silent_but_logs(self):
-        s = ps.build_glance_then_road(3.5, 2, ps.shadow_cfg())
+        s = ps.build_glance_then_road(4.0, 2, ps.shadow_cfg())
         core, outs = run(s.frames, s.cfg)
         lg = events(outs, "LONG_GLANCE")
         self.assertEqual(len(lg), 1)
         self.assertTrue(lg[0].audible)
         self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
 
-    def test_repeated_distraction_advisory(self):
+    def test_repeated_distraction_is_logged_not_sounded(self):
         core, outs = run(ps.build_repeated_distraction().frames)
         r = events(outs, "REPEATED_DISTRACTION")
         self.assertEqual(len(r), 1)
-        self.assertTrue(any(o.chime for o in outs))
+        self.assertFalse(r[0].audible)
+        self.assertFalse(any(o.chime for o in outs))
 
     def test_monitoring_limited_after_10_s(self):
         core, outs = run(ps.build_monitoring_limited().frames)
         m = events(outs, "MONITORING_LIMITED")
         self.assertEqual(len(m), 1)
         self.assertAlmostEqual(m[0].t - 75.0, 10.0, delta=0.1)
+        self.assertFalse(m[0].audible)                   # logged, never sounded
+        self.assertFalse(any(o.chime for o in outs))
         self.assertEqual(len(events(outs, "MONITORING_RESTORED")), 1)
 
+    def test_fatigue_early_is_logged_not_sounded(self):
+        core, outs = run(ps.build_fatigue_early().frames)
+        f = events(outs, "FATIGUE_EARLY")
+        self.assertTrue(f)
+        self.assertFalse(any(e.audible for e in f))
+        self.assertFalse(any(o.chime for o in outs))
+
     def test_face_lost_edges(self):
-        """A tracked face gone 3 s is a distraction warning (2.9 s is not)."""
-        _, outs = run(ps.build_face_lost(2.9).frames)
+        """A tracked face gone 4 s is a distraction warning (3.9 s is not)."""
+        _, outs = run(ps.build_face_lost(3.9).frames)
         self.assertEqual(events(outs, "FACE_LOST"), [])
-        _, outs = run(ps.build_face_lost(3.1).frames)
+        _, outs = run(ps.build_face_lost(4.1).frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
         self.assertTrue(f[0].audible)
-        self.assertAlmostEqual(f[0].t - 75.0, 3.0, delta=0.05)
+        self.assertAlmostEqual(f[0].t - 75.0, 4.0, delta=0.05)
         at = next(o for o in outs if any(e.type.value == "FACE_LOST" for e in o.events))
         self.assertEqual(at.sound, SOUND_WARNING)
         self.assertEqual(outs[-1].sound, SOUND_NONE)     # stops once the gaze is back on the road
@@ -450,31 +537,33 @@ class TestAlerts(unittest.TestCase):
 
     def test_face_lost_escalates_when_the_driver_stays_away(self):
         _, outs = run(ps.build_face_lost(10.0).frames)
-        self.assertEqual(len(events(outs, "FACE_LOST")), 1)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
         u = events(outs, "UNRESPONSIVE")
-        self.assertEqual(len(u), 1)                      # D4: no road gaze 3 s after the warning
+        self.assertEqual(len(u), 1)                      # D4: no road gaze 5 s after the warning
         self.assertEqual(u[0].detail, "no_return")
-        self.assertAlmostEqual(u[0].t - 75.0, 6.0, delta=0.05)
+        self.assertAlmostEqual(u[0].t - f[0].t, 5.0, delta=0.05)
+        self.assertAlmostEqual(u[0].t - 75.0, 9.0, delta=0.05)
         self.assertTrue(any(o.sound == SOUND_CRITICAL for o in outs))
         self.assertEqual(outs[-1].sound, SOUND_NONE)
 
     def test_face_lost_rearms_after_the_face_is_back(self):
         _, outs = run(ps.build_face_lost_rearm().frames)
         f = events(outs, "FACE_LOST")
-        self.assertEqual(len(f), 2)                      # the second loss came 2 s after the face's return
-        self.assertAlmostEqual(f[1].t - f[0].t, 4 + 2 + 4 + 6 + 3.0 - 3.0, delta=0.1)
+        self.assertEqual(len(f), 2)                      # the second loss came 3 s after the face's return
+        self.assertAlmostEqual(f[1].t - f[0].t, 5 + 3 + 5 + 6, delta=0.1)
 
     def test_face_lost_needs_a_face_seen_for_a_while(self):
         _, outs = run(ps.build_face_lost_unarmed().frames)
         self.assertEqual(events(outs, "FACE_LOST"), [])
 
     def test_face_lost_at_low_frame_rates(self):
-        """One missing frame proves at most timing.single_sample_s: at 1 fps the 4th missing frame
-        fires (0.5 + 1 + 1 + 1 s), at 0.2 fps the 2nd (0.5 + 5 s)."""
+        """One missing frame proves at most timing.single_sample_s: at 1 fps the 5th missing frame
+        fires (0.5 + 1 + 1 + 1 + 1 s), at 0.2 fps the 2nd (0.5 + 5 s)."""
         _, outs = run(ps.build_face_lost(8.0, fps=1.0).frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
-        self.assertAlmostEqual(f[0].t - 75.0, 3.0, delta=0.01)
+        self.assertAlmostEqual(f[0].t - 75.0, 4.0, delta=0.01)
         _, outs = run(ps.build_face_lost(20.0, fps=0.2).frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
@@ -491,6 +580,135 @@ class TestAlerts(unittest.TestCase):
         self.assertIn("NUISANCE_TAG", names(out.events))
         self.assertIn("CALIBRATION_RESET", names(out.events))
         self.assertFalse(out.calibrated)
+
+
+class TestVehicleContext(unittest.TestCase):
+    """Speed context from the phone link (DashPal): known speed gates the distraction alerts with hysteresis,
+    a known stop ends warnings and D4, the driver leaving stands a critical down, a parked start calibrates on
+    the drive."""
+
+    @staticmethod
+    def ctx_run(speeds, dt=0.1):
+        vc = VehicleContext(DmsConfig())
+        out = []
+        t = 0.0
+        for v in speeds:
+            s = vc.update(t, dt if t > 0 else 0.0, v, math.nan, math.nan)
+            out.append((s.alert_ok, s.stopped))
+            t += dt
+        return out
+
+    def test_alert_ok_hysteresis(self):
+        nan = math.nan
+        # rising from a stop: off until 20 km/h
+        self.assertFalse(any(a for a, _ in self.ctx_run([0.0] * 10 + [17.0] * 50)))
+        r = self.ctx_run([25.0] * 10 + [17.0] * 100)             # 15-20 km/h: stays on
+        self.assertTrue(all(a for a, _ in r))
+        r = self.ctx_run([25.0] * 10 + [12.0] * 30)              # below 15: off after 2 s (frame 29, +-1 for rounding)
+        self.assertTrue(all(a for a, _ in r[:28]))
+        self.assertFalse(any(a for a, _ in r[31:]))
+        r = self.ctx_run([25.0] * 10 + [12.0] * 15 + [17.0] * 5 + [12.0] * 15)   # 1.5 s below, back above 15: reset
+        self.assertTrue(all(a for a, _ in r))
+        r = self.ctx_run([0.0] * 10 + [nan] * 10)                # no speed source: the assumed 50 km/h
+        self.assertTrue(all(a for a, _ in r[10:]))
+
+    def test_stopped_needs_a_known_speed(self):
+        nan = math.nan
+        r = self.ctx_run([60.0] * 10 + [5.0] * 40)
+        self.assertFalse(any(s for _, s in r[:38]))              # 3 s below 10 km/h (frame 39, +-1 for rounding) ...
+        self.assertTrue(all(s for _, s in r[41:]))
+        cfg = DmsConfig()
+        cfg.vehicle.assumed_speed_kmh = 0.0                      # even an assumed 0 is no known stop
+        vc = VehicleContext(cfg)
+        self.assertFalse(any(vc.update(0.1 * k, 0.1, nan, nan, nan).stopped for k in range(100)))
+
+    def test_parked_look_at_known_0_is_silent(self):
+        """At a known stop: a 10-s look at the phone and a 7-s eye closure are logged, nothing sounds (the closure
+        rules need critical_ok, 10 km/h); camera only (speed unknown) the same stop sounds."""
+        core, outs = run(ps.build_parked_look(0.0).frames)
+        late = [e for e in events(outs) if e.t > 80.0]
+        self.assertTrue(any(e.type.value == "LONG_GLANCE" for e in late))
+        self.assertTrue(any(e.type.value == "UNRESPONSIVE" and e.detail == "eyes_closed" for e in late))
+        self.assertEqual([e for e in late if e.audible], [])
+        self.assertTrue(all(o.sound == SOUND_NONE and not o.chime for o in outs))
+        core, outs = run(ps.build_parked_look(math.nan).frames)
+        audible = {e.type.value for e in events(outs, audible=True)}
+        self.assertTrue({"LONG_GLANCE", "UNRESPONSIVE", "MICROSLEEP"} <= audible)
+
+    def test_link_drop_at_a_stop_holds_then_falls_back(self):
+        """At a known stop a 4-s lap look is silent; the firmware holds the last speed 10 s after the link drops,
+        then reports none: the camera-only policy (3.5-s budget) - the same look sounds."""
+        core, outs = run(ps.build_stop_link_drop().frames)
+        lg = events(outs, "LONG_GLANCE")
+        self.assertEqual(len(lg), 1)
+        self.assertTrue(lg[0].audible)
+        self.assertGreater(lg[0].t, 100.0)                         # the look after the fallback
+        self.assertEqual([e for e in events(outs, audible=True) if e.t < 100.0], [])
+        self.assertTrue(all(o.buffer_max_s == 3.5 for o in outs if o.t > 101.0))
+        self.assertTrue(all(o.buffer_max_s == 6.0 for o in outs if 76.0 < o.t < 99.0))
+
+    def test_stop_ends_a_warning_and_d4(self):
+        """The car stops (known 0) during a distraction warning: 3 s later the warning stops and D4 never fires."""
+        core, outs = run(ps.build_stop_during_warning().frames)
+        lg = events(outs, "LONG_GLANCE")
+        self.assertTrue(lg[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        stop_t = 75.0 + 4.0                                          # the speed is 0 from here
+        self.assertTrue(any(o.sound == SOUND_WARNING for o in outs if stop_t < o.t < stop_t + 2.8))
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t > stop_t + 3.05))
+
+    def test_hysteresis_in_a_drive(self):
+        core, outs = run(ps.build_hysteresis().frames)
+        lg = events(outs, "LONG_GLANCE")
+        self.assertEqual([e.audible for e in lg], [True, False])   # 17 km/h after 60: on; after 12 km/h for 3 s: off
+
+    def test_face_gone_at_known_0_stands_the_critical_down(self):
+        """A microsleep at 60 km/h, then the car stops and the driver leaves: the critical stops (logged) after the
+        face has been gone 30 s."""
+        core, outs = run(ps.build_left_after_microsleep().frames)
+        m, sd = events(outs, "MICROSLEEP"), events(outs, "CRITICAL_STAND_DOWN")
+        self.assertTrue(m[0].audible)
+        self.assertEqual(len(sd), 1)
+        gone_t = m[0].t_start + 2.0                                  # the closure lasted 2 s
+        self.assertAlmostEqual(sd[0].t - gone_t, 30.0, delta=0.15)
+        self.assertEqual(sd[0].detail, "face_gone")
+        self.assertAlmostEqual(sd[0].value, 30.0, delta=0.15)
+        self.assertTrue(all(o.sound == SOUND_CRITICAL for o in outs if m[0].t <= o.t < sd[0].t))
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t >= sd[0].t))
+
+    def test_face_gone_camera_only_stands_down(self):
+        """Speed unknown (camera only): FACE_LOST at 4 s, D4 at 9 s, the critical stops at 30 s."""
+        core, outs = run(ps.build_face_gone(60.0, math.nan).frames)
+        f, u, sd = events(outs, "FACE_LOST"), events(outs, "UNRESPONSIVE"), events(outs, "CRITICAL_STAND_DOWN")
+        self.assertAlmostEqual(u[0].t - f[0].t, 5.0, delta=0.15)
+        self.assertEqual(len(sd), 1)
+        self.assertAlmostEqual(sd[0].value, 30.0, delta=0.15)
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if sd[0].t <= o.t))
+
+    def test_slumped_driver_at_known_speed_never_stands_down(self):
+        """Known 80 km/h: FACE_LOST at 4 s, D4 5 s later, and the critical keeps sounding while the face is gone
+        (60 s) - also when the speed becomes unknown 10 s in (the phone link dropped)."""
+        for after in (None, math.nan):
+            core, outs = run(ps.build_face_gone(60.0, 80.0, after=after).frames)
+            f, u = events(outs, "FACE_LOST"), events(outs, "UNRESPONSIVE")
+            self.assertEqual(len(f), 1, after)
+            self.assertTrue(f[0].audible)
+            self.assertEqual(len(u), 1, after)
+            self.assertTrue(u[0].audible)
+            self.assertAlmostEqual(u[0].t - f[0].t, 5.0, delta=0.15)
+            self.assertEqual(events(outs, "CRITICAL_STAND_DOWN"), [], after)
+            back = 75.0 + 60.0
+            self.assertTrue(all(o.sound == SOUND_CRITICAL for o in outs if u[0].t <= o.t < back), after)
+
+    def test_parked_start_calibrates_on_the_drive(self):
+        """The face in view 90 s at a known 0 km/h: readiness waits for the drive (a Stage-1 pass on moving
+        samples, not a head-only lock on the first moving frame)."""
+        core, outs = run(ps.build_parked_start().frames)
+        cal = events(outs, "CALIBRATED")
+        self.assertEqual(len(cal), 1)
+        self.assertNotEqual(cal[0].detail, "head")
+        self.assertNotEqual(cal[0].detail, "tentative")
+        self.assertGreaterEqual(cal[0].t - 90.0, 20.0)          # min_collect_s of moving samples
 
 
 class TestZoneLearning(unittest.TestCase):

@@ -154,8 +154,8 @@ class TestGuaranteedReadiness(unittest.TestCase):
         core, outs = run(s.frames, s.cfg)
         tentative = [o.t for o in outs if o.ready and not o.calibrated or (o.ready and o.t < 100.0)]
         self.assertTrue(tentative)
-        lg = [e for e in events(outs, "LONG_GLANCE", audible=True) if 92.0 <= e.t <= 102.0]
-        self.assertEqual(len(lg), 1)                 # the conservative (3x) budget still catches a 12-s stare
+        lg = [e for e in events(outs, "LONG_GLANCE", audible=True) if 92.0 <= e.t <= 104.0]
+        self.assertEqual(len(lg), 1)                 # the conservative (3x 3.5 s) budget still catches a 12-s stare
 
     def test_eyes_never_readable(self):
         s = ps.build_eyes_unreadable()

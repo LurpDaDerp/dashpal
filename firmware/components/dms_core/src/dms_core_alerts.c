@@ -1,5 +1,7 @@
 /* dms-core alert manager: the twin of dms/alert_manager.py (tiers, warm-up, advisory rate
- * limit, D4 / F3 no-return, the stop conditions, repeated-distraction advisory, shadow mode).
+ * limit, the log-only advisories, the LONG_GLANCE re-alert / VATS dedupe, D4 / F3 no-return, the
+ * stop conditions incl. the 10-s distraction-warning cap and the critical stand-down when the
+ * driver left, repeated-distraction advisory, shadow mode).
  * ``audible`` means "would sound": it stays set in shadow mode. */
 #include "dms_core_internal.h"
 
@@ -13,7 +15,10 @@ void dms_alerts_reset(dms_alerts_t *a)
     a->critical_pending = NAN;
     a->critical_seen_ok = 0;
     a->distraction_warning = 0;
+    a->warning_start = 0.0;
     a->d4_deadline = NAN;
+    a->d4_return = 0.0;
+    a->last_glance_t = -1e9;
     a->fatigue_until = -1e9;
     for (int i = 0; i < DMS_EVENT_COUNT; ++i) {
         a->has_advisory[i] = 0;
@@ -28,7 +33,9 @@ void dms_alerts_reset(dms_alerts_t *a)
 static void voice(dms_alerts_t *a, const dms_config_t *cfg, dms_event_t *e, double t, int warmup, int ready, dms_alert_out_t *out)
 {
     int tier = e->tier;
-    if (tier == 0 || !e->audible) {
+    /* FATIGUE_EARLY / REPEATED_DISTRACTION / MONITORING_LIMITED: logged, never sounded (alerts.py LOG_ONLY) */
+    int log_only = e->type == DMS_EV_FATIGUE_EARLY || e->type == DMS_EV_REPEATED_DISTRACTION || e->type == DMS_EV_MONITORING_LIMITED;
+    if (tier == 0 || !e->audible || log_only) {
         e->audible = 0;
         return;
     }
@@ -58,9 +65,20 @@ static void voice(dms_alerts_t *a, const dms_config_t *cfg, dms_event_t *e, doub
     } else if (tier == 2) {
         e->clip = 1;
         if (e->type == DMS_EV_LONG_GLANCE || e->type == DMS_EV_VATS || e->type == DMS_EV_FACE_LOST) {
-            a->distraction_warning = 1;
-            if (!isfinite(a->d4_deadline)) a->d4_deadline = t + cfg->distraction.unresponsive_s;
+            if (!isfinite(a->d4_deadline)) {
+                a->d4_deadline = t + cfg->distraction.unresponsive_s;
+                a->d4_return = 0.0;
+            }
             a->repeat_times[dms_ring_push(&a->repeat_r)] = t;
+            /* a repeat soon after a LONG_GLANCE that sounded: logged, D4 and the repeat counter armed, no sound */
+            if ((e->type == DMS_EV_LONG_GLANCE && t - a->last_glance_t < cfg->distraction.realert_min_s) ||
+                (e->type == DMS_EV_VATS && t - a->last_glance_t < cfg->distraction.vats_after_glance_s)) {
+                e->audible = 0;
+                return;
+            }
+            a->distraction_warning = 1;
+            a->warning_start = t;
+            if (e->type == DMS_EV_LONG_GLANCE) a->last_glance_t = t;
         } else if (e->type == DMS_EV_FATIGUE_DROWSY || e->type == DMS_EV_FATIGUE_SEVERE) {
             a->fatigue_until = t + A_.warning_beeps_s;
         }
@@ -89,7 +107,8 @@ static void push_and_voice(dms_alerts_t *a, const dms_config_t *cfg, dms_evlist_
 }
 
 void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, double dt, dms_evlist_t *ev, int forward_ok,
-                       int eyes_open, int warmup, int ready, const dms_context_t *ctx, dms_alert_out_t *out)
+                       int eyes_open, int warmup, int ready, double face_gone_s, const dms_context_t *ctx,
+                       dms_alert_out_t *out)
 {
     out->sound = DMS_SOUND_NONE;
     out->critical_level = 0;
@@ -100,14 +119,21 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
         for (int i = 0; i < n; ++i)
             if (ev->ev[i].tier == tier) voice(a, cfg, &ev->ev[i], t, warmup, ready, out);
 
-    /* D4: no forward-road gaze within 3 s of a distraction warning */
+    /* D4: no forward-road gaze within 5 s of a distraction warning (a return of unresponsive_return_s cancels it;
+     * shorter returns between looks away do not); the car known to have stopped cancels it too */
     if (isfinite(a->d4_deadline)) {
-        if (forward_ok) {
+        if (ctx->stopped) {
             a->d4_deadline = NAN;
-        } else if (t >= a->d4_deadline) {
-            a->d4_deadline = NAN;
-            double u = cfg->distraction.unresponsive_s;
-            push_and_voice(a, cfg, ev, DMS_EV_UNRESPONSIVE, t, t - u, u, "no_return", ctx->critical_ok, 1, warmup, ready, out);
+        } else if (forward_ok) {
+            a->d4_return += dt;
+            if (a->d4_return >= cfg->distraction.unresponsive_return_s) a->d4_deadline = NAN;
+        } else {
+            a->d4_return = 0.0;
+            if (t >= a->d4_deadline) {
+                double t0 = a->d4_deadline - cfg->distraction.unresponsive_s;   /* the warning */
+                a->d4_deadline = NAN;
+                push_and_voice(a, cfg, ev, DMS_EV_UNRESPONSIVE, t, t0, t - t0, "no_return", ctx->critical_ok, 1, warmup, ready, out);
+            }
         }
     }
     /* F3: no on-road gaze (eyes open) within 3 s of a critical alert */
@@ -119,18 +145,26 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
             a->critical_pending = NAN;
             if (eyes_open) {   /* still closed: the closure rules escalate (F2 / F3) */
                 double u = cfg->drowsiness.critical_return_s;
-                push_and_voice(a, cfg, ev, DMS_EV_UNRESPONSIVE, t, t - u, u, "no_return", ctx->critical_ok, 1, warmup, ready, out);
+                push_and_voice(a, cfg, ev, DMS_EV_UNRESPONSIVE, t, t - u, u, "no_return_critical", ctx->critical_ok, 1, warmup,
+                               ready, out);
             }
         }
     }
 
     /* stop conditions */
-    if (a->distraction_warning && forward_ok) a->distraction_warning = 0;
+    if (a->distraction_warning && (forward_ok || ctx->stopped)) a->distraction_warning = 0;
     if (a->critical) {
         a->clear_run = ok ? a->clear_run + dt : 0.0;
         if (a->clear_run >= A_.critical_clear_s) {
             a->critical = 0;
             a->critical_pending = NAN;
+        } else if (face_gone_s >= A_.face_gone_stop_s) {
+            /* the driver left the car (no known speed >= 10 km/h since the face went): stand down, logged */
+            a->critical = 0;
+            a->critical_pending = NAN;
+            a->distraction_warning = 0;
+            a->d4_deadline = NAN;
+            dms_ev_push(ev, DMS_EV_CRITICAL_STAND_DOWN, t, t - face_gone_s, face_gone_s, "face_gone", 0, 0);
         }
     }
 
@@ -142,7 +176,8 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
                        ctx->alert_ok, 0, warmup, ready, out);
     }
 
-    int warning_active = a->distraction_warning || t < a->fatigue_until;
+    /* a distraction warning sounds at most warning_max_s (D4 keeps its own deadline) */
+    int warning_active = (a->distraction_warning && t - a->warning_start < A_.warning_max_s) || t < a->fatigue_until;
     if (a->critical) {
         out->sound = DMS_SOUND_CRITICAL;
         out->critical_level = (int)dms_py_min(A_.critical_levels - 1, (double)(int)((t - a->critical_start) / A_.critical_step_s));

@@ -327,10 +327,12 @@ class FwPure(unittest.TestCase):
         # calibration done: the detection-ready sound (tiers: the system beep)
         self.assertEqual(step(typed, 16.0, SND_NONE, events=["CALIBRATED"]), (NONE, [READY]))
         self.assertEqual(step(tiers_mode, 16.0, SND_NONE, events=["CALIBRATED"]), (NONE, [SYSTEM]))
-        # alerts.calib_done_beep = 0: detection ready is silent in both modes; everything else unchanged
-        self.assertEqual(typed.ready_beep, 1)                 # the default (dms/config.py AlertConfig.calib_done_beep)
-        lib.alert_sounds_set_ready_beep(ctypes.byref(typed), 0)
-        lib.alert_sounds_set_ready_beep(ctypes.byref(tiers_mode), 0)
+        # alerts.calib_done_beep = 0 (the engine default, applied by main.cpp after every init): detection ready is
+        # silent in both modes; everything else unchanged
+        from dms.config import DmsConfig
+        self.assertFalse(DmsConfig().alerts.calib_done_beep)
+        lib.alert_sounds_set_ready_beep(ctypes.byref(typed), int(DmsConfig().alerts.calib_done_beep))
+        lib.alert_sounds_set_ready_beep(ctypes.byref(tiers_mode), int(DmsConfig().alerts.calib_done_beep))
         self.assertEqual(step(typed, 17.0, SND_NONE, events=["CALIBRATED"]), (NONE, []))
         self.assertEqual(step(tiers_mode, 17.0, SND_NONE, events=["CALIBRATED"]), (NONE, []))
         self.assertEqual(step(typed, 18.0, SND_NONE, chime=1, events=["CALIBRATED", "PHONE_PATTERN"]), (NONE, [UNSAFE_ONCE]))
@@ -339,11 +341,12 @@ class FwPure(unittest.TestCase):
         self.assertEqual(step(typed, 20.0, SND_NONE, events=["CALIBRATED"]), (NONE, [READY]))
 
     def test_calib_done_beep_default_matches_engine(self):
-        """The firmware's default (ready beep on) is the engine config's alerts.calib_done_beep default."""
+        """The detection-ready beep is off by default (alerts.calib_done_beep = false: the phone app shows "ready"); the
+        firmware applies the engine config's flag after every alert_sounds_init."""
         from dms.config import DmsConfig
-        self.assertTrue(DmsConfig().alerts.calib_done_beep)
+        self.assertFalse(DmsConfig().alerts.calib_done_beep)
         gen = (ROOT / "firmware/components/dms_core/src/dms_config_gen.c").read_text()
-        self.assertIn("cfg->alerts.calib_done_beep = 1.0;", gen)
+        self.assertIn("cfg->alerts.calib_done_beep = 0.0;", gen)
         main = (ROOT / "firmware/xiao_esp32s3_sense/main/main.cpp").read_text()
         self.assertEqual(main.count("alert_sounds_set_ready_beep(&s_alert_sounds, s_settings.engine.alerts.calib_done_beep"),
                          main.count("alert_sounds_init(&s_alert_sounds"))   # every (re)init applies the flag

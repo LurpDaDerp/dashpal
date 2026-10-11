@@ -1,15 +1,22 @@
 """Alert manager (spec "Alert policy", "Anti-annoyance rules", D4 and the no-return half of F3).
 
 Four tiers: 0 log, 1 advisory (one short beep), 2 warning (double beep every 1 s), 3 critical (fast
-continuous beeping, faster every 2 s) - the KY-012 buzzer's rhythms (firmware buzzer_pattern.c).  A distraction warning stops the instant the gaze is back on the
-forward road; a fatigue warning plays its pattern for a few seconds; a critical alert stops once
-the eyes are open and on the road for 1 s.  Safety-critical alerts are never rate-limited;
-advisories are (one per type per 10 min).  During the first minute of driving only Tier 3 and
-D1 may sound.  If the gaze is not back on the road 3 s after a distraction warning (D4) or a
-critical alert (F3), UNRESPONSIVE escalates to Tier 3.  Three Tier-2 distraction warnings in
-10 min give one Tier-1 line instead of louder beeps.  Shadow mode computes and logs everything
-but never sounds.  ``Event.audible`` means "would sound" (it stays set in shadow mode so the
-validation logs count what a live device would have done).
+continuous beeping, faster every 2 s) - the KY-012 buzzer's rhythms (firmware buzzer_pattern.c).
+A distraction warning stops the instant the gaze is back on the forward road, after
+``alerts.warning_max_s`` (10 s) of sound, or when the car is known to have stopped; a fatigue
+warning plays its pattern for a few seconds; a critical alert stops once the eyes are open and on
+the road for 1 s - or, logged as CRITICAL_STAND_DOWN, once the face has been gone
+``alerts.face_gone_stop_s`` (30 s) with no known speed >= 10 km/h meanwhile (the driver left the
+car).  Safety-critical alerts are never rate-limited; advisories are (one per type per 10 min) and
+FATIGUE_EARLY / REPEATED_DISTRACTION / MONITORING_LIMITED never sound (LOG_ONLY).  During the first
+minute of driving only Tier 3 and D1 may sound.  A LONG_GLANCE within ``distraction.realert_min_s``
+(15 s) of the last LONG_GLANCE that sounded, and a VATS within ``distraction.vats_after_glance_s``
+(30 s) of it, are logged without sound - they still arm D4 and count toward the repeat advisory
+exactly as if voiced.  If the gaze is not back on the road 5 s after a distraction warning (D4: a
+return of >= 2 s cancels it) or 3 s after a critical alert (F3), UNRESPONSIVE escalates to Tier 3.
+Three Tier-2 distraction warnings in 10 min give one Tier-1 line instead of louder beeps.  Shadow
+mode computes and logs everything but never sounds.  ``Event.audible`` means "would sound" (it
+stays set in shadow mode so the validation logs count what a live device would have done).
 """
 
 from __future__ import annotations
@@ -17,7 +24,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .alerts import (DISTRACTION_WARNINGS, FATIGUE_WARNINGS, SOUND_CRITICAL, SOUND_NONE, SOUND_WARNING, Event,
+from .alerts import (DISTRACTION_WARNINGS, FATIGUE_WARNINGS, LOG_ONLY, SOUND_CRITICAL, SOUND_NONE, SOUND_WARNING, Event,
                      EventType, Tier)
 from .config import DmsConfig
 from .context import ContextState
@@ -40,6 +47,7 @@ class AlertView:
     eyes_open: bool
     warmup: bool
     ready: bool = True        # the initial calibration is done
+    face_gone_s: float = 0.0  # the face gone this long with no known speed >= stationary_kmh meanwhile (0: face in view)
 
 
 @dataclass
@@ -64,7 +72,10 @@ class AlertManager:
         self.critical_pending = math.nan      # F3 no-return deadline
         self.critical_seen_ok = False
         self.distraction_warning = False
+        self.warning_start = 0.0              # the distraction warning's sound started (alerts.warning_max_s)
         self.d4_deadline = math.nan
+        self.d4_return = 0.0                  # on the road this long since D4 armed (distraction.unresponsive_return_s)
+        self.last_glance_t = -1e9             # the last LONG_GLANCE that sounded (re-alert / VATS dedupe)
         self.fatigue_until = -1e9
         self.last_advisory: dict[EventType, float] = {}
         self.repeat_times: list[float] = []
@@ -72,7 +83,7 @@ class AlertManager:
 
     def _voice(self, e: Event, t: float, ctx: ContextState, view: AlertView, out: AlertOutput) -> None:
         tier = e.tier
-        if tier == Tier.LOG or not e.audible:
+        if tier == Tier.LOG or not e.audible or e.type in LOG_ONLY:
             e.audible = False
             return
         if not view.ready and e.type not in PRE_READY_AUDIBLE:
@@ -95,10 +106,20 @@ class AlertManager:
         elif tier == Tier.WARNING:
             e.clip = True
             if e.type in DISTRACTION_WARNINGS:
-                self.distraction_warning = True
+                d = self.cfg.distraction
                 if not math.isfinite(self.d4_deadline):
-                    self.d4_deadline = t + self.cfg.distraction.unresponsive_s
+                    self.d4_deadline = t + d.unresponsive_s
+                    self.d4_return = 0.0
                 capped_append(self.repeat_times, t, CAP_SHORT)
+                # a repeat soon after a LONG_GLANCE that sounded: logged, D4 and the repeat counter armed, no sound
+                if ((e.type == EventType.LONG_GLANCE and t - self.last_glance_t < d.realert_min_s)
+                        or (e.type == EventType.VATS and t - self.last_glance_t < d.vats_after_glance_s)):
+                    e.audible = False
+                    return
+                self.distraction_warning = True
+                self.warning_start = t
+                if e.type == EventType.LONG_GLANCE:
+                    self.last_glance_t = t
             elif e.type in FATIGUE_WARNINGS:
                 self.fatigue_until = t + self.cfg.alerts.warning_beeps_s
         elif tier == Tier.CRITICAL:
@@ -121,16 +142,24 @@ class AlertManager:
         for e in sorted(events, key=lambda x: -int(x.tier)):
             self._voice(e, t, ctx, view, out)
 
-        # D4: no forward-road gaze within 3 s of a distraction warning
+        # D4: no forward-road gaze within 5 s of a distraction warning (a return of unresponsive_return_s cancels it;
+        # shorter returns between looks away do not); the car known to have stopped cancels it too
         if math.isfinite(self.d4_deadline):
-            if view.forward_ok:
+            d = self.cfg.distraction
+            if ctx.stopped:
                 self.d4_deadline = math.nan
-            elif t >= self.d4_deadline:
-                self.d4_deadline = math.nan
-                e = Event(EventType.UNRESPONSIVE, t, t - self.cfg.distraction.unresponsive_s, value=self.cfg.distraction.unresponsive_s,
-                          detail="no_return", audible=ctx.critical_ok, clip=True)
-                extra.append(e)
-                self._voice(e, t, ctx, view, out)
+            elif view.forward_ok:
+                self.d4_return += dt
+                if self.d4_return >= d.unresponsive_return_s:
+                    self.d4_deadline = math.nan
+            else:
+                self.d4_return = 0.0
+                if t >= self.d4_deadline:
+                    t0 = self.d4_deadline - d.unresponsive_s      # the warning
+                    self.d4_deadline = math.nan
+                    e = Event(EventType.UNRESPONSIVE, t, t0, value=t - t0, detail="no_return", audible=ctx.critical_ok, clip=True)
+                    extra.append(e)
+                    self._voice(e, t, ctx, view, out)
         # F3: no on-road gaze (eyes open) within 3 s of a critical alert
         if math.isfinite(self.critical_pending):
             if ok:
@@ -141,7 +170,7 @@ class AlertManager:
                 if not view.eyes_open:
                     return self._finish(t, dt, view, ctx, extra, out, ok)   # still closed: the closure rules escalate (F2 / F3)
                 e = Event(EventType.UNRESPONSIVE, t, t - self.cfg.drowsiness.critical_return_s,
-                          value=self.cfg.drowsiness.critical_return_s, detail="no_return", audible=ctx.critical_ok, clip=True)
+                          value=self.cfg.drowsiness.critical_return_s, detail="no_return_critical", audible=ctx.critical_ok, clip=True)
                 extra.append(e)
                 self._voice(e, t, ctx, view, out)
 
@@ -150,13 +179,22 @@ class AlertManager:
     def _finish(self, t: float, dt: float, view: AlertView, ctx: ContextState, extra: list[Event], out: AlertOutput,
                 ok: bool) -> tuple[list[Event], AlertOutput]:
         # stop conditions
-        if self.distraction_warning and view.forward_ok:
+        a = self.cfg.alerts
+        if self.distraction_warning and (view.forward_ok or ctx.stopped):
             self.distraction_warning = False
         if self.critical:
             self.clear_run = self.clear_run + dt if ok else 0.0
-            if self.clear_run >= self.cfg.alerts.critical_clear_s:
+            if self.clear_run >= a.critical_clear_s:
                 self.critical = False
                 self.critical_pending = math.nan
+            elif view.face_gone_s >= a.face_gone_stop_s:
+                # the driver left the car (no known speed >= 10 km/h since the face went): stand down, logged
+                self.critical = False
+                self.critical_pending = math.nan
+                self.distraction_warning = False
+                self.d4_deadline = math.nan
+                extra.append(Event(EventType.CRITICAL_STAND_DOWN, t, t - view.face_gone_s, value=view.face_gone_s,
+                                   detail="face_gone"))
 
         # anti-annoyance 8: repetition gives one advisory line instead of louder beeps
         prune_before(self.repeat_times, t - self.cfg.distraction.repeat_window_s)
@@ -167,8 +205,8 @@ class AlertManager:
             self._voice(e, t, ctx, view, out)
 
         out.critical_active = self.critical
-        out.warning_active = self.distraction_warning or t < self.fatigue_until
-        a = self.cfg.alerts
+        # a distraction warning sounds at most warning_max_s (D4 keeps its own deadline)
+        out.warning_active = (self.distraction_warning and t - self.warning_start < a.warning_max_s) or t < self.fatigue_until
         if self.critical:
             out.sound = SOUND_CRITICAL
             out.critical_level = min(a.critical_levels - 1, int((t - self.critical_start) / a.critical_step_s))
