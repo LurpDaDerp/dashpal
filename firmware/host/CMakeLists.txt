@@ -39,3 +39,10 @@ target_include_directories(hil_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../compon
 set_source_files_properties(${FW_MAIN}/egaze.c ${FW_MAIN}/glue/det_compact.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 target_compile_options(hil_host PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(hil_host PUBLIC m)
+
+# The DashPal BLE link (docs/BLE_PROTOCOL.md): the protocol codec and the link logic, pure C99, for
+# tests/test_ble_proto.py and tests/test_ble_link.py (which also build it with plain cc).
+add_library(ble_host SHARED ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c)
+target_include_directories(ble_host PUBLIC ${FW_MAIN})
+target_compile_options(ble_host PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
+target_link_libraries(ble_host PUBLIC m)

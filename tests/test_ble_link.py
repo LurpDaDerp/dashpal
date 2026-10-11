@@ -1,0 +1,1253 @@
+"""The DashPal BLE link logic (firmware/xiao_esp32s3_sense/main/ble_link.c, docs/BLE_PROTOCOL.md section 5) on the host:
+authorization timers and the pairing window, hello / RESUME replay, the lease and alert routing (the buzzer gate, held
+one-shots, tier 3 always on the buzzer, the tier-2 join, episode stickiness, buzzer_too, mute), the primary link with two
+phones, the engine context, STATUS cadence, the clock offset, malformed frames, keep-until-sent TX, and a randomized
+safety check of the gate.  Every firmware row of the plan's edge-case matrix (1, 2, 3, 5, 6, 7, 8, 11, 13, 16, 18, 19,
+24, 25, 26, 27, 28) has a test here; the rows that live in the NimBLE glue (20 bond eviction, 29 init failure, 30 deep
+sleep) are firmware-only and listed in the hardware checklist."""
+
+from __future__ import annotations
+
+import ctypes
+import math
+import random
+import unittest
+
+from tests.test_ble_proto import build_ble_lib, ref_decode, ref_encode
+
+U8, U16, U32, I16 = ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_int16
+
+DO = {1: "GATE", 2: "PLAY_ONCE", 3: "PAIRED_CHIME", 4: "IDENTIFY", 5: "TEST_SOUND", 6: "RECALIBRATE", 7: "FORGET", 8: "TERMINATE",
+      9: "UNPAIR_TERMINATE", 10: "WINDOW"}
+GLANCE, DROWSY, WAKE, PHONE, CHIME = 1, 2, 3, 4, 5
+CAN_PLAY, BUZZER_TOO, DRIVE, SPEED_VALID = 1, 2, 4, 8
+SF_MUTED, SF_PAIRING, SF_TIME, SF_CALIB, SF_PRIMARY, SF_BUZZER, SF_LIVE = 1, 2, 4, 8, 16, 32, 64
+BOOT = 0x9E3779B9
+
+
+class Config(ctypes.Structure):
+    _fields_ = [("boot_id", U32), ("ack_ms", U32), ("bond_count", U8)]
+
+
+class Once(ctypes.Structure):
+    _fields_ = [("buzzer_sound", ctypes.c_int), ("phone_sound", U8)]
+
+
+class EventRec(ctypes.Structure):
+    _fields_ = [("seq", U32), ("t_ms", U32), ("dur_ds", U16), ("ev", U8), ("tier_aud", U8), ("detail", U8), ("pad", U8),
+                ("value_x10", I16), ("pad2", U16)]
+
+
+class Tx(ctypes.Structure):
+    _fields_ = [("conn", U16), ("len", U8), ("buf", U8 * 20), ("token", U32), ("is_event", U8), ("slot", U8)]
+
+
+class Stats(ctypes.Structure):
+    _fields_ = [(n, U32) for n in ("rx_frames", "rx_bad", "rx_unauthorized", "rx_ack_ignored", "cmd_ignored", "tx_frames", "tx_retries",
+                                   "tx_dropped", "events", "event_skips", "alerts", "alerts_routed", "alerts_confirmed")] + [
+        ("fallbacks", U32 * 5), ("terminated", U32), ("bonds_refused", U32), ("primary", ctypes.c_int), ("lease", ctypes.c_int),
+        ("gate", ctypes.c_int), ("window_open", ctypes.c_int), ("window_left_ms", U32), ("next_seq", U32), ("oldest_seq", U32),
+        ("time_synced", ctypes.c_int)]
+
+
+class Info(ctypes.Structure):
+    _fields_ = [("used", ctypes.c_int), ("conn", U16), ("authorized", ctypes.c_int), ("synced", ctypes.c_int), ("primary", ctypes.c_int),
+                ("lease", ctypes.c_int), ("state_age_ms", U32), ("state_flags", U8), ("unacked", U32), ("queued", U32)]
+
+
+CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int, U16, ctypes.c_int)
+_LIB = None
+
+
+def lib():
+    global _LIB
+    if _LIB is None:
+        L = ctypes.CDLL(str(build_ble_lib()))
+        P = ctypes.c_void_p
+        L.ble_link_sizeof.restype = ctypes.c_size_t
+        L.ble_link_init.argtypes = [P, ctypes.POINTER(Config), CB, P, U32]
+        L.ble_link_on_sound.argtypes = [P, U32, U8, U8, U8, ctypes.POINTER(Once), ctypes.c_int]
+        L.ble_link_on_sound.restype = ctypes.c_int
+        L.ble_link_on_event.argtypes = [P, U32, ctypes.POINTER(EventRec)]
+        L.ble_link_on_event.restype = U32
+        L.ble_link_set_device.argtypes = [P, U32, U8, U8, U8, ctypes.c_int8]
+        L.ble_link_set_muted.argtypes = [P, U32, ctypes.c_int]
+        L.ble_link_set_bonds.argtypes = [P, U32, U8]
+        for fn in ("ble_link_on_connect", "ble_link_on_disconnect"):
+            getattr(L, fn).argtypes = [P, U32, U16]
+        L.ble_link_on_security.argtypes = [P, U32, U16, ctypes.c_int]
+        L.ble_link_on_bonded.argtypes = [P, U32, U16]
+        L.ble_link_on_bonded.restype = ctypes.c_int
+        L.ble_link_on_rx.argtypes = [P, U32, U16, ctypes.c_char_p, ctypes.c_size_t]
+        L.ble_link_tick.argtypes = [P, U32]
+        L.ble_link_open_window.argtypes = [P, U32, U32]
+        L.ble_link_close_window.argtypes = [P, U32]
+        L.ble_link_window_open.argtypes = [P, U32]
+        L.ble_link_window_open.restype = ctypes.c_int
+        L.ble_link_tx_next.argtypes = [P, U32, ctypes.c_uint, ctypes.POINTER(Tx)]
+        L.ble_link_tx_next.restype = ctypes.c_int
+        L.ble_link_tx_done.argtypes = [P, U32, ctypes.POINTER(Tx), ctypes.c_int]
+        L.ble_link_gate.argtypes = [P]
+        L.ble_link_gate.restype = ctypes.c_int
+        L.ble_link_context.argtypes = [P, U32, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double)]
+        L.ble_link_epoch_ms.argtypes = [P, U32, ctypes.POINTER(ctypes.c_int64)]
+        L.ble_link_epoch_ms.restype = ctypes.c_int
+        L.ble_link_stats.argtypes = [P, U32, ctypes.POINTER(Stats)]
+        L.ble_link_link_info.argtypes = [P, U32, ctypes.c_int, ctypes.POINTER(Info)]
+        L.ble_link_authorized.argtypes = [P, U16]
+        L.ble_link_authorized.restype = ctypes.c_int
+        L.ble_link_make_event.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_double, ctypes.c_double,
+                                          ctypes.c_double]
+        L.ble_link_make_event.restype = EventRec
+        _LIB = L
+    return _LIB
+
+
+class Dashcam:
+    """The link core plus a fake NimBLE: every queued frame is 'notified' (decoded into self.sent) unless that
+    connection is in self.refuse (ENOMEM)."""
+
+    def __init__(self, bonds: int = 1, ack_ms: int = 750, boot_id: int = BOOT, t: int = 0):
+        self.L = lib()
+        self.mem = ctypes.create_string_buffer(self.L.ble_link_sizeof())
+        self.calls: list[tuple[str, int, int]] = []
+        self.sent: list[tuple[int, int, str, dict]] = []   # (t, conn, name, fields)
+        self.refuse: set[int] = set()
+        self.gate = 0
+        self.played: list[tuple[int, int]] = []            # (t, buzzer sound) via PLAY_ONCE
+        self._cb = CB(self._on_cb)
+        self.t = t
+        cfg = Config(boot_id, ack_ms, bonds)
+        self.L.ble_link_init(self.mem, ctypes.byref(cfg), self._cb, None, t)
+
+    def _on_cb(self, user, what, conn, arg):
+        name = DO[what]
+        self.calls.append((name, conn, arg))
+        if name == "GATE":
+            self.gate = arg
+        if name == "PLAY_ONCE":
+            self.played.append((self.t, arg))
+
+    # --- time and output ---
+    def flush(self) -> None:
+        skip = 0
+        tx = Tx()
+        while self.L.ble_link_tx_next(self.mem, self.t, skip, ctypes.byref(tx)):
+            raw = bytes(tx.buf[:tx.len])
+            ok = tx.conn not in self.refuse
+            self.L.ble_link_tx_done(self.mem, self.t, ctypes.byref(tx), int(ok))
+            if not ok:
+                skip |= 1 << tx.slot
+                continue
+            name, fields = ref_decode(raw, "tx")
+            self.sent.append((self.t, tx.conn, name, fields))
+
+    def at(self, t: int) -> "Dashcam":
+        assert t >= self.t
+        self.t = t
+        self.L.ble_link_tick(self.mem, t)
+        self.flush()
+        return self
+
+    def run_to(self, t: int, step: int = 10, phones: tuple = ()) -> "Dashcam":
+        """Tick every step ms up to t; phones (conn, period) send STATE every period ms."""
+        while self.t < t:
+            nt = min(t, self.t + step)
+            for conn, period, kw in phones:
+                if nt // period != self.t // period:
+                    self.t = nt
+                    self.state(conn, **kw)
+            self.at(nt)
+        return self
+
+    # --- inputs ---
+    def connect(self, conn: int, authorized: bool = True, hello: bool = True, resume: int | None = None) -> None:
+        self.L.ble_link_on_connect(self.mem, self.t, conn)
+        if authorized:
+            self.L.ble_link_on_security(self.mem, self.t, conn, 1)
+        if hello:
+            self.rx(conn, "COMMAND", op=7, arg=0)
+        if resume is not None:
+            self.rx(conn, "RESUME", boot_id=BOOT, next_seq=resume)
+        self.flush()
+
+    def disconnect(self, conn: int) -> None:
+        self.L.ble_link_on_disconnect(self.mem, self.t, conn)
+        self.flush()
+
+    def rx(self, conn: int, name: str, **fields) -> None:
+        self.rx_raw(conn, ref_encode(name, fields))
+
+    def rx_raw(self, conn: int, raw: bytes) -> None:
+        self.L.ble_link_on_rx(self.mem, self.t, conn, raw, len(raw))
+        self.flush()
+
+    def state(self, conn: int, flags: int = CAN_PLAY | DRIVE, ttl: int = 30, speed: int = 0, local_min: int = 0xFFFF, ack: int = 0,
+              boot: int = BOOT) -> None:
+        self.rx(conn, "STATE", flags=flags, ttl_ds=ttl, speed_cms=speed, local_min=local_min, boot_id=boot, ack_seq=ack)
+
+    def ack(self, conn: int, alert_id: int, outcome: int = 1) -> None:
+        self.rx(conn, "ALERT_ACK", alert_id=alert_id, outcome=outcome)
+
+    def sound(self, cont: int = 0, tier: int = 0, level: int = 0, once=()) -> int:
+        arr = (Once * max(1, len(once)))(*[Once(b, p) for b, p in once])
+        g = self.L.ble_link_on_sound(self.mem, self.t, cont, tier, level, arr, len(once))
+        self.flush()
+        return g
+
+    def event(self, ev: int = 3, tier: int = 2, audible: int = 1, detail: int = 0, t_ms: int = 0, dur_ds: int = 0, value_x10: int = 0) -> int:
+        r = EventRec(0, t_ms, dur_ds, ev, (tier & 3) | (0x80 if audible else 0), detail, 0, value_x10, 0)
+        seq = self.L.ble_link_on_event(self.mem, self.t, ctypes.byref(r))
+        self.flush()
+        return seq
+
+    def device(self, state: int = 3, flags: int = SF_CALIB, fps: int = 175, temp: int = 45) -> None:
+        self.L.ble_link_set_device(self.mem, self.t, state, flags, fps, temp)
+        self.flush()
+
+    def mute(self, on: bool) -> None:
+        self.L.ble_link_set_muted(self.mem, self.t, int(on))
+        self.flush()
+
+    # --- queries ---
+    def frames(self, conn: int | None = None, name: str | None = None, since: int = 0) -> list[dict]:
+        return [dict(f, _t=t, _conn=c) for t, c, n, f in self.sent
+                if (conn is None or c == conn) and (name is None or n == name) and t >= since]
+
+    def names(self, conn: int, since_index: int = 0) -> list[str]:
+        return [n for t, c, n, f in self.sent[since_index:] if c == conn]
+
+    def mark(self) -> int:
+        return len(self.sent)
+
+    def since(self, mark: int, conn: int | None = None) -> list[tuple[str, dict]]:
+        return [(n, f) for t, c, n, f in self.sent[mark:] if conn is None or c == conn]
+
+    def stats(self) -> Stats:
+        s = Stats()
+        self.L.ble_link_stats(self.mem, self.t, ctypes.byref(s))
+        return s
+
+    def info(self, i: int) -> Info:
+        s = Info()
+        self.L.ble_link_link_info(self.mem, self.t, i, ctypes.byref(s))
+        return s
+
+    def context(self) -> tuple[float, float]:
+        sp, lm = ctypes.c_double(), ctypes.c_double()
+        self.L.ble_link_context(self.mem, self.t, ctypes.byref(sp), ctypes.byref(lm))
+        return sp.value, lm.value
+
+    def last_alert(self, conn: int) -> dict:
+        return self.frames(conn, "ALERT")[-1]
+
+    def did(self, what: str) -> list[tuple[str, int, int]]:
+        return [c for c in self.calls if c[0] == what]
+
+
+def leased(bonds: int = 1, **kw) -> Dashcam:
+    """A dashcam with phone 1 connected, synced, holding the lease (STATE can_play + drive_active)."""
+    d = Dashcam(bonds=bonds, **kw)
+    d.at(1000)
+    d.connect(1, resume=0)
+    d.state(1)
+    return d
+
+
+# ===================================================================================================
+class Authorization(unittest.TestCase):
+    def test_unknown_phone_terminated_at_2s_gets_nothing(self):          # edge row 18
+        d = Dashcam(bonds=1)
+        d.at(100)
+        d.L.ble_link_on_connect(d.mem, d.t, 7)
+        d.rx(7, "COMMAND", op=7, arg=0)
+        d.state(7)
+        d.event()
+        d.sound(GLANCE, 2)
+        self.assertEqual(d.sent, [])                                        # no data, no HELLO
+        self.assertEqual(d.stats().rx_unauthorized, 2)
+        self.assertEqual(d.stats().lease, 0)
+        self.assertEqual(d.gate, 0)                                         # buzzer plays
+        d.at(2099)
+        self.assertEqual(d.did("TERMINATE"), [])
+        d.at(2100)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 7, 0)])
+        d.at(5000)
+        self.assertEqual(len(d.did("TERMINATE")), 1)                        # once
+
+    def test_encrypted_but_unbonded_link_is_not_authorized(self):        # edge row 18
+        d = Dashcam(bonds=1)
+        d.L.ble_link_on_connect(d.mem, 0, 3)
+        d.L.ble_link_on_security(d.mem, 0, 3, 0)                            # encrypted, not in the bond store
+        d.rx(3, "COMMAND", op=7, arg=0)
+        self.assertEqual(d.sent, [])
+        self.assertFalse(d.L.ble_link_authorized(d.mem, 3))
+        d.at(2000)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 3, 0)])
+
+    def test_inside_the_window_a_new_phone_gets_30s_to_bond(self):       # edge row 19
+        d = Dashcam(bonds=0)                                                 # zero bonds: window open 10 min
+        self.assertTrue(d.L.ble_link_window_open(d.mem, 0))
+        d.at(1000)
+        d.L.ble_link_on_connect(d.mem, d.t, 5)
+        d.at(3500)
+        self.assertEqual(d.did("TERMINATE"), [])
+        d.at(30999)
+        self.assertEqual(d.did("TERMINATE"), [])
+        d.at(31000)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 5, 0)])
+
+    def test_window_closing_shortens_the_pairing_grace_to_2s(self):
+        d = Dashcam(bonds=1)
+        d.L.ble_link_open_window(d.mem, 0, 120000)
+        d.at(1000)
+        d.L.ble_link_on_connect(d.mem, d.t, 5)
+        d.at(10000)
+        self.assertEqual(d.did("TERMINATE"), [])
+        d.L.ble_link_close_window(d.mem, d.t)
+        d.at(10010)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 5, 0)])
+
+    def test_bond_inside_the_window_chimes_and_authorizes(self):         # edge row 19
+        d = Dashcam(bonds=0)
+        d.at(5000)
+        d.L.ble_link_on_connect(d.mem, d.t, 1)
+        self.assertEqual(d.L.ble_link_on_bonded(d.mem, d.t, 1), 1)
+        self.assertEqual(d.did("PAIRED_CHIME"), [("PAIRED_CHIME", 1, 0)])
+        d.L.ble_link_on_security(d.mem, d.t, 1, 1)
+        self.assertTrue(d.L.ble_link_authorized(d.mem, 1))
+        d.at(40000)
+        self.assertEqual(d.did("TERMINATE"), [])
+
+    def test_bond_outside_the_window_is_deleted_and_the_link_dropped(self):   # edge row 19
+        d = Dashcam(bonds=1)
+        d.at(5000)
+        d.L.ble_link_on_connect(d.mem, d.t, 1)
+        self.assertEqual(d.L.ble_link_on_bonded(d.mem, d.t, 1), 0)
+        self.assertEqual(d.did("UNPAIR_TERMINATE"), [("UNPAIR_TERMINATE", 1, 0)])
+        self.assertEqual(d.did("PAIRED_CHIME"), [])
+        d.L.ble_link_on_security(d.mem, d.t, 1, 1)                          # the store still says bonded for a moment
+        self.assertFalse(d.L.ble_link_authorized(d.mem, 1))
+        d.rx(1, "COMMAND", op=7, arg=0)
+        self.assertEqual(d.sent, [])
+        d.at(9000)
+        self.assertEqual(d.did("TERMINATE"), [])                            # one disconnect request only
+        self.assertEqual(d.stats().bonds_refused, 1)
+
+    def test_pairing_window_rules(self):                                   # edge row 19
+        d = Dashcam(bonds=0)
+        self.assertEqual(d.did("WINDOW"), [("WINDOW", 0, 1)])
+        d.at(599_999)
+        self.assertTrue(d.L.ble_link_window_open(d.mem, d.t))
+        d.at(600_000)
+        self.assertFalse(d.L.ble_link_window_open(d.mem, d.t))
+        self.assertEqual(d.did("WINDOW")[-1], ("WINDOW", 0, 0))
+        d2 = Dashcam(bonds=2)
+        self.assertFalse(d2.L.ble_link_window_open(d2.mem, 0))
+        self.assertEqual(d2.did("WINDOW"), [])
+        d2.L.ble_link_open_window(d2.mem, 1000, 120000)                    # 5 presses / "ble pair"
+        d2.at(120_999)
+        self.assertTrue(d2.L.ble_link_window_open(d2.mem, d2.t))
+        d2.at(121_000)
+        self.assertFalse(d2.L.ble_link_window_open(d2.mem, d2.t))
+        self.assertEqual(d2.did("WINDOW"), [("WINDOW", 0, 1), ("WINDOW", 0, 0)])
+        # re-opening keeps the longer remainder
+        d3 = Dashcam(bonds=0)
+        d3.L.ble_link_open_window(d3.mem, 1000, 120000)
+        self.assertTrue(d3.L.ble_link_window_open(d3.mem, 599_000))
+        self.assertEqual(len(d3.did("WINDOW")), 1)
+
+    def test_command_3_opens_the_window_from_an_authorized_phone_only(self):
+        d = leased(bonds=1)
+        self.assertFalse(d.L.ble_link_window_open(d.mem, d.t))
+        d.L.ble_link_on_connect(d.mem, d.t, 9)
+        d.rx(9, "COMMAND", op=3, arg=0)                                      # not authorized: dropped
+        self.assertFalse(d.L.ble_link_window_open(d.mem, d.t))
+        m = d.mark()
+        d.rx(1, "COMMAND", op=3, arg=0)
+        self.assertTrue(d.L.ble_link_window_open(d.mem, d.t))
+        self.assertTrue(d.L.ble_link_window_open(d.mem, d.t + 119_999))
+        st = [f for n, f in d.since(m, 1) if n == "STATUS"]
+        self.assertTrue(st and st[-1]["flags"] & SF_PAIRING)                 # STATUS bit 1 on change
+
+    def test_command_5_pair_confirm(self):
+        d = Dashcam(bonds=0)
+        d.at(1000)
+        d.L.ble_link_on_connect(d.mem, d.t, 1)
+        d.L.ble_link_on_bonded(d.mem, d.t, 1)
+        d.L.ble_link_set_bonds(d.mem, d.t, 1)
+        d.L.ble_link_on_security(d.mem, d.t, 1, 1)
+        d.rx(1, "COMMAND", op=7, arg=0)
+        d.at(4000)
+        d.rx(1, "COMMAND", op=5, arg=0)                                      # within 10 s of the bond chime: silent
+        self.assertEqual(len(d.did("PAIRED_CHIME")), 1)
+        self.assertEqual(d.frames(1, "PAIRED")[-1]["bond_count"], 1)
+        d.at(20000)
+        d.rx(1, "COMMAND", op=5, arg=0)                                      # long after: the chime again
+        self.assertEqual(len(d.did("PAIRED_CHIME")), 2)
+        self.assertEqual(len(d.frames(1, "PAIRED")), 2)
+
+
+# ===================================================================================================
+class SyncAndEvents(unittest.TestCase):
+    def test_nothing_before_hello(self):
+        d = Dashcam(bonds=1)
+        d.L.ble_link_on_connect(d.mem, 0, 1)
+        d.L.ble_link_on_security(d.mem, 0, 1, 1)
+        d.event()
+        d.sound(GLANCE, 2)
+        d.state(1)
+        self.assertEqual(d.sent, [])
+        d.rx(1, "COMMAND", op=7, arg=0)
+        self.assertEqual(d.names(1)[:2], ["HELLO", "STATUS"])
+
+    def test_hello_withholds_events_until_resume(self):                    # edge rows 11, 14
+        d = Dashcam(bonds=1)
+        for i in range(5):
+            d.event(t_ms=i)
+        d.connect(1)
+        hello = d.frames(1, "HELLO")[-1]
+        self.assertEqual((hello["boot_id"], hello["next_seq"], hello["oldest_seq"]), (BOOT, 5, 0))
+        self.assertEqual(d.frames(1, "EVENT"), [])
+        d.event(t_ms=99)                                                       # live: still withheld
+        self.assertEqual(d.frames(1, "EVENT"), [])
+        m = d.mark()
+        d.rx(1, "RESUME", boot_id=BOOT, next_seq=3)
+        self.assertEqual([n for n, _ in d.since(m, 1)][:2], ["HELLO", "STATUS"])
+        self.assertEqual([f["seq"] for f in d.frames(1, "EVENT")], [3, 4, 5])
+        d.event(t_ms=100)
+        self.assertEqual([f["seq"] for f in d.frames(1, "EVENT")], [3, 4, 5, 6])   # then live
+
+    def test_no_resume_within_2s_sends_the_whole_ring(self):
+        d = Dashcam(bonds=1)
+        for i in range(3):
+            d.event()
+        d.at(1000)
+        d.connect(1)
+        d.at(2999)
+        self.assertEqual(d.frames(1, "EVENT"), [])
+        d.at(3000)
+        self.assertEqual([f["seq"] for f in d.frames(1, "EVENT")], [0, 1, 2])
+
+    def test_resume_variants(self):
+        for desc, boot, nxt, expect in (("same boot, cursor", BOOT, 2, [2, 3, 4]),
+                                        ("same boot, caught up", BOOT, 5, []),
+                                        ("same boot, cursor ahead of the dashcam (reflash)", BOOT, 9, [0, 1, 2, 3, 4]),
+                                        ("another boot", 0x1111, 2, [0, 1, 2, 3, 4]),
+                                        ("unknown boot", 0, 0, [0, 1, 2, 3, 4])):
+            with self.subTest(desc):
+                d = Dashcam(bonds=1)
+                for _ in range(5):
+                    d.event()
+                d.connect(1)
+                d.rx(1, "RESUME", boot_id=boot, next_seq=nxt)
+                self.assertEqual([f["seq"] for f in d.frames(1, "EVENT")], expect)
+
+    def test_ring_overflow_gap(self):                                       # edge row 11
+        d = Dashcam(bonds=1)
+        for _ in range(300):
+            d.event()
+        self.assertEqual((d.stats().next_seq, d.stats().oldest_seq), (300, 44))
+        d.connect(1)
+        self.assertEqual(d.frames(1, "HELLO")[-1]["oldest_seq"], 44)
+        d.rx(1, "RESUME", boot_id=BOOT, next_seq=10)                           # below the ring: from the oldest
+        seqs = [f["seq"] for f in d.frames(1, "EVENT")]
+        self.assertEqual(seqs, list(range(44, 300)))
+
+    def test_falling_behind_the_ring_while_connected_sends_hello_then_skips(self):
+        d = Dashcam(bonds=1)
+        d.connect(1, resume=0)
+        d.refuse.add(1)                                                       # notify keeps failing (ENOMEM)
+        for _ in range(300):
+            d.event()
+        d.refuse.clear()
+        m = d.mark()
+        d.flush()
+        out = d.since(m, 1)
+        self.assertEqual(out[0][0], "HELLO")
+        self.assertEqual(out[0][1]["oldest_seq"], 44)
+        self.assertEqual([f["seq"] for n, f in out if n == "EVENT"], list(range(44, 300)))
+        self.assertEqual([n for n, _ in out].count("HELLO"), 1)               # built when sent: the current ring
+        self.assertGreaterEqual(d.stats().event_skips, 1)
+
+    def test_replay_exactly_once_across_reconnects(self):                  # edge rows 11, 12
+        d = Dashcam(bonds=1)
+        d.connect(1, resume=0)
+        for i in range(4):
+            d.event(t_ms=i)
+        d.disconnect(1)
+        for i in range(4, 7):
+            d.event(t_ms=i)                                                    # stored while disconnected
+        d.at(5000)
+        d.connect(1, resume=4)                                                 # the phone persisted 0..3
+        seqs = [f["seq"] for f in d.frames(1, "EVENT")]
+        self.assertEqual(seqs, list(range(7)))                                 # 0-3 once, then 4-6 once
+        # a phone that crashed before persisting 5 and 6 resumes from 5: they are re-sent (phone dedupes)
+        d.disconnect(1)
+        d.connect(1, resume=5)
+        self.assertEqual([f["seq"] for f in d.frames(1, "EVENT")][7:], [5, 6])
+
+    def test_new_boot_has_a_new_boot_id_and_restarts_seq(self):             # edge row 13
+        a, b = Dashcam(bonds=1, boot_id=0xAAAA0001), Dashcam(bonds=1, boot_id=0x5555AAAA)
+        for d in (a, b):
+            d.event()
+            d.connect(1)
+        self.assertNotEqual(a.frames(1, "HELLO")[0]["boot_id"], b.frames(1, "HELLO")[0]["boot_id"])
+        b.rx(1, "RESUME", boot_id=0xAAAA0001, next_seq=1)                    # cursor of the previous boot
+        self.assertEqual([f["seq"] for f in b.frames(1, "EVENT")], [0])        # nothing dropped as duplicate
+
+    def test_event_frame_fields(self):
+        d = Dashcam(bonds=1)
+        d.connect(1, resume=0)
+        d.event(ev=2, tier=3, audible=1, detail=3, t_ms=601000, dur_ds=50, value_x10=-7)
+        f = d.frames(1, "EVENT")[-1]
+        self.assertEqual((f["ev"], f["tier_aud"], f["detail"], f["t_ms"], f["dur_ds"], f["value_x10"]), (2, 0x83, 3, 601000, 50, -7))
+
+    def test_acks_are_diagnostics(self):
+        d = Dashcam(bonds=1)
+        d.connect(1, resume=0)
+        for _ in range(10):
+            d.event()
+        self.assertEqual(d.info(0).unacked, 10)
+        d.rx(1, "ACK", boot_id=BOOT, ack_seq=6)
+        self.assertEqual(d.info(0).unacked, 4)
+        d.rx(1, "ACK", boot_id=0x1234, ack_seq=10)                             # another boot: ignored
+        self.assertEqual(d.info(0).unacked, 4)
+        d.state(1, ack=10)
+        self.assertEqual(d.info(0).unacked, 0)
+        d.rx(1, "ACK", boot_id=BOOT, ack_seq=3)                                # never goes back
+        self.assertEqual(d.info(0).unacked, 0)
+        self.assertEqual(len(d.frames(1, "EVENT")), 10)                       # acks never trigger replays
+
+
+# ===================================================================================================
+class Routing(unittest.TestCase):
+    def test_no_lease_buzzer_at_once_route_0(self):                         # edge row 1
+        d = Dashcam(bonds=1)
+        d.connect(1, resume=0)                                                 # synced, but no STATE yet
+        self.assertEqual(d.sound(GLANCE, 2), 0)
+        self.assertEqual(d.gate, 0)
+        a = d.last_alert(1)
+        self.assertEqual((a["route"], a["sound"], a["tier"], a["mode"]), (0, GLANCE, 2, 1))
+
+    def test_ios_suspended_lease_lapses(self):                              # edge row 1
+        d = leased()
+        d.at(d.t + 3000)                                                       # ttl 3.0 s: still valid at exactly ttl
+        self.assertEqual(d.stats().lease, 1)
+        d.at(d.t + 1)
+        self.assertEqual(d.stats().lease, 0)
+        self.assertEqual(d.sound(GLANCE, 2), 0)
+        self.assertEqual(d.last_alert(1)["route"], 0)
+
+    def test_routed_warning_gate_and_ack(self):
+        d = leased()
+        self.assertEqual(d.sound(GLANCE, 2), 1)                                # buzzer silent
+        a = d.last_alert(1)
+        self.assertEqual((a["route"], a["mode"], a["tier"], a["level"]), (1, 1, 2, 0))
+        d.ack(1, a["alert_id"], 1)
+        d.run_to(d.t + 2900, phones=((1, 1000, {}),))
+        self.assertEqual(d.gate, 1)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK"), [])
+        self.assertEqual(d.stats().alerts_confirmed, 1)
+
+    def test_no_ack_falls_back_at_the_deadline(self):                      # edge row 3
+        d = leased()
+        t0 = d.t
+        d.sound(GLANCE, 2)
+        a = d.last_alert(1)
+        d.at(t0 + 749)
+        self.assertEqual(d.gate, 1)
+        d.at(t0 + 750)
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1], dict(alert_id=a["alert_id"], cause=1, _t=t0 + 750, _conn=1))
+        d.ack(1, a["alert_id"], 1)                                              # late: ignored, buzzer stays on
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.stats().rx_ack_ignored, 1)
+
+    def test_deadline_counts_from_the_hand_off(self):
+        d = leased()
+        d.refuse.add(1)                                                        # NimBLE out of buffers
+        t0 = d.t
+        d.sound(GLANCE, 2)
+        d.at(t0 + 300)
+        d.refuse.clear()
+        d.flush()                                                              # handed off at t0 + 300
+        d.at(t0 + 749)
+        self.assertEqual(d.gate, 1)                                            # created + 750 is not the deadline any more
+        d.at(t0 + 1049)
+        self.assertEqual(d.gate, 1)
+        d.at(t0 + 1050)
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 1)
+
+    def test_never_handed_off_falls_back_too(self):
+        d = leased()
+        d.refuse.add(1)
+        t0 = d.t
+        d.sound(GLANCE, 2)
+        d.at(t0 + 749)
+        self.assertEqual(d.gate, 1)
+        d.at(t0 + 750)
+        self.assertEqual(d.gate, 0)
+        d.refuse.clear()
+        d.flush()
+        out = [(n, f.get("route"), f.get("cause")) for n, f in d.since(0, 1) if n in ("ALERT", "ALERT_FALLBACK")]
+        self.assertEqual(out[-2:], [("ALERT", 0, None), ("ALERT_FALLBACK", None, 1)])   # the stale route-1 ALERT went out as route 0
+
+    def test_ack_0_and_ack_0_after_ack_1(self):                             # edge row 3
+        for confirm_first in (False, True):
+            with self.subTest(confirm_first=confirm_first):
+                d = leased()
+                d.sound(GLANCE, 2)
+                a = d.last_alert(1)
+                if confirm_first:
+                    d.ack(1, a["alert_id"], 1)
+                    d.at(d.t + 1500)
+                    d.state(1)
+                    self.assertEqual(d.gate, 1)
+                d.ack(1, a["alert_id"], 0)
+                self.assertEqual(d.gate, 0)
+                self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 2)
+                # an unknown outcome value counts as "cannot"
+                d2 = leased()
+                d2.sound(GLANCE, 2)
+                d2.ack(1, d2.last_alert(1)["alert_id"], 7)
+                self.assertEqual(d2.gate, 0)
+
+    def test_silent_link_loss_mid_alert(self):                               # edge row 2
+        d = leased()
+        d.state(1, ttl=20)                                                     # a 2-s lease: lost before the 3-s join
+        t_state = d.t
+        d.sound(GLANCE, 2)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.run_to(t_state + 2000)                                               # no STATE since t_state
+        self.assertEqual(d.gate, 1)
+        d.run_to(t_state + 2010)
+        self.assertEqual(d.gate, 0)                                            # buzzer within ttl (+ one tick)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 3)
+
+    def test_disconnect_mid_alert(self):
+        d = leased()
+        d.sound(GLANCE, 2)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.disconnect(1)
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.stats().fallbacks[3], 1)
+
+    def test_can_play_0_is_no_lease(self):                                   # edge row 4 (firmware side)
+        d = leased()
+        d.state(1, flags=DRIVE)
+        self.assertEqual(d.sound(GLANCE, 2), 0)
+        self.assertEqual(d.last_alert(1)["route"], 0)
+        d2 = leased()
+        d2.sound(GLANCE, 2)
+        d2.ack(1, d2.last_alert(1)["alert_id"], 1)
+        d2.state(1, flags=DRIVE)                                                # mid-alert: lease gone at once
+        self.assertEqual(d2.gate, 0)
+        self.assertEqual(d2.frames(1, "ALERT_FALLBACK")[-1]["cause"], 3)
+
+    def test_critical_always_on_the_buzzer(self):                            # edge row 5
+        d = leased()
+        self.assertEqual(d.sound(WAKE, 3, 0), 0)
+        a = d.last_alert(1)
+        self.assertEqual((a["route"], a["sound"], a["tier"]), (1, WAKE, 3))
+        d.ack(1, a["alert_id"], 1)
+        self.assertEqual(d.gate, 0)
+        m = d.mark()
+        d.sound(WAKE, 3, 1)                                                    # escalation step: same id, same route
+        alerts = [f for n, f in d.since(m, 1) if n == "ALERT"]
+        self.assertEqual([(f["alert_id"], f["level"], f["route"]) for f in alerts], [(a["alert_id"], 1, 1)])
+        self.assertEqual([n for n, _ in d.since(m, 1) if n == "ALERT_STOP"], [])
+        d.run_to(d.t + 5000, phones=((1, 1000, {}),))
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK"), [])                   # no join for tier 3
+
+    def test_critical_without_ack_tells_the_phone_to_stop(self):
+        d = leased()
+        t0 = d.t
+        d.sound(WAKE, 3)
+        d.at(t0 + 750)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 1)
+        self.assertEqual(d.gate, 0)
+
+    def test_tier2_join_after_3s(self):                                     # edge row 6
+        d = leased()
+        d.sound(GLANCE, 2)
+        d.at(d.t + 200)
+        t_conf = d.t
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.run_to(t_conf + 2990, phones=((1, 900, {}),))
+        self.assertEqual(d.gate, 1)
+        d.run_to(t_conf + 3000, phones=((1, 900, {}),))
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 4)
+        # the phone keeps playing; the buzzer stays for the rest of the episode, even across a supersede
+        m = d.mark()
+        d.sound(DROWSY, 2)
+        self.assertEqual(d.gate, 0)
+        new = [f for n, f in d.since(m, 1) if n == "ALERT"][-1]
+        self.assertEqual(new["route"], 1)
+        d.ack(1, new["alert_id"], 1)
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(len(d.frames(1, "ALERT_FALLBACK")), 1)               # no second join
+
+    def test_buzzer_too(self):
+        d = leased()
+        d.state(1, flags=CAN_PLAY | DRIVE | BUZZER_TOO)
+        self.assertEqual(d.sound(GLANCE, 2), 0)
+        self.assertEqual(d.last_alert(1)["route"], 1)
+        d2 = leased()                                                           # switched on mid-alert
+        d2.sound(GLANCE, 2)
+        d2.ack(1, d2.last_alert(1)["alert_id"], 1)
+        self.assertEqual(d2.gate, 1)
+        d2.state(1, flags=CAN_PLAY | DRIVE | BUZZER_TOO)
+        self.assertEqual(d2.gate, 0)
+
+    def test_episode_fallback_then_supersede_stays_on_the_buzzer(self):    # edge row 8
+        d = leased()
+        d.sound(GLANCE, 2)
+        first = d.last_alert(1)
+        d.ack(1, first["alert_id"], 0)
+        m = d.mark()
+        self.assertEqual(d.sound(DROWSY, 2), 0)
+        out = d.since(m, 1)
+        self.assertEqual([(n, f.get("alert_id"), f.get("reason")) for n, f in out if n == "ALERT_STOP"], [("ALERT_STOP", first["alert_id"], 1)])
+        new = [f for n, f in out if n == "ALERT"][-1]
+        self.assertNotEqual(new["alert_id"], first["alert_id"])
+        self.assertEqual(new["route"], 0)
+        d.sound(WAKE, 3)
+        self.assertEqual(d.last_alert(1)["route"], 0)
+        # the episode ends: the next one is routed again
+        m = d.mark()
+        d.sound(0)
+        self.assertEqual([f["reason"] for n, f in d.since(m, 1) if n == "ALERT_STOP"], [0])
+        self.assertEqual(d.sound(GLANCE, 2), 1)
+        self.assertEqual(d.last_alert(1)["route"], 1)
+
+    def test_alert_identity(self):
+        d = leased()
+        d.sound(GLANCE, 2)
+        a = d.last_alert(1)
+        d.ack(1, a["alert_id"], 1)
+        m = d.mark()
+        d.sound(GLANCE, 2)                                                     # same request every frame: nothing new
+        self.assertEqual([n for n, _ in d.since(m, 1) if n.startswith("ALERT")], [])
+        d.sound(WAKE, 3)                                                       # tier change: STOP 1, new id
+        out = [(n, f) for n, f in d.since(m, 1) if n.startswith("ALERT")]
+        self.assertEqual(out[0], ("ALERT_STOP", dict(alert_id=a["alert_id"], reason=1)))
+        self.assertEqual(out[1][0], "ALERT")
+        self.assertEqual(out[1][1]["alert_id"], a["alert_id"] + 1)
+        d.sound(0)
+        self.assertEqual(d.frames(1, "ALERT_STOP")[-1]["reason"], 0)
+
+    def test_alert_ids_wrap_and_skip_0(self):
+        d = Dashcam(bonds=1)
+        d.connect(1, resume=0)
+        ids = []
+        for i in range(65537):
+            d.L.ble_link_on_sound(d.mem, d.t, GLANCE if i % 2 == 0 else WAKE, 2 if i % 2 == 0 else 3, 0, None, 0)
+            if i % 4096 == 0 or i > 65530:
+                d.flush()
+                ids.append(d.last_alert(1)["alert_id"])
+            else:
+                d.L.ble_link_tick(d.mem, d.t)
+                tx = Tx()
+                while d.L.ble_link_tx_next(d.mem, d.t, 0, ctypes.byref(tx)):
+                    d.L.ble_link_tx_done(d.mem, d.t, ctypes.byref(tx), 1)
+        self.assertNotIn(0, ids)
+        self.assertIn(65535, ids)
+        self.assertEqual(ids[-1], 2)                                           # 65535 -> 1 -> 2: never 0
+
+    def test_level_change_after_fallback_is_route_0(self):
+        d = leased()
+        d.sound(WAKE, 3, 0)
+        a = d.last_alert(1)
+        d.ack(1, a["alert_id"], 0)
+        d.sound(WAKE, 3, 2)
+        self.assertEqual((d.last_alert(1)["alert_id"], d.last_alert(1)["route"], d.last_alert(1)["level"]), (a["alert_id"], 0, 2))
+
+    def test_mute_unmute_mid_alert(self):                                   # edge row 27
+        d = leased()
+        d.sound(GLANCE, 2)
+        a = d.last_alert(1)
+        d.ack(1, a["alert_id"], 1)
+        m = d.mark()
+        d.mute(True)
+        self.assertEqual(d.since(m, 1)[0], ("ALERT_STOP", dict(alert_id=a["alert_id"], reason=2)))
+        self.assertEqual(d.gate, 0)
+        st = [f for n, f in d.since(m, 1) if n == "STATUS"]
+        self.assertTrue(st[-1]["flags"] & SF_MUTED)
+        m = d.mark()
+        d.sound(WAKE, 3)                                                       # no ALERT while muted
+        d.sound(GLANCE, 2, once=[(42, CHIME)])
+        self.assertEqual([n for n, _ in d.since(m, 1) if n.startswith("ALERT")], [])
+        self.assertEqual(d.played[-1][1], 42)                                   # the one-shot goes to the (muted) buzzer
+        d.mute(False)                                                           # unmute while a sound is on: a new alert
+        new = d.last_alert(1)
+        self.assertGreater(new["alert_id"], a["alert_id"])
+        self.assertEqual((new["route"], new["sound"]), (1, GLANCE))
+        self.assertEqual(d.gate, 1)
+
+    def test_paused_or_sleeping_clears_with_stop_0(self):                   # edge row 28 (the core side)
+        d = leased()
+        d.sound(GLANCE, 2)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.device(state=5)                                                      # overheat / preview / HIL: paused
+        d.sound(0)                                                             # app_sound_set(NONE)
+        self.assertEqual(d.frames(1, "ALERT_STOP")[-1]["reason"], 0)
+        self.assertEqual(d.frames(1, "STATUS")[-1]["state"], 5)
+        self.assertEqual(d.gate, 0)
+
+    def test_reconnect_with_an_active_alert_gets_it_route_0(self):
+        d = leased()
+        d.sound(GLANCE, 2)
+        a = d.last_alert(1)
+        d.disconnect(1)
+        d.at(d.t + 500)
+        m = d.mark()
+        d.connect(1)
+        out = d.since(m, 1)
+        self.assertEqual([n for n, _ in out][:3], ["HELLO", "STATUS", "ALERT"])
+        self.assertEqual((out[2][1]["alert_id"], out[2][1]["route"]), (a["alert_id"], 0))
+        d.state(1)
+        d.at(d.t + 3000)
+        self.assertEqual(d.gate, 0)                                             # never re-routed
+
+    def test_queued_route_1_alert_is_downgraded_on_fallback(self):
+        d = leased()
+        d.refuse.add(1)
+        d.sound(GLANCE, 2)
+        d.disconnect(1)                                                         # nothing can be sent to it any more
+        self.assertEqual(d.gate, 0)
+
+
+class OneShots(unittest.TestCase):
+    def test_held_one_shot_confirmed_never_buzzes(self):                    # edge row 7
+        d = leased()
+        d.sound(once=[(17, PHONE)])
+        a = d.last_alert(1)
+        self.assertEqual((a["mode"], a["route"], a["sound"], a["tier"]), (0, 1, PHONE, 1))
+        self.assertEqual(d.played, [])
+        d.ack(1, a["alert_id"], 1)
+        d.run_to(d.t + 5000, phones=((1, 1000, {}),))
+        self.assertEqual(d.played, [])
+
+    def test_one_shot_not_acked_buzzes_at_the_deadline(self):                # edge row 7
+        d = leased()
+        t0 = d.t
+        d.sound(once=[(17, CHIME)])
+        d.at(t0 + 749)
+        self.assertEqual(d.played, [])
+        d.at(t0 + 750)
+        self.assertEqual(d.played, [(t0 + 750, 17)])
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 1)
+
+    def test_one_shot_ack_0_after_confirm(self):
+        d = leased()
+        d.sound(once=[(17, CHIME)])
+        a = d.last_alert(1)
+        d.ack(1, a["alert_id"], 1)
+        d.at(d.t + 2000)
+        d.state(1)
+        d.ack(1, a["alert_id"], 0)                                             # the phone could not finish it
+        self.assertEqual([s for _, s in d.played], [17])
+        d2 = leased()
+        d2.sound(once=[(17, CHIME)])
+        a2 = d2.last_alert(1)
+        d2.ack(1, a2["alert_id"], 1)
+        d2.run_to(d2.t + 3100, phones=((1, 1000, {}),))
+        d2.ack(1, a2["alert_id"], 0)                                            # too late: forgotten
+        self.assertEqual(d2.played, [])
+
+    def test_one_shot_lease_loss_and_disconnect(self):
+        d = leased()
+        d.sound(once=[(17, CHIME)])
+        d.state(1, flags=DRIVE)                                                 # can_play off
+        self.assertEqual([s for _, s in d.played], [17])
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 3)
+        d2 = leased()
+        d2.sound(once=[(18, PHONE)])
+        d2.disconnect(1)
+        self.assertEqual([s for _, s in d2.played], [18])
+
+    def test_one_shot_without_lease_plays_at_once(self):
+        d = Dashcam(bonds=1)
+        d.connect(1, resume=0)
+        d.sound(once=[(17, CHIME), (5, 0)])                                     # 0 = a system sound: never routed
+        self.assertEqual([s for _, s in d.played], [17, 5])
+        self.assertEqual([(f["route"], f["sound"]) for f in d.frames(1, "ALERT")], [(0, CHIME)])
+
+    def test_one_shot_during_a_fallen_back_episode(self):
+        d = leased()
+        d.sound(GLANCE, 2)
+        d.ack(1, d.last_alert(1)["alert_id"], 0)
+        d.sound(GLANCE, 2, once=[(17, CHIME)])
+        self.assertEqual([s for _, s in d.played], [17])
+        self.assertEqual(d.last_alert(1)["route"], 0)
+
+    def test_one_shot_while_a_gated_warning_plays_on_the_phone(self):
+        d = leased()
+        d.sound(GLANCE, 2)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.sound(GLANCE, 2, once=[(17, PHONE)])
+        o = d.last_alert(1)
+        self.assertEqual((o["mode"], o["route"]), (0, 1))
+        t0 = d.t
+        d.at(t0 + 750)                                                          # not acknowledged: plays over the gated warning
+        self.assertEqual(d.played, [(t0 + 750, 17)])
+        self.assertEqual(d.gate, 1)                                             # the warning itself stays on the phone
+
+    def test_many_one_shots(self):
+        d = leased()
+        d.sound(once=[(i, CHIME) for i in range(10, 20)])                       # more than the 8 slots
+        self.assertEqual([s for _, s in d.played], [18, 19])                     # no slot: buzzer at once
+        d.at(d.t + 750)
+        self.assertEqual(sorted(s for _, s in d.played), list(range(10, 20)))
+
+
+# ===================================================================================================
+class TwoPhones(unittest.TestCase):                                         # edge row 24
+    def setUp(self):
+        self.d = Dashcam(bonds=2)
+        self.d.at(1000)
+        self.d.connect(1, resume=0)
+        self.d.connect(2, resume=0)
+
+    def test_primary_prefers_drive_active(self):
+        d = self.d
+        d.state(2, flags=CAN_PLAY)                                              # passenger, not driving
+        self.assertEqual(d.stats().primary, 1)                                  # slot of conn 2
+        d.state(1, flags=CAN_PLAY | DRIVE)
+        self.assertEqual(d.stats().primary, 0)
+        d.state(2, flags=CAN_PLAY)                                              # a newer STATE without drive_active: no switch
+        self.assertEqual(d.stats().primary, 0)
+        self.assertTrue(d.frames(1, "STATUS")[-1]["flags"] & SF_PRIMARY)
+        self.assertFalse(d.frames(2, "STATUS")[-1]["flags"] & SF_PRIMARY)
+        self.assertEqual(d.sound(GLANCE, 2), 1)
+        self.assertEqual((d.last_alert(1)["route"], d.last_alert(2)["route"]), (1, 0))
+
+    def test_only_the_routed_link_may_acknowledge(self):
+        d = self.d
+        d.state(1)
+        d.sound(GLANCE, 2)
+        a = d.last_alert(1)
+        d.ack(2, a["alert_id"], 1)                                               # the passenger's ack: ignored
+        self.assertEqual(d.stats().alerts_confirmed, 0)
+        d.ack(2, a["alert_id"], 0)                                               # ... and its "cannot"
+        self.assertEqual(d.gate, 1)
+        d.at(d.t + 750)
+        self.assertEqual(d.gate, 0)
+
+    def test_primary_keeps_it_until_its_state_is_10s_old(self):
+        d = self.d
+        d.state(1, flags=CAN_PLAY)
+        t1 = d.t
+        d.state(2, flags=CAN_PLAY)
+        self.assertEqual(d.stats().primary, 0)                                  # current primary keeps it
+        d.run_to(t1 + 9990, phones=((2, 1000, dict(flags=CAN_PLAY)),))
+        self.assertEqual(d.stats().primary, 0)
+        self.assertEqual(d.stats().lease, 0)                                    # (its lease lapsed long ago)
+        d.run_to(t1 + 10010, phones=((2, 1000, dict(flags=CAN_PLAY)),))
+        self.assertEqual(d.stats().primary, 1)
+
+    def test_primary_change_mid_alert_falls_back(self):
+        d = self.d
+        d.state(1, flags=CAN_PLAY)
+        d.sound(GLANCE, 2)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.state(2, flags=CAN_PLAY | DRIVE)                                      # the driver's phone takes over
+        self.assertEqual(d.stats().primary, 1)
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 3)
+
+    def test_speed_only_from_the_primary(self):
+        d = self.d
+        d.state(1, flags=CAN_PLAY | DRIVE | SPEED_VALID, speed=2000)
+        d.state(2, flags=CAN_PLAY | SPEED_VALID, speed=100)
+        self.assertAlmostEqual(d.context()[0], 72.0)
+        d.state(2, flags=CAN_PLAY)                                               # the passenger's "unknown" changes nothing
+        self.assertAlmostEqual(d.context()[0], 72.0)
+
+    def test_a_congested_phone_does_not_block_the_other(self):              # edge row 26
+        d = self.d
+        d.refuse.add(1)
+        m = d.mark()
+        for _ in range(3):
+            d.event()
+        self.assertEqual([f["seq"] for n, f in d.since(m, 2) if n == "EVENT"], [0, 1, 2])
+        self.assertEqual(d.since(m, 1), [])
+        d.refuse.clear()
+        d.flush()
+        self.assertEqual([f["seq"] for n, f in d.since(m, 1) if n == "EVENT"], [0, 1, 2])
+
+
+# ===================================================================================================
+class ContextStatusClock(unittest.TestCase):
+    def test_speed_context(self):                                            # edge row 16
+        d = leased()
+        self.assertTrue(math.isnan(d.context()[0]))                             # no speed_valid yet
+        d.state(1, flags=CAN_PLAY | DRIVE | SPEED_VALID, speed=2778)
+        t0 = d.t
+        self.assertAlmostEqual(d.context()[0], 100.008, places=6)
+        d.at(t0 + 9999)
+        self.assertAlmostEqual(d.context()[0], 100.008, places=6)              # held up to 10 s
+        d.at(t0 + 10000)
+        self.assertTrue(math.isnan(d.context()[0]))
+        d.state(1, flags=CAN_PLAY | DRIVE | SPEED_VALID, speed=500)
+        self.assertAlmostEqual(d.context()[0], 18.0)
+        d.state(1, flags=CAN_PLAY | DRIVE, speed=500)                          # speed_valid 0: unknown at once
+        self.assertTrue(math.isnan(d.context()[0]))
+        d.state(1, flags=CAN_PLAY | DRIVE | SPEED_VALID, speed=0)              # known 0
+        self.assertEqual(d.context()[0], 0.0)
+        d.disconnect(1)
+        self.assertTrue(math.isnan(d.context()[0]))
+
+    def test_local_time_advances(self):                                      # edge row 16
+        d = leased()
+        self.assertTrue(math.isnan(d.context()[1]))
+        d.state(1, local_min=1439)
+        t0 = d.t
+        self.assertAlmostEqual(d.context()[1], 1439.0)
+        d.at(t0 + 30_000)
+        self.assertAlmostEqual(d.context()[1], 1439.5)
+        d.at(t0 + 90_000)
+        self.assertAlmostEqual(d.context()[1], 0.5)                              # past midnight
+        d.state(1, local_min=0xFFFF)                                             # unknown never erases a known time
+        self.assertAlmostEqual(d.context()[1], 0.5)
+        d.disconnect(1)
+        d.at(t0 + 150_000)
+        self.assertAlmostEqual(d.context()[1], 1.5)                              # keeps advancing without a phone
+
+    def test_status_cadence(self):
+        d = Dashcam(bonds=1)
+        d.device(state=3, flags=SF_CALIB, fps=175, temp=48)
+        d.at(1000)
+        d.connect(1)
+        st = d.frames(1, "STATUS")
+        self.assertEqual(len(st), 1)
+        self.assertEqual((st[0]["state"], st[0]["fps_x10"], st[0]["temp_c"], st[0]["bond_count"]), (3, 175, 48, 1))
+        self.assertEqual(st[0]["flags"], SF_CALIB)
+        d.run_to(9000)
+        self.assertEqual(len(d.frames(1, "STATUS")), 1)                         # no STATE from it: on change only
+        d.device(state=4, flags=SF_CALIB)
+        self.assertEqual(len(d.frames(1, "STATUS")), 2)
+        d.device(state=4, flags=SF_CALIB, fps=100, temp=60)                     # fps / temperature are not "changes"
+        self.assertEqual(len(d.frames(1, "STATUS")), 2)
+        d.state(1)
+        n = len(d.frames(1, "STATUS"))                                           # primary bit appeared
+        d.run_to(d.t + 6000, phones=((1, 1000, {}),))
+        periodic = [f["_t"] for f in d.frames(1, "STATUS")][n:]
+        self.assertTrue(all(b - a == 2000 for a, b in zip(periodic, periodic[1:])), periodic)
+        self.assertGreaterEqual(len(periodic), 2)
+        d.sound(WAKE, 3)                                                         # an alert: every second
+        m = len(d.frames(1, "STATUS"))
+        d.run_to(d.t + 4000, phones=((1, 1000, {}),))
+        fast = [f["_t"] for f in d.frames(1, "STATUS")][m:]
+        self.assertTrue(all(b - a == 1000 for a, b in zip(fast, fast[1:])), fast)
+        self.assertTrue(d.frames(1, "STATUS")[-1]["flags"] & SF_BUZZER)         # tier 3: the buzzer sounds
+        d.sound(0)
+        d.at(d.t + 10_000)                                                       # STATE now 10 s old: no more periodic
+        k = len(d.frames(1, "STATUS"))
+        d.run_to(d.t + 5000)
+        self.assertEqual(len(d.frames(1, "STATUS")), k)
+
+    def test_status_flags(self):
+        d = leased()
+        d.device(state=3, flags=SF_CALIB | SF_LIVE | 0x80)                       # bit 7 is never sent
+        f = d.frames(1, "STATUS")[-1]["flags"]
+        self.assertEqual(f, SF_CALIB | SF_LIVE | SF_PRIMARY)
+        d.sound(GLANCE, 2)                                                        # on the phone: buzzer bit clear
+        self.assertFalse(d.frames(1, "STATUS")[-1]["flags"] & SF_BUZZER)
+        d.at(d.t + 750)                                                           # fallback: buzzer bit set
+        self.assertTrue(d.frames(1, "STATUS")[-1]["flags"] & SF_BUZZER)
+        d.rx(1, "TIME_PING", req_id=1, epoch_ms=1_791_676_800_000)
+        self.assertTrue(d.frames(1, "STATUS")[-1]["flags"] & SF_TIME)
+
+    def test_time_ping_echo_and_offset(self):
+        d = leased()
+        d.at(50_000)
+        d.rx(1, "TIME_PING", req_id=7, epoch_ms=1_791_676_800_000)
+        self.assertEqual(d.frames(1, "TIME_ECHO")[-1], dict(req_id=7, uptime_ms=50_000, _t=50_000, _conn=1))
+        e = ctypes.c_int64()
+        self.assertEqual(d.L.ble_link_epoch_ms(d.mem, 60_000, ctypes.byref(e)), 1)
+        self.assertEqual(e.value, 1_791_676_810_000)
+        d.at(50_100)
+        d.rx(1, "TIME_PING", req_id=8, epoch_ms=1_791_676_800_120)               # shorter delay: larger offset wins
+        d.L.ble_link_epoch_ms(d.mem, 60_000, ctypes.byref(e))
+        self.assertEqual(e.value, 1_791_676_810_020)
+        d.at(50_200)
+        d.rx(1, "TIME_PING", req_id=9, epoch_ms=1_791_676_800_150)               # longer delay in the same burst: kept
+        d.L.ble_link_epoch_ms(d.mem, 60_000, ctypes.byref(e))
+        self.assertEqual(e.value, 1_791_676_810_020)
+        d.at(700_000)
+        d.rx(1, "TIME_PING", req_id=10, epoch_ms=1_791_677_449_000)              # a new burst replaces it
+        d.L.ble_link_epoch_ms(d.mem, 700_000, ctypes.byref(e))
+        self.assertEqual(e.value, 1_791_677_449_000)
+        self.assertEqual(Dashcam().L.ble_link_epoch_ms(Dashcam().mem, 1, ctypes.byref(e)), 0)
+
+    def test_ttl_clamped(self):
+        for ttl, valid_ms in ((5, 1000), (10, 1000), (30, 3000), (50, 5000), (200, 5000)):
+            with self.subTest(ttl=ttl):
+                d = leased()
+                d.state(1, ttl=ttl)
+                t0 = d.t
+                d.at(t0 + valid_ms)
+                self.assertEqual(d.stats().lease, 1)
+                d.at(t0 + valid_ms + 1)
+                self.assertEqual(d.stats().lease, 0)
+
+
+# ===================================================================================================
+class Robustness(unittest.TestCase):
+    def test_malformed_frames_ignored_and_counted(self):                    # edge row 25
+        d = leased()
+        before = d.mark()
+        for raw in (b"", b"\x81", b"\x81\x01", bytes.fromhex("81020d1eda0a9f05b979379e2a000000"), b"\x87\x01\x00\x00",
+                    bytes.fromhex("0101b979379e2a0000000000000040e20100"), b"\x86\x01\x07"):
+            d.rx_raw(1, raw)
+        self.assertEqual(d.stats().rx_bad, 7)
+        self.assertEqual(d.since(before), [])
+        # longer frames are accepted: a STATE with trailing bytes renews the lease
+        d.at(d.t + 2900)
+        d.rx_raw(1, ref_encode("STATE", dict(flags=CAN_PLAY | DRIVE, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0))
+                 + b"\x01\x02")
+        d.at(d.t + 2000)
+        self.assertEqual(d.stats().lease, 1)
+
+    def test_commands(self):
+        d = leased()
+        d.rx(1, "COMMAND", op=1, arg=0)
+        d.rx(1, "COMMAND", op=2, arg=0)
+        d.rx(1, "COMMAND", op=4, arg=0)
+        for arg in (0, 1, 5, 6):
+            d.rx(1, "COMMAND", op=6, arg=arg)
+        d.rx(1, "COMMAND", op=99, arg=0)
+        self.assertEqual([c[0] for c in d.calls if c[0] not in ("GATE", "WINDOW")],
+                         ["IDENTIFY", "RECALIBRATE", "FORGET", "TEST_SOUND", "TEST_SOUND"])
+        self.assertEqual([c[2] for c in d.did("TEST_SOUND")], [1, 5])
+        self.assertEqual(d.did("FORGET"), [("FORGET", 1, 0)])
+        self.assertEqual(d.stats().cmd_ignored, 3)
+        d.sound(GLANCE, 2)                                                       # no test sound over a real alert
+        d.rx(1, "COMMAND", op=6, arg=2)
+        self.assertEqual(len(d.did("TEST_SOUND")), 2)
+
+    def test_keep_until_sent_in_order(self):                                 # edge row 26
+        d = leased()
+        d.refuse.add(1)
+        m = d.mark()
+        d.event()
+        d.sound(GLANCE, 2)
+        d.event()
+        d.rx(1, "TIME_PING", req_id=3, epoch_ms=5)
+        self.assertEqual(d.since(m), [])
+        self.assertGreater(d.stats().tx_retries, 0)
+        d.refuse.clear()
+        d.flush()
+        names = [n for n, _ in d.since(m, 1)]
+        self.assertEqual(names[:2], ["ALERT", "TIME_ECHO"])                      # alerts / echo before events ...
+        self.assertEqual(names[-2:], ["EVENT", "EVENT"])                         # ... events last, in order
+        self.assertEqual([f["seq"] for n, f in d.since(m, 1) if n == "EVENT"], [0, 1])
+
+    def test_status_and_alert_coalesce_while_blocked(self):
+        d = leased()
+        d.refuse.add(1)
+        m = d.mark()
+        d.sound(WAKE, 3, 0)
+        for lvl in (1, 2, 3):
+            d.sound(WAKE, 3, lvl)
+        for s in range(20):
+            d.device(state=s % 3 + 1)
+        d.refuse.clear()
+        d.flush()
+        out = d.since(m, 1)
+        self.assertEqual([(f["level"]) for n, f in out if n == "ALERT"], [3])     # only the newest level waited
+        self.assertEqual(len([1 for n, _ in out if n == "STATUS"]), 1)
+        self.assertEqual(d.stats().tx_dropped, 0)
+
+    def test_make_event(self):
+        L = lib()
+        r = L.ble_link_make_event(2, 3, 1, b"no_return_critical", 601.0, 596.0, 5.04)
+        self.assertEqual((r.ev, r.tier_aud, r.detail, r.t_ms, r.dur_ds, r.value_x10), (2, 0x83, 3, 601000, 50, 50))
+        for det, code in ((b"no_return", 1), (b"eyes_closed", 2), (b"no_return_critical", 3), (b"", 0), (b"other", 0)):
+            self.assertEqual(L.ble_link_make_event(2, 3, 1, det, 1.0, 1.0, 0.0).detail, code)
+        self.assertEqual(L.ble_link_make_event(0, 3, 1, b"nod", 1.0, 1.0, 0.0).detail, 4)
+        self.assertEqual(L.ble_link_make_event(3, 2, 1, b"nod", 1.0, 1.0, 0.0).detail, 0)    # "nod" only for MICROSLEEP
+        self.assertEqual(L.ble_link_make_event(2, 3, 1, None, 1.0, 1.0, 0.0).detail, 0)
+        r = L.ble_link_make_event(3, 2, 0, b"", 0.0005, 0.0, -1e9)
+        self.assertEqual((r.tier_aud, r.t_ms, r.value_x10), (2, 1, -32768))
+        r = L.ble_link_make_event(3, 2, 1, b"", 10000.0, 0.0, float("nan"))
+        self.assertEqual((r.dur_ds, r.value_x10), (65535, 0))
+        r = L.ble_link_make_event(3, 2, 1, b"", 5.0, 6.0, 1e9)                   # start after the event: 0
+        self.assertEqual((r.dur_ds, r.value_x10), (0, 32767))
+        r = L.ble_link_make_event(31, 1, 1, b"", 4294967.296, 4294967.0, 0.0)   # uptime wraps like the u32 clock
+        self.assertEqual((r.ev, r.t_ms), (31, 0))
+        self.assertEqual(L.ble_link_make_event(-1, 0, 0, b"", 1.0, 1.0, 0.0).ev, 255)
+
+    def test_randomized_gate_safety(self):
+        """Whatever the phones do, the buzzer is silent for an active alert only while it is a tier-2 alert, the phone
+        holds the lease, and either the phone confirmed this alert (and has not taken it back) or its acknowledgement
+        window is still running (hand-off within ack_ms of the start, then ack_ms; ticks every <= 50 ms)."""
+        rng = random.Random(20261010)
+        closed_steps, causes = 0, [0] * 5
+        for run in range(40):
+            ack_ms = rng.choice((300, 750, 1500))
+            d = Dashcam(bonds=1, ack_ms=ack_ms)
+            connected: set[int] = set()
+            cont = (0, 0)
+            alert_start = None
+            muted = False
+            confirmed: dict[int, bool] = {}
+            for step in range(1500):
+                d.at(d.t + rng.choice((10, 20, 50)))
+                r = rng.random()
+                c = rng.choice((1, 2))
+                if r < 0.01 and c not in connected:
+                    d.connect(c, resume=rng.choice((None, 0)))
+                    connected.add(c)
+                elif r < 0.015 and c in connected:
+                    d.disconnect(c)
+                    connected.discard(c)
+                elif r < 0.08 and c in connected:
+                    flags = CAN_PLAY | DRIVE if rng.random() < 0.85 else rng.choice((CAN_PLAY, DRIVE, CAN_PLAY | DRIVE | BUZZER_TOO, 0))
+                    d.state(c, flags=flags, ttl=rng.choice((10, 30, 50)))
+                elif r < 0.12:
+                    new = rng.choice(((0, 0), (GLANCE, 2), (DROWSY, 2), (WAKE, 3))) if rng.random() < 0.15 else cont
+                    if new != cont:
+                        cont = new
+                        alert_start = d.t if new[0] else None
+                    d.sound(cont[0], cont[1], rng.randrange(4) if cont[1] == 3 else 0, once=[(9, CHIME)] if rng.random() < 0.2 else [])
+                elif r < 0.16 and c in connected:
+                    routed = [f for f in d.frames(c, "ALERT") if f["route"]]
+                    if routed:
+                        a = routed[-1]
+                        outcome = rng.choice((1, 1, 0))
+                        d.ack(c, a["alert_id"], outcome)
+                        confirmed[a["alert_id"]] = outcome == 1 and confirmed.get(a["alert_id"], True)
+                elif r < 0.165:
+                    m = rng.random() < 0.3
+                    if muted and not m and cont[0]:
+                        alert_start = d.t                                          # unmute: a new alert
+                    muted = m
+                    d.mute(m)
+                elif r < 0.175:
+                    d.refuse = {c} if rng.random() < 0.5 else set()
+                elif r < 0.19:
+                    d.event()
+                if d.gate:
+                    closed_steps += 1
+                    st = d.stats()
+                    ctx = (run, step, d.t)
+                    self.assertEqual(cont[1], 2, ctx)
+                    self.assertEqual(st.lease, 1, ctx)
+                    routed = [f for f in d.frames(None, "ALERT") if f["route"] == 1 and f["mode"] == 1]
+                    # the current continuous alert's routed ALERT (not delivered yet while the link is congested)
+                    cur = routed[-1]["alert_id"] if routed and routed[-1]["_t"] >= alert_start else None
+                    if not confirmed.get(cur):
+                        self.assertLessEqual(d.t - alert_start, 2 * ack_ms + 50, ctx)
+            causes = [a + b for a, b in zip(causes, d.stats().fallbacks)]
+        self.assertGreater(closed_steps, 500)                                   # the phone played often ...
+        self.assertTrue(all(causes[1:]), causes)                                # ... and every fallback cause happened
+
+
+if __name__ == "__main__":
+    unittest.main()
