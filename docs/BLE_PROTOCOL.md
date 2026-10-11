@@ -86,7 +86,7 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   bond store. Only authorized links get frames, the lease or commands.
 - A link that is not authorized 2 s after it connected is disconnected. Exception: a link that
   connected while the pairing window was open gets 30 s (time to bond), as long as the window stays
-  open.
+  open. A link that becomes encrypted without a bond is disconnected at once.
 - A new bond made while the window is closed is deleted and the link is disconnected.
 - Repeat pairing (the phone lost its keys) is allowed only inside the window: the old bond is
   deleted and the pairing retried. Outside the window the repeat request is ignored, so the phone
@@ -228,6 +228,9 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   Replay happens only on RESUME (or after a hello, section 5).
 - ALERT_ACK `outcome`: 1 playing, 0 cannot (any other value counts as 0). The phone answers every
   `route = 1` ALERT at once with 1 or 0, and sends 0 later if playback fails or is interrupted.
+  A new `route = 1` ALERT the phone handles more than 1 s after its `uptime_ms` (by the boot's
+  clock offset; the phone's app woke late, past the ACK deadline) gets ALERT_ACK(0) and is shown
+  without sound, so a one-shot never sounds on both the phone and the buzzer.
   The dashcam accepts an ALERT_ACK only from the link the alert was routed to.
 - TIME_PING: the phone's epoch ms at sending. The dashcam answers TIME_ECHO (`req_id`, its uptime at
   receipt) and stores `epoch_offset = epoch_ms - uptime_ms` for its own logs (`events.jsonl` `unix`).
@@ -348,7 +351,9 @@ requested. Inside it the alert may change sound, tier or level.
   round-trip time, and `floor_seq` (= max(floor, HELLO.oldest_seq)). The offset starts from HELLO
   (`receive_time - uptime_ms`, discarded if the HELLO arrived more than 1 s after the connect or
   hello request) and is replaced by any TIME_PING sample with a lower round trip
-  (`(send + receive) / 2 - echo.uptime_ms`).
+  (`(send + receive) / 2 - echo.uptime_ms`). The HELLO sample ranks as twice its round trip (its
+  error can be the whole round trip, a ping's at most half), so a ping over the same link always
+  replaces it.
 - Each EVENT is stored with `INSERT OR IGNORE` on `(dashcam_id, boot_id, seq)`, then acknowledged:
   cursor = the lowest seq at or above `floor_seq` not yet stored (gaps below `oldest_seq` are
   permanent and advance the floor). RESUME uses the same cursor.
