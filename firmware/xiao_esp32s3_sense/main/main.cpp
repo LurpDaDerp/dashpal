@@ -1122,6 +1122,14 @@ extern "C" void app_main(void)
     s_free_slots = xSemaphoreCreateCounting(FRAME_SLOTS, FRAME_SLOTS);
     s_backend_done = xSemaphoreCreateBinary();
     if (!s_backend_q || !s_free_slots || !s_backend_done) status_log_halt("out of internal RAM for the back end");
+    /* the radio before the frame tasks: then the models' arenas left in PSRAM for its sake (the boot
+     * kept APP_BLE_INTERNAL_BUDGET free) move to internal RAM if what Bluetooth really took leaves room,
+     * while no task runs a model yet */
+    if (dev->ble && ble_gatt_prepared()) {   /* only with enough internal RAM; any failure leaves the buzzer in charge */
+        log_heap("before Bluetooth");
+        if (ble_gatt_start(APP_BLE_INTERNAL_BUDGET, APP_BLE_INTERNAL_FLOOR) == 0) log_heap("after Bluetooth");
+    }
+    if (tflm_models_promote(APP_INTERNAL_RESERVE_BYTES) > 0) log_heap("after moving model arenas to internal RAM");
     /* static stacks (.bss, internal RAM): reserved at link time, so the models' arenas placed
      * before can never leave too little for them (the boot used to halt here) */
     static StackType_t backend_stack[APP_BACKEND_STACK / sizeof(StackType_t)], pipeline_stack[APP_PIPELINE_STACK / sizeof(StackType_t)];
@@ -1132,10 +1140,6 @@ extern "C" void app_main(void)
                                                     &pipeline_tcb, APP_PIPELINE_CORE);
     if (!s_backend_task || !s_pipeline_task) status_log_halt("pipeline / back-end task creation failed");
     stream_boot_done();
-    if (dev->ble && ble_gatt_prepared()) {   /* only with enough internal RAM; any failure leaves the buzzer in charge */
-        log_heap("before Bluetooth");
-        if (ble_gatt_start(APP_BLE_INTERNAL_BUDGET, APP_BLE_INTERNAL_FLOOR) == 0) log_heap("after Bluetooth");
-    }
     /* the status line's "lowest" internal RAM counts from here: the boot's transients are over */
     heap_caps_monitor_local_minimum_free_size_start();
 }

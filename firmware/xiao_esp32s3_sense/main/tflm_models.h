@@ -23,6 +23,12 @@ int tflm_models_init(void);
 /* Internal RAM an arena placed there must leave free (default APP_INTERNAL_RESERVE_BYTES; plus
  * APP_BLE_INTERNAL_BUDGET with Bluetooth on).  Set it before tflm_models_init. */
 void tflm_models_set_internal_reserve(size_t bytes);
+/* After Bluetooth has started (or failed, or is off) and before any task runs a model: every per-frame
+ * model whose arena tflm_models_init left in PSRAM (the face, eye, second eye, then the gaze model,
+ * whose activations alone may move) is rebuilt in internal RAM if it fits leaving `reserve` free.
+ * Bluetooth's real internal RAM use replaces the APP_BLE_INTERNAL_BUDGET estimate.  Returns how many
+ * moved.  Not while the pipeline runs (it would pull an interpreter from under a running invoke). */
+int tflm_models_promote(size_t reserve);
 
 /* The int8 input tensors (write the crop directly into them). */
 int8_t *tflm_detector_input(void);   /* 128 x 128 x 3, pixel - 128 */

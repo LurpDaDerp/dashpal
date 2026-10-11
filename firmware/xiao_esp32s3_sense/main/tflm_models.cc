@@ -343,6 +343,52 @@ static int input_s2d(const Net &net, int out_h, int out_w);
 
 extern "C" void tflm_models_set_internal_reserve(size_t bytes) { s_internal_reserve = bytes; }
 
+namespace {
+/* A model whose arena (or its activations) went to PSRAM at the boot moves to internal RAM if it now
+ * fits there leaving s_internal_reserve free: the whole arena, else (split_ok) its non-persistent part.
+ * The new interpreter is built before the old one is released (no moment without one).  Same model,
+ * same kernels: only where the arena lives changes, not one output bit. */
+bool promote(Net &net, bool split_ok)
+{
+    if (!net.interp || net.internal || net.np_internal) return false;
+    Net fresh = net;   /* the model, its output scaling / de-normalization */
+    fresh.interp = nullptr;
+    fresh.arena = fresh.np_arena = nullptr;
+    fresh.parts = nullptr;
+    fresh.arena_bytes = fresh.np_bytes = 0;
+    fresh.internal = fresh.np_internal = false;
+    const size_t bytes = net.arena_bytes;
+    bool ok = internal_fits(bytes) && build(fresh, bytes, true);
+    if (!ok && split_ok) {
+        size_t p_used = 0, np_used = 0;
+        if (build_split(fresh, bytes, bytes, false, &p_used, &np_used)) {   /* measure the two parts (PSRAM) */
+            release(fresh);
+            const size_t p_bytes = (p_used + 1024 + 15) & ~(size_t)15, np_bytes = (np_used + 512 + 15) & ~(size_t)15;
+            ok = internal_fits(np_bytes) && build_split(fresh, p_bytes, np_bytes, true);
+        }
+    }
+    if (!ok) return false;
+    Net old = net;
+    net = fresh;
+    release(old);
+    ESP_LOGI(TAG, "%s: %s now in internal RAM (%u KB), %u B internal RAM left", net.name, net.internal ? "arena" : "activations + scratch",
+             (unsigned)((net.internal ? net.arena_bytes : net.np_bytes) / 1024), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    return true;
+}
+}  // namespace
+
+extern "C" int tflm_models_promote(size_t reserve)
+{
+    s_internal_reserve = reserve;
+    int n = 0;
+    /* the order of need: core 1's landmark loop (face, right eye), the left eye core 1 waits for, then core 0's gaze */
+    n += promote(s_face, false);
+    n += promote(s_eye, false);
+    n += promote(s_eye2, false);
+    n += promote(s_gaze, true);
+    return n;
+}
+
 extern "C" int tflm_models_init(void)
 {
     if (!build_resolver()) {
