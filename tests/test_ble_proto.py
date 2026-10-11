@@ -1,0 +1,300 @@
+"""The DashPal BLE protocol v1 codec (firmware/xiao_esp32s3_sense/main/ble_proto.c) against the golden vectors
+(tests/ble_vectors.json, docs/BLE_PROTOCOL.md section 3), both ways, plus an independent Python reference
+encoder for the vectors themselves and a fuzz pass (never a crash, never an accepted short frame).
+
+The C is built into ``firmware/host/build/libble_host.so`` (with ble_link.c, tests/test_ble_link.py) with plain
+``cc`` when a source is newer than the library."""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import random
+import shutil
+import struct
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
+HOST = ROOT / "firmware/host"
+BUILD = HOST / "build"
+VECTORS = json.loads((ROOT / "tests/ble_vectors.json").read_text())
+LIB_SOURCES = [MAIN / "ble_proto.c", MAIN / "ble_link.c"]
+LIB_HEADERS = [MAIN / "ble_proto.h", MAIN / "ble_link.h"]
+CFLAGS = ["-O2", "-std=c99", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-Wconversion", "-Wno-sign-conversion"]
+
+E_OK, E_SHORT, E_TYPE, E_VERSION = 0, -1, -2, -3
+REASON = {"short": E_SHORT, "type": E_TYPE, "version": E_VERSION}
+DIR = {"tx": 0, "rx": 1}
+
+
+def _cc() -> str:
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        raise unittest.SkipTest("no C compiler")
+    return cc
+
+
+def _stale(target: Path, deps: list[Path]) -> bool:
+    return not target.is_file() or target.stat().st_mtime < max(d.stat().st_mtime for d in deps if d.is_file())
+
+
+def build_ble_lib() -> Path:
+    """libble_host.so: ble_proto.c + ble_link.c (both pure C99)."""
+    lib = BUILD / "libble_host.so"
+    sources = [s for s in LIB_SOURCES if s.is_file()]
+    if _stale(lib, sources + [h for h in LIB_HEADERS if h.is_file()] + [Path(__file__)]):
+        BUILD.mkdir(parents=True, exist_ok=True)
+        subprocess.run([_cc(), *CFLAGS, "-fPIC", "-shared", f"-I{MAIN}", *map(str, sources), "-lm", "-o", str(lib)], check=True)
+    return lib
+
+
+def build_ble_sim() -> Path:
+    """firmware/host/build/ble_sim: the line-protocol simulator (docs/BLE_PROTOCOL.md section 9)."""
+    exe = BUILD / "ble_sim"
+    sources = [HOST / "ble_sim.c"] + LIB_SOURCES
+    if _stale(exe, sources + LIB_HEADERS):
+        BUILD.mkdir(parents=True, exist_ok=True)
+        subprocess.run([_cc(), *CFLAGS, f"-I{MAIN}", *map(str, sources), "-lm", "-o", str(exe)], check=True)
+    return exe
+
+
+class Info(ctypes.Structure):
+    _fields_ = [("ver", ctypes.c_uint8), ("proto_min", ctypes.c_uint8), ("proto_max", ctypes.c_uint8), ("fw_major", ctypes.c_uint8),
+                ("fw_minor", ctypes.c_uint8), ("mac", ctypes.c_uint8 * 6), ("peer_bonded", ctypes.c_uint8), ("bond_count", ctypes.c_uint8),
+                ("flags", ctypes.c_uint8)]
+
+
+def load_lib():
+    lib = ctypes.CDLL(str(build_ble_lib()))
+    lib.ble_frame_len.argtypes = [ctypes.c_int]
+    lib.ble_frame_len.restype = ctypes.c_int
+    lib.ble_frame_dir.argtypes = [ctypes.c_int]
+    lib.ble_frame_dir.restype = ctypes.c_int
+    lib.ble_type_name.argtypes = [ctypes.c_int]
+    lib.ble_type_name.restype = ctypes.c_char_p
+    lib.ble_field_count.argtypes = [ctypes.c_int]
+    lib.ble_field_count.restype = ctypes.c_int
+    lib.ble_field_name.argtypes = [ctypes.c_int, ctypes.c_int]
+    lib.ble_field_name.restype = ctypes.c_char_p
+    lib.ble_pack.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_int64), ctypes.c_char_p]
+    lib.ble_pack.restype = ctypes.c_int
+    lib.ble_unpack.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int64)]
+    lib.ble_unpack.restype = ctypes.c_int
+    lib.ble_info_pack.argtypes = [ctypes.POINTER(Info), ctypes.c_char_p]
+    lib.ble_info_pack.restype = None
+    lib.ble_info_unpack.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(Info)]
+    lib.ble_info_unpack.restype = ctypes.c_int
+    return lib
+
+
+# --- an independent reference (struct), checked against the vectors ---------------------------------
+FMT = {"u8": "B", "i8": "b", "u16": "H", "i16": "h", "u32": "I", "u64": "Q"}
+
+
+def ref_encode(name: str, fields: dict) -> bytes:
+    sch = VECTORS["schema"][name]
+    out = bytes([sch["type"], 1])
+    for f, k in sch["fields"]:
+        out += struct.pack("<" + FMT[k], 0 if f == "rsv" else fields[f])
+    return out
+
+
+def ref_decode(raw: bytes, direction: str):
+    if len(raw) < 2:
+        return "short"
+    by_type = {s["type"]: (n, s) for n, s in VECTORS["schema"].items()}
+    if raw[0] not in by_type or by_type[raw[0]][1]["dir"] != direction:
+        return "type"
+    if raw[1] != 1:
+        return "version"
+    name, sch = by_type[raw[0]]
+    if len(raw) < sch["len"]:
+        return "short"
+    pos, out = 2, {}
+    for f, k in sch["fields"]:
+        size = struct.calcsize("<" + FMT[k])
+        (val,) = struct.unpack_from("<" + FMT[k], raw, pos)
+        pos += size
+        if f != "rsv":
+            out[f] = val
+    return name, out
+
+
+class Vectors(unittest.TestCase):
+    """The vector file is self-consistent (independent of the C)."""
+
+    def test_reference_encoder_matches_every_valid_vector(self):
+        for v in VECTORS["valid"]:
+            with self.subTest(v["desc"]):
+                raw = ref_encode(v["type"], v["fields"])
+                self.assertEqual(raw.hex(), v["hex"])
+                self.assertLessEqual(len(raw), VECTORS["max_frame_len"])
+                self.assertEqual(len(raw), VECTORS["schema"][v["type"]]["len"])
+                self.assertEqual(ref_decode(raw, v["dir"]), (v["type"], v["fields"]))
+
+    def test_reference_decoder_on_decode_only_and_invalid(self):
+        for v in VECTORS["decode_only"]:
+            with self.subTest(v["desc"]):
+                self.assertEqual(ref_decode(bytes.fromhex(v["hex"]), v["dir"]), (v["type"], v["fields"]))
+        for v in VECTORS["invalid"]:
+            with self.subTest(v["desc"]):
+                self.assertEqual(ref_decode(bytes.fromhex(v["hex"]), v["dir"]), v["reason"])
+
+    def test_coverage(self):
+        """Every frame type both ways, INFO, edges, a 2-trailing-byte frame and each rejection reason."""
+        self.assertEqual({v["type"] for v in VECTORS["valid"]}, set(VECTORS["schema"]))
+        self.assertTrue(any(len(bytes.fromhex(v["hex"])) == VECTORS["schema"][v["type"]]["len"] + 2 for v in VECTORS["decode_only"]))
+        self.assertEqual({v["reason"] for v in VECTORS["invalid"]}, {"short", "type", "version"})
+        self.assertEqual({v["dir"] for v in VECTORS["invalid"]}, {"tx", "rx"})
+        self.assertTrue(VECTORS["info"]["valid"] and VECTORS["info"]["decode_only"] and VECTORS["info"]["invalid"])
+        for v in VECTORS["info"]["valid"] + VECTORS["info"]["decode_only"]:
+            self.assertEqual(v["dashcam_id"], v["fields"]["mac"])
+            self.assertEqual(v["name"], "DashPal-" + v["fields"]["mac"][-4:].upper())
+        self.assertEqual(min(v["fields"]["value_x10"] for v in VECTORS["valid"] if v["type"] == "EVENT"), -32768)
+        self.assertEqual(max(v["fields"]["value_x10"] for v in VECTORS["valid"] if v["type"] == "EVENT"), 32767)
+        self.assertEqual(min(v["fields"]["temp_c"] for v in VECTORS["valid"] if v["type"] == "STATUS"), -128)
+        self.assertEqual(max(v["fields"]["epoch_ms"] for v in VECTORS["valid"] if v["type"] == "TIME_PING"), 2 ** 53 - 1)
+        self.assertEqual({v["fields"]["op"] for v in VECTORS["valid"] if v["type"] == "COMMAND"}, set(range(1, 8)))
+
+    def test_schema_matches_the_spec_doc(self):
+        doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()
+        for name, sch in VECTORS["schema"].items():
+            with self.subTest(name):
+                row = next(line for line in doc.splitlines() if line.startswith(f"| `0x{sch['type']:02x}` | {name} |"))
+                cells = [c.strip() for c in row.strip("|").split("|")]
+                self.assertEqual(int(cells[3]), sch["len"])
+                spec = [tuple(f.strip().split(" ")) for f in cells[2].strip("`").split(",")]
+                self.assertEqual(spec, [tuple(f) for f in sch["fields"]])
+
+
+class Codec(unittest.TestCase):
+    """The firmware's codec (ble_proto.c) on every vector."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.lib = load_lib()
+
+    def pack(self, type_: int, vals: list[int]) -> bytes:
+        arr = (ctypes.c_int64 * 8)(*vals)
+        buf = ctypes.create_string_buffer(20)
+        n = self.lib.ble_pack(type_, arr, buf)
+        return buf.raw[:n]
+
+    def unpack(self, raw: bytes, direction: int):
+        t = ctypes.c_int(-99)
+        vals = (ctypes.c_int64 * 8)()
+        rc = self.lib.ble_unpack(raw, len(raw), direction, ctypes.byref(t), vals)
+        return rc, t.value, list(vals)
+
+    def names(self, type_: int) -> list[str]:
+        return [self.lib.ble_field_name(type_, i).decode() for i in range(self.lib.ble_field_count(type_))]
+
+    def test_schema(self):
+        for name, sch in VECTORS["schema"].items():
+            with self.subTest(name):
+                t = sch["type"]
+                self.assertEqual(self.lib.ble_type_name(t).decode(), name)
+                self.assertEqual(self.lib.ble_frame_len(t), sch["len"])
+                self.assertEqual(self.lib.ble_frame_dir(t), DIR[sch["dir"]])
+                self.assertEqual(self.names(t), [f for f, _ in sch["fields"] if f != "rsv"])
+                self.assertIsNone(self.lib.ble_field_name(t, len(self.names(t))))
+        for t in (0, 9, 0x7F, 0x80, 0x87, 0xFF):
+            self.assertEqual(self.lib.ble_frame_len(t), 0)
+            self.assertEqual(self.lib.ble_frame_dir(t), -1)
+            self.assertIsNone(self.lib.ble_type_name(t))
+            self.assertEqual(self.lib.ble_field_count(t), 0)
+            self.assertEqual(self.pack(t, []), b"")
+
+    def test_valid_both_ways(self):
+        for v in VECTORS["valid"]:
+            with self.subTest(v["desc"]):
+                sch = VECTORS["schema"][v["type"]]
+                fields = [f for f, _ in sch["fields"] if f != "rsv"]
+                raw = self.pack(sch["type"], [v["fields"][f] for f in fields])
+                self.assertEqual(raw.hex(), v["hex"])
+                rc, t, vals = self.unpack(bytes.fromhex(v["hex"]), DIR[v["dir"]])
+                self.assertEqual((rc, t), (E_OK, sch["type"]))
+                self.assertEqual(dict(zip(fields, vals)), v["fields"])
+
+    def test_decode_only(self):
+        for v in VECTORS["decode_only"]:
+            with self.subTest(v["desc"]):
+                sch = VECTORS["schema"][v["type"]]
+                fields = [f for f, _ in sch["fields"] if f != "rsv"]
+                rc, t, vals = self.unpack(bytes.fromhex(v["hex"]), DIR[v["dir"]])
+                self.assertEqual((rc, t), (E_OK, sch["type"]))
+                self.assertEqual(dict(zip(fields, vals)), v["fields"])
+
+    def test_invalid_rejected_with_the_reason(self):
+        for v in VECTORS["invalid"]:
+            with self.subTest(v["desc"]):
+                rc, t, _ = self.unpack(bytes.fromhex(v["hex"]), DIR[v["dir"]])
+                self.assertEqual(rc, REASON[v["reason"]])
+                self.assertEqual(t, -99)   # untouched
+        self.assertEqual(self.lib.ble_unpack(None, 0, 0, ctypes.byref(ctypes.c_int()), (ctypes.c_int64 * 8)()), E_SHORT)
+
+    def test_every_truncation_of_every_vector_is_short(self):
+        for v in VECTORS["valid"]:
+            raw = bytes.fromhex(v["hex"])
+            for n in range(len(raw)):
+                with self.subTest(v["desc"], n=n):
+                    rc, _, _ = self.unpack(raw[:n], DIR[v["dir"]])
+                    self.assertEqual(rc, E_SHORT)
+
+    def test_fuzz_never_accepts_garbage(self):
+        rng = random.Random(1234)
+        known = {s["type"]: s for s in VECTORS["schema"].values()}
+        for _ in range(20000):
+            n = rng.randrange(0, 26)
+            raw = bytes(rng.randrange(256) for _ in range(n))
+            if rng.random() < 0.5 and n >= 2:   # bias towards real types / version 1
+                raw = bytes([rng.choice(list(known)), 1]) + raw[2:]
+            d = rng.randrange(2)
+            rc, t, vals = self.unpack(raw, d)
+            ref = ref_decode(raw, "rx" if d else "tx")
+            if rc == E_OK:
+                name, fields = ref
+                self.assertEqual(t, raw[0])
+                self.assertGreaterEqual(len(raw), known[t]["len"])
+                # a u64 above 2^63 - 1 comes back as its int64 bit pattern (ble_proto.h): compare modulo 2^64
+                self.assertEqual([x % 2 ** 64 for x in vals[:len(fields)]], [x % 2 ** 64 for x in fields.values()])
+            else:
+                self.assertEqual(rc, REASON[ref])
+
+    def test_pack_truncates_to_the_field_width(self):
+        # out-of-range values are the caller's to clamp: the codec writes the low bytes, never more bytes
+        raw = self.pack(0x05, [0x12345, 0x1FF])
+        self.assertEqual(raw.hex(), "05014523ff")
+        raw = self.pack(0x03, [1, 2, 3, 4, 5, 6, -1])
+        self.assertEqual(len(raw), 18)
+        self.assertEqual(raw[-3:-1], b"\xff\xff")
+        self.assertEqual(raw[-1], 0)   # rsv
+
+    def test_info(self):
+        for v in VECTORS["info"]["valid"]:
+            with self.subTest(v["desc"]):
+                f = v["fields"]
+                info = Info(f["ver"], f["proto_min"], f["proto_max"], f["fw_major"], f["fw_minor"],
+                            (ctypes.c_uint8 * 6)(*bytes.fromhex(f["mac"])), f["peer_bonded"], f["bond_count"], f["flags"])
+                buf = ctypes.create_string_buffer(14)
+                self.lib.ble_info_pack(ctypes.byref(info), buf)
+                self.assertEqual(buf.raw.hex(), v["hex"])
+        for v in VECTORS["info"]["valid"] + VECTORS["info"]["decode_only"]:
+            with self.subTest(v["desc"]):
+                out = Info()
+                raw = bytes.fromhex(v["hex"])
+                self.assertEqual(self.lib.ble_info_unpack(raw, len(raw), ctypes.byref(out)), E_OK)
+                got = {k: getattr(out, k) for k, _ in Info._fields_ if k != "mac"}
+                got["mac"] = bytes(out.mac).hex()
+                self.assertEqual(got, v["fields"])
+        for v in VECTORS["info"]["invalid"]:
+            with self.subTest(v["desc"]):
+                raw = bytes.fromhex(v["hex"])
+                self.assertEqual(self.lib.ble_info_unpack(raw, len(raw), ctypes.byref(Info())), REASON[v["reason"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
