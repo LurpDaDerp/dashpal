@@ -1,0 +1,411 @@
+# DashPal BLE protocol v1
+
+The Bluetooth Low Energy link between the DashPal dashcam (this repository's firmware, XIAO ESP32S3
+Sense, NimBLE peripheral) and the RoadWise phone app (central). This file is the authoritative
+description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
+
+- Golden vectors: `tests/ble_vectors.json`. A byte-identical copy lives in RoadWise at
+  `src/dashcam/__fixtures__/ble_vectors.json`. Both codecs encode and decode every vector.
+- Firmware codec: `firmware/xiao_esp32s3_sense/main/ble_proto.c` (pure C99).
+- Firmware link logic: `main/ble_link.c` (pure C99: routing, lease, acknowledgements, event ring,
+  pairing window, authorization timers). The NimBLE glue is `main/ble_gatt.c`.
+- Host simulator: `firmware/host/ble_sim.c` (section 9).
+
+## 1. Why the design looks like this
+
+- **The phone plays an alert only while it holds a fresh audio lease and acknowledges each alert.**
+  A BLE link can stay up while the iOS app is suspended, and a silent link loss is detected only
+  after the supervision timeout (6 s or more on iOS). "Connected" therefore never means "the phone
+  can play sound". The phone renews the lease at least every second (STATE). The dashcam routes a
+  sound to the phone only while the lease is fresh, and the phone must acknowledge each routed alert
+  within `device.ble_ack_ms` (default 750 ms) or the dashcam's own buzzer plays it.
+- **Critical alerts (tier 3) always sound on the dashcam's buzzer as well, from the first moment.**
+  A tier-2 warning that is still active 3 s after the phone confirmed it is joined by the buzzer.
+  Advisories (tier 1, one-shots) stay phone-only while the phone acknowledges them.
+- **Events are delivered at least once.** Every engine event gets a per-boot sequence number. The
+  dashcam keeps the last 256 in a ring and replays them after a reconnect. The phone persists an
+  event before it acknowledges it and de-duplicates on `(dashcam_id, boot_id, seq)`.
+- **Every frame is 20 bytes or less**, so the protocol works at the default ATT MTU of 23.
+
+## 2. GATT and advertising
+
+Base UUID `d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10`.
+
+| Item | xxxx | Full UUID | Properties | Access |
+|---|---|---|---|---|
+| DashPal service | `0001` | `d5a10001-7b3e-4c8a-9f21-0c6e5a7d2b10` | primary service; advertised while the pairing window is closed | |
+| Pairing service (no characteristics) | `00f0` | `d5a100f0-7b3e-4c8a-9f21-0c6e5a7d2b10` | primary service; advertised instead of `0001` while the window is open | |
+| `INFO` | `0002` | `d5a10002-7b3e-4c8a-9f21-0c6e5a7d2b10` | read | open |
+| `IDENTIFY` | `0003` | `d5a10003-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response | open; accepted only while the pairing window is open or on an authorized link, otherwise ATT error `0x80` |
+| `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | encrypted read and notify; every access is refused with ATT error `0x80` unless the link is authorized or is pairing inside the open window |
+| `RX` | `0005` | `d5a10005-7b3e-4c8a-9f21-0c6e5a7d2b10` | write + write without response | encrypted write; frames are dropped unless the link is authorized |
+
+Both services sit in the attribute table at all times (the table never changes shape between the
+two states). Only the advertised UUID changes. The firmware also serves the Device Information
+Service `0x180A` (manufacturer "DashPal", model "DP-1", firmware revision "dms-core x.y"). It is not
+advertised. The attribute table is stable across firmware versions; if it ever changes, the
+firmware sends Service Changed to bonded peers.
+
+A `TX` read returns the empty value (it exists so that an iOS read can start pairing during setup).
+
+### INFO (read, 14 bytes)
+
+| Byte | Field | Meaning |
+|---|---|---|
+| 0 | `ver` | INFO layout version, `1` |
+| 1 | `proto_min` | lowest protocol version the firmware speaks (`1`) |
+| 2 | `proto_max` | highest protocol version the firmware speaks (`1`) |
+| 3 | `fw_major` | firmware version, major (`3` for dms-core 3.3) |
+| 4 | `fw_minor` | firmware version, minor (`3`) |
+| 5-10 | `mac` | the Bluetooth identity address (public), most significant byte first |
+| 11 | `peer_bonded` | 1 if this link's peer is in the bond store |
+| 12 | `bond_count` | bonds stored (0-4) |
+| 13 | `flags` | bit 0: the pairing window is open |
+
+- `dashcam_id` (the phone's key for this dashcam) is the lowercase hex of `mac`, 12 characters.
+- The advertised name is `DashPal-XXXX`: the last 2 bytes of the same address, uppercase hex.
+- A reader accepts 14 bytes or more (it ignores trailing bytes) with `ver = 1`. Anything shorter, or
+  another `ver`, is rejected.
+
+### Advertising
+
+- ADV: flags + one complete 128-bit service UUID (`0001`, or `00f0` while the window is open).
+- Scan response: complete local name `DashPal-XXXX`.
+- Public identity address, no peripheral privacy, all three channels, connectable undirected.
+- Interval: 20 ms for the first 30 s after boot, for 30 s after every disconnect, and while the
+  pairing window is open; 152.5 ms otherwise; 1022.5 ms while one phone is connected. Advertising
+  stops while 2 phones are connected. Default TX power.
+
+### Security
+
+- NimBLE peripheral, at most 2 connections, at most 4 bonds (stored in NVS).
+- LE Secure Connections "Just Works": IO capability NoInputNoOutput, bonding, secure connections, no
+  MITM, legacy pairing off. Key distribution ENC and ID in both directions (the phone's IRK is
+  stored, so its private addresses resolve).
+- A link is **authorized** when it is encrypted, bonded, and its peer identity address is in the
+  bond store. Only authorized links get frames, the lease or commands.
+- A link that is not authorized 2 s after it connected is disconnected. Exception: a link that
+  connected while the pairing window was open gets 30 s (time to bond), as long as the window stays
+  open.
+- A new bond made while the window is closed is deleted and the link is disconnected.
+- Repeat pairing (the phone lost its keys) is allowed only inside the window: the old bond is
+  deleted and the pairing retried. Outside the window the repeat request is ignored, so the phone
+  fails encryption and the app shows "needs pairing again".
+- Bond store full during a pairing inside the window: the oldest bond whose peer is not connected is
+  deleted first.
+- Every successful new bond plays the paired chime and the pairing LED pattern on the dashcam
+  itself, so the owner hears any new pairing.
+- After encryption the firmware asks for interval 15-30 ms, latency 0, supervision timeout 6 s, and
+  MTU 247. It logs what it actually got (`ble` console command).
+
+### Pairing window
+
+- Zero bonds: open for the first 10 minutes after each boot.
+- Otherwise it opens for 120 s on: 5 presses of the BOOT button (section 8), the `ble pair` console
+  command, or COMMAND 3 from an authorized phone ("Add another phone").
+- While open: the pairing service UUID is advertised, `IDENTIFY` writes are accepted from anyone,
+  and new bonds are accepted.
+
+## 3. Framing
+
+- Little-endian. Byte 0 = frame type, byte 1 = protocol version `1`. Fields follow in table order.
+- `rsv` bytes are reserved: a sender writes 0 and a receiver ignores them.
+- A sender never sends more than 20 bytes.
+- A receiver **accepts a frame whose length is at least the v1 length for its type and ignores any
+  trailing bytes** (it does not enforce the 20-byte maximum). Everything else is dropped and
+  counted, never a crash. A receiver checks, in this order:
+  1. length < 2: rejected `short`;
+  2. the type is not a known type of this direction (dashcam-to-phone types are `0x01`-`0x08`,
+     phone-to-dashcam types `0x81`-`0x86`): rejected `type`;
+  3. version byte other than 1: rejected `version`;
+  4. length < the type's v1 length: rejected `short`.
+- Field validity (for example a COMMAND `op` the firmware does not know) is the receiver's logic,
+  not the codec's: such frames are decoded and then ignored and counted.
+
+### 3.1 Dashcam to phone (TX notify)
+
+| Type | Name | Fields after `[type][ver]` | Length |
+|---|---|---|---|
+| `0x01` | HELLO | `boot_id u32, next_seq u32, oldest_seq u32, uptime_ms u32` | 18 |
+| `0x02` | STATUS | `uptime_ms u32, state u8, flags u8, fps_x10 u8, temp_c i8, bond_count u8` | 11 |
+| `0x03` | EVENT | `seq u32, t_ms u32, dur_ds u16, ev u8, tier_aud u8, detail u8, value_x10 i16, rsv u8` | 18 |
+| `0x04` | ALERT | `alert_id u16, sound u8, tier u8, level u8, mode u8, route u8, rsv u8, uptime_ms u32` | 14 |
+| `0x05` | ALERT_STOP | `alert_id u16, reason u8` | 5 |
+| `0x06` | ALERT_FALLBACK | `alert_id u16, cause u8` | 5 |
+| `0x07` | TIME_ECHO | `req_id u16, uptime_ms u32` | 8 |
+| `0x08` | PAIRED | `bond_count u8` | 3 |
+
+- `boot_id`: a random non-zero u32 drawn at every boot (hardware RNG). Never a counter: a merged-image
+  flash erases NVS. The phone only compares it for equality.
+- `seq`: per-boot event counter from 0. `next_seq` = the seq the next new event will get.
+  `oldest_seq` = the oldest seq still in the replay ring (`oldest_seq = next_seq` when the ring is
+  empty).
+- `uptime_ms`, `t_ms`: dashcam uptime in ms (u32; it wraps after 49.7 days. The phone treats a
+  decrease of `uptime_ms` within one boot as a new offset epoch).
+- EVENT `t_ms` = uptime when the rule fired. `dur_ds` = how long the condition had lasted, in 0.1 s,
+  saturating at 65535. The condition started at `t_ms - dur_ds * 100`.
+- EVENT `ev` = the engine event id in the frozen `dms/alerts.py` `EventType` order (append-only):
+
+  | id | event | id | event | id | event |
+  |---|---|---|---|---|---|
+  | 0 | MICROSLEEP | 11 | MONITORING_LIMITED | 22 | CALIBRATION_RESET |
+  | 1 | SLEEP | 12 | GLANCE | 23 | CAMERA_BUMP |
+  | 2 | UNRESPONSIVE | 13 | LOOK_BACK | 24 | DRIVER_CHANGE |
+  | 3 | LONG_GLANCE | 14 | YAWN | 25 | RECENTRED |
+  | 4 | VATS | 15 | HEAD_NOD | 26 | POSTURE_CHANGE |
+  | 5 | FACE_LOST | 16 | REPEAT_MICROSLEEP | 27 | ZONE_LEARNED |
+  | 6 | FATIGUE_DROWSY | 17 | GAZE_CONCENTRATION | 28 | NUISANCE_TAG |
+  | 7 | FATIGUE_SEVERE | 18 | NO_SCANNING | 29 | MONITORING_RESTORED |
+  | 8 | FATIGUE_EARLY | 19 | FATIGUE_LEVEL | 30 | PHONE_HANDHELD |
+  | 9 | PHONE_PATTERN | 20 | CALIBRATED | | |
+  | 10 | REPEATED_DISTRACTION | 21 | CALIBRATION_LOW_CONFIDENCE | | |
+
+  The phone stores an unknown id as `UNKNOWN_<n>` and never scores it.
+- EVENT `tier_aud`: bits 0-1 = tier (0 log, 1 advisory, 2 warning, 3 critical), bit 7 = `audible`
+  (the engine would sound it; independent of mute, shadow mode and routing).
+- EVENT `detail`: 0 none. UNRESPONSIVE: 1 `no_return` (D4, no return after a distraction warning),
+  2 `eyes_closed`, 3 `no_return_critical` (F3, no return after a critical alert). MICROSLEEP: 4
+  `nod`. Any other engine detail text is sent as 0.
+- EVENT `value_x10` = the engine event's `value` x 10, rounded, clamped to the i16 range (NaN = 0).
+- STATUS `state`: 0 booting, 1 no_face, 2 calibrating, 3 monitoring, 4 limited, 5 paused (overheat,
+  camera preview, bench, HIL replay, camcheck, replay frame), 6 camera_error (runtime camera failure).
+- STATUS `flags`: bit 0 muted (mute command or shadow mode), bit 1 pairing window open, bit 2 time
+  synced (a TIME_PING arrived this boot), bit 3 calibrated (detection ready), bit 4 primary (this
+  link is the dashcam's primary link), bit 5 buzzer active (the buzzer is sounding an alert), bit 6
+  live (a blink was detected in the last 60 s). Bit 7 is 0.
+- STATUS `fps_x10`: the frame rate x 10 (saturating at 255). `temp_c`: chip temperature, clamped.
+- STATUS is sent after every HELLO, on any change of `state` or `flags` (per link: bit 4 differs
+  between links), and periodically: every 2 s (every 1 s while an alert is active), but only to
+  links whose last STATE arrived less than 10 s ago. Other links get STATUS on change only.
+- ALERT `sound` (the same in the tier and the typed sound modes):
+
+  | sound | name | what |
+  |---|---|---|
+  | 1 | glance | a distraction warning: LONG_GLANCE, VATS, FACE_LOST (buzzer sounds SOUND_DISTRACTION, SOUND_NO_FACE or SOUND_WARNING) |
+  | 2 | drowsy | a drowsiness warning (SOUND_DROWSY, the fatigue warning) |
+  | 3 | wake | a critical alert (SOUND_CRITICAL, SOUND_DROWSY_CRITICAL) |
+  | 4 | phone | phone use (SOUND_UNSAFE, SOUND_UNSAFE_ONCE, or a chime caused by PHONE_PATTERN / PHONE_HANDHELD) |
+  | 5 | chime | any other audible advisory one-shot |
+
+  Never routed, gated or sent as ALERT: the ready, calibration, boot, button, test, identify and
+  paired sounds and the COMMAND 6 test sounds.
+- ALERT `tier` 1-3. `level` 0-3 (the critical escalation step, else 0). `mode` 0 one-shot, 1
+  continuous. `route` 1 = routed to this phone: it must answer ALERT_ACK within the firmware's
+  `device.ble_ack_ms`; 0 = informational: visual and haptic only, never acknowledged, never played
+  as sound. `alert_id` counts per boot, wraps, and is never 0.
+- **Alert identity.** A change of `tier` or `sound` ends the alert (ALERT_STOP reason 1) and starts a
+  new `alert_id`. A `level` change re-sends ALERT with the same id and the same `route`; it needs no
+  new acknowledgement.
+- ALERT_STOP `reason`: 0 cleared (also: monitoring paused, sleep, overheat), 1 superseded by a new
+  alert, 2 muted.
+- ALERT_FALLBACK `cause`: 1 no acknowledgement in time, 2 the phone said it cannot play (at any
+  time, also after a confirm), 3 lease expired (also: the primary link changed, or the phone
+  disconnected), 4 escalation (the buzzer joined; the phone keeps playing).
+- PAIRED is the answer to COMMAND 5.
+
+### 3.2 Phone to dashcam (RX write)
+
+| Type | Name | Fields after `[type][ver]` | Length |
+|---|---|---|---|
+| `0x81` | STATE | `flags u8, ttl_ds u8, speed_cms u16, local_min u16, boot_id u32, ack_seq u32` | 16 |
+| `0x82` | ACK | `boot_id u32, ack_seq u32` | 10 |
+| `0x83` | ALERT_ACK | `alert_id u16, outcome u8` | 5 |
+| `0x84` | TIME_PING | `req_id u16, epoch_ms u64` | 12 |
+| `0x85` | RESUME | `boot_id u32, next_seq u32` | 10 |
+| `0x86` | COMMAND | `op u8, arg u8` | 4 |
+
+- STATE is the lease and the driving context. `flags`: bit 0 `can_play`, bit 1 `buzzer_too` ("Also
+  beep on DashPal"), bit 2 `drive_active`, bit 3 `speed_valid`. `ttl_ds`: the lease lifetime in
+  0.1 s; the phone sends 30 and the dashcam clamps it to 10-50. `speed_cms`: GPS speed in cm/s,
+  meaningful only with `speed_valid`. `local_min`: local time of day in minutes, 0-1439, or `0xFFFF`
+  unknown. `boot_id` + `ack_seq`: cumulative acknowledgement for that boot (every `seq < ack_seq` is
+  persisted; 0 = nothing yet). The dashcam ignores an acknowledgement whose `boot_id` is not its
+  current one, and uses acknowledgements for diagnostics only (`unacked` in the `ble` status).
+  Replay happens only on RESUME (or after a hello, section 5).
+- ALERT_ACK `outcome`: 1 playing, 0 cannot (any other value counts as 0). The phone answers every
+  `route = 1` ALERT at once with 1 or 0, and sends 0 later if playback fails or is interrupted.
+  The dashcam accepts an ALERT_ACK only from the link the alert was routed to.
+- TIME_PING: the phone's epoch ms at sending. The dashcam answers TIME_ECHO (`req_id`, its uptime at
+  receipt) and stores `epoch_offset = epoch_ms - uptime_ms` for its own logs (`events.jsonl` `unix`).
+  Within a burst (pings less than 2 s apart) it keeps the largest offset, the sample with the
+  shortest one-way delay.
+- RESUME: the phone's per-boot cursor. If `boot_id` is the current boot and
+  `next_seq <= dashcam next_seq`: HELLO + STATUS, then every ring event with `seq >= next_seq`
+  (from `oldest_seq` when `next_seq` is below it). Otherwise: HELLO + STATUS, then the whole ring from
+  `oldest_seq`.
+- COMMAND `op`:
+
+  | op | name | what the dashcam does |
+  |---|---|---|
+  | 1 | identify | identify melody + LED pattern, ~3 s |
+  | 2 | recalibrate | restarts the road-centre calibration |
+  | 3 | open pairing window | opens the window for 120 s |
+  | 4 | forget me | deletes this peer's bond, then disconnects |
+  | 5 | pair confirm | plays the paired chime unless the bond chime played in the last 10 s, then sends PAIRED |
+  | 6 | test sound | `arg` = ALERT sound 1-5, played on the buzzer (ignored while an alert sounds) |
+  | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0` |
+
+  Unknown `op` values and COMMAND 6 with `arg` outside 1-5 are ignored and counted.
+- The `IDENTIFY` characteristic takes 1 byte, `0x01` = identify (other values are ignored).
+
+## 4. Connection sequence (phone)
+
+1. Connect: iOS pending connect by peripheral identifier; Android `connect(id, {autoconnect: true})`,
+   re-issued after every disconnect, or a direct connect after a foreground scan.
+2. Android `requestMTU(247)`; both platforms `retrieveServices`.
+3. **Read INFO** (open). Outside the setup flow: if `peer_bonded = 0`, the phone marks the dashcam
+   "needs pairing again", disconnects, stops reconnecting, and never touches an encrypted attribute
+   (that would raise an OS pairing dialog, possibly while driving).
+4. `startNotification(TX)`, then **COMMAND 7 hello** (always: the CCCDs of bonded peers are restored
+   silently, so the subscription alone does not produce HELLO).
+5. On HELLO: TIME_PING x3 (100 ms apart); **RESUME after the 3 echoes or 500 ms**, whichever comes
+   first; then STATE at least every second.
+6. TIME_PING x3 again every 10 minutes.
+
+## 5. Dashcam behaviour (`ble_link.c`)
+
+### Links and sync
+
+- A link gets no frames until its first COMMAND 7 hello or RESUME ("synced").
+- COMMAND 7: HELLO + STATUS (+ ALERT `route = 0` if an alert is active). Live events are then held
+  back for that link until its RESUME arrives. With no RESUME within 2 s the dashcam sends the whole
+  ring from `oldest_seq` and then live events.
+- RESUME: as in section 3.2, then live events.
+- Outgoing frames wait in a per-link queue until NimBLE has taken them ("keep until sent"): a notify
+  that fails for lack of buffers is retried with a freshly built buffer, in order. Alerts, STATUS,
+  HELLO, TIME_ECHO and PAIRED go before events.
+- If a link's event cursor falls behind the ring (more than 256 events waiting), it skips to
+  `oldest_seq` and the dashcam sends a HELLO first, so the phone moves its floor past the gap.
+- 256 events in the ring (4 KB, PSRAM).
+
+### Primary link, lease and context
+
+- **Primary link** (at most one): among authorized, synced links with a fresh STATE (younger than its
+  own ttl), the one whose STATE has `drive_active`; if several, the current primary keeps it, else
+  the one whose STATE arrived last. Without `drive_active` anywhere, the current primary keeps it
+  until its STATE lapses; otherwise the most recent. STATUS bit 4 tells each link whether it is
+  primary. Only the primary can hold the lease.
+- `lease_valid(now)` = there is a primary, it is authorized and synced, its last STATE had
+  `can_play`, and `now - last_state_rx <= ttl`.
+- Context for the engine (`ble_link_context`): `speed_kmh` = the primary's last STATE speed if that
+  STATE had `speed_valid` and is at most 10 s old; a STATE with `speed_valid = 0` makes it unknown at
+  once; no primary = unknown. `local_min` = the last received value (from any authorized link)
+  advanced by the elapsed uptime, unknown if never received. `yaw_rate_dps` is always unknown.
+
+### Alert routing
+
+An **episode** runs from the moment a continuous sound starts to the moment no continuous sound is
+requested. Inside it the alert may change sound, tier or level.
+
+- Tier 3: the buzzer plays at once and throughout. ALERT `route = 1` goes to the lease holder if the
+  lease is valid and the episode has not fallen back; the acknowledgement machinery runs (a failure
+  sends ALERT_FALLBACK so the phone stops), but the buzzer never waits for it.
+- Tier 1/2 continuous with a valid lease and the episode not fallen back: ALERT `route = 1`, the
+  buzzer's continuous sound is gated (silent; its rhythm keeps running underneath). The
+  acknowledgement deadline is armed when NimBLE accepts the ALERT: `ble_ack_ms` later. If NimBLE has
+  not accepted it within `ble_ack_ms` of the alert's start, that counts as a missed deadline too.
+  - ALERT_ACK(1): confirmed.
+  - ALERT_ACK(0) at any time, a missed deadline, the lease lapsing, the primary changing, or a
+    disconnect: **fallback**. The gate opens (the buzzer continues in phase) and ALERT_FALLBACK goes
+    to every synced link. The episode is now fallen back: every later alert in it stays on the buzzer
+    and goes out with `route = 0`.
+  - A confirmed tier-2 alert still active 3 s after its confirm: the buzzer joins (ALERT_FALLBACK
+    cause 4; the phone keeps playing). The buzzer then stays on for the rest of the episode.
+- `buzzer_too` (from the primary's STATE): the buzzer always plays as well; ALERT is still
+  `route = 1`.
+- No lease: the buzzer plays at once; ALERT `route = 0` to every synced link.
+- Other synced links always get the same ALERT with `route = 0`.
+- **One-shots** (advisories): with a valid lease, outside a fallen-back episode, the sound is held
+  back from the buzzer and sent as ALERT `mode = 0`, `route = 1`. ALERT_ACK(0), a missed deadline,
+  the lease lapsing, the primary changing or a disconnect before the confirm: the buzzer plays it at
+  that moment and ALERT_FALLBACK is sent. After a confirm the dashcam still honours ALERT_ACK(0) for
+  3 s (the phone could not finish it). Without a lease, the buzzer plays it at once.
+- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, camera preview, bench, HIL replay),
+  deep sleep and the HIL engine reset all go through the same path and send ALERT_STOP(0).
+- Mute (the `mute` command or shadow mode): ALERT_STOP(2), and no ALERT while muted. Unmute while a
+  sound is active starts a new alert (a new episode, normal routing).
+- On a (re)connect while an alert is active: after HELLO and STATUS the link gets ALERT `route = 0`
+  (visual only, never re-routed).
+
+## 6. Alert handling (phone)
+
+- `route = 1`: ALERT_ACK(1) **before** starting playback if the phone can play now, else
+  ALERT_ACK(0); then play (or haptic + visual only). `route = 0`: haptic + visual only, no
+  acknowledgement, no sound.
+- Continuous: repeat until ALERT_STOP, ALERT_FALLBACK cause 1-3, a disconnect, or **3 s without any
+  frame from the dashcam**. Cause 4: keep playing.
+- Repeat cadence (start to start, never faster than an item finishes): glance 2.5 s, drowsy 4 s,
+  wake 1.5 s at level 0 down to 1.0 s at level 2 or more. One-shots play once.
+- A HELLO with a different `boot_id`, or a new connection, clears the phone's alert table.
+
+## 7. Events and timeline (phone)
+
+- Per `(dashcam_id, boot_id)` the phone keeps the best clock offset (`epoch - uptime`) with its
+  round-trip time, and `floor_seq` (= max(floor, HELLO.oldest_seq)). The offset starts from HELLO
+  (`receive_time - uptime_ms`, discarded if the HELLO arrived more than 1 s after the connect or
+  hello request) and is replaced by any TIME_PING sample with a lower round trip
+  (`(send + receive) / 2 - echo.uptime_ms`).
+- Each EVENT is stored with `INSERT OR IGNORE` on `(dashcam_id, boot_id, seq)`, then acknowledged:
+  cursor = the lowest seq at or above `floor_seq` not yet stored (gaps below `oldest_seq` are
+  permanent and advance the floor). RESUME uses the same cursor.
+- A HELLO whose `boot_id` matches a stored boot but whose `next_seq` is below the stored max seq + 1
+  is treated as a new boot.
+- Wall times are derived when needed from `t_ms`, `dur_ds` and the best offset at that moment.
+
+## 8. Dashcam controls
+
+- BOOT button: a press sequence starts at the first press. Presses at most 700 ms apart belong to the
+  sequence; it ends 700 ms after the last release. 1 press = tag the last alert (acted on when the
+  sequence ends). 5 or more presses within 3 s of the first press = open the pairing window. 2-4
+  presses = nothing. Holding 3 s recalibrates (and ends the sequence).
+- Console: `ble` (status JSON), `ble pair` (open the window), `ble unpair` (delete every bond),
+  `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`).
+- Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500).
+
+## 9. Host simulator
+
+`firmware/host/ble_sim.c` runs the real `ble_link.c` and `ble_proto.c` on a PC: one command per line
+on stdin, results on stdout. The cross-repository test (RoadWise `npm run e2e:dashpal`) drives it.
+
+Build (WSL or any Linux with gcc):
+
+```
+cd firmware/host && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target ble_sim
+# or without cmake:
+gcc -O2 -std=c99 -Wall -Wextra -Werror -I../xiao_esp32s3_sense/main ble_sim.c \
+    ../xiao_esp32s3_sense/main/ble_link.c ../xiao_esp32s3_sense/main/ble_proto.c -lm -o build/ble_sim
+```
+
+Input (numbers decimal unless named hex):
+
+| Line | Meaning |
+|---|---|
+| `T <ms>` | set the clock (dashcam uptime, ms; never goes back) and run the link tick |
+| `C <conn> <bonded 0\|1> <encrypted 0\|1>` | a phone connects; authorized when bonded and encrypted |
+| `D <conn>` | the phone disconnects |
+| `RX <conn> <hex>` | a frame written to RX |
+| `EV <ev> <tier> <audible> <detail> <t_ms> <dur_ds> <value_x10>` | an engine event |
+| `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (ALERT sound code 1-4) |
+| `SNDOFF` | no continuous sound |
+| `ONCE <sound_code>` | an advisory one-shot (ALERT sound code 4 or 5) |
+| `STATE <state> <flags>` | the dashcam's STATUS `state` and the device flags it reports (bit 1 pairing window is ignored: use PAIRWIN; bit 3 calibrated; bit 6 live) |
+| `MUTE 0\|1` | mute / unmute |
+| `PAIRWIN 0\|1` | open (120 s) / close the pairing window |
+| `BOND <conn>` | a pairing completed on that link |
+| `CTXQ` | print the engine context |
+| `Q` | quit |
+
+Output:
+
+| Line | Meaning |
+|---|---|
+| `TX <conn> <hex>` | a frame notified to that phone (NimBLE accepted it) |
+| `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
+| `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify) |
+| `STOP` | the buzzer's continuous sound is no longer audible |
+| `TERM <conn>` | the dashcam disconnects that link (not authorized in time, bond refused, forget me) |
+| `CTX <speed_kmh\|nan> <local_min\|nan>` | the answer to `CTXQ` |
+| `ERR <msg>` | a malformed input line |
+
+`PLAY cont` / `STOP` describe what is audible: the requested sound combined with the gate. A gated
+sound (routed to the phone) prints nothing until it falls back or the buzzer joins.
