@@ -63,6 +63,8 @@ class CompactCropParity(unittest.TestCase):
     def setUpClass(cls) -> None:
         lib = ctypes.CDLL(str(build_mp_glue()))
         lib.mp_crop_compact.argtypes = [ctypes.POINTER(Image), ctypes.POINTER(CRect), ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+        lib.mp_crop_compact_rows.argtypes = [ctypes.POINTER(Image), ctypes.POINTER(CRect), ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
+                                             ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
         lib.mp_eye_rects.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(CRect * 2)]
         lib.mp_project_points.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(CRect), ctypes.c_int, ctypes.c_int,
                                           ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
@@ -104,6 +106,27 @@ class CompactCropParity(unittest.TestCase):
         print(f"\ncompact crop: max |C - Python| {worst} LSB, {mismatched} / {total} values differ")
         self.assertLessEqual(worst, 1)
         self.assertLess(mismatched / total, 1e-3)
+
+    def test_row_ranges_make_the_whole_crop(self):
+        """mp_crop_compact_rows: two row ranges (the firmware splits the face / detector crop between its two cores) give
+        the whole crop byte for byte, at any split on the space-to-depth grid, also at the frame's edges."""
+        img = Image(self.frame565.ctypes.data, 640, 480, 0)
+        ws = (ctypes.c_uint8 * (5 * 256 * 4))()   # mp_crop_ws_t: 2 x 256 floats + 3 x 256 ints
+        for k in range(30):
+            side = float(self.rng.uniform(60, 700))
+            out_w, out_h, s2d = ((96, 96, 2), (128, 128, 4), (64, 32, 2))[k % 3]
+            r = CRect(f32(self.rng.uniform(-150, 790)), f32(self.rng.uniform(-150, 630)), f32(side),
+                      f32(side if out_w == out_h else side / 2), f32(self.rng.uniform(-3.1, 3.1)), int(k % 2))
+            n = (out_h // s2d) * (out_w // s2d) * s2d * s2d * 3
+            whole = np.zeros(n, np.int8)
+            self.assertEqual(self.lib.mp_crop_compact(ctypes.byref(img), ctypes.byref(r), out_w, out_h, s2d, whole.ctypes.data), 0)
+            split = int(self.rng.integers(0, out_h // s2d + 1)) * s2d
+            parts = np.full(n, 77, np.int8)
+            for v0, v1 in ((split, out_h), (0, split)):
+                self.assertEqual(self.lib.mp_crop_compact_rows(ctypes.byref(img), ctypes.byref(r), out_w, out_h, s2d, parts.ctypes.data,
+                                                               ws, v0, v1), 0)
+            self.assertTrue(np.array_equal(whole, parts), (k, split))
+        self.assertEqual(self.lib.mp_crop_compact_rows(ctypes.byref(img), ctypes.byref(r), 96, 96, 2, whole.ctypes.data, ws, 10, 97), -1)
 
     def test_eye_rects_and_projection(self):
         lm = np.zeros((478, 3), np.float32)

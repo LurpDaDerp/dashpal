@@ -53,26 +53,31 @@ static inline int8_t lerp_q(int p00, int p01, int p10, int p11, int fx, int fy)
  * are packed (top << 16 | bottom), one channel extracted for both lanes with one mask, and the
  * horizontal pass (x gx + x' fx <= 252 * 256 < 2^16, so the lanes never carry into each other)
  * gives the top and bottom sums of a channel with two multiplies.  Bit-identical to the
- * per-channel form (dms/compact_pipeline.py), ~2.5x faster. */
-static inline __attribute__((always_inline)) void row565_body(const uint16_t *frame, int W, unsigned xmax, unsigned ymax, const int *xs,
-                                                              const int *ys, const int *col_off, int n, int8_t *orow, const int check)
+ * per-channel form (dms/compact_pipeline.py), ~2.5x faster.  px: per output pixel {X, Y, output
+ * offset} (one pointer walks the row: fewer live registers, fewer spills per pixel). */
+static inline __attribute__((always_inline)) void row565_body(const uint16_t *frame, int W, unsigned xmax, unsigned ymax, const int *px,
+                                                              int n, int8_t *orow, const int check)
 {
-    for (int u = 0; u < n; ++u) {
-        const int X = xs[u], Y = ys[u];
+    const uint16_t *const below = frame + W;   /* the next source row */
+    const int *const end = px + 3 * n;
+    for (; px < end; px += 3) {
+        const int X = px[0], Y = px[1];
         const unsigned x0 = (unsigned)(X >> 8), y0 = (unsigned)(Y >> 8);
         if (check && (x0 >= xmax || y0 >= ymax)) continue;
         const uint32_t fx = (uint32_t)X & 255u, fy = (uint32_t)Y & 255u, gx = 256u - fx, gy = 256u - fy;
-        const uint16_t *a = frame + y0 * (unsigned)W + x0;
+        const unsigned off = y0 * (unsigned)W + x0;
+        const uint16_t *a = frame + off, *c = below + off;
         /* the camera's big-endian RGB565 read as little-endian words: hb = v & 0xff, lb = v >> 8 */
-        const uint32_t pl = (uint32_t)a[0] << 16 | a[W];       /* left column: top | bottom */
-        const uint32_t pr = (uint32_t)a[1] << 16 | a[W + 1];   /* right column */
-        /* R = hb & 0xF8, B = (v >> 5) & 0xF8, G = (hb & 7) << 5 | (lb >> 3) & 0x1C, per lane */
+        const uint32_t pl = (uint32_t)a[0] << 16 | c[0];   /* left column: top | bottom */
+        const uint32_t pr = (uint32_t)a[1] << 16 | c[1];   /* right column */
+        /* R = hb & 0xF8, B = (v >> 5) & 0xF8, G = (hb & 7) << 5 | (lb >> 3) & 0x1C, per lane
+         * ((v & 7) << 5 is taken as (v << 5) & 0xE0: the same bits) */
         const uint32_t rl = pl & 0x00F800F8u, rr = pr & 0x00F800F8u;
         const uint32_t bl = (pl >> 5) & 0x00F800F8u, br = (pr >> 5) & 0x00F800F8u;
-        const uint32_t gl = ((pl & 0x00070007u) << 5) | ((pl >> 11) & 0x001C001Cu);
-        const uint32_t gr = ((pr & 0x00070007u) << 5) | ((pr >> 11) & 0x001C001Cu);
+        const uint32_t gl = ((pl << 5) & 0x00E000E0u) | ((pl >> 11) & 0x001C001Cu);
+        const uint32_t gr = ((pr << 5) & 0x00E000E0u) | ((pr >> 11) & 0x001C001Cu);
         const uint32_t r = rl * gx + rr * fx, g = gl * gx + gr * fx, b = bl * gx + br * fx;   /* top << 16 | bottom */
-        int8_t *o = orow + col_off[u];
+        int8_t *o = orow + px[2];
         /* (sum + 32768) >> 16 is the 8-bit value v; v - 128 as int8 is the low byte of v + 128 */
         o[0] = (int8_t)(((r >> 16) * gy + (r & 0xFFFFu) * fy + 0x808000u) >> 16);
         o[1] = (int8_t)(((g >> 16) * gy + (g & 0xFFFFu) * fy + 0x808000u) >> 16);
@@ -80,17 +85,15 @@ static inline __attribute__((always_inline)) void row565_body(const uint16_t *fr
     }
 }
 
-static __attribute__((noinline)) void row565(const uint16_t *frame, int W, unsigned xmax, unsigned ymax, const int *xs, const int *ys,
-                                             const int *col_off, int n, int8_t *orow)
+static __attribute__((noinline)) void row565(const uint16_t *frame, int W, unsigned xmax, unsigned ymax, const int *px, int n, int8_t *orow)
 {
-    row565_body(frame, W, xmax, ymax, xs, ys, col_off, n, orow, 1);
+    row565_body(frame, W, xmax, ymax, px, n, orow, 1);
 }
 
 /* the same for a row whose samples are all inside the frame (no bounds test) */
-static __attribute__((noinline)) void row565_inside(const uint16_t *frame, int W, const int *xs, const int *ys, const int *col_off, int n,
-                                                    int8_t *orow)
+static __attribute__((noinline)) void row565_inside(const uint16_t *frame, int W, const int *px, int n, int8_t *orow)
 {
-    row565_body(frame, W, 0, 0, xs, ys, col_off, n, orow, 0);
+    row565_body(frame, W, 0, 0, px, n, orow, 0);
 }
 
 int mp_crop_compact(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out)
@@ -99,58 +102,62 @@ int mp_crop_compact(const mp_image_t *img, const mp_rect_t *r, int out_w, int ou
      * store immediates (l32r + add per access) and slows the pixel loop ~4x.  One caller at a time;
      * a second task crops with its own workspace (mp_crop_compact_ws) */
     static mp_crop_ws_t ws;
-    return mp_crop_compact_ws(img, r, out_w, out_h, s2d, out, &ws);
+    return mp_crop_compact_rows(img, r, out_w, out_h, s2d, out, &ws, 0, out_h);
 }
 
 int mp_crop_compact_ws(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, mp_crop_ws_t *ws)
 {
-    if (out_w > MP_CROP_MAX_COLS) return -1;
+    return mp_crop_compact_rows(img, r, out_w, out_h, s2d, out, ws, 0, out_h);
+}
+
+int mp_crop_compact_rows(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, mp_crop_ws_t *ws, int v0,
+                         int v1)
+{
+    if (out_w > MP_CROP_MAX_COLS || v0 < 0 || v1 > out_h || v0 > v1) return -1;
     const float c = (float)cos((double)r->rotation), s = (float)sin((double)r->rotation);
     const float fw = (float)out_w, fh = (float)out_h, rw = r->w, rh = r->h, cx = r->cx, cy = r->cy;
     const int W = img->width, H = img->height, bw = out_w / s2d;
     const int fast565 = img->format != MP_PIX_RGB888 && (((uintptr_t)img->data & 1u) == 0);
     const uint16_t *frame = (const uint16_t *)(const void *)img->data;
-    /* per column / per row: the rotated offsets (the same float operations as per pixel) and the
-     * space-to-depth output offsets - no divide in the pixel loop (the FPU has none) */
-    float *const cqxs = ws->cqxs, *const sqxs = ws->sqxs;
-    int *const col_off = ws->col_off;
+    /* per column: the first float operation of each coordinate, cx + c qx and cy + s qx (the same
+     * float operations as per pixel: the reference adds them first), and the space-to-depth output
+     * offsets - no divide in the pixel loop (the FPU has none) */
+    float *const axy = ws->axy;
+    int *const px = ws->px;
     for (int u = 0; u < out_w; ++u) {
         const float uu = r->flip ? (float)(out_w - 1) - (float)u : (float)u;
         const float qx = (uu / fw - 0.5f) * rw;
-        cqxs[u] = c * qx;
-        sqxs[u] = s * qx;
-        col_off[u] = ((u / s2d) * s2d * s2d + (u % s2d)) * 3;
+        const float cqx = c * qx, sqx = s * qx;
+        axy[2 * u] = cx + cqx;
+        axy[2 * u + 1] = cy + sqx;
+        px[3 * u + 2] = ((u / s2d) * s2d * s2d + (u % s2d)) * 3;
     }
-    int *const xs = ws->xs, *const ys = ws->ys;
-    for (int v = 0; v < out_h; ++v) {
+    for (int v = v0; v < v1; ++v) {
         const float qy = ((float)v / fh - 0.5f) * rh;
         const float sqy = s * qy, cqy = c * qy;
         int8_t *orow = out + ((size_t)(v / s2d) * bw * s2d * s2d + (size_t)(v % s2d) * s2d) * 3;
         /* two passes per row - the float coordinates, then the integer sampling - so each loop keeps
          * its values in registers (one loop doing both spilled ~40 times per pixel) */
         for (int u = 0; u < out_w; ++u) {
-            float sx = cx + cqxs[u];
-            sx = sx - sqy;
-            float sy = cy + sqxs[u];
-            sy = sy + cqy;
-            xs[u] = ifloorf(sx * 256.0f);
-            ys[u] = ifloorf(sy * 256.0f);
+            const float sx = axy[2 * u] - sqy, sy = axy[2 * u + 1] + cqy;   /* (cx + c qx) - s qy, (cy + s qx) + c qy */
+            px[3 * u] = ifloorf(sx * 256.0f);
+            px[3 * u + 1] = ifloorf(sy * 256.0f);
         }
         if (fast565) {
-            /* xs and ys are monotonic in u (each a chain of monotonic float operations), so the
-             * row's two ends are its extreme samples: both inside the frame, all are */
-            const int n1 = out_w - 1;
-            if ((unsigned)(xs[0] >> 8) < (unsigned)(W - 1) && (unsigned)(ys[0] >> 8) < (unsigned)(H - 1) &&
-                (unsigned)(xs[n1] >> 8) < (unsigned)(W - 1) && (unsigned)(ys[n1] >> 8) < (unsigned)(H - 1)) {
-                row565_inside(frame, W, xs, ys, col_off, out_w, orow);
+            /* the sample coordinates are monotonic in u (each a chain of monotonic float operations),
+             * so the row's two ends are its extreme samples: both inside the frame, all are */
+            const int *const last = px + 3 * (out_w - 1);
+            if ((unsigned)(px[0] >> 8) < (unsigned)(W - 1) && (unsigned)(px[1] >> 8) < (unsigned)(H - 1) &&
+                (unsigned)(last[0] >> 8) < (unsigned)(W - 1) && (unsigned)(last[1] >> 8) < (unsigned)(H - 1)) {
+                row565_inside(frame, W, px, out_w, orow);
                 continue;
             }
-            row565(frame, W, (unsigned)(W - 1), (unsigned)(H - 1), xs, ys, col_off, out_w, orow);
+            row565(frame, W, (unsigned)(W - 1), (unsigned)(H - 1), px, out_w, orow);
         }
         for (int u = 0; u < out_w; ++u) {
-            const int X = xs[u], Y = ys[u];
+            const int X = px[3 * u], Y = px[3 * u + 1];
             const int x0 = X >> 8, y0 = Y >> 8, fx = X & 255, fy = Y & 255;
-            int8_t *o = orow + col_off[u];
+            int8_t *o = orow + px[3 * u + 2];
             if (fast565 && (unsigned)x0 < (unsigned)(W - 1) && (unsigned)y0 < (unsigned)(H - 1)) {
                 continue;   /* done by row565 */
             } else {
