@@ -90,8 +90,9 @@ static void log_heap(const char *when)
 
 /* ---------------------------------------------------------------- sounds */
 /* Every buzzer sound change goes through here, so the Bluetooth link sees it first: it may route the
- * continuous sound to the phone (the gate is set before the buzzer hears of the sound) and hold an
- * advisory for it; whatever must sound on the buzzer now is queued to it.  route = 0 (HIL / replay
+ * continuous sound to the phone (the gate is set before the buzzer hears of a new sound) and hold an
+ * advisory for it; an ending sound is cleared on the buzzer first, so opening the gate cannot let the
+ * last of its rhythm sound there; whatever must sound on the buzzer now is queued to it.  route = 0 (HIL / replay
  * frames, monitoring paused): nothing goes to the phone, an alert it showed is stopped, the buzzer
  * plays as before.  phone / tier / level: the phone's sound code, the alert tier and the critical step. */
 static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t level, const sound_t *once, const uint8_t *once_phone,
@@ -100,6 +101,7 @@ static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t lev
     ble_once_t bo[ALERT_SOUNDS_MAX_ONCE];
     int n = 0;
     for (int i = 0; i < n_once && i < ALERT_SOUNDS_MAX_ONCE; ++i) bo[n++] = {(int)once[i], once_phone ? once_phone[i] : (uint8_t)0};
+    if (cont == SOUND_NONE) alerts_set_continuous(SOUND_NONE);   /* before the gate can open */
     int gate;
     if (route) {
         gate = ble_gatt_on_sound(cont == SOUND_NONE ? 0 : phone, tier, level, bo, n);   /* plays (or holds) the one-shots */

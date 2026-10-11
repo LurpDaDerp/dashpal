@@ -95,7 +95,8 @@ bool alerts_muted(void);
 
 /* The Bluetooth gate (ble_link.h BLE_DO_GATE): while set, the continuous sound is routed to the phone -
  * its player keeps running in phase but the buzzer stays silent, and one-shots may play over it (a held
- * advisory that fell back).  Never applied to a tier-3 sound.  Set it BEFORE alerts_set_continuous. */
+ * advisory that fell back).  Never applied to a tier-3 sound.  Set it BEFORE alerts_set_continuous when a
+ * sound starts; when one ends, alerts_set_continuous(SOUND_NONE) goes first, then the gate may open. */
 void alerts_set_cont_gate(bool gated);
 bool alerts_cont_gated(void);
 /* One pass of any sound over everything else (the continuous rhythm keeps running underneath, one-shots
