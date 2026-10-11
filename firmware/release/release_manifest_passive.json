@@ -16,8 +16,8 @@
     },
     "dms_xiao_esp32s3_sense_passive.bin": {
       "offset": "0x10000",
-      "bytes": 1197552,
-      "sha256": "fea1f1659848862cf205dc966f8c8c91b03d857bf55cf22328e1daee784d1350"
+      "bytes": 1197632,
+      "sha256": "93e9fbec79c32b1afdd28283eeee570329756968658f086f8a55ea28a8228605"
     },
     "models_partition.bin": {
       "offset": "0x190000",
@@ -29,6 +29,6 @@
     "file": "dms_xiao_esp32s3_sense_passive_merged.bin",
     "offset": "0x0",
     "bytes": 3059616,
-    "sha256": "31cf040f13594f6afc5041a976bb9e17a90f458b2984da78ee056b2fad604398"
+    "sha256": "0cf58c78f1dbb16c4f970e00392a730dd1e28888a581898c810c9038ed881b60"
   }
 }
