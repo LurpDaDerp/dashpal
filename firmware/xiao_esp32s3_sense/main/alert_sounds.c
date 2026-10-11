@@ -50,12 +50,25 @@ alert_category_t alert_category_of(int event_type)
     }
 }
 
-void alert_sounds_init(alert_sounds_t *a, int typed)
+void alert_sounds_init(alert_sounds_t *a, int typed, int ready_beep)
 {
     a->typed = typed != 0;
     a->warn_type = -1;
     a->fatigue_until = -INFINITY;
-    a->ready_beep = 1;
+    a->ready_beep = ready_beep != 0;
+}
+
+int alert_sounds_chimes(const dms_event_t *e)
+{
+    if (!e->audible || e->tier != 1) return 0;
+    switch (e->type) {
+    case DMS_EV_FATIGUE_EARLY:           /* logged, never sounded (dms/alerts.py LOG_ONLY) */
+    case DMS_EV_REPEATED_DISTRACTION:
+    case DMS_EV_MONITORING_LIMITED:
+        return 0;
+    default:
+        return 1;
+    }
 }
 
 void alert_sounds_set_ready_beep(alert_sounds_t *a, int on) { a->ready_beep = on != 0; }
@@ -93,7 +106,6 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
                         sound_t once[ALERT_SOUNDS_MAX_ONCE])
 {
     int n_once = 0;
-    int chimed = 0;
     for (int i = 0; i < out->n_events; ++i) {
         const dms_event_t *e = &out->events[i];
         if (e->type == DMS_EV_CALIBRATED) {   /* detection ready: a dev / diagnostic beep (alerts.calib_done_beep) */
@@ -105,12 +117,10 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
         if (e->tier == 2) {
             if (e->type == DMS_EV_FATIGUE_DROWSY || e->type == DMS_EV_FATIGUE_SEVERE) a->fatigue_until = out->t + warning_beeps_s;
             else a->warn_type = e->type;
-        } else if (e->tier == 1 && out->chime && a->typed) {
-            n_once = add_once(once, n_once, once_of(c));
-            chimed = 1;
+        } else if (out->chime && alert_sounds_chimes(e)) {   /* typed: the kind's one-shot; tiers: the chime */
+            n_once = add_once(once, n_once, a->typed ? once_of(c) : SOUND_CHIME);
         }
     }
-    if (out->chime && !chimed) n_once = add_once(once, n_once, SOUND_CHIME);   /* tiers, or no typed cause found */
 
     if (out->sound == DMS_SOUND_CRITICAL) {
         *continuous = a->typed ? SOUND_DROWSY_CRITICAL : SOUND_CRITICAL;
@@ -147,7 +157,7 @@ int alert_sounds_phone_once(const dms_output_t *out, sound_t s)
     case SOUND_CHIME:
         for (int i = 0; i < out->n_events; ++i) {   /* the tier chime: phone use, if that is what chimed */
             const dms_event_t *e = &out->events[i];
-            if (e->audible && e->tier == 1 && alert_category_of(e->type) == ALERT_CAT_UNSAFE) return ALERT_PHONE_PHONE;
+            if (alert_sounds_chimes(e) && alert_category_of(e->type) == ALERT_CAT_UNSAFE) return ALERT_PHONE_PHONE;
         }
         return ALERT_PHONE_CHIME;
     default: return ALERT_PHONE_NONE;              /* detection ready, calibration: system sounds */

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import glob
+import re
 import shutil
 import subprocess
 import unittest
@@ -274,7 +275,7 @@ class FwPure(unittest.TestCase):
             _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double),
                         ("ready_beep", ctypes.c_int)]
 
-        lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int]
+        lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int, ctypes.c_int]
         lib.alert_sounds_init.restype = None
         lib.alert_sounds_set_ready_beep.argtypes = [ctypes.POINTER(State), ctypes.c_int]
         lib.alert_sounds_set_ready_beep.restype = None
@@ -285,13 +286,13 @@ class FwPure(unittest.TestCase):
         tiers = event_tiers()
         SND_NONE, SND_WARNING, SND_CRITICAL = 0, 2, 3      # DMS_SOUND_*
 
-        def step(st, t, sound, chime=0, events=()):
+        def step(st, t, sound, chime=0, events=(), audible=None):
             o = Output()
             o.t, o.sound, o.chime, o.n_events = t, sound, chime, len(events)
             for i, name in enumerate(events):
                 o.events[i].type = ev[name]
                 o.events[i].tier = tiers[ev[name]]
-                o.events[i].audible = 1 if tiers[ev[name]] else 0
+                o.events[i].audible = (1 if tiers[ev[name]] else 0) if audible is None else audible
                 o.events[i].t = t
             cont = ctypes.c_int(-1)
             once = (ctypes.c_int * 4)()
@@ -299,8 +300,9 @@ class FwPure(unittest.TestCase):
             return cont.value, list(once[:n])
 
         typed, tiers_mode = State(), State()
-        lib.alert_sounds_init(ctypes.byref(typed), 1)
-        lib.alert_sounds_init(ctypes.byref(tiers_mode), 0)
+        lib.alert_sounds_init(ctypes.byref(typed), 1, 1)        # the ready beep on (alerts.calib_done_beep = 1)
+        lib.alert_sounds_init(ctypes.byref(tiers_mode), 0, 1)
+        self.assertEqual((typed.typed, typed.ready_beep, tiers_mode.typed, tiers_mode.ready_beep), (1, 1, 0, 1))
         # looking away: the tier-2 warning sounds the double pip until the eyes return
         self.assertEqual(step(typed, 1.0, SND_WARNING, events=["LONG_GLANCE"]), (DISTRACTION, []))
         self.assertEqual(step(typed, 1.1, SND_WARNING), (DISTRACTION, []))
@@ -319,9 +321,17 @@ class FwPure(unittest.TestCase):
         self.assertEqual(step(tiers_mode, 10.0, SND_CRITICAL, events=["MICROSLEEP"]), (CRITICAL, []))
         # advisories: one set of the kind's rhythm (tiers: the chime)
         self.assertEqual(step(typed, 11.0, SND_NONE, chime=1, events=["PHONE_PATTERN"]), (NONE, [UNSAFE_ONCE]))
-        self.assertEqual(step(typed, 12.0, SND_NONE, chime=1, events=["FATIGUE_EARLY"]), (NONE, [DROWSY_ONCE]))
-        self.assertEqual(step(typed, 13.0, SND_NONE, chime=1, events=["MONITORING_LIMITED"]), (NONE, [NO_FACE_ONCE]))
-        self.assertEqual(step(typed, 14.0, SND_NONE, chime=1, events=["REPEATED_DISTRACTION"]), (NONE, [DISTRACTION_ONCE]))
+        # the engine's log-only advisories and every tier-0 event never chime, even marked audible with the chime flag set
+        for name in ("FATIGUE_EARLY", "MONITORING_LIMITED", "REPEATED_DISTRACTION", "CRITICAL_STAND_DOWN", "GLANCE", "NUISANCE_TAG"):
+            for st in (typed, tiers_mode):
+                with self.subTest(name=name, typed=st.typed):
+                    self.assertEqual(step(st, 12.0, SND_NONE, chime=1, events=[name], audible=1), (NONE, []))
+                    self.assertEqual(step(st, 12.0, SND_NONE, chime=1, events=[name], audible=0), (NONE, []))
+        self.assertEqual(step(typed, 13.0, SND_NONE, chime=1, events=["FATIGUE_EARLY", "PHONE_PATTERN"], audible=1),
+                         (NONE, [UNSAFE_ONCE]))                       # only the advisory that may sound chimes
+        self.assertEqual(step(tiers_mode, 13.0, SND_NONE, chime=1, events=["MONITORING_LIMITED", "PHONE_PATTERN"], audible=1),
+                         (NONE, [CHIME]))
+        self.assertEqual(step(typed, 14.0, SND_NONE, chime=1), (NONE, []))   # a chime flag with no event to chime for
         self.assertEqual(step(tiers_mode, 11.0, SND_NONE, chime=1, events=["PHONE_PATTERN"]), (NONE, [CHIME]))
         self.assertEqual(step(typed, 11.5, SND_NONE, chime=1, events=["PHONE_HANDHELD"]), (NONE, [UNSAFE_ONCE]))
         self.assertEqual(step(tiers_mode, 11.5, SND_NONE, chime=1, events=["PHONE_HANDHELD"]), (NONE, [CHIME]))
@@ -343,17 +353,25 @@ class FwPure(unittest.TestCase):
         self.assertEqual(step(typed, 19.0, SND_WARNING, events=["CALIBRATED", "LONG_GLANCE"]), (DISTRACTION, []))
         lib.alert_sounds_set_ready_beep(ctypes.byref(typed), 1)
         self.assertEqual(step(typed, 20.0, SND_NONE, events=["CALIBRATED"]), (NONE, [READY]))
+        # init takes the flag from the config (main.cpp passes alerts.calib_done_beep): the default is silent
+        fresh = State()
+        lib.alert_sounds_init(ctypes.byref(fresh), 1, int(DmsConfig().alerts.calib_done_beep))
+        self.assertEqual(fresh.ready_beep, 0)
+        self.assertEqual(step(fresh, 21.0, SND_NONE, events=["CALIBRATED"]), (NONE, []))
 
     def test_calib_done_beep_default_matches_engine(self):
         """The detection-ready beep is off by default (alerts.calib_done_beep = false: the phone app shows "ready"); the
-        firmware applies the engine config's flag after every alert_sounds_init."""
+        firmware passes the engine config's flag to every alert_sounds_init."""
         from dms.config import DmsConfig
         self.assertFalse(DmsConfig().alerts.calib_done_beep)
         gen = (ROOT / "firmware/components/dms_core/src/dms_config_gen.c").read_text()
         self.assertIn("cfg->alerts.calib_done_beep = 0.0;", gen)
         main = (ROOT / "firmware/xiao_esp32s3_sense/main/main.cpp").read_text()
-        self.assertEqual(main.count("alert_sounds_set_ready_beep(&s_alert_sounds, s_settings.engine.alerts.calib_done_beep"),
-                         main.count("alert_sounds_init(&s_alert_sounds"))   # every (re)init applies the flag
+        inits = re.findall(r"alert_sounds_init\(&s_alert_sounds, ([^;]*)\);", main)
+        self.assertGreaterEqual(len(inits), 2)                               # the boot and the HIL engine reset
+        self.assertEqual(len(inits), main.count("alert_sounds_init("))
+        for args in inits:                                                    # every (re)init applies the flag
+            self.assertTrue(args.endswith("s_settings.engine.alerts.calib_done_beep != 0.0"), args)
 
     def test_buzzer_pins(self):
         allowed = {1, 2, 3, 4, 5, 6, 7, 8, 9, 44}           # XIAO header D0-D5, D7-D10
@@ -635,7 +653,7 @@ class BluetoothSounds(unittest.TestCase):
                         ("ready_beep", ctypes.c_int)]
 
         cls.State = State
-        lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int]
+        lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int, ctypes.c_int]
         lib.alert_sounds_select.argtypes = [ctypes.POINTER(State), ctypes.POINTER(Output), ctypes.c_double,
                                             ctypes.POINTER(ctypes.c_int), ctypes.c_int * 4]
         lib.alert_sounds_select.restype = ctypes.c_int
@@ -690,15 +708,16 @@ class BluetoothSounds(unittest.TestCase):
             ((10.5, SND_CRITICAL, 0, ["UNRESPONSIVE"]), (WAKE_, [])),
             ((11.0, SND_NONE, 1, ["PHONE_PATTERN"]), (0, [PHONE_])),
             ((11.5, SND_NONE, 1, ["PHONE_HANDHELD"]), (0, [PHONE_])),
-            ((12.0, SND_NONE, 1, ["FATIGUE_EARLY"]), (0, [CHIME_])),
-            ((13.0, SND_NONE, 1, ["MONITORING_LIMITED"]), (0, [CHIME_])),
+            ((12.0, SND_NONE, 1, ["FATIGUE_EARLY"]), (0, [])),          # log-only advisories never chime
+            ((13.0, SND_NONE, 1, ["MONITORING_LIMITED"]), (0, [])),
+            ((13.5, SND_NONE, 1, ["REPEATED_DISTRACTION"]), (0, [])),
+            ((13.7, SND_NONE, 1, ["CRITICAL_STAND_DOWN"]), (0, [])),
             ((14.0, SND_NONE, 0, ["PHONE_PATTERN"]), (0, [])),          # kept silent by the engine: nothing
             ((16.0, SND_NONE, 0, ["CALIBRATED"]), (0, [0])),            # detection ready: a system sound, never routed
         ]
         for typed in (0, 1):
             st = self.State()
-            self.lib.alert_sounds_init(ctypes.byref(st), typed)
-            st.ready_beep = 1
+            self.lib.alert_sounds_init(ctypes.byref(st), typed, 1)
             for (t, sound, chime, events), expect in script:
                 with self.subTest(typed=typed, t=t):
                     self.assertEqual(self.step(st, t, sound, chime, events), expect)

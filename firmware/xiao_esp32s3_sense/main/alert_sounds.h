@@ -37,14 +37,20 @@ typedef struct {
     int ready_beep;           /* the engine's alerts.calib_done_beep: sound the detection-ready beep on CALIBRATED */
 } alert_sounds_t;
 
-/* typed: device.alert_sounds; the ready beep starts on (alerts.calib_done_beep's default) */
-void alert_sounds_init(alert_sounds_t *a, int typed);
+/* typed: device.alert_sounds; ready_beep: the engine config's alerts.calib_done_beep (default off) */
+void alert_sounds_init(alert_sounds_t *a, int typed, int ready_beep);
 /* alerts.calib_done_beep: 0 = CALIBRATED (detection ready) plays no sound */
 void alert_sounds_set_ready_beep(alert_sounds_t *a, int on);
 
+/* 1 if the event may chime: an audible tier-1 advisory that is not one of the engine's log-only
+ * advisories (FATIGUE_EARLY, REPEATED_DISTRACTION, MONITORING_LIMITED).  Tier-0 and non-audible events
+ * never chime, whatever the output's chime flag says. */
+int alert_sounds_chimes(const dms_event_t *e);
+
 /* From one engine step: the continuous sound to request (SOUND_NONE stops) and the one-shots to
  * queue now (at most ALERT_SOUNDS_MAX_ONCE, the count returned).  warning_beeps_s: the engine's
- * alerts.warning_beeps_s (how long a drowsy warning sounds). */
+ * alerts.warning_beeps_s (how long a drowsy warning sounds).  A chime plays only when the engine
+ * asked for one (out->chime) and an event of this step may chime (alert_sounds_chimes). */
 int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warning_beeps_s, sound_t *continuous,
                         sound_t once[ALERT_SOUNDS_MAX_ONCE]);
 
