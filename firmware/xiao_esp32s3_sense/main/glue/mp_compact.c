@@ -96,13 +96,14 @@ static __attribute__((noinline)) void row565_inside(const uint16_t *frame, int W
     row565_body(frame, W, 0, 0, px, n, orow, 0);
 }
 
+/* static, not on the stack: a 5-KB frame puts every spilled local out of reach of the load / store
+ * immediates (l32r + add per access) and slows the pixel loop ~4x.  One caller at a time (the
+ * pipeline task); a second task crops with its own workspace (mp_crop_compact_ws / _rows) */
+static mp_crop_ws_t s_ws;
+
 int mp_crop_compact(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out)
 {
-    /* static, not on the stack: a 5-KB frame puts every spilled local out of reach of the load /
-     * store immediates (l32r + add per access) and slows the pixel loop ~4x.  One caller at a time;
-     * a second task crops with its own workspace (mp_crop_compact_ws) */
-    static mp_crop_ws_t ws;
-    return mp_crop_compact_rows(img, r, out_w, out_h, s2d, out, &ws, 0, out_h);
+    return mp_crop_compact_rows(img, r, out_w, out_h, s2d, out, NULL, 0, out_h);
 }
 
 int mp_crop_compact_ws(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, mp_crop_ws_t *ws)
@@ -114,6 +115,7 @@ int mp_crop_compact_rows(const mp_image_t *img, const mp_rect_t *r, int out_w, i
                          int v1)
 {
     if (out_w > MP_CROP_MAX_COLS || v0 < 0 || v1 > out_h || v0 > v1) return -1;
+    if (!ws) ws = &s_ws;
     const float c = (float)cos((double)r->rotation), s = (float)sin((double)r->rotation);
     const float fw = (float)out_w, fh = (float)out_h, rw = r->w, rh = r->h, cx = r->cx, cy = r->cy;
     const int W = img->width, H = img->height, bw = out_w / s2d;

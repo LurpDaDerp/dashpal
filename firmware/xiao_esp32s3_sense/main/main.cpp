@@ -384,9 +384,9 @@ static void log_status(uint32_t frames, double window_s, const frame_t *f, float
         snprintf(gaze, sizeof gaze, "gaze yaw %.1f pitch %.1f", o->gaze_yaw, o->gaze_pitch);
     const char *zone = o->zone < 0 ? "-" : (o->zone < cfg->n_zones ? cfg->zones[o->zone].name : "OTHER");
     ESP_LOGI(TAG, "status: up %.0f s | %" PRIu32 " frames, %.2f fps over %.0f s | last frame: camera %.0f + %scrop %.1f + face %.1f + eyes %.1f ms "
-                  "(core 1) | gaze %s ms (core 0) | engine %.1f ms",
+                  "(core 1; crop rows on core 0 %.1f ms) | gaze %s ms (core 0) | engine %.1f ms",
              (double)esp_timer_get_time() * 1e-6, frames, window_s > 0 ? frames / window_s : 0.0, window_s, f->cap_ms,
-             r->ran_detector ? "DETECTOR + " : "", r->times.crop_ms, r->times.face_ms, r->times.eye_ms, gaze_ms_txt, core_ms);
+             r->ran_detector ? "DETECTOR + " : "", r->times.crop_ms, r->times.face_ms, r->times.eye_ms, r->times.crop_core0_ms, gaze_ms_txt, core_ms);
     if (st->n_period && st->n_backend) {   /* the window's averages: where each core's frame time goes */
         const double np = st->n_period, nb = st->n_backend;
         const double period = st->sum_period / np, cap = st->sum_cap / np, lm = st->sum_lm / np, iq = st->sum_iq / np, wait = st->sum_wait / np;

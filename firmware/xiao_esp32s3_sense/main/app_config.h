@@ -67,6 +67,12 @@
  * internal RAM goes to core 1's face / eye arenas first).  The results are bit-identical to one
  * after the other ("bench" lmcheck hashes).  0: both on core 1. */
 #define APP_EYE_ON_BOTH_CORES 1
+/* the same helper task on core 0 also crops the lower rows of the face crop (and of the detector's
+ * letterbox) while core 1 crops the upper ones: the two halves are the whole crop bit for bit
+ * (mp_crop_compact_rows, tests/test_compact_crop.py), and core 1's share of the crop - on the
+ * landmark loop every frame waits for - drops to ~APP_CROP_CORE1_ROWS_PCT %.  0: core 1 crops alone. */
+#define APP_CROP_ON_BOTH_CORES 1
+#define APP_CROP_CORE1_ROWS_PCT 50
 #define APP_EYE2_ARENA_INTERNAL 0
 #define APP_EYE_TASK_CORE 0
 #define APP_EYE_TASK_PRIORITY 6

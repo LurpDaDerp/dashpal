@@ -16,6 +16,7 @@ extern "C" {
 
 typedef struct {
     float capture_ms, detect_ms, crop_ms, face_ms, eye_ms;
+    float crop_core0_ms;   /* the helper's share of the face / detector crop on core 0 (crop_ms is core 1's wall time) */
 } pipeline_times_t;
 
 /* the eye model's int8 input tensor: 64 x 32 RGB, space-to-depth (tflm_eye_s2d), pixel - 128 */

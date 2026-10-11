@@ -24,22 +24,33 @@ static_assert(sizeof(detc_detection_t) == sizeof(mp_detection_t), "det_compact.h
 
 static inline float ms_since(int64_t t0) { return (float)(esp_timer_get_time() - t0) * 1e-3f; }
 
-/* ---- the second eye on the other core (APP_EYE_ON_BOTH_CORES) ----
- * After the face model the pipeline task (core 1) hands the left eye to this task (core 0, above
- * the back end) and runs the right eye itself: the two eye models overlap.  The results are the
- * same as one after the other: the same model (its own interpreter and arena), the same crop
- * (its own crop workspace). */
+/* ---- the helper on the other core (APP_EYE_ON_BOTH_CORES, APP_CROP_ON_BOTH_CORES) ----
+ * A task on core 0 (above the back end) takes two jobs from the pipeline task (core 1):
+ * - the left eye: after the face model core 1 hands it over and runs the right eye itself, so the two
+ *   eye models overlap.  The results are the same as one after the other: the same model (its own
+ *   interpreter and arena), the same crop (its own crop workspace).
+ * - the lower rows of the face crop (and of the detector's letterbox crop): core 1 crops the upper
+ *   rows meanwhile.  Every output row depends on the rectangle only (mp_crop_compact_rows), so the two
+ *   halves are the whole crop bit for bit. */
+typedef enum { JOB_EYE, JOB_CROP_ROWS } job_kind_t;
 typedef struct {
+    job_kind_t kind;
     const mp_image_t *img;
     mp_rect_t rect;
+    /* JOB_EYE */
     int8_t *keep;   /* the crop is also copied here (the gaze model's input; NULL: not kept) */
     float pts[MP_EYE_POINTS * 2];
     float p_closed;
+    /* JOB_CROP_ROWS: rows v0..v1-1 of an out_w x out_h crop (space-to-depth s2d) into out */
+    int out_w, out_h, s2d, v0, v1;
+    int8_t *out;
+    float ms;       /* the job's time on core 0 */
     int rc;
-} eye_job_t;
-static TaskHandle_t s_eye_task = nullptr;
+} helper_job_t;
+static TaskHandle_t s_eye_task = nullptr;   /* the helper task */
 static SemaphoreHandle_t s_eye_done = nullptr;
-static eye_job_t s_eye_job;
+static helper_job_t s_eye_job;
+static bool s_eye2 = false;                 /* the helper runs the left eye (a second eye interpreter exists) */
 
 static void eye_task(void *arg)
 {
@@ -47,27 +58,58 @@ static void eye_task(void *arg)
     static mp_crop_ws_t ws;   /* the pipeline task's crop uses the static one in mp_compact.c */
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        eye_job_t *j = &s_eye_job;
-        j->rc = mp_crop_compact_ws(j->img, &j->rect, MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye2_input(), &ws);
-        if (j->rc == 0 && j->keep) memcpy(j->keep, tflm_eye2_input(), PIPELINE_EYE_INPUT_BYTES);   /* before the invoke reuses the arena */
-        if (j->rc == 0) j->rc = tflm_eye2_run(j->pts, &j->p_closed);
+        helper_job_t *j = &s_eye_job;
+        const int64_t t0 = esp_timer_get_time();
+        if (j->kind == JOB_CROP_ROWS) {
+            j->rc = mp_crop_compact_rows(j->img, &j->rect, j->out_w, j->out_h, j->s2d, j->out, &ws, j->v0, j->v1);
+        } else {
+            j->rc = mp_crop_compact_ws(j->img, &j->rect, MP_EYE_W, MP_EYE_H, tflm_eye_s2d(), tflm_eye2_input(), &ws);
+            if (j->rc == 0 && j->keep) memcpy(j->keep, tflm_eye2_input(), PIPELINE_EYE_INPUT_BYTES);   /* before the invoke reuses the arena */
+            if (j->rc == 0) j->rc = tflm_eye2_run(j->pts, &j->p_closed);
+        }
+        j->ms = ms_since(t0);
         xSemaphoreGive(s_eye_done);
     }
+}
+
+/* The crop (mp_crop_compact), its rows shared with the helper on the other core: core 1 the upper part,
+ * the helper the rest (split on the space-to-depth grid).  helper_ms: the helper's time on it. */
+static int crop_shared(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, float *helper_ms)
+{
+    const int split = s_eye_task && APP_CROP_ON_BOTH_CORES ? (out_h / s2d * APP_CROP_CORE1_ROWS_PCT / 100) * s2d : out_h;
+    if (split >= out_h || split <= 0) return mp_crop_compact(img, r, out_w, out_h, s2d, out);
+    helper_job_t *j = &s_eye_job;
+    j->kind = JOB_CROP_ROWS;
+    j->img = img;
+    j->rect = *r;
+    j->out_w = out_w;
+    j->out_h = out_h;
+    j->s2d = s2d;
+    j->v0 = split;
+    j->v1 = out_h;
+    j->out = out;
+    xTaskNotifyGive(s_eye_task);
+    const int rc = mp_crop_compact_rows(img, r, out_w, out_h, s2d, out, nullptr, 0, split);
+    xSemaphoreTake(s_eye_done, portMAX_DELAY);
+    *helper_ms += j->ms;
+    return rc != 0 ? rc : j->rc;
 }
 
 extern "C" int pipeline_init(void)
 {
     mp_glue_init();
     pipeline_reset();
-#if APP_EYE_ON_BOTH_CORES
-    if (tflm_eye2_input() && !s_eye_task) {
+#if APP_EYE_ON_BOTH_CORES || APP_CROP_ON_BOTH_CORES
+    if (!s_eye_task) {
         static StaticSemaphore_t done_buf;
         static StackType_t stack[APP_EYE_TASK_STACK / sizeof(StackType_t)];
         static StaticTask_t tcb;
         s_eye_done = xSemaphoreCreateBinaryStatic(&done_buf);
         s_eye_task = xTaskCreateStaticPinnedToCore(eye_task, "eye2", APP_EYE_TASK_STACK, nullptr, APP_EYE_TASK_PRIORITY, stack, &tcb,
                                                    APP_EYE_TASK_CORE);
-        ESP_LOGI(TAG, "eye models on both cores: right eye core %d, left eye core %d", APP_PIPELINE_CORE, APP_EYE_TASK_CORE);
+        s_eye2 = APP_EYE_ON_BOTH_CORES && tflm_eye2_input() != nullptr;
+        ESP_LOGI(TAG, "helper on core %d: %s%s", APP_EYE_TASK_CORE, s_eye2 ? "the left eye (the right eye on core 1)" : "no eye model (both eyes on core 1)",
+                 APP_CROP_ON_BOTH_CORES ? ", the lower rows of the face / detector crops" : "");
     }
 #endif
     return 0;
@@ -94,7 +136,7 @@ static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_ti
         /* the compact detector: the letterbox through the compact crop (space-to-depth 4, the
          * sampling it was trained on), int8 outputs decoded by det_compact.c */
         const mp_rect_t lb = {(float)pad.cx, (float)pad.cy, (float)pad.w, (float)pad.h, 0.0f, 0};
-        mp_crop_compact(img, &lb, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, 4, tflm_detector_input());
+        crop_shared(img, &lb, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, 4, tflm_detector_input(), &times->crop_core0_ms);
         times->crop_ms += ms_since(t0);
         t0 = esp_timer_get_time();
         detc_outputs_t outs;
@@ -132,7 +174,7 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
     const mp_rect_t fr = {(float)roi->cx, (float)roi->cy, (float)roi->w, (float)roi->h, (float)roi->rotation, 0};
     int64_t t0 = esp_timer_get_time();
     const int fs = tflm_face_size();
-    if (mp_crop_compact(img, &fr, fs, fs, tflm_face_s2d(), tflm_face_input()) != 0) return -1;
+    if (crop_shared(img, &fr, fs, fs, tflm_face_s2d(), tflm_face_input(), &times->crop_core0_ms) != 0) return -1;
     times->crop_ms += ms_since(t0);
     t0 = esp_timer_get_time();
     EXT_RAM_BSS_ATTR static float raw[MP_NUM_LANDMARKS * 3];
@@ -157,8 +199,9 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
         eye_rect[0] = er[0];
         eye_rect[1] = er[1];
     }
-    const bool split = s_eye_task != nullptr;
+    const bool split = s_eye2;
     if (split) {   /* the left eye on the other core meanwhile */
+        s_eye_job.kind = JOB_EYE;
         s_eye_job.img = img;
         s_eye_job.rect = er[1];
         s_eye_job.keep = eye_input ? eye_input[1] : nullptr;

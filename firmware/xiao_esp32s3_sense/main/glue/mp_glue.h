@@ -122,7 +122,8 @@ int mp_crop_compact_ws(const mp_image_t *img, const mp_rect_t *r, int out_w, int
 /* Only the output rows v0 <= v < v1 of the same crop (each row depends on nothing but the rectangle):
  * two tasks may fill disjoint row ranges of one output at the same time, each with its own ws, and
  * the result is the whole crop bit for bit.  v0 / v1 multiples of s2d keep the two ranges' bytes
- * apart.  Returns 0, -1 for a bad size or range. */
+ * apart.  ws NULL: mp_crop_compact's own (its caller's task only).  Returns 0, -1 for a bad size or
+ * range. */
 int mp_crop_compact_rows(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, mp_crop_ws_t *ws, int v0,
                          int v1);
 /* The two eye crops' rectangles (right eye first, mirrored) from normalized landmarks. */
