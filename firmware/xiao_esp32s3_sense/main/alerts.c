@@ -19,6 +19,7 @@
 #include "alerts.h"
 
 #include "app_config.h"
+#include "button_seq.h"
 #include "buzzer_pattern.h"
 #include "driver/gpio.h"
 #include "esp_attr.h"
@@ -36,8 +37,6 @@ static const char *TAG = "alerts";
 
 #define TICK_MS 10
 #define DEBOUNCE_TICKS 3            /* 30 ms */
-#define SHORT_MAX_MS 1000
-#define LONG_MS 3000
 #define ONCE_STALE_US 5000000LL     /* a one-shot held behind a warning longer than this is dropped */
 
 typedef struct { sound_t sound; int64_t t_us; } once_req_t;
@@ -45,10 +44,15 @@ typedef struct { sound_t sound; int64_t t_us; } once_req_t;
 static QueueHandle_t s_once_q = NULL, s_button_q = NULL;
 static volatile sound_t s_cont_req = SOUND_NONE;
 static volatile bool s_muted = false, s_sleeping = false;
+static volatile bool s_gate = false;                 /* the continuous sound is on the phone (Bluetooth) */
+static volatile sound_t s_sys_req = SOUND_NONE;      /* alerts_play_system: taken by the task */
+static void (*volatile s_pair_hook)(void) = NULL;
 static volatile led_mode_t s_led_mode = LED_BOOT;
-/* ESP32-S3 is 32-bit: protect the cross-core 64-bit LED deadline from torn reads. */
+/* ESP32-S3 is 32-bit: protect the cross-core 64-bit LED deadlines from torn reads. */
 static portMUX_TYPE s_led_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_led_hold_until_us = 0;
+static led_mode_t s_led_ovr = LED_MODE_COUNT;
+static int64_t s_led_ovr_until_us = 0;
 static int s_buzzer_gpio = -1;
 static int s_buzzer_on_level = 1;   /* KY-012: active high */
 static bool s_ready = false;
@@ -127,6 +131,8 @@ static bool led_pattern(led_mode_t m, int64_t now_ms)
     case LED_LIMITED: return (now_ms % 1000) < 800;
     case LED_OVERHEAT: { int64_t t = now_ms % 2000; return t < 100 || (t >= 200 && t < 300) || (t >= 400 && t < 500); }
     case LED_ERROR: return (now_ms % 2000) < 1000;
+    case LED_IDENTIFY: return (now_ms % 100) < 50;
+    case LED_PAIRING: return (now_ms % 250) < 50;
     default: return false;
     }
 }
@@ -141,12 +147,13 @@ static void alerts_task(void *arg)
 #if APP_BUZZER_FW_PASSIVE
     uint32_t tone_hz = 0;
 #endif
-    buzzer_player_t cont, once;
+    buzzer_player_t cont, once, sys;
     buzzer_player_start(&cont, SOUND_NONE, 1);
     buzzer_player_start(&once, SOUND_NONE, 0);
+    buzzer_player_start(&sys, SOUND_NONE, 0);
     int btn_stable = 0, btn_last = 0, btn_count = 0;
-    bool long_sent = false;
-    int64_t press_us = 0;
+    button_seq_t seq;
+    button_seq_init(&seq);
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS));
@@ -160,12 +167,23 @@ static void alerts_task(void *arg)
             buzzer_player_start(&cont, want, 1);
             if (alerts_sound_is_critical(want)) xQueueReset(s_once_q);   /* nothing else is heard during tier 3 */
         }
+        /* a system sound (identify, paired, a Bluetooth test sound): one pass over everything */
+        const sound_t sreq = s_sys_req;
+        if (sreq != SOUND_NONE) {
+            s_sys_req = SOUND_NONE;
+            if (!(sreq == SOUND_IDENTIFY && alerts_sound_is_critical((sound_t)cont.sound))) buzzer_player_start(&sys, sreq, 0);
+        }
+        /* the Bluetooth gate: the continuous sound plays on the phone; its rhythm keeps running here in
+         * phase (a fallback continues mid-pattern) and one-shots may sound over it.  Never for tier 3. */
+        const bool gated = s_gate && !alerts_sound_is_critical((sound_t)cont.sound);
         uint32_t beep = 0;                          /* the tone (Hz) or 1 = on */
         if (cont.sound != SOUND_NONE) {
-            once.sound = SOUND_NONE;                /* a tier sound cuts a one-shot short */
             beep = sound_tick(&cont, drive);
-            if (s_muted) beep = 0;
-        } else {
+            if (s_muted || gated) beep = 0;
+        }
+        if (cont.sound != SOUND_NONE && !gated) {
+            once.sound = SOUND_NONE;                /* an audible tier sound cuts a one-shot short */
+        } else if (sys.sound == SOUND_NONE) {       /* one-shots wait while a system sound plays */
             if (once.sound == SOUND_NONE) {
                 once_req_t r;
                 while (xQueueReceive(s_once_q, &r, 0) == pdTRUE) {
@@ -174,44 +192,44 @@ static void alerts_task(void *arg)
             }
             if (once.sound != SOUND_NONE) {
                 bool test = once.sound == SOUND_TEST || once.sound == SOUND_TEST_TYPES;   /* an explicit test sounds even when muted */
-                beep = sound_tick(&once, drive);
-                if (!test && s_muted) beep = 0;
+                uint32_t ob = sound_tick(&once, drive);
+                if (!test && s_muted) ob = 0;
+                if (!beep) beep = ob;
             }
         }
+        if (sys.sound != SOUND_NONE) beep = sound_tick(&sys, drive);   /* takes the pin; also when muted */
 #if APP_BUZZER_FW_PASSIVE
         if (drive == DRIVE_TONES) tone(beep, &tone_hz);
         else
 #endif
         buzzer(beep && (drive != DRIVE_CLICK || (ticks & 1u)));   /* click drive: a 50 Hz square wave while on */
 
-        /* LED: the mode's pattern, solid while a tier sound runs or a one-shot hold is active */
+        /* LED: the mode's pattern, solid while a tier sound runs or a one-shot hold is active; an
+         * override (identify, pairing window) wins over both while it lasts */
         portENTER_CRITICAL(&s_led_lock);
-        int64_t hold_until = s_led_hold_until_us;
+        const int64_t hold_until = s_led_hold_until_us, ovr_until = s_led_ovr_until_us;
+        const led_mode_t ovr = s_led_ovr;
         portEXIT_CRITICAL(&s_led_lock);
         led_mode_t mode = s_led_mode;
         bool on = led_pattern(mode, now / 1000);
         if (mode != LED_SLEEP && mode != LED_OVERHEAT && mode != LED_ERROR && !s_muted &&
             (cont.sound != SOUND_NONE || now < hold_until)) on = true;
+        if (ovr < LED_MODE_COUNT && now < ovr_until) on = led_pattern(ovr, now / 1000);
         led(on);
 
         /* button: 3 equal samples in a row = a stable level */
         int raw = gpio_get_level(APP_BUTTON_GPIO) == 0;
         if (raw != btn_last) { btn_last = raw; btn_count = 1; }
         else if (btn_count < DEBOUNCE_TICKS) btn_count++;
-        if (btn_count >= DEBOUNCE_TICKS && raw != btn_stable) {
-            btn_stable = raw;
-            if (raw) {
-                press_us = now;
-                long_sent = false;
-            } else if (!long_sent && now - press_us < SHORT_MAX_MS * 1000LL) {
-                button_event_t e = BUTTON_SHORT;
-                xQueueSend(s_button_q, &e, 0);
-            }
-        }
-        if (btn_stable && !long_sent && now - press_us >= LONG_MS * 1000LL) {
-            button_event_t e = BUTTON_LONG;
+        if (btn_count >= DEBOUNCE_TICKS && raw != btn_stable) btn_stable = raw;
+        /* press sequences (button_seq.h): 1 press tags, 5 open the pairing window, a 3-s hold recalibrates */
+        const button_seq_event_t be = button_seq_update(&seq, btn_stable, (uint32_t)(now / 1000));
+        if (be == BUTTON_SEQ_SHORT || be == BUTTON_SEQ_LONG) {
+            button_event_t e = be == BUTTON_SEQ_SHORT ? BUTTON_SHORT : BUTTON_LONG;
             xQueueSend(s_button_q, &e, 0);
-            long_sent = true;
+        } else if (be == BUTTON_SEQ_PAIR) {
+            void (*hook)(void) = s_pair_hook;
+            if (hook) hook();
         }
     }
 }
@@ -317,6 +335,24 @@ void alerts_play(sound_t s)
 }
 
 sound_t alerts_continuous(void) { return s_cont_req; }
+void alerts_set_cont_gate(bool gated) { s_gate = gated; }
+bool alerts_cont_gated(void) { return s_gate; }
+
+void alerts_play_system(sound_t s)
+{
+    if (!s_ready || s == SOUND_NONE || (unsigned)s >= SOUND_COUNT) return;
+    s_sys_req = s;
+}
+
+void alerts_set_led_override(led_mode_t mode, int64_t until_us)
+{
+    portENTER_CRITICAL(&s_led_lock);
+    s_led_ovr = (unsigned)mode < LED_MODE_COUNT ? mode : LED_MODE_COUNT;
+    s_led_ovr_until_us = until_us;
+    portEXIT_CRITICAL(&s_led_lock);
+}
+
+void alerts_set_pair_hook(void (*hook)(void)) { s_pair_hook = hook; }
 void alerts_set_typed(bool typed) { s_typed = typed; }
 bool alerts_typed(void) { return s_typed; }
 void alerts_set_muted(bool muted) { s_muted = muted; }
