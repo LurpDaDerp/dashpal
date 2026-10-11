@@ -706,10 +706,11 @@ feature speed/yaw/time fields are NaN, status includes `sensor_mode:"camera_only
 legacy speed pair is `[50.0,0]` with defaults.
 
 **Memory: no microSD card.**  Everything fits the board's own 8 MB flash (`partitions.csv`): the
-application (about 0.68 MiB in a 1 MB partition), the models partition (5.37 MB in 5.5 MB: the int8
-detector and mesh and the float16 gaze weights — unchanged bytes and sha256 at the same
-0x110000 offset as release 2.2) and a 1.44 MB LittleFS partition for everything
-the spec put on the card.  The models stay memory-mapped from flash (never copied), except the
+application (about 1.13 MiB with the Bluetooth controller and NimBLE, in a 1.5 MiB factory partition
+at 0x10000), the models partition at 0x190000 (5 MiB; the packed int8 detector, face, eye, gaze and
+phone models and the replay test frame, `firmware/release/models_partition.bin`, take about 1.4 MB)
+and a 1.44 MB LittleFS partition at 0x690000 for everything the spec put on the card.
+The models stay memory-mapped from flash (never copied), except the
 gaze weights, which are copied into PSRAM when ≥ 2 MB would stay free (they are streamed ~5x per
 pass; PSRAM refills cache lines ~3x faster than the QIO flash; bit-identical).  PSRAM at run time:
 tensor arenas 1.63 MB, gaze weights 1.7 MB + workspace 0.4 MB, camera frame 0.6 MB, engine +
