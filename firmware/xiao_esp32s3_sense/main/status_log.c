@@ -213,6 +213,7 @@ void status_log_init(void)
     s_ring = heap_caps_malloc(APP_LOG_RING_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (s_lock && s_start && s_ring) s_prev_vprintf = esp_log_set_vprintf(tee_vprintf);
     else ESP_LOGW(TAG, "no memory for the retained log: the 'log' command is unavailable");
-    if (xTaskCreatePinnedToCore(watch_task, "watch", 4096, NULL, 1, NULL, APP_PERIPH_CORE) != pdPASS)
+    /* stack in PSRAM: the watch task only reads state and logs (USB + the PSRAM rings), never the flash */
+    if (xTaskCreatePinnedToCoreWithCaps(watch_task, "watch", 4096, NULL, 1, NULL, APP_PERIPH_CORE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
         ESP_LOGW(TAG, "stall watchdog task not started");
 }

@@ -306,7 +306,9 @@ static int out_init(void)
     s_out_line = heap_caps_malloc(FRAME_LINE_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!store || !s_out_line) return -1;
     s_out = xMessageBufferCreateStatic(OUT_QUEUE_BYTES, store, &s_out_struct);
-    if (!s_out || xTaskCreatePinnedToCore(writer_task, "serial_out", 2560, NULL, APP_SERIAL_OUT_PRIORITY, NULL, APP_PERIPH_CORE) != pdPASS) {
+    /* stack in PSRAM: the writer only moves queued lines to the USB port, never touches the flash */
+    if (!s_out || xTaskCreatePinnedToCoreWithCaps(writer_task, "serial_out", 2560, NULL, APP_SERIAL_OUT_PRIORITY, NULL, APP_PERIPH_CORE,
+                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         s_out = NULL;
         return -1;
     }

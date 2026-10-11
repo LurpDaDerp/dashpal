@@ -460,7 +460,10 @@ int clips_init(size_t capacity_bytes, float pre_s, float post_s)
         return -1;
     }
     s_clip->fd = -1;
-    if (xTaskCreatePinnedToCore(encoder_task, "clip_enc", ENCODER_STACK, NULL, APP_CLIPS_TASK_PRIORITY, &s_task, APP_PERIPH_CORE) != pdPASS) {
+    /* stack in PSRAM (internal RAM is kept for Bluetooth and the models): the encoder never touches the
+     * flash itself - the clip files are written by the storage writer (clips_pump_job) */
+    if (xTaskCreatePinnedToCoreWithCaps(encoder_task, "clip_enc", ENCODER_STACK, NULL, APP_CLIPS_TASK_PRIORITY, &s_task, APP_PERIPH_CORE,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         ESP_LOGE(TAG, "encoder task creation failed: clips disabled");
         return -1;
     }
