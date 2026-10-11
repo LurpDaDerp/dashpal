@@ -49,6 +49,14 @@ int iq_luma_stats_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x
     int64_t sum = 0, lsum = 0, lsum2 = 0;
     int n = 0, nl = 0;
     const int xi0 = x0 > 1 ? x0 : 1, xi1 = x1 < w - 1 ? x1 : w - 1;   /* the samples with both x neighbours */
+    /* step 2 (the face box): a sample's right neighbour (x + 1) is the next sample's left one, and its
+     * lower neighbour row (y + 1) the next sample row's upper one - each luma once, not twice (3 instead
+     * of 5 per sample; the same values, so the same integer sums).  below[k]: luma at (y + 1, k-th
+     * interior sample) of the previous sample row y (on the stack: up to 512 samples a row, a 1024-px
+     * wide box; a wider one takes the general loop). */
+    uint8_t below[512];
+    const int fast2 = step == 2 && (xi1 - xi0) / 2 + 1 <= (int)sizeof below;
+    int below_row = -1;   /* the row below[] holds (-1: none) */
     for (int y = y0; y < y1; y += step) {
         const uint8_t *row = img + (size_t)y * stride;
         int32_t rsum = 0, rl = 0;
@@ -56,15 +64,37 @@ int iq_luma_stats_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x
         int x = x0;
         if (y > 0 && y < h - 1) {
             for (; x < xi0; x += step) { rsum += luma_at(row + (size_t)x * 2); n++; }
-            for (; x < xi1; x += step) {
-                const uint8_t *p = row + (size_t)x * 2;
-                const int c = luma_at(p);
-                const int lap = luma_at(p - 2) + luma_at(p + 2) + luma_at(p - stride) + luma_at(p + stride) - 4 * c;
-                rsum += c;
-                rl += lap;
-                rl2 += (uint32_t)(lap * lap);
-                n++;
-                nl++;
+            if (fast2) {
+                const int have_above = below_row == y - 1;
+                int left = -1, k = 0;
+                for (; x < xi1; x += 2, ++k) {
+                    const uint8_t *p = row + (size_t)x * 2;
+                    const int c = luma_at(p);
+                    const int l = left >= 0 ? left : luma_at(p - 2);
+                    const int r = luma_at(p + 2);
+                    const int u = have_above ? below[k] : luma_at(p - stride);
+                    const int d = luma_at(p + stride);
+                    below[k] = (uint8_t)d;
+                    left = r;
+                    const int lap = l + r + u + d - 4 * c;
+                    rsum += c;
+                    rl += lap;
+                    rl2 += (uint32_t)(lap * lap);
+                    n++;
+                    nl++;
+                }
+                below_row = y + 1;
+            } else {
+                for (; x < xi1; x += step) {
+                    const uint8_t *p = row + (size_t)x * 2;
+                    const int c = luma_at(p);
+                    const int lap = luma_at(p - 2) + luma_at(p + 2) + luma_at(p - stride) + luma_at(p + stride) - 4 * c;
+                    rsum += c;
+                    rl += lap;
+                    rl2 += (uint32_t)(lap * lap);
+                    n++;
+                    nl++;
+                }
             }
         }
         for (; x < x1; x += step) { rsum += luma_at(row + (size_t)x * 2); n++; }
