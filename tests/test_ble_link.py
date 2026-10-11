@@ -703,6 +703,17 @@ class Routing(unittest.TestCase):
         d2.state(1, flags=CAN_PLAY | DRIVE | BUZZER_TOO)
         self.assertEqual(d2.gate, 0)
 
+    def test_buzzer_too_one_shot_plays_once_on_the_buzzer(self):
+        d = leased()
+        d.state(1, flags=CAN_PLAY | DRIVE | BUZZER_TOO)
+        t0 = d.t
+        d.sound(once=[(17, CHIME)])
+        self.assertEqual(d.last_alert(1)["route"], 1)                         # the phone plays it too
+        self.assertEqual(d.played, [(t0, 17)])
+        d.at(t0 + 750)                                                          # unanswered: the fallback plays nothing more
+        self.assertEqual(d.played, [(t0, 17)])
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 1)
+
     def test_episode_fallback_then_supersede_stays_on_the_buzzer(self):    # edge row 8
         d = leased()
         d.sound(GLANCE, 2)

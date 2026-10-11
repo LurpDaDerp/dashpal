@@ -266,7 +266,7 @@ static void fallback(ble_link_t *L, alert_t *a, int cause, int is_cont)
     if (is_cont) {
         L->ep_fell_back = 1;
     } else {
-        emit(L, BLE_DO_PLAY_ONCE, 0, a->buzzer_sound);
+        if (a->buzzer_sound) emit(L, BLE_DO_PLAY_ONCE, 0, a->buzzer_sound);
         a->st = A_FREE;
     }
 }
@@ -358,6 +358,10 @@ static void sound_once(ble_link_t *L, uint32_t now, const ble_once_t *o)
         a->st = A_PENDING;
         a->link = (int8_t)h;
         L->st.alerts_routed++;
+        if (L->links[h].st_flags & BLE_ST_BUZZER_TOO) {   /* "also beep on DashPal": now, and never again at fallback */
+            emit(L, BLE_DO_PLAY_ONCE, 0, o->buzzer_sound);
+            a->buzzer_sound = 0;
+        }
     } else {
         a->st = A_UNROUTED;
         emit(L, BLE_DO_PLAY_ONCE, 0, o->buzzer_sound);
