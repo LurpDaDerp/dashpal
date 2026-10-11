@@ -10,9 +10,9 @@ Follow [the installation guide](README.md#3-flash-the-firmware).
 | Camera | Face detection, 478 landmarks, gaze direction, head pose, eye/mouth features, image quality and event clips |
 | ESP32-S3 + 8 MB PSRAM | All inference and decision rules locally |
 | 8 MB flash | Firmware, models, settings, logs and clips; same partition layout |
-| **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per kind of alert (or per tier), plus boot / detection-ready / button sounds. A passive buzzer instead needs the passive firmware variant ([below](#passive-buzzer-optional-firmware-variant)): the same rhythms with a pitch per alert |
+| **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per kind of alert (or per tier), plus boot / detection-ready / button / Bluetooth (identify, paired) sounds. A passive buzzer instead needs the passive firmware variant ([below](#passive-buzzer-optional-firmware-variant)): the same rhythms with a pitch per alert |
 | GPIO21 user LED, active low | Status patterns; solid while an alert sounds |
-| GPIO0 BOOT button | Short press tags an alert; 3-s press recalibrates; wake after explicit sleep |
+| GPIO0 BOOT button | Short press tags an alert; 5 presses within 3 s open the Bluetooth pairing window; 3-s press recalibrates; wake after explicit sleep |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
 | Chip temperature sensor | Thermal protection only, not behavior inference |
 
@@ -42,8 +42,10 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | no face (tracking lost) | long slow pulse: 450 / 350 ms, continuous | FACE_LOST warning; one pulse for a MONITORING_LIMITED advisory | a flat "searching" device state, apart from driving interventions |
 | unsafe behaviour (phone use) | triple pip: 3 × (100 / 100 ms), 1.5 s between sets | PHONE_PATTERN advisory (one set) | added: a prompt like distraction, told apart by its third pip |
 | detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts | added (development) |
-| boot | three short blips | monitoring started | |
+| boot | one short blip (60 ms) | monitoring started | |
 | button | two clicks | BOOT press registered (tag / recalibrate) | |
+| identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | the RoadWise app asks "is this your DashPal?" during setup (also when muted) | |
+| paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just bonded: every new pairing is heard (also when muted) | |
 
 **One rhythm per tier** (`device.alert_sounds` 0: `python tools/dms_device.py set device.alert_sounds 0`, then `reboot`):
 
@@ -53,8 +55,9 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | tier 2 warning | double beep every 1 s | distraction / fatigue warning, until it clears |
 | tier 3 critical | fast beeping: 2.5 → 4 → 6 → 10 beeps/s, one step every 2 s | microsleep, sleep, unresponsive driver, until eyes open and on the road |
 | calibrated | one 400 ms beep | road-centre calibration done |
-| boot | three short blips | monitoring started |
+| boot | one short blip | monitoring started |
 | button | two clicks | BOOT press registered (tag / recalibrate) |
+| identify, paired | as above | Bluetooth setup and every new pairing |
 
 **Check the wiring** after flashing: `python tools/dms_device.py beep` (or type `beep` in a serial
 terminal) plays every rhythm in turn, even in shadow mode: with typed sounds looking away, drowsy,
@@ -165,7 +168,9 @@ active buzzer has a rhythm, the tones keep its on/off timing exactly and add pit
 | no face | 1100→950 glide over 450, rest 350 (a low falling "boop", deliberately quiet off resonance) | 1300→1100 after 4 s, 1600→1350 after 8 s |
 | unsafe behaviour (phone) | 2900, 2500, 2100 / 100 each, rests 100, rest 1500 ("no-no-no") | 3100/2700/2300 after 4 s, 3300/2900/2500 after 8 s |
 | detection ready | C7 2093 / 80, rest 80, E7 2637 / 80, rest 80, G7 3136 / 400 (major chord upwards) | |
-| boot | G6 1568, C7 2093, E7 2637 / 60 each, G7 3136 / 120, rests 30 | |
+| boot | C7 2093 / 60 (one short blip) | |
+| identify | (C7 2093, E7 2637, G7 3136, B7 3951 / 60 each, rests 40) four times, 500 ms between sets | |
+| paired | D7 2349 / 150, rest 80, F#7 2960 / 150, rest 80, A7 3520 / 300 (a rising triad) | |
 | button | 1400 / 40, rest 80, 1800 / 40 (soft: below the loud band) | |
 | tier 1 / 2 / 3 (`alert_sounds 0`) | chime 2600→2350 / 150; warning 2400 / 150, rest 100, 2900 / 150, rest 600; critical two-tone 2800/3300 | critical every 2 s: 2900/3400, 3000/3500, 3100/3600, with the active buzzer's faster rhythm |
 | `beep` | typed: every sound above, each warning also at its top level, eyes closed through all four levels (~21 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
