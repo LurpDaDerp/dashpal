@@ -1,6 +1,6 @@
 {
   "name": "Driver monitor - XIAO ESP32S3 Sense",
-  "version": "3.0.0-compact-models",
+  "version": "3.3.0-bluetooth",
   "new_install_prompt_erase": true,
   "builds": [
     {

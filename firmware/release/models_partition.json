@@ -1,6 +1,6 @@
 {
-  "partition_offset": "0x110000",
-  "partition_size": 5767168,
+  "partition_offset": "0x190000",
+  "partition_size": 5242880,
   "image_bytes": 1421216,
   "image_sha256": "0a16d3961f29a3d85e26bd7b6c1b67ca63eda9678970b8e87fbab8e0d1796a41",
   "entries": [
