@@ -48,6 +48,22 @@ void alert_sounds_set_ready_beep(alert_sounds_t *a, int on);
 int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warning_beeps_s, sound_t *continuous,
                         sound_t once[ALERT_SOUNDS_MAX_ONCE]);
 
+/* The phone's sound for the same choice (the Bluetooth link's ALERT sound codes, docs/BLE_PROTOCOL.md
+ * section 3.1, ble_link.h BLE_SOUND_*); the same in the tier and the typed sound modes. */
+enum { ALERT_PHONE_NONE = 0, ALERT_PHONE_GLANCE = 1, ALERT_PHONE_DROWSY = 2, ALERT_PHONE_WAKE = 3, ALERT_PHONE_PHONE = 4,
+       ALERT_PHONE_CHIME = 5 };
+/* The continuous sound alert_sounds_select just chose for out (call right after it): 3 wake for a
+ * critical alert, 2 drowsy during the fatigue warning, 4 phone for an unsafe-behaviour warning, 1 glance
+ * for the other warnings (looking away, VATS, tracking lost), 0 none. */
+int alert_sounds_phone_cont(const alert_sounds_t *a, const dms_output_t *out);
+/* A one-shot alert_sounds_select returned: 4 phone (the unsafe-behaviour sound, or the chime of a
+ * PHONE_PATTERN / PHONE_HANDHELD advisory), 5 chime (any other advisory), 0 a system sound that is never
+ * routed to the phone (detection ready, calibration). */
+int alert_sounds_phone_once(const dms_output_t *out, sound_t s);
+/* The buzzer sound a Bluetooth test of phone sound code (1-5) plays: one pass of the alert's own sound
+ * (typed) or of its tier sound; SOUND_NONE for another code. */
+sound_t alert_sounds_test_sound(int typed, int code);
+
 #ifdef __cplusplus
 }
 #endif

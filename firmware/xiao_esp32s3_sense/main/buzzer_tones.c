@@ -16,7 +16,8 @@
  *   - each kind of alert has its own contour, so it is recognisable without looking: looking away
  *     a rising pair ("hey, up"), drowsy a jittery hi-lo staccato, eyes closed a wide two-tone siren,
  *     no face a falling low "boop", phone use three descending pips ("no-no-no"), detection ready a
- *     major chord upwards, boot an arpeggio, a button press two soft low ticks.
+ *     major chord upwards, boot one short blip, identify a rising four-note figure repeated, paired a
+ *     rising triad, a button press two soft low ticks.
  * The rhythms (on / off timing) are the active buzzer's (buzzer_pattern.c) wherever the owner
  * specified one: looking away 100 on / 100 off / 100 on, 1.5 s between sets; drowsy 4 x (70 on /
  * 60 off), 500 ms between sets; eyes closed the drowsy staccato with the pause shrinking 500 -> 300
@@ -33,7 +34,10 @@
  *   unsafe (phone)         2900 100, 2500 100, 2100 100 (rests 100),      3100/2700/2300, then 3300/2900/2500
  *                          rest 1500                                      (every 4 s)
  *   detection ready        2093 80, rest 80, 2637 80, rest 80, 3136 400   (C7 E7 G7)
- *   boot                   1568 60, 2093 60, 2637 60, 3136 120 (rests 30) (G6 C7 E7 G7)
+ *   boot                   2093 60                                        (C7: one short blip)
+ *   identify               (2093 60, 2637 60, 3136 60, 3951 60, rests 40) (C7 E7 G7 B7, 4 sets 500 ms apart, ~3 s)
+ *                          x 4, rest 500
+ *   paired                 2349 150, 2960 150, 3520 300 (rests 80)        (D7 F#7 A7)
  *   button                 1400 40, rest 80, 1800 40                      (off resonance: soft)
  *   tier 1 chime           2600->2350 glide 150
  *   tier 2 warning         2400 150, rest 100, 2900 150, rest 600
@@ -80,7 +84,7 @@ static const tone_note_t N_CRIT1[] = {T(2900, 150), R(100), T(3400, 150), R(100)
 static const tone_note_t N_CRIT2[] = {T(3000, 100), R(60), T(3500, 100), R(60)};
 static const tone_note_t N_CRIT3[] = {T(3100, 70), R(30), T(3600, 70), R(30)};
 static const tone_note_t N_SYSTEM[] = {T(2093, 200), T(3136, 200)};
-static const tone_note_t N_BOOT[] = {T(1568, 60), R(30), T(2093, 60), R(30), T(2637, 60), R(30), T(3136, 120)};
+static const tone_note_t N_BOOT[] = {T(2093, 60)};
 static const tone_note_t N_TAG_ACK[] = {T(1400, 40), R(80), T(1800, 40)};
 
 /* --- typed sounds (device.alert_sounds 1) --- */
@@ -103,6 +107,10 @@ static const tone_note_t N_UNSAFE0[] = {T(2900, 100), R(100), T(2500, 100), R(10
 static const tone_note_t N_UNSAFE1[] = {T(3100, 100), R(100), T(2700, 100), R(100), T(2300, 100), R(1500)};
 static const tone_note_t N_UNSAFE2[] = {T(3300, 100), R(100), T(2900, 100), R(100), T(2500, 100), R(1500)};
 static const tone_note_t N_READY[] = {T(2093, 80), R(80), T(2637, 80), R(80), T(3136, 400)};
+/* --- Bluetooth --- */
+static const tone_note_t N_IDENTIFY[] = {T(2093, 60), R(40), T(2637, 60), R(40), T(3136, 60), R(40), T(3951, 60), R(500)};
+static const tone_note_t N_IDENTIFY_LAST[] = {T(2093, 60), R(40), T(2637, 60), R(40), T(3136, 60), R(40), T(3951, 60)};
+static const tone_note_t N_PAIRED[] = {T(2349, 150), R(80), T(2960, 150), R(80), T(3520, 300)};
 
 static const tone_note_t N_REST500[] = {R(500)};
 static const tone_note_t N_REST600[] = {R(600)};
@@ -139,6 +147,8 @@ static const pass_t L_DCRIT[] = {PASS1(N_DCRIT0), PASS1(N_DCRIT1), PASS1(N_DCRIT
 static const pass_t L_NOFACE[] = {PASS1(N_NOFACE0), PASS1(N_NOFACE1), PASS1(N_NOFACE2)};
 static const pass_t L_UNSAFE[] = {PASS1(N_UNSAFE0), PASS1(N_UNSAFE1), PASS1(N_UNSAFE2)};
 static const pass_t L_READY[] = {PASS1(N_READY)};
+static const pass_t L_IDENTIFY[] = {{(const phrase_t[]){PH(N_IDENTIFY, 3), PH(N_IDENTIFY_LAST, 1)}, 2}};
+static const pass_t L_PAIRED[] = {PASS1(N_PAIRED)};
 static const pass_t L_TEST_TYPES[] = {{P_TEST_TYPES, N(P_TEST_TYPES)}};
 
 #define ONE(levels) {(levels), 1, 0}
@@ -163,6 +173,8 @@ static const tone_sound_t SOUNDS[SOUND_COUNT] = {
     [SOUND_UNSAFE_ONCE] = ONE(L_UNSAFE),
     [SOUND_READY] = ONE(L_READY),
     [SOUND_TEST_TYPES] = ONE(L_TEST_TYPES),
+    [SOUND_IDENTIFY] = ONE(L_IDENTIFY),
+    [SOUND_PAIRED] = ONE(L_PAIRED),
 };
 
 static const tone_sound_t *sound_of(int s)

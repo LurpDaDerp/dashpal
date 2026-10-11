@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["image_quality.c", "buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "bhv_preproc.c", "bhv_preproc_fast.c", "bhv_rule.c"]
+SOURCES = ["image_quality.c", "buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "bhv_preproc.c", "bhv_preproc_fast.c", "bhv_rule.c",
+           "button_seq.c"]
 CORE_INCLUDE = ROOT / "firmware/components/dms_core/include"
 
 
@@ -56,7 +57,7 @@ U32 = ctypes.c_uint32
 
 # sound_t (alerts.h)
 (NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
- DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES) = range(19)
+ DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED) = range(21)
 # alert_category_t (alert_sounds.h)
 CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE, CAT_SYSTEM = range(6)
 
@@ -88,7 +89,7 @@ class ToneNote(ctypes.Structure):
     _fields_ = [("f0", ctypes.c_uint16), ("f1", ctypes.c_uint16), ("ms", ctypes.c_uint16)]
 
 
-SOUND_COUNT = 19
+SOUND_COUNT = 21
 TONE_MIN_HZ, TONE_MAX_HZ = 800, 4200            # buzzer_tones.h
 WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
 
@@ -147,7 +148,10 @@ class FwPure(unittest.TestCase):
 
     def test_one_shots_play_once_then_stop(self):
         expected = {CHIME: [(True, 150)], SYSTEM: [(True, 400)], TAG_ACK: [(True, 40), (False, 80), (True, 40)],
-                    BOOT: [(True, 60), (False, 60), (True, 60), (False, 60), (True, 60)]}
+                    BOOT: [(True, 60)],                                                  # one short blip: monitoring started
+                    PAIRED: [(True, 150), (False, 80), (True, 150), (False, 80), (True, 300)],
+                    IDENTIFY: ([(True, 60), (False, 40)] * 3 + [(True, 60), (False, 500)]) * 3 + [(True, 60), (False, 40)] * 3 + [(True, 60)]}
+        self.assertEqual(sum(d for _, d in expected[IDENTIFY]), 2940)                    # ~3 s
         for sound, rhythm in expected.items():
             with self.subTest(sound=sound):
                 total = self.lib.buzzer_pattern_ms(sound)
@@ -397,8 +401,8 @@ class FwPure(unittest.TestCase):
 
     def test_passive_keeps_the_active_timing(self):
         """Pitch on top of the owner's rhythms: the on/off envelope of the tones IS the active buzzer's."""
-        for sound in (CHIME, WARNING, SYSTEM, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
-                      DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY):
+        for sound in (CHIME, WARNING, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
+                      DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, IDENTIFY, PAIRED):
             with self.subTest(sound=sound):
                 loop = bool(self.lib.alerts_sound_is_continuous(sound))
                 ms = 20_000 if loop else self.lib.buzzer_pattern_ms(sound) + 500
@@ -433,9 +437,15 @@ class FwPure(unittest.TestCase):
         self.assertEqual(len(ready), 3)
         self.assertAlmostEqual(ready[1] / ready[0], 5 / 4, delta=0.01)
         self.assertAlmostEqual(ready[2] / ready[0], 6 / 4, delta=0.01)
-        boot = self.pips(BOOT)
-        self.assertGreaterEqual(len(boot), 3)
-        self.assertEqual(boot, sorted(set(boot)))
+        self.assertEqual(len(self.pips(BOOT)), 1)                # boot: one short blip
+        # identify: a rising four-note figure, four times; paired: a rising triad
+        ident = self.pips(IDENTIFY)
+        self.assertEqual(len(ident), 16)
+        self.assertEqual(ident[:4], sorted(set(ident[:4])))
+        self.assertEqual(ident, ident[:4] * 4)
+        paired = self.pips(PAIRED)
+        self.assertEqual(len(paired), 3)
+        self.assertTrue(paired[0] < paired[1] < paired[2], paired)
         # button: a soft tick, below the piezo's loud 2-4 kHz band
         self.assertLess(max(self.pips(TAG_ACK)), 2000)
         # eyes closed: a two-tone siren; tier 3 tones sit above the tier-2 ones
@@ -448,7 +458,8 @@ class FwPure(unittest.TestCase):
         self.assertLess(mean[DISTRACTION], mean[UNSAFE])
         self.assertLess(mean[DROWSY], np.mean(self.centres(DROWSY_CRITICAL, 3)))
         # every kind of alert has its own pitch contour
-        kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM)
+        kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM, IDENTIFY,
+                 PAIRED)
         contours = [tuple(self.notes(s)) for s in kinds]
         self.assertEqual(len(set(contours)), len(kinds))
 
@@ -604,6 +615,156 @@ class FwPure(unittest.TestCase):
         self.assertAlmostEqual(mean, 125.0, places=4)
         self.assertEqual(self.stats(img, (50, 0, 60, 10))[0], 0)   # outside the frame
         self.assertEqual(self.stats(img, (10, 10, 10, 20))[0], 0)  # empty box
+
+
+class BluetoothSounds(unittest.TestCase):
+    """The Bluetooth sounds (identify, paired) and the mapping of the buzzer's choice to the phone's ALERT sound codes
+    (alert_sounds.c, docs/BLE_PROTOCOL.md section 3.1), the same in the tier and the typed modes."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from tests.test_c_core_parity import Output
+        cls.Output = Output
+        lib = ctypes.CDLL(str(build_library()))
+
+        class State(ctypes.Structure):
+            _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double),
+                        ("ready_beep", ctypes.c_int)]
+
+        cls.State = State
+        lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int]
+        lib.alert_sounds_select.argtypes = [ctypes.POINTER(State), ctypes.POINTER(Output), ctypes.c_double,
+                                            ctypes.POINTER(ctypes.c_int), ctypes.c_int * 4]
+        lib.alert_sounds_select.restype = ctypes.c_int
+        lib.alert_sounds_phone_cont.argtypes = [ctypes.POINTER(State), ctypes.POINTER(Output)]
+        lib.alert_sounds_phone_cont.restype = ctypes.c_int
+        lib.alert_sounds_phone_once.argtypes = [ctypes.POINTER(Output), ctypes.c_int]
+        lib.alert_sounds_phone_once.restype = ctypes.c_int
+        lib.alert_sounds_test_sound.argtypes = [ctypes.c_int, ctypes.c_int]
+        lib.alert_sounds_test_sound.restype = ctypes.c_int
+        lib.buzzer_pattern_ms.argtypes = [ctypes.c_int]
+        lib.buzzer_pattern_ms.restype = U32
+        lib.alerts_sound_is_continuous.argtypes = [ctypes.c_int]
+        lib.alerts_sound_is_continuous.restype = ctypes.c_bool
+        cls.lib = lib
+
+    def test_identify_lasts_about_3s(self):
+        self.assertTrue(2800 <= self.lib.buzzer_pattern_ms(IDENTIFY) <= 3500, self.lib.buzzer_pattern_ms(IDENTIFY))
+        self.assertLess(self.lib.buzzer_pattern_ms(PAIRED), 1000)
+        for s in (IDENTIFY, PAIRED, BOOT):
+            self.assertFalse(self.lib.alerts_sound_is_continuous(s))
+
+    def step(self, st, t, sound, chime=0, events=()):
+        ev, tiers = event_types(), event_tiers()
+        o = self.Output()
+        o.t, o.sound, o.chime, o.n_events = t, sound, chime, len(events)
+        for i, name in enumerate(events):
+            o.events[i].type = ev[name]
+            o.events[i].tier = tiers[ev[name]]
+            o.events[i].audible = 1 if tiers[ev[name]] else 0
+            o.events[i].t = t
+        cont = ctypes.c_int(-1)
+        once = (ctypes.c_int * 4)()
+        n = self.lib.alert_sounds_select(ctypes.byref(st), ctypes.byref(o), 5.0, ctypes.byref(cont), once)
+        return (self.lib.alert_sounds_phone_cont(ctypes.byref(st), ctypes.byref(o)),
+                [self.lib.alert_sounds_phone_once(ctypes.byref(o), s) for s in once[:n]])
+
+    def test_phone_sounds_are_the_same_in_both_modes(self):
+        SND_NONE, SND_WARNING, SND_CRITICAL = 0, 2, 3
+        GLANCE_, DROWSY_, WAKE_, PHONE_, CHIME_ = 1, 2, 3, 4, 5
+        script = [
+            ((1.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, [])),
+            ((1.1, SND_WARNING, 0, []), (GLANCE_, [])),
+            ((1.2, SND_NONE, 0, []), (0, [])),
+            ((2.0, SND_WARNING, 0, ["FACE_LOST"]), (GLANCE_, [])),
+            ((2.5, SND_WARNING, 0, ["VATS"]), (GLANCE_, [])),
+            ((2.9, SND_NONE, 0, []), (0, [])),
+            ((3.0, SND_WARNING, 0, ["FATIGUE_DROWSY"]), (DROWSY_, [])),
+            ((4.0, SND_WARNING, 0, ["VATS"]), (DROWSY_, [])),          # the fatigue warning wins while it lasts
+            ((8.5, SND_WARNING, 0, []), (GLANCE_, [])),
+            ((9.0, SND_NONE, 0, []), (0, [])),
+            ((10.0, SND_CRITICAL, 0, ["MICROSLEEP"]), (WAKE_, [])),
+            ((10.5, SND_CRITICAL, 0, ["UNRESPONSIVE"]), (WAKE_, [])),
+            ((11.0, SND_NONE, 1, ["PHONE_PATTERN"]), (0, [PHONE_])),
+            ((11.5, SND_NONE, 1, ["PHONE_HANDHELD"]), (0, [PHONE_])),
+            ((12.0, SND_NONE, 1, ["FATIGUE_EARLY"]), (0, [CHIME_])),
+            ((13.0, SND_NONE, 1, ["MONITORING_LIMITED"]), (0, [CHIME_])),
+            ((14.0, SND_NONE, 0, ["PHONE_PATTERN"]), (0, [])),          # kept silent by the engine: nothing
+            ((16.0, SND_NONE, 0, ["CALIBRATED"]), (0, [0])),            # detection ready: a system sound, never routed
+        ]
+        for typed in (0, 1):
+            st = self.State()
+            self.lib.alert_sounds_init(ctypes.byref(st), typed)
+            st.ready_beep = 1
+            for (t, sound, chime, events), expect in script:
+                with self.subTest(typed=typed, t=t):
+                    self.assertEqual(self.step(st, t, sound, chime, events), expect)
+
+    def test_test_sounds(self):
+        for typed, expect in ((1, {1: DISTRACTION, 2: DROWSY, 3: DROWSY_CRITICAL, 4: UNSAFE_ONCE, 5: CHIME}),
+                              (0, {1: WARNING, 2: WARNING, 3: CRITICAL, 4: CHIME, 5: CHIME})):
+            for code in range(0, 7):
+                with self.subTest(typed=typed, code=code):
+                    self.assertEqual(self.lib.alert_sounds_test_sound(typed, code), expect.get(code, NONE))
+
+
+class ButtonSequence(unittest.TestCase):
+    """BOOT button press sequences (button_seq.c, docs/BLE_PROTOCOL.md section 8) at the alerts task's 10-ms ticks."""
+    SHORT, LONG, PAIR = 1, 2, 3
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        lib = ctypes.CDLL(str(build_library()))
+        lib.button_seq_init.argtypes = [ctypes.c_void_p]
+        lib.button_seq_update.argtypes = [ctypes.c_void_p, ctypes.c_int, U32]
+        lib.button_seq_update.restype = ctypes.c_int
+        cls.lib = lib
+
+    def run_presses(self, presses, until, start=1000):
+        """presses: (down_ms, up_ms) relative to start; the (time, event) list."""
+        st = ctypes.create_string_buffer(64)
+        self.lib.button_seq_init(st)
+        out = []
+        for t in range(0, until, TICK):
+            level = any(a <= t < b for a, b in presses)
+            e = self.lib.button_seq_update(st, int(level), (start + t) % 2 ** 32)
+            if e:
+                out.append((t, e))
+        return out
+
+    def test_one_press_tags_after_the_sequence_ends(self):
+        self.assertEqual(self.run_presses([(0, 150)], 2000), [(850, self.SHORT)])      # 700 ms after the release
+
+    def test_two_to_four_presses_do_nothing(self):
+        for n in (2, 3, 4):
+            presses = [(i * 300, i * 300 + 100) for i in range(n)]
+            self.assertEqual(self.run_presses(presses, 4000), [], n)
+
+    def test_five_presses_within_3s_open_the_pairing_window(self):
+        presses = [(i * 400, i * 400 + 150) for i in range(5)]                         # 5th press at 1.6 s
+        self.assertEqual(self.run_presses(presses, 5000), [(1750, self.PAIR)])         # at the 5th release, no tag
+        presses = [(i * 400, i * 400 + 150) for i in range(8)]                         # more presses: still once
+        self.assertEqual(self.run_presses(presses, 6000), [(1750, self.PAIR)])
+
+    def test_five_presses_too_slow(self):
+        presses = [(i * 790, i * 790 + 100) for i in range(5)]                         # 690-ms gaps: one sequence, 5th at 3.16 s
+        self.assertEqual(self.run_presses(presses, 6000), [])
+
+    def test_a_gap_over_700ms_starts_a_new_sequence(self):
+        presses = [(0, 100), (900, 1000)]                                              # 800-ms gap: two single presses
+        self.assertEqual(self.run_presses(presses, 3000), [(800, self.SHORT), (1700, self.SHORT)])
+
+    def test_long_hold_recalibrates_and_ends_the_sequence(self):
+        self.assertEqual(self.run_presses([(0, 4000)], 6000), [(3000, self.LONG)])
+        # presses before a long hold count for nothing; nothing after its release either
+        self.assertEqual(self.run_presses([(0, 100), (300, 400), (600, 4500)], 7000), [(3600, self.LONG)])
+
+    def test_medium_press_is_ignored(self):
+        self.assertEqual(self.run_presses([(0, 1500)], 4000), [])
+        self.assertEqual(self.run_presses([(0, 100), (300, 1800)], 4000), [])           # it also ends the sequence
+
+    def test_uptime_wrap(self):
+        self.assertEqual(self.run_presses([(0, 100)], 2000, start=2 ** 32 - 500), [(800, self.SHORT)])
 
 
 class BehaviorModelC(unittest.TestCase):

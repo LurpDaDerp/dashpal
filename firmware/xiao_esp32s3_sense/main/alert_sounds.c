@@ -124,3 +124,44 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
     }
     return n_once;
 }
+
+int alert_sounds_phone_cont(const alert_sounds_t *a, const dms_output_t *out)
+{
+    if (out->sound == DMS_SOUND_CRITICAL) return ALERT_PHONE_WAKE;
+    if (out->sound != DMS_SOUND_WARNING) return ALERT_PHONE_NONE;
+    if (out->t < a->fatigue_until) return ALERT_PHONE_DROWSY;
+    switch (a->warn_type >= 0 ? alert_category_of(a->warn_type) : ALERT_CAT_DISTRACTION) {
+    case ALERT_CAT_DROWSY: return ALERT_PHONE_DROWSY;
+    case ALERT_CAT_UNSAFE: return ALERT_PHONE_PHONE;
+    default: return ALERT_PHONE_GLANCE;   /* looking away, VATS, tracking lost */
+    }
+}
+
+int alert_sounds_phone_once(const dms_output_t *out, sound_t s)
+{
+    switch (s) {
+    case SOUND_UNSAFE_ONCE: return ALERT_PHONE_PHONE;
+    case SOUND_DISTRACTION_ONCE:
+    case SOUND_DROWSY_ONCE:
+    case SOUND_NO_FACE_ONCE: return ALERT_PHONE_CHIME;
+    case SOUND_CHIME:
+        for (int i = 0; i < out->n_events; ++i) {   /* the tier chime: phone use, if that is what chimed */
+            const dms_event_t *e = &out->events[i];
+            if (e->audible && e->tier == 1 && alert_category_of(e->type) == ALERT_CAT_UNSAFE) return ALERT_PHONE_PHONE;
+        }
+        return ALERT_PHONE_CHIME;
+    default: return ALERT_PHONE_NONE;              /* detection ready, calibration: system sounds */
+    }
+}
+
+sound_t alert_sounds_test_sound(int typed, int code)
+{
+    switch (code) {
+    case ALERT_PHONE_GLANCE: return typed ? SOUND_DISTRACTION : SOUND_WARNING;
+    case ALERT_PHONE_DROWSY: return typed ? SOUND_DROWSY : SOUND_WARNING;
+    case ALERT_PHONE_WAKE: return typed ? SOUND_DROWSY_CRITICAL : SOUND_CRITICAL;
+    case ALERT_PHONE_PHONE: return typed ? SOUND_UNSAFE_ONCE : SOUND_CHIME;
+    case ALERT_PHONE_CHIME: return SOUND_CHIME;
+    default: return SOUND_NONE;
+    }
+}
