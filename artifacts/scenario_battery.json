@@ -184,7 +184,7 @@
   }
  },
  {
-  "scenario": "infotainment glance 3.5 s",
+  "scenario": "infotainment glance 4.0 s",
   "expected": "LONG_GLANCE",
   "fps": {
    "30.0": {
@@ -354,16 +354,12 @@
     ]
    },
    "1.0": {
-    "pass": true,
-    "audible": [
-     "LONG_GLANCE"
-    ]
+    "pass": false,
+    "audible": []
    },
    "0.5": {
-    "pass": true,
-    "audible": [
-     "LONG_GLANCE"
-    ]
+    "pass": false,
+    "audible": []
    },
    "0.2": {
     "pass": false,
@@ -434,7 +430,7 @@
   }
  },
  {
-  "scenario": "passenger look 5 s",
+  "scenario": "passenger look 6 s",
   "expected": "LONG_GLANCE",
   "fps": {
    "30.0": {
@@ -496,7 +492,7 @@
   }
  },
  {
-  "scenario": "long stare at the centre stack 8 s (no return)",
+  "scenario": "long stare at the centre stack 10 s (no return)",
   "expected": "UNRESPONSIVE",
   "fps": {
    "30.0": {
@@ -565,6 +561,80 @@
     "pass": false,
     "audible": [
      "LONG_GLANCE"
+    ]
+   }
+  }
+ },
+ {
+  "scenario": "4-s looks with 1.5-s returns x 3 (no real return)",
+  "expected": "UNRESPONSIVE",
+  "fps": {
+   "30.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "20.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "15.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "10.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "8.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "5.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "2.0": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
+    ]
+   },
+   "1.0": {
+    "pass": false,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.5": {
+    "pass": false,
+    "audible": [
+     "LONG_GLANCE"
+    ]
+   },
+   "0.2": {
+    "pass": true,
+    "audible": [
+     "LONG_GLANCE",
+     "UNRESPONSIVE"
     ]
    }
   }
@@ -633,7 +703,6 @@
     "pass": true,
     "audible": [
      "LONG_GLANCE",
-     "MONITORING_LIMITED",
      "UNRESPONSIVE"
     ]
    },
@@ -641,7 +710,6 @@
     "pass": true,
     "audible": [
      "LONG_GLANCE",
-     "MONITORING_LIMITED",
      "UNRESPONSIVE"
     ]
    }
@@ -1083,40 +1151,30 @@
    "30.0": {
     "pass": true,
     "audible": [
-     "FATIGUE_DROWSY",
-     "FATIGUE_EARLY"
+     "FATIGUE_DROWSY"
     ]
    },
    "20.0": {
     "pass": true,
     "audible": [
-     "FATIGUE_DROWSY",
-     "FATIGUE_EARLY"
+     "FATIGUE_DROWSY"
     ]
    },
    "15.0": {
     "pass": true,
-    "audible": [
-     "FATIGUE_EARLY"
-    ]
+    "audible": []
    },
    "10.0": {
     "pass": true,
-    "audible": [
-     "FATIGUE_EARLY"
-    ]
+    "audible": []
    },
    "8.0": {
     "pass": true,
-    "audible": [
-     "FATIGUE_EARLY"
-    ]
+    "audible": []
    },
    "5.0": {
     "pass": true,
-    "audible": [
-     "FATIGUE_EARLY"
-    ]
+    "audible": []
    },
    "2.0": {
     "pass": false,
@@ -1235,57 +1293,49 @@
    "30.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "20.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "15.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "10.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "8.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "5.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "2.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "1.0": {
     "pass": true,
     "audible": [
-     "LONG_GLANCE",
-     "UNRESPONSIVE"
+     "LONG_GLANCE"
     ]
    },
    "0.5": {
@@ -1399,10 +1449,8 @@
     ]
    },
    "0.5": {
-    "pass": true,
-    "audible": [
-     "LONG_GLANCE"
-    ]
+    "pass": false,
+    "audible": []
    },
    "0.2": {
     "pass": false,
@@ -1463,10 +1511,8 @@
     ]
    },
    "0.5": {
-    "pass": true,
-    "audible": [
-     "LONG_GLANCE"
-    ]
+    "pass": false,
+    "audible": []
    },
    "0.2": {
     "pass": false,

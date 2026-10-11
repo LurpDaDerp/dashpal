@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Staged-scenario battery (spec "Validation plan" stage 4, synthetic): the spec's scripted
-behaviours - infotainment glances of 2, 3.5 and 4.5 s, lap glances, mirror and shoulder checks,
+behaviours - infotainment glances of 2, 4 and 4.5 s, lap glances, mirror and shoulder checks,
 blinks and long eye closures, a yawn, talking - plus the realistic look-down cases (the lids follow
 the eyes; the gaze network reads vertical gaze at a gain of 0.3), nodding off, drowsy blinking,
 prolonged off-road gaze, a camera bump and glare, each inserted into calibrated highway driving and
@@ -64,12 +64,13 @@ SCENARIOS = [
     ("mirror check 1.5 s x 20", lambda d: [(d.glance(-45, 0, 1.5), d.road(10)) for _ in range(20)], None, {}),
     ("instrument cluster 2 s x 10", lambda d: [(d.glance(0, -18, 2.0), d.road(10)) for _ in range(10)], None, {}),
     ("infotainment glance 2.0 s", lambda d: (d.glance(30, -25, 2.0), d.road(10)), None, {}),
-    ("infotainment glance 3.5 s", lambda d: (d.glance(30, -25, 3.5), d.road(10)), "LONG_GLANCE", {}),
+    ("infotainment glance 4.0 s", lambda d: (d.glance(30, -25, 4.0), d.road(10)), "LONG_GLANCE", {}),
     ("infotainment glance 4.5 s", lambda d: (d.glance(30, -25, 4.5), d.road(10)), "LONG_GLANCE", {}),
     ("lap / phone glance 3.0 s", lambda d: (d.glance(0, -40, 3.0, head_share=0.6), d.road(10)), "LONG_GLANCE", {}),
     ("texting: 5 lap glances of 1.5 s within 30 s", lambda d: [(d.glance(0, -40, 1.5, head_share=0.6), d.road(4)) for _ in range(5)], "PHONE_PATTERN", {}),
-    ("passenger look 5 s", lambda d: (d.glance(55, -5, 5.0, head_share=0.7), d.road(10)), "LONG_GLANCE", {}),
-    ("long stare at the centre stack 8 s (no return)", lambda d: (d.glance(30, -25, 8.0), d.road(10)), "UNRESPONSIVE", {}),
+    ("passenger look 6 s", lambda d: (d.glance(55, -5, 6.0, head_share=0.7), d.road(10)), "LONG_GLANCE", {}),
+    ("long stare at the centre stack 10 s (no return)", lambda d: (d.glance(30, -25, 10.0), d.road(10)), "UNRESPONSIVE", {}),
+    ("4-s looks with 1.5-s returns x 3 (no real return)", lambda d: [(d.glance(30, -25, 4.0), d.road(1.5)) for _ in range(3)], "UNRESPONSIVE", {}),
     ("prolonged off-road 20 s (side window)", lambda d: (d.glance(-50, 0, 20.0, head_share=0.8), d.road(10)), "UNRESPONSIVE", {}),
     ("eye closure 0.4 s x 20 (slow blinks)", lambda d: [(d.closure(0.4), d.road(5)) for _ in range(20)], None, {}),
     ("microsleep 1.5 s", lambda d: (d.closure(1.5), d.road(10)), "MICROSLEEP", {}),
