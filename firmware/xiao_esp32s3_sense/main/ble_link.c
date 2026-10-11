@@ -890,6 +890,26 @@ void ble_link_link_info(const ble_link_t *L, uint32_t now, int i, ble_link_info_
     info->queued = k->q_n + (k->ev_active && seq_lt(k->ev_next, L->next_seq) ? L->next_seq - k->ev_next : 0);
 }
 
+void ble_live_init(ble_live_t *b) { memset(b, 0, sizeof *b); }
+
+int ble_live_update(ble_live_t *b, double t, int eyes_closed)
+{
+    if (eyes_closed < 0) {
+        b->closed = 0;
+    } else if (eyes_closed && !b->closed) {
+        b->closed = 1;
+        b->close_t = t;
+    } else if (!eyes_closed && b->closed) {
+        b->closed = 0;
+        const double dur = t - b->close_t;
+        if (dur >= BLE_BLINK_MIN_S - 1e-9 && dur <= BLE_BLINK_MAX_S + 1e-9) {
+            b->have_blink = 1;
+            b->blink_t = t;
+        }
+    }
+    return b->have_blink && t - b->blink_t <= BLE_LIVE_S;
+}
+
 static uint8_t detail_code(int ev, const char *d)
 {
     if (!d) return BLE_DETAIL_NONE;

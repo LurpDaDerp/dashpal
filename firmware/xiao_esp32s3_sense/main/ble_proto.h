@@ -21,6 +21,20 @@ extern "C" {
 #define BLE_INFO_LEN 14
 #define BLE_INFO_VERSION 1
 
+/* GATT UUIDs: d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10 (docs/BLE_PROTOCOL.md section 2).  The 16 bytes in
+ * the little-endian order NimBLE's BLE_UUID128_INIT takes (the big-endian text reversed), xxxx = hi lo. */
+#define BLE_UUID_SVC 0x0001        /* the DashPal service: advertised while the pairing window is closed */
+#define BLE_UUID_PAIRING 0x00f0    /* the pairing service (no characteristics): advertised while it is open */
+#define BLE_UUID_INFO 0x0002
+#define BLE_UUID_IDENTIFY 0x0003
+#define BLE_UUID_TX 0x0004
+#define BLE_UUID_RX 0x0005
+#define BLE_DASHPAL_UUID_BYTES(short_id)                                                                       \
+    0x10, 0x2b, 0x7d, 0x5a, 0x6e, 0x0c, 0x21, 0x9f, 0x8a, 0x4c, 0x3e, 0x7b, (uint8_t)((short_id) & 0xff), \
+        (uint8_t)((short_id) >> 8), 0xa1, 0xd5
+/* the same bytes into out (host tests) */
+void ble_uuid128_le(uint16_t short_id, uint8_t out[16]);
+
 /* frame types: dashcam -> phone (TX) below 0x80, phone -> dashcam (RX) from 0x80 */
 enum {
     BLE_HELLO = 0x01,

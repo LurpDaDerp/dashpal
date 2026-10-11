@@ -151,6 +151,12 @@ int ble_unpack(const uint8_t *buf, size_t len, int dir, int *type, int64_t vals[
     return BLE_OK;
 }
 
+void ble_uuid128_le(uint16_t short_id, uint8_t out[16])
+{
+    const uint8_t b[16] = {BLE_DASHPAL_UUID_BYTES(short_id)};
+    memcpy(out, b, sizeof b);
+}
+
 void ble_info_pack(const ble_info_t *info, uint8_t out[BLE_INFO_LEN])
 {
     out[0] = info->ver;

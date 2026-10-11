@@ -1183,6 +1183,38 @@ class Robustness(unittest.TestCase):
         self.assertEqual((r.ev, r.t_ms), (31, 0))
         self.assertEqual(L.ble_link_make_event(-1, 0, 0, b"", 1.0, 1.0, 0.0).ev, 255)
 
+    def test_live_blink(self):
+        L = lib()
+
+        class Live(ctypes.Structure):
+            _fields_ = [("closed", ctypes.c_int), ("have_blink", ctypes.c_int), ("close_t", ctypes.c_double), ("blink_t", ctypes.c_double)]
+
+        L.ble_live_init.argtypes = [ctypes.POINTER(Live)]
+        L.ble_live_update.argtypes = [ctypes.POINTER(Live), ctypes.c_double, ctypes.c_int]
+        L.ble_live_update.restype = ctypes.c_int
+
+        def feed(closures, until, fps=20.0, gap=None):
+            # closures: (start_s, duration_s); returns the live flag at every frame time
+            b = Live()
+            L.ble_live_init(ctypes.byref(b))
+            out = []
+            for k in range(int(until * fps)):
+                t = k / fps
+                closed = any(s <= t < s + d for s, d in closures)
+                face = -1 if gap and gap[0] <= t < gap[1] else int(closed)
+                out.append((t, L.ble_live_update(ctypes.byref(b), t, face)))
+            return out
+
+        live = dict(feed([(5.0, 0.2)], 70.0))
+        self.assertEqual(live[4.95], 0)
+        self.assertEqual(live[5.2], 1)                              # the blink ends: live
+        self.assertEqual(live[65.2], 1)
+        self.assertEqual(live[65.25], 0)                            # 60 s later: no longer live
+        self.assertFalse(any(v for _, v in feed([(5.0, 0.05)], 10.0)))     # too short (a single noisy frame)
+        self.assertFalse(any(v for _, v in feed([(5.0, 1.5)], 10.0)))      # too long: eyes closed, not a blink
+        self.assertTrue(feed([(5.0, 0.5)], 10.0)[-1][1])                   # the limits are inclusive
+        self.assertFalse(any(v for _, v in feed([(5.0, 0.3)], 10.0, gap=(5.1, 5.25))))   # the face left mid-closure
+
     def test_randomized_gate_safety(self):
         """Whatever the phones do, the buzzer is silent for an active alert only while it is a tier-2 alert, the phone
         holds the lease, and either the phone confirmed this alert (and has not taken it back) or its acknowledgement

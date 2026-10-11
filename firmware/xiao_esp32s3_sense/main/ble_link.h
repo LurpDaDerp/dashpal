@@ -203,6 +203,20 @@ void ble_link_link_info(const ble_link_t *L, uint32_t now, int i, ble_link_info_
 /* 1 when conn is an authorized link (IDENTIFY writes, TX reads) */
 int ble_link_authorized(const ble_link_t *L, uint16_t conn);
 
+/* STATUS "live" (bit 6): a blink - an eye closure of BLE_BLINK_MIN_S..BLE_BLINK_MAX_S - seen in the last
+ * BLE_LIVE_S (a real face in front of the camera, not a photo).  Fed every frame. */
+#define BLE_BLINK_MIN_S 0.1
+#define BLE_BLINK_MAX_S 0.5
+#define BLE_LIVE_S 60.0
+typedef struct {
+    int closed, have_blink;
+    double close_t, blink_t;
+} ble_live_t;
+void ble_live_init(ble_live_t *b);
+/* t: the frame's time (s); eyes_closed: the engine's output (1 closed, 0 open, < 0 no face: a closure in
+ * progress is dropped).  Returns 1 while a blink was seen in the last BLE_LIVE_S. */
+int ble_live_update(ble_live_t *b, double t, int eyes_closed);
+
 /* An engine event as a ring record: type, tier (0-3), audible, the engine's detail text, the times
  * (s) and the value. */
 ble_event_rec_t ble_link_make_event(int ev, int tier, int audible, const char *detail, double t_s, double t_start_s, double value);

@@ -273,6 +273,18 @@ class Codec(unittest.TestCase):
         self.assertEqual(raw[-3:-1], b"\xff\xff")
         self.assertEqual(raw[-1], 0)   # rsv
 
+    def test_uuids(self):
+        import uuid
+        self.lib.ble_uuid128_le.argtypes = [ctypes.c_uint16, ctypes.c_char_p]
+        doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()
+        for short in (0x0001, 0x00F0, 0x0002, 0x0003, 0x0004, 0x0005):
+            with self.subTest(short=hex(short)):
+                text = f"d5a1{short:04x}-7b3e-4c8a-9f21-0c6e5a7d2b10"
+                self.assertIn(text, doc)
+                buf = ctypes.create_string_buffer(16)
+                self.lib.ble_uuid128_le(short, buf)
+                self.assertEqual(buf.raw, bytes(reversed(uuid.UUID(text).bytes)))   # NimBLE: little-endian
+
     def test_info(self):
         for v in VECTORS["info"]["valid"]:
             with self.subTest(v["desc"]):
