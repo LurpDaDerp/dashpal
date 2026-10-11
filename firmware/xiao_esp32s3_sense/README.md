@@ -347,7 +347,7 @@ config.json                     your settings (only what differs from the defaul
 dms/trip_0012/                  one folder per power-up / wake
     trip.json                   firmware, reset reason (BROWNOUT after a crank dip), settings applied / rejected
     events.jsonl                every event: type, time, tier, logical alert request; uptime, unix=-1 (no wall clock)
-    features.csv, .csv.1, …     the per-frame features (≤ 10 Hz), 64 KB segments, the newest 4 kept per trip
+    features.csv, .csv.1, …     the per-frame features (≤ 5 Hz, log.feature_rate_hz), 64 KB segments, the newest 4 kept per trip
     summary.json                counts per event type, longest glance, eyes-off-road share,
                                 mirror checks per minute, attention score (rewritten every minute)
     clip_0003_LONG_GLANCE.mjpg  10 s before + 5 s after a warning / critical alert (320x240 JPEGs at

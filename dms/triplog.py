@@ -1,4 +1,4 @@
-"""Trip logging (spec "Log every feature record (downsampled to 10 Hz) plus every event").
+"""Trip logging (spec "Log every feature record (downsampled) plus every event"; 5 Hz by default).
 
 ``TripLogger`` writes ``features.csv`` (the replayable ``FrameInput`` rows, at most
 ``log.feature_rate_hz``), ``events.jsonl`` (every event with its tier and whether it sounded)

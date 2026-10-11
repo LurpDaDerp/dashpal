@@ -26,7 +26,7 @@ static const char *const FIELDS[] = {
 void trip_log_open(int log_features, double feature_rate_hz, const char *boot_json)
 {
     s_log_features = log_features;
-    s_rate_hz = feature_rate_hz > 0 ? feature_rate_hz : 10.0;
+    s_rate_hz = feature_rate_hz > 0 ? feature_rate_hz : 5.0;
     s_events = storage_log_open("events.jsonl");
     storage_log_set_limits(s_events, 1.0f, 0, NULL);   /* rare and precious: on the flash within a second, never dropped */
     if (log_features) {

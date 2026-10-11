@@ -322,7 +322,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->alerts.warmup_s = 60.0;
     cfg->alerts.shadow_mode = 0.0;
     cfg->alerts.calib_done_beep = 0.0;
-    cfg->log.feature_rate_hz = 10.0;
+    cfg->log.feature_rate_hz = 5.0;
     cfg->log.fatigue_timeline_s = 60.0;
     cfg->n_zones = 10;
     strcpy(cfg->zones[0].name, "ROAD_CENTRE");

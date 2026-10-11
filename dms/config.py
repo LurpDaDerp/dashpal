@@ -513,7 +513,7 @@ class AlertConfig:
 
 @dataclass
 class LogConfig:
-    feature_rate_hz: float = 10.0          # feature records logged at most this often
+    feature_rate_hz: float = 5.0           # feature records logged at most this often (the device: core 0 time, flash writes)
     fatigue_timeline_s: float = 60.0
 
 
