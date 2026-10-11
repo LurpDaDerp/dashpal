@@ -6,31 +6,44 @@ landmarks, flags prolonged looks away, eye closures, a handheld phone at the ear
 indicators from blinks, yawns and head nods, and sounds them on the buzzer. No GPS, IMU, external light, external LED, microphone
 input, or microSD card is needed or used.
 
-The per-drive calibration, zone rules, fatigue scoring, event logs and clips are retained;
-firmware 3.x runs compact face, eye (with an eye-closure head), gaze and phone-at-ear networks distilled for the board
-([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)). The camera-only deployment uses the engine's existing unknown-context policy:
-a **3-second default look-away budget**, no vehicle-turn adjustment, and no wall-clock night
-weighting. The legacy `vehicle.assumed_speed_kmh=50` setting selects that policy; it is neither
-a measured nor an inferred speed. Monitoring runs whenever the device is powered, including
-while parked. A missing face does not put the device to sleep.
+The firmware runs compact face, eye (with an eye-closure head), gaze and phone-at-ear networks
+distilled for the board ([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)), a per-drive
+calibration, zone rules, fatigue scoring, event logs and clips.  Without a speed source it uses a
+fixed camera-only policy: a **3.5-second look-away budget** (`distraction.buffer_unknown_s`), no
+low-speed suppression, no vehicle-turn adjustment and no night weighting
+(`vehicle.assumed_speed_kmh` = 50 selects that policy; it is neither a measured nor an inferred
+speed).  Monitoring runs whenever the device is powered, including while parked; a missing face
+does not put the device to sleep.
+
+**Bluetooth: the RoadWise phone app (DashPal link, optional).**  A paired phone that records a drive
+plays the alerts while it confirms each one within 750 ms (otherwise the buzzer plays it; critical
+alerts always sound on the buzzer too), receives every event, and sends its GPS speed and local
+time: the engine then uses the speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h),
+the speed gates (warnings from 20 km/h, critical alerts from 10 km/h) and the night factor.
+Protocol: [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md).
 
 ```
 camera → face + 478 landmarks → gaze network + head / eye / mouth features
        → quality → calibration → zones → distraction / drowsiness / fatigue
-       → KY-012 buzzer + built-in LED + USB event output + on-board event logs and clips
+       → KY-012 buzzer (or the linked phone) + built-in LED + USB event output + on-board logs and clips
 ```
 
-The buzzer sounds each alert tier with its own rhythm (advisory one beep, warning a double beep
-every second, critical fast beeping that speeds up), and the built-in LED is solid while an alert
-sounds. Wiring and sounds: [`PERIPHERALS.md`](firmware/xiao_esp32s3_sense/PERIPHERALS.md). The portable Python/C engine still accepts historical vehicle-context fields for research
-replays; the deployed firmware and live Python camera frontend supply no vehicle sensors.
+The buzzer sounds each kind of alert with its own rhythm (looking away, drowsy, eyes closed / no
+response escalating every 2 s, no face, unsafe behaviour; or one rhythm per tier), and the built-in
+LED is solid while an alert sounds. Wiring and sounds:
+[`PERIPHERALS.md`](firmware/xiao_esp32s3_sense/PERIPHERALS.md).  The portable Python/C engine also
+accepts yaw-rate context for research replays; the firmware never has a yaw rate, and its speed and
+local time come only from a linked phone.
 
 **→ Hardware installation and flashing: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md).**
 Only the Sense board with its camera and USB power/data cable are needed. Models, settings, logs
 and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`.
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
-**Frame rate, measured on the board (firmware 3.2): 16.9–17.9 frames per second** (mean 17.5)
+**Frame rate (firmware 3.3): about 20 frames per second with a face tracked, estimated and not
+measured on the board** (projected from the last board measurement and host timings of 3.3's crop
+split, gaze network on every 2nd frame and image-statistics loop; the camera's 20.8 fps is the
+ceiling).  **Measured on the board (firmware 3.2): 16.9–17.9 frames per second** (mean 17.5)
 with a face tracked and every model running (16.1–17.9 while the USB viewer streams, which then
 updates only every ~10 s; firmware 2.x ran 0.07–0.1).  **Gaze accuracy: 5.11° mean angular error**
 on every tracked frame of the 7 held-out Look Both Ways drivers (the 3.0 gaze network: 5.96° on the
@@ -65,7 +78,7 @@ and every audible alert on labelled off-road gaze (including the Subject03_1 gla
 | `models/` | the ONNX gaze network, the MediaPipe models (PC) |
 | `tools/` | `dms_device.py` (the dashcam over USB: settings, log / clip download, the live camera viewer with `driver_screen.py`), `lbw_replay_eval.py`, `scenario_battery.py`, `replay_csv.py`, `signature_eval.py`, `gen_config_header.py`, model / firmware tooling |
 | `tests/` | rule edges (`test_engine.py`), front end, Python↔C parity, firmware helpers |
-| `docs/` | `DESIGN.md`, `MCU_MODELS.md` (MediaPipe on the MCU), `review_optimization.md` (firmware speed), `research/` |
+| `docs/` | `DESIGN.md`, `BLE_PROTOCOL.md` (the DashPal Bluetooth link), `COMPACT_PIPELINE.md` (the board's models and frame rate), `MCU_MODELS.md` (MediaPipe on the MCU), `review_optimization.md` (firmware speed), `research/` |
 
 ## Where it lives: Windows drive, two Python environments
 
@@ -123,15 +136,15 @@ monitor = DriverMonitor(DmsConfig.from_json("config.json"))
 out = monitor.process(landmark_frame)          # EngineOutput: zone, buffer, openness, fatigue, sound, events
 ```
 
-## Historical reference measurements (details in docs/DESIGN.md §8)
+## Reference measurements (details in docs/DESIGN.md §8)
 
 | | |
 |---|---|
-| rule edges + edge cases (2.99 / 3.01-s glances, mirror grace, blink hold-through, looking down vs closed, calibration edge cases, …) | 59 + 27 tests pass |
-| Look Both Ways, 75 sessions / 28 attentive drivers / 7.55 h: detection ready | 75 / 75, median 46 s after the face appears, ≤ 60 s guaranteed (a tentative, conservatively used centre at 55 s; 73 / 75 by the clock, the other 2 are recording gaps over the deadline; before 3.1: 83 s, none); centre 0.61° median from the oracle |
-| … audible alerts per hour at an assumed 50 km/h / 30 km/h (LBW records no speed) | 1.86 / 0.66 (before 3.1: 2.25 / 0.66), of which engine errors (labelled gaze on the road) 0.40 / 0.13 — the spec's nuisance target is < 0.5 |
-| 100-Driver looking-down clips raising a closure alert (engine 3.1) | 3 % (before: 34 %); texting 10-14 % (29-31 %); sleep clips 63 % (61 %) - with esp-eyestate's eye-closure head: 0 %, 0 %, sleep 80 % (held-out drivers 0 %, 0 %, 79 %) |
-| staged scenarios (29 behaviours) | 29 / 29 at 5–30 fps (8, 15 and 20 included); long events only at ≤ 0.5 fps |
+| rule edges + edge cases (3.49 / 3.51-s glances, mirror grace, D4 through short returns, the speed context, blink hold-through, looking down vs closed, calibration edge cases, …) | 81 + 27 tests pass |
+| Look Both Ways, 75 sessions / 28 attentive drivers / 7.55 h: detection ready | 75 / 75, median 46 s after the face appears, ≤ 60 s guaranteed (a tentative, conservatively used centre at 55 s; 73 / 75 by the clock, the other 2 are recording gaps over the deadline); centre 0.61° median from the oracle |
+| … audible alerts per hour without a speed source / at a known 50 km/h / at a known 30 km/h (LBW records no speed: a constant stand-in) | 1.06 / 1.06 / 0.80; without a speed source 2 of the 8 are engine errors (the labelled gaze was on the road), 0.26 / h — the spec's nuisance target is < 0.5 |
+| 100-Driver looking-down clips raising a closure alert | 3 %, texting 10-14 %, sleep clips 63 % with landmarks only; with esp-eyestate's eye-closure head (as on the board): 0 %, 0 %, sleep 80 % (held-out drivers 0 %, 0 %, 79 %) |
+| staged scenarios (30 behaviours) | 30 / 30 at 5–30 fps (8, 15 and 20 included; also with the gaze network on every 2nd frame); long events only at ≤ 0.5 fps |
 | face-shape signature (driver change after a stop) | AUC 0.976 on 28 LBW drivers |
 | Python ↔ C engine parity | identical events at identical frames (`tests/test_c_core_parity.py`) |
 
