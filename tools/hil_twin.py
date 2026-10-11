@@ -48,6 +48,7 @@ CORE = ROOT / "firmware/components/dms_core"
 PRESENCE_MIN = 0.5
 SCORE_CLIP = 100.0
 BEHAVIOR_MARGIN_Q = 32          # device.behavior_margin_q's default (app_config.h APP_BEHAVIOR_MARGIN_Q)
+GAZE_EVERY_N = 2                # device.gaze_every_n's default (app_config.h APP_GAZE_EVERY_N_FRAMES)
 HOST_C = ["hil_proto.c", "image_quality.c", "egaze.c", "glue/mp_glue.c", "glue/det_compact.c", "bhv_preproc.c", "bhv_rule.c"]
 
 
@@ -332,7 +333,7 @@ class HostBackend:
 class TwinDevice:
     """Pipeline + back end: one frame -> the device's result dict (MockDevice processor)."""
 
-    def __init__(self, focal_scale: float, overrides: dict[str, float] | None = None, gaze_every_n: int = 1, send_landmarks: bool = True,
+    def __init__(self, focal_scale: float, overrides: dict[str, float] | None = None, gaze_every_n: int = GAZE_EVERY_N, send_landmarks: bool = True,
                  behavior_margin_q: int = BEHAVIOR_MARGIN_Q):
         self.pipe = TwinPipeline()
         self.back = HostBackend(focal_scale, overrides, behavior_margin_q=behavior_margin_q)

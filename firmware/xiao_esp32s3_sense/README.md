@@ -161,7 +161,7 @@ refused. Device settings:
 
 | `device.` setting | default | meaning |
 |---|---|---|
-| `gaze_every_n` | 1 | run the gaze network on every Nth frame (the landmark rules — eyes, head, mouth — run on every frame) |
+| `gaze_every_n` | 2 | run the gaze network on every Nth frame, counted from the first after an engine reset (in between the front end reuses the last gaze with its age; the landmark rules — eyes, head, mouth — run on every frame) |
 | `redetect_every_n` | 1 | face detector cadence: 1 = every frame (validated), N = landmark tracking with a re-detection every N frames |
 | `overheat_c` / `overheat_clear_c` | 80 / 70 | pause processing when the chip is this hot (parked in the sun) |
 | `clips`, `clip_pre_s`, `clip_post_s` | on, 10, 5 | dashcam clips around every warning / critical alert |

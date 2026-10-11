@@ -96,11 +96,33 @@ SCENARIOS = [
 ]
 
 
-def run_one(builder, fps: float, seed: int, kw: dict):
+def hold_gaze(frames, every_n: int) -> None:
+    """The firmware's gaze cadence (device.gaze_every_n) on engine inputs, in place: the gaze network runs on
+    every Nth frame (counted from the first, faces or not: main.cpp, tools/hil_twin.py), and a face frame in
+    between reuses the last gaze with its age (dms_frontend.c: has_gaze / t_gaze outlive a lost face)."""
+
+    if every_n <= 1:
+        return
+    last = None                      # (yaw, pitch, t) of the last gaze the network produced
+    for i, x in enumerate(frames):
+        if not x.face:
+            continue
+        if i % every_n == 0 and math.isfinite(x.gaze_yaw) and math.isfinite(x.gaze_pitch):
+            last = (x.gaze_yaw, x.gaze_pitch, x.t - x.gaze_age)
+        elif i % every_n != 0:
+            if last is None:
+                x.gaze_yaw = x.gaze_pitch = math.nan
+                x.gaze_age = 0.0
+            else:
+                x.gaze_yaw, x.gaze_pitch, x.gaze_age = last[0], last[1], x.t - last[2]
+
+
+def run_one(builder, fps: float, seed: int, kw: dict, gaze_every_n: int = 1):
     d = Driver(fps=fps, seed=seed, **kw)
     d.road(80)
     t0 = d.t
     builder(d)
+    hold_gaze(d.frames, gaze_every_n)
     core, outs = run(d.frames)
     return [e for e in events(outs) if e.t >= t0]
 
@@ -108,13 +130,15 @@ def run_one(builder, fps: float, seed: int, kw: dict):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "artifacts" / "scenario_battery.json")
+    ap.add_argument("--gaze-every-n", type=int, default=1,
+                    help="the gaze network on every Nth frame, the last gaze reused in between (the firmware's device.gaze_every_n)")
     args = ap.parse_args()
     table = []
     for name, builder, expected, kw in SCENARIOS:
         want = expected if isinstance(expected, tuple) else ((expected,) if expected else ())
         row = {"scenario": name, "expected": " / ".join(want) or "no audible alert", "fps": {}}
         for fps in FPS:
-            evs = run_one(builder, fps, 7, kw)
+            evs = run_one(builder, fps, 7, kw, args.gaze_every_n)
             audible = sorted({e.type.value for e in evs if e.audible})
             ok = not audible if not want else any(e.type.value in want and (e.audible or tier_of(e.type) == Tier.LOG) for e in evs)
             row["fps"][str(fps)] = {"pass": ok, "audible": audible}

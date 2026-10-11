@@ -58,8 +58,11 @@
 
 /* --- scheduling --- */
 /* run the gaze model every Nth landmark frame (the engine holds the last gaze with its age); 1 = every
- * frame (egaze: ~10 ms of core 0 per frame) */
-#define APP_GAZE_EVERY_N_FRAMES 1
+ * frame.  2: about 10 gaze readings a second at 20 fps, each at most one frame (~50 ms) old - the
+ * gaze rules work in seconds - and half of the gaze model's ~27 ms per frame off core 0, which then
+ * keeps up with the camera.  The frames are counted from the first after a (HIL) engine reset, as the
+ * host twin (tools/hil_twin.py) counts them. */
+#define APP_GAZE_EVERY_N_FRAMES 2
 #define APP_REDETECT_EVERY_N_FRAMES 0  /* 0 = the face detector only acquires a face (MediaPipe VIDEO policy: the landmarks' presence
                                           output says when the track is lost); N > 0 = also after N tracked frames */
 /* the two eye models overlap: core 1 runs the right eye, a task on core 0 (above the back end and

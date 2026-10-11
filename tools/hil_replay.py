@@ -225,7 +225,8 @@ def _write_device_lines(out: Path, lines: list[dict], log: list[str]) -> None:
 def run_host(args, src: hf.Source) -> tuple[list[dict], dict]:
     from hil_twin import TwinDevice
 
-    twin = TwinDevice(src.geometry.focal_scale if args.geometry == "roi" else args.device_focal, parse_overrides(args.config_set))
+    twin = TwinDevice(src.geometry.focal_scale if args.geometry == "roi" else args.device_focal, parse_overrides(args.config_set),
+                      gaze_every_n=args.gaze_every_n)
     rows = []
     t0 = time.monotonic()
     for i, payload, frame in Producer(src, args.codec, args.jpeg_quality, not args.jpeg_420):
@@ -580,6 +581,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep-active", action="store_true", help="do not send 'hil stop' at the end")
     ap.add_argument("--mute", action="store_true", help="'mute' (shadow mode: buzzer silent) during the replay, 'unmute' after")
     ap.add_argument("--config-set", action="append", default=[], metavar="KEY=VALUE", help="--host: engine overrides (the device's config.json)")
+    ap.add_argument("--gaze-every-n", type=int, default=2,
+                    help="--host / --twin: the gaze network on every Nth frame (the device's device.gaze_every_n, default 2)")
     ap.add_argument("--label-glance-s", type=float, default=2.0)
     ap.add_argument("--echo-log", action="store_true", help="print the device's log lines")
     args = ap.parse_args(argv)
@@ -623,7 +626,8 @@ def main(argv: list[str] | None = None) -> int:
         proc = hp.fake_processor
         if args.twin:
             from hil_twin import TwinDevice
-            proc = TwinDevice(src.geometry.focal_scale if args.geometry == "roi" else args.device_focal, parse_overrides(args.config_set))
+            proc = TwinDevice(src.geometry.focal_scale if args.geometry == "roi" else args.device_focal, parse_overrides(args.config_set),
+                      gaze_every_n=args.gaze_every_n)
         mock = hp.MockDevice(dev_end, proc, faults)
         rows, info = run_link(args, src, host_end, mock)
         info["mock"] = {"engine_resets": mock.engine_resets, **mock.stats}

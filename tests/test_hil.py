@@ -430,13 +430,17 @@ class TestTwin(unittest.TestCase):
         except (ImportError, unittest.SkipTest) as exc:
             self.skipTest(f"twin unavailable: {exc}")
         frame = np.fromfile(ROOT / "firmware/xiao_esp32s3_sense/models/bench_face.rgb565", np.uint8).reshape(480, 640, 2)
-        twin = TwinDevice(hf.DEVICE_FOCAL)
+        twin = TwinDevice(hf.DEVICE_FOCAL)                       # device.gaze_every_n's default: the gaze network on every 2nd frame
         r0 = twin(frame, {"seq": 0, "t": 0.0, "first": 1})
         r1 = twin(frame, {"seq": 1, "t": 0.2, "first": 0})
+        r2 = twin(frame, {"seq": 2, "t": 0.4, "first": 0})
         self.assertEqual((r0["face"], r0["det"], r0["trk"]), (1, 1, 0))
         self.assertEqual((r1["face"], r1["det"], r1["trk"]), (1, 0, 1))
-        self.assertIsNotNone(r1["gv"])                           # egaze on the eye model's crops
-        self.assertAlmostEqual(float(np.linalg.norm(r1["gv"])), 1.0, places=3)
+        self.assertEqual([r["gaze_ran"] for r in (r0, r1, r2)], [1, 0, 1])   # frames 0, 2, ... from the replay's first
+        self.assertIsNone(r1["gv"])                              # in between: the last gaze, held by the front end
+        self.assertTrue(all(math.isfinite(v) for v in r1["g"]), r1["g"])
+        self.assertIsNotNone(r2["gv"])                           # egaze on the eye model's crops (tracked)
+        self.assertAlmostEqual(float(np.linalg.norm(r2["gv"])), 1.0, places=3)
         self.assertTrue(all(0.0 <= p < 0.2 for p in r1["cp"]), r1["cp"])   # eyes open: low P(closed)
         self.assertEqual(r0["bhv"][0], 1)                        # the phone-at-ear model's first run (frame 0) ...
         self.assertLess(r0["bhv"][1], 32)                        # ... below the strict margin (the device: 12 on this frame)

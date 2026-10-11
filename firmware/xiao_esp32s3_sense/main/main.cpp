@@ -848,6 +848,7 @@ static void pipeline_task(void *arg)
     frame_t *const frames = s_frames;
     const app_device_t *dev = &s_settings.device;
     uint32_t frame_index = 0;
+    uint32_t gaze_phase = 0;   /* frames since the last engine reset: device.gaze_every_n counts these (as the HIL twin does) */
     int slot = 0;
     int64_t last_grab = 0;
     int cam_fails = 0;
@@ -900,7 +901,10 @@ static void pipeline_task(void *arg)
         f->is_hil = hil ? 1 : 0;
         /* HIL: tracking and engine restart on a replay's first frame and on the first camera frame after one */
         f->reset_engine = hil ? f->hil.first : (s_hil_was_active ? 1 : 0);
-        if (f->reset_engine) s_pipeline_reset_req = true;   /* -> pipeline_reset() before this frame's landmarks */
+        if (f->reset_engine) {
+            s_pipeline_reset_req = true;   /* -> pipeline_reset() before this frame's landmarks */
+            gaze_phase = 0;
+        }
         s_hil_was_active = hil;
         slot = (slot + 1) % FRAME_SLOTS;
         f->cam = cam;
@@ -973,7 +977,8 @@ static void pipeline_task(void *arg)
         }
         /* stage 2 on core 0 (once it has finished the previous frame), while this task takes the
          * next frame's landmarks */
-        f->want_gaze = f->res.face && ((dev->gaze_every_n <= 1) || (frame_index % (uint32_t)dev->gaze_every_n == 0));
+        f->want_gaze = f->res.face && ((dev->gaze_every_n <= 1) || (gaze_phase % (uint32_t)dev->gaze_every_n == 0));
+        gaze_phase++;
         backend_submit(f);
         status_log_frame_done(frame_index++);
 
