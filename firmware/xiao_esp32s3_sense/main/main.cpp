@@ -69,7 +69,7 @@ static const char *TAG = "dms";
 #define BUZZER_FW_TXT "active"
 #define BUZZER_BANNER "KY-012 buzzer"
 #endif
-#define FIRMWARE_VERSION "dms-core 3.3 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0, compact detector, ~17.5 fps tracked; " BUZZER_BANNER ", Bluetooth link to the RoadWise app, on-board flash, USB viewer, HIL replay)"
+#define FIRMWARE_VERSION "dms-core 3.3 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0 every 2nd frame, compact detector, crop split across both cores; " BUZZER_BANNER ", Bluetooth link to the RoadWise app, on-board flash, USB viewer, HIL replay)"
 
 EXT_RAM_BSS_ATTR static app_settings_t s_settings;
 static dms_core_t *s_core = nullptr;

@@ -86,7 +86,7 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   bond store. Only authorized links get frames, the lease or commands.
 - A link that is not authorized 2 s after it connected is disconnected. Exception: a link that
   connected while the pairing window was open gets 30 s (time to bond), as long as the window stays
-  open. A link that becomes encrypted without a bond is disconnected at once.
+  open.
 - A new bond made while the window is closed is deleted and the link is disconnected.
 - Repeat pairing (the phone lost its keys) is allowed only inside the window: the old bond is
   deleted and the pairing retried. Outside the window the repeat request is ignored, so the phone
@@ -318,8 +318,8 @@ requested. Inside it the alert may change sound, tier or level.
     and goes out with `route = 0`.
   - A confirmed tier-2 alert still active 3 s after its confirm: the buzzer joins (ALERT_FALLBACK
     cause 4; the phone keeps playing). The buzzer then stays on for the rest of the episode.
-- `buzzer_too` (from the primary's STATE): the buzzer always plays as well; ALERT is still
-  `route = 1`.
+- `buzzer_too` (from the primary's STATE): the buzzer always plays as well, warnings and one-shots
+  alike (a one-shot at once, never again at fallback); ALERT is still `route = 1`.
 - No lease: the buzzer plays at once; ALERT `route = 0` to every synced link.
 - Other synced links always get the same ALERT with `route = 0`.
 - **One-shots** (advisories): with a valid lease, outside a fallen-back episode, the sound is held
