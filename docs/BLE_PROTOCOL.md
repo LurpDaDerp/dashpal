@@ -228,7 +228,7 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   Replay happens only on RESUME (or after a hello, section 5).
 - ALERT_ACK `outcome`: 1 playing, 0 cannot (any other value counts as 0). The phone answers every
   `route = 1` ALERT at once with 1 or 0, and sends 0 later if playback fails or is interrupted.
-  A new `route = 1` ALERT the phone handles more than 1 s after its `uptime_ms` (by the boot's
+  A new `route = 1` ALERT the phone handles more than 750 ms after its `uptime_ms` (by the boot's
   clock offset; the phone's app woke late, past the ACK deadline) gets ALERT_ACK(0) and is shown
   without sound, so a one-shot never sounds on both the phone and the buzzer.
   The dashcam accepts an ALERT_ACK only from the link the alert was routed to.
