@@ -157,15 +157,19 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   | 6 | FATIGUE_DROWSY | 17 | GAZE_CONCENTRATION | 28 | NUISANCE_TAG |
   | 7 | FATIGUE_SEVERE | 18 | NO_SCANNING | 29 | MONITORING_RESTORED |
   | 8 | FATIGUE_EARLY | 19 | FATIGUE_LEVEL | 30 | PHONE_HANDHELD |
-  | 9 | PHONE_PATTERN | 20 | CALIBRATED | | |
+  | 9 | PHONE_PATTERN | 20 | CALIBRATED | 31 | CRITICAL_STAND_DOWN |
   | 10 | REPEATED_DISTRACTION | 21 | CALIBRATION_LOW_CONFIDENCE | | |
 
+  31 CRITICAL_STAND_DOWN is tier 0 (log only, never audible, never scored): a critical alert stopped
+  because the face had been gone `alerts.face_gone_stop_s` (30 s) with no known speed >= 10 km/h
+  (the driver left the car); `value` = seconds gone, the condition start = when the face went.
   The phone stores an unknown id as `UNKNOWN_<n>` and never scores it.
 - EVENT `tier_aud`: bits 0-1 = tier (0 log, 1 advisory, 2 warning, 3 critical), bit 7 = `audible`
   (the engine would sound it; independent of mute, shadow mode and routing).
 - EVENT `detail`: 0 none. UNRESPONSIVE: 1 `no_return` (D4, no return after a distraction warning),
   2 `eyes_closed`, 3 `no_return_critical` (F3, no return after a critical alert). MICROSLEEP: 4
-  `nod`. Any other engine detail text is sent as 0.
+  `nod`. CRITICAL_STAND_DOWN: 5 `face_gone`. Any other engine detail text (or one of these texts on
+  another event) is sent as 0.
 - EVENT `value_x10` = the engine event's `value` x 10, rounded, clamped to the i16 range (NaN = 0).
 - STATUS `state`: 0 booting, 1 no_face, 2 calibrating, 3 monitoring, 4 limited, 5 paused (overheat,
   camera preview, bench, HIL replay, camcheck, replay frame), 6 camera_error (runtime camera failure).

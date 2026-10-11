@@ -158,6 +158,21 @@ class Vectors(unittest.TestCase):
         self.assertEqual(min(v["fields"]["temp_c"] for v in VECTORS["valid"] if v["type"] == "STATUS"), -128)
         self.assertEqual(max(v["fields"]["epoch_ms"] for v in VECTORS["valid"] if v["type"] == "TIME_PING"), 2 ** 53 - 1)
         self.assertEqual({v["fields"]["op"] for v in VECTORS["valid"] if v["type"] == "COMMAND"}, set(range(1, 8)))
+        self.assertEqual({v["fields"]["detail"] for v in VECTORS["valid"] if v["type"] == "EVENT"}, set(range(0, 6)))
+
+    def test_event_ids_match_the_engine(self):
+        """The doc's ev table is the engine's EventType order (dms/alerts.py), every id listed once."""
+        from dms.alerts import EventType
+        doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()
+        table = {}
+        for line in doc.splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if line.strip().startswith("| ") and len(cells) == 6 and cells[0].isdigit():
+                for i in range(0, 6, 2):
+                    if cells[i]:
+                        self.assertNotIn(int(cells[i]), table)
+                        table[int(cells[i])] = cells[i + 1]
+        self.assertEqual(table, {i: e.name for i, e in enumerate(EventType)})
 
     def test_schema_matches_the_spec_doc(self):
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()

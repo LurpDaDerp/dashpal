@@ -6,6 +6,7 @@
 
 #define EV_MICROSLEEP 0     /* dms/alerts.py EventType order (frozen) */
 #define EV_UNRESPONSIVE 2
+#define EV_CRITICAL_STAND_DOWN 31
 
 /* ALERT frame byte offsets (ble_proto.c layout: [type][ver][alert_id u16][sound][tier][level][mode][route]...) */
 #define ALERT_ROUTE_BYTE 8
@@ -919,6 +920,7 @@ static uint8_t detail_code(int ev, const char *d)
         if (!strcmp(d, "no_return_critical")) return BLE_DETAIL_NO_RETURN_CRITICAL;
     }
     if (ev == EV_MICROSLEEP && !strcmp(d, "nod")) return BLE_DETAIL_NOD;
+    if (ev == EV_CRITICAL_STAND_DOWN && !strcmp(d, "face_gone")) return BLE_DETAIL_FACE_GONE;
     return BLE_DETAIL_NONE;
 }
 

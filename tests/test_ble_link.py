@@ -1172,6 +1172,10 @@ class Robustness(unittest.TestCase):
             self.assertEqual(L.ble_link_make_event(2, 3, 1, det, 1.0, 1.0, 0.0).detail, code)
         self.assertEqual(L.ble_link_make_event(0, 3, 1, b"nod", 1.0, 1.0, 0.0).detail, 4)
         self.assertEqual(L.ble_link_make_event(3, 2, 1, b"nod", 1.0, 1.0, 0.0).detail, 0)    # "nod" only for MICROSLEEP
+        r = L.ble_link_make_event(31, 0, 0, b"face_gone", 760.0, 730.0, 30.0)      # CRITICAL_STAND_DOWN: log-only
+        self.assertEqual((r.ev, r.tier_aud, r.detail, r.t_ms, r.dur_ds, r.value_x10), (31, 0, 5, 760000, 300, 300))
+        self.assertEqual(L.ble_link_make_event(2, 3, 1, b"face_gone", 1.0, 1.0, 0.0).detail, 0)   # "face_gone" only for ev 31
+        self.assertEqual(L.ble_link_make_event(31, 0, 0, b"no_return", 1.0, 1.0, 0.0).detail, 0)
         self.assertEqual(L.ble_link_make_event(2, 3, 1, None, 1.0, 1.0, 0.0).detail, 0)
         r = L.ble_link_make_event(3, 2, 0, b"", 0.0005, 0.0, -1e9)
         self.assertEqual((r.tier_aud, r.t_ms, r.value_x10), (2, 1, -32768))
