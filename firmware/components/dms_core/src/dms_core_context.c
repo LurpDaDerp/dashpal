@@ -1,5 +1,6 @@
-/* dms-core vehicle context: the twin of dms/context.py (speed gates, straight driving, junction
- * turns / curves that extend the forward road, lane-change pulses, drive time, night). */
+/* dms-core vehicle context: the twin of dms/context.py (speed gates with the alert_ok hysteresis and
+ * the known-stop flag, straight driving, junction turns / curves that extend the forward road,
+ * lane-change pulses, drive time, night). */
 #include "dms_core_internal.h"
 
 #define C_ (cfg->context)
@@ -25,10 +26,21 @@ void dms_context_update(dms_context_t *s, const dms_config_t *cfg, double t, dou
         s->speed_kmh = assumed >= 0.0 ? assumed : 0.0;
     }
     double v = s->speed_kmh;
-    s->alert_ok = v >= C_.alert_min_speed_kmh;
+    if (v >= C_.alert_min_speed_kmh) {
+        s->alert_ok = 1;
+        s->alert_low_s = 0.0;
+    } else if (s->alert_ok) {
+        s->alert_low_s = v < C_.alert_off_kmh ? s->alert_low_s + dt : 0.0;
+        if (s->alert_low_s >= C_.alert_off_hold_s) {
+            s->alert_ok = 0;
+            s->alert_low_s = 0.0;
+        }
+    }
     s->critical_ok = v >= C_.critical_min_speed_kmh;
     s->highway = v >= C_.highway_speed_kmh;
     s->stationary = v < C_.stationary_kmh;
+    s->stop_s = s->speed_known && s->stationary ? s->stop_s + dt : 0.0;
+    s->stopped = s->speed_known && s->stationary && s->stop_s >= C_.stop_hold_s;
     s->trip_s += dt;
     if (s->alert_ok) s->drive_s += dt;
     s->local_min = local_min;

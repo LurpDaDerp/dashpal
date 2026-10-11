@@ -177,7 +177,7 @@ def build_shoulder_check() -> Stream:
     d = calibrated_driver()
     for k in range(10):                       # 0.1 s head swing at > 100 deg/s
         d.frame(-7.5 * (k + 1), 0, head=(-7.0 * (k + 1), 0))
-    d.glance(-75, 0, 2.9 - 0.1, head_share=0.8)
+    d.glance(-75, 0, 3.4 - 0.1, head_share=0.8)   # 3.4 s far lateral: past the 2.8-s far budget, inside 1.5 s grace + 2.8
     d.road(8.0)
     return _stream(d)
 
@@ -186,7 +186,7 @@ def build_blink_hold_through() -> Stream:
     d = calibrated_driver()
     d.glance(30, -25, 1.8)
     d.hold(0.3, yaw_p=30, pitch=-25, openness=0.02)
-    d.glance(30, -25, 1.0)
+    d.glance(30, -25, 1.6)
     d.road(5)
     d.hold(0.3, openness=0.02)
     d.road(5)
@@ -195,20 +195,31 @@ def build_blink_hold_through() -> Stream:
 
 def build_short_return() -> Stream:
     d = calibrated_driver()
-    d.glance(30, -25, 1.6)
+    d.glance(30, -25, 2.0)
     d.hold(0.05)                          # 50 ms on the road: an artefact
-    d.glance(30, -25, 1.5)
+    d.glance(30, -25, 2.0)
     d.road(5)
     return _stream(d)
 
 
 def build_rearm() -> Stream:
     d = calibrated_driver()
-    d.glance(30, -25, 3.3)
-    d.road(1.2)                           # refills to ~1.1 s of 3: < 50 %
+    d.glance(30, -25, 3.8)
+    d.road(1.2)                           # refills to ~1.1 s of 3.5: < 50 %
     d.glance(30, -25, 1.5)                # empties again, no second alert
     d.road(3.0)                           # >= 50 %
-    d.glance(30, -25, 3.2)
+    d.glance(30, -25, 3.2)                # the second LONG_GLANCE, ~9 s after the first: logged without sound
+    d.road(5)
+    return _stream(d)
+
+
+def build_realert(road_s: float) -> Stream:
+    """Two 4-s infotainment glances at 60 km/h with ``road_s`` on the road between: the second LONG_GLANCE
+    comes road_s + 4 s after the first (quiet within distraction.realert_min_s, 15 s)."""
+    d = calibrated_driver()
+    d.glance(30, -25, 4.0)
+    d.road(road_s)
+    d.glance(30, -25, 4.0)
     d.road(5)
     return _stream(d)
 
@@ -245,6 +256,44 @@ def build_glance_then_road(seconds: float, road_s: float, cfg: DmsConfig | None 
     return _stream(d, cfg)
 
 
+def build_vats_after_glance() -> Stream:
+    """35 km/h (6-s budget): a 6.5-s look sounds a LONG_GLANCE; 2.5 s on the road (D4 cancelled), then short
+    looks: VATS (10 s of non-driving gaze in 30 s) comes 13 s after the LONG_GLANCE - logged without sound - and
+    the driver keeps looking away: D4 from the quiet VATS."""
+    d = calibrated_driver(speed=35.0)
+    d.glance(30, -25, 6.5, speed=35.0)
+    d.road(2.5, speed=35.0)
+    d.glance(30, -25, 2.0, speed=35.0)
+    d.road(0.5, speed=35.0)
+    d.glance(30, -25, 7.5, speed=35.0)
+    d.road(5, speed=35.0)
+    return _stream(d)
+
+
+def build_glance_train(n: int = 3, look_s: float = 4.0, return_s: float = 1.5, speed: float = 100.0) -> Stream:
+    """``n`` looks at the centre stack of ``look_s`` with ``return_s`` back on the road between them."""
+    d = calibrated_driver(speed=speed)
+    for _ in range(n):
+        d.glance(30, -25, look_s, speed=speed)
+        d.road(return_s, speed=speed)
+    d.road(5, speed=speed)
+    return _stream(d)
+
+
+def warning_cap_cfg() -> DmsConfig:
+    cfg = DmsConfig()
+    cfg.distraction.unresponsive_s = 30.0        # D4 late: the distraction warning's own 10-s cap shows
+    return cfg
+
+
+def build_warning_cap() -> Stream:
+    """A 40-s look away with D4 at 30 s (warning_cap_cfg): the warning sounds 10 s, D4 still fires."""
+    d = calibrated_driver()
+    d.glance(30, -25, 40.0)
+    d.road(5)
+    return _stream(d, warning_cap_cfg())
+
+
 def build_turn() -> Stream:
     d = calibrated_driver()
     d.glance(45.0, 0, 6.0, speed=25.0, yaw_rate=-15.0)   # passenger side while turning right at a junction
@@ -256,7 +305,7 @@ def build_look_back() -> Stream:
     d = calibrated_driver()
     for k in range(10):
         d.frame(-8.0 * (k + 1), 0, head=(-8.0 * (k + 1), 0))
-    d.lost(4.0)
+    d.lost(5.0)                            # far lateral (look back) with the shoulder grace: 1.5 + 2.8 s
     d.road(5)
     return _stream(d)
 
@@ -400,7 +449,7 @@ def build_offaxis(mount: float = 45.0, fps: float = 15.0) -> Stream:
     """A camera far to the side: the driver's straight-ahead pose reads ``mount`` deg of head yaw."""
     d = Driver(fps=fps, seed=84, centre=(mount, -6.0), head_base=(mount, -4.0))
     d.road(90)
-    d.glance(30, -25, 3.5)        # an infotainment glance: must still be detected
+    d.glance(30, -25, 4.0)        # an infotainment glance: must still be detected
     d.road(10)
     return _stream(d)
 
@@ -511,7 +560,7 @@ def build_mirrored(fps: float = 15.0) -> Stream:
     for _ in range(5):
         d.glance(-45, 0, 1.5)        # driver-side mirror checks: no alert
         d.road(6)
-    d.glance(30, -25, 3.5)           # the centre stack: LONG_GLANCE
+    d.glance(30, -25, 4.0)           # the centre stack: LONG_GLANCE
     d.road(10)
     return _stream(d, cfg)
 
@@ -528,7 +577,7 @@ def build_fps_change() -> Stream:
     d.road(20)
     d.fps = 20.0
     d.road(20)
-    d.glance(30, -25, 3.5)
+    d.glance(30, -25, 4.0)
     d.road(10)
     rng = random.Random(92)
     out = []
@@ -559,7 +608,7 @@ def build_look_around_start(fps: float = 15.0, stare_s: float = 0.0) -> Stream:
     """The first minute: the driver keeps looking around (road only ~45 % of the time: mirrors, side
     windows, the cluster, the centre stack, a phone), then drives normally.  ``stare_s`` > 0 adds a
     stare at the centre stack 92 s in (while the calibration is still tentative); two infotainment
-    glances of 3.5 s follow at 170 s and 230 s."""
+    glances of 4 s follow at 170 s and 230 s."""
 
     d = Driver(fps=fps, seed=95)
     for _ in range(5):
@@ -574,9 +623,9 @@ def build_look_around_start(fps: float = 15.0, stare_s: float = 0.0) -> Stream:
     if stare_s:
         d.glance(30, -25, stare_s)
     d.road(max(0.0, 170.0 - d.t))
-    d.glance(30, -25, 3.5)
-    d.road(56.5)
-    d.glance(30, -25, 3.5)
+    d.glance(30, -25, 4.0)
+    d.road(56.0)
+    d.glance(30, -25, 4.0)
     d.road(10)
     return _stream(d)
 
@@ -738,7 +787,7 @@ def shadow_cfg() -> DmsConfig:
 def build_repeated_distraction() -> Stream:
     d = calibrated_driver()
     for _ in range(3):
-        d.glance(30, -25, 3.3)
+        d.glance(30, -25, 4.0)
         d.road(20)
     return _stream(d)
 
@@ -759,14 +808,106 @@ def build_face_lost(seconds: float, fps: float = 30.0) -> Stream:
 
 
 def build_face_lost_rearm() -> Stream:
-    """FACE_LOST, back for 2 s (not re-armed: a second loss is silent), then back for 6 s (re-armed)."""
+    """FACE_LOST, back for 3 s (not re-armed: a second loss is silent), then back for 6 s (re-armed)."""
     d = calibrated_driver(fps=30)
-    d.lost(4)
-    d.road(2)
-    d.lost(4)
+    d.lost(5)
+    d.road(3)
+    d.lost(5)
     d.road(6)
-    d.lost(4)
+    d.lost(5)
     d.road(6)
+    return _stream(d)
+
+
+def build_face_gone(seconds: float = 60.0, speed: float = 80.0, after=None) -> Stream:
+    """Calibrated at ``speed`` (NaN: camera only), then the face is gone ``seconds`` (FACE_LOST, D4: a critical)
+    at that speed - or, with ``after``, at ``speed`` for the first 10 s and ``after`` from then on."""
+    d = calibrated_driver(fps=10, speed=60.0 if not math.isfinite(speed) else speed)
+    if not math.isfinite(speed):
+        for x in d.frames:
+            x.speed_kmh = math.nan
+    if after is None:
+        d.lost(seconds, speed=speed)
+    else:
+        d.lost(10.0, speed=speed)
+        d.lost(seconds - 10.0, speed=after)
+    d.road(5, speed=speed if after is None else after)
+    return _stream(d)
+
+
+def build_left_after_microsleep(seconds: float = 60.0) -> Stream:
+    """A microsleep at 60 km/h (a critical), the car stops and the driver leaves: the face gone ``seconds`` at 0."""
+    d = calibrated_driver(fps=10)
+    d.closure(2.0)
+    d.lost(seconds, speed=0.0)
+    d.road(5, speed=0.0)
+    return _stream(d)
+
+
+def build_parked_look(speed: float = 0.0) -> Stream:
+    """Calibrated at 60 km/h, the car stops (``speed``: 0 known, NaN unknown), then at the stop: a 10-s look at
+    the phone in the lap, a 7-s eye closure."""
+    d = calibrated_driver(fps=10)
+    d.road(10.0, speed=speed)
+    d.glance(0, -40, 10.0, head_share=0.6, speed=speed)
+    d.road(10.0, speed=speed)
+    d.closure(7.0, speed=speed)
+    d.road(10.0, speed=speed)
+    return _stream(d)
+
+
+def build_stop_link_drop() -> Stream:
+    """Driving at 60 km/h, a stop with the speed known 0 (a 4-s lap look there is silent); the link drops: the
+    firmware holds the last speed (0) for 10 s, then reports none - the camera-only policy: a 4-s lap look sounds."""
+    d = calibrated_driver(fps=10)
+    d.road(5.0, speed=0.0)
+    d.glance(0, -40, 4.0, head_share=0.6, speed=0.0)
+    d.road(5.0, speed=0.0)
+    d.road(10.0, speed=0.0)                 # the hold after the link drop
+    d.road(5.0, speed=math.nan)             # no speed source
+    d.glance(0, -40, 4.0, head_share=0.6, speed=math.nan)
+    d.road(10.0, speed=math.nan)
+    return _stream(d)
+
+
+def build_stop_during_warning() -> Stream:
+    """A 30-km/h look that sounds the warning (the buffer still holds the highway budget's 3.5 s); the car stops
+    (known 0) while the driver still looks away: 3 s later the warning stops and D4 is cancelled."""
+    d = calibrated_driver(fps=10)
+    d.glance(30, -25, 4.0, speed=30.0)
+    d.glance(30, -25, 10.0, speed=0.0)
+    d.road(5, speed=0.0)
+    return _stream(d)
+
+
+def build_hysteresis() -> Stream:
+    """60 km/h, then 17 (alerts stay on: never below 15), a 7-s look sounds; 12 km/h for 3 s (off), 17 again
+    (stays off: not back to 20), the same look is silent."""
+    d = calibrated_driver(fps=10)
+    d.road(3.0, speed=17.0)
+    d.glance(30, -25, 7.0, speed=17.0)
+    d.road(10.0, speed=17.0)
+    d.road(3.0, speed=12.0)
+    d.road(3.0, speed=17.0)
+    d.glance(30, -25, 7.0, speed=17.0)
+    d.road(5.0, speed=17.0)
+    return _stream(d)
+
+
+def build_parked_start(park_s: float = 90.0) -> Stream:
+    """The face in view at a known 0 km/h for ``park_s`` (the calibration cannot learn), then driving."""
+    d = Driver(fps=10, seed=23)
+    d.road(park_s, speed=0.0)
+    d.road(90.0, speed=60.0)
+    return _stream(d)
+
+
+def build_critical_no_return() -> Stream:
+    """A microsleep, then the eyes open but stay off the road: F3 (no_return_critical)."""
+    d = calibrated_driver()
+    d.closure(1.5)
+    d.glance(30, -25, 5.0)
+    d.road(5)
     return _stream(d)
 
 
@@ -785,7 +926,7 @@ def build_nuisance_tag() -> Stream:
     more frame (a copy of the next frame at end + 0.01 s)."""
 
     d = calibrated_driver()
-    d.glance(30, -25, 3.5)
+    d.glance(30, -25, 4.0)
     d.road(2)
     frames = list(d.frames)
     t_tag = d.t
@@ -815,7 +956,7 @@ def build_rhd() -> Stream:
     cfg = rhd_cfg()
     d = Driver(cfg=cfg, fps=100, seed=3, noise=0.0, blinks=False)
     d.road(75)
-    d.glance(30, -25, 3.2)       # passenger side centre stack in RHD terms
+    d.glance(30, -25, 3.8)       # passenger side centre stack in RHD terms
     d.road(5)
     return _stream(d, cfg)
 
@@ -983,25 +1124,39 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("posture_large", build_posture_large()),
         ("posture_not_drift", build_posture_not_drift()),
     ]
-    for args in ((30, -25, 2.99), (30, -25, 3.01), (-45, 0, 3.99), (-45, 0, 4.01), (0, -40, 2.39), (0, -40, 2.41)):
+    for args in ((30, -25, 3.49), (30, -25, 3.51), (-45, 0, 4.99), (-45, 0, 5.01), (0, -40, 2.79), (0, -40, 2.81)):
         out.append((f"glance{args}", build_glance(*args)))
     out += [
-        ("far_lateral_1.99", build_glance(-75, 0, 1.99, head_share=0.8, cfg=shoulder_cfg())),
-        ("far_lateral_2.01", build_glance(-75, 0, 2.01, head_share=0.8, cfg=shoulder_cfg())),
+        ("far_lateral_2.79", build_glance(-75, 0, 2.79, head_share=0.8, cfg=shoulder_cfg())),
+        ("far_lateral_2.81", build_glance(-75, 0, 2.81, head_share=0.8, cfg=shoulder_cfg())),
         ("shoulder_check", build_shoulder_check()),
+        ("shoulder_check_off", Stream(build_shoulder_check().frames, shoulder_cfg())),
         ("city_5.99", build_glance(30, -25, 5.99, speed=35.0)),
         ("city_6.01", build_glance(30, -25, 6.01, speed=35.0)),
-        ("below_20", build_glance(30, -25, 7.0, speed=15.0)),
-        ("sens_low_3.40", build_glance(30, -25, 3.40, cfg=low_sensitivity_cfg())),
-        ("sens_low_3.51", build_glance(30, -25, 3.51, cfg=low_sensitivity_cfg())),
+        ("below_alert_speed", build_glance(30, -25, 7.0, speed=12.0)),
+        ("sens_low_3.99", build_glance(30, -25, 3.99, cfg=low_sensitivity_cfg())),
+        ("sens_low_4.01", build_glance(30, -25, 4.01, cfg=low_sensitivity_cfg())),
         ("blink_hold", build_blink_hold_through()),
         ("short_return", build_short_return()),
         ("rearm", build_rearm()),
+        ("realert_10", build_realert(10.0)),
+        ("realert_12", build_realert(12.0)),
         ("vats", build_vats()),
+        ("vats_after_glance", build_vats_after_glance()),
         ("mirrors_vats", build_mirrors_vats()),
         ("phone", build_phone_pattern()),
-        ("d4", build_glance_then_road(7.0, 3)),
-        ("warning_stops", build_glance_then_road(3.5, 2)),
+        ("d4", build_glance_then_road(10.0, 3)),
+        ("warning_stops", build_glance_then_road(4.0, 2)),
+        ("glance_train", build_glance_train()),
+        ("glance_train_2s_returns", build_glance_train(return_s=2.5)),
+        ("warning_cap", build_warning_cap()),
+        ("parked_look_known_0", build_parked_look(0.0)),
+        ("parked_look_unknown", build_parked_look(math.nan)),
+        ("stop_link_drop", build_stop_link_drop()),
+        ("stop_during_warning", build_stop_during_warning()),
+        ("hysteresis", build_hysteresis()),
+        ("parked_start", build_parked_start()),
+        ("critical_no_return", build_critical_no_return()),
         ("turn", build_turn()),
         ("look_back", build_look_back()),
         ("warmup_d1", build_warmup_d1()),
@@ -1021,12 +1176,16 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("slow_look_down", build_slow_look_down()),
         ("fatigue_rise", build_fatigue_rise()),
         ("fatigue_learning", build_fatigue_learning()),
-        ("shadow", build_glance_then_road(3.5, 2, shadow_cfg())),
+        ("shadow", build_glance_then_road(4.0, 2, shadow_cfg())),
         ("repeated_distraction", build_repeated_distraction()),
         ("monitoring_limited", build_monitoring_limited()),
-        ("face_lost_2.9", build_face_lost(2.9)),
-        ("face_lost_3.1", build_face_lost(3.1)),
+        ("face_lost_3.9", build_face_lost(3.9)),
+        ("face_lost_4.1", build_face_lost(4.1)),
         ("face_lost_10", build_face_lost(10.0)),
+        ("face_gone_60_known_80", build_face_gone(60.0, 80.0)),
+        ("face_gone_60_known_80_then_unknown", build_face_gone(60.0, 80.0, after=math.nan)),
+        ("face_gone_60_unknown", build_face_gone(60.0, math.nan)),
+        ("left_after_microsleep", build_left_after_microsleep()),
         ("face_lost_1fps", build_face_lost(8.0, fps=1.0)),
         ("face_lost_0.2fps", build_face_lost(20.0, fps=0.2)),
         ("face_lost_rearm", build_face_lost_rearm()),

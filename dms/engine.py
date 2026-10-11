@@ -175,6 +175,8 @@ class DmsCore:
         self.face_seen_s = 0.0        # FACE_LOST: how long the face has been in view ...
         self.face_lost_armed = False  # ... long enough (with a road centre) to arm the rule ...
         self.face_gone_s = 0.0        # ... and how long it has been gone since
+        self.absent_s = 0.0           # the face (any) gone this long ...
+        self.absent_moving = False    # ... and a known speed >= stationary_kmh seen meanwhile (no critical stand-down)
         self.last_handheld_t = -1e9   # the last PHONE_HANDHELD
         self.learner.fixations = []
         self.learner.reset_candidate()
@@ -550,8 +552,8 @@ class DmsCore:
 
         # --- face lost: a face in view for a while, then gone (turned around, leaning out of view).
         # A distraction warning: it stops once the gaze is back on the road (hence the road centre
-        # it needs to arm) and escalates through D4.  The first missing frame proves at most
-        # timing.single_sample_s, as for a glance (a slow device cannot time a gap from one frame).
+        # it needs to arm) and escalates through D4 (a slumped driver at speed).  The first missing frame
+        # proves at most timing.single_sample_s, as for a glance (a slow device cannot time a gap from one frame).
         if gap:
             self.face_seen_s = self.face_gone_s = 0.0
             self.face_lost_armed = False
@@ -569,11 +571,20 @@ class DmsCore:
                 events.append(Event(EventType.FACE_LOST, t, t - self.face_gone_s, value=self.face_gone_s, audible=ctx.alert_ok))
         else:
             self.face_seen_s = 0.0
+        # the critical stand-down clock: the face gone, the car never known to move meanwhile (the driver left)
+        if quality == LOST:
+            self.absent_s += dt
+            if ctx.speed_known and not ctx.stationary:
+                self.absent_moving = True
+        else:
+            self.absent_s = 0.0
+            self.absent_moving = False
 
         # --- alerts
         forward_ok = mode in (VALID, HEAD) and info is not None and info.category == ON_ROAD
         eyes_open = quality != LOST and not eye.closed
-        extra, ao = self.alerts.update(t, dt, events, AlertView(forward_ok, eyes_open, warmup, ready), ctx)
+        extra, ao = self.alerts.update(t, dt, events, AlertView(forward_ok, eyes_open, warmup, ready,
+                                                                0.0 if self.absent_moving else self.absent_s), ctx)
         events.extend(extra)
         out.sound, out.chime, out.critical_level = ao.sound, ao.chime, ao.critical_level
 

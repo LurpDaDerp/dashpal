@@ -97,9 +97,12 @@ typedef struct {
     } smoothing;
     struct {
         double alert_min_speed_kmh;
+        double alert_off_kmh;
+        double alert_off_hold_s;
         double critical_min_speed_kmh;
         double highway_speed_kmh;
         double stationary_kmh;
+        double stop_hold_s;
         double straight_max_yaw_rate_dps;
         double straight_hold_s;
         double straight_min_speed_kmh;
@@ -204,6 +207,7 @@ typedef struct {
     struct {
         double buffer_highway_s;
         double buffer_city_s;
+        double buffer_unknown_s;
         double sensitivity_low;
         double sensitivity_high;
         double low_cap_highway_s;
@@ -217,6 +221,7 @@ typedef struct {
         double drain_standard;
         double drain_lap;
         double drain_far;
+        double realert_min_s;
         double shoulder_head_speed_dps;
         double shoulder_after_mirror_s;
         double head_pitch_gaze_gain;
@@ -227,12 +232,14 @@ typedef struct {
         double vats_window_s;
         double vats_threshold_s;
         double vats_rearm_fraction;
+        double vats_after_glance_s;
         double phone_glance_s;
         double phone_count;
         double phone_window_s;
         double phone_repeat_s;
         double handheld_repeat_s;
         double unresponsive_s;
+        double unresponsive_return_s;
         double repeat_count;
         double repeat_window_s;
         double log_glance_s;
@@ -355,9 +362,11 @@ typedef struct {
     } fatigue;
     struct {
         double warning_beeps_s;
+        double warning_max_s;
         double critical_step_s;
         double critical_levels;
         double critical_clear_s;
+        double face_gone_stop_s;
         double advisory_repeat_s;
         double warmup_s;
         double shadow_mode;
@@ -413,6 +422,7 @@ typedef enum {
     DMS_EV_NUISANCE_TAG,
     DMS_EV_MONITORING_RESTORED,
     DMS_EV_PHONE_HANDHELD,
+    DMS_EV_CRITICAL_STAND_DOWN,
     DMS_EVENT_COUNT
 } dms_event_type_t;
 extern const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT];

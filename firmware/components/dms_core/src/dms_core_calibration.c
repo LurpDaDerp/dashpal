@@ -897,7 +897,9 @@ static void push_row(double *s, double qual_s, const dms_calib_frame_t *f)
 
 void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev)
 {
-    if (f->face && !isfinite(c->face_t0)) c->face_t0 = f->t;
+    /* the readiness deadlines count from the face's first frame - with a known speed, from its first frame the
+     * calibration may learn on (a parked start: the clock starts when the car drives off, not while parked) */
+    if (f->face && !isfinite(c->face_t0) && (f->calib_ok || !f->speed_known)) c->face_t0 = f->t;
     if (f->face && isfinite(f->head_yaw) && isfinite(f->head_pitch) && (!isfinite(c->heads_t) || f->t - c->heads_t >= 0.5)) {
         c->heads_t = f->t;
         double *h = c->heads[dms_ring_push(&c->heads_r)];

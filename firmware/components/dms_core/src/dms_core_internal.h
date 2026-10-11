@@ -108,9 +108,12 @@ typedef struct {
     int speed_known;
     double yaw_rate_dps;
     int alert_ok, critical_ok, highway, stationary, calib_ok, straight;
+    int stopped;               /* a known speed < stationary_kmh for stop_hold_s */
     double ext_left_deg, ext_right_deg, last_pulse_t, drive_s, trip_s, local_min;
     int night;
     double steady_s, curve_s, turn_until, turn_dir, turn_ext;
+    double alert_low_s;        /* alert_ok on, the speed below alert_off_kmh for this long (hysteresis) */
+    double stop_s;             /* a known speed below stationary_kmh for this long */
 } dms_context_t;
 
 void dms_context_reset(dms_context_t *c);
@@ -386,7 +389,10 @@ typedef struct {
     int critical;
     double critical_start, clear_run, critical_pending;
     int critical_seen_ok, distraction_warning;
+    double warning_start;      /* the distraction warning's sound started (alerts.warning_max_s) */
     double d4_deadline, fatigue_until;
+    double d4_return;          /* on the road this long since D4 armed (distraction.unresponsive_return_s) */
+    double last_glance_t;      /* the last LONG_GLANCE that sounded (re-alert / VATS dedupe) */
     int has_advisory[DMS_EVENT_COUNT];
     double last_advisory[DMS_EVENT_COUNT];
     dms_ring_t repeat_r;
@@ -398,9 +404,11 @@ typedef struct {
 typedef struct { int sound, critical_level, chime; } dms_alert_out_t;
 
 void dms_alerts_reset(dms_alerts_t *a);
-/* voices the frame's events (ev[0..n) at call time) and appends D4 / F3 / repeat events */
+/* voices the frame's events (ev[0..n) at call time) and appends D4 / F3 / repeat / stand-down events;
+ * face_gone_s: the face gone this long with no known speed >= stationary_kmh meanwhile (0: face in view) */
 void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, double dt, dms_evlist_t *ev, int forward_ok,
-                       int eyes_open, int warmup, int ready, const dms_context_t *ctx, dms_alert_out_t *out);
+                       int eyes_open, int warmup, int ready, double face_gone_s, const dms_context_t *ctx,
+                       dms_alert_out_t *out);
 
 /* ------------------------------------------------------------------ zone_learning.py */
 typedef struct {
@@ -462,6 +470,8 @@ struct dms_core {
     int limited_emitted;
     double face_seen_s, face_gone_s;   /* FACE_LOST */
     int face_lost_armed;
+    double absent_s;                   /* the face gone this long ... */
+    int absent_moving;                 /* ... and a known speed >= stationary_kmh seen meanwhile (no critical stand-down) */
     double last_handheld_t;            /* the last PHONE_HANDHELD */
 };
 

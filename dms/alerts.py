@@ -22,14 +22,15 @@ class EventType(Enum):
     # Tier 3 (spec F1-F3, D4)
     MICROSLEEP = "MICROSLEEP"                    # F1: both eyes closed >= 1 s (detail "nod": a nod with closed eyes)
     SLEEP = "SLEEP"                              # F2: closed >= 3 s
-    UNRESPONSIVE = "UNRESPONSIVE"                # F3 / D4: closed >= 6 s ("eyes_closed") or no on-road gaze 3 s after an alert ("no_return")
+    UNRESPONSIVE = "UNRESPONSIVE"                # F3 / D4: closed >= 6 s ("eyes_closed"), no on-road gaze 5 s after a distraction
+                                                 # warning (D4, "no_return") or 3 s after a critical alert (F3, "no_return_critical")
     # Tier 2
     LONG_GLANCE = "LONG_GLANCE"                  # D1: attention buffer empty (detail = zone)
     VATS = "VATS"                                # D2: >= 10 s non-driving gaze within 30 s
-    FACE_LOST = "FACE_LOST"                      # a tracked face gone for quality.face_lost_s: turned around / out of view (value = s)
+    FACE_LOST = "FACE_LOST"                      # a tracked face gone for quality.face_lost_s (4 s): turned around / out of view (value = s)
     FATIGUE_DROWSY = "FATIGUE_DROWSY"            # fatigue score 60-79 (repeats every 5 min)
     FATIGUE_SEVERE = "FATIGUE_SEVERE"            # fatigue score >= 80 or F4 (repeats every 2 min)
-    # Tier 1
+    # Tier 1 (FATIGUE_EARLY, REPEATED_DISTRACTION and MONITORING_LIMITED are logged, never sounded: LOG_ONLY)
     FATIGUE_EARLY = "FATIGUE_EARLY"              # fatigue score 40-59 (once per 20 min)
     PHONE_PATTERN = "PHONE_PATTERN"              # D3: >= 3 lap glances of >= 1 s within 30 s
     REPEATED_DISTRACTION = "REPEATED_DISTRACTION"  # anti-annoyance 8: 3 Tier-2 distraction warnings in 10 min
@@ -46,7 +47,7 @@ class EventType(Enum):
     CALIBRATED = "CALIBRATED"                    # the initial calibration is done: detection is READY (value = radius).  Exactly
                                                  # once per epoch (trip start, driver change, manual recalibration); a Stage 1
                                                  # passed again after a re-anchor / bump is RECENTRED "stage1".  The firmware
-                                                 # beeps on it (alerts.calib_done_beep)
+                                                 # beeps on it only with alerts.calib_done_beep (default off)
     CALIBRATION_LOW_CONFIDENCE = "CALIBRATION_LOW_CONFIDENCE"  # 3 min without a confident mode
     CALIBRATION_RESET = "CALIBRATION_RESET"      # manual / button recalibration
     CAMERA_BUMP = "CAMERA_BUMP"                  # head pose and face box jumped together: Stage 1 restarts
@@ -59,6 +60,10 @@ class EventType(Enum):
     # Tier 1 (appended: the C enum's order stays stable for the earlier events)
     PHONE_HANDHELD = "PHONE_HANDHELD"            # a handheld phone at the ear: the device's behaviour model, k of n runs
                                                  # (FrameInput.phone_handheld; at most once per distraction.handheld_repeat_s)
+    # Tier 0 (appended)
+    CRITICAL_STAND_DOWN = "CRITICAL_STAND_DOWN"  # a critical alert stopped because the face was gone alerts.face_gone_stop_s with
+                                                 # no known speed >= stationary_kmh meanwhile: the driver left the car (detail
+                                                 # "face_gone", value = s gone, t_start = when the face went)
 
 
 TIER: dict[EventType, Tier] = {
@@ -78,6 +83,8 @@ TIER: dict[EventType, Tier] = {
 }
 
 DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS, EventType.FACE_LOST})
+# Tier-1 events that are logged (and reported) but never sound: informational nags
+LOG_ONLY = frozenset({EventType.FATIGUE_EARLY, EventType.REPEATED_DISTRACTION, EventType.MONITORING_LIMITED})
 FATIGUE_WARNINGS = frozenset({EventType.FATIGUE_DROWSY, EventType.FATIGUE_SEVERE})
 
 # the voice / text line the app plays after the tone (the ESP32 sounds the tier on its KY-012 buzzer and reports the event over USB)

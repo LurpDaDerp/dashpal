@@ -67,6 +67,8 @@ void dms_core_reset(dms_core_t *c)
     c->monitored_run = 0.0;
     c->face_seen_s = c->face_gone_s = 0.0;
     c->face_lost_armed = 0;
+    c->absent_s = 0.0;
+    c->absent_moving = 0;
     c->last_handheld_t = -1e9;
     dms_learner_clear(&c->lrn);
     dms_learner_reset_candidate(&c->lrn);
@@ -622,8 +624,8 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
 
     /* --- face lost: a face in view for a while, then gone (turned around, leaning out of view).
      * A distraction warning: it stops once the gaze is back on the road (hence the road centre it
-     * needs to arm) and escalates through D4.  The first missing frame proves at most
-     * timing.single_sample_s, as for a glance. */
+     * needs to arm) and escalates through D4 (a slumped driver at speed).  The first missing frame
+     * proves at most timing.single_sample_s, as for a glance. */
     if (gap) {
         c->face_seen_s = c->face_gone_s = 0.0;
         c->face_lost_armed = 0;
@@ -643,12 +645,21 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     } else {
         c->face_seen_s = 0.0;
     }
+    /* the critical stand-down clock: the face gone, the car never known to move meanwhile (the driver left) */
+    if (quality == DMS_Q_LOST) {
+        c->absent_s += dt;
+        if (ctx->speed_known && !ctx->stationary) c->absent_moving = 1;
+    } else {
+        c->absent_s = 0.0;
+        c->absent_moving = 0;
+    }
 
     /* --- alerts */
     int forward_ok = (mode == DMS_G_VALID || mode == DMS_G_HEAD) && zone >= 0 && category == DMS_CAT_ON_ROAD;
     int eyes_open = quality != DMS_Q_LOST && !eye_closed;
     dms_alert_out_t ao;
-    dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ready, ctx, &ao);
+    dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ready, c->absent_moving ? 0.0 : c->absent_s, ctx,
+                      &ao);
     out->sound = ao.sound;
     out->chime = ao.chime;
     out->critical_level = ao.critical_level;

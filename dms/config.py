@@ -148,7 +148,7 @@ class QualityConfig:
     lost_turn_max_s: float = 8.0           # a look-back lasts at most this long; after it the loss counts as occlusion
     occlusion_notice_s: float = 10.0       # no usable face this long at speed -> MONITORING_LIMITED (Euro NCAP 10 s)
     face_lost_arm_s: float = 5.0           # a face tracked this long (with a road centre) arms FACE_LOST ...
-    face_lost_s: float = 3.0               # ... which fires when that face is then gone this long (turned around, left the view)
+    face_lost_s: float = 4.0               # ... which fires when that face is then gone this long (turned around, left the view)
 
 
 @dataclass
@@ -180,10 +180,14 @@ class SmoothingConfig:
 class ContextConfig:
     """Vehicle context (spec "Vehicle context" and "Context adjustments")."""
 
-    alert_min_speed_kmh: float = 20.0      # nothing audible below (anti-annoyance 4) ...
+    alert_min_speed_kmh: float = 20.0      # nothing audible below (anti-annoyance 4): Tier 1 / 2 may sound from here ...
+    alert_off_kmh: float = 15.0            # ... and keep sounding until the speed has stayed below this ...
+    alert_off_hold_s: float = 2.0          # ... this long (hysteresis: no flicker around 20 km/h)
     critical_min_speed_kmh: float = 10.0   # ... except Tier 3 above this
-    highway_speed_kmh: float = 50.0        # the 3-s budget from here, 6 s below
+    highway_speed_kmh: float = 50.0        # the highway budget from here, the city budget below
     stationary_kmh: float = 10.0           # distraction logging only below
+    stop_hold_s: float = 3.0               # a KNOWN speed below stationary_kmh this long: a running distraction warning and a
+                                           # pending D4 stop (the car has stopped; an unknown speed never counts as stopped)
     straight_max_yaw_rate_dps: float = 2.0  # straight-driving flag: yaw rate under this ...
     straight_hold_s: float = 3.0           # ... for this long ...
     straight_min_speed_kmh: float = 30.0   # ... at or above this speed
@@ -306,21 +310,24 @@ class ZoneLearningConfig:
 class DistractionConfig:
     """Spec "Distraction detection rules" D1-D4."""
 
-    buffer_highway_s: float = 3.0          # D1 buffer at >= highway speed
+    buffer_highway_s: float = 3.5          # D1 buffer at >= highway speed (EU ADDW: 3.5 s above 50 km/h)
     buffer_city_s: float = 6.0             # D1 buffer at 20-50 km/h (and the logging buffer below 20)
+    buffer_unknown_s: float = 3.5          # D1 buffer while no speed source reports (camera only: the speed could be anything)
     sensitivity_low: float = 1.15
     sensitivity_high: float = 0.85
-    low_cap_highway_s: float = 3.5         # Low is capped at ADDW's limits
-    low_cap_city_s: float = 6.0
+    low_cap_highway_s: float = 4.0         # Low is capped here (highway and unknown speed) ...
+    low_cap_city_s: float = 6.0            # ... and here (city: ADDW's 6 s)
     refill_rate: float = 1.0               # s per s after ...
     refill_delay_s: float = 0.1            # ... this long back on the road
     rearm_fraction: float = 0.5            # D1 re-alerts only after the buffer refilled to this share (anti-annoyance 2)
-    grace_driving_s: float = 1.0           # mirrors / cluster
-    grace_shoulder_s: float = 1.0          # far lateral that looks like a shoulder check
+    grace_driving_s: float = 1.5           # mirrors / cluster
+    grace_shoulder_s: float = 1.5          # far lateral that looks like a shoulder check
     drain_driving: float = 1.0
     drain_standard: float = 1.0
     drain_lap: float = 1.25
-    drain_far: float = 1.5
+    drain_far: float = 1.25
+    realert_min_s: float = 15.0            # a LONG_GLANCE within this of the last one that SOUNDED is logged without sound (it
+                                           # still arms D4 and counts toward REPEATED_DISTRACTION exactly as if voiced)
     shoulder_head_speed_dps: float = 100.0  # shoulder check: a head turn this fast ...
     shoulder_after_mirror_s: float = 3.0   # ... or a glance following a mirror glance within this, or a lane-change yaw pulse
     head_pitch_gaze_gain: float = 1.5      # downward gaze from the head: pitch = min(gaze, gain x head pitch) ...
@@ -332,13 +339,16 @@ class DistractionConfig:
     vats_window_s: float = 30.0            # D2
     vats_threshold_s: float = 10.0
     vats_rearm_fraction: float = 0.5
+    vats_after_glance_s: float = 30.0      # VATS within this of a LONG_GLANCE that sounded: logged without sound (same meaning)
     phone_glance_s: float = 1.0            # D3: lap glances of >= this ...
     phone_count: int = 3                   # ... this many ...
     phone_window_s: float = 30.0           # ... within this
     phone_repeat_s: float = 600.0
     handheld_repeat_s: float = 60.0        # PHONE_HANDHELD (the device's behaviour model): logged at most once in this; it
                                            # sounds like any advisory (silent in the warm-up / before ready, alerts.advisory_repeat_s)
-    unresponsive_s: float = 3.0            # D4: no forward-road gaze this long after a D1 / D2 warning
+    unresponsive_s: float = 5.0            # D4: no forward-road gaze this long after a distraction warning (D1 / D2 / FACE_LOST) ...
+    unresponsive_return_s: float = 2.0     # ... a return to the road at least this long cancels it (Euro NCAP: a return of
+                                           # >= 2 s ends a glance sequence; shorter returns between looks away do not)
     repeat_count: int = 3                  # anti-annoyance 8: this many Tier-2 distraction warnings ...
     repeat_window_s: float = 600.0         # ... in this window give one Tier-1 voice line
     log_glance_s: float = 2.0              # logged only: single off-road glances longer than this (NHTSA)
@@ -487,13 +497,17 @@ class AlertConfig:
     """Spec "Alert policy" and "Anti-annoyance rules"."""
 
     warning_beeps_s: float = 3.0           # a fatigue warning plays its two-tone pattern this long
+    warning_max_s: float = 10.0            # a distraction warning (D1 / D2 / FACE_LOST) sounds at most this long (D4 unaffected)
     critical_step_s: float = 2.0           # Tier 3 gets louder every this ...
     critical_levels: int = 4               # ... over this many steps
-    critical_clear_s: float = 1.0          # Tier 3 stops after eyes open + on-road this long
+    critical_clear_s: float = 1.0          # Tier 3 stops after eyes open + on-road this long ...
+    face_gone_stop_s: float = 30.0         # ... or (logged: CRITICAL_STAND_DOWN) once the face has been gone this long with the
+                                           # speed unknown or known below context.stationary_kmh the whole time (the driver
+                                           # left the car); a known speed at or above it during the absence keeps it sounding
     advisory_repeat_s: float = 600.0       # Tier 1: at most one per type in this
     warmup_s: float = 60.0                 # first minute of a drive: only Tier 3 and D1 (zones widened)
     shadow_mode: bool = False              # alerts computed and logged, never sounded (validation stage 3)
-    calib_done_beep: bool = True           # dev / diagnostic: the device beeps once on CALIBRATED (detection ready);
+    calib_done_beep: bool = False          # dev / diagnostic: the device beeps once on CALIBRATED (detection ready);
                                            # read by the firmware's sound mapping, the engine itself does not sound it
 
 

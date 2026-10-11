@@ -31,9 +31,26 @@ calibration epoch (the firmware's ready beep).  (3) Calibration edge cases (§2)
 image step, a wrong lock re-locked, a phone-dominated start never learned as the road, a
 passenger's face, off-axis mounts, gliding re-anchors, drowsy-from-the-start fatigue baselines.
 
-Historical speed-aware rules and measurements below describe the portable engine's replay
-capabilities. Live firmware and `DriverMonitor.process` provide camera features only. Engine
-`sound` / `audible` fields drive the KY-012 buzzer; the LED, USB and logs mirror them.
+**Engine revision 3.3 (2026-10-10): speed context from the phone (DashPal) and fewer,
+better-timed alerts.**  The dashcam can link to the RoadWise phone app over Bluetooth (the DashPal
+link, `docs/BLE_PROTOCOL.md`); during a recorded drive the phone sends its GPS speed (only with a
+good fix) and the local time, which the firmware feeds into the engine's existing `speed_kmh` /
+`local_min` inputs (stale or absent: NaN, the camera-only policy).  The engine retune (§4, §7):
+highway budget 3.5 s (EU ADDW), 3.5 s while no speed source reports, mirror / cluster grace 1.5 s,
+far lateral 1.25x with a 1.5-s shoulder grace; a LONG_GLANCE within 15 s of the last one that
+sounded (and a VATS within 30 s of it) is logged without sound but still arms D4; a distraction
+warning sounds at most 10 s; D4 5 s after the warning, cancelled only by a return of ≥ 2 s;
+FACE_LOST at 4 s; a critical stands down (logged) after the face has been gone 30 s unless a known
+speed ≥ 10 km/h was seen meanwhile; FATIGUE_EARLY, REPEATED_DISTRACTION and MONITORING_LIMITED are
+logged, never sounded; the detection-ready beep is off by default; with a known speed the
+distraction alerts need 20 km/h (off after 2 s below 15), a known stop (< 10 km/h for 3 s) ends a
+running distraction warning and a pending D4, and a parked start calibrates on the drive.  On LBW
+the camera-only nuisance rate fell 1.86 → 1.06 audible alerts per hour (§8).
+
+Live firmware and `DriverMonitor.process` provide camera features; the firmware adds the phone's
+speed and local time while a linked phone records a drive (yaw rate stays NaN). Engine
+`sound` / `audible` fields drive the KY-012 buzzer (or, routed by the firmware, the phone); the
+LED, USB and logs mirror them.
 
 ```
 camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput (camera features)
@@ -73,7 +90,7 @@ all thresholds in a JSON config so you can tune without reflashing").
 | `iod`, `box_x`, `box_y` | face size and position in the frame (camera bump / seat change) |
 | `brightness`, `sharpness` | mean luma and Laplacian variance of the face region (the ESP32 computes them; NaN = unknown) |
 | `sig[10]` | face-shape signature (below) |
-| `speed_kmh`, `yaw_rate_dps`, `local_min` | legacy replay columns; always NaN in camera-only deployment |
+| `speed_kmh`, `yaw_rate_dps`, `local_min` | vehicle context: speed and local time from a linked phone's drive (DashPal link, NaN when absent or stale); yaw rate always NaN on the device |
 | `lower_lid_r`, `lower_lid_l` | lower-lid offset (145 / 374) from the eye-corner midpoint along the eye's normal, eye widths, + = down: looking down drops it, closing the eyes raises it (3.1) |
 | `closed_p_r`, `closed_p_l` | optional eye-closure probability of an eye model head (closed vs looking down); NaN = absent - the front end always sets NaN, the integrator fills it after `dms_frontend_process` (3.1) |
 
@@ -101,10 +118,11 @@ current zone yields at once to a higher-priority zone); a glance ends after ≥ 
 the last valid gaze is held through closures shorter than 500 ms.  Every duration uses the frame
 timestamps; a frame's state holds over the interval ending at the frame.
 
-**Camera-only policy** (`context.py`): firmware and the live Python camera frontend supply
-NaN for vehicle speed, yaw rate and local time. The unchanged engine uses
-`vehicle.assumed_speed_kmh=50` as a fixed policy selector: the 3-s default look-away budget,
-calibration and all alert tiers remain enabled. It is not a speed estimate. Unknown yaw permits
+**Camera-only policy** (`context.py`): without a linked phone the firmware and the live Python
+camera frontend supply NaN for vehicle speed, yaw rate and local time. The engine uses
+`vehicle.assumed_speed_kmh=50` as a fixed policy selector - calibration and all alert tiers remain
+enabled - and the look-away budget `distraction.buffer_unknown_s` (3.5 s, whatever the assumed
+speed). It is not a speed estimate. Unknown yaw permits
 calibration but adds no turn/curve extension or sensor-derived lane-change grace. Unknown local
 time disables the night multiplier. Trip/drive durations count powered monitoring time, not
 measured vehicle movement. Face-loss/driver-change logic uses the existing unknown-speed path
@@ -126,7 +144,11 @@ the pass the rules use a provisional centre — the install seed (`vehicle.seed_
 seed_pitch_deg`) or the running mode after 15 s — with the on-road zones widened by 5°.
 
 **Ready within a minute** (3.1; the owner's requirement: detection ready ≤ 60 s after a face
-appears, ~30 s typical, even when the driver keeps glancing around).  Stage 1 passes — and
+appears, ~30 s typical, even when the driver keeps glancing around).  *3.3, parked start:* with a
+known speed the clock below starts at the face's first frame on which the calibration may learn
+(`calib_ok`: ≥ 20 km/h, steady yaw), not at its first frame - a driver who sat 90 s at a known
+0 km/h is calibrated on the drive (a Stage-1 pass ≥ 20 s after driving off), not locked on the
+head pose at the first moving frame.  Unknown speed: unchanged.  Stage 1 passes — and
 `CALIBRATED` (the "detection ready" event the firmware beeps on) fires — on the first of:
 
 * an **early pass** after `min_collect_s` = 20 qualifying seconds when ≥ 80 % of the samples lie
@@ -310,25 +332,37 @@ head carries most of a large gaze shift).
 ## 4. Distraction (spec "Distraction detection rules")
 
 `distraction.py`, as specified:
-* **D1** attention buffer: B = 3 s at ≥ 50 km/h, 6 s at 20–50 km/h, logging only below 20;
-  Low / High sensitivity ×1.15 / ×0.85 with Low capped at ADDW's 3.5 / 6 s.  Drain 1.0× (mirrors
-  and cluster after 1 s of grace; centre stack, passenger, other), 1.25× lap, 1.5× far lateral
-  (1 s of grace when it looks like a shoulder check: a > 100°/s head turn, a mirror glance within
-  3 s, or a lane-change yaw pulse).  Refill 1 s/s after 100 ms on the road.  `LONG_GLANCE` fires
-  when the buffer empties while the gaze is still off the road; the next one only after a refill
-  to 50 %.  A face lost right after a fast head turn counts as a far-lateral look back.
-* **D2** VATS: ≥ 10 s of non-driving gaze in the last 30 s (mirrors and cluster never count).
+* **D1** attention buffer: B = 3.5 s at ≥ 50 km/h (EU ADDW's limit), 6 s at 20–50 km/h, logging
+  only below 20, 3.5 s while no speed source reports (`distraction.buffer_unknown_s`); Low / High
+  sensitivity ×1.15 / ×0.85 with Low capped at 4.0 s (highway and unknown speed) / 6 s.  Drain
+  1.0× (mirrors and cluster after 1.5 s of grace; centre stack, passenger, other), 1.25× lap,
+  1.25× far lateral (1.5 s of grace when it looks like a shoulder check: a > 100°/s head turn, a
+  mirror glance within 3 s, or a lane-change yaw pulse).  Refill 1 s/s after 100 ms on the road.
+  `LONG_GLANCE` fires when the buffer empties while the gaze is still off the road; the next one
+  only after a refill to 50 % - and one within `distraction.realert_min_s` = 15 s of the last
+  LONG_GLANCE that sounded is logged without sound (it still arms D4 and counts toward the
+  repeat line exactly as if voiced).  A face lost right after a fast head turn counts as a
+  far-lateral look back.
+* **D2** VATS: ≥ 10 s of non-driving gaze in the last 30 s (mirrors and cluster never count);
+  logged without sound (same meaning) within `distraction.vats_after_glance_s` = 30 s of a
+  LONG_GLANCE that sounded.
 * **D3** phone pattern: three lap glances of ≥ 1 s within 30 s at ≥ 20 km/h → advisory, once per
   10 min.
 * **Face lost** (an addition, `engine.py`): a face tracked for `quality.face_lost_arm_s` = 5 s
-  with a road centre, then gone for `quality.face_lost_s` = 3 s (turned around, leaning out of
-  view, left the seat) → `FACE_LOST`, a Tier-2 distraction warning: it beeps until the gaze is
-  back on the road, sounds during the warm-up (it needs no gaze), and D4 escalates it.  It
+  with a road centre, then gone for `quality.face_lost_s` = 4 s (turned around, leaning out of
+  view, left the seat, slumped) → `FACE_LOST`, a Tier-2 distraction warning: it beeps until the
+  gaze is back on the road (at most 10 s), sounds during the warm-up (it needs no gaze), and D4
+  escalates it - the slumped driver at speed.  It
   re-arms only after the face is back for 5 s; the first missing frame counts at most 0.5 s
   (below).  Fast head turns that lose the face are also a look back (D1); `MONITORING_LIMITED`
   stays the 10-s advisory for a camera that never sees a usable face.
-* **D4** (in the alert manager): no forward-road gaze within 3 s of a D1 / D2 / face-lost warning
-  → `UNRESPONSIVE` (critical).
+* **D4** (in the alert manager): no forward-road gaze within `distraction.unresponsive_s` = 5 s
+  of a D1 / D2 / face-lost warning (voiced or quiet) → `UNRESPONSIVE` detail `no_return`
+  (critical; `t_start` = the warning).  Only a return to the road of ≥
+  `distraction.unresponsive_return_s` = 2 s cancels it (Euro NCAP: a return of ≥ 2 s ends a
+  glance sequence): three 4-s looks with 1.5-s returns at 100 km/h reach D4 during the second
+  look, where a 3.5-s budget, the 50 % re-arm and the 15-s re-alert gap would otherwise leave one
+  beep for the whole pattern.  A known stop (below) cancels it too.
 * Logged only: glances > 2 s (per zone), eyes-off-road and non-driving shares, mirror checks per
   minute, percent road centre + gaze SD (`GAZE_CONCENTRATION`), no scanning for 15 s.
 
@@ -430,11 +464,29 @@ per 20 min, warning every 5 min, warning every 2 min.
 is one 150-ms beep, tier 2 a double beep every 1 s until it clears, tier 3 fast beeping that steps
 from 2.5 to 10 beeps/s every 2 s (Euro NCAP: sleep warnings more urgent than distraction warnings).
 The built-in LED is solid while a tier sounds and for 1.5 s after a one-shot. The precise event and tier appear on USB and in
-flash logs. A distraction warning clears when gaze returns to the road; critical clears after
-eyes open and on-road for 1 s. Warning/critical events still request clips. Rate limits, escalation,
-and warm-up rules are unchanged. Since speed is unknown, the default camera-only policy keeps
-all speed gates enabled even when the vehicle is parked. `MONITORING_LIMITED` still indicates
-10 s without a usable face. BOOT short press tags the last alert; hold 3 s to recalibrate.
+flash logs. A distraction warning clears when gaze returns to the road and sounds at most
+`alerts.warning_max_s` = 10 s (D4 keeps its own deadline); critical clears after eyes open and
+on-road for 1 s. Warning/critical events still request clips. Rate limits, escalation,
+and warm-up rules are unchanged. `FATIGUE_EARLY`, `REPEATED_DISTRACTION` and `MONITORING_LIMITED`
+(10 s without a usable face) are logged and reported but never sounded. The detection-ready
+beep on `CALIBRATED` is off by default (`alerts.calib_done_beep` = false). BOOT short press tags
+the last alert; hold 3 s to recalibrate.
+
+**Critical stand-down** (3.3): the critical alarm used to clear only on 1 s of open eyes on the
+road, so a driver who left the car with a critical running (or a camera still powered after
+parking) heard it until the face came back.  Now a critical stops - logged as
+`CRITICAL_STAND_DOWN` (tier 0, detail `face_gone`, value = seconds gone, `t_start` = when the face
+went) - once the face has been gone `alerts.face_gone_stop_s` = 30 s with the speed unknown or
+known < 10 km/h the whole time.  A known speed ≥ 10 km/h at any moment of the absence disables it
+for that absence (a slumped driver at speed keeps the alarm, also if the phone link drops later).
+
+**Speed context** (3.3, `context.py`).  Without a speed source the camera-only policy keeps every
+gate open (assumed 50 km/h) even when the car is parked.  With the phone's speed: Tier 1 / 2
+sound from 20 km/h and keep sounding until the speed has stayed below `context.alert_off_kmh` =
+15 km/h for `context.alert_off_hold_s` = 2 s (hysteresis); Tier 3 from 10 km/h (`critical_ok`,
+unchanged: at a known stop not even an eye closure sounds); a known speed < 10 km/h for
+`context.stop_hold_s` = 3 s (`stopped`; an unknown speed never counts) ends a running distraction
+warning and a pending D4.  The firmware holds the last speed 10 s after the link drops, then NaN.
 `shadow_mode` computes and logs detections while keeping the buzzer silent; `mute` /
 `unmute` silence and restore the buzzer and LED alert indication. `audible` counts what the buzzer
 sounded (or would have, in shadow mode). No sensor or button press is interpreted as vehicle motion.
@@ -451,13 +503,19 @@ epoch, nothing but closures before ready, no closure alert before the eye baseli
 calibration edge case of §2 and the guaranteed readiness (looking around or on the phone for the
 first minute, eyes never readable).
 
-**Rule edges** (`tests/test_engine.py`, 59 tests): 2.99 / 3.01 s glances at 100 fps, the 1-s
-mirror grace, lap 2.39 / 2.41 s, far lateral 1.99 / 2.01 s, shoulder check, city 5.99 / 6.01 s,
-Low sensitivity cap, blink hold-through, 50-ms returns, re-arm at 50 %, VATS, phone pattern, D4,
-warning stop, turn extension, look back, warm-up, microsleep 0.99 / 1.01 s, sleep and unresponsive,
+**Rule edges** (`tests/test_engine.py`, 79 tests): 3.49 / 3.51 s glances at 100 fps, the 1.5-s
+mirror grace (4.99 / 5.01 s), lap 2.79 / 2.81 s, far lateral 2.79 / 2.81 s, shoulder check (with
+and without the grace), city 5.99 / 6.01 s, Low sensitivity cap 3.99 / 4.01 s, blink hold-through,
+50-ms returns, re-arm at 50 %, the 15-s re-alert, VATS (and a quiet VATS that still arms D4),
+phone pattern, D4 at 5 s, D4 through 1.5-s returns (three 4-s looks at 100 km/h), the 10-s warning
+cap, warning stop, turn extension, look back, warm-up, microsleep 0.99 / 1.01 s, sleep and
+unresponsive, F3 `no_return_critical`, the speed context (3.3: alert hysteresis, the known stop,
+a parked look at known 0 silent and audible camera-only, a link drop at a stop then the
+camera-only fallback, a stop during a warning, the critical stand-down at known 0 and camera only,
+none at known 80 even when the speed becomes unknown, FACE_LOST → D4 at +5 s, the parked start),
 critical loudness and clearing, squints, the looking-down gate, the 20-km/h gate, F4, low-rate
-closures, yawn vs talking vs laughing, nods, fatigue, shadow mode, repeated-distraction line,
-monitoring limited, tags, recalibration, zone learning within a trip, nothing carried over between
+closures, yawn vs talking vs laughing, nods, fatigue, shadow mode, the log-only lines (repeated
+distraction, monitoring limited, early fatigue), tags, recalibration, zone learning within a trip, nothing carried over between
 trips, JSON config, RHD, camera bump vs head turn, driver change, EMA then re-anchoring, a posture
 change at 10 and 1 fps, a posture change beyond the road radius, glances inside the road radius.
 
@@ -482,6 +540,26 @@ alert is a nuisance alert from their point of view.  LBW has no speed, so the ru
 | quality: TRACKING / HEAD_ONLY / LOST | 98.8 % / 0.9 % / 0.3 % | 98.8 % / 0.8 % / 0.3 % | 98.8 % / 0.9 % / 0.3 % |
 
 At an assumed 30 km/h: 0.66 audible alerts per hour in all three, engine errors 1 (0.13 / h).
+
+**3.3 (DashPal retune).**  LBW records no speed, so "live speed" is replayed as a constant known
+speed - a stand-in, not a measurement (real drives with the phone's speed are unmeasured):
+
+| audible alerts per hour (LBW, 7.55 h) | 3.1 | 3.3 |
+|---|---|---|
+| no speed source (camera only; 3.3: `buffer_unknown_s` 3.5 s) | 1.86 (14) | **1.06 (8)**: 4 LONG_GLANCE (2 real sideways looks, 2 engine errors), 2 D4, 1 microsleep + its fatigue hold |
+| … with `buffer_unknown_s` 4.0 s | - | 0.93 (7): 3 LONG_GLANCE (1 real, 2 engine), 2 D4, 1 + 1 |
+| … with D4 cancelled by any return (`unresponsive_return_s` 0) | - | 0.80 (6): no D4 |
+| known 50 km/h (highway, 3.5 s) | 1.86 | 1.06 (the same 8) |
+| known 30 km/h (city, 6 s) | 0.66 (5) | 0.80 (6): 2 LONG_GLANCE, 2 D4, 1 + 1 (0.53 with `unresponsive_return_s` 0) |
+
+What changed: distraction alerts on real sideways looks fell 7 → 2 and engine errors 3 → 2 (the
+3.5-s budget, 1.5-s mirror grace and 1.25× far drain; the VATS that followed a sounded LONG_GLANCE
+is now quiet).
+The two D4 escalations are the same junction episodes as in 3.1 (Subject04_3, Subject28_3): a
+LONG_GLANCE, then returns shorter than 2 s; with any return cancelling D4 they would be silent.
+At a known 30 km/h they are new (3.1's 3-s D4 was cancelled by those returns) - the price of
+"returns < 2 s do not end the sequence" (§4).  The detection, calibration and readiness numbers
+are unchanged (ready after the face: median 46.2 s, p90 55.6 s, 97 % within 60 s).
 
 *The tracking-error p90 (2.00° → 2.30° → 2.43°) is mostly a sampling artefact, partly real.*  The
 metric samples every 30 s from the engine's own calibration time, so an engine that calibrates
@@ -509,8 +587,8 @@ mirror box captures — the zone learning replaces that box with the driver's ow
 over the first drives.  One microsleep (1.1 s of EAR ≈ 0.05–0.09 with a stream gap) and its
 15-minute fatigue hold are the only drowsiness alerts in 7.55 h.
 
-**Staged scenarios** (`tools/scenario_battery.py`, `artifacts/scenario_battery.json`): 29 scripted
-behaviours - the 17 of 2.x plus a 20-s side-window stare, a head nod with closed eyes, nodding off
+**Staged scenarios** (`tools/scenario_battery.py`, `artifacts/scenario_battery.json`): 30 scripted
+behaviours - the 17 of 2.x plus a 20-s side-window stare, three 4-s looks with 1.5-s returns (3.3), a head nod with closed eyes, nodding off
 (eyes close, then the head drops), 5 minutes of drowsy blinking, the realistic look-down cases (an
 eyes-only 2-s phone glance, eyes-only texting 5 s, a head-down phone look, five 1.5-s texting
 looks, speedometer and deep cluster checks - lids following the eyes, the network reading vertical
@@ -520,6 +598,15 @@ gaze at 0.3), a 10° camera bump and glasses glare:
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2.x engine | 25 | 25 | 25 | 25 | 25 | 25 | 24 | 24 | 16 | 14 |
 | 3.1 | **29** | **29** | **29** | **29** | **29** | **29** | 27 | 26 | 17 | 14 |
+| 3.3 (30 scenarios) | **30** | **30** | **30** | **30** | **30** | **30** | 28 | 25 | 14 | 15 |
+
+3.3 moved the boundary cases with the budgets: the 3.5-s infotainment glance is now 4 s, the
+"long stare, no return" 10 s (3.5 + 5 s D4), the passenger-mirror look 6 s (1.5-s grace + 3.5 s).
+Every dangerous scenario still sounds its alert at 2-30 fps (the head nod with closed eyes at
+2 fps excepted, as in 3.1).  Below 2 fps the larger budgets cost the 3-s lap glance (2.8-s lap
+budget) at 1 and 0.5 fps and the 4-s look train at 1 and 0.5 fps.  *Drowsy blinking* (5 minutes
+at PERCLOS ~0.25) reaches only FATIGUE_EARLY at 5-15 fps, which is now logged, not sounded: at
+those rates nothing sounds within the 5 minutes (FATIGUE_DROWSY at 20-30 fps).
 
 The 2.x misses at 5-30 fps: the eyes-only phone glance and eyes-only texting raised MICROSLEEP
 (and SLEEP), the realistic texting raised MICROSLEEP instead of PHONE_PATTERN, and drowsy blinking
@@ -574,10 +661,11 @@ holds almost no downward glances (29 of 101,074 calibrated frames below -12°), 
 the 2.x engine called eyes closed 3.4x more often at -6…-12° than at level gaze.
 
 **Python ↔ C parity** (`tests/test_c_core_parity.py`, streams in `tests/parity_streams.py`):
-synthetic streams (150; every rule-edge scenario including the posture / re-anchoring ones, 5 / 2 /
+synthetic streams (168; every rule-edge scenario including the posture / re-anchoring ones and
+the 3.3 speed-context / alert-timing streams, 5 / 2 /
 0.2-fps resamplings, 14 seeded fuzz streams with random posture shifts and, on a third of them, an
 eye-closure probability input, and the 3.1 edge streams: every look-down kind at 8 / 15 / 20 fps
-and with a probability, bumps, every calibration edge case, the guaranteed-readiness streams; 757,926 frames) and the LBW sessions
+and with a probability, bumps, every calibration edge case, the guaranteed-readiness streams; 851,571 frames) and the LBW sessions
 (12 by default, all 75 with `DMS_PARITY_FULL=1`): every event (type, detail, tier, audible, clip,
 times), every state enum and flag (incl. `ready`, `look_down`, `eyes_lowered`, `other_face`), the
 trip summary counts and the end-of-trip zone learning are identical; the largest difference in
@@ -586,7 +674,7 @@ the lower lids and 2e-5 in the signature on real landmarks (`tests/test_c_fronte
 dms-core takes 569 KB (PSRAM on the ESP32; 502 KB before 3.1) and ≈ 6-10 µs per step on the host.
 
 **Camera-only regression coverage (2.3).** `tests/test_camera_only.py` checks calibration
-without false alerts, the 2.99/3.01-second look-away boundary, prolonged eye closure and fatigue
+without false alerts, the 3.49/3.51-second look-away boundary (`buffer_unknown_s`), prolonged eye closure and fatigue
 with every speed/yaw/time input set to NaN, and compares the same streams through Python and C.
 It also checks that the live Python frontend supplies no vehicle context. The firmware-console
 suite checks that removed addon settings are rejected and that older configuration files still
@@ -652,7 +740,9 @@ Integrations in separate repositories are outside this deployment update.
   feature log (`features.csv`) and the nuisance tags exist to fit them (spec "Tuning procedure").
 * Dark sunglasses cannot be reliably identified from landmarks. The stock camera has no
   controlled illuminator; sufficient visible light is required. A brightness floor drops dark
-  frames to HEAD_ONLY. The firmware cannot infer vehicle motion, speed or road curvature.
+  frames to HEAD_ONLY. Without a linked, recording phone the firmware cannot infer vehicle motion
+  or speed; it never infers road curvature (yaw rate stays NaN: no turn / curve extension, no
+  lane-change grace).
 * Two faces in view: the detector keeps the most confident face, not necessarily the driver.
 * The on-board store holds about half a dozen event clips and the recent trips' logs; older data
   is deleted automatically, so clips worth keeping must be downloaded (`tools/dms_device.py pull`).
@@ -675,4 +765,7 @@ Integrations in separate repositories are outside this deployment update.
 * The other-face test needs a passenger whose face is ≥ 40 % smaller than the driver's (true for a
   passenger seen from a steering-column camera) and ≥ 2 fps.
 * Validation stages 3–5 (shadow mode, staged drives, pilot) need the hardware; shadow mode and the
-  logs are in place for them.
+  logs are in place for them.  The 3.3 nuisance rates with real phone speed are unmeasured (LBW has
+  no speed; the table in §8 replays a constant known speed).
+* FATIGUE_EARLY is logged, not sounded (3.3): a driver whose fatigue score sits at 40-59 hears
+  nothing from the buzzer until it reaches DROWSY (60).

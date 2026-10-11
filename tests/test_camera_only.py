@@ -48,7 +48,8 @@ class TestCameraOnly(unittest.TestCase):
         self.assertEqual(events(outs, audible=True), [])
 
     def test_camera_only_look_away_budget_edges(self):
-        for duration, count in ((2.99, 0), (3.01, 1)):
+        """No speed source: distraction.buffer_unknown_s (3.5 s)."""
+        for duration, count in ((3.49, 0), (3.51, 1)):
             with self.subTest(duration=duration):
                 outs = self.check_stream(ps.build_glance(30, -25, duration))
                 hit = events(outs, "LONG_GLANCE")

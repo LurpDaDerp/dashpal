@@ -5,6 +5,10 @@ Speed gates every audible rule and sets the look-away budget; yaw rate marks str
 the turn) and lane-change pulses (shoulder-check grace).  Every input is optional: an unknown
 speed is replaced by ``vehicle.assumed_speed_kmh`` (camera-only deployments keep
 alerting as if at 50 km/h), an unknown yaw rate counts as straight with no turn.
+
+``alert_ok`` has hysteresis: on from ``alert_min_speed_kmh`` (20), off once the speed has stayed
+below ``alert_off_kmh`` (15) for ``alert_off_hold_s`` (2 s).  ``stopped``: a KNOWN speed below
+``stationary_kmh`` for ``stop_hold_s`` (the car has stopped: distraction warnings and D4 stop).
 """
 
 from __future__ import annotations
@@ -20,10 +24,11 @@ class ContextState:
     speed_kmh: float = 0.0          # the speed the rules use (measured, else assumed; never NaN)
     speed_known: bool = False
     yaw_rate_dps: float = math.nan  # + = turning left (counter-clockwise seen from above); NaN unknown
-    alert_ok: bool = False          # >= alert_min_speed_kmh: Tier 1 / 2 may sound
+    alert_ok: bool = False          # >= alert_min_speed_kmh (off below alert_off_kmh for alert_off_hold_s): Tier 1 / 2 may sound
     critical_ok: bool = False       # >= critical_min_speed_kmh: Tier 3 may sound
     highway: bool = False           # >= highway_speed_kmh
     stationary: bool = True         # < stationary_kmh
+    stopped: bool = False           # a known speed < stationary_kmh for stop_hold_s
     calib_ok: bool = False          # Stage 1 may learn: >= calibration.min_speed_kmh and steady yaw
     straight: bool = False          # straight-driving flag (>= 30 km/h, |yaw rate| < 2 deg/s for 3 s)
     ext_left_deg: float = 0.0       # forward-road extension toward the vehicle's left ...
@@ -47,6 +52,8 @@ class VehicleContext:
         self.turn_until = -1e9
         self.turn_dir = 0.0          # +1 left, -1 right
         self.turn_ext = 0.0
+        self.alert_low_s = 0.0       # alert_ok on, the speed below alert_off_kmh for this long
+        self.stop_s = 0.0            # a known speed below stationary_kmh for this long
 
     def update(self, t: float, dt: float, speed_kmh: float, yaw_rate_dps: float, local_min: float) -> ContextState:
         c = self.cfg.context
@@ -58,10 +65,19 @@ class VehicleContext:
             assumed = self.cfg.vehicle.assumed_speed_kmh
             s.speed_kmh = assumed if assumed >= 0.0 else 0.0
         v = s.speed_kmh
-        s.alert_ok = v >= c.alert_min_speed_kmh
+        if v >= c.alert_min_speed_kmh:
+            s.alert_ok = True
+            self.alert_low_s = 0.0
+        elif s.alert_ok:
+            self.alert_low_s = self.alert_low_s + dt if v < c.alert_off_kmh else 0.0
+            if self.alert_low_s >= c.alert_off_hold_s:
+                s.alert_ok = False
+                self.alert_low_s = 0.0
         s.critical_ok = v >= c.critical_min_speed_kmh
         s.highway = v >= c.highway_speed_kmh
         s.stationary = v < c.stationary_kmh
+        self.stop_s = self.stop_s + dt if (s.speed_known and s.stationary) else 0.0
+        s.stopped = s.speed_known and s.stationary and self.stop_s >= c.stop_hold_s
         s.trip_s += dt
         if s.alert_ok:
             s.drive_s += dt
