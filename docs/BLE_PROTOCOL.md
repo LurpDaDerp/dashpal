@@ -37,7 +37,7 @@ Base UUID `d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10`.
 | Pairing service (no characteristics) | `00f0` | `d5a100f0-7b3e-4c8a-9f21-0c6e5a7d2b10` | primary service; advertised instead of `0001` while the window is open | |
 | `INFO` | `0002` | `d5a10002-7b3e-4c8a-9f21-0c6e5a7d2b10` | read | open |
 | `IDENTIFY` | `0003` | `d5a10003-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response | open; accepted only while the pairing window is open or on an authorized link, otherwise ATT error `0x80` |
-| `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | encrypted read and notify; every access is refused with ATT error `0x80` unless the link is authorized or is pairing inside the open window |
+| `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | encrypted read and notify (an unencrypted access gets Insufficient Encryption, which makes iOS pair); an encrypted read is refused with ATT error `0x80` unless the link is authorized (a new bond made inside the window is authorized at once); subscribing needs encryption only, but frames go to authorized links only |
 | `RX` | `0005` | `d5a10005-7b3e-4c8a-9f21-0c6e5a7d2b10` | write + write without response | encrypted write; frames are dropped unless the link is authorized |
 
 Both services sit in the attribute table at all times (the table never changes shape between the
