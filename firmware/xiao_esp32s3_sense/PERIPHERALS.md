@@ -36,12 +36,12 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 
 | alert | rhythm (on / off) | events | why |
 |---|---|---|---|
-| looking away (distraction) | double pip: 100 / 100 / 100 ms, 1.5 s between sets | LONG_GLANCE, VATS warning until the eyes are back on the road; one set for a REPEATED_DISTRACTION advisory | short and crisp, a tap on the shoulder, not an alarm |
-| drowsy | staccato: 4 × (70 on / 60 off), 500 ms between sets | FATIGUE_DROWSY / FATIGUE_SEVERE warning; one set for a FATIGUE_EARLY advisory | rapid and jarring, cuts through drowsiness |
+| looking away (distraction) | double pip: 100 / 100 / 100 ms, 1.5 s between sets | LONG_GLANCE, VATS warning until the eyes are back on the road (at most 10 s) | short and crisp, a tap on the shoulder, not an alarm |
+| drowsy | staccato: 4 × (70 on / 60 off), 500 ms between sets | FATIGUE_DROWSY / FATIGUE_SEVERE warning | rapid and jarring, cuts through drowsiness |
 | eyes closed / no response (most urgent) | the drowsy staccato, its pause shrinking 500 → 300 → 150 → 60 ms every 2 s | MICROSLEEP, SLEEP, UNRESPONSIVE (no response to a warning), until the eyes are open and on the road | the same family as drowsy, escalating |
-| no face (tracking lost) | long slow pulse: 450 / 350 ms, continuous | FACE_LOST warning; one pulse for a MONITORING_LIMITED advisory | a flat "searching" device state, apart from driving interventions |
-| unsafe behaviour (phone use) | triple pip: 3 × (100 / 100 ms), 1.5 s between sets | PHONE_PATTERN advisory (one set) | added: a prompt like distraction, told apart by its third pip |
-| detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts | added (development) |
+| no face (tracking lost) | long slow pulse: 450 / 350 ms, continuous | FACE_LOST warning (at most 10 s) | a flat "searching" device state, apart from driving interventions |
+| unsafe behaviour (phone use) | triple pip: 3 × (100 / 100 ms), 1.5 s between sets | PHONE_PATTERN, PHONE_HANDHELD advisory (one set) | added: a prompt like distraction, told apart by its third pip |
+| detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) | added (development) |
 | boot | one short blip (60 ms) | monitoring started | |
 | button | two clicks | BOOT press registered (tag / recalibrate) | |
 | identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | the RoadWise app asks "is this your DashPal?" during setup (also when muted) | |
@@ -54,7 +54,7 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | tier 1 advisory | one 150 ms beep | advisory events (once) |
 | tier 2 warning | double beep every 1 s | distraction / fatigue warning, until it clears |
 | tier 3 critical | fast beeping: 2.5 → 4 → 6 → 10 beeps/s, one step every 2 s | microsleep, sleep, unresponsive driver, until eyes open and on the road |
-| calibrated | one 400 ms beep | road-centre calibration done |
+| calibrated | one 400 ms beep | road-centre calibration done; only with `alerts.calib_done_beep` (off by default) |
 | boot | one short blip | monitoring started |
 | button | two clicks | BOOT press registered (tag / recalibrate) |
 | identify, paired | as above | Bluetooth setup and every new pairing |

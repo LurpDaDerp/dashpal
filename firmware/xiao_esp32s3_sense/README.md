@@ -4,18 +4,26 @@ A self-contained, **camera-only** driver monitor with an audible alarm. The supp
 the face; the firmware infers gaze direction and uses face landmarks to flag prolonged looks away,
 eye closures, and fatigue indicators, and sounds them on a **KY-012 active buzzer** soldered to the
 header. No GPS, IMU, external illuminator, external LED, microphone input, or other sensor module is
-used. Wi-Fi and Bluetooth are not used.
+used. Wi-Fi is not used.  Bluetooth LE links the board to the RoadWise phone app (optional, section
+6): a linked phone can play the alerts and sends its GPS speed and local time for the engine.
 
-Per frame, **about 12 frames a second**: camera → compact int8 face model (478 landmarks) →
-compact int8 eye model (lids and iris of both eyes) on core 1; compact gaze network → **dms-core** →
-KY-012 buzzer + built-in LED, USB-serial events, flash logs and clips on core 0, one frame behind.
-The int8 BlazeFace detector runs only to find a face.  Calibration, thresholds, storage layout and
-retention policy are unchanged.  The models and measurements: [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md).
+Per frame: camera → compact int8 face model (478 landmarks) → compact int8 eye model (lids, iris
+and an eye-closed probability per eye) on core 1, with a core-0 helper taking the left eye and the
+lower half of the crop; the compact gaze network (on every 2nd frame, `device.gaze_every_n`), the
+phone-at-ear model (~1.25 Hz) → **dms-core** → KY-012 buzzer (or the
+phone) + built-in LED, USB-serial events, flash logs and clips on core 0, one frame behind.  The
+int8 detector runs only to find a face.  The models and measurements:
+[`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md).
 
 **No microSD card needed.**  Everything lives in the board's own 8 MB flash (see "Memory map" below):
 the firmware, the models, and a 1.44 MB file system for the settings, the trip logs and the
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
+
+**Frame rate (firmware 3.3): about 20 fps with a face tracked, estimated, not measured on the
+board** (projected from the last board measurement and host timings of 3.3's crop split, gaze
+cadence and image-statistics loop; [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)).
+The camera's 20.8 fps is the ceiling.
 
 **Frame rate (firmware 3.2, measured on the board, section 9):** 16.9–17.9 fps with a face
 tracked (every model on: the round-3 face and eye models with the eye-state head, the egaze gaze
@@ -39,8 +47,7 @@ Leave the microSD slot empty. The only soldering is the buzzer's three wires; no
 breakout, or camera modification is required. The microphone on the Sense board is unused.
 
 Seeed currently ships an OV3660 camera instead of the earlier OV2640; the included camera driver
-supports both. The existing optical defaults and model validation use the OV2640 setup and are
-unchanged; camera orientation, frame timing and optical accuracy still need hardware verification.
+supports both. The optical defaults and the model validation use the OV2640 setup; camera orientation, frame timing and optical accuracy still need hardware verification.
 [Seeed specifications](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/).
 
 ## 2. Hardware setup
@@ -91,7 +98,7 @@ After reset, run `python tools/dms_device.py monitor` (or open the USB console a
 type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
 `boot complete`) under the firmware banner `dms-core 3.3 (...)`, a
 `{"ready":1,...}` line appears after the buzzer's boot blip, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
-Run `python tools/dms_device.py beep`: the buzzer plays tier 1, 2 and 3 in turn. Check that per-frame lines report `gaze`,
+Run `python tools/dms_device.py beep`: the buzzer plays every alert sound in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
 During an upgrade, leave the browser's erase option off to retain existing settings and logs.
 
@@ -110,7 +117,7 @@ flashing, or tick *Erase device* in the browser installer.
 
 | 8 MB PSRAM (at run time) | size |
 |---|---|
-| TFLM tensor arenas (detector 0.6 MB, face and eye models 0.13 MB) | 0.72 MB |
+| TFLM tensor arenas (detector 0.6 MB; face and eye models 0.13 MB while internal RAM has no room for them) | 0.6–0.72 MB |
 | model copies (face, eye, gaze weights: faster to read than the flash mapping) | 0.7 MB |
 | camera frames (4 × VGA RGB565: two in the pipeline, two being filled) | 2.4 MB |
 | dms-core engine + front end (the one live calibration) | 0.5 MB |
@@ -118,11 +125,11 @@ flashing, or tick *Erase device* in the browser installer.
 | viewer stream buffers (while streaming), log rings, console buffers | 0.8 MB |
 | **free** | **≈ 3 MB** |
 
-The gaze network's 97 KB workspace is in internal RAM (reserved first thing at boot).  The storage
-partition has been at 0x690000 since release 2.2, so flashing keeps settings and logs; 3.3 grew the
-application partition for Bluetooth and moved the models partition to 0x190000 (hashes in
-`../release/models_partition.json` and `../release/release_manifest.json`).  Flashing the merged
-image (or erasing the flash) clears NVS and with it every Bluetooth pairing.
+The gaze network's 97 KB workspace is in internal RAM (reserved first thing at boot); after
+Bluetooth has started, the model arenas move back to internal RAM where what it took leaves room.
+The merged image ends before the storage partition at 0x690000, so flashing keeps settings and
+logs (hashes in `../release/models_partition.json` and `../release/release_manifest.json`).
+Flashing the merged image (or erasing the flash) clears NVS and with it every Bluetooth pairing.
 
 ## 4. Settings (over USB — no card)
 
@@ -151,18 +158,19 @@ The install settings:
 | setting | default | meaning |
 |---|---|---|
 | `driver_side` | `LHD` | `LHD` left-hand drive, `RHD` right-hand drive (mirrors every zone) |
-| `sensitivity` | `normal` | `low` / `normal` / `high`: look-away budget x1.15 / x1 / x0.85 (low capped at ADDW's 3.5 / 6 s) |
-| `shadow_mode` | false | true: compute and log every alert; buzzer silent, no LED alert indication |
-| `vehicle.assumed_speed_kmh` | 50 | legacy policy parameter, not a measurement; 50 selects the unchanged 3-s budget and enables calibration/alerts |
+| `sensitivity` | `normal` | `low` / `normal` / `high`: look-away budget x1.15 / x1 / x0.85 (low capped at 4 s without a speed and at ≥ 50 km/h, 6 s at 20–50 km/h) |
+| `shadow_mode` | false | true: compute and log every alert; buzzer, LED alert indication and the phone's alerts silent |
+| `vehicle.assumed_speed_kmh` | 50 | policy parameter, not a measurement: the speed the gates use while no phone sends one (50 keeps calibration and every alert tier on; the look-away budget is then `distraction.buffer_unknown_s`, 3.5 s) |
+| `alerts.calib_done_beep` | false | true: the "detection ready" sound on `CALIBRATED` |
 
 **Any** engine threshold can be set by its name in `dms/config.py` — e.g.
-`set distraction.buffer_highway_s 3.2` or `set drowsiness.microsleep_s 1.2`; an invalid combination is
+`set distraction.buffer_unknown_s 4.0` or `set drowsiness.microsleep_s 1.2`; an invalid combination is
 refused. Device settings:
 
 | `device.` setting | default | meaning |
 |---|---|---|
 | `gaze_every_n` | 2 | run the gaze network on every Nth frame, counted from the first after an engine reset (in between the front end reuses the last gaze with its age; the landmark rules — eyes, head, mouth — run on every frame) |
-| `redetect_every_n` | 1 | face detector cadence: 1 = every frame (validated), N = landmark tracking with a re-detection every N frames |
+| `redetect_every_n` | 0 | face detector cadence: 0 = only to find a face (the face model's presence output says when the track is lost), N = also after every N tracked frames |
 | `overheat_c` / `overheat_clear_c` | 80 / 70 | pause processing when the chip is this hot (parked in the sun) |
 | `clips`, `clip_pre_s`, `clip_post_s` | on, 10, 5 | dashcam clips around every warning / critical alert |
 | `clip_fps`, `clip_quality` | 1, 60 | JPEGs per second in a clip and their quality (a 15 s clip ≈ 150 KB of flash) |
@@ -176,55 +184,21 @@ refused. Device settings:
 | `ble` | 1 | the Bluetooth link to the RoadWise phone app (section 6); 0 = off, alerts on the buzzer only (`ble on` / `ble off` on the console) |
 | `ble_ack_ms` | 750 | a phone playing an alert must acknowledge it within this (300-1500 ms), or the buzzer plays it |
 
-### Upgrading from firmware 3.2
+### Upgrading an earlier firmware
 
-3.3 adds Bluetooth and moves the models partition (0x110000 -> 0x190000) to make room for a larger
-application: **flash the merged image, or all four images of `../release/flash_args.txt`** (a 3.3
-application alone does not find its models).  Settings, logs and clips are kept.  New: the `ble`
-console commands and the `device.ble` / `device.ble_ack_ms` settings, the 5-press pairing gesture,
-a one-blip boot sound.
+**Flash the merged image, or all four images of `../release/flash_args.txt`**: the application needs
+the partition table and the models partition of the same release (models at 0x190000); an
+application flashed alone over an older layout does not find its models and halts at boot.
+Settings, logs and clips are kept; flashing the merged image clears every Bluetooth pairing (pair
+the phone again: the board is open for pairing for 10 minutes after the boot).
 
-### Upgrading from firmware 2.7
-
-3.0 replaces the models: **flash the merged image** (or the models partition with the application;
-a 3.0 application with a 2.x models partition halts at boot step 6: "the gaze network failed to load").
-Settings carry over; `redetect_every_n` now defaults to 0 (the detector runs only to find a face).
-The per-frame JSON's `ms` has `face` and `eye` where it had `mesh`.  The console adds `replay on|off`
-(the stored test frame instead of the camera image: the frame rate with a face in view, with
-nobody in front of the camera) and `bench`.
-
-### Upgrading from firmware 2.6
-
-2.7 adds `FACE_LOST`: a face that was in view for 5 s and is then gone for 3 s (turned around,
-out of the camera's view) sounds the distraction warning until the gaze is back on the road, and
-the critical alert 3 s later (`quality.face_lost_s`, `quality.face_lost_arm_s`).  Nothing to
-configure.
-
-### Upgrading from firmware 2.5
-
-2.6 adds the live camera viewer (`python tools/dms_device.py view`, section 8), and the tiredness
-alerts (FATIGUE_EARLY / DROWSY / SEVERE, from eye closure, yawns and nods) now sound during the
-first minute's warm-up instead of being held silent with the gaze-based alerts.  Nothing to configure.
-
-### Upgrading from firmware 2.4
-
-2.5 adds the human-readable progress log on the USB console (section 8) and the slow-blink error
-LED. Nothing to configure.  2.5.1 fixes two faults that halted 2.4 / 2.5 at boot step 6 (face
-models): the face detector's TFLM arena was sized on the host and is too small on the chip (it is
-now measured at boot), and the face-mesh file name was not found in the models partition.  Flash
-the merged image.
-
-### Upgrading from firmware 2.3 or earlier
-
-2.4 adds the buzzer: solder it to D0 (or set `device.buzzer_gpio`). Existing settings load unchanged.
-
-Normal flashing preserves `config.json`, logs and clips. Old `device.gps_baud`,
-`device.speed_override_kmh`, `device.sleep_after_s`, `device.ir_mode`, `device.ir_on_below`, and
-`device.ir_off_above` keys are ignored with a rejected-key warning at boot. Remove each with
-`python tools/dms_device.py unset <key>`, then reboot. Other settings continue to load.
-`tz_offset_min` and `units` remain accepted legacy engine settings but provide no camera-only
-clock or speed measurement. Keep `vehicle.assumed_speed_kmh` at its default 50 for the documented
-policy; a previously customized value remains in effect after an upgrade.
+`config.json` holds only the settings that differ from the defaults, so the firmware's own defaults
+apply to everything else.  Keys this firmware does not know (`device.gps_baud`,
+`device.speed_override_kmh`, `device.sleep_after_s`, `device.ir_mode`, `device.ir_on_below`,
+`device.ir_off_above`) are ignored with a rejected-key warning at boot; remove each with
+`python tools/dms_device.py unset <key>`, then reboot.  `vehicle.tz_offset_min` and `vehicle.units`
+are accepted engine settings with no effect on the board.  A customized
+`vehicle.assumed_speed_kmh` stays in effect; the documented policy uses its default 50.
 
 ## 5. Install in the car
 
@@ -245,7 +219,7 @@ policy; a previously customized value remains in effect after an upgrade.
 
 | status LED | meaning |
 |---|---|
-| double blink every second | calibrating: learning where the road is (first minute of qualifying camera observations) |
+| double blink every second | calibrating: learning where the road is (ready within 60 s of the face appearing) |
 | one short blink every 2 s | monitoring |
 | fast blink (4 Hz) | no face in view |
 | on 0.8 s / off 0.2 s | monitoring limited (eyes not readable: sunglasses, darkness, head turned away) |
@@ -258,23 +232,29 @@ policy; a previously customized value remains in effect after an upgrade.
 Booting takes several seconds, and the first frame several more: a LED that stays solid for over a
 minute means a boot step is stuck; the log names it (section 8).
 
-Alerts sound on the KY-012 buzzer, one rhythm per tier: an advisory is one short beep; a warning
-(a long look away, fatigue) is a double beep every second until it clears; a critical alert (eyes
-closed, no reaction) is fast beeping that gets faster every 2 s until the eyes are open and on the
-road. Calibration done is one long beep; a registered BOOT press two clicks
-([full table](PERIPHERALS.md#ky-012-wiring)). The LED is solid while a warning or critical alert
-sounds and for 1.5 s after an advisory or system sound. USB events include the exact type and tier;
-`audible` counts what the buzzer sounded (or would have, in shadow mode). `mute` silences the buzzer
-and the LED alert indication; `unmute` restores them. The configured `shadow_mode` also suppresses
-engine alert requests while retaining logged detections.
+Alerts sound on the KY-012 buzzer (or on a linked phone, below), one rhythm per kind of alert
+(`device.alert_sounds` 1): looking away, drowsy, eyes closed / no response, no face, unsafe
+behaviour ([full table](PERIPHERALS.md#ky-012-wiring); `device.alert_sounds` 0: one rhythm per
+tier).  An advisory plays once; a warning repeats until it clears (a distraction warning for at
+most 10 s); a critical alert (eyes closed, no response) escalates every 2 s until the eyes are open
+and on the road for 1 s.  `CALIBRATED` (detection ready) is silent unless `alerts.calib_done_beep`
+is on; a registered BOOT press is two clicks.  The LED is solid while a warning or critical alert
+sounds and for 1.5 s after an advisory or system sound.  USB events include the exact type and
+tier; `audible` counts what the engine sounded (or would have, in shadow mode).  `mute` silences
+the buzzer, the LED alert indication and the phone's alerts; `unmute` restores them.  The
+configured `shadow_mode` also silences them while every detection is computed and logged.
 
 **Just drive.**  There is nothing to set up per trip.  Every time the car (and so the board) is
 switched on, the device calibrates afresh: it learns where "straight ahead" is for whoever is
-driving in the first minute of qualifying camera observations.  During that warm-up the gaze-based
-advisories and warnings wait (except the basic look-away budget); everything from the eyes and the
-mouth does not: microsleep, sleep and unresponsive alerts, and the tiredness alerts, sound from the
-first frame.  (The fatigue *score* still learns this driver's own blink / yawn baseline over the
-first 10 minutes of driving; a microsleep raises the DROWSY tiredness warning during that time too.)  It keeps exactly one calibration — this driver's, in memory — and
+driving, and detection is ready within 60 s of the face appearing (~25–35 s on steady driving; with
+the phone's speed the calibration learns only at 20 km/h or more, so a parked start calibrates once
+the car drives off).  Before detection is ready only the eye-closure alerts sound (microsleep,
+sleep, unresponsive, and the drowsy warning a microsleep sets off), once the driver's open-eye
+baseline is learned (~10–15 s); distraction alerts are logged but silent.  For the rest of the
+first minute of driving only `LONG_GLANCE`, `FACE_LOST` and the fatigue warnings sound among the
+advisories and warnings, with the on-road zones widened by 5°.  The fatigue *score* runs from
+detection ready against population baselines until this driver's own baseline is learned over the
+first 10 minutes of driving.  It keeps exactly one calibration — this driver's, in memory — and
 stores none between drives, so a different driver, a moved seat or a re-mounted camera never
 inherits a stale one.
 
@@ -287,7 +267,8 @@ The calibration then keeps adjusting itself for the whole drive:
 * when the driver's head clearly moves — sitting ~5 cm to the side, or closer / farther by 10 %,
   for more than 10 s — the device re-learns from the new posture alone, about 45 s later, and
   re-learns the eye-openness baseline too;
-* a different face after at least 30 s without a face can start a fresh calibration for the new driver.
+* a different face after at least 30 s without a face (5 s when the phone's speed shows the car
+  stopped) can start a fresh calibration for the new driver.
 
 These updates are logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 
@@ -312,31 +293,57 @@ the dashcam's alerts and the buzzer stays quiet, but only as long as the phone k
 an alert the phone does not confirm within `ble_ack_ms` (750 ms), or a phone that stops checking
 in, goes to the buzzer at once.  Critical alerts (eyes closed, no response) always sound on the
 buzzer too, a warning still on after 3 s of phone playback is joined by the buzzer, and the app's
-"Also beep on DashPal" makes every alert sound on both.  The phone also gets every event (kept
-for replay after a reconnect), the dashcam's state, and sends its GPS speed and local time for the
-engine.  Without a phone, or with Bluetooth off, everything works as before on the buzzer.  If
-there is not enough internal RAM to start Bluetooth, the board runs without it and `ble` says why.
+"Also beep on DashPal" makes every alert the phone plays sound on the buzzer as well (a warning for
+as long as it lasts; an advisory at once, and never a second time if the phone does not confirm
+it).  Only a phone that is encrypted, bonded and in the bond store gets frames; any other link is
+disconnected 2 s after it connected (30 s while the pairing window is open).  The phone also gets
+every event (kept for replay after a reconnect), the dashcam's state, and sends its GPS speed and
+local time for the engine.  Without a phone, or with Bluetooth off, every alert sounds on the
+buzzer.  If there is not enough internal RAM to start Bluetooth, the board runs without it and
+`ble` says why.
 
-**What it flags by default** (the existing conservative camera-only policy): a glance at the centre
-screen or passenger > 3 s, at the lap / phone > 2.4 s, far sideways > 2 s (3 s for a shoulder
-check), at a mirror or the instruments > 4 s; 10 s of looking away within 30 s; a face that was
-in view for 5 s then gone for 3 s (turned around, out of the camera's view: `FACE_LOST`, from 2.7,
-the warning beep until the gaze is back on the road, critical 3 s later); three phone glances
-in 30 s (advisory); a handheld phone at the ear in 5 of 10 runs of the phone-at-ear model, ~8 s
-(`PHONE_HANDHELD`, advisory, firmware 3.2); eyes closed ≥ 1 s (microsleep) / ≥ 3 s (sleep; the eye
-model's eye-state head tells closed eyes from eyes looking down); no return to the road within
-3 s of a warning; a fatigue score from PERCLOS, blinks, yawns and nods (advisory at 40, warning at
-60 / 80). These are rule durations, subject to the actual frame rate described below.
+**What it flags by default** (without a speed source; with the phone's speed see below):
 
-Without a phone, vehicle speed, turn rate and local time are unknown. With the RoadWise app
+* looking away (`LONG_GLANCE`, warning): a 3.5-s attention budget drained at 1x by the centre
+  screen, the passenger side and anything else off the road, at 1.25x by the lap / phone and far
+  sideways (2.8 s); mirrors and instruments after 1.5 s of grace (5 s), a far-sideways look that
+  looks like a shoulder check (a head turn faster than 100°/s, or a mirror glance within 3 s) after
+  1.5 s of grace too (4.3 s).  The budget refills at 1 s/s once the gaze has been back on the road
+  for 0.1 s; the next alert waits until it is half full again, and one within 15 s of the last that
+  sounded is logged without sound;
+* 10 s of looking away within 30 s (`VATS`, warning; logged without sound within 30 s of a
+  `LONG_GLANCE` that sounded);
+* a face that was in view for 5 s, then gone for 4 s (turned around, out of the camera's view:
+  `FACE_LOST`, warning);
+* a distraction warning sounds until the gaze is back on the road, for at most 10 s; no return to
+  the road within 5 s of it (`UNRESPONSIVE`, critical; only a return of at least 2 s cancels it);
+* three lap glances of ≥ 1 s within 30 s (`PHONE_PATTERN`, advisory); a handheld phone at the ear
+  in 5 of 10 runs of the phone-at-ear model, ~8 s (`PHONE_HANDHELD`, advisory);
+* eyes closed ≥ 1 s (`MICROSLEEP`), ≥ 3 s (`SLEEP`), ≥ 6 s or no on-road gaze 3 s after a
+  critical alert (`UNRESPONSIVE`), all critical (the eye model's eye-state head tells closed eyes
+  from eyes looking down);
+* a fatigue score from PERCLOS, blinks, yawns, nods and scanning: warnings at 60 and 80
+  (`FATIGUE_DROWSY`, `FATIGUE_SEVERE`); a single microsleep holds the drowsy level for 15 min;
+* logged and sent to the phone, never sounded: `FATIGUE_EARLY` (score 40), `REPEATED_DISTRACTION`
+  (three distraction warnings within 10 min), `MONITORING_LIMITED` (no usable face for 10 s);
+* a critical alert stops (logged: `CRITICAL_STAND_DOWN`) once the face has been gone 30 s, unless
+  the phone's speed showed 10 km/h or more during that absence.
+
+These are rule durations, subject to the actual frame rate described below.
+
+Without a phone, vehicle speed, turn rate and local time are unknown.  With the RoadWise app
 recording a drive, the phone sends its GPS speed (with a good fix; unknown again 10 s after the
 last update) and the local time over Bluetooth, and the engine uses them; the turn rate is always
-unknown. Without speed the engine uses its existing
-`vehicle.assumed_speed_kmh=50` fallback to select the 3-s budget; this is a fixed policy parameter,
-not a speed estimate. Calibration and alerting do not wait for movement. There is no low-speed
-suppression, turn/curve road-zone expansion, sensor-derived lane-change grace or clock-based
-night fatigue multiplier. `drive_s` counts monitoring time under that policy. Face loss keeps
-monitoring active and can produce `MONITORING_LIMITED`; it never triggers sleep.
+unknown (no turn / curve road-zone expansion, no sensor-derived lane-change grace).  Without a
+speed the engine uses the fixed policy `vehicle.assumed_speed_kmh` = 50 (a policy parameter, not a
+speed estimate) with the look-away budget `distraction.buffer_unknown_s` = 3.5 s: calibration and
+alerting do not wait for movement and there is no low-speed suppression.  With the phone's speed:
+the budget is 3.5 s at 50 km/h or more and 6 s at 20–50 km/h; advisories and warnings sound from
+20 km/h and keep sounding until the speed has stayed below 15 km/h for 2 s; critical alerts sound
+from 10 km/h; a known speed below 10 km/h for 3 s ends a running distraction warning and a pending
+`UNRESPONSIVE`; the calibration learns at 20 km/h or more.  The phone's local time turns on the
+fatigue night factor (x1.15 between 00:00 and 06:00).  Face loss keeps monitoring active and can
+produce `MONITORING_LIMITED`; it never triggers sleep.
 
 ## 7. Logs and clips after a drive
 
@@ -346,7 +353,7 @@ The board keeps them in its flash:
 config.json                     your settings (only what differs from the defaults)
 dms/trip_0012/                  one folder per power-up / wake
     trip.json                   firmware, reset reason (BROWNOUT after a crank dip), settings applied / rejected
-    events.jsonl                every event: type, time, tier, logical alert request; uptime, unix=-1 (no wall clock)
+    events.jsonl                every event: type, time, tier, logical alert request; uptime, unix (-1 until a phone sends the time)
     features.csv, .csv.1, …     the per-frame features (≤ 5 Hz, log.feature_rate_hz), 64 KB segments, the newest 4 kept per trip
     summary.json                counts per event type, longest glance, eyes-off-road share,
                                 mirror checks per minute, attention score (rewritten every minute)
@@ -378,18 +385,20 @@ Open the board's port at 115200 baud (`python tools/dms_device.py monitor`, `idf
 **Progress log.**  The board says what it is doing in plain lines (`I (ms since power-up) tag: text`):
 
 ```
-I (1633) status: boot 6/10: gaze network ...
-I (1652) gaze: compact gaze network: 318768-byte blob (copied to PSRAM), face stream 32 x 1 on 98 tokens, eye stream 40 x 1, 3.67 M MACs; 98848-byte workspace in internal RAM
-I (1653) status: boot 6/10: ok (20 ms)
-I (1654) status: boot 7/10: face detector, face and eye models (TFLM) ...
+I (…) status: boot 7/10: face detector, face and eye models (TFLM) ...
 ...
-I (2583) dms: pipeline running: camera -> face model -> eye model (core 1) | gaze network -> engine -> buzzer / LED / logs (core 0, on each frame while core 1 runs the next)
-I (2829) dms: camera: first frame 640x480 received
-I (4370) dms: face: TRACKING (face and eyes readable)
-I (4371) dms: LED: double blink = calibrating (look at the road ahead)
-I (154180) dms: status: up 154 s | 123 frames, 12.25 fps over 10 s | last frame: camera 0 + crop 14.6 + face 30.0 + eyes 22.9 ms (core 1) | gaze 64 ms (core 0) | engine 6.0 ms
-I (154182) dms:         window averages: frame period 81.6 ms (core 1) = camera wait 0.1 + landmarks 69.7 + image quality 3.8 + waiting for core 0 6.5 + other 1.5 | core 0 back end 77.4 ms per frame = gaze 63.7 + engine 4.7 + outputs 9.0
-I (154184) dms:         face yes, tracked (presence 1.00) | TRACKING (face and eyes readable) | gaze yaw -0.9 pitch 1.4, zone ROAD_CENTRE | calibration CALIBRATED 100% | sound none | LED short blink every 2 s = monitoring | 51.3 C | free RAM 24 KB internal (lowest 7), 2479 KB PSRAM, stack free 4020 B pipeline / 4172 B back end
+I (…) status: boot 8/10: gaze network ...
+I (…) gaze: egaze: int8 eye CNN x 2 (...) + ... float head x ... on core 0
+I (…) status: boot 8/10: ok (… ms)
+...
+I (…) dms: pipeline running: camera -> face model -> eye model (core 1) | gaze network -> engine -> buzzer / LED / logs (core 0, on each frame while core 1 runs the next)
+I (…) dms: camera: first frame 640x480 received
+I (…) dms: face: TRACKING (face and eyes readable)
+I (…) dms: LED: double blink = calibrating (look at the road ahead)
+I (…) dms: status: up <s> s | <n> frames, <fps> fps over 10 s | last frame: camera <ms> + crop <ms> + face <ms> + eyes <ms> ms (core 1; crop rows on core 0 <ms> ms) | gaze <ms, or skipped> ms (core 0) | engine <ms> ms
+I (…) dms:         window averages: frame period <ms> ms (core 1) = camera wait <ms> + landmarks <ms> + waiting for core 0 <ms> + other <ms> | core 0 back end <ms> ms per frame = image quality <ms> + gaze <ms> + phone model <ms> + engine <ms> + outputs <ms> (stream, events / trip log, JSON, clip frame)
+I (…) dms:         phone-at-ear model: <n> runs in the window, crop <ms> + model <ms> ms per run (longest <ms>), last margin <m> (fires at 5 of 10 runs >= 32), fired <n>
+I (…) dms:         face yes, tracked (presence 1.00) | TRACKING (face and eyes readable) | gaze yaw -0.9 pitch 1.4, zone ROAD_CENTRE | calibration CALIBRATED 100% | sound none | LED short blink every 2 s = monitoring | <°C> C | free RAM <KB> KB internal (lowest since boot <KB>), <KB> KB PSRAM, stack free <B> B pipeline / <B> B back end
 ```
 
 The `window averages` line splits each core's frame time: core 1 runs the camera, the face and
@@ -451,9 +460,9 @@ zone table and the driver side come from the board's `config.json`.
 **Demo settings.**  `demo_config.json` (next to this README) is a profile for showing the screen
 off at a desk: the road centre is learned after 5 s of looking straight ahead and confirmed after
 15 s (`calibration.provisional_min_s` / `collect_s`, deployed 15 / 60 s), a look away alerts after
-2 s (`distraction.buffer_highway_s` / `buffer_city_s`, deployed 3 / 6 s), the visual time-sharing
-rule after 6 s off the road within 30 s (deployed 10 s), a lost face after 2 s (`quality.face_lost_s`,
-deployed 3 s), and the first-minute warm-up is 5 s.  On
+2 s (`distraction.buffer_unknown_s` / `buffer_highway_s` / `buffer_city_s`, deployed 3.5 / 3.5 /
+6 s), the visual time-sharing rule after 6 s off the road within 30 s (deployed 10 s), a lost face
+after 2 s (`quality.face_lost_s`, deployed 4 s), and the first-minute warm-up is 5 s.  On
 the scenario drivers (`tests/test_demo_config.py`, speed unknown as on the board) it confirms the
 centre in under 25 s and alerts within 2 s of a 3-s look away at 0.5-2 fps, with no alert while
 watching the road; below 0.5 fps the frame period sets the reaction time (one off-road frame counts
@@ -490,7 +499,7 @@ each frame is one line `{"frame":{...},"jpeg":"<base64>"}` (format in `main/stre
 ```
 {"t":312.41,"q":"TRACKING","mode":"VALID","fps":12.372,"ms":{"cap":0,"det":0,"crop":15.1,"face":31.3,"eye":21.5,"gaze":63.6,"core":4.2},
  "gaze_ran":1,"gaze":[-4.2,-1.0],"head":[2.1,-3.5,0.4],"rel":[1.3,-0.8],"zone":"ROAD_CENTRE","cal":"CALIBRATED",
- "centre":[-5.5,-0.2],"r":9.1,"cal_progress":1.00,"warmup":0,"buf":[3.00,3.00],"glance":0.0,"vats":0.0,"open":0.94,
+ "centre":[-5.5,-0.2],"r":9.1,"cal_progress":1.00,"warmup":0,"buf":[3.50,3.50],"glance":0.0,"vats":0.0,"open":0.94,
  "closed":0,"closure":0.0,"perclos":0.012,"fatigue":[0,"ALERT",0],"speed":[50.0,0],"sensor_mode":"camera_only",
  "sound":"none","crit":0,"temp":51.5}
 ```
@@ -499,9 +508,12 @@ and every event one line (`{"event":"LONG_GLANCE","t":…,"tier":2,"audible":1,"
 
 Commands (type and press Enter): `reset` (new trip), `calib` (recalibrate), `tag` (tag the last
 alert), `summary`, `stats` (memory, flash storage, buzzer pin, mute state, temperature, reset reason),
-`mute` / `unmute` (buzzer and LED alert indication), `beep` (play every buzzer tier once: a wiring
-check), `log` (replay the progress log since power-up), `stream on|preview|off [full|half]` (the
-live camera viewer's stream), `ble` (Bluetooth status: bonds, connected phones, lease, counters),
+`mute` / `unmute` (buzzer, LED alert indication and the phone's alerts), `beep` (play every
+buzzer sound once: a wiring check), `log` (replay the progress log since power-up), `stream
+on|preview|off [full|half]` (the live camera viewer's stream), `replay on|off` (the stored test
+frame instead of the camera image: the frame rate with a face in view, with nobody in front of the
+camera), `camcheck [frames]` (a camera-frame integrity check on live frames), `bench` (model
+timings, arena placement and landmark hashes), `ble` (Bluetooth status: bonds, connected phones, lease, counters),
 `ble pair` (open the pairing window, 120 s), `ble unpair` (forget every phone), `ble on|off`
 (`device.ble`, after `reboot`), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
@@ -511,14 +523,17 @@ current frame (up to a frame period); the settings and file commands at once, ev
 pipeline is busy or halted.
 
 **Bench test without a car**: sit in good light, look at a point straight ahead until USB reports
-`CALIBRATED` (at least 60 qualifying seconds; one long beep), then hold a look away long
-enough to span multiple processed frames. Check for the double beep, `LONG_GLANCE` and `events.jsonl`.
-An observed sustained eye closure should similarly produce `MICROSLEEP` / `SLEEP`. Check actual
-`ms` stage times before testing short events. The `speed` command has been removed.
+`CALIBRATED` (within 60 s of the face appearing, ~25 s when you keep looking ahead; silent unless
+`alerts.calib_done_beep` is on), then look away for longer than 3.5 s (with no phone sending a
+speed). Check for the looking-away rhythm, `LONG_GLANCE` and `events.jsonl`. A sustained eye
+closure should similarly produce `MICROSLEEP` / `SLEEP`.  For a desk demo use the demo settings
+above.
 
-The `speed` JSON pair is `[policy_speed, speed_known]`, normally `[50.0,0]`. The feature CSV keeps
-its historical columns for replay, with `speed_kmh`, `yaw_rate_dps`, `local_min` all `nan`.
-Event timestamps use monotonic seconds since boot; `unix=-1` means no wall-clock timestamp.
+The `speed` JSON pair is `[speed, speed_known]`: `[50.0,0]` without a speed source (the policy
+speed), the phone's GPS speed and 1 while a linked phone sends it.  The feature CSV's `speed_kmh`
+and `local_min` hold the phone's values (`nan` without them); `yaw_rate_dps` is always `nan`.
+Event timestamps use monotonic seconds since boot; `unix` is the wall-clock time once a linked
+phone has sent the time, else -1.
 
 ## 9. Frame rate — what it can and cannot catch
 
@@ -537,18 +552,19 @@ frames stay intact while both cores run their models (`docs/COMPACT_PIPELINE.md`
 
 A lost track (the head turned away, a hand over the face) costs one detector frame, ~0.1 s, to
 find the face again.  The flash's free-space walk (seconds on a full flash, with the flash cache
-off) now runs once after boot - when it makes room for the trip's feature log - and then only when
-the writes could have used the remaining space, at most every 15 min; before 3.2 it ran every
-minute and dropped that minute's 10-s window to 14–15 fps.  Everything is timed in seconds, so the frame rate changes what can be seen,
-not correctness.  From the scenario battery (`python tools/scenario_battery.py`):
+off) runs once after boot - when it makes room for the trip's feature log - and then only when
+the writes could have used the remaining space, at most every 15 min.  Everything is timed in
+seconds, so the frame rate changes what can be seen, not correctness.  From the scenario battery (`python tools/scenario_battery.py`):
 
 | frame rate | catches |
 |---|---|
-| ≥ 2 fps | every staged behaviour: 2–4.5-s glances, phone checks, microsleeps ≥ 1 s, sleep, yawns, no false alarms |
-| 1 fps | all but 1-s microsleeps (a closure must span three frames) |
-| 0.2–0.5 fps (firmware 2.x) | sustained looks away (≳ 2 frame periods), eyes closed for long, a missing driver, fatigue trends — **not** 1–3-s glances or microsleeps; no false alarms from normal driving |
+| 5–30 fps | every staged behaviour (30 of 30): 2–4.5-s glances, phone checks, a 10-s stare and a train of 4-s looks escalating to `UNRESPONSIVE`, microsleeps ≥ 1 s, a nod with closed eyes, sleep, drowsy blinking, yawns, no false alarms |
+| 2 fps | all but a nod with closed eyes and drowsy blinking (PERCLOS needs ≥ 4 fps) |
+| 1 fps | also not a 3-s lap glance, a 1.5-s microsleep (a closure must span three frames), or the escalation of the 4-s look train |
+| 0.2–0.5 fps | sustained looks away (≳ 2 frame periods), eyes closed for long, a missing driver — **not** 1–6-s glances or microsleeps; no false alarms from normal driving (at 0.5 fps glasses glare on 10 % of the frames raises false closure alerts) |
 
-At 17 fps every staged behaviour is caught (the scenario battery runs 5–30 fps).
+At the board's rates every staged behaviour is caught, also with the gaze network on every 2nd frame
+(`python tools/scenario_battery.py --gaze-every-n 2`: the same 30 of 30 at 5–30 fps).
 
 ## 10. Troubleshooting
 
@@ -560,18 +576,19 @@ where it stopped.
   image) or another program holds the port.
 * **LED slow blink (1 s on / 1 s off)** — halted or camera failing: `log` gives the `HALTED ...` or
   `camera: ... failed` line with the fix.
-* **`HALTED at boot step 6/10 (face detector and face mesh models)`** on 2.4 / 2.5 — flash 2.5.1.
-  On 2.5.1 the `tflm:` line above it names the model and the TFLM reason (`TFLM: Failed to
-  allocate ... missing: N` = out of PSRAM; `Didn't find op` = a model / firmware mismatch).
-
+* **`HALTED at boot step 7/10 (face detector, face and eye models (TFLM))`** — the `tflm:` line above it
+  names the model and the TFLM reason (`TFLM: Failed to allocate ... missing: N` = out of memory;
+  `Didn't find op` = a model / firmware mismatch: flash the merged image).
 * **Reboots when the camera starts / on engine start** — a weak USB supply; use a better adapter or
   cable; `trip.json` says `"brownout":true`.
 * **`esp_camera_init` fails** — reseat the Sense expansion board.
-* **"models partition missing"** — flash the merged image (not just the app).  An image from before
-  the no-SD release has the models at another address: flash the new merged image, not only its app.
+* **"models partition missing"** — flash the merged image (or all four images of
+  `flash_args.txt`), not only the application: the application needs its release's partition table
+  and models partition.
 * **No sound** — run `python tools/dms_device.py beep`. `"buzzer_gpio":-1` or the wrong pin:
   `set device.buzzer_gpio <GPIO>` and reboot. Right pin but silent: check the solder joints and
-  that `-` goes to GND; `stats` shows `"muted":1` when `mute` / `shadow_mode` is on.
+  that `-` goes to GND; `stats` shows `"muted":1` when `mute` / `shadow_mode` is on.  While a
+  linked phone holds the audio lease it plays the warnings and advisories instead (`ble` shows it).
 * **Buzzer sounds all the time and goes quiet on alerts** — a low-trigger board:
   `set device.buzzer_active_low true`, reboot.
 * **A passive buzzer only clicks or stays silent** — it needs the passive firmware variant:
@@ -587,6 +604,9 @@ where it stopped.
   Arduino IDE); engine commands (`stats`, `summary`) wait for the next frame, up to ~10 s.
 * **Too many alerts** — check the mount (≤ 30° off the face), try `set sensitivity low`, tag the false
   ones with the button, and replay the drive with other thresholds (section 7).
+* **The phone does not find or pair with the board** — `ble` shows whether Bluetooth runs (and why
+  not), the bonds and the pairing window.  With a phone already paired, open the window with 5
+  presses of BOOT or `ble pair`; flashing the merged image clears every pairing.
 * **Watchdog resets** — the pipeline runs alone on core 1; do not move it to core 0.
 
 ## 11. Build from source
@@ -621,7 +641,8 @@ existed.
 After changing any threshold's default in `dms/config.py`, the event vocabulary or the face
 geometry: `python tools/gen_config_header.py`.  Verification on the host:
 `python -m unittest discover -s tests` (rule edges, Python ↔ C engine parity, front-end parity, gaze
-network vs ONNX, MediaPipe glue, camera-only regression cases, image-quality helpers, and the USB settings / file console: the
+network vs ONNX, MediaPipe glue, camera-only regression cases, image-quality helpers, the Bluetooth
+link logic and protocol codec, and the USB settings / file console: the
 firmware's own `console_fs.c` / `config_edit.c` / `retention.c` driven by `tools/dms_device.py`).
 The partition layout is `partitions.csv`; `build_models_partition.py` and `release_firmware.py`
 read their offsets from it.
