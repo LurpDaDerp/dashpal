@@ -393,8 +393,10 @@ I (154184) dms:         face yes, tracked (presence 1.00) | TRACKING (face and e
 ```
 
 The `window averages` line splits each core's frame time: core 1 runs the camera, the face and
-eye models and the image statistics; core 0 the gaze network, the engine and the outputs for the
-previous frame.  The slower of the two sets the frame period.
+eye models; core 0 the image statistics, the gaze network (every `gaze_every_n`-th frame), the
+phone model, the engine and the outputs for the previous frame, plus the helper's left eye and the
+lower half of the face crop (`crop rows on core 0` in the first line).  The slower of the two sets
+the frame period; the camera delivers a frame every 48 ms (20.8 fps).
 
 * every boot step is numbered with its time; a failed step **halts** with `HALTED at boot step n/10
   (...): reason`, repeated every 10 s, and the slow-blink LED;

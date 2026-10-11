@@ -1,4 +1,4 @@
-# Compact on-device pipeline (firmware 3.2): 0.1 fps → 17.5 fps
+# Compact on-device pipeline (firmware 3.2 measured, 3.3 estimated): 0.1 fps → 17.5 fps (→ ~20 estimated)
 
 Firmware 3.0 replaced the MediaPipe Face Mesh V2 + full gaze transformer pipeline with compact
 networks distilled for this board and spread the work over both cores (5 fps).  Firmware 3.1 makes
@@ -12,6 +12,46 @@ model C3"), and now the round-3 landmark models (robust to the camera mount) wit
 gaze ensemble R3 trained on their crops (16.9–17.9 fps tracked; section "Round 3").
 Everything below was **measured on the XIAO ESP32S3 Sense** (240 MHz, OV3660) unless marked
 otherwise.
+
+## Firmware 3.3: the 20-fps pass (host evidence and estimates; NOT measured on the board)
+
+Goal: both cores within the camera's 48-ms frame period with Bluetooth running.  The last board
+measurement (3.2 with R3, before Bluetooth; status line in "Round 3" below) was core 1 56.1 ms
+(camera wait 0.1 + crop 9.1 + face 31.0 + eyes 12.0 + waiting for core 0 2.1 + other 1.0) and core 0
+56.0 ms (image quality 6.8 + gaze 36.6 + phone model 5.1 + engine 5.9 + outputs 1.6), 17.5 fps.
+Nothing in this pass changes a model input or output: the crop and the image statistics are bit for
+bit the same, and the arenas only move between memories.  The one behaviour change is the gaze
+cadence (validated on the engine, below).
+
+| change | evidence without the board | estimated effect per frame |
+|---|---|---|
+| crop: per-column first sums, one interleaved sample array (bit-identical) | host: 0 of 1.15 G bytes differ from the previous crop (20,000 random rectangles); xtensa gcc 14.2 -O2: 113 -> 102 instructions per interior pixel | core 1 ~-0.5 ms |
+| the core-0 helper crops the lower half of the face crop (and the detector's letterbox) while core 1 crops the upper half (`mp_crop_compact_rows`, `APP_CROP_ON_BOTH_CORES`) | `tests/test_compact_crop.py`: two row ranges = the whole crop byte for byte | core 1 ~-3 ms (face crop 6.8 ms measured), core 0 ~+3.4 ms; no-face path ~-7 ms on core 1 |
+| `device.gaze_every_n` 1 -> 2 (the twin and the scenario battery with it) | battery: identical pass / miss at 2-30 fps; LBW (5 fps, a harsher 2.5-Hz gaze): the same alerts with no speed / known 50 km/h, 2 fewer (one false-alarm episode) at known 30 km/h, calibration median 46.2 -> 48.4 s | core 0 ~-13.5 ms (gaze CNN ~27 ms on every 2nd frame); less PSRAM / cache contention for core 1's face model on the frames without it |
+| per-frame USB JSON only while a USB host is attached (`device.serial_frames` 1; 2 = always) | - | core 0 ~-0.6 ms + the writer task, in the car |
+| `log.feature_rate_hz` 10 -> 5 (Python and C) | `gen_config_header.py --check`; the engine does not read it | core 0 ~-0.1 to -0.2 ms; half the feature-log flash writes |
+| image quality at step 2: each neighbour luma read once (bit-identical) | host: 24,000 random boxes, 0 differences; 10 -> 6 frame bytes and 73 -> ~54 instructions per sample | core 0 ~-1.5 to -2.5 ms (6.8 ms measured in the back end) |
+| model arenas back to internal RAM after Bluetooth has started (`tflm_models_promote`) | `tests/test_fw_boot_order.py` (the order on the source) | restores 3.2's placement where Bluetooth's real use allows; the boot reserve of 40 + 48 KB with ~32 KB more static DIRAM (idf.py size: 182,267 B used) likely left the face / eye / gaze arenas in PSRAM (3.2 measured: gaze arena in PSRAM -0.8 fps; face arena internal 28.4 -> 26.2 ms) |
+
+Bluetooth: the NimBLE host and the controller are pinned to core 0 (sdkconfig
+`CONFIG_BT_NIMBLE_PINNED_TO_CORE_0`, `CONFIG_BT_CTRL_PINNED_TO_CORE_0`, started from `app_main` on core
+0), as are the esp_timer task and ISR, the camera driver and every application task but the pipeline
+(alerts, console, serial_out, fs_writer, stream, clip_enc, watch, ble_link, the helper); of the
+application's tasks only the pipeline runs on core 1.  Not changed: the clip frame's 2 x 2 average
+(its loop is already a 47-instruction zero-overhead loop without spills; anything cheaper changes the
+clip image), compiler flags (no gain provable on the host), the image-quality sampling step (it would
+change the quality gates' inputs).
+
+Projected (estimate): core 1 ~49-51 ms (the landmark loop: crop ~5 + face ~29-31 + eyes ~11-12 + ~1,
+no wait for core 0), core 0 ~43-45 ms: about 20 fps, bound by core 1's landmark loop, with ~3-5 ms of
+headroom on core 0 for the storage writer, the clip encoder and Bluetooth.
+
+**Check on the board** (`replay on` and a live face, Bluetooth connected): the status line's
+`fps over 10 s`, `crop X + face Y + eyes Z ms (core 1; crop rows on core 0 W ms)`, the window
+averages (core 1 frame period, core 0 back end), and the boot log: `Bluetooth started ... internal
+RAM A -> B B free`, `tflm: <model>: arena now in internal RAM` and `[after moving model arenas to
+internal RAM] free internal ...`; `bench` prints each model's arena placement and the `lmcheck`
+hashes (they must not change).
 
 ## Firmware 3.2: eye-state head, phone-at-ear model, HIL replay (measured 2026-10-03/04)
 
