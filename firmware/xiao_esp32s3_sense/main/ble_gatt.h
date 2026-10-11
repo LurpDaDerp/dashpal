@@ -1,0 +1,73 @@
+/* The DashPal Bluetooth link on the device (docs/BLE_PROTOCOL.md): NimBLE peripheral, GATT table (INFO,
+ * IDENTIFY, TX, RX, the pairing service, Device Information), advertising, pairing window, bonds, and the
+ * "ble_link" task (core 0) that runs the pure link logic (ble_link.c) and notifies its frames.
+ *
+ * Two steps:
+ *   ble_gatt_prepare (boot, before the back-end task): the link state (PSRAM), its mutex and queue.  From
+ *     then on the back end routes every sound and event through it; with no phone connected that simply
+ *     means "the buzzer plays".
+ *   ble_gatt_start (the end of app_main): the controller and the NimBLE host, if internal RAM allows;
+ *     on any failure Bluetooth is released again and the reason shows in the "ble" status.
+ *
+ * Threads: every call below is safe from any task (one mutex around the pure core; nothing here blocks
+ * for long).  NimBLE itself is only called from the NimBLE host task and the ble_link task (both
+ * internal-RAM stacks on core 0); bond-store / NVS work runs there too. */
+#ifndef BLE_GATT_H
+#define BLE_GATT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ble_link.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define BLE_FW_MAJOR 3          /* INFO fw_major / fw_minor and the DIS firmware revision: dms-core 3.3 */
+#define BLE_FW_MINOR 3
+
+typedef struct {
+    uint32_t boot_id;           /* random, non-zero, drawn this boot */
+    uint32_t ack_ms;            /* device.ble_ack_ms */
+    int typed_sounds;           /* device.alert_sounds (COMMAND 6 test sounds) */
+} ble_gatt_config_t;
+
+/* 0, or -1 (no memory: Bluetooth stays off for this boot). */
+int ble_gatt_prepare(const ble_gatt_config_t *cfg);
+/* 0 = Bluetooth running, -1 = failed (reason in ble_gatt_state); needs ble_gatt_prepare first. */
+int ble_gatt_start(size_t internal_budget, size_t internal_floor);
+/* Stop advertising, drop the links and stop the host (before deep sleep).  Bounded wait. */
+void ble_gatt_stop(void);
+bool ble_gatt_prepared(void);
+/* "off" (device.ble 0 / not prepared), "starting", "running", "failed", "stopped" + the failure text */
+const char *ble_gatt_state(void);
+const char *ble_gatt_reason(void);
+
+/* --- the back end --- */
+/* The engine's sound request (ble_link_on_sound); one-shots the buzzer must play now are queued to it
+ * here, the gate is set before this returns.  Returns the gate, or -1 when not prepared (the caller
+ * then drives the buzzer itself). */
+int ble_gatt_on_sound(uint8_t cont_sound, uint8_t cont_tier, uint8_t level, const ble_once_t *once, int n_once);
+void ble_gatt_on_event(const ble_event_rec_t *e);
+void ble_gatt_set_device(uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
+void ble_gatt_set_muted(bool muted);
+/* speed (km/h) and local time (minutes of the day): NaN when unknown or not prepared */
+void ble_gatt_context(double *speed_kmh, double *local_min);
+/* epoch ms of an uptime, once a phone has sent the time: 1, else 0 */
+int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms);
+
+/* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
+void ble_gatt_open_window(void);     /* 5 presses / "ble pair": 120 s */
+void ble_gatt_unpair_all(void);      /* "ble unpair": every bond deleted, every phone disconnected */
+
+/* The "ble" console status: one JSON object (no newline) into buf. */
+void ble_gatt_status_json(char *buf, size_t cap);
+/* A short block for "stats": "state":..,"bonds":..,"links":..,"lease":.. (no braces). */
+void ble_gatt_stats_json(char *buf, size_t cap);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

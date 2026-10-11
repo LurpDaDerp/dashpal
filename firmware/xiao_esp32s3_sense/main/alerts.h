@@ -18,7 +18,7 @@ typedef enum {
     SOUND_WARNING,    /* tier 2, continuous: double beep every 1 s */
     SOUND_CRITICAL,   /* tier 3, continuous: fast beeping, faster every 2 s (2.5 -> 10 beeps/s) */
     SOUND_SYSTEM,     /* one 400-ms beep: calibration done */
-    SOUND_BOOT,       /* three blips: monitoring started */
+    SOUND_BOOT,       /* one short blip: monitoring started */
     SOUND_TAG_ACK,    /* two clicks: a button press was registered */
     SOUND_TEST,       /* "beep" console command: tiers 1, 2 and 3 in turn (~4.7 s); plays even when muted */
     /* Per-alert-type sounds (device.alert_sounds = 1, development; alert_sounds.h maps events to them).
@@ -36,6 +36,9 @@ typedef enum {
     SOUND_UNSAFE_ONCE,
     SOUND_READY,             /* calibration done, detection ready: pip-pip-beeeep (80/80/80/80/400) */
     SOUND_TEST_TYPES,        /* "beep" with typed sounds: each type in turn (~9 s); plays even when muted */
+    /* Bluetooth (alerts_play_system: over everything, also when muted): */
+    SOUND_IDENTIFY,          /* "this is me": 4 sets of 4 quick pips, ~3 s (setup: "Is your DashPal beeping?") */
+    SOUND_PAIRED,            /* a phone has bonded (every new bond; the owner hears any new pairing) */
     SOUND_COUNT
 } sound_t;
 
@@ -49,6 +52,8 @@ typedef enum {
     LED_ALERT,        /* solid on */
     LED_SLEEP,        /* off */
     LED_ERROR,        /* slow blink, 1 s on / 1 s off: halted at boot, or the camera is failing */
+    LED_IDENTIFY,     /* flicker, 10 Hz: identify (Bluetooth setup) / a phone just bonded */
+    LED_PAIRING,      /* a 50-ms flash every 250 ms: the Bluetooth pairing window is open */
     LED_MODE_COUNT
 } led_mode_t;
 
@@ -88,12 +93,29 @@ sound_t alerts_continuous(void);
 void alerts_set_muted(bool muted);
 bool alerts_muted(void);
 
-void alerts_set_led(led_mode_t mode);
+/* The Bluetooth gate (ble_link.h BLE_DO_GATE): while set, the continuous sound is routed to the phone -
+ * its player keeps running in phase but the buzzer stays silent, and one-shots may play over it (a held
+ * advisory that fell back).  Never applied to a tier-3 sound.  Set it BEFORE alerts_set_continuous. */
+void alerts_set_cont_gate(bool gated);
+bool alerts_cont_gated(void);
+/* One pass of any sound over everything else (the continuous rhythm keeps running underneath, one-shots
+ * wait), also when muted: SOUND_IDENTIFY, SOUND_PAIRED and the Bluetooth test sounds.  SOUND_IDENTIFY is
+ * not played over a tier-3 sound.  A newer request replaces a playing one. */
+void alerts_play_system(sound_t s);
 
-/* Next button event (debounced 30 ms, sampled at 100 Hz by the task, queued up to 4): SHORT =
- * released within 1 s, LONG = held 3 s (reported once, at the 3-s mark, while still held); a press
- * released between 1 and 3 s is ignored.  Poll from the pipeline loop between frames. */
+void alerts_set_led(led_mode_t mode);
+/* An LED pattern that wins over alerts_set_led and the alert's solid LED until until_us (esp_timer);
+ * LED_MODE_COUNT clears it. */
+void alerts_set_led_override(led_mode_t mode, int64_t until_us);
+
+/* Next button event (debounced 30 ms, sampled at 100 Hz by the task, queued up to 4; button_seq.h):
+ * SHORT = one short press (reported 700 ms after its release, when no second press followed), LONG =
+ * held 3 s (reported once, at the 3-s mark, while still held); 2-4 presses and presses released between
+ * 1 and 3 s are ignored.  Poll from the pipeline loop between frames. */
 button_event_t alerts_button_poll(void);
+/* Called from the alerts task when 5 presses within 3 s ask for the Bluetooth pairing window (it must
+ * only post to a queue).  Works while the pipeline is paused. */
+void alerts_set_pair_hook(void (*hook)(void));
 
 /* Silence the buzzer (a passive buzzer's PWM stopped, the pin back to a plain GPIO), turn the LED
  * off, and hold both pins in that state through deep sleep. */

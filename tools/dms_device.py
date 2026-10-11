@@ -17,6 +17,10 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py rm dms/trip_0003             # free space (the current trip is protected)
     python tools/dms_device.py stats                        # memory, storage, buzzer pin, mute state
     python tools/dms_device.py beep                         # sound every buzzer rhythm once (KY-012 wiring check)
+    python tools/dms_device.py ble                          # Bluetooth: bonds, phones, lease, link counters
+    python tools/dms_device.py ble pair                     # open the pairing window (120 s) for a new phone
+    python tools/dms_device.py ble unpair                   # delete every bond (every phone must pair again)
+    python tools/dms_device.py ble off                      # Bluetooth off / on (device.ble; after `reboot`)
     python tools/dms_device.py monitor                      # print the live per-frame / event lines
     python tools/dms_device.py view                         # live camera window: the gaze demo's driver screen
     python tools/dms_device.py view --engineering           # ... landmarks, face box and the pipeline's numbers instead
@@ -44,7 +48,7 @@ PUT_MAX = 64 * 1024               # console_fs.h CONSOLE_FS_PUT_MAX
 ESPRESSIF_VID = 0x303A
 DEVICE_KEYS = {"gaze_every_n", "redetect_every_n", "overheat_c", "overheat_clear_c", "clips", "clip_pre_s",
                "clip_post_s", "clip_quality", "clip_fps", "log_features", "serial_frames", "buzzer_gpio", "buzzer_active_low", "buzzer_type",
-               "alert_sounds", "behavior", "behavior_margin_q"}
+               "alert_sounds", "behavior", "behavior_margin_q", "ble", "ble_ack_ms"}
 ALIASES = {"driver_side": "vehicle.driver_side", "sensitivity": "vehicle.sensitivity", "tz_offset_min": "vehicle.tz_offset_min",
            "units": "vehicle.units", "camera_mirrored": "vehicle.camera_mirrored", "shadow_mode": "alerts.shadow_mode"}
 
@@ -558,6 +562,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("rm", help="delete a file or an old trip directory")
     p.add_argument("path")
     sub.add_parser("beep", help="play every buzzer rhythm once (~13 s typed / ~5 s tiers): checks the KY-012 wiring")
+    p = sub.add_parser("ble", help="the Bluetooth link to the RoadWise app: status, or pair / unpair / on / off")
+    p.add_argument("action", nargs="?", choices=("pair", "unpair", "on", "off"))
     sub.add_parser("reboot", help="restart the board (applies config changes)")
     sub.add_parser("stats", help="memory, storage, buzzer pin, mute state")
     sub.add_parser("summary", help="the current trip summary")
@@ -632,6 +638,20 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "beep":
             r = dev.request("beep", "ok")
             print(f"buzzer GPIO{r['buzzer_gpio']}: {r['note']}" if r["buzzer_gpio"] >= 0 else r["note"])
+        elif args.cmd == "ble":
+            if not args.action:
+                print(json.dumps(dev.request("ble", "ble")["ble"], indent=2))
+            elif args.action in ("on", "off"):
+                r = dev.request(f"ble {args.action}", "set")
+                print(f"{r['set']} = {json.dumps(r['value'])}   (takes effect after `reboot`)")
+            else:
+                r = dev.request(f"ble {args.action}", "ok")
+                if r["state"] != "running":
+                    print(f"Bluetooth is {r['state']}: nothing done")
+                elif args.action == "pair":
+                    print(f"pairing window open for {r['window_s']} s: set up the DashPal in the RoadWise app now")
+                else:
+                    print("every bond deleted: each phone must pair again (and forget DashPal in its Bluetooth settings)")
         elif args.cmd == "reboot":
             dev.reboot()
             print("rebooting")

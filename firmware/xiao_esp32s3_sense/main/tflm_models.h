@@ -20,6 +20,9 @@ extern "C" {
  * egaze_eye_int8.tflite and face_detector_int8.tflite from the models store; the per-frame models' arenas go to internal RAM
  * when it has room.  Returns 0 or -1 (logged: unresolved op, arena too small...). */
 int tflm_models_init(void);
+/* Internal RAM an arena placed there must leave free (default APP_INTERNAL_RESERVE_BYTES; plus
+ * APP_BLE_INTERNAL_BUDGET with Bluetooth on).  Set it before tflm_models_init. */
+void tflm_models_set_internal_reserve(size_t bytes);
 
 /* The int8 input tensors (write the crop directly into them). */
 int8_t *tflm_detector_input(void);   /* 128 x 128 x 3, pixel - 128 */

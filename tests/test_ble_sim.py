@@ -1,0 +1,127 @@
+"""The BLE link simulator (firmware/host/ble_sim.c, docs/BLE_PROTOCOL.md section 9): the line protocol the
+cross-repository test drives, end to end on the real ble_link.c / ble_proto.c."""
+
+from __future__ import annotations
+
+import subprocess
+import unittest
+
+from tests.test_ble_proto import build_ble_sim, ref_decode, ref_encode
+
+BOOT = 0x9E3779B9
+
+
+def frame(name: str, **fields) -> str:
+    return ref_encode(name, fields).hex()
+
+
+def run(lines: list[str], *args: str) -> list[str]:
+    exe = build_ble_sim()
+    out = subprocess.run([str(exe), *args], input="\n".join(lines + ["Q"]) + "\n", capture_output=True, text=True, timeout=30, check=True)
+    return out.stdout.splitlines()
+
+
+def after(lines: list[str], steps_before: list[str], steps_after: list[str], *args: str) -> list[str]:
+    """The output lines the steps_after produce (the simulator is deterministic for a fixed --boot-id)."""
+    a = run(steps_before, *args)
+    b = run(steps_before + steps_after, *args)
+    assert b[:len(a)] == a
+    return b[len(a):]
+
+
+def tx(lines: list[str], conn: int | None = None) -> list[tuple[str, dict]]:
+    got = []
+    for line in lines:
+        parts = line.split()
+        if parts[0] == "TX" and (conn is None or int(parts[1]) == conn):
+            got.append(ref_decode(bytes.fromhex(parts[2]), "tx"))
+    return got
+
+
+STATE = frame("STATE", flags=0x05, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
+HELLO_CMD = frame("COMMAND", op=7, arg=0)
+
+
+class Simulator(unittest.TestCase):
+    def test_boot_line_and_boot_id(self):
+        self.assertEqual(run([], "--boot-id", "9e3779b9")[0], "BOOT 9e3779b9")
+        a, b = run([])[0], run([])[0]
+        self.assertRegex(a, r"^BOOT [0-9a-f]{8}$")
+        self.assertNotEqual(a, "BOOT 00000000")
+
+    def test_pairing_flow(self):
+        out = run(["T 1000", "C 1 0 0", "T 2000", "BOND 1", "RX 1 " + HELLO_CMD, "RX 1 " + frame("COMMAND", op=5, arg=0), "T 40000"],
+                  "--boot-id", "9e3779b9", "--bonds", "0")
+        self.assertEqual(out[1], "WINDOW 1")                        # zero bonds: the window is open from boot
+        self.assertIn("PLAY once 6", out)                           # the bond chime
+        self.assertEqual(out.count("PLAY once 6"), 1)               # COMMAND 5 right after: no second chime
+        names = [n for n, _ in tx(out, 1)]
+        self.assertEqual(names[:2], ["HELLO", "STATUS"])
+        self.assertIn("PAIRED", names)
+        self.assertEqual([f for n, f in tx(out, 1) if n == "PAIRED"][0]["bond_count"], 1)
+        self.assertNotIn("TERM 1 auth", out)
+
+    def test_unknown_phone_terminated(self):
+        out = run(["T 0", "C 4 0 1", "RX 4 " + HELLO_CMD, "T 1990", "T 2000"], "--boot-id", "1", "--bonds", "1")
+        self.assertEqual(tx(out), [])
+        self.assertEqual(out[-1], "TERM 4 auth")
+
+    def test_backfill_and_routed_alert(self):
+        lines = ["T 0"] + [f"EV 3 2 1 0 {1000 * i} 35 35" for i in range(3)] + [
+            "T 5000", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + frame("RESUME", boot_id=BOOT, next_seq=1), "RX 1 " + STATE,
+            "SND 1 2 0"]
+        out = run(lines, "--boot-id", "9e3779b9")
+        frames = tx(out, 1)
+        self.assertEqual([f["seq"] for n, f in frames if n == "EVENT"], [1, 2])
+        alert = [f for n, f in frames if n == "ALERT"][-1]
+        self.assertEqual((alert["route"], alert["sound"]), (1, 1))
+        self.assertNotIn("PLAY cont 1 0", out)                     # on the phone: the buzzer is silent
+        # no acknowledgement: the buzzer at 750 ms, with ALERT_FALLBACK cause 1
+        new = after(out, lines + ["T 5749"], ["T 5750"], "--boot-id", "9e3779b9")
+        self.assertNotIn("PLAY cont 1 0", run(lines + ["T 5749"], "--boot-id", "9e3779b9"))
+        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=1), new)
+        self.assertIn("PLAY cont 1 0", new)
+        # acknowledged: silent, then the buzzer joins 3 s after the confirm
+        ack = "RX 1 " + frame("ALERT_ACK", alert_id=alert["alert_id"], outcome=1)
+        steps = [ack] + [f"T {5000 + 900 * k}" for k in range(1, 4)] + ["RX 1 " + STATE, "T 7999", "T 8000"]
+        new = after(out, lines + steps[:-1], steps[-1:], "--boot-id", "9e3779b9")
+        self.assertNotIn("PLAY cont 1 0", run(lines + steps[:-1], "--boot-id", "9e3779b9"))
+        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=4), new)
+        self.assertIn("PLAY cont 1 0", new)
+
+    def test_critical_and_mute(self):
+        lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "SND 3 3 2", "MUTE 1", "MUTE 0", "SNDOFF"]
+        out = run(lines, "--boot-id", "9e3779b9")
+        plays = [l for l in out if l.startswith(("PLAY", "STOP"))]
+        self.assertEqual(plays, ["PLAY cont 3 0", "PLAY cont 3 2", "STOP", "PLAY cont 3 2", "STOP"])
+        stops = [f["reason"] for n, f in tx(out, 1) if n == "ALERT_STOP"]
+        self.assertEqual(stops, [2, 0])
+
+    def test_one_shot_fallback(self):
+        steps = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "ONCE 5", "T 749"]
+        self.assertNotIn("PLAY once 5", run(steps, "--boot-id", "9e3779b9"))
+        new = after(None, steps, ["T 750"], "--boot-id", "9e3779b9")
+        self.assertIn("PLAY once 5", new)
+        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=1, cause=1), new)
+
+    def test_context(self):
+        st = frame("STATE", flags=0x0D, ttl_ds=30, speed_cms=2500, local_min=600, boot_id=BOOT, ack_seq=0)
+        out = run(["T 0", "CTXQ", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + st, "CTXQ", "T 60000", "CTXQ"], "--boot-id", "9e3779b9")
+        ctx = [l for l in out if l.startswith("CTX")]
+        self.assertEqual(ctx, ["CTX nan nan", "CTX 90.000 600.000", "CTX nan 601.000"])
+
+    def test_bad_input(self):
+        out = run(["T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1"], "--boot-id", "1")
+        self.assertEqual([l for l in out if l.startswith("ERR")],
+                         ["ERR time", "ERR rx", "ERR rx", "ERR sound", "ERR unknown command", "ERR event"])
+
+    def test_block_simulates_enomem(self):
+        out = run(["T 0", "C 1 1 1", "BLOCK 1 1", "RX 1 " + HELLO_CMD, "EV 3 2 1 0 0 0 0", "T 100", "BLOCK 1 0", "T 200"],
+                  "--boot-id", "9e3779b9")
+        i = out.index("T 200") if "T 200" in out else None
+        self.assertIsNone(i)
+        self.assertEqual([n for n, _ in tx(out, 1)][:2], ["HELLO", "STATUS"])
+
+
+if __name__ == "__main__":
+    unittest.main()

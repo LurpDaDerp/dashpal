@@ -89,8 +89,8 @@ then press **RESET**.  On Windows, if no COM port appears, install Espressif's U
 The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, run `python tools/dms_device.py monitor` (or open the USB console at 115200 baud and
 type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
-`boot complete`) under the firmware banner `dms-core 2.6 (camera + KY-012 buzzer, ...)`, a
-`{"ready":1,...}` line appears after the buzzer's three boot blips, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
+`boot complete`) under the firmware banner `dms-core 3.3 (...)`, a
+`{"ready":1,...}` line appears after the buzzer's boot blip, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays tier 1, 2 and 3 in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
 During an upgrade, leave the browser's erase option off to retain existing settings and logs.
@@ -103,9 +103,9 @@ flashing, or tick *Erase device* in the browser installer.
 | 8 MB flash | offset | size | contents |
 |---|---|---|---|
 | bootloader + partition table | 0x0 | 36 KB | |
-| nvs, phy_init | 0x9000 | 28 KB | ESP-IDF system data |
-| factory | 0x10000 | 1 MB | the application (about 0.75 MiB) |
-| models | 0x110000 | 5.5 MB | int8 face detector 0.2 MB, compact int8 face model 0.3 MB, compact int8 eye model 0.09 MB, compact gaze network 0.3 MB, the `replay` test frame 0.6 MB (1.56 MB used; the face, eye and gaze models are copied to PSRAM) |
+| nvs, phy_init | 0x9000 | 28 KB | ESP-IDF system data: the Bluetooth bonds and the radio calibration |
+| factory | 0x10000 | 1.5 MB | the application (about 1.13 MiB with Bluetooth) |
+| models | 0x190000 | 5 MB | int8 face detector 0.2 MB, compact int8 face model 0.3 MB, compact int8 eye model 0.09 MB, compact gaze network 0.3 MB, the phone-at-ear model 0.13 MB, the `replay` test frame 0.6 MB (1.42 MB used; the face, eye and gaze models are copied to PSRAM) |
 | storage | 0x690000 | 1.44 MB | LittleFS at `/data`: `config.json`, trip logs, event clips |
 
 | 8 MB PSRAM (at run time) | size |
@@ -118,9 +118,11 @@ flashing, or tick *Erase device* in the browser installer.
 | viewer stream buffers (while streaming), log rings, console buffers | 0.8 MB |
 | **free** | **≈ 3 MB** |
 
-The gaze network's 97 KB workspace is in internal RAM (reserved first thing at boot).  The
-partition addresses are unchanged from release 2.2; the models partition's contents changed in 3.0
-(hashes in `../release/models_partition.json` and `../release/release_manifest.json`).
+The gaze network's 97 KB workspace is in internal RAM (reserved first thing at boot).  The storage
+partition has been at 0x690000 since release 2.2, so flashing keeps settings and logs; 3.3 grew the
+application partition for Bluetooth and moved the models partition to 0x190000 (hashes in
+`../release/models_partition.json` and `../release/release_manifest.json`).  Flashing the merged
+image (or erasing the flash) clears NVS and with it every Bluetooth pairing.
 
 ## 4. Settings (over USB — no card)
 
@@ -171,6 +173,16 @@ refused. Device settings:
 | `alert_sounds` | 1 | 1: one rhythm per kind of alert (looking away, drowsy, no face, unsafe behaviour, detection ready); 0: one per tier |
 | `behavior` | 1 | the phone-at-ear model (~1.25 Hz on core 0, only with a face): PHONE_HANDHELD, a tier-1 advisory with the "unsafe behaviour" rhythm; 0 = off |
 | `behavior_margin_q` | 32 | its hit margin in int8 logit steps: 32 strict (no false alerts on 10.8 h of held-out video), 12 balanced (higher recall; only after a shadow-mode check on your own driving) |
+| `ble` | 1 | the Bluetooth link to the RoadWise phone app (section 6); 0 = off, alerts on the buzzer only (`ble on` / `ble off` on the console) |
+| `ble_ack_ms` | 750 | a phone playing an alert must acknowledge it within this (300-1500 ms), or the buzzer plays it |
+
+### Upgrading from firmware 3.2
+
+3.3 adds Bluetooth and moves the models partition (0x110000 -> 0x190000) to make room for a larger
+application: **flash the merged image, or all four images of `../release/flash_args.txt`** (a 3.3
+application alone does not find its models).  Settings, logs and clips are kept.  New: the `ble`
+console commands and the `device.ble` / `device.ble_ack_ms` settings, the 5-press pairing gesture,
+a one-blip boot sound.
 
 ### Upgrading from firmware 2.7
 
@@ -229,7 +241,7 @@ policy; a previously customized value remains in effect after an upgrade.
 ## 6. Using it
 
 **First boot**: the built-in LED is solid while the models load
-(a few seconds), then the buzzer blips three times and:
+(a few seconds), then the buzzer blips once and:
 
 | status LED | meaning |
 |---|---|
@@ -240,6 +252,8 @@ policy; a previously customized value remains in effect after an upgrade.
 | triple blink every 2 s | too hot: paused |
 | solid | loading at boot, an active warning/critical alert, or a 1.5-s advisory/system acknowledgement |
 | slow blink, 1 s on / 1 s off | **error**: boot halted, or the camera stopped delivering frames — read the reason with `python tools/dms_device.py log` |
+| a quick flash every 250 ms | the Bluetooth pairing window is open (a new phone can pair) |
+| flicker (10 Hz) | identify: the RoadWise app is asking "is this your DashPal?", or a phone has just paired |
 
 Booting takes several seconds, and the first frame several more: a LED that stays solid for over a
 minute means a boot step is stuck; the log names it (section 8).
@@ -280,9 +294,28 @@ These updates are logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 **Button (BOOT)**:
 
 * **short press while parked** — "that alert was wrong": tags the last alert in the log (for tuning;
-  it never switches an alert off);
+  it never switches an alert off); it acts 0.7 s after the release, when no second press followed;
+* **5 presses within 3 s** — open the Bluetooth pairing window for 120 s (to pair another phone);
 * **hold 3 s** — recalibrate from scratch now (rarely needed: re-mounting the camera mid-drive is
   detected, and posture changes are followed by themselves).
+* 2-4 presses, and a press released between 1 and 3 s, do nothing.
+
+**Bluetooth: the RoadWise app** (`device.ble`, on by default; protocol in `../../docs/BLE_PROTOCOL.md`).
+The board is a Bluetooth LE accessory named `DashPal-XXXX` (the last 4 hex digits of its Bluetooth
+address).  Pairing: with no phone paired it is open for pairing for the first 10 minutes after each
+boot; otherwise press BOOT 5 times (or `ble pair` on the console, or "Add another phone" in the app)
+for 120 s.  During setup the app makes the board play its identify sound; every new pairing plays
+the paired sound, so the owner hears any phone that pairs.  At most 4 phones stay paired (the
+oldest one not connected is dropped for a new one), 2 can be connected at once; `ble unpair`
+forgets them all.  While a paired phone records a drive with RoadWise and can play sound, it plays
+the dashcam's alerts and the buzzer stays quiet, but only as long as the phone keeps confirming:
+an alert the phone does not confirm within `ble_ack_ms` (750 ms), or a phone that stops checking
+in, goes to the buzzer at once.  Critical alerts (eyes closed, no response) always sound on the
+buzzer too, a warning still on after 3 s of phone playback is joined by the buzzer, and the app's
+"Also beep on DashPal" makes every alert sound on both.  The phone also gets every event (kept
+for replay after a reconnect), the dashcam's state, and sends its GPS speed and local time for the
+engine.  Without a phone, or with Bluetooth off, everything works as before on the buzzer.  If
+there is not enough internal RAM to start Bluetooth, the board runs without it and `ble` says why.
 
 **What it flags by default** (the existing conservative camera-only policy): a glance at the centre
 screen or passenger > 3 s, at the lap / phone > 2.4 s, far sideways > 2 s (3 s for a shoulder
@@ -295,7 +328,10 @@ model's eye-state head tells closed eyes from eyes looking down); no return to t
 3 s of a warning; a fatigue score from PERCLOS, blinks, yawns and nods (advisory at 40, warning at
 60 / 80). These are rule durations, subject to the actual frame rate described below.
 
-Vehicle speed, turn rate and local time are always unknown. The engine uses its existing
+Without a phone, vehicle speed, turn rate and local time are unknown. With the RoadWise app
+recording a drive, the phone sends its GPS speed (with a good fix; unknown again 10 s after the
+last update) and the local time over Bluetooth, and the engine uses them; the turn rate is always
+unknown. Without speed the engine uses its existing
 `vehicle.assumed_speed_kmh=50` fallback to select the 3-s budget; this is a fixed policy parameter,
 not a speed estimate. Calibration and alerting do not wait for movement. There is no low-speed
 suppression, turn/curve road-zone expansion, sensor-derived lane-change grace or clock-based
@@ -462,7 +498,9 @@ Commands (type and press Enter): `reset` (new trip), `calib` (recalibrate), `tag
 alert), `summary`, `stats` (memory, flash storage, buzzer pin, mute state, temperature, reset reason),
 `mute` / `unmute` (buzzer and LED alert indication), `beep` (play every buzzer tier once: a wiring
 check), `log` (replay the progress log since power-up), `stream on|preview|off [full|half]` (the
-live camera viewer's stream), `sleep` (explicit BOOT-wake sleep), `reboot`,
+live camera viewer's stream), `ble` (Bluetooth status: bonds, connected phones, lease, counters),
+`ble pair` (open the pairing window, 120 s), `ble unpair` (forget every phone), `ble on|off`
+(`device.ble`, after `reboot`), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
 `unset <name>`, `defaults`, `ls [dir]`, `get <path> <offset> <length>`, `put …`, `rm <path>` (one JSON
 reply line each — protocol in `main/console_fs.h`).  The engine commands are answered after the

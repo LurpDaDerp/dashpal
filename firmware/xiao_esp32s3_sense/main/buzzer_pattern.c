@@ -11,6 +11,9 @@
  *   tracking lost     slow pulse    450 on / 350 off, continuous                     a device "searching" state
  *   unsafe behaviour  triple pip    3 x (100 on / 100 off), 1.5 s between sets       (phone use)
  *   detection ready   pip-pip-beeeep 80 / 80 / 80 / 80 / 400, once                  calibration done
+ *   identify          4 x (4 x 60-ms pips 40 ms apart), 500 ms between sets, ~3 s    Bluetooth setup: "this is me"
+ *   paired            150 / 80 / 150 / 80 / 300, once                                a phone has bonded
+ *   boot              one 60-ms blip                                                 monitoring started
  * A one-shot pass of a rhythm (loop 0) ends at its last beep: a trailing pause is not waited out. */
 #include "buzzer_pattern.h"
 
@@ -20,7 +23,7 @@ static const uint16_t R_CHIME[] = {150};                          /* tier 1: one
 static const uint16_t R_WARNING[] = {150, 100, 150, 600};         /* tier 2: double beep every 1 s */
 static const uint16_t R_CRITICAL[4][2] = {{200, 200}, {150, 100}, {100, 60}, {70, 30}};   /* tier 3, per level */
 static const uint16_t R_SYSTEM[] = {400};                         /* calibration done */
-static const uint16_t R_BOOT[] = {60, 60, 60, 60, 60};            /* three blips */
+static const uint16_t R_BOOT[] = {60};                            /* one short blip */
 static const uint16_t R_TAG_ACK[] = {40, 80, 40};                 /* two clicks: button registered */
 static const uint16_t R_TEST[] = {                                /* "beep" console command: each tier once */
     150, 700,                                                     /* tier 1 */
@@ -40,6 +43,12 @@ static const uint16_t R_DROWSY_CRITICAL[4][8] = {
 static const uint16_t R_NO_FACE[] = {450, 350};
 static const uint16_t R_UNSAFE[] = {100, 100, 100, 100, 100, 1500};
 static const uint16_t R_READY[] = {80, 80, 80, 80, 400};
+/* Bluetooth */
+static const uint16_t R_IDENTIFY[] = {                           /* "this is me": 4 sets of 4 quick pips, ~3 s */
+    60, 40, 60, 40, 60, 40, 60, 500, 60, 40, 60, 40, 60, 40, 60, 500,
+    60, 40, 60, 40, 60, 40, 60, 500, 60, 40, 60, 40, 60, 40, 60,
+};
+static const uint16_t R_PAIRED[] = {150, 80, 150, 80, 300};       /* a phone has bonded */
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */
@@ -69,6 +78,8 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_UNSAFE:
     case SOUND_UNSAFE_ONCE: *n = N(R_UNSAFE); return R_UNSAFE;
     case SOUND_READY: *n = N(R_READY); return R_READY;
+    case SOUND_IDENTIFY: *n = N(R_IDENTIFY); return R_IDENTIFY;
+    case SOUND_PAIRED: *n = N(R_PAIRED); return R_PAIRED;
     case SOUND_TEST_TYPES: *n = N(R_TEST_TYPES); return R_TEST_TYPES;
     default: *n = 0; return NULL;
     }

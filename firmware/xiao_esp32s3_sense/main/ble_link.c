@@ -1,0 +1,940 @@
+/* DashPal BLE link logic (ble_link.h, docs/BLE_PROTOCOL.md section 5).  Pure C99. */
+#include "ble_link.h"
+
+#include <math.h>
+#include <string.h>
+
+#define EV_MICROSLEEP 0     /* dms/alerts.py EventType order (frozen) */
+#define EV_UNRESPONSIVE 2
+
+/* ALERT frame byte offsets (ble_proto.c layout: [type][ver][alert_id u16][sound][tier][level][mode][route]...) */
+#define ALERT_ROUTE_BYTE 8
+
+enum { Q_OTHER = 0, Q_STATUS, Q_HELLO, Q_ALERT };
+
+typedef struct {
+    uint8_t len, kind, route, pad;
+    uint16_t alert_id;
+    uint32_t token;
+    uint8_t buf[BLE_FRAME_MAX];
+} qent_t;
+
+/* an alert's routing state */
+enum {
+    A_FREE = 0,     /* no ALERT (none requested, or muted) */
+    A_UNROUTED,     /* sent with route 0 everywhere: the buzzer plays it */
+    A_PENDING,      /* routed (route 1): waiting for NimBLE to take the ALERT */
+    A_WAIT,         /* routed: handed to NimBLE, waiting for ALERT_ACK until handoff + ack_ms */
+    A_CONFIRMED,    /* routed: the phone plays it */
+    A_DONE,         /* fell back to the buzzer (or the buzzer always had it) */
+};
+
+typedef struct {
+    uint8_t st, sound, tier, level, mode;
+    int8_t link;                /* routed to this link index (-1 none) */
+    uint16_t id;
+    uint32_t created_ms, handoff_ms, confirm_ms;
+    int buzzer_sound;           /* one-shots: the held buzzer sound */
+} alert_t;
+
+typedef struct {
+    uint8_t used, authorized, refused, synced, ev_active, wait_resume, in_window, term_sent;
+    uint16_t conn;
+    uint32_t connect_ms, hello_ms;
+    uint8_t have_state, st_flags, st_ttl_ds, have_ack;
+    uint16_t st_speed_cms;
+    uint32_t st_rx_ms, ack_seq;
+    uint32_t ev_next;
+    uint8_t status_sent, last_state, last_flags;
+    uint32_t last_status_ms;
+    qent_t q[BLE_LINK_TXQ];
+    uint8_t q_head, q_n;
+} link_t;
+
+struct ble_link {
+    ble_link_cb_t cb;
+    void *user;
+    uint32_t boot_id, ack_ms;
+    uint8_t bond_count;
+    uint8_t window;
+    uint32_t window_start, window_len;
+    uint8_t dev_state, dev_flags, fps_x10, muted;
+    int8_t temp_c;
+    link_t links[BLE_LINK_MAX_LINKS];
+    int primary;
+    /* the continuous sound the engine requests, and its ALERT */
+    uint8_t cont_on, cont_sound, cont_tier, cont_level;
+    alert_t cont;
+    uint8_t ep_fell_back, ep_joined, gate;
+    alert_t once[BLE_LINK_MAX_ONCE];
+    uint16_t last_alert_id;
+    /* events */
+    uint32_t next_seq, n_ring;
+    ble_event_rec_t ring[BLE_LINK_RING];
+    /* context and clock */
+    uint8_t have_lm, time_synced, chimed;
+    uint16_t lm;
+    uint32_t lm_rx_ms, last_ping_ms, last_chime_ms;
+    int64_t epoch_off;
+    uint32_t token_seq;
+    ble_link_stats_t st;
+};
+
+/* ---- small helpers --------------------------------------------------------------------------- */
+
+static int elapsed(uint32_t now, uint32_t t, uint32_t ms) { return (uint32_t)(now - t) >= ms; }
+static int seq_lt(uint32_t a, uint32_t b) { return (int32_t)(a - b) < 0; }
+static uint32_t oldest_seq(const ble_link_t *L) { return L->next_seq - L->n_ring; }
+static void emit(ble_link_t *L, ble_do_t what, uint16_t conn, int arg)
+{
+    if (L->cb) L->cb(L->user, what, conn, arg);
+}
+
+static int find_link(const ble_link_t *L, uint16_t conn)
+{
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i)
+        if (L->links[i].used && L->links[i].conn == conn) return i;
+    return -1;
+}
+
+static uint32_t ttl_ms(const link_t *k)
+{
+    uint32_t ds = k->st_ttl_ds < 10 ? 10u : k->st_ttl_ds > 50 ? 50u : k->st_ttl_ds;
+    return ds * 100u;
+}
+
+static int state_fresh(const link_t *k, uint32_t now) { return k->have_state && !elapsed(now, k->st_rx_ms, BLE_STATE_FRESH_MS); }
+
+int ble_link_window_open(const ble_link_t *L, uint32_t now) { return L->window && !elapsed(now, L->window_start, L->window_len); }
+
+/* the link holding the audio lease (the primary, with a fresh can_play STATE), or -1 */
+static int lease_holder(const ble_link_t *L, uint32_t now)
+{
+    if (L->primary < 0) return -1;
+    const link_t *k = &L->links[L->primary];
+    if (!k->used || !k->authorized || !k->synced || !k->have_state || !(k->st_flags & BLE_ST_CAN_PLAY)) return -1;
+    if ((uint32_t)(now - k->st_rx_ms) > ttl_ms(k)) return -1;
+    return L->primary;
+}
+
+static int routed(const alert_t *a) { return a->st == A_PENDING || a->st == A_WAIT || a->st == A_CONFIRMED; }
+
+/* ---- TX queues ------------------------------------------------------------------------------- */
+
+static void enqueue(ble_link_t *L, int i, int kind, const uint8_t *buf, int len, uint16_t alert_id, int route)
+{
+    link_t *k = &L->links[i];
+    if (!k->used || !k->synced || len <= 0) return;
+    /* one STATUS, one HELLO and one ALERT per alert id waiting at a time: a newer one replaces it in place */
+    if (kind != Q_OTHER) {
+        for (int n = 0; n < k->q_n; ++n) {
+            qent_t *e = &k->q[(k->q_head + n) % BLE_LINK_TXQ];
+            if (e->kind == kind && (kind != Q_ALERT || e->alert_id == alert_id)) {
+                memcpy(e->buf, buf, (size_t)len);
+                e->len = (uint8_t)len;
+                e->route = (uint8_t)route;
+                /* a new token: if the old content is being notified right now, its tx_done must not
+                 * remove the new content, which still has to go out */
+                e->token = ++L->token_seq;
+                return;
+            }
+        }
+    }
+    if (k->q_n >= BLE_LINK_TXQ) {
+        L->st.tx_dropped++;
+        return;
+    }
+    qent_t *e = &k->q[(k->q_head + k->q_n) % BLE_LINK_TXQ];
+    memcpy(e->buf, buf, (size_t)len);
+    e->len = (uint8_t)len;
+    e->kind = (uint8_t)kind;
+    e->route = (uint8_t)route;
+    e->alert_id = alert_id;
+    e->token = ++L->token_seq;
+    k->q_n++;
+}
+
+static void send_frame(ble_link_t *L, int i, int type, const int64_t *v)
+{
+    uint8_t buf[BLE_FRAME_MAX];
+    enqueue(L, i, type == BLE_STATUS ? Q_STATUS : type == BLE_HELLO ? Q_HELLO : Q_OTHER, buf, ble_pack(type, v, buf), 0, 0);
+}
+
+static void send_all(ble_link_t *L, int type, const int64_t *v)
+{
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) send_frame(L, i, type, v);
+}
+
+static void send_hello(ble_link_t *L, uint32_t now, int i)
+{
+    const int64_t v[] = {L->boot_id, L->next_seq, oldest_seq(L), now};
+    send_frame(L, i, BLE_HELLO, v);
+}
+
+static int alert_active(const ble_link_t *L) { return L->cont_on && !L->muted; }
+
+static uint8_t status_flags(const ble_link_t *L, uint32_t now, int i)
+{
+    uint8_t f = (uint8_t)(L->dev_flags & (BLE_SF_CALIBRATED | BLE_SF_LIVE));
+    if (L->muted) f |= BLE_SF_MUTED;
+    if (ble_link_window_open(L, now)) f |= BLE_SF_PAIRING;
+    if (L->time_synced) f |= BLE_SF_TIME_SYNCED;
+    if (L->primary == i) f |= BLE_SF_PRIMARY;
+    if (alert_active(L) && !L->gate) f |= BLE_SF_BUZZER;
+    return f;
+}
+
+static void send_status(ble_link_t *L, uint32_t now, int i)
+{
+    link_t *k = &L->links[i];
+    const uint8_t f = status_flags(L, now, i);
+    const int64_t v[] = {now, L->dev_state, f, L->fps_x10, L->temp_c, L->bond_count};
+    send_frame(L, i, BLE_STATUS, v);
+    k->status_sent = 1;
+    k->last_state = L->dev_state;
+    k->last_flags = f;
+    k->last_status_ms = now;
+}
+
+/* STATUS on a change of state / flags (per link), and periodically to links with a recent STATE */
+static void status_check(ble_link_t *L, uint32_t now)
+{
+    const uint32_t period = alert_active(L) ? BLE_STATUS_ALERT_PERIOD_MS : BLE_STATUS_PERIOD_MS;
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+        link_t *k = &L->links[i];
+        if (!k->used || !k->synced) continue;
+        if (!k->status_sent || k->last_state != L->dev_state || k->last_flags != status_flags(L, now, i) ||
+            (state_fresh(k, now) && elapsed(now, k->last_status_ms, period)))
+            send_status(L, now, i);
+    }
+}
+
+/* ---- alerts ---------------------------------------------------------------------------------- */
+
+static int alert_route(const alert_t *a, int i) { return routed(a) && a->link == i; }
+
+/* ALERT for a to every synced link: route 1 to the link it is routed to, 0 to the others */
+static void send_alert(ble_link_t *L, uint32_t now, const alert_t *a)
+{
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+        const int route = alert_route(a, i);
+        const int64_t v[] = {a->id, a->sound, a->tier, a->level, a->mode, route, now};
+        uint8_t buf[BLE_FRAME_MAX];
+        enqueue(L, i, Q_ALERT, buf, ble_pack(BLE_ALERT, v, buf), a->id, route);
+    }
+}
+
+static uint16_t new_alert_id(ble_link_t *L)
+{
+    if (++L->last_alert_id == 0) L->last_alert_id = 1;
+    return L->last_alert_id;
+}
+
+static void update_gate(ble_link_t *L)
+{
+    int g = 0;
+    const alert_t *a = &L->cont;
+    if (alert_active(L) && routed(a) && a->tier <= 2 && !L->ep_joined && a->link >= 0 &&
+        !(L->links[(int)a->link].st_flags & BLE_ST_BUZZER_TOO))
+        g = 1;
+    if (g != L->gate) {
+        L->gate = (uint8_t)g;
+        emit(L, BLE_DO_GATE, 0, g);
+    }
+}
+
+/* a routed alert falls back to the buzzer: queued route-1 ALERTs for it are downgraded to route 0,
+ * ALERT_FALLBACK goes to every synced link, a held one-shot plays now */
+static void fallback(ble_link_t *L, alert_t *a, int cause, int is_cont)
+{
+    if (!routed(a)) return;
+    a->st = A_DONE;
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+        link_t *k = &L->links[i];
+        for (int n = 0; n < k->q_n; ++n) {
+            qent_t *e = &k->q[(k->q_head + n) % BLE_LINK_TXQ];
+            if (e->kind == Q_ALERT && e->alert_id == a->id && e->route) {
+                e->route = 0;
+                e->buf[ALERT_ROUTE_BYTE] = 0;
+            }
+        }
+    }
+    const int64_t v[] = {a->id, cause};
+    send_all(L, BLE_ALERT_FALLBACK, v);
+    L->st.fallbacks[cause]++;
+    if (is_cont) {
+        L->ep_fell_back = 1;
+    } else {
+        emit(L, BLE_DO_PLAY_ONCE, 0, a->buzzer_sound);
+        a->st = A_FREE;
+    }
+}
+
+/* deadlines, lease and primary changes for every routed alert; the tier-2 join */
+static void route_check(ble_link_t *L, uint32_t now)
+{
+    const int holder = lease_holder(L, now);
+    alert_t *a = &L->cont;
+    if (routed(a)) {
+        if (a->link != holder) fallback(L, a, BLE_FB_LEASE, 1);
+        else if (a->st == A_PENDING && elapsed(now, a->created_ms, L->ack_ms)) fallback(L, a, BLE_FB_NO_ACK, 1);
+        else if (a->st == A_WAIT && elapsed(now, a->handoff_ms, L->ack_ms)) fallback(L, a, BLE_FB_NO_ACK, 1);
+        else if (a->st == A_CONFIRMED && a->tier == 2 && !L->ep_joined && elapsed(now, a->confirm_ms, BLE_JOIN_MS)) {
+            L->ep_joined = 1;   /* the buzzer joins for the rest of the episode; the phone keeps playing */
+            const int64_t v[] = {a->id, BLE_FB_JOIN};
+            send_all(L, BLE_ALERT_FALLBACK, v);
+            L->st.fallbacks[BLE_FB_JOIN]++;
+        }
+    }
+    for (int n = 0; n < BLE_LINK_MAX_ONCE; ++n) {
+        alert_t *o = &L->once[n];
+        if (o->st == A_CONFIRMED) {
+            if (elapsed(now, o->confirm_ms, BLE_ONCE_KEEP_MS)) o->st = A_FREE;
+        } else if (routed(o)) {
+            if (o->link != holder) fallback(L, o, BLE_FB_LEASE, 0);
+            else if (o->st == A_PENDING && elapsed(now, o->created_ms, L->ack_ms)) fallback(L, o, BLE_FB_NO_ACK, 0);
+            else if (o->st == A_WAIT && elapsed(now, o->handoff_ms, L->ack_ms)) fallback(L, o, BLE_FB_NO_ACK, 0);
+        }
+    }
+    update_gate(L);
+}
+
+static void start_cont(ble_link_t *L, uint32_t now)
+{
+    alert_t *a = &L->cont;
+    memset(a, 0, sizeof *a);
+    a->id = new_alert_id(L);
+    a->sound = L->cont_sound;
+    a->tier = L->cont_tier;
+    a->level = L->cont_level;
+    a->mode = 1;
+    a->link = -1;
+    a->created_ms = now;
+    L->st.alerts++;
+    const int h = lease_holder(L, now);
+    if (h >= 0 && !L->ep_fell_back) {
+        a->st = A_PENDING;
+        a->link = (int8_t)h;
+        L->st.alerts_routed++;
+    } else {
+        a->st = A_UNROUTED;
+    }
+    send_alert(L, now, a);
+}
+
+static void end_cont(ble_link_t *L, int reason)
+{
+    alert_t *a = &L->cont;
+    if (a->st != A_FREE) {
+        const int64_t v[] = {a->id, reason};
+        send_all(L, BLE_ALERT_STOP, v);
+    }
+    memset(a, 0, sizeof *a);
+    a->link = -1;
+}
+
+static void sound_once(ble_link_t *L, uint32_t now, const ble_once_t *o)
+{
+    if (!o->phone_sound || L->muted) {   /* a system sound, or muted (the buzzer stays silent) */
+        emit(L, BLE_DO_PLAY_ONCE, 0, o->buzzer_sound);
+        return;
+    }
+    alert_t tmp, *a = NULL;
+    const int h = lease_holder(L, now);
+    if (h >= 0 && !(L->cont_on && L->ep_fell_back))
+        for (int n = 0; n < BLE_LINK_MAX_ONCE && !a; ++n)
+            if (L->once[n].st == A_FREE) a = &L->once[n];
+    if (!a) a = &tmp;
+    memset(a, 0, sizeof *a);
+    a->id = new_alert_id(L);
+    a->sound = o->phone_sound;
+    a->tier = 1;
+    a->buzzer_sound = o->buzzer_sound;
+    a->created_ms = now;
+    a->link = -1;
+    L->st.alerts++;
+    if (a != &tmp) {
+        a->st = A_PENDING;
+        a->link = (int8_t)h;
+        L->st.alerts_routed++;
+    } else {
+        a->st = A_UNROUTED;
+        emit(L, BLE_DO_PLAY_ONCE, 0, o->buzzer_sound);
+    }
+    send_alert(L, now, a);
+}
+
+int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound, uint8_t cont_tier, uint8_t level, const ble_once_t *once,
+                      int n_once)
+{
+    if (!cont_sound) {
+        if (L->cont_on) {
+            end_cont(L, BLE_STOP_CLEARED);
+            L->cont_on = 0;
+            L->ep_fell_back = L->ep_joined = 0;
+        }
+    } else if (!L->cont_on || cont_sound != L->cont_sound || cont_tier != L->cont_tier) {
+        const int was_on = L->cont_on;
+        if (!was_on) L->ep_fell_back = L->ep_joined = 0;   /* a new episode */
+        L->cont_on = 1;
+        L->cont_sound = cont_sound;
+        L->cont_tier = cont_tier;
+        L->cont_level = level;
+        if (!L->muted) {
+            if (was_on) end_cont(L, BLE_STOP_SUPERSEDED);
+            start_cont(L, now);
+        }
+    } else if (level != L->cont_level) {
+        L->cont_level = level;
+        if (L->cont.st != A_FREE) {   /* the same alert, one more escalation step: same id, same route */
+            L->cont.level = level;
+            send_alert(L, now, &L->cont);
+        }
+    }
+    for (int i = 0; i < n_once; ++i) sound_once(L, now, &once[i]);
+    update_gate(L);
+    status_check(L, now);
+    return L->gate;
+}
+
+void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted)
+{
+    muted = muted != 0;
+    if (muted == L->muted) return;
+    L->muted = (uint8_t)muted;
+    if (muted) {
+        if (L->cont_on) end_cont(L, BLE_STOP_MUTED);   /* no ALERT while muted */
+        for (int n = 0; n < BLE_LINK_MAX_ONCE; ++n) L->once[n].st = A_FREE;
+        L->ep_fell_back = L->ep_joined = 0;
+    } else if (L->cont_on) {
+        L->ep_fell_back = L->ep_joined = 0;            /* unmute with a sound on: a new alert, normal routing */
+        start_cont(L, now);
+    }
+    update_gate(L);
+    status_check(L, now);
+}
+
+/* ---- links ----------------------------------------------------------------------------------- */
+
+static void pick_primary(ble_link_t *L, uint32_t now)
+{
+    int best_drive = -1, best_any = -1, cur_ok = 0, cur_drive = 0;
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+        const link_t *k = &L->links[i];
+        if (!k->used || !k->authorized || !k->synced || !state_fresh(k, now)) continue;
+        const int drive = (k->st_flags & BLE_ST_DRIVE_ACTIVE) != 0;
+        if (i == L->primary) { cur_ok = 1; cur_drive = drive; }
+        if (drive && (best_drive < 0 || (int32_t)(k->st_rx_ms - L->links[best_drive].st_rx_ms) > 0)) best_drive = i;
+        if (best_any < 0 || (int32_t)(k->st_rx_ms - L->links[best_any].st_rx_ms) > 0) best_any = i;
+    }
+    if (best_drive >= 0) L->primary = (cur_ok && cur_drive) ? L->primary : best_drive;
+    else L->primary = cur_ok ? L->primary : best_any;
+}
+
+static void refresh(ble_link_t *L, uint32_t now)
+{
+    pick_primary(L, now);
+    route_check(L, now);
+    status_check(L, now);
+}
+
+void ble_link_on_connect(ble_link_t *L, uint32_t now, uint16_t conn)
+{
+    int i = find_link(L, conn);
+    if (i < 0)
+        for (int n = 0; n < BLE_LINK_MAX_LINKS && i < 0; ++n)
+            if (!L->links[n].used) i = n;
+    if (i < 0) {
+        L->st.terminated++;
+        emit(L, BLE_DO_TERMINATE, conn, 0);
+        return;
+    }
+    link_t *k = &L->links[i];
+    memset(k, 0, sizeof *k);
+    k->used = 1;
+    k->conn = conn;
+    k->connect_ms = now;
+    k->in_window = (uint8_t)ble_link_window_open(L, now);
+}
+
+void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn)
+{
+    const int i = find_link(L, conn);
+    if (i < 0) return;
+    memset(&L->links[i], 0, sizeof L->links[i]);   /* gone: nothing more is queued for it */
+    if (L->primary == i) L->primary = -1;
+    refresh(L, now);                                /* its routed alerts fall back (lease) */
+}
+
+void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int authorized)
+{
+    const int i = find_link(L, conn);
+    if (i < 0) return;
+    link_t *k = &L->links[i];
+    k->authorized = (uint8_t)(authorized && !k->refused);
+    if (!k->authorized) {
+        k->synced = 0;
+        k->q_n = 0;
+    }
+    refresh(L, now);
+}
+
+int ble_link_on_bonded(ble_link_t *L, uint32_t now, uint16_t conn)
+{
+    const int i = find_link(L, conn);
+    if (ble_link_window_open(L, now)) {
+        L->chimed = 1;
+        L->last_chime_ms = now;
+        emit(L, BLE_DO_PAIRED_CHIME, conn, 0);
+        return 1;
+    }
+    if (i >= 0) {
+        link_t *k = &L->links[i];
+        k->refused = 1;
+        k->authorized = 0;
+        k->synced = 0;
+        k->q_n = 0;
+        k->term_sent = 1;
+    }
+    L->st.bonds_refused++;
+    emit(L, BLE_DO_UNPAIR_TERMINATE, conn, 0);
+    refresh(L, now);
+    return 0;
+}
+
+static void hello(ble_link_t *L, uint32_t now, int i)
+{
+    link_t *k = &L->links[i];
+    k->synced = 1;
+    send_hello(L, now, i);
+    send_status(L, now, i);
+    if (alert_active(L) && L->cont.st != A_FREE) {   /* visual only: never re-routed */
+        const alert_t *a = &L->cont;
+        const int64_t v[] = {a->id, a->sound, a->tier, a->level, a->mode, 0, now};
+        uint8_t buf[BLE_FRAME_MAX];
+        enqueue(L, i, Q_ALERT, buf, ble_pack(BLE_ALERT, v, buf), a->id, 0);
+    }
+    k->ev_active = 0;                                 /* live events wait for RESUME (or BLE_RESUME_WAIT_MS) */
+    k->wait_resume = 1;
+    k->hello_ms = now;
+}
+
+static void resume(ble_link_t *L, uint32_t now, int i, uint32_t boot_id, uint32_t next_seq)
+{
+    link_t *k = &L->links[i];
+    const int was_synced = k->synced;
+    k->synced = 1;
+    send_hello(L, now, i);
+    send_status(L, now, i);
+    if (!was_synced && alert_active(L) && L->cont.st != A_FREE) {
+        const alert_t *a = &L->cont;
+        const int64_t v[] = {a->id, a->sound, a->tier, a->level, a->mode, 0, now};
+        uint8_t buf[BLE_FRAME_MAX];
+        enqueue(L, i, Q_ALERT, buf, ble_pack(BLE_ALERT, v, buf), a->id, 0);
+    }
+    const uint32_t oldest = oldest_seq(L);
+    uint32_t start = oldest;
+    if (boot_id == L->boot_id && !seq_lt(L->next_seq, next_seq)) start = seq_lt(next_seq, oldest) ? oldest : next_seq;
+    k->ev_next = start;
+    k->ev_active = 1;
+    k->wait_resume = 0;
+}
+
+static void alert_ack(ble_link_t *L, uint32_t now, int i, uint16_t id, int outcome)
+{
+    alert_t *a = NULL;
+    int is_cont = 0;
+    if (L->cont.st != A_FREE && L->cont.id == id) { a = &L->cont; is_cont = 1; }
+    for (int n = 0; n < BLE_LINK_MAX_ONCE && !a; ++n)
+        if (L->once[n].st != A_FREE && L->once[n].id == id) a = &L->once[n];
+    if (!a || !routed(a) || a->link != i) {   /* not routed to this link, or already over */
+        L->st.rx_ack_ignored++;
+        return;
+    }
+    if (outcome == 1) {
+        if (a->st != A_CONFIRMED) {
+            a->st = A_CONFIRMED;
+            a->confirm_ms = now;
+            L->st.alerts_confirmed++;
+        }
+    } else {
+        fallback(L, a, BLE_FB_CANNOT, is_cont);
+    }
+    update_gate(L);
+}
+
+static void command(ble_link_t *L, uint32_t now, int i, int op, int arg)
+{
+    const uint16_t conn = L->links[i].conn;
+    switch (op) {
+    case BLE_OP_IDENTIFY: emit(L, BLE_DO_IDENTIFY, conn, 0); break;
+    case BLE_OP_RECALIBRATE: emit(L, BLE_DO_RECALIBRATE, conn, 0); break;
+    case BLE_OP_PAIR_WINDOW: ble_link_open_window(L, now, BLE_WINDOW_MS); break;
+    case BLE_OP_FORGET: emit(L, BLE_DO_FORGET, conn, 0); break;
+    case BLE_OP_PAIR_CONFIRM: {
+        if (!L->chimed || elapsed(now, L->last_chime_ms, BLE_PAIRED_CHIME_MS)) {
+            L->chimed = 1;
+            L->last_chime_ms = now;
+            emit(L, BLE_DO_PAIRED_CHIME, conn, 0);
+        }
+        const int64_t v[] = {L->bond_count};
+        send_frame(L, i, BLE_PAIRED, v);
+        break;
+    }
+    case BLE_OP_TEST_SOUND:
+        if (arg >= BLE_SOUND_GLANCE && arg <= BLE_SOUND_CHIME && !alert_active(L)) emit(L, BLE_DO_TEST_SOUND, conn, arg);
+        else L->st.cmd_ignored++;
+        break;
+    case BLE_OP_HELLO: hello(L, now, i); break;
+    default: L->st.cmd_ignored++; break;
+    }
+}
+
+void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *buf, size_t len)
+{
+    L->st.rx_frames++;
+    const int i = find_link(L, conn);
+    if (i < 0 || !L->links[i].authorized) {
+        L->st.rx_unauthorized++;
+        return;
+    }
+    link_t *k = &L->links[i];
+    int type;
+    int64_t v[BLE_MAX_FIELDS];
+    if (ble_unpack(buf, len, BLE_DIR_RX, &type, v) != BLE_OK) {
+        L->st.rx_bad++;
+        return;
+    }
+    switch (type) {
+    case BLE_STATE:
+        k->have_state = 1;
+        k->st_flags = (uint8_t)v[BF_STATE_FLAGS];
+        k->st_ttl_ds = (uint8_t)v[BF_STATE_TTL_DS];
+        k->st_speed_cms = (uint16_t)v[BF_STATE_SPEED_CMS];
+        k->st_rx_ms = now;
+        if (v[BF_STATE_LOCAL_MIN] < 1440) {
+            L->have_lm = 1;
+            L->lm = (uint16_t)v[BF_STATE_LOCAL_MIN];
+            L->lm_rx_ms = now;
+        }
+        if ((uint32_t)v[BF_STATE_BOOT_ID] == L->boot_id && v[BF_STATE_ACK_SEQ] != 0) {
+            k->have_ack = 1;
+            if (seq_lt(k->ack_seq, (uint32_t)v[BF_STATE_ACK_SEQ])) k->ack_seq = (uint32_t)v[BF_STATE_ACK_SEQ];
+        }
+        refresh(L, now);
+        break;
+    case BLE_ACK:
+        if ((uint32_t)v[BF_ACK_BOOT_ID] == L->boot_id) {
+            k->have_ack = 1;
+            if (seq_lt(k->ack_seq, (uint32_t)v[BF_ACK_ACK_SEQ])) k->ack_seq = (uint32_t)v[BF_ACK_ACK_SEQ];
+        } else {
+            L->st.rx_ack_ignored++;
+        }
+        break;
+    case BLE_ALERT_ACK: alert_ack(L, now, i, (uint16_t)v[BF_ALERT_ACK_ID], (int)v[BF_ALERT_ACK_OUTCOME]); break;
+    case BLE_TIME_PING: {
+        const int64_t off = v[BF_PING_EPOCH_MS] - (int64_t)now;
+        /* the phone's send time over our receive time: the shortest delay in a burst gives the largest offset */
+        if (!L->time_synced || elapsed(now, L->last_ping_ms, BLE_PING_BURST_MS) || off > L->epoch_off) L->epoch_off = off;
+        L->time_synced = 1;
+        L->last_ping_ms = now;
+        const int64_t e[] = {v[BF_PING_REQ_ID], now};
+        send_frame(L, i, BLE_TIME_ECHO, e);
+        status_check(L, now);
+        break;
+    }
+    case BLE_RESUME: resume(L, now, i, (uint32_t)v[BF_RESUME_BOOT_ID], (uint32_t)v[BF_RESUME_NEXT_SEQ]); refresh(L, now); break;
+    case BLE_COMMAND: command(L, now, i, (int)v[BF_COMMAND_OP], (int)v[BF_COMMAND_ARG]); refresh(L, now); break;
+    default: L->st.rx_bad++; break;
+    }
+}
+
+/* ---- pairing window -------------------------------------------------------------------------- */
+
+void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms)
+{
+    const int was = ble_link_window_open(L, now);
+    const uint32_t left = was ? L->window_len - (uint32_t)(now - L->window_start) : 0;
+    if (!was || ms > left) {
+        L->window = 1;
+        L->window_start = now;
+        L->window_len = ms;
+    }
+    if (!was) emit(L, BLE_DO_WINDOW, 0, 1);
+    status_check(L, now);
+}
+
+void ble_link_close_window(ble_link_t *L, uint32_t now)
+{
+    const int was = ble_link_window_open(L, now);
+    L->window = 0;
+    if (was) emit(L, BLE_DO_WINDOW, 0, 0);
+    status_check(L, now);
+}
+
+/* ---- timers ---------------------------------------------------------------------------------- */
+
+void ble_link_tick(ble_link_t *L, uint32_t now)
+{
+    if (L->window && !ble_link_window_open(L, now)) {
+        L->window = 0;
+        emit(L, BLE_DO_WINDOW, 0, 0);
+    }
+    const int window = ble_link_window_open(L, now);
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+        link_t *k = &L->links[i];
+        if (!k->used) continue;
+        if (!k->authorized && !k->term_sent &&
+            elapsed(now, k->connect_ms, (k->in_window && window) ? BLE_AUTH_PAIRING_MS : BLE_AUTH_MS)) {
+            k->term_sent = 1;
+            L->st.terminated++;
+            emit(L, BLE_DO_TERMINATE, k->conn, 0);
+        }
+        if (k->synced && k->wait_resume && elapsed(now, k->hello_ms, BLE_RESUME_WAIT_MS)) {   /* no RESUME: the whole ring */
+            k->wait_resume = 0;
+            k->ev_active = 1;
+            k->ev_next = oldest_seq(L);
+        }
+    }
+    refresh(L, now);
+}
+
+/* ---- TX -------------------------------------------------------------------------------------- */
+
+int ble_link_tx_next(ble_link_t *L, uint32_t now, unsigned skip, ble_tx_t *tx)
+{
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+            link_t *k = &L->links[i];
+            if (!k->used || !k->q_n || (skip >> i & 1u)) continue;
+            qent_t *e = &k->q[k->q_head];
+            if (e->kind == Q_HELLO) {
+                /* built when it goes out: the ring as it is now (a HELLO that waited behind a congested
+                 * link would carry a stale oldest_seq), and the events it announces as gone are skipped */
+                const uint32_t oldest = oldest_seq(L);
+                const int64_t v[] = {L->boot_id, L->next_seq, oldest, now};
+                e->len = (uint8_t)ble_pack(BLE_HELLO, v, e->buf);
+                if (k->ev_active && seq_lt(k->ev_next, oldest)) {
+                    k->ev_next = oldest;
+                    L->st.event_skips++;
+                }
+            }
+            tx->conn = k->conn;
+            tx->len = e->len;
+            memcpy(tx->buf, e->buf, e->len);
+            tx->token = e->token;
+            tx->is_event = 0;
+            tx->slot = (uint8_t)i;
+            return 1;
+        }
+        if (pass) break;
+        for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+            link_t *k = &L->links[i];
+            if (!k->used || !k->synced || !k->ev_active || !seq_lt(k->ev_next, L->next_seq) || (skip >> i & 1u)) continue;
+            if (seq_lt(k->ev_next, oldest_seq(L))) {   /* fell behind the ring: skip the gap, a HELLO first moves the phone's floor */
+                k->ev_next = oldest_seq(L);
+                L->st.event_skips++;
+                send_hello(L, now, i);
+                break;   /* the HELLO goes first (pass 2) */
+            }
+            const ble_event_rec_t *r = &L->ring[k->ev_next & (BLE_LINK_RING - 1)];
+            const int64_t v[] = {r->seq, r->t_ms, r->dur_ds, r->ev, r->tier_aud, r->detail, r->value_x10};
+            tx->conn = k->conn;
+            tx->len = (uint8_t)ble_pack(BLE_EVENT, v, tx->buf);
+            tx->token = r->seq;
+            tx->is_event = 1;
+            tx->slot = (uint8_t)i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void ble_link_tx_done(ble_link_t *L, uint32_t now, const ble_tx_t *tx, int ok)
+{
+    const int i = find_link(L, tx->conn);
+    if (i < 0) return;
+    link_t *k = &L->links[i];
+    if (!ok) {
+        L->st.tx_retries++;
+        return;
+    }
+    if (tx->is_event) {
+        if (k->ev_next == tx->token) {
+            k->ev_next++;
+            L->st.tx_frames++;
+        }
+        return;
+    }
+    if (!k->q_n || k->q[k->q_head].token != tx->token) return;   /* replaced or dropped meanwhile */
+    const qent_t e = k->q[k->q_head];
+    k->q_head = (uint8_t)((k->q_head + 1) % BLE_LINK_TXQ);
+    k->q_n--;
+    L->st.tx_frames++;
+    if (e.kind == Q_ALERT && e.route) {   /* a routed ALERT left: its acknowledgement deadline starts now */
+        alert_t *a = NULL;
+        if (L->cont.id == e.alert_id && L->cont.st == A_PENDING) a = &L->cont;
+        for (int n = 0; n < BLE_LINK_MAX_ONCE && !a; ++n)
+            if (L->once[n].st == A_PENDING && L->once[n].id == e.alert_id) a = &L->once[n];
+        if (a && a->link == i) {
+            a->st = A_WAIT;
+            a->handoff_ms = now;
+        }
+    }
+}
+
+/* ---- device inputs --------------------------------------------------------------------------- */
+
+uint32_t ble_link_on_event(ble_link_t *L, uint32_t now, const ble_event_rec_t *e)
+{
+    (void)now;
+    ble_event_rec_t *r = &L->ring[L->next_seq & (BLE_LINK_RING - 1)];
+    *r = *e;
+    r->seq = L->next_seq;
+    if (L->n_ring < BLE_LINK_RING) L->n_ring++;
+    L->st.events++;
+    return L->next_seq++;
+}
+
+void ble_link_set_device(ble_link_t *L, uint32_t now, uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c)
+{
+    L->dev_state = state;
+    L->dev_flags = (uint8_t)(dev_flags & (BLE_SF_CALIBRATED | BLE_SF_LIVE));
+    L->fps_x10 = fps_x10;
+    L->temp_c = temp_c;
+    status_check(L, now);
+}
+
+void ble_link_set_bonds(ble_link_t *L, uint32_t now, uint8_t bond_count)
+{
+    (void)now;
+    L->bond_count = bond_count;
+}
+
+void ble_link_set_ack_ms(ble_link_t *L, uint32_t ack_ms)
+{
+    L->ack_ms = ack_ms < BLE_ACK_MS_MIN ? BLE_ACK_MS_MIN : ack_ms > BLE_ACK_MS_MAX ? BLE_ACK_MS_MAX : ack_ms;
+}
+
+/* ---- set-up and queries ---------------------------------------------------------------------- */
+
+size_t ble_link_sizeof(void) { return sizeof(ble_link_t); }
+
+void ble_link_init(ble_link_t *L, const ble_link_config_t *cfg, ble_link_cb_t cb, void *user, uint32_t now)
+{
+    memset(L, 0, sizeof *L);
+    L->cb = cb;
+    L->user = user;
+    L->boot_id = cfg->boot_id;
+    ble_link_set_ack_ms(L, cfg->ack_ms ? cfg->ack_ms : BLE_ACK_MS_DEFAULT);
+    L->bond_count = cfg->bond_count;
+    L->primary = -1;
+    L->cont.link = -1;
+    if (cfg->bond_count == 0) ble_link_open_window(L, now, BLE_WINDOW_BOOT_MS);
+}
+
+int ble_link_gate(const ble_link_t *L) { return L->gate; }
+uint32_t ble_link_boot_id(const ble_link_t *L) { return L->boot_id; }
+
+int ble_link_authorized(const ble_link_t *L, uint16_t conn)
+{
+    const int i = find_link(L, conn);
+    return i >= 0 && L->links[i].authorized;
+}
+
+void ble_link_context(const ble_link_t *L, uint32_t now, double *speed_kmh, double *local_min)
+{
+    *speed_kmh = NAN;
+    if (L->primary >= 0) {
+        const link_t *k = &L->links[L->primary];
+        if (k->used && state_fresh(k, now) && (k->st_flags & BLE_ST_SPEED_VALID)) *speed_kmh = k->st_speed_cms * 0.036;
+    }
+    *local_min = NAN;
+    if (L->have_lm) *local_min = fmod(L->lm + (double)(uint32_t)(now - L->lm_rx_ms) / 60000.0, 1440.0);
+}
+
+int ble_link_epoch_ms(const ble_link_t *L, uint32_t uptime_ms, int64_t *epoch_ms)
+{
+    if (!L->time_synced) return 0;
+    *epoch_ms = (int64_t)uptime_ms + L->epoch_off;
+    return 1;
+}
+
+void ble_link_stats(const ble_link_t *L, uint32_t now, ble_link_stats_t *s)
+{
+    *s = L->st;
+    s->primary = L->primary;
+    s->lease = lease_holder(L, now) >= 0;
+    s->gate = L->gate;
+    s->window_open = ble_link_window_open(L, now);
+    s->window_left_ms = s->window_open ? L->window_len - (uint32_t)(now - L->window_start) : 0;
+    s->next_seq = L->next_seq;
+    s->oldest_seq = oldest_seq(L);
+    s->time_synced = L->time_synced;
+}
+
+void ble_link_link_info(const ble_link_t *L, uint32_t now, int i, ble_link_info_t *info)
+{
+    memset(info, 0, sizeof *info);
+    if (i < 0 || i >= BLE_LINK_MAX_LINKS || !L->links[i].used) return;
+    const link_t *k = &L->links[i];
+    info->used = 1;
+    info->conn = k->conn;
+    info->authorized = k->authorized;
+    info->synced = k->synced;
+    info->primary = L->primary == i;
+    info->lease = lease_holder(L, now) == i;
+    info->state_age_ms = k->have_state ? (uint32_t)(now - k->st_rx_ms) : 0xFFFFFFFFu;
+    info->state_flags = k->st_flags;
+    info->unacked = L->next_seq - (k->have_ack ? k->ack_seq : 0);
+    info->queued = k->q_n + (k->ev_active && seq_lt(k->ev_next, L->next_seq) ? L->next_seq - k->ev_next : 0);
+}
+
+void ble_live_init(ble_live_t *b) { memset(b, 0, sizeof *b); }
+
+int ble_live_update(ble_live_t *b, double t, int eyes_closed)
+{
+    if (eyes_closed < 0) {
+        b->closed = 0;
+    } else if (eyes_closed && !b->closed) {
+        b->closed = 1;
+        b->close_t = t;
+    } else if (!eyes_closed && b->closed) {
+        b->closed = 0;
+        const double dur = t - b->close_t;
+        if (dur >= BLE_BLINK_MIN_S - 1e-9 && dur <= BLE_BLINK_MAX_S + 1e-9) {
+            b->have_blink = 1;
+            b->blink_t = t;
+        }
+    }
+    return b->have_blink && t - b->blink_t <= BLE_LIVE_S;
+}
+
+static uint8_t detail_code(int ev, const char *d)
+{
+    if (!d) return BLE_DETAIL_NONE;
+    if (ev == EV_UNRESPONSIVE) {
+        if (!strcmp(d, "no_return")) return BLE_DETAIL_NO_RETURN;
+        if (!strcmp(d, "eyes_closed")) return BLE_DETAIL_EYES_CLOSED;
+        if (!strcmp(d, "no_return_critical")) return BLE_DETAIL_NO_RETURN_CRITICAL;
+    }
+    if (ev == EV_MICROSLEEP && !strcmp(d, "nod")) return BLE_DETAIL_NOD;
+    return BLE_DETAIL_NONE;
+}
+
+ble_event_rec_t ble_link_make_event(int ev, int tier, int audible, const char *detail, double t_s, double t_start_s, double value)
+{
+    ble_event_rec_t r;
+    memset(&r, 0, sizeof r);
+    r.ev = (uint8_t)(ev >= 0 && ev < 255 ? ev : 255);
+    r.tier_aud = (uint8_t)((tier & 3) | (audible ? 0x80 : 0));
+    r.detail = detail_code(ev, detail);
+    const double ms = isfinite(t_s) && t_s > 0.0 ? floor(t_s * 1000.0 + 0.5) : 0.0;
+    r.t_ms = (uint32_t)(uint64_t)fmod(ms, 4294967296.0);   /* uptime ms, wrapping like the u32 clock */
+    const double dur = t_s - t_start_s;
+    const double ds = isfinite(dur) && dur > 0.0 ? floor(dur * 10.0 + 0.5) : 0.0;
+    r.dur_ds = (uint16_t)(ds > 65535.0 ? 65535.0 : ds);
+    const double vx = isfinite(value) ? floor(value * 10.0 + 0.5) : 0.0;
+    r.value_x10 = (int16_t)(vx > 32767.0 ? 32767.0 : vx < -32768.0 ? -32768.0 : vx);
+    return r;
+}

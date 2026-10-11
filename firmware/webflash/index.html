@@ -15,15 +15,15 @@
 <h1>Driver monitor firmware — XIAO ESP32S3 Sense</h1>
 <p>Browser flashing with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>
 (Chrome or Edge; the page must be served from <code>localhost</code> or over HTTPS).</p>
-<p>Firmware 3.0 runs compact face, eye and gaze models at about 5 frames per second. It uses the supplied camera and a KY-012 active buzzer on pin D0 (S → D0, − → GND). Alerts sound on the buzzer and show on the built-in LED, USB and flash logs;
-no GPS, IMU, external light or microSD card is needed.</p>
+<p>Firmware 3.3 runs compact face, eye, gaze and phone-at-ear models on the board. It uses the supplied camera and a KY-012 active buzzer on pin D0 (S → D0, − → GND). Alerts sound on the buzzer, or on the paired phone through the RoadWise app over Bluetooth, and show on the built-in LED, USB and flash logs;
+no GPS, IMU, external light or microSD card is needed. Flashing this image erases the Bluetooth pairings: pair the phone again afterwards (the dashcam is open for pairing for 10 minutes after each boot while it has none).</p>
 <ol>
   <li>From the <code>firmware</code> directory run <code>python -m http.server 8000</code> and open
       <a href="http://localhost:8000/webflash/">http://localhost:8000/webflash/</a>.</li>
   <li>Connect the XIAO ESP32S3 Sense with a data USB-C cable. If it is not detected, hold
       <b>BOOT</b> while plugging it in.</li>
   <li>Click <b>Install</b>, pick the <i>USB JTAG/serial debug unit</i> port, and wait: the browser
-      flashes the 6.7 MB camera-only image at 460 800 baud, which takes roughly 3–4 minutes.</li>
+      flashes the 3 MB image at 460 800 baud, which takes a few minutes.</li>
   <li>Press <b>RESET</b> if the board does not restart by itself, then open the serial monitor
       (115200 baud) to see the JSON status lines.</li>
 </ol>
@@ -38,7 +38,7 @@ no GPS, IMU, external light or microSD card is needed.</p>
   <esp-web-install-button manifest="manifest_passive.json"></esp-web-install-button>
 </div>
 <p>The image contains the bootloader, the partition table, the application and the models
-partition (int8 face detector, int8 face mesh, float16 gaze network) at offset 0, so no other
+partition (face detector, face, eye, gaze and phone-at-ear models) at offset 0, so no other
 files are needed. Command-line alternative: <code>xiao_esp32s3_sense/flash.sh /dev/ttyACM0</code>
 or <code>flash.bat COM7</code> (add <code>passive</code> for the passive-buzzer build).</p>
 </body>

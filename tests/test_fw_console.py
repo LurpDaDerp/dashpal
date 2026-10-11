@@ -250,6 +250,23 @@ class ConsoleTest(unittest.TestCase):
                 self.dev.set("device.buzzer_type", bad)
         self.assertEqual(dms_device.check_config({"device": {"buzzer_type": 1}}), [])
 
+    def test_bluetooth_settings(self):
+        """device.ble (1 on, 0 off) and device.ble_ack_ms (750; 300-1500), as the firmware loader and the PC tool see them."""
+        r = self.load()
+        self.assertEqual((r["ble"], r["ble_ack_ms"]), (1, 750))
+        for value, expected in (("0", 0), ("false", 0), ("1", 1), ("true", 1)):
+            with self.subTest(value=value):
+                self.assertEqual(self.dev.set("device.ble", value)["set"], "device.ble")
+                self.assertEqual(self.load()["ble"], expected)
+        for ms in ("300", "1500", "1000"):
+            self.dev.set("device.ble_ack_ms", ms)
+            self.assertEqual(self.load()["ble_ack_ms"], int(ms))
+        for key, bad in (("device.ble", "2"), ("device.ble", "-1"), ("device.ble", '"on"'), ("device.ble_ack_ms", "299"),
+                         ("device.ble_ack_ms", "1501"), ("device.ble_ack_ms", "750.5"), ("device.ble_ack_ms", "0")):
+            with self.subTest(key=key, bad=bad), self.assertRaises(dms_device.DeviceError):
+                self.dev.set(key, bad)
+        self.assertEqual(dms_device.check_config({"device": {"ble": 0, "ble_ack_ms": 900}}), [])
+
     def test_upload_and_download_are_byte_exact(self):
         rng = random.Random(3)
         for n in [0, 1, 3071, 3072, 3073, 10000, dms_device.PUT_MAX]:

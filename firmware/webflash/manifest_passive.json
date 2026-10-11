@@ -1,6 +1,6 @@
 {
   "name": "Driver monitor - XIAO ESP32S3 Sense (passive buzzer)",
-  "version": "3.2.0-passive-buzzer",
+  "version": "3.3.0-bluetooth-passive-buzzer",
   "new_install_prompt_erase": true,
   "builds": [
     {

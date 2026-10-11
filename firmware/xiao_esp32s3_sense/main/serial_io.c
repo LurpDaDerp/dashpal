@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "alerts.h"
+#include "ble_gatt.h"
 #include "camcheck.h"
 #include "app_config.h"
 #include "app_settings.h"
@@ -34,7 +35,7 @@ static volatile int s_replay = 0;
 int serial_io_bench_arg(void) { return s_bench_arg; }
 int serial_io_replay(void) { return s_replay; }
 
-static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"bench [arg]\",\"replay [on|off]\",\"camcheck [frames]\",\"stream [on|preview|off] [full|half]\"";
+static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"bench [arg]\",\"replay [on|off]\",\"camcheck [frames]\",\"stream [on|preview|off] [full|half]\",\"ble [pair|unpair|on|off]\"";
 
 /* ---- the file / settings console on the flash file system (console_fs.c) ---- */
 static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
@@ -101,6 +102,35 @@ static void reader_task(void *arg)
             int pattern = end && *end ? (int)strtol(end, NULL, 0) : 0;
             camcheck_request(n > 0 ? n : 300, pattern);
             printf("{\"ok\":\"camcheck\",\"frames\":%d}\n", n > 0 ? n : 300);
+            continue;
+        }
+        if (!strcmp(line, "ble") || !strncmp(line, "ble ", 4)) {
+            /* the Bluetooth link (ble_gatt.h): here, so it works while the pipeline is halted */
+            const char *arg = line[3] ? line + 4 : "";
+            if (!*arg) {
+                char *js = (char *)heap_caps_malloc(2048, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                if (js) {
+                    ble_gatt_status_json(js, 2048);
+                    printf("%s\n", js);
+                    heap_caps_free(js);
+                } else {
+                    printf("{\"error\":\"out of memory\",\"cmd\":\"ble\"}\n");
+                }
+            } else if (!strcmp(arg, "pair")) {
+                const bool up = !strcmp(ble_gatt_state(), "running");
+                if (up) ble_gatt_open_window();
+                printf("{\"ok\":\"ble pair\",\"window_s\":%d,\"state\":\"%s\"}\n", up ? 120 : 0, ble_gatt_state());
+            } else if (!strcmp(arg, "unpair")) {
+                const bool up = !strcmp(ble_gatt_state(), "running");
+                if (up) ble_gatt_unpair_all();
+                printf("{\"ok\":\"ble unpair\",\"done\":%d,\"state\":\"%s\"}\n", up ? 1 : 0, ble_gatt_state());
+            } else if (!strcmp(arg, "on") || !strcmp(arg, "off")) {
+                char set[32];   /* = "set device.ble 1|0": config.json, applied after "reboot" */
+                snprintf(set, sizeof set, "set device.ble %d", !strcmp(arg, "on"));
+                console_fs_handle(&CONSOLE_ENV, set);
+            } else {
+                printf("{\"error\":\"usage: ble [pair|unpair|on|off]\",\"cmd\":\"ble\"}\n");
+            }
             continue;
         }
         if (!strcmp(line, "bench") || !strncmp(line, "bench ", 6))   /* its argument, before console_fs_handle tokenizes the line */
@@ -187,6 +217,12 @@ int serial_io_init(void)
     return 0;
 }
 
+int serial_io_inject(serial_cmd_t cmd)
+{
+    cmd_msg_t m = {cmd};
+    return (s_cmds && xQueueSend(s_cmds, &m, 0) == pdTRUE) ? 0 : -1;
+}
+
 serial_cmd_t serial_io_poll(void)
 {
     cmd_msg_t m;
@@ -270,7 +306,9 @@ static int out_init(void)
     s_out_line = heap_caps_malloc(FRAME_LINE_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!store || !s_out_line) return -1;
     s_out = xMessageBufferCreateStatic(OUT_QUEUE_BYTES, store, &s_out_struct);
-    if (!s_out || xTaskCreatePinnedToCore(writer_task, "serial_out", 2560, NULL, APP_SERIAL_OUT_PRIORITY, NULL, APP_PERIPH_CORE) != pdPASS) {
+    /* stack in PSRAM: the writer only moves queued lines to the USB port, never touches the flash */
+    if (!s_out || xTaskCreatePinnedToCoreWithCaps(writer_task, "serial_out", 2560, NULL, APP_SERIAL_OUT_PRIORITY, NULL, APP_PERIPH_CORE,
+                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         s_out = NULL;
         return -1;
     }

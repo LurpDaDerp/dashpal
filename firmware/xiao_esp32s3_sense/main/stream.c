@@ -325,7 +325,9 @@ static const char *start_task(void)
         }
     }
     if (!s_booted) return NULL;
-    if (xTaskCreatePinnedToCore(stream_task, "stream", 4096, NULL, APP_STREAM_TASK_PRIORITY, &s_task, APP_STREAM_CORE) != pdPASS) {
+    /* stack in PSRAM: the stream task only encodes and writes to USB, never to the flash */
+    if (xTaskCreatePinnedToCoreWithCaps(stream_task, "stream", 4096, NULL, APP_STREAM_TASK_PRIORITY, &s_task, APP_STREAM_CORE,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         s_task = NULL;
         return "out of internal RAM for the stream task";
     }
