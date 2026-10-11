@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import ctypes
 import math
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -16,7 +18,31 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from dms import compact_pipeline as cp  # noqa: E402
-from test_c_parity import BUILD, build_library  # noqa: E402
+from test_c_parity import BUILD, HOST, _find_cmake  # noqa: E402
+
+GLUE = ROOT / "firmware/xiao_esp32s3_sense/main/glue"
+
+
+def build_mp_glue() -> Path:
+    """Build (if missing or stale) and return libmp_glue.so (firmware/host target mp_glue), so this test does not
+    depend on another test having built it first."""
+
+    lib = BUILD / "libmp_glue.so"
+    deps = [GLUE / "mp_glue.c", GLUE / "mp_compact.c", *GLUE.glob("*.h"), HOST / "CMakeLists.txt"]
+    if lib.is_file() and lib.stat().st_mtime >= max(d.stat().st_mtime for d in deps):
+        return lib
+    BUILD.mkdir(parents=True, exist_ok=True)
+    cmake = _find_cmake()
+    if cmake:
+        subprocess.run([cmake, "-S", str(HOST), "-B", str(BUILD), "-DCMAKE_BUILD_TYPE=Release"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([cmake, "--build", str(BUILD), "--target", "mp_glue"], check=True, stdout=subprocess.DEVNULL)
+    else:
+        cc = shutil.which("cc") or shutil.which("gcc")
+        if not cc:
+            raise unittest.SkipTest("no C compiler")
+        subprocess.run([cc, "-O2", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off", "-fPIC", "-shared", f"-I{GLUE}",
+                        str(GLUE / "mp_glue.c"), str(GLUE / "mp_compact.c"), "-lm", "-o", str(lib)], check=True)
+    return lib
 
 
 class Image(ctypes.Structure):
@@ -35,8 +61,7 @@ def f32(x: float) -> float:
 class CompactCropParity(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        build_library()
-        lib = ctypes.CDLL(str(BUILD / "libmp_glue.so"))
+        lib = ctypes.CDLL(str(build_mp_glue()))
         lib.mp_crop_compact.argtypes = [ctypes.POINTER(Image), ctypes.POINTER(CRect), ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
         lib.mp_eye_rects.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(CRect * 2)]
         lib.mp_project_points.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(CRect), ctypes.c_int, ctypes.c_int,
