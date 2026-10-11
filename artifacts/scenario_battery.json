@@ -1146,7 +1146,7 @@
  },
  {
   "scenario": "drowsy blinking 5 min (PERCLOS ~0.25)",
-  "expected": "FATIGUE_EARLY / FATIGUE_DROWSY / FATIGUE_SEVERE",
+  "expected": "FATIGUE_DROWSY / FATIGUE_SEVERE",
   "fps": {
    "30.0": {
     "pass": true,
@@ -1162,19 +1162,27 @@
    },
    "15.0": {
     "pass": true,
-    "audible": []
+    "audible": [
+     "FATIGUE_DROWSY"
+    ]
    },
    "10.0": {
     "pass": true,
-    "audible": []
+    "audible": [
+     "FATIGUE_DROWSY"
+    ]
    },
    "8.0": {
     "pass": true,
-    "audible": []
+    "audible": [
+     "FATIGUE_DROWSY"
+    ]
    },
    "5.0": {
     "pass": true,
-    "audible": []
+    "audible": [
+     "FATIGUE_DROWSY"
+    ]
    },
    "2.0": {
     "pass": false,
