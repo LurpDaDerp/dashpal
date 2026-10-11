@@ -3,9 +3,12 @@
 Active after 10 minutes of driving at >= 20 km/h; those first 10 minutes set the driver's
 baseline of every signal.  Every minute each signal gives a sub-score from 0 (at its baseline)
 to 1 (clearly drowsy), ramping linearly; the score is 100 x the weighted sum, x1.15 on trips
-longer than 2 h and x1.15 between 00:00 and 06:00 local time (capped at 100).  Below 15 fps the
-two blink-duration rows are dropped and their weight spread over the rest (as is the weight of
-any signal that cannot be measured).  Levels 40 / 60 / 80: an advisory once per 20 min, a
+longer than 2 h and x1.15 between 00:00 and 06:00 local time (capped at 100).  The three eye-closure
+rows (PERCLOS, long blinks, blink duration) share one weight: a closure row that cannot be measured
+gives its weight to the closure rows that can - below 15 fps the two blink-duration rows are dropped
+and PERCLOS (measured down to 4 fps) carries the whole closure weight, so a driver whose eyes close
+the same way scores the same at 5 and at 30 fps.  The weight of any other signal that cannot be
+measured is spread over the rest.  Levels 40 / 60 / 80: an advisory once per 20 min, a
 warning every 5 min, a warning every 2 min.  F1 holds the level at Drowsy or higher for 15 min;
 F4 forces Severe for 15 min.  The weights and ramps are the spec's hand-set starting points.
 """
@@ -202,6 +205,17 @@ class Fatigue:
         }
         weights = {"perclos": f.perclos_weight, "long_blinks": f.long_blink_weight, "blink_duration": f.blink_duration_weight,
                    "nods": f.nod_weight, "yawns": f.yawn_weight, "dispersion": f.dispersion_weight}
+        # the eye-closure rows share their weight: the measured ones carry the rows that cannot be measured (below
+        # blink_stats_min_fps the blink rows: PERCLOS alone then stands for eye closure, as the blink rows would)
+        closure_w = 0.0
+        measured_w = 0.0
+        for k in ("perclos", "long_blinks", "blink_duration"):
+            closure_w += weights[k]
+            if math.isfinite(sub[k]):
+                measured_w += weights[k]
+        if measured_w > 0.0:
+            for k in ("perclos", "long_blinks", "blink_duration"):
+                weights[k] = weights[k] * closure_w / measured_w
         wsum = 0.0
         acc = 0.0
         for k in ("perclos", "long_blinks", "blink_duration", "nods", "yawns", "dispersion"):

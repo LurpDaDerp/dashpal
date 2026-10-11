@@ -1,6 +1,7 @@
 /* dms-core fatigue score: the twin of dms/fatigue.py (10 minutes of personal baseline, then a
  * per-minute weighted score of PERCLOS, long blinks, blink duration, nods, yawns and reduced
- * gaze dispersion; levels 40 / 60 / 80 with their repeat periods; F1 / F4 holds). */
+ * gaze dispersion, the three eye-closure rows sharing one weight; levels 40 / 60 / 80 with their
+ * repeat periods; F1 / F4 holds). */
 #include "dms_core_internal.h"
 
 #define F_ (cfg->fatigue)
@@ -87,8 +88,17 @@ static double score_now(dms_fatigue_t *f, const dms_config_t *cfg, double t, con
         ramp(yw, f->base_yawns, dms_py_max(F_.yawn_target, f->base_yawns + 1.0)),
         isfinite(base_d) && base_d > 0 ? ramp(base_d - disp, 0.0, (1.0 - F_.dispersion_target) * base_d) : NAN,
     };
-    const double weights[6] = {F_.perclos_weight, F_.long_blink_weight, F_.blink_duration_weight,
-                               F_.nod_weight, F_.yawn_weight, F_.dispersion_weight};
+    double weights[6] = {F_.perclos_weight, F_.long_blink_weight, F_.blink_duration_weight,
+                         F_.nod_weight, F_.yawn_weight, F_.dispersion_weight};
+    /* the eye-closure rows (0-2) share their weight: the measured ones carry the rows that cannot be measured
+     * (below blink_stats_min_fps the blink rows: PERCLOS alone then stands for eye closure) */
+    double closure_w = 0.0, measured_w = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        closure_w += weights[k];
+        if (isfinite(sub[k])) measured_w += weights[k];
+    }
+    if (measured_w > 0.0)
+        for (int k = 0; k < 3; ++k) weights[k] = weights[k] * closure_w / measured_w;
     double wsum = 0.0, acc = 0.0;
     for (int k = 0; k < 6; ++k) {
         if (isfinite(sub[k])) {

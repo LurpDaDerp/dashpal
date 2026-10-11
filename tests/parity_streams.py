@@ -774,6 +774,22 @@ def build_fatigue_early(gap_s: float = 3.0) -> Stream:
     return _stream(d)
 
 
+def build_drowsy_blinking(fps: float, minutes: float = 5.0) -> Stream:
+    """tools/scenario_battery.py "drowsy blinking": calibrated driving, then 0.6-s closures every 2.4 s (PERCLOS ~0.25)
+    on the population priors, at a given frame rate (below 15 fps the blink rows drop out: PERCLOS carries them)."""
+
+    d = Driver(fps=fps, seed=7)
+    d.road(80)
+    t_end = d.t + 60.0 * minutes
+    while d.t < t_end:
+        t0 = d.t
+        d.road(1.8)
+        d.closure(0.6, openness=0.05)
+        if d.t == t0:
+            d.road(1.0 / d.fps)
+    return _stream(d)
+
+
 def build_fatigue_learning() -> Stream:
     return _stream(Driver(fps=10, seed=42).road(300))
 
@@ -1176,6 +1192,8 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("slow_look_down", build_slow_look_down()),
         ("fatigue_rise", build_fatigue_rise()),
         ("fatigue_learning", build_fatigue_learning()),
+        ("drowsy_blinking_5fps", build_drowsy_blinking(5.0)),
+        ("drowsy_blinking_15fps", build_drowsy_blinking(15.0, 4.0)),
         ("shadow", build_glance_then_road(4.0, 2, shadow_cfg())),
         ("repeated_distraction", build_repeated_distraction()),
         ("monitoring_limited", build_monitoring_limited()),

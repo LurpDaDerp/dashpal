@@ -4,8 +4,9 @@ behaviours - infotainment glances of 2, 4 and 4.5 s, lap glances, mirror and sho
 blinks and long eye closures, a yawn, talking - plus the realistic look-down cases (the lids follow
 the eyes; the gaze network reads vertical gaze at a gain of 0.3), nodding off, drowsy blinking,
 prolonged off-road gaze, a camera bump and glare, each inserted into calibrated highway driving and
-replayed at several frame rates.  A behaviour passes when the expected alert fires (or, for normal
-behaviour, when nothing audible fires).  The firmware runs at 15-17 fps and must stay correct at 8-20.
+replayed at several frame rates.  A behaviour passes when the expected alert fires - audibly, unless it
+is a log-only (tier 0) event such as YAWN - (or, for normal behaviour, when nothing audible fires).
+The firmware runs at 15-17 fps and must stay correct at 8-20.
 
     python tools/scenario_battery.py [--out artifacts/scenario_battery.json]
 """
@@ -25,6 +26,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import parity_streams as ps  # noqa: E402
 from scenarios import Driver, events, run  # noqa: E402
+
+from dms.alerts import Tier, tier_of  # noqa: E402
 
 FPS = (30.0, 20.0, 15.0, 10.0, 8.0, 5.0, 2.0, 1.0, 0.5, 0.2)
 REAL = {"pitch_gain": 0.3}       # a gaze network that under-reads vertical gaze (LBW / 100-Driver)
@@ -78,7 +81,7 @@ SCENARIOS = [
     ("eyes closed 20 s", lambda d: (d.closure(20.0), d.road(10)), "UNRESPONSIVE", {}),
     ("head nod with closed eyes", lambda d: (d.nod(depth=22.0, openness=0.02), d.road(10)), "MICROSLEEP", {}),
     ("nodding off: eyes close, then the head drops", lambda d: (ps._nod_off(d), d.road(10)), "MICROSLEEP", {}),
-    ("drowsy blinking 5 min (PERCLOS ~0.25)", _drowsy, ("FATIGUE_EARLY", "FATIGUE_DROWSY", "FATIGUE_SEVERE"), {}),
+    ("drowsy blinking 5 min (PERCLOS ~0.25)", _drowsy, ("FATIGUE_DROWSY", "FATIGUE_SEVERE"), {}),   # (FATIGUE_EARLY is silent)
     ("yawn 3 s", lambda d: (d.yawn(high_s=3.0, ramp_s=1.2), d.road(10)), "YAWN", {}),
     ("talking 20 s", lambda d: (d.talk(20.0), d.road(10)), None, {}),
     ("looking down at the phone with lowered lids 5 s", lambda d: (d.look_down(5.0, 0.2), d.road(10)), "LONG_GLANCE", {}),
@@ -113,7 +116,7 @@ def main() -> int:
         for fps in FPS:
             evs = run_one(builder, fps, 7, kw)
             audible = sorted({e.type.value for e in evs if e.audible})
-            ok = not audible if not want else any(e.type.value in want for e in evs)
+            ok = not audible if not want else any(e.type.value in want and (e.audible or tier_of(e.type) == Tier.LOG) for e in evs)
             row["fps"][str(fps)] = {"pass": ok, "audible": audible}
         table.append(row)
     args.out.parent.mkdir(parents=True, exist_ok=True)

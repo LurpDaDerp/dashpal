@@ -426,6 +426,37 @@ class TestFatigue(unittest.TestCase):
         self.assertGreaterEqual(outs[-1].fatigue_score, 40.0)
         self.assertTrue(events(outs, "FATIGUE_EARLY") or events(outs, "FATIGUE_DROWSY"))
 
+    def test_drowsy_blinking_reaches_the_drowsy_warning_at_every_frame_rate(self):
+        """PERCLOS ~0.25 in 0.6-s closures for 5 min: the audible FATIGUE_DROWSY from 5 to 30 fps.  Below 15 fps the
+        blink rows cannot be measured and PERCLOS carries the eye-closure weight, so the score is the same."""
+        scores = {}
+        for fps in (5.0, 8.0, 10.0, 15.0, 20.0, 30.0):
+            with self.subTest(fps=fps):
+                _, outs = run(ps.build_drowsy_blinking(fps).frames)
+                drowsy = events(outs, "FATIGUE_DROWSY")
+                self.assertTrue(drowsy and drowsy[0].audible)
+                self.assertLessEqual(drowsy[0].t - 80.0, 120.0 + 1.0)      # within 2 min of the closures starting
+                self.assertFalse(any(e.audible for e in events(outs, "FATIGUE_EARLY")))
+                scores[fps] = max(o.fatigue_score for o in outs)
+        self.assertLess(max(scores.values()) - min(scores.values()), 1e-6, scores)
+
+    def test_closure_rows_share_their_weight(self):
+        """The same sub-scores give the same score whether or not the blink rows can be measured."""
+        from dms.context import ContextState
+        from dms.fatigue import Fatigue
+        cfg = DmsConfig()
+        f = Fatigue(cfg)
+        for k in range(20):                                             # 20 long (0.6-s) blinks in the 5-min window
+            f.blinks.append((20.0 + 10.0 * k, 0.6))
+        ctx = ContextState()
+        hi = f._score(220.0, ctx, 0.25, 30.0)                            # every closure row saturated
+        lo = f._score(220.0, ctx, 0.25, 10.0)                            # blink rows dropped: PERCLOS carries them
+        self.assertAlmostEqual(hi, lo, places=9)
+        w = cfg.fatigue
+        closure = w.perclos_weight + w.long_blink_weight + w.blink_duration_weight
+        self.assertAlmostEqual(lo, 100.0 * closure / (closure + w.nod_weight + w.yawn_weight), places=9)
+        self.assertEqual(f._score(220.0, ctx, math.nan, 10.0), 0.0)     # no closure row at all: the others only
+
     def test_active_from_ready_on_population_priors(self):
         core, outs = run(ps.build_fatigue_learning().frames)       # 5 min of an alert driver: still learning ...
         ready = next(o.t for o in outs if o.ready)

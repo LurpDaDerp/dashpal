@@ -453,9 +453,15 @@ the learning hid it).
 personal baselines; every minute six sub-scores ramp linearly from the baseline to their targets
 (PERCLOS 0.15, 3 long blinks / min, 1.5× blink duration, 2 nods / 10 min, 3 yawns / 15 min, scanning
 dispersion at 50 % of baseline) with weights .30 / .20 / .15 / .15 / .10 / .10; ×1.15 on trips over
-2 h; the replay-only ×1.15 night factor requires known local time and is inactive on the device; below 15 fps the blink-duration rows drop out and
-every unmeasurable signal's weight is spread over the rest.  Levels 40 / 60 / 80 → advisory once
-per 20 min, warning every 5 min, warning every 2 min.
+2 h; the replay-only ×1.15 night factor requires known local time and is inactive on the device.
+The three eye-closure rows (PERCLOS, long blinks, blink duration: .65 together) share their weight:
+a closure row that cannot be measured hands its weight to the closure rows that can.  Below 15 fps
+the two blink-duration rows drop out and PERCLOS (reported down to 4 fps) carries all .65, so the
+same eye closures score the same at 5 and at 30 fps (the scenario battery's 5-min drowsy blinking
+reaches the Drowsy warning at every rate from 5 to 30 fps; with the rows' weight spread over nods
+and yawns instead, PERCLOS alone could not pass 54.5 and the drive stayed at the silent Early
+level below 20 fps).  Any other unmeasurable signal's weight is spread over the rest.  Levels
+40 / 60 / 80 → Early (logged, silent) once per 20 min, warning every 5 min, warning every 2 min.
 
 ## 7. Alert policy (spec "Alert policy")
 
