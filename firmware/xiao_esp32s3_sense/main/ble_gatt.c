@@ -103,7 +103,8 @@ static void kick(void)
 {
     if (s_kick_pending) return;
     s_kick_pending = true;
-    post(M_KICK, 0);
+    const msg_t m = {M_KICK, 0};
+    if (!s_q || xQueueSend(s_q, &m, 0) != pdTRUE) s_kick_pending = false;   /* the 50-ms tick drains anyway */
 }
 
 static void identify(void)
@@ -184,6 +185,26 @@ static void refresh_bonds(void)
     lock();
     ble_link_set_bonds(s_L, now_ms(), (uint8_t)n);
     unlock();
+}
+
+/* A new bond: NimBLE writes the peer's keys (PEER_SEC) into the store exactly when a pairing with bonding
+ * completes - after BLE_GAP_EVENT_PARING_COMPLETE (which NimBLE also reports, status 0, for a plain
+ * encryption restore with existing keys, so it cannot tell a new bond) and before ENC_CHANGE.  The hook
+ * marks the link; ENC_CHANGE then lets the core accept (inside the window: chime) or refuse it. */
+static ble_store_write_fn *s_store_write;
+
+static int store_write_hook(int obj_type, const union ble_store_value *val)
+{
+    if (obj_type == BLE_STORE_OBJ_TYPE_PEER_SEC && val) {
+        struct ble_gap_conn_desc d;
+        if (ble_gap_conn_find_by_addr(&val->sec.peer_addr, &d) == 0) {
+            lock();
+            gconn_t *c = conn_slot(d.conn_handle, false);
+            if (c) c->new_pairing = true;
+            unlock();
+        }
+    }
+    return s_store_write ? s_store_write(obj_type, val) : BLE_HS_ENOTSUP;
 }
 
 /* bond store full while saving a new bond: delete the oldest bond whose phone is not connected, and only
@@ -293,15 +314,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         kick();
         return 0;
     }
-    case BLE_GAP_EVENT_PARING_COMPLETE:   /* (NimBLE's spelling) a new pairing; its keys are stored next */
-        if (event->pairing_complete.status == 0) {
-            lock();
-            gconn_t *c = conn_slot(event->pairing_complete.conn_handle, false);
-            if (c) c->new_pairing = true;
-            unlock();
-        } else {
+    case BLE_GAP_EVENT_PARING_COMPLETE:   /* (NimBLE's spelling; also sent for an encryption restore: see store_write_hook) */
+        if (event->pairing_complete.status != 0)
             ESP_LOGW(TAG, "pairing failed (conn %u, status %d)", event->pairing_complete.conn_handle, event->pairing_complete.status);
-        }
         return 0;
     case BLE_GAP_EVENT_ENC_CHANGE: {
         const uint16_t conn = event->enc_change.conn_handle;
@@ -486,6 +501,7 @@ static void drain_tx(void)
 static void handle(const msg_t *m)
 {
     struct ble_gap_conn_desc d;
+    if (s_stopping && m->type != M_STOP) return;   /* the host is (being) stopped: no more NimBLE calls */
     switch (m->type) {
     case M_KICK: s_kick_pending = false; break;
     case M_ADV: adv_update(); break;
@@ -573,6 +589,7 @@ static void link_task(void *arg)
             } while (xQueueReceive(s_q, &m, 0) == pdTRUE);
         }
         if (s_stopping) continue;
+        s_kick_pending = false;
         lock();
         ble_link_tick(s_L, now_ms());
         unlock();
@@ -659,6 +676,8 @@ int ble_gatt_start(size_t internal_budget, size_t internal_floor)
     }
     ble_svc_gap_device_name_set(s_name);
     ble_store_config_init();
+    s_store_write = ble_hs_cfg.store_write_cb;   /* NimBLE's NVS store, behind the new-bond hook */
+    ble_hs_cfg.store_write_cb = store_write_hook;
     int bonds = 0;
     ble_store_util_count(BLE_STORE_OBJ_TYPE_PEER_SEC, &bonds);
     s_bond_count = bonds;
