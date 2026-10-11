@@ -115,6 +115,22 @@
 /* deprecated alias: the on-board LED (the old single status LED) */
 #define APP_LED_GPIO APP_ONBOARD_LED_GPIO
 
+/* --- Bluetooth: the link to the RoadWise phone app (ble_gatt.h, docs/BLE_PROTOCOL.md) --- */
+#define APP_BLE 1                      /* device.ble: 1 = on */
+#define APP_BLE_ACK_MS 750             /* device.ble_ack_ms: a routed alert must be acknowledged within this, or the buzzer plays */
+#define APP_BLE_ACK_MS_MIN 300
+#define APP_BLE_ACK_MS_MAX 1500
+/* internal RAM the controller + NimBLE host need (controller data and task, host task; the host's pools
+ * are in PSRAM: CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL).  With device.ble = 1 the models' arenas
+ * leave this much more internal RAM free at boot (tflm_models_set_internal_reserve), so their
+ * placement is the same whether or not Bluetooth then starts; Bluetooth starts only with this much
+ * free, and is released again if less than APP_BLE_INTERNAL_FLOOR stays free after its init.
+ * Estimates: measured on the board ("ble" console status: heap_internal_before / _after). */
+#define APP_BLE_INTERNAL_BUDGET (48 * 1024)
+#define APP_BLE_INTERNAL_FLOOR (24 * 1024)
+#define APP_BLE_TASK_PRIORITY 5        /* the ble_link task (core 0): ticks, notifies; above the back end */
+#define APP_BLE_TASK_STACK 4096        /* internal RAM: it runs NimBLE / bond-store (NVS) calls */
+
 /* --- console diagnostics (status_log.c; the periodic status line in main.cpp) --- */
 #define APP_STATUS_LOG_S 10            /* one human-readable status line at most this often */
 #define APP_STALL_REPORT_S 15          /* report a boot step / pipeline stage still running after this, and every period after */

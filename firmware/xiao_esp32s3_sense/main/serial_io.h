@@ -3,6 +3,7 @@
  * config, set, unset, defaults), "log" (replay the retained ESP_LOG lines since power-up,
  * status_log.h), "stream ..." (the PC viewer's live camera stream, stream.h), "beep" (play every buzzer tier once: a wiring check) and "reboot"
  * (flush the logs, restart: applies config.json edits),
+ * "ble [pair|unpair|on|off]" (the Bluetooth link: status, pairing window, delete every bond, device.ble),
  * all served by the console task itself, so they work even while the pipeline is halted. */
 #ifndef SERIAL_IO_H
 #define SERIAL_IO_H
@@ -39,6 +40,9 @@ int serial_io_init(void);
 void serial_io_print_ready(int storage_ok, int trip);
 /* Non-blocking: the next pending command (CMD_NONE when none). */
 serial_cmd_t serial_io_poll(void);
+/* Queue an engine command as if typed on the console (the Bluetooth link's COMMAND 2 recalibrate): served
+ * by the back end in order with the console's.  Non-blocking; 0, or -1 when the queue is full. */
+int serial_io_inject(serial_cmd_t cmd);
 /* The optional number after "bench" (-1 = none): an OV2640 CLKRC value to try in the camera timing. */
 int serial_io_bench_arg(void);
 /* "replay on|off": 1 while the pipeline should process the stored test frame instead of the camera image. */

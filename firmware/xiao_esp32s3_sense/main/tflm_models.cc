@@ -205,10 +205,12 @@ bool build_split(Net &net, size_t p_bytes, size_t np_bytes, bool np_internal, si
 
 /* An arena of this size can go to internal RAM: a free block holds it and APP_INTERNAL_RESERVE_BYTES
  * stay free in all (the heap is several regions: the reserve need not be in the same block). */
+static size_t s_internal_reserve = APP_INTERNAL_RESERVE_BYTES;
+
 bool internal_fits(size_t bytes)
 {
     return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >= bytes + 64 &&
-           heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= bytes + APP_INTERNAL_RESERVE_BYTES;
+           heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= bytes + s_internal_reserve;
 }
 
 /* The arena is sized on the device: ESP-NN's optimized kernels request scratch buffers in the
@@ -338,6 +340,8 @@ void read_outputs(const Net &net, float *dst, int count)
 }  // namespace
 
 static int input_s2d(const Net &net, int out_h, int out_w);
+
+extern "C" void tflm_models_set_internal_reserve(size_t bytes) { s_internal_reserve = bytes; }
 
 extern "C" int tflm_models_init(void)
 {

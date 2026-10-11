@@ -37,6 +37,8 @@ void app_settings_defaults(app_settings_t *s)
     d->alert_sounds = APP_ALERT_SOUNDS;
     d->behavior = APP_BEHAVIOR;
     d->behavior_margin_q = APP_BEHAVIOR_MARGIN_Q;
+    d->ble = APP_BLE;
+    d->ble_ack_ms = APP_BLE_ACK_MS;
 }
 
 /* the spec's short install names */
@@ -84,6 +86,14 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "behavior_margin_q")) {
         if (!(v >= 1.0 && v <= 255.0) || v != floor(v)) return -1;   /* int8 logit steps: a margin of 1 .. 255 */
         d->behavior_margin_q = (int)v;
+    }
+    else if (!strcmp(key, "ble")) {
+        if (v != 0.0 && v != 1.0) return -1;
+        d->ble = (int)v;
+    }
+    else if (!strcmp(key, "ble_ack_ms")) {
+        if (!(v >= APP_BLE_ACK_MS_MIN && v <= APP_BLE_ACK_MS_MAX) || v != floor(v)) return -1;
+        d->ble_ack_ms = (int)v;
     }
     else return -1;
     return 0;

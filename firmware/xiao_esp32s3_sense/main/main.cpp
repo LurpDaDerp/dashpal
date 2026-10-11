@@ -9,7 +9,9 @@
  * (landmark head pose, eyes, mouth, face signature) -> dms_core (road-centre calibration, zones,
  * distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> KY-012 buzzer + on-board LED /
  * logs and event clips on the on-board flash (no microSD card) / USB-serial JSON and file /
- * settings commands.  The USB console also carries the human-readable progress log: numbered boot
+ * settings commands / the Bluetooth link to the RoadWise phone app (ble_gatt.h: the phone plays alerts while
+ * it holds the audio lease and acknowledges them, gets every event, and sends GPS speed and local time for
+ * the engine's context).  The USB console also carries the human-readable progress log: numbered boot
  * steps, state changes, a status line every APP_STATUS_LOG_S and stall reports (status_log.h; "log"
  * replays it).  Board setup and wiring: ../README.md. */
 #include <inttypes.h>
@@ -26,6 +28,8 @@
 #include "app_config.h"
 #include "esp_attr.h"
 #include "app_settings.h"
+#include "ble_gatt.h"
+#include "bootloader_random.h"
 #include "camcheck.h"
 #include "camera_xiao.h"
 #include "clips.h"
@@ -35,6 +39,7 @@
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -44,6 +49,7 @@
 #include "hil.h"   /* HIL: dataset replay over USB (HIL_INTEGRATION.md) */
 #include "image_quality.h"
 #include "models_store.h"
+#include "nvs_flash.h"
 #include "pipeline.h"
 #include "power.h"
 #include "serial_io.h"
@@ -62,13 +68,15 @@ static const char *TAG = "dms";
 #define BUZZER_FW_TXT "active"
 #define BUZZER_BANNER "KY-012 buzzer"
 #endif
-#define FIRMWARE_VERSION "dms-core 3.2 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0, compact detector, ~17.5 fps tracked; " BUZZER_BANNER ", on-board flash, USB viewer, HIL replay)"
+#define FIRMWARE_VERSION "dms-core 3.3 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0, compact detector, ~17.5 fps tracked; " BUZZER_BANNER ", Bluetooth link to the RoadWise app, on-board flash, USB viewer, HIL replay)"
 
 EXT_RAM_BSS_ATTR static app_settings_t s_settings;
 static dms_core_t *s_core = nullptr;
 static dms_frontend_t *s_fe = nullptr;
 static bool s_muted = false;
 static alert_sounds_t s_alert_sounds;   /* device.alert_sounds: the rhythm per alert (alert_sounds.h) */
+static uint32_t s_boot_id = 1;          /* random, non-zero, every boot: the Bluetooth link's event key (boot_id, seq) */
+EXT_RAM_BSS_ATTR static ble_live_t s_live;   /* STATUS "live": a blink in the last 60 s (ble_link.h) */
 /* set by the back end's command handler, applied by the pipeline task before its next frame */
 static volatile bool s_pipeline_reset_req = false;
 
@@ -77,6 +85,54 @@ static void log_heap(const char *when)
     ESP_LOGI(TAG, "[%s] free internal %u (largest %u, lowest so far %u), free PSRAM %u", when,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
+/* ---------------------------------------------------------------- sounds */
+/* Every buzzer sound change goes through here, so the Bluetooth link sees it first: it may route the
+ * continuous sound to the phone (the gate is set before the buzzer hears of the sound) and hold an
+ * advisory for it; whatever must sound on the buzzer now is queued to it.  route = 0 (HIL / replay
+ * frames, monitoring paused): nothing goes to the phone, an alert it showed is stopped, the buzzer
+ * plays as before.  phone / tier / level: the phone's sound code, the alert tier and the critical step. */
+static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t level, const sound_t *once, const uint8_t *once_phone,
+                          int n_once, bool route)
+{
+    ble_once_t bo[ALERT_SOUNDS_MAX_ONCE];
+    int n = 0;
+    for (int i = 0; i < n_once && i < ALERT_SOUNDS_MAX_ONCE; ++i) bo[n++] = {(int)once[i], once_phone ? once_phone[i] : (uint8_t)0};
+    int gate;
+    if (route) {
+        gate = ble_gatt_on_sound(cont == SOUND_NONE ? 0 : phone, tier, level, bo, n);   /* plays (or holds) the one-shots */
+    } else {
+        gate = ble_gatt_on_sound(0, 0, 0, nullptr, 0);
+        if (gate >= 0)
+            for (int i = 0; i < n; ++i) alerts_play_once(once[i]);
+    }
+    if (gate < 0) {   /* no Bluetooth link state (device.ble 0): the buzzer, as always */
+        alerts_set_cont_gate(false);
+        for (int i = 0; i < n; ++i) alerts_play_once(once[i]);
+    }
+    alerts_set_continuous(cont);
+}
+
+static void app_sound_off(void) { app_sound_set(SOUND_NONE, 0, 0, 0, nullptr, nullptr, 0, false); }
+
+/* the Bluetooth link's view of the dashcam (STATUS state, docs/BLE_PROTOCOL.md 3.1) when monitoring is not running */
+static void ble_state_paused(uint8_t state)
+{
+    ble_gatt_set_device(state, 0, 0, (int8_t)fmaxf(-128.0f, fminf(127.0f, power_temperature_c())));
+}
+
+/* an engine event for events.jsonl's "unix" and the phone: its wall time once a phone has sent the time */
+static double event_unix(const dms_event_t *e)
+{
+    int64_t ms;
+    return ble_gatt_epoch_ms((uint32_t)(uint64_t)llround(e->t * 1000.0), &ms) ? (double)ms * 1e-3 : -1.0;
+}
+
+static void ble_event(const dms_event_t *e)
+{
+    const ble_event_rec_t r = ble_link_make_event(e->type, e->tier, e->audible, e->detail, e->t, e->t_start, e->value);
+    ble_gatt_on_event(&r);
 }
 
 /* ---------------------------------------------------------------- trip control */
@@ -92,10 +148,16 @@ static void end_trip_and_sleep(double t)
     EXT_RAM_BSS_ATTR static dms_output_t out;
     ESP_LOGI(TAG, "trip end: explicit sleep command -> deep sleep");
     dms_core_end_trip(s_core, t, &out);
-    for (int i = 0; i < out.n_events; ++i) { serial_io_print_event(&out.events[i]); trip_log_event(&out.events[i], -1.0); }
+    for (int i = 0; i < out.n_events; ++i) {
+        serial_io_print_event(&out.events[i]);
+        trip_log_event(&out.events[i], event_unix(&out.events[i]));
+        ble_event(&out.events[i]);
+    }
     write_summary();
-    alerts_set_continuous(SOUND_NONE);
+    app_sound_off();
     alerts_set_led(LED_SLEEP);
+    vTaskDelay(pdMS_TO_TICKS(200));   /* the trip-end events to a connected phone */
+    ble_gatt_stop();                  /* Bluetooth off before deep sleep */
     storage_flush_all_blocking(3000);
     alerts_prepare_sleep();
     power_deep_sleep(APP_BUTTON_GPIO);   /* does not return */
@@ -231,23 +293,25 @@ static void handle_commands(double t)
         case CMD_RESET: new_trip(); ESP_LOGI(TAG, "new trip: calibration and all trip state cleared"); printf("{\"ok\":\"new trip\"}\n"); break;
         case CMD_CALIB: dms_core_force_recalibration(s_core, t); ESP_LOGI(TAG, "recalibrating: look at the road ahead"); printf("{\"ok\":\"recalibrating\"}\n"); break;
         case CMD_TAG: printf("{\"ok\":\"tag\",\"tagged\":%d}\n", dms_core_tag_last_alert(s_core, t)); break;
-        case CMD_MUTE: s_muted = true; alerts_set_muted(true); ESP_LOGI(TAG, "muted: alerts computed and logged, buzzer silent"); printf("{\"ok\":\"muted (shadow mode)\"}\n"); break;
-        case CMD_UNMUTE: s_muted = false; alerts_set_muted(false); ESP_LOGI(TAG, "unmuted: the buzzer sounds alerts"); printf("{\"ok\":\"unmuted\"}\n"); break;
+        case CMD_MUTE: s_muted = true; alerts_set_muted(true); ble_gatt_set_muted(true); ESP_LOGI(TAG, "muted: alerts computed and logged, buzzer silent"); printf("{\"ok\":\"muted (shadow mode)\"}\n"); break;
+        case CMD_UNMUTE: s_muted = false; alerts_set_muted(false); ble_gatt_set_muted(false); ESP_LOGI(TAG, "unmuted: the buzzer sounds alerts"); printf("{\"ok\":\"unmuted\"}\n"); break;
         case CMD_SUMMARY: { static dms_summary_t s; dms_core_summary(s_core, &s); serial_io_print_summary(&s); break; }
         case CMD_SLEEP: end_trip_and_sleep(t); break;
         case CMD_BENCH: s_bench_pending = true; break;
         case CMD_STATS: {
             storage_stats_t ss; clips_stats_t cs;
             storage_get_stats(&ss); clips_get_stats(&cs);
+            char ble[160];
+            ble_gatt_stats_json(ble, sizeof ble);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
                    "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,"
                    "\"sensor_mode\":\"camera_only\",\"buzzer_gpio\":%d,\"buzzer_fw\":\"%s\",\"buzzer_drive\":\"%s\",\"muted\":%d,\"clips\":%u,"
-                   "\"temp\":%.1f,\"reset\":\"%s\",\"wake\":\"%s\"}}\n",
+                   "\"temp\":%.1f,\"reset\":\"%s\",\"wake\":\"%s\",\"ble\":{%s}}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
                    (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), BUZZER_FW_TXT, alerts_buzzer_drive(), s_muted ? 1 : 0,
                    (unsigned)cs.clips_written, power_temperature_c(),
-                   power_reset_reason_str(), power_wakeup_cause_str());
+                   power_reset_reason_str(), power_wakeup_cause_str(), ble);
             break;
         }
         default: break;
@@ -264,7 +328,8 @@ static const char *const SOUND_TXT[] = {"none", "chime", "warning", "critical"};
 static const char *const LED_TXT[LED_MODE_COUNT] = {
     "solid = booting", "fast blink = no face", "double blink = calibrating (look at the road ahead)",
     "short blink every 2 s = monitoring", "long on / short off = monitoring limited (eyes not readable)",
-    "triple blink = overheated, paused", "solid = alert", "off = sleep", "slow blink = error (see the log)"};
+    "triple blink = overheated, paused", "solid = alert", "off = sleep", "slow blink = error (see the log)",
+    "flicker = identify (Bluetooth)", "quick flash every 250 ms = Bluetooth pairing window open"};
 
 static const char *quality_txt(int q) { return QUALITY_TXT[(q >= 0 && q < 3) ? q : 2]; }
 
@@ -530,12 +595,15 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         if (!gaze_ran) ESP_LOGW(TAG, "gaze model failed on frame %" PRIu32, f->index);
     }
 
-    /* No vehicle sensors: preserve unknowns in the log and use the core's existing
-     * no-sensor policy (default 3-s budget). Never infer vehicle motion from a face. */
+    /* No vehicle sensors: the phone's GPS speed and local time over Bluetooth while it sends them
+     * (ble_link.h: unknown = NaN, the engine's camera-only policy); never inferred from a face.  A HIL
+     * dataset replay runs on unknowns only (it must match its host twin). */
+    const bool live_frame = !f->is_hil && f->fb == f->cam;   /* not a HIL / "replay on" frame */
     memset(&ctx, 0, sizeof ctx);
     ctx.speed_kmh = NAN;
     ctx.yaw_rate_dps = NAN;
     ctx.local_min = NAN;
+    if (!f->is_hil) ble_gatt_context(&ctx.speed_kmh, &ctx.local_min);
     ctx.brightness = r->face ? (double)f->luma : NAN;
     ctx.sharpness = r->face ? (double)f->sharp : NAN;
 
@@ -552,15 +620,30 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     int64_t t2 = esp_timer_get_time();
     dms_frontend_set_openness(s_fe, out.openness);
 
-    /* KY-012 buzzer + LED: the warning / critical rhythm while the engine requests it, one beep per advisory */
+    /* KY-012 buzzer + LED: the warning / critical rhythm while the engine requests it, one beep per advisory;
+     * through the Bluetooth link, which may route them to the phone (app_sound_set) */
+    const bool monitoring = live_frame && !camcheck_active();
     {
         sound_t cont, once[ALERT_SOUNDS_MAX_ONCE];
+        uint8_t once_phone[ALERT_SOUNDS_MAX_ONCE];
         const int n_once = alert_sounds_select(&s_alert_sounds, &out, cfg->alerts.warning_beeps_s, &cont, once);
-        alerts_set_continuous(cont);
-        for (int i = 0; i < n_once; ++i) alerts_play_once(once[i]);   /* incl. the detection-ready sound on DMS_EV_CALIBRATED */
+        for (int i = 0; i < n_once; ++i) once_phone[i] = (uint8_t)alert_sounds_phone_once(&out, once[i]);
+        const uint8_t tier = out.sound == DMS_SOUND_CRITICAL ? 3 : out.sound == DMS_SOUND_WARNING ? 2 : 0;
+        const uint8_t level = out.sound == DMS_SOUND_CRITICAL ? (uint8_t)out.critical_level : 0;
+        app_sound_set(cont, (uint8_t)alert_sounds_phone_cont(&s_alert_sounds, &out), tier, level, once, once_phone, n_once, monitoring);
     }
     led_mode_t led = led_for(&out, false);
     alerts_set_led(led);
+    {   /* STATUS for the phone: monitoring state, detection ready, a live face (a blink in the last 60 s) */
+        const int live = monitoring && ble_live_update(&s_live, t, r->face ? out.eyes_closed : -1);
+        const uint8_t st = !monitoring ? BLE_STATE_PAUSED
+                           : out.quality == DMS_Q_LOST ? BLE_STATE_NO_FACE
+                           : out.quality == DMS_Q_HEAD_ONLY ? BLE_STATE_LIMITED
+                           : !out.calibrated ? BLE_STATE_CALIBRATING : BLE_STATE_MONITORING;
+        const double fps10 = isfinite(out.fps) ? out.fps * 10.0 : 0.0;
+        ble_gatt_set_device(st, (uint8_t)((out.calibrated ? BLE_SF_CALIBRATED : 0) | (live ? BLE_SF_LIVE : 0)),
+                            (uint8_t)fmax(0.0, fmin(255.0, fps10 + 0.5)), (int8_t)fmaxf(-128.0f, fminf(127.0f, power_temperature_c())));
+    }
 
     /* the PC viewer's stream: this frame and what the pipeline saw in it (skipped while the
      * previous frame is still going out) */
@@ -620,7 +703,8 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         ESP_LOGI(TAG, "event %s: tier %d%s%s%s%s", known ? DMS_EVENT_NAMES[e->type] : "?", e->tier, e->audible ? ", audible" : "",
                  e->clip && dev->clips ? ", clip saved" : "", msg[0] ? " - " : "", msg);
         serial_io_print_event(e);
-        if (!f->is_hil) trip_log_event(e, -1.0);   /* HIL: replays stay out of the trip log */
+        if (!f->is_hil) trip_log_event(e, event_unix(e));   /* HIL: replays stay out of the trip log */
+        if (monitoring) ble_event(e);                      /* the phone: live monitoring only (no HIL / replay / camcheck) */
         if (e->clip && dev->clips && !f->is_hil) clips_request(DMS_EVENT_NAMES[e->type], e->t);   /* HIL: no clips of replays */
         if (e->type == DMS_EV_DRIVER_CHANGE || e->type == DMS_EV_CAMERA_BUMP) behavior_reset();   /* esp-behavior INTEGRATION.md 6 */
     }
@@ -701,6 +785,7 @@ static void backend_task(void *arg)
         if (!f) continue;
         int64_t t0 = esp_timer_get_time();
         if (f->reset_engine) {   /* HIL: a replay starts (dataset time from ~0) or ends (the wall clock again): a fresh trip */
+            app_sound_off();
             dms_core_reset(s_core);
             dms_frontend_reset(s_fe);
             alert_sounds_init(&s_alert_sounds, s_settings.device.alert_sounds);
@@ -789,6 +874,7 @@ static void pipeline_task(void *arg)
                 ESP_LOGE(TAG, "camera: %d captures in a row failed - reseat the Sense camera board / its ribbon cable; retrying", cam_fails);
                 alerts_set_led(LED_ERROR);
                 s_fin.prev_led = LED_ERROR;
+                ble_state_paused(BLE_STATE_CAMERA_ERROR);
             }
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
@@ -845,7 +931,8 @@ static void pipeline_task(void *arg)
             camera_xiao_release(cam);
             xSemaphoreGive(s_free_slots);
             backend_wait_idle();
-            alerts_set_continuous(SOUND_NONE);
+            app_sound_off();
+            ble_state_paused(BLE_STATE_PAUSED);
             alerts_set_led(LED_OVERHEAT);
             s_fin.prev_led = LED_OVERHEAT;
             status_log_frame_done(frame_index++);
@@ -867,7 +954,8 @@ static void pipeline_task(void *arg)
         }
         if (sm == STREAM_PREVIEW) {
             backend_wait_idle();
-            alerts_set_continuous(SOUND_NONE);
+            app_sound_off();
+            ble_state_paused(BLE_STATE_PAUSED);
             stream_offer(cam, nullptr);   /* copies the frame */
             camera_xiao_release(cam);
             xSemaphoreGive(s_free_slots);
@@ -894,6 +982,8 @@ static void pipeline_task(void *arg)
             /* the bench times the models on its own frames */
             backend_wait_idle();
             s_bench_pending = false;
+            app_sound_off();
+            ble_state_paused(BLE_STATE_PAUSED);
             status_log_stage("bench");
             run_bench();
             pipeline_reset();
@@ -906,6 +996,10 @@ static void pipeline_task(void *arg)
 
 extern "C" void app_main(void)
 {
+    /* the boot id first, while nothing uses the RF or the ADC: the hardware RNG on the SAR ADC's noise */
+    bootloader_random_enable();
+    while (!s_boot_id || s_boot_id == 1) esp_fill_random(&s_boot_id, sizeof s_boot_id);
+    bootloader_random_disable();
     status_log_init();   /* first: every later line is also kept for the "log" command */
     power_init();
     esp_chip_info_t info;
@@ -918,6 +1012,14 @@ extern "C" void app_main(void)
     if (serial_io_init() != 0) ESP_LOGW(TAG, "serial commands unavailable");
 
     status_log_boot_step(2, BOOT_STEPS, "flash file system and settings");
+    {   /* NVS: the Bluetooth bonds and the radio's calibration (a merged-image flash erases it) */
+        esp_err_t e = nvs_flash_init();
+        if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+            ESP_LOGW(TAG, "NVS: %s - erasing it (Bluetooth bonds are lost)", esp_err_to_name(e));
+            if (nvs_flash_erase() == ESP_OK) e = nvs_flash_init();
+        }
+        if (e != ESP_OK) ESP_LOGE(TAG, "NVS unavailable (%s): Bluetooth bonds will not survive a reboot", esp_err_to_name(e));
+    }
     if (storage_init(nullptr) != 0) ESP_LOGW(TAG, "no flash storage: default settings, no trip logs or clips (monitoring still runs)");
     app_settings_defaults(&s_settings);
     app_settings_load(&s_settings);
@@ -933,6 +1035,7 @@ extern "C" void app_main(void)
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0, dev->buzzer_type) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");
+    ble_live_init(&s_live);
 
     status_log_boot_step(4, BOOT_STEPS, "event clip recorder");
     if (dev->clips) {
@@ -954,6 +1057,9 @@ extern "C" void app_main(void)
     if (camera_xiao_init() != 0) status_log_halt("camera init failed - reseat the Sense camera board and its ribbon cable");
     log_heap("after camera");
     status_log_boot_step(7, BOOT_STEPS, "face detector, face and eye models (TFLM)");
+    /* with Bluetooth on, the arenas leave its internal RAM free too: the same placement whether or not it
+     * then starts (app_config.h APP_BLE_INTERNAL_BUDGET) */
+    tflm_models_set_internal_reserve(APP_INTERNAL_RESERVE_BYTES + (dev->ble ? APP_BLE_INTERNAL_BUDGET : 0));
     if (tflm_models_init() != 0) status_log_halt("the face detector / face / eye models failed to load (see the lines above)");
     log_heap("after TFLM");
     status_log_boot_step(8, BOOT_STEPS, "gaze network");
@@ -981,10 +1087,10 @@ extern "C" void app_main(void)
     char boot[512];
     snprintf(boot, sizeof boot,
              "{\"firmware\":\"%s\",\"reset\":\"%s\",\"wake\":\"%s\",\"brownout\":%s,\"config_keys\":%d,\"config_rejected\":%d,"
-             "\"frame\":[%d,%d],\"focal_scale\":%.3f,\"gaze_every_n\":%d}\n",
+             "\"frame\":[%d,%d],\"focal_scale\":%.3f,\"gaze_every_n\":%d,\"ble\":%d,\"boot_id\":\"%08x\"}\n",
              FIRMWARE_VERSION, power_reset_reason_str(), power_wakeup_cause_str(), power_was_brownout() ? "true" : "false",
              s_settings.keys_applied, s_settings.keys_rejected, APP_FRAME_W, APP_FRAME_H,
-             s_settings.engine.front_end.focal_scale, dev->gaze_every_n);
+             s_settings.engine.front_end.focal_scale, dev->gaze_every_n, dev->ble, (unsigned)s_boot_id);
     trip_log_open(dev->log_features, s_settings.engine.log.feature_rate_hz, boot);
     status_log_boot_done();
     ESP_LOGI(TAG, "a status line follows the first frame, then one every %d s", APP_STATUS_LOG_S);
@@ -995,6 +1101,17 @@ extern "C" void app_main(void)
     s_fin.prev_sound = DMS_SOUND_NONE;
     s_fin.prev_led = LED_BOOT;
     s_fin.status_t = -1e9;
+    /* the Bluetooth link's state before the back end starts (it routes every sound through it); the radio
+     * itself comes up at the end of the boot */
+    if (dev->ble) {
+        const ble_gatt_config_t bc = {s_boot_id, (uint32_t)dev->ble_ack_ms, dev->alert_sounds};
+        if (ble_gatt_prepare(&bc) == 0) {
+            ble_gatt_set_muted(s_muted);
+            alerts_set_pair_hook(ble_gatt_open_window);   /* 5 presses of the BOOT button */
+        }
+    } else {
+        ESP_LOGI(TAG, "Bluetooth off (device.ble 0): alerts on the buzzer only");
+    }
     s_backend_q = xQueueCreate(APP_BACKEND_QUEUE, sizeof(frame_t *));
     s_free_slots = xSemaphoreCreateCounting(FRAME_SLOTS, FRAME_SLOTS);
     s_backend_done = xSemaphoreCreateBinary();
@@ -1009,6 +1126,10 @@ extern "C" void app_main(void)
                                                     &pipeline_tcb, APP_PIPELINE_CORE);
     if (!s_backend_task || !s_pipeline_task) status_log_halt("pipeline / back-end task creation failed");
     stream_boot_done();
+    if (dev->ble && ble_gatt_prepared()) {   /* only with enough internal RAM; any failure leaves the buzzer in charge */
+        log_heap("before Bluetooth");
+        if (ble_gatt_start(APP_BLE_INTERNAL_BUDGET, APP_BLE_INTERNAL_FLOOR) == 0) log_heap("after Bluetooth");
+    }
     /* the status line's "lowest" internal RAM counts from here: the boot's transients are over */
     heap_caps_monitor_local_minimum_free_size_start();
 }
