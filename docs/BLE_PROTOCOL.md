@@ -367,14 +367,20 @@ requested. Inside it the alert may change sound, tier or level.
 `firmware/host/ble_sim.c` runs the real `ble_link.c` and `ble_proto.c` on a PC: one command per line
 on stdin, results on stdout. The cross-repository test (RoadWise `npm run e2e:dashpal`) drives it.
 
-Build (WSL or any Linux with gcc):
+Build (WSL or any Linux with gcc), from the repository root:
 
 ```
-cd firmware/host && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target ble_sim
-# or without cmake:
-gcc -O2 -std=c99 -Wall -Wextra -Werror -I../xiao_esp32s3_sense/main ble_sim.c \
-    ../xiao_esp32s3_sense/main/ble_link.c ../xiao_esp32s3_sense/main/ble_proto.c -lm -o build/ble_sim
+gcc -O2 -std=c99 -Wall -Wextra -Werror -Ifirmware/xiao_esp32s3_sense/main firmware/host/ble_sim.c \
+    firmware/xiao_esp32s3_sense/main/ble_link.c firmware/xiao_esp32s3_sense/main/ble_proto.c -lm -o firmware/host/build/ble_sim
+# or with cmake (the ESP-IDF environment provides it):
+cmake -S firmware/host -B firmware/host/build -DCMAKE_BUILD_TYPE=Release && cmake --build firmware/host/build --target ble_sim
 ```
+
+`tests/test_ble_sim.py` builds it with gcc whenever a source is newer than the binary.
+
+Run: `build/ble_sim [--boot-id HEX] [--ack-ms N] [--bonds N]`. Without `--boot-id` it draws a random
+non-zero boot id, like the device at every boot. `--bonds` is the bond count at boot (default 1;
+0 opens the pairing window for 10 minutes). The clock starts at 0.
 
 Input (numbers decimal unless named hex):
 
@@ -388,10 +394,11 @@ Input (numbers decimal unless named hex):
 | `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (ALERT sound code 1-4) |
 | `SNDOFF` | no continuous sound |
 | `ONCE <sound_code>` | an advisory one-shot (ALERT sound code 4 or 5) |
-| `STATE <state> <flags>` | the dashcam's STATUS `state` and the device flags it reports (bit 1 pairing window is ignored: use PAIRWIN; bit 3 calibrated; bit 6 live) |
+| `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated and bit 6 live are taken; the others are the link's own) |
 | `MUTE 0\|1` | mute / unmute |
 | `PAIRWIN 0\|1` | open (120 s) / close the pairing window |
-| `BOND <conn>` | a pairing completed on that link |
+| `BOND <conn>` | a pairing completed on that link (accepted inside the window: the link becomes authorized) |
+| `BLOCK <conn> 0\|1` | 1: notifies to that phone fail (as with ENOMEM) until `BLOCK <conn> 0` |
 | `CTXQ` | print the engine context |
 | `Q` | quit |
 
@@ -399,11 +406,14 @@ Output:
 
 | Line | Meaning |
 |---|---|
+| `BOOT <boot_id hex>` | the first line |
 | `TX <conn> <hex>` | a frame notified to that phone (NimBLE accepted it) |
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
 | `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify) |
 | `STOP` | the buzzer's continuous sound is no longer audible |
-| `TERM <conn>` | the dashcam disconnects that link (not authorized in time, bond refused, forget me) |
+| `TERM <conn> auth\|unpair\|forget` | the dashcam disconnects that link: not authorized in time / a bond made outside the window (deleted) / COMMAND 4 (bond deleted) |
+| `WINDOW 1\|0` | the pairing window opened / closed |
+| `CMD recalibrate <conn>` | COMMAND 2 reached the engine |
 | `CTX <speed_kmh\|nan> <local_min\|nan>` | the answer to `CTXQ` |
 | `ERR <msg>` | a malformed input line |
 

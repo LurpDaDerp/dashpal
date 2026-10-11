@@ -46,3 +46,8 @@ add_library(ble_host SHARED ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c)
 target_include_directories(ble_host PUBLIC ${FW_MAIN})
 target_compile_options(ble_host PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
 target_link_libraries(ble_host PUBLIC m)
+# ... and the line-protocol simulator the cross-repository test drives (docs/BLE_PROTOCOL.md section 9).
+add_executable(ble_sim ${CMAKE_CURRENT_SOURCE_DIR}/ble_sim.c ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c)
+target_include_directories(ble_sim PRIVATE ${FW_MAIN})
+target_compile_options(ble_sim PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
+target_link_libraries(ble_sim PRIVATE m)
