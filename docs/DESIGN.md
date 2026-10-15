@@ -742,14 +742,15 @@ board ([`COMPACT_PIPELINE.md`](COMPACT_PIPELINE.md)).  Nothing in dms-core depen
 
 **Always on, power and heat.**  The dashcam works on its own: the frame loop, the trip log
 (`events.jsonl`, `summary.json`, `features.csv`) and the clips depend on no phone, no drive on the
-phone and no Bluetooth link (only HIL replays and `device.clips` gate the logs and clips; the link
+phone and no Bluetooth link (no phone, drive or link state gates them: only HIL replays, an event's
+clip flag and the `device.clips` / `log.log_features` settings do; the link
 only receives events and may route sounds, with the buzzer as the fallback), and the board never
 sleeps unless sent `sleep` (`tests/test_fw_always_on.py` checks all of this on the source, the link
 core with no phone for hours, and a drive / 30 min parked / drive stream without any vehicle context
 through both engines).  Nothing lowers power while it runs: the CPU is fixed at 240 MHz
 (`CONFIG_PM_ENABLE` off, so no frequency scaling or automatic light sleep; Bluetooth modem sleep off),
-the camera captures continuously, an empty car runs the face detector on every frame, and Bluetooth
-advertises forever (20 ms for 30 s after boot / a disconnect and while the pairing window is open,
+the camera captures continuously, an empty car runs the face detector on every frame, and unless
+`device.ble` is 0 Bluetooth advertises forever (20 ms for 30 s after boot / a disconnect and while the pairing window is open,
 152.5 ms with no phone).  A live 12 V socket therefore drains the car battery until the board is
 unplugged or sent `sleep`; the current draw is not measured.  Without a phone speed the camera-only
 policy counts every powered second as driving (`drive_s`, the summary rates, fatigue time on task),

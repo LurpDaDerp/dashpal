@@ -209,7 +209,7 @@ press BOOT or RESET to resume. Use the button while parked. During sleep the buz
 
 The board draws USB power at full load the whole time it is powered, parked included: both cores
 at 240 MHz with no power management, the camera capturing continuously, the face detector on every
-frame while no face is in view, and Bluetooth advertising every 152.5 ms with no phone connected
+frame while no face is in view, and (unless `device.ble` is 0) Bluetooth advertising every 152.5 ms with no phone connected
 (every 20 ms for 30 s after boot or a disconnect and while the pairing window is open). A 12 V socket
 that stays live with the ignition off therefore drains the car battery until the board is unplugged
 or sent `sleep`; the current draw has not been measured yet.
