@@ -296,13 +296,18 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
 6. TIME_PING x3 again every 10 minutes.
 
 Setup (a new phone, while the window is open): on Android, if the OS still holds a bond for the
-dashcam (it was reflashed, wiped by 10 presses, or forgot the phone), remove it **before
-connecting**: removing a bond drops the link, and with it the setup claim, so a bond made after it
-would be on a new connection without the claim and would be refused. Connect; read INFO; if `flags`
-bit 1 is set, another phone is setting the dashcam up: do not write `IDENTIFY`. Otherwise
-`IDENTIFY 0x01`; ask the driver whether the dashcam beeps; bond on **the same connection** within
-180 s of the identify; then COMMAND 7, COMMAND 5, PAIRED. If the connection drops between the
-identify and the bond, reconnect and write `IDENTIFY 0x01` again before bonding.
+dashcam (it was reflashed, wiped by 10 presses, or forgot the phone), remove it **before the
+identify**: removing a bond drops the link, and with it the setup claim, so a bond made after it
+would be on a new connection without the claim and would be refused. For any dashcam but the paired
+one, remove it before connecting. For the paired dashcam, whose bond may still work, connect keeping
+it and read INFO: if `peer_bonded = 0`, disconnect, remove it and connect again; otherwise keep it
+(the link encrypts with it, `IDENTIFY` from the authorized link is accepted and `createBond` finds
+the bond already made), so a setup answered No, failed or cancelled leaves a working pairing as it
+was. Then, with INFO read: if `flags` bit 1 is set, another phone is setting the dashcam up: do
+not write `IDENTIFY`. Otherwise `IDENTIFY 0x01`; ask the driver whether the dashcam beeps; bond on
+**the same connection** within 180 s of the identify; then COMMAND 7, COMMAND 5, PAIRED. If the
+connection drops between the identify and the bond, reconnect and write `IDENTIFY 0x01` again
+before bonding.
 
 ## 5. Dashcam behaviour (`ble_link.c`)
 
