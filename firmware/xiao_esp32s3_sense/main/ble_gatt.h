@@ -53,8 +53,9 @@ int ble_gatt_on_sound(uint8_t cont_sound, uint8_t cont_tier, uint8_t level, cons
 void ble_gatt_on_event(const ble_event_rec_t *e);
 void ble_gatt_set_device(uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
 void ble_gatt_set_muted(bool muted);
-/* speed (km/h) and local time (minutes of the day): NaN when unknown or not prepared */
-void ble_gatt_context(double *speed_kmh, double *local_min);
+/* speed (km/h) and local time (minutes of the day): NaN when unknown or not prepared; phone_live 1 while a phone is
+ * live (ble_link_phone_live), else 0 (also when not prepared) */
+void ble_gatt_context(double *speed_kmh, double *local_min, double *phone_live);
 /* epoch ms of an uptime, once a phone has sent the time: 1, else 0 */
 int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms);
 

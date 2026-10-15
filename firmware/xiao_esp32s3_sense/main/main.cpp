@@ -603,14 +603,16 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     }
 
     /* No vehicle sensors: the phone's GPS speed and local time over Bluetooth while it sends them
-     * (ble_link.h: unknown = NaN, the engine's camera-only policy); never inferred from a face.  A HIL
+     * (ble_link.h: unknown = NaN, the engine's camera-only policy); never inferred from a face.  phone_live: 1 while
+     * the phone's STATEs are within their lease, else 0 (the no-face rules sound nothing without it).  A HIL
      * dataset replay runs on unknowns only (it must match its host twin). */
     const bool live_frame = !f->is_hil && f->fb == f->cam;   /* not a HIL / "replay on" frame */
     memset(&ctx, 0, sizeof ctx);
     ctx.speed_kmh = NAN;
     ctx.yaw_rate_dps = NAN;
     ctx.local_min = NAN;
-    if (!f->is_hil) ble_gatt_context(&ctx.speed_kmh, &ctx.local_min);
+    ctx.phone_live = NAN;
+    if (!f->is_hil) ble_gatt_context(&ctx.speed_kmh, &ctx.local_min, &ctx.phone_live);
     ctx.brightness = r->face ? (double)f->luma : NAN;
     ctx.sharpness = r->face ? (double)f->sharp : NAN;
 

@@ -277,6 +277,10 @@ on a laptop.
    about 4 s, the critical alarm (buzzer and phone) at about 9 s.
 10. On each Android phone used, check that the location reports a speed accuracy (the alert depends
     on it: without one the phone never sends a speed); record the phones that do not.
+11. At speed with the face in view, turn the phone's Bluetooth off, and about 2 s later the tester
+    drops the head forward quickly out of view and stays out 15 s. Expected: never a sound on the
+    buzzer (no no-face tone, no critical at ~9 s, although the dashcam still holds the phone's last
+    speed for 10 s); `FACE_LOST` in `events.jsonl` with `audible` 0 and no `UNRESPONSIVE`.
 
 | step | phone | expected | seen (latency, s) | pass |
 |---|---|---|---|---|
@@ -290,6 +294,7 @@ on a laptop.
 | 8 camera aimed away | | alert from ~30 s of driving | | |
 | 9 quick head drop | | tone ~4 s, critical ~9 s | | |
 | 10 Android speed accuracy | | reported | | |
+| 11 Bluetooth off, then a head drop | | buzzer never, FACE_LOST audible 0, no UNRESPONSIVE | | |
 
 ## 4. Tone distinctiveness
 

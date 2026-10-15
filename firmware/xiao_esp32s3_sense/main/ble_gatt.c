@@ -773,13 +773,16 @@ void ble_gatt_set_muted(bool muted)
     if (s_state == ST_RUNNING) kick();
 }
 
-void ble_gatt_context(double *speed_kmh, double *local_min)
+void ble_gatt_context(double *speed_kmh, double *local_min, double *phone_live)
 {
     *speed_kmh = NAN;
     *local_min = NAN;
+    *phone_live = 0.0;
     if (!s_L) return;
     lock();
-    ble_link_context(s_L, now_ms(), speed_kmh, local_min);
+    const uint32_t now = now_ms();
+    ble_link_context(s_L, now, speed_kmh, local_min);
+    *phone_live = ble_link_phone_live(s_L, now) ? 1.0 : 0.0;
     unlock();
 }
 

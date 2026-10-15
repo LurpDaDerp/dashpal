@@ -7,7 +7,8 @@ the phone's alert with ALERT_STOP(0) while D4 is still pending; D4 (UNRESPONSIVE
 an EVENT with detail 1 and a new critical alert; log-only advisories never become an ALERT.  The no-face alert: with no
 speed a silent EVENT 5 (FACE_LOST) and no ALERT; at a known 80 km/h one ALERT sound 6, routed, never joined by the
 buzzer, ended with ALERT_STOP(0) once the face has been back 1 s or 3 s after the speed is lost; a glance warning that
-the buzzer had joined hands over to it with the buzzer silent; a slump escalates to a wake alert.
+the buzzer had joined hands over to it with the buzzer silent; a slump escalates to a wake alert, and with the engine's
+speed and phone_live taken from the link (main.cpp), a slump after the phone's STATEs stopped never sounds.
 
 And the fatigue alerts (FatigueToPhone): a score >= 60 is an audible tier-2 EVENT and the drowsy sound for 3 s on the
 leased phone (buzzer gated) or on the buzzer without a lease; 40-59 is a silent EVENT; the clip flags; the RESUME
@@ -16,11 +17,13 @@ replay of the fatigue EVENT with its seq."""
 from __future__ import annotations
 
 import ctypes
+import dataclasses
+import math
 import unittest
 
 from dms.config import DmsConfig
 from tests.test_c_core_parity import CEngine, Output   # (also puts tests/ on sys.path for parity_streams)
-from tests.test_ble_link import CAN_PLAY, DRIVE, Dashcam
+from tests.test_ble_link import CAN_PLAY, DRIVE, SPEED_VALID, Dashcam
 from tests.test_fw_pure import build_library as build_fw_pure
 
 GLANCE, DROWSY, WAKE, PHONE, CHIME = 1, 2, 3, 4, 5
@@ -50,9 +53,12 @@ class SoundState(ctypes.Structure):   # alert_sounds_t
 
 class Run:
     """One stream through engine -> alert_sounds -> ble_link -> phone 1 (lease renewed every 1 s, every routed ALERT
-    acknowledged as playing ack_ms after it was sent).  flags: the phone's STATE flags (without CAN_PLAY: no lease)."""
+    acknowledged as playing ack_ms after it was sent).  flags: the phone's STATE flags (without CAN_PLAY: no lease).
+    link_ctx: the phone's STATEs carry the stream's speed, the phone stops sending them after states_until_s, and the
+    engine's speed and phone_live come from the link (ble_link_context, ble_link_phone_live) as in main.cpp."""
 
-    def __init__(self, fw, name: str, typed: int = 0, flags: int = CAN_PLAY | DRIVE, ack_ms: int = 0) -> None:
+    def __init__(self, fw, name: str, typed: int = 0, flags: int = CAN_PLAY | DRIVE, ack_ms: int = 0,
+                 link_ctx: bool = False, states_until_s: float = math.inf) -> None:
         s = stream(name)
         cfg = s.cfg or DmsConfig()
         eng = CEngine(cfg)
@@ -60,7 +66,15 @@ class Run:
         fw.alert_sounds_init(ctypes.byref(snd), typed, int(cfg.alerts.calib_done_beep))
         d = Dashcam(bonds=1)
         d.connect(1, resume=0)
-        d.state(1, flags=flags)
+
+        def send_state(x) -> None:
+            if not link_ctx:
+                d.state(1, flags=flags)
+            elif x.t <= states_until_s:
+                ok = math.isfinite(x.speed_kmh)
+                d.state(1, flags=flags | (SPEED_VALID if ok else 0), speed=int(round(x.speed_kmh / 0.036)) if ok else 0)
+
+        send_state(s.frames[0])
         acked: set[int] = set()
         due: list[tuple[int, int]] = []                # (ms, alert_id): acknowledgements on their way back
         self.sounds: list[tuple[int, int, int]] = []   # (ms, engine sound, phone code) at every change
@@ -74,8 +88,11 @@ class Run:
                 d.ack(1, aid, 1)
             if ms // 1000 != d.t // 1000:
                 d.t = ms
-                d.state(1, flags=flags)
+                send_state(x)
             d.at(ms)
+            if link_ctx:
+                speed, _ = d.context()
+                x = dataclasses.replace(x, speed_kmh=speed, phone_live=float(d.phone_live()))
             out: Output = eng.step(x)
             # main.cpp finish_frame: alert_sounds_select, the phone codes, then app_sound_set -> ble_link_on_sound
             cont = ctypes.c_int(0)
@@ -256,6 +273,26 @@ class EngineToPhone(LinkCase):
         self.assertEqual(wake[0][0], d4[0]["t_ms"])
         self.assertAlmostEqual((wake[0][0] - t0) / 1000.0, 5.0, delta=0.15)
         self.assertTrue(all(gate == 0 for ms, cont, gate in run.buzzer if ms >= wake[0][0] and cont != BUZ_NONE))
+
+    def test_slump_after_the_phone_stopped_never_sounds(self):
+        """slump_phone_stopped through the link as main.cpp wires it: the phone's STATEs (80 km/h) stop and a slump
+        follows 2 s later. The link holds the speed 10 s, but the phone is not live 3 s after its last STATE, so the
+        engine logs FACE_LOST silent and no slump escalation: no ALERT, no wake alert, the buzzer never sounds."""
+        s = stream("slump_phone_stopped")
+        t_last = max(x.t for x in s.frames if x.phone_live == 1.0) - 3.0
+        run = Run(self.fw, "slump_phone_stopped", link_ctx=True, states_until_s=t_last)
+        self.assertEqual([f["tier_aud"] for f in run.events(FACE_LOST)], [0x02])
+        self.assertEqual(run.events(UNRESPONSIVE), [])
+        self.assertEqual(run.alert_frames(), [])
+        self.assertTrue(all(cont == BUZ_NONE or gate == 1 for _, cont, gate in run.buzzer))
+        self.assertFalse(any(snd == SND_CRITICAL for _, snd, _ in run.sounds))
+
+    def test_slump_with_the_phone_live_through_the_link_escalates(self):
+        """The same stream with the phone's STATEs never stopping: the engine, fed by the link, escalates the slump to
+        a wake alert (the control for the test above)."""
+        run = Run(self.fw, "slump_phone_stopped", link_ctx=True)
+        self.assertEqual([(f["detail"], f["tier_aud"]) for f in run.events(UNRESPONSIVE)], [(1, 0x83)])
+        self.assertTrue([f for t, n, f in run.alert_frames() if n == "ALERT" and f["sound"] == WAKE])
 
 
 class FatigueToPhone(LinkCase):

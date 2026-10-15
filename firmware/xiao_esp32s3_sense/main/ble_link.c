@@ -979,6 +979,8 @@ void ble_link_context(const ble_link_t *L, uint32_t now, double *speed_kmh, doub
     if (L->have_lm) *local_min = fmod(L->lm + (double)(uint32_t)(now - L->lm_rx_ms) / 60000.0, 1440.0);
 }
 
+int ble_link_phone_live(const ble_link_t *L, uint32_t now) { return phone_live(L, now); }
+
 int ble_link_epoch_ms(const ble_link_t *L, uint32_t uptime_ms, int64_t *epoch_ms)
 {
     if (!L->time_synced) return 0;

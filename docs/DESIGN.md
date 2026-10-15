@@ -89,6 +89,7 @@ all thresholds in a JSON config so you can tune without reflashing").
 | `speed_kmh`, `yaw_rate_dps`, `local_min` | vehicle context: speed and local time from a linked phone's drive (DashPal link, NaN when absent or stale); yaw rate always NaN on the device |
 | `lower_lid_r`, `lower_lid_l` | lower-lid offset (145 / 374) from the eye-corner midpoint along the eye's normal, eye widths, + = down: looking down drops it, closing the eyes raises it |
 | `closed_p_r`, `closed_p_l` | optional eye-closure probability of an eye model head (closed vs looking down); NaN = absent - the front end always sets NaN, the firmware fills it from the eye model's head after `dms_frontend_process` |
+| `phone_live` | 1 while a linked phone is live (the primary link, its last STATE within its TTL: `ble_link_phone_live`), 0 with none; NaN = no phone link known (the Python reference, a HIL replay): the no-face rules then go by the speed alone |
 
 **Quality states** (`engine.py`): LOST = no face, low detector score or < 50 % of the landmarks in
 frame, or another face (below); TRACKING = face, head within ±40° of the camera (up to 55° on an
@@ -384,10 +385,18 @@ head carries most of a large gaze shift).
     frames and 1.5 s with the head going down, so a head that drops out of view quickly gets no
     MICROSLEEP; this covers it.  Other long absences do not escalate (a knocked camera would
     otherwise alarm for the rest of the drive).
+  - *Moving needs a live phone*: with `phone_live` 0 (no phone, a disconnect, or the primary's
+    STATEs past their 3-s TTL) moving ends on that frame and cannot start, although the speed
+    context keeps the phone's last speed for 10 s (`BLE_STATE_FRESH_MS`, for the other rules).  So
+    once the phone is gone nothing out of view sounds: no no-face sound, FACE_LOST logged silent,
+    no slump escalation (`slump_phone_stopped`: the STATEs stop and a slump follows 2 s later;
+    `face_gone_phone_dropped`: a clean disconnect ends the sound on that frame, not 3 s later).
+    A critical already sounding keeps the critical rules.
   - On the device the no-face alert sounds only through a live phone link (the primary link, its
     last STATE within its TTL): with no phone, or one whose STATEs stopped, it is silent on both
     outputs, and it is never joined by the buzzer (`docs/BLE_PROTOCOL.md` §5).  A phone that is
-    live but cannot play hands it to the buzzer.
+    live but cannot play hands it to the buzzer.  The engine's `phone_live` input is the same
+    test, so the link and the engine agree on when a phone is live.
   - Fast head turns that lose the face are also a look back (D1); `MONITORING_LIMITED` stays the
     10-s advisory for a camera that never sees a usable face.
 * **D4** (in the alert manager): no forward-road gaze within `distraction.unresponsive_s` = 5 s
@@ -766,7 +775,9 @@ also maps the engine's events to the typed sounds (no chime for log-only or tier
 and the link logic (routing, lease, acknowledgements, fallback, `buzzer_too`, authorization timers,
 event replay, the no-face alert: never joined, silent with no live phone, a randomized check that the
 buzzer never plays it without one) in C on the host; `tests/test_link_engine.py` runs the C engine's
-no-face streams through `alert_sounds` and the link. `tools/dms_device.py beep` is the on-device buzzer check.
+no-face streams through `alert_sounds` and the link, also with the engine's speed and `phone_live`
+taken from the link as `main.cpp` does (the phone's STATEs stop, a slump follows: the buzzer never
+sounds). `tools/dms_device.py beep` is the on-device buzzer check.
 
 ## 9. Camera-only deployment and portable reuse
 

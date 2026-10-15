@@ -225,6 +225,9 @@ void ble_link_tx_done(ble_link_t *L, uint32_t now, const ble_tx_t *tx, int ok);
 int ble_link_gate(const ble_link_t *L);
 /* speed (km/h) and local time (minutes of the day, advanced by uptime); NaN when unknown */
 void ble_link_context(const ble_link_t *L, uint32_t now, double *speed_kmh, double *local_min);
+/* 1 while a phone is live (the primary link, its last STATE within its TTL), else 0: the engine's phone_live input,
+ * the same test that lets the no-face sound (6) play */
+int ble_link_phone_live(const ble_link_t *L, uint32_t now);
 /* epoch ms of an uptime (ms), when a TIME_PING has given the offset: 1, else 0 */
 int ble_link_epoch_ms(const ble_link_t *L, uint32_t uptime_ms, int64_t *epoch_ms);
 uint32_t ble_link_boot_id(const ble_link_t *L);

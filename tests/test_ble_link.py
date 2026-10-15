@@ -100,6 +100,8 @@ def lib():
         L.ble_link_gate.argtypes = [P]
         L.ble_link_gate.restype = ctypes.c_int
         L.ble_link_context.argtypes = [P, U32, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double)]
+        L.ble_link_phone_live.argtypes = [P, U32]
+        L.ble_link_phone_live.restype = ctypes.c_int
         L.ble_link_epoch_ms.argtypes = [P, U32, ctypes.POINTER(ctypes.c_int64)]
         L.ble_link_epoch_ms.restype = ctypes.c_int
         L.ble_link_stats.argtypes = [P, U32, ctypes.POINTER(Stats)]
@@ -259,6 +261,9 @@ class Dashcam:
         sp, lm = ctypes.c_double(), ctypes.c_double()
         self.L.ble_link_context(self.mem, self.t, ctypes.byref(sp), ctypes.byref(lm))
         return sp.value, lm.value
+
+    def phone_live(self) -> int:
+        return self.L.ble_link_phone_live(self.mem, self.t)
 
     def last_alert(self, conn: int) -> dict:
         return self.frames(conn, "ALERT")[-1]
@@ -1703,6 +1708,26 @@ class ContextStatusClock(unittest.TestCase):
         self.assertEqual(d.context()[0], 0.0)
         d.disconnect(1)
         self.assertTrue(math.isnan(d.context()[0]))
+
+    def test_phone_live(self):
+        """The engine's phone_live input: 1 while the primary's last STATE is within its TTL (with or without
+        can_play or a speed), 0 with no phone, past the TTL while the speed is still held, and after a disconnect."""
+        d = Dashcam(bonds=1)
+        self.assertEqual(d.phone_live(), 0)                                     # no phone
+        d.connect(1, resume=0)
+        self.assertEqual(d.phone_live(), 0)                                     # no STATE yet
+        d.state(1, flags=DRIVE | SPEED_VALID, speed=2222)                      # no can_play: live all the same
+        t0 = d.t
+        self.assertEqual(d.phone_live(), 1)
+        d.at(t0 + 3000)
+        self.assertEqual(d.phone_live(), 1)                                     # TTL 3 s
+        d.at(t0 + 3001)
+        self.assertEqual(d.phone_live(), 0)
+        self.assertAlmostEqual(d.context()[0], 79.992, places=6)               # the speed still held (10 s)
+        d.state(1, flags=CAN_PLAY | DRIVE | SPEED_VALID, speed=2222)
+        self.assertEqual(d.phone_live(), 1)
+        d.disconnect(1)
+        self.assertEqual(d.phone_live(), 0)
 
     def test_local_time_advances(self):                                      # edge row 16
         d = leased()
