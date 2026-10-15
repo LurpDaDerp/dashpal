@@ -134,7 +134,8 @@
  * leave this much more internal RAM free at boot (tflm_models_set_internal_reserve), so their
  * placement is the same whether or not Bluetooth then starts; Bluetooth starts only with this much
  * free, and is released again if less than APP_BLE_INTERNAL_FLOOR stays free after its init.
- * Estimates: measured on the board ("ble" console status: heap_internal_before / _after). */
+ * Both are estimates, not yet measured on the board: the "ble" console status reports the free internal
+ * RAM before and after Bluetooth's init (heap_internal_before / _after; docs/HARDWARE_VALIDATION.md). */
 #define APP_BLE_INTERNAL_BUDGET (48 * 1024)
 #define APP_BLE_INTERNAL_FLOOR (24 * 1024)
 #define APP_BLE_TASK_PRIORITY 5        /* the ble_link task (core 0): ticks, notifies; above the back end */
