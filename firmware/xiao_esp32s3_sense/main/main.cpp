@@ -327,7 +327,7 @@ static const char *const QUALITY_TXT[] = {"TRACKING (face and eyes readable)", "
                                            "LOST (no face in view)"};
 static const char *const QUALITY_NAME[] = {"TRACKING", "HEAD_ONLY", "LOST"};
 static const char *const CAL_TXT[] = {"NONE", "PROVISIONAL", "CALIBRATED", "LOW_CONFIDENCE"};
-static const char *const SOUND_TXT[] = {"none", "chime", "warning", "critical"};
+#define SOUND_TXT(s) DMS_SOUND_NAMES[(unsigned)(s) < (unsigned)DMS_SOUND_COUNT ? (s) : 0]
 static const char *const LED_TXT[LED_MODE_COUNT] = {
     "solid = booting", "fast blink = no face", "double blink = calibrating (look at the road ahead)",
     "short blink every 2 s = monitoring", "long on / short off = monitoring limited (eyes not readable)",
@@ -419,7 +419,7 @@ static void log_status(uint32_t frames, double window_s, const frame_t *f, float
     ESP_LOGI(TAG, "        face %s%s (presence %.2f) | %s | %s, zone %s | calibration %s %.0f%% | sound %s%s | LED %s | %.1f C | "
                   "free RAM %u KB internal (lowest since boot %u), %u KB PSRAM, stack free %u B pipeline / %u B back end",
              r->face ? "yes" : "no", r->face ? (r->tracked ? ", tracked" : ", detected") : "", r->presence, quality_txt(o->quality), gaze,
-             zone, CAL_TXT[o->calib_status & 3], o->calib_progress * 100.0, SOUND_TXT[o->sound & 3], s_muted ? " (muted)" : "",
+             zone, CAL_TXT[o->calib_status & 3], o->calib_progress * 100.0, SOUND_TXT(o->sound), s_muted ? " (muted)" : "",
              LED_TXT[led], power_temperature_c(), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)uxTaskGetStackHighWaterMark(s_pipeline_task),
@@ -631,7 +631,8 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         uint8_t once_phone[ALERT_SOUNDS_MAX_ONCE];
         const int n_once = alert_sounds_select(&s_alert_sounds, &out, cfg->alerts.warning_beeps_s, &cont, once);
         for (int i = 0; i < n_once; ++i) once_phone[i] = (uint8_t)alert_sounds_phone_once(&out, once[i]);
-        const uint8_t tier = out.sound == DMS_SOUND_CRITICAL ? 3 : out.sound == DMS_SOUND_WARNING ? 2 : 0;
+        const uint8_t tier = out.sound == DMS_SOUND_CRITICAL ? 3
+                             : (out.sound == DMS_SOUND_WARNING || out.sound == DMS_SOUND_NO_FACE) ? 2 : 0;
         const uint8_t level = out.sound == DMS_SOUND_CRITICAL ? (uint8_t)out.critical_level : 0;
         app_sound_set(cont, (uint8_t)alert_sounds_phone_cont(&s_alert_sounds, &out), tier, level, once, once_phone, n_once, monitoring);
     }
@@ -668,7 +669,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         ov.quality = QUALITY_NAME[(out.quality >= 0 && out.quality < 3) ? out.quality : 2];
         ov.calibration = CAL_TXT[out.calib_status & 3];
         ov.zone = out.zone < 0 ? "" : (out.zone < cfg->n_zones ? cfg->zones[out.zone].name : "OTHER");
-        ov.sound = SOUND_TXT[out.sound & 3];
+        ov.sound = SOUND_TXT(out.sound);
         ov.calib_progress = out.calib_progress;
         ov.fps = out.fps;
         ov.frame_ms = (double)(esp_timer_get_time() - f->t_cap) * 1e-3;
@@ -693,8 +694,8 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         st->prev_led = led;
     }
     if (out.sound != st->prev_sound) {
-        if (out.sound == DMS_SOUND_NONE) ESP_LOGI(TAG, "buzzer: %s alert stopped", SOUND_TXT[st->prev_sound & 3]);
-        else ESP_LOGW(TAG, "buzzer: %s alert sounding%s", SOUND_TXT[out.sound & 3], s_muted ? " (muted: silent)" : "");
+        if (out.sound == DMS_SOUND_NONE) ESP_LOGI(TAG, "buzzer: %s alert stopped", SOUND_TXT(st->prev_sound));
+        else ESP_LOGW(TAG, "buzzer: %s alert sounding%s", SOUND_TXT(out.sound), s_muted ? " (muted: silent)" : "");
         st->prev_sound = out.sound;
     }
     if (out.chime) ESP_LOGI(TAG, "buzzer: advisory chime%s", s_muted ? " (muted: silent)" : "");

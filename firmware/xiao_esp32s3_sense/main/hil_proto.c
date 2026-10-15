@@ -227,7 +227,6 @@ static int16_t sat16(float v)
 static const char *const Q_NAMES[] = {"TRACKING", "HEAD_ONLY", "LOST"};
 static const char *const MODE_NAMES[] = {"VALID", "HEAD", "LOOK_BACK", "NONE"};
 static const char *const CAL_NAMES[] = {"NONE", "PROVISIONAL", "CALIBRATED", "LOW_CONFIDENCE"};
-static const char *const SOUND_NAMES[] = {"none", "chime", "warning", "critical"};
 
 size_t hil_format_result(char *buf, size_t cap, const hil_result_t *r)
 {
@@ -274,7 +273,7 @@ size_t hil_format_result(char *buf, size_t cap, const hil_result_t *r)
     j_key(&b, "glance"); j_num(&b, o->glance_s, 2);
     j_key(&b, "vats"); j_num(&b, o->vats_s, 2);
     j_key(&b, "buf"); j_num(&b, o->buffer_s, 2);
-    j_key(&b, "sound"); j_str(&b, "\""); j_str(&b, SOUND_NAMES[o->sound & 3]); j_str(&b, "\"");
+    j_key(&b, "sound"); j_str(&b, "\""); j_str(&b, DMS_SOUND_NAMES[(unsigned)o->sound < (unsigned)DMS_SOUND_COUNT ? o->sound : 0]); j_str(&b, "\"");
     j_key(&b, "chime"); j_int(&b, o->chime);
     j_key(&b, "crit"); j_int(&b, o->critical_level);
     j_key(&b, "ev"); j_str(&b, "[");

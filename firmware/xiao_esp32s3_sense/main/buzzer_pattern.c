@@ -2,13 +2,17 @@
  * ms, multiples of the alerts task's 10-ms tick.  Euro NCAP asks sleep warnings to sound more
  * urgent than distraction warnings: tier 3 beeps faster than tier 2 and speeds up while it lasts.
  *
+ * The no-face alert (the engine's no_face sound: the face out of view while the phone reports the car
+ * moving) is the same in both sound modes: two 200-ms beeps 200 ms apart every 5 s - it can last minutes,
+ * so it is sparse (sound 12 % of the time) and calmer than the 1-s tier-2 warning.
+ *
  * Typed sounds (device.alert_sounds = 1, development): one rhythm per kind of alert, so the driver
  * hears what the alert is about (alert_sounds.h maps the engine's events to them):
  *   looking away      double pip    100 on / 100 off / 100 on, 1.5 s between sets   a tap on the shoulder
  *   drowsy            staccato      4 x (70 on / 60 off), 500 ms between sets        rapid, jarring
  *   eyes closed /     the staccato  with the pause shrinking 500 -> 300 -> 150 -> 60 ms every 2 s
  *     unresponsive
- *   tracking lost     slow pulse    450 on / 350 off, continuous                     a device "searching" state
+ *   no face           two beeps     200 on / 200 off / 200 on, 4.4 s between sets    the driver not visible (both modes)
  *   unsafe behaviour  triple pip    3 x (100 on / 100 off), 1.5 s between sets       (phone use)
  *   detection ready   pip-pip-beeeep 80 / 80 / 80 / 80 / 400, once                  calibration done
  *   identify          4 x (4 x 60-ms pips 40 ms apart), 500 ms between sets, ~3 s    Bluetooth setup: "this is me"
@@ -40,7 +44,7 @@ static const uint16_t R_DROWSY_CRITICAL[4][8] = {
     {70, 60, 70, 60, 70, 60, 70, 150},
     {70, 60, 70, 60, 70, 60, 70, 60},
 };
-static const uint16_t R_NO_FACE[] = {450, 350};
+static const uint16_t R_NO_FACE[] = {200, 200, 200, 4400};
 static const uint16_t R_UNSAFE[] = {100, 100, 100, 100, 100, 1500};
 static const uint16_t R_READY[] = {80, 80, 80, 80, 400};
 /* Bluetooth */
@@ -52,7 +56,7 @@ static const uint16_t R_PAIRED[] = {150, 80, 150, 80, 300};       /* a phone has
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */
-    450, 350, 450, 350, 450, 1000,                                /* tracking lost, three pulses */
+    200, 200, 200, 1000,                                          /* no face, one burst */
     100, 100, 100, 100, 100, 1500, 100, 100, 100, 100, 100, 1000, /* unsafe behaviour, two sets */
     80, 80, 80, 80, 400,                                          /* detection ready */
 };

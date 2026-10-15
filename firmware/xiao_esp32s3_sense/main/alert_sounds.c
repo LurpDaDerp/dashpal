@@ -1,8 +1,9 @@
 /* See alert_sounds.h.  The engine's alert manager (dms_core_alerts.c) holds a tier-2 warning while
- * a distraction warning (LONG_GLANCE / VATS / FACE_LOST, until the eyes are back on the road) or a
- * drowsy warning (FATIGUE_DROWSY / FATIGUE_SEVERE, for alerts.warning_beeps_s) is active, and a
- * tier-3 critical alert for eye closure (MICROSLEEP / SLEEP) and no response (UNRESPONSIVE); a
- * tier-1 advisory is one chime.  This follows the same events to pick each sound's rhythm. */
+ * a distraction warning (LONG_GLANCE / VATS, until the eyes are back on the road) or a drowsy
+ * warning (FATIGUE_DROWSY / FATIGUE_SEVERE, for alerts.warning_beeps_s) is active, the no_face sound
+ * while the face is out of view and the phone reports the car moving (FACE_LOST), and a tier-3
+ * critical alert for eye closure (MICROSLEEP / SLEEP) and no response (UNRESPONSIVE); a tier-1
+ * advisory is one chime.  This follows the same events to pick each sound's rhythm. */
 #include "alert_sounds.h"
 
 #include <math.h>
@@ -116,7 +117,7 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
         alert_category_t c = alert_category_of(e->type);
         if (e->tier == 2) {
             if (e->type == DMS_EV_FATIGUE_DROWSY || e->type == DMS_EV_FATIGUE_SEVERE) a->fatigue_until = out->t + warning_beeps_s;
-            else a->warn_type = e->type;
+            else if (e->type != DMS_EV_FACE_LOST) a->warn_type = e->type;   /* FACE_LOST sounds as no_face, not a warning */
         } else if (out->chime && alert_sounds_chimes(e)) {   /* typed: the kind's one-shot; tiers: the chime */
             n_once = add_once(once, n_once, a->typed ? once_of(c) : SOUND_CHIME);
         }
@@ -124,6 +125,8 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
 
     if (out->sound == DMS_SOUND_CRITICAL) {
         *continuous = a->typed ? SOUND_DROWSY_CRITICAL : SOUND_CRITICAL;
+    } else if (out->sound == DMS_SOUND_NO_FACE) {
+        *continuous = SOUND_NO_FACE;   /* both sound modes */
     } else if (out->sound == DMS_SOUND_WARNING) {
         if (!a->typed) *continuous = SOUND_WARNING;
         else if (out->t < a->fatigue_until) *continuous = SOUND_DROWSY;
@@ -138,12 +141,13 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
 int alert_sounds_phone_cont(const alert_sounds_t *a, const dms_output_t *out)
 {
     if (out->sound == DMS_SOUND_CRITICAL) return ALERT_PHONE_WAKE;
+    if (out->sound == DMS_SOUND_NO_FACE) return ALERT_PHONE_NO_FACE;
     if (out->sound != DMS_SOUND_WARNING) return ALERT_PHONE_NONE;
     if (out->t < a->fatigue_until) return ALERT_PHONE_DROWSY;
     switch (a->warn_type >= 0 ? alert_category_of(a->warn_type) : ALERT_CAT_DISTRACTION) {
     case ALERT_CAT_DROWSY: return ALERT_PHONE_DROWSY;
     case ALERT_CAT_UNSAFE: return ALERT_PHONE_PHONE;
-    default: return ALERT_PHONE_GLANCE;   /* looking away, VATS, tracking lost */
+    default: return ALERT_PHONE_GLANCE;   /* looking away, VATS */
     }
 }
 

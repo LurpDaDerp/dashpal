@@ -382,6 +382,15 @@ class TestCCoreParity(unittest.TestCase):
             if size != ctypes.sizeof(st):
                 raise AssertionError(f"ctypes mirror of dms_{name}_t is {ctypes.sizeof(st)} bytes, C says {size}")
 
+    def test_sound_names(self):
+        """The engine's continuous sounds (dms_output_t.sound): DMS_SOUND_NAMES is generated from dms/alerts.py."""
+        from dms.alerts import SOUND_NAMES
+
+        lib = CEngine.load()
+        names = (ctypes.c_char_p * len(SOUND_NAMES)).in_dll(lib, "DMS_SOUND_NAMES")
+        self.assertEqual([n.decode() for n in names], list(SOUND_NAMES))
+        self.assertEqual(SOUND_NAMES[4], "no_face")
+
     def test_engine_scenarios_fuzz_and_low_rates(self):
         from parity_streams import engine_streams
 

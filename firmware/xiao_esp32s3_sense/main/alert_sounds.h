@@ -3,8 +3,9 @@
  *   0 "tiers": the tier rhythms (advisory chime, warning double beep, escalating critical beeping);
  *   1 "typed" (development): one rhythm per kind of alert (buzzer_pattern.c) -
  *     looking away / distraction, drowsy (escalating staccato while eyes are closed or the driver
- *     does not respond), tracking lost (no face), unsafe behaviour (phone use: PHONE_PATTERN, PHONE_HANDHELD),
- *     detection ready.
+ *     does not respond), unsafe behaviour (phone use: PHONE_PATTERN, PHONE_HANDHELD), detection ready.
+ * The engine's no_face sound (the face out of view while the phone reports the car moving) plays
+ * SOUND_NO_FACE in both modes.
  * Pure C (no ESP-IDF): tests/test_fw_pure.py runs it on the host. */
 #ifndef ALERT_SOUNDS_H
 #define ALERT_SOUNDS_H
@@ -57,10 +58,10 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
 /* The phone's sound for the same choice (the Bluetooth link's ALERT sound codes, docs/BLE_PROTOCOL.md
  * section 3.1, ble_link.h BLE_SOUND_*); the same in the tier and the typed sound modes. */
 enum { ALERT_PHONE_NONE = 0, ALERT_PHONE_GLANCE = 1, ALERT_PHONE_DROWSY = 2, ALERT_PHONE_WAKE = 3, ALERT_PHONE_PHONE = 4,
-       ALERT_PHONE_CHIME = 5 };
+       ALERT_PHONE_CHIME = 5, ALERT_PHONE_NO_FACE = 6 };
 /* The continuous sound alert_sounds_select just chose for out (call right after it): 3 wake for a
- * critical alert, 2 drowsy during the fatigue warning, 4 phone for an unsafe-behaviour warning, 1 glance
- * for the other warnings (looking away, VATS, tracking lost), 0 none. */
+ * critical alert, 6 no face for the engine's no_face sound, 2 drowsy during the fatigue warning, 4 phone
+ * for an unsafe-behaviour warning, 1 glance for the other warnings (looking away, VATS), 0 none. */
 int alert_sounds_phone_cont(const alert_sounds_t *a, const dms_output_t *out);
 /* A one-shot alert_sounds_select returned: 4 phone (the unsafe-behaviour sound, or the chime of a
  * PHONE_PATTERN / PHONE_HANDHELD advisory), 5 chime (any other advisory), 0 a system sound that is never

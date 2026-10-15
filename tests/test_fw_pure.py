@@ -199,7 +199,7 @@ class FwPure(unittest.TestCase):
         expected = {
             DISTRACTION: [(True, 100), (False, 100), (True, 100), (False, 1500)],
             DROWSY: [(True, 70), (False, 60)] * 3 + [(True, 70), (False, 500)],
-            NO_FACE: [(True, 450), (False, 350)],
+            NO_FACE: [(True, 200), (False, 200), (True, 200), (False, 4400)],   # two beeps every 5 s
             UNSAFE: [(True, 100), (False, 100)] * 2 + [(True, 100), (False, 1500)],
         }
         for sound, period in expected.items():
@@ -216,7 +216,7 @@ class FwPure(unittest.TestCase):
         expected = {
             DISTRACTION_ONCE: [(True, 100), (False, 100), (True, 100)],
             DROWSY_ONCE: [(True, 70), (False, 60)] * 3 + [(True, 70)],
-            NO_FACE_ONCE: [(True, 450)],
+            NO_FACE_ONCE: [(True, 200), (False, 200), (True, 200)],
             UNSAFE_ONCE: [(True, 100), (False, 100)] * 2 + [(True, 100)],
             READY: [(True, 80), (False, 80), (True, 80), (False, 80), (True, 400)],
         }
@@ -245,7 +245,7 @@ class FwPure(unittest.TestCase):
         total = self.lib.buzzer_pattern_ms(TEST_TYPES)
         levels, p = self.play(TEST_TYPES, total + 100)
         self.assertEqual(p.sound, NONE)
-        self.assertEqual(self.onsets(levels), 2 * 2 + 2 * 4 + 3 + 2 * 3 + 3)
+        self.assertEqual(self.onsets(levels), 2 * 2 + 2 * 4 + 2 + 2 * 3 + 3)
         self.assertLess(total, 15_000)
 
     def test_event_categories(self):
@@ -284,7 +284,7 @@ class FwPure(unittest.TestCase):
         lib.alert_sounds_select.restype = ctypes.c_int
         ev = event_types()
         tiers = event_tiers()
-        SND_NONE, SND_WARNING, SND_CRITICAL = 0, 2, 3      # DMS_SOUND_*
+        SND_NONE, SND_WARNING, SND_CRITICAL, SND_NO_FACE = 0, 2, 3, 4      # DMS_SOUND_*
 
         def step(st, t, sound, chime=0, events=(), audible=None):
             o = Output()
@@ -308,9 +308,15 @@ class FwPure(unittest.TestCase):
         self.assertEqual(step(typed, 1.1, SND_WARNING), (DISTRACTION, []))
         self.assertEqual(step(typed, 1.2, SND_NONE), (NONE, []))
         self.assertEqual(step(tiers_mode, 1.0, SND_WARNING, events=["LONG_GLANCE"]), (WARNING, []))
-        # tracking lost: the slow pulse
-        self.assertEqual(step(typed, 2.0, SND_WARNING, events=["FACE_LOST"]), (NO_FACE, []))
-        self.assertEqual(step(typed, 2.5, SND_NONE), (NONE, []))
+        # no face (the engine's no_face sound): two beeps every 5 s, the same in both sound modes
+        for st in (typed, tiers_mode):
+            self.assertEqual(step(st, 2.0, SND_NO_FACE, events=["FACE_LOST"]), (NO_FACE, []))
+            self.assertEqual(step(st, 2.1, SND_NO_FACE), (NO_FACE, []))
+            self.assertEqual(step(st, 2.5, SND_NONE), (NONE, []))
+        # a silent FACE_LOST under a warning never turns the warning into the no-face sound
+        self.assertEqual(step(typed, 2.6, SND_WARNING, events=["LONG_GLANCE"]), (DISTRACTION, []))
+        self.assertEqual(step(typed, 2.7, SND_WARNING, events=["FACE_LOST"], audible=0), (DISTRACTION, []))
+        self.assertEqual(step(typed, 2.8, SND_NONE), (NONE, []))
         # drowsy warning: the staccato for warning_beeps_s, and it wins over a distraction warning meanwhile
         self.assertEqual(step(typed, 3.0, SND_WARNING, events=["FATIGUE_DROWSY"]), (DROWSY, []))
         self.assertEqual(step(typed, 4.0, SND_WARNING, events=["VATS"]), (DROWSY, []))
@@ -446,9 +452,12 @@ class FwPure(unittest.TestCase):
         self.assertEqual(len(drowsy), 4)
         self.assertTrue(all(2700 <= f <= 3000 for f in drowsy), drowsy)
         self.assertTrue(drowsy[0] > drowsy[1] < drowsy[2] > drowsy[3], drowsy)
-        # no face: a low slow pulse around 1 kHz (a falling glide)
-        (f0, f1, ms), = [n for n in self.notes(NO_FACE) if n[0]]
-        self.assertTrue(900 <= f1 < f0 <= 1150 and ms == 450, (f0, f1, ms))
+        # no face: a soft falling two-note figure (A6, F#6) every 5 s, below the urgent band (2.6-3.9 kHz)
+        nf = self.notes(NO_FACE)
+        self.assertEqual([n for n in nf if n[0]], [(1760, 1760, 200), (1480, 1480, 200)])
+        self.assertEqual(sum(ms for _, _, ms in nf), 5000)
+        self.assertEqual(self.lib.buzzer_tone_levels(NO_FACE), 1)          # one level: it never escalates
+        self.assertEqual(self.pips(NO_FACE_ONCE), self.pips(NO_FACE))
         # unsafe behaviour: three descending pips
         unsafe = self.pips(UNSAFE)
         self.assertEqual(len(unsafe), 3)
@@ -485,7 +494,7 @@ class FwPure(unittest.TestCase):
         self.assertEqual(len(set(contours)), len(kinds))
 
     def test_passive_warnings_rise_in_pitch_while_they_last(self):
-        for sound in (DISTRACTION, DROWSY, NO_FACE, UNSAFE):
+        for sound in (DISTRACTION, DROWSY, UNSAFE):
             with self.subTest(sound=sound):
                 self.assertEqual(self.lib.buzzer_tone_levels(sound), 3)
                 self.assertEqual(self.lib.buzzer_tone_level_ms(sound), WARNING_STEP_MS)
@@ -499,7 +508,7 @@ class FwPure(unittest.TestCase):
                 self.assertLess(np.mean(self.centres(sound, 0)), np.mean(self.centres(sound, 1)))
                 self.assertLess(np.mean(self.centres(sound, 1)), np.mean(self.centres(sound, 2)))
                 # the one-shot advisory is the first level, once
-                once = {DISTRACTION: DISTRACTION_ONCE, DROWSY: DROWSY_ONCE, NO_FACE: NO_FACE_ONCE, UNSAFE: UNSAFE_ONCE}[sound]
+                once = {DISTRACTION: DISTRACTION_ONCE, DROWSY: DROWSY_ONCE, UNSAFE: UNSAFE_ONCE}[sound]
                 self.assertEqual(self.lib.buzzer_tone_levels(once), 1)
                 self.assertEqual(self.pips(once), self.pips(sound, 0))
 
@@ -537,7 +546,7 @@ class FwPure(unittest.TestCase):
         self.assertTrue(contains(self.notes(TAG_ACK)))
         for level in range(4):                                # the eyes-closed escalation, level by level
             self.assertTrue(contains(self.notes(DROWSY_CRITICAL, level)), level)
-        for sound in (DISTRACTION, DROWSY, NO_FACE, UNSAFE):  # and each warning at its top level
+        for sound in (DISTRACTION, DROWSY, UNSAFE):           # and each escalating warning at its top level
             self.assertTrue(contains(self.notes(sound, 2)[:-1]), sound)
         total = self.lib.buzzer_tone_ms(TEST_TYPES)
         self.assertLess(total, 25_000)
@@ -551,8 +560,8 @@ class FwPure(unittest.TestCase):
         self.assertEqual(set(self.pips(CRITICAL, 0)) | set(self.pips(CRITICAL, 3)) <= set(f for f, _, _ in tier), True)
 
     def test_passive_glide_is_linear(self):
-        hz, _ = self.tones(NO_FACE, 800, loop=True)
-        (f0, f1, ms), = [n for n in self.notes(NO_FACE) if n[0]]
+        hz, _ = self.tones(CHIME, 800)
+        (f0, f1, ms), = [n for n in self.notes(CHIME) if n[0]]
         expected = [f0 - (f0 - f1) * t // ms for t in range(0, ms, TICK)]   # C integer division (towards zero) of a falling glide
         self.assertEqual(hz[:ms // TICK].tolist(), expected)
         self.assertFalse(hz[ms // TICK:].any())
@@ -691,13 +700,16 @@ class BluetoothSounds(unittest.TestCase):
                 [self.lib.alert_sounds_phone_once(ctypes.byref(o), s) for s in once[:n]])
 
     def test_phone_sounds_are_the_same_in_both_modes(self):
-        SND_NONE, SND_WARNING, SND_CRITICAL = 0, 2, 3
-        GLANCE_, DROWSY_, WAKE_, PHONE_, CHIME_ = 1, 2, 3, 4, 5
+        SND_NONE, SND_WARNING, SND_CRITICAL, SND_NO_FACE = 0, 2, 3, 4
+        GLANCE_, DROWSY_, WAKE_, PHONE_, CHIME_, NO_FACE_ = 1, 2, 3, 4, 5, 6
         script = [
             ((1.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, [])),
             ((1.1, SND_WARNING, 0, []), (GLANCE_, [])),
             ((1.2, SND_NONE, 0, []), (0, [])),
-            ((2.0, SND_WARNING, 0, ["FACE_LOST"]), (GLANCE_, [])),
+            ((1.5, SND_NO_FACE, 0, ["FACE_LOST"]), (NO_FACE_, [])),     # the no-face alert: its own phone sound
+            ((1.6, SND_NO_FACE, 0, []), (NO_FACE_, [])),
+            ((1.8, SND_NONE, 0, []), (0, [])),
+            ((2.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, [])),
             ((2.5, SND_WARNING, 0, ["VATS"]), (GLANCE_, [])),
             ((2.9, SND_NONE, 0, []), (0, [])),
             ((3.0, SND_WARNING, 0, ["FATIGUE_DROWSY"]), (DROWSY_, [])),

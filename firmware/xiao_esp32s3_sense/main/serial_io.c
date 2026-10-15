@@ -234,7 +234,6 @@ static const char *QUALITY[] = {"TRACKING", "HEAD_ONLY", "LOST"};
 static const char *MODE[] = {"VALID", "HEAD", "LOOK_BACK", "NONE"};
 static const char *CAL[] = {"NONE", "PROVISIONAL", "CALIBRATED", "LOW_CONFIDENCE"};
 static const char *LEVEL[] = {"ALERT", "EARLY", "DROWSY", "SEVERE"};
-static const char *SOUND[] = {"none", "chime", "warning", "critical"};
 
 /* ---- the per-frame line: formatted without printf's software-double %f (~5 ms a line on the
  * ESP32-S3) and queued for a writer task, so the back end never waits for the USB port or for the
@@ -351,7 +350,7 @@ void serial_io_print_frame(const dms_output_t *o, const dms_config_t *cfg, const
     j_str(&b, ",\"fatigue\":["); j_num(&b, o->fatigue_score, 0); j_str(&b, ",\""); j_str(&b, LEVEL[o->fatigue_level & 3]);
     j_str(&b, "\","); j_int(&b, o->fatigue_active);
     j_str(&b, "],\"speed\":["); j_num(&b, o->speed_kmh, 1); j_str(&b, ","); j_int(&b, o->speed_known);
-    j_str(&b, "],\"sensor_mode\":\"camera_only\",\"sound\":\""); j_str(&b, SOUND[o->sound & 3]);
+    j_str(&b, "],\"sensor_mode\":\"camera_only\",\"sound\":\""); j_str(&b, DMS_SOUND_NAMES[(unsigned)o->sound < (unsigned)DMS_SOUND_COUNT ? o->sound : 0]);
     j_str(&b, "\",\"crit\":"); j_int(&b, o->critical_level);
     j_str(&b, ",\"temp\":"); j_num(&b, x->temp_c, 1);
     j_str(&b, "}");

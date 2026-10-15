@@ -27,7 +27,8 @@ typedef enum {
     SOUND_DROWSY,            /* drowsy (tier 2): staccato 4 x (70 on / 60 off), 500 ms between sets */
     SOUND_DROWSY_CRITICAL,   /* eyes closed / unresponsive (tier 3): the staccato, the pause shrinking
                                 500 -> 300 -> 150 -> 60 ms every BUZZER_CRITICAL_STEP_MS */
-    SOUND_NO_FACE,           /* tracking lost: long slow pulse 450 on / 350 off, continuous */
+    SOUND_NO_FACE,           /* no face (the engine's no_face sound, both sound modes): two beeps 200 on / 200 off /
+                                200 on, 4.4 s between sets (every 5 s), continuous */
     SOUND_UNSAFE,            /* unsafe behaviour (phone use): triple pip 3 x (100 on / 100 off), 1.5 s between sets */
     /* ... and one set of each as a one-shot (tier-1 advisories of that type): */
     SOUND_DISTRACTION_ONCE,

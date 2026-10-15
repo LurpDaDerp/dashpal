@@ -9,19 +9,20 @@
  * wider and irregular pitch movement and more repetitions; IEC 60601-1-8 alarm melodies use the
  * same cues.  So:
  *   - the urgent sounds sit highest (drowsy 2.7-3.3 kHz, eyes closed 2.6-3.9 kHz) and the calm
- *     ones lowest (no face ~1 kHz: quieter off resonance, a device state, not an intervention);
- *   - every tier-2 warning steps up in pitch the longer it lasts (BUZZER_WARNING_STEP_MS) with its
- *     rhythm unchanged, and the tier-3 sound gets faster AND higher, its pips turning into rising
- *     chirps (the "whoop" of a siren);
+ *     ones lower (no face 1.5-1.8 kHz: below the urgent band, it can last minutes);
+ *   - every typed tier-2 warning except no face steps up in pitch the longer it lasts
+ *     (BUZZER_WARNING_STEP_MS) with its rhythm unchanged, and the tier-3 sound gets faster AND higher,
+ *     its pips turning into rising chirps (the "whoop" of a siren);
  *   - each kind of alert has its own contour, so it is recognisable without looking: looking away
  *     a rising pair ("hey, up"), drowsy a jittery hi-lo staccato, eyes closed a wide two-tone siren,
- *     no face a falling low "boop", phone use three descending pips ("no-no-no"), detection ready a
+ *     no face a soft falling two-note figure, phone use three descending pips ("no-no-no"), detection ready a
  *     major chord upwards, boot one short blip, identify a rising four-note figure repeated, paired a
  *     rising triad, a button press two soft low ticks.
  * The rhythms (on / off timing) are the active buzzer's (buzzer_pattern.c) wherever the owner
  * specified one: looking away 100 on / 100 off / 100 on, 1.5 s between sets; drowsy 4 x (70 on /
  * 60 off), 500 ms between sets; eyes closed the drowsy staccato with the pause shrinking 500 -> 300
- * -> 150 -> 60 ms every 2 s; no face 450 on / 350 off; phone 3 x (100 / 100), 1.5 s between sets;
+ * -> 150 -> 60 ms every 2 s; no face 200 on / 200 off / 200 on every 5 s (both sound modes); phone
+ * 3 x (100 / 100), 1.5 s between sets;
  * detection ready 80 / 80 / 80 / 80 / 400; the tier sounds and the tier "beep" test too.
  *
  *   sound                  level 0 (Hz, ms)                               escalation
@@ -30,7 +31,7 @@
  *                          the last rest 500
  *   eyes closed /          2800 / 3300 alternating staccato, pause 500    2900/3400 pause 300; chirps 2600->3600
  *     unresponsive                                                        pause 150; chirps 2800->3900 pause 60 (every 2 s)
- *   no face                1100->950 glide 450, rest 350                  1300->1100, then 1600->1350 (every 4 s)
+ *   no face                1760 200, rest 200, 1480 200, rest 4400        none (A6 F#6; both sound modes)
  *   unsafe (phone)         2900 100, 2500 100, 2100 100 (rests 100),      3100/2700/2300, then 3300/2900/2500
  *                          rest 1500                                      (every 4 s)
  *   detection ready        2093 80, rest 80, 2637 80, rest 80, 3136 400   (C7 E7 G7)
@@ -100,9 +101,8 @@ static const tone_note_t N_DCRIT0[] = STACCATO(2800, 3300, 500);
 static const tone_note_t N_DCRIT1[] = STACCATO(2900, 3400, 300);
 static const tone_note_t N_DCRIT2[] = CHIRPS(2600, 3600, 150);
 static const tone_note_t N_DCRIT3[] = CHIRPS(2800, 3900, 60);
-static const tone_note_t N_NOFACE0[] = {G(1100, 950, 450), R(350)};
-static const tone_note_t N_NOFACE1[] = {G(1300, 1100, 450), R(350)};
-static const tone_note_t N_NOFACE2[] = {G(1600, 1350, 450), R(350)};
+static const tone_note_t N_NOFACE[] = {T(1760, 200), R(200), T(1480, 200), R(4400)};
+static const tone_note_t N_NOFACE_TEST[] = {T(1760, 200), R(200), T(1480, 200)};   /* one burst for the "beep" test */
 static const tone_note_t N_UNSAFE0[] = {T(2900, 100), R(100), T(2500, 100), R(100), T(2100, 100), R(1500)};
 static const tone_note_t N_UNSAFE1[] = {T(3100, 100), R(100), T(2700, 100), R(100), T(2300, 100), R(1500)};
 static const tone_note_t N_UNSAFE2[] = {T(3300, 100), R(100), T(2900, 100), R(100), T(2500, 100), R(1500)};
@@ -128,7 +128,7 @@ static const phrase_t P_TEST_TYPES[] = {
     PH(N_DIST0, 1), PH(N_DIST2, 1),
     PH(N_DROWSY0, 1), PH(N_DROWSY2, 1), PH(N_REST500, 1),
     PH(N_DCRIT0, 1), PH(N_DCRIT1, 1), PH(N_DCRIT2, 1), PH(N_DCRIT3, 1), PH(N_REST1000, 1),
-    PH(N_NOFACE0, 2), PH(N_NOFACE2, 1), PH(N_REST700, 1),
+    PH(N_NOFACE_TEST, 1), PH(N_REST1000, 1),
     PH(N_UNSAFE0, 1), PH(N_UNSAFE2, 1),
     PH(N_READY, 1), PH(N_REST1000, 1),
     PH(N_TAG_ACK, 1), PH(N_REST600, 1),
@@ -144,7 +144,7 @@ static const pass_t L_TEST[] = {{P_TEST, N(P_TEST)}};
 static const pass_t L_DIST[] = {PASS1(N_DIST0), PASS1(N_DIST1), PASS1(N_DIST2)};
 static const pass_t L_DROWSY[] = {PASS1(N_DROWSY0), PASS1(N_DROWSY1), PASS1(N_DROWSY2)};
 static const pass_t L_DCRIT[] = {PASS1(N_DCRIT0), PASS1(N_DCRIT1), PASS1(N_DCRIT2), PASS1(N_DCRIT3)};
-static const pass_t L_NOFACE[] = {PASS1(N_NOFACE0), PASS1(N_NOFACE1), PASS1(N_NOFACE2)};
+static const pass_t L_NOFACE[] = {PASS1(N_NOFACE)};
 static const pass_t L_UNSAFE[] = {PASS1(N_UNSAFE0), PASS1(N_UNSAFE1), PASS1(N_UNSAFE2)};
 static const pass_t L_READY[] = {PASS1(N_READY)};
 static const pass_t L_IDENTIFY[] = {{(const phrase_t[]){PH(N_IDENTIFY, 3), PH(N_IDENTIFY_LAST, 1)}, 2}};
@@ -164,7 +164,7 @@ static const tone_sound_t SOUNDS[SOUND_COUNT] = {
     [SOUND_DISTRACTION] = ESC(L_DIST, BUZZER_WARNING_STEP_MS),
     [SOUND_DROWSY] = ESC(L_DROWSY, BUZZER_WARNING_STEP_MS),
     [SOUND_DROWSY_CRITICAL] = ESC(L_DCRIT, BUZZER_CRITICAL_STEP_MS),
-    [SOUND_NO_FACE] = ESC(L_NOFACE, BUZZER_WARNING_STEP_MS),
+    [SOUND_NO_FACE] = ONE(L_NOFACE),
     [SOUND_UNSAFE] = ESC(L_UNSAFE, BUZZER_WARNING_STEP_MS),
     /* an advisory: one set at the first level */
     [SOUND_DISTRACTION_ONCE] = ONE(L_DIST),

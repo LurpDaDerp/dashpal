@@ -326,7 +326,7 @@ class DriverScreen:
             self.asleep = False
         if self.distraction:
             on_road = self.category_of(f.zone) == "on_road"
-            if f.sound in ("warning", "critical") and not on_road and not self.asleep:
+            if f.sound in ("warning", "critical", "no_face") and not on_road and not self.asleep:
                 self.distraction_t = t   # the buzzer still sounds for it
                 if f.sound == "critical":
                     self.distraction = CRITICAL
