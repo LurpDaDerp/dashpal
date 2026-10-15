@@ -128,6 +128,7 @@ otherwise; phones B and C are not. A generic BLE tool (nRF Connect) on phone C a
 | claim left by a killed app | `ble pair`; B stops at the question; swipe RoadWise away; start setup on B again at once | record how long until `claim` returns to -1 (log: `phone disconnected (conn N, ...)`) and whether the second attempt pairs or says another phone is setting up; 5 presses of BOOT clear the claim |
 | iOS pairing dialog left alone | `ble pair`; B (iOS) answers yes and leaves the system "Pair" dialog untouched for 60 s | the app gives up; `claim` returns to -1 when B disconnects; a new attempt pairs |
 | repeat pairing | on iOS: Settings › Bluetooth › DashPal-XXXX › Forget This Device; `ble pair`; set up again in RoadWise | one paired chime, `bonds` unchanged, the phone works again |
+| Android with an old OS bond | an Android phone paired, then the dashcam forgets it (10 presses, or `ble unpair` then `ble pair`) while the phone keeps its bond in Android's Bluetooth settings; set it up again in RoadWise | it pairs with one paired chime; the log's `identify 0x01: ok` conn equals the `(new bond)` conn, with no `bond refused (no setup claim)` line. A refused bond here is a release blocker |
 | bond store full | with 4 bonds and A connected: `ble pair`; (1) bond from nRF Connect on C without identify; (2) set up B in RoadWise | (1) C's pairing fails at the pairing request and no bond is deleted (no `bond store full` line in the log, `bonds` still 4); (2) the log shows `bond store full: deleting the oldest bond of a phone that is not connected`, B pairs, `bonds` stays 4, A is still paired |
 | bond count | after A and B are paired | `ble`: `bonds` 2; every STATUS carries `bond_count` 2 |
 
@@ -144,7 +145,8 @@ With A and B paired and A connected:
    with no second `pairing window OPEN` line (the window is already open); A disconnects; `ble`:
    `bonds` 0, `window_open` 1, `window_left_s` about 120 (the wipe restarts the 120 s). A and B each
    show "needs pairing again" in RoadWise when they next connect.
-3. Set A up again: it pairs in the open window.
+3. Set A up again: it pairs in the open window (if A is an Android phone that kept its bond, this
+   is also the "Android with an old OS bond" row of 1b).
 4. Never by accident: 1 press (tag), 5 presses (pairing window) and a 3-s hold (recalibrate), each 5
    times: `bonds` never changes.
 
