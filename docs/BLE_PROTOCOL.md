@@ -8,7 +8,7 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   `src/dashcam/__fixtures__/ble_vectors.json`. Both codecs encode and decode every vector.
 - Firmware codec: `firmware/xiao_esp32s3_sense/main/ble_proto.c` (pure C99).
 - Firmware link logic: `main/ble_link.c` (pure C99: routing, lease, acknowledgements, event ring,
-  pairing window, authorization timers). The NimBLE glue is `main/ble_gatt.c`.
+  pairing window, setup claim, authorization timers). The NimBLE glue is `main/ble_gatt.c`.
 - Host simulator: `firmware/host/ble_sim.c` (section 9).
 
 ## 1. Why the design looks like this
@@ -26,6 +26,11 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   dashcam keeps the last 256 in a ring and replays them after a reconnect. The phone persists an
   event before it acknowledges it and de-duplicates on `(dashcam_id, boot_id, seq)`.
 - **Every frame is 20 bytes or less**, so the protocol works at the default ATT MTU of 23.
+- **Only the phone that made the dashcam beep can pair, and one pairing window admits one phone.**
+  Pairing is "Just Works" (the dashcam has no display or keypad), so the dashcam itself decides who
+  may bond: the link that wrote `IDENTIFY 0x01` holds the setup claim, a new bond is accepted only
+  on that link, and the first accepted bond closes the window. Every accepted bond plays the paired
+  chime, so the owner hears it.
 
 ## 2. GATT and advertising
 
@@ -36,8 +41,8 @@ Base UUID `d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10`.
 | DashPal service | `0001` | `d5a10001-7b3e-4c8a-9f21-0c6e5a7d2b10` | primary service; advertised while the pairing window is closed | |
 | Pairing service (no characteristics) | `00f0` | `d5a100f0-7b3e-4c8a-9f21-0c6e5a7d2b10` | primary service; advertised instead of `0001` while the window is open | |
 | `INFO` | `0002` | `d5a10002-7b3e-4c8a-9f21-0c6e5a7d2b10` | read | open |
-| `IDENTIFY` | `0003` | `d5a10003-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response | open; accepted only while the pairing window is open or on an authorized link, otherwise ATT error `0x80` |
-| `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | encrypted read and notify (an unencrypted access gets Insufficient Encryption, which makes iOS pair); an encrypted read is refused with ATT error `0x80` unless the link is authorized (a new bond made inside the window is authorized at once); subscribing needs encryption only, but frames go to authorized links only |
+| `IDENTIFY` | `0003` | `d5a10003-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response | open. From an authorized link: always accepted. From any other link: accepted only while the pairing window is open and no other link holds the setup claim (or while this link holds it); otherwise ATT error `0x80`. A `0x01` write from a link that is not authorized takes (or restarts) the setup claim |
+| `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | encrypted read and notify (an unencrypted access gets Insufficient Encryption, which makes iOS pair); an encrypted read is refused with ATT error `0x80` unless the link is authorized (a new bond accepted on the link holding the setup claim is authorized at once); subscribing needs encryption only, but frames go to authorized links only |
 | `RX` | `0005` | `d5a10005-7b3e-4c8a-9f21-0c6e5a7d2b10` | write + write without response | encrypted write; frames are dropped unless the link is authorized |
 
 Both services sit in the attribute table at all times (the table never changes shape between the
@@ -60,7 +65,7 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
 | 5-10 | `mac` | the Bluetooth identity address (public), most significant byte first |
 | 11 | `peer_bonded` | 1 if this link's peer is in the bond store |
 | 12 | `bond_count` | bonds stored (0-4) |
-| 13 | `flags` | bit 0: the pairing window is open |
+| 13 | `flags` | bit 0: the pairing window is open; bit 1: another link holds the setup claim (a phone is setting this dashcam up) |
 
 - `dashcam_id` (the phone's key for this dashcam) is the lowercase hex of `mac`, 12 characters.
 - The advertised name is `DashPal-XXXX`: the last 2 bytes of the same address, uppercase hex.
@@ -84,27 +89,42 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   stored, so its private addresses resolve).
 - A link is **authorized** when it is encrypted, bonded, and its peer identity address is in the
   bond store. Only authorized links get frames, the lease or commands.
-- A link that is not authorized 2 s after it connected is disconnected. Exception: a link that
-  connected while the pairing window was open gets 30 s (time to bond), as long as the window stays
-  open.
-- A new bond made while the window is closed is deleted and the link is disconnected.
-- Repeat pairing (the phone lost its keys) is allowed only inside the window: the old bond is
-  deleted and the pairing retried. Outside the window the repeat request is ignored, so the phone
-  fails encryption and the app shows "needs pairing again".
-- Bond store full during a pairing inside the window: the oldest bond whose peer is not connected is
-  deleted first.
-- Every successful new bond plays the paired chime and the pairing LED pattern on the dashcam
-  itself, so the owner hears any new pairing.
+- **Setup claim.** While the pairing window is open, the first link that is not authorized and
+  writes `IDENTIFY 0x01` holds the setup claim. While another link holds it, `IDENTIFY` from any
+  other link that is not authorized gets ATT `0x80` and makes no sound. Writing `0x01` again
+  restarts the claim. The claim ends when that link disconnects or becomes authorized, when its bond
+  is accepted, 180 s after its last `IDENTIFY 0x01`, or whenever the window is opened or explicitly
+  closed. A window that times out does not end a claim that is already held.
+- **A new bond is accepted only on the link holding the setup claim.** Any other new bond (outside
+  the window, with no identify, or on another link) is deleted and the link disconnected.
+- **The first accepted bond closes the pairing window**, so one window admits one phone.
+- A link that is not authorized is disconnected:
+  - if it holds the setup claim, when the claim ends;
+  - otherwise, if it connected while the window was open, 30 s after connecting (time to
+    identify), as long as the window stays open;
+  - otherwise, 2 s after connecting.
+- Repeat pairing (the phone lost its keys) is allowed only on the link holding the setup claim: the
+  old bond is deleted and the pairing retried. Otherwise the request is ignored, so the phone fails
+  encryption and the app shows "needs pairing again".
+- Bond store full: a pairing request from a link without the setup claim is refused before any key
+  is exchanged. For the claiming link, the oldest bond whose peer is not connected is deleted first.
+- Every accepted bond plays the paired chime and the pairing LED pattern on the dashcam itself, so
+  the owner hears any new pairing.
+- Just Works authenticates neither side: a relay present during the owner's setup is not detected.
 - After encryption the firmware asks for interval 15-30 ms, latency 0, supervision timeout 6 s, and
   MTU 247. It logs what it actually got (`ble` console command).
 
 ### Pairing window
 
 - Zero bonds: open for the first 10 minutes after each boot.
-- Otherwise it opens for 120 s on: 5 presses of the BOOT button (section 8), the `ble pair` console
-  command, or COMMAND 3 from an authorized phone ("Add another phone").
-- While open: the pairing service UUID is advertised, `IDENTIFY` writes are accepted from anyone,
-  and new bonds are accepted.
+- Otherwise it opens for 120 s on: 5 presses of the BOOT button (section 8), 10 presses (after
+  every bond is deleted), the `ble pair` console command, or COMMAND 3 from an authorized phone
+  ("Add another phone").
+- Opening it (again) ends any setup claim.
+- It closes when the time is up or at the first accepted bond, whichever comes first.
+- While open, the pairing service UUID is advertised. `IDENTIFY` from a link that is not authorized
+  is accepted unless another link holds the setup claim, and one new bond is accepted from the link
+  holding the claim.
 
 ## 3. Framing
 
@@ -246,14 +266,15 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   |---|---|---|
   | 1 | identify | identify melody + LED pattern, ~3 s |
   | 2 | recalibrate | restarts the road-centre calibration |
-  | 3 | open pairing window | opens the window for 120 s |
+  | 3 | open pairing window | opens the window for 120 s (until one new phone pairs); ends any setup claim |
   | 4 | forget me | deletes this peer's bond, then disconnects |
   | 5 | pair confirm | plays the paired chime unless the bond chime played in the last 10 s, then sends PAIRED |
   | 6 | test sound | `arg` = ALERT sound 1-5, played on the buzzer (ignored while an alert sounds) |
   | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0` |
 
   Unknown `op` values and COMMAND 6 with `arg` outside 1-5 are ignored and counted.
-- The `IDENTIFY` characteristic takes 1 byte, `0x01` = identify (other values are ignored).
+- The `IDENTIFY` characteristic takes 1 byte, `0x01` = identify (other values are ignored, but a
+  link that is refused gets ATT `0x80` whatever the value; see section 2).
 
 ## 4. Connection sequence (phone)
 
@@ -268,6 +289,11 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
 5. On HELLO: TIME_PING x3 (100 ms apart); **RESUME after the 3 echoes or 500 ms**, whichever comes
    first; then STATE at least every second.
 6. TIME_PING x3 again every 10 minutes.
+
+Setup (a new phone, while the window is open): read INFO; if `flags` bit 1 is set, another phone is
+setting the dashcam up: do not write `IDENTIFY`. Otherwise `IDENTIFY 0x01`; ask the driver whether
+the dashcam beeps; bond on **the same connection** within 180 s of the identify; then COMMAND 7,
+COMMAND 5, PAIRED.
 
 ## 5. Dashcam behaviour (`ble_link.c`)
 
@@ -365,8 +391,9 @@ requested. Inside it the alert may change sound, tier or level.
 
 - BOOT button: a press sequence starts at the first press. Presses at most 700 ms apart belong to the
   sequence; it ends 700 ms after the last release. 1 press = tag the last alert (acted on when the
-  sequence ends). 5 or more presses within 3 s of the first press = open the pairing window. 2-4
-  presses = nothing. Holding 3 s recalibrates (and ends the sequence).
+  sequence ends). 5 or more presses within 3 s of the first press = open the pairing window. 10 or
+  more presses within 6 s of the first press = delete every bond, disconnect every phone, then open
+  the pairing window. 2-4 presses = nothing. Holding 3 s recalibrates (and ends the sequence).
 - Console: `ble` (status JSON), `ble pair` (open the window), `ble unpair` (delete every bond),
   `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`).
 - Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500).
@@ -406,7 +433,8 @@ Input (numbers decimal unless named hex):
 | `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated and bit 6 live are taken; the others are the link's own) |
 | `MUTE 0\|1` | mute / unmute |
 | `PAIRWIN 0\|1` | open (120 s) / close the pairing window |
-| `BOND <conn>` | a pairing completed on that link (accepted inside the window: the link becomes authorized) |
+| `ID <conn> <value>` | an `IDENTIFY` write (value decimal); answered `ID <conn> ok\|busy\|closed` (ok = accepted; busy and closed = ATT `0x80`) |
+| `BOND <conn>` | a pairing completed on that link (accepted only on the link holding the setup claim: the link becomes authorized, the chime plays and the window closes) |
 | `BLOCK <conn> 0\|1` | 1: notifies to that phone fail (as with ENOMEM) until `BLOCK <conn> 0` |
 | `CTXQ` | print the engine context |
 | `Q` | quit |
@@ -420,8 +448,10 @@ Output:
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
 | `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify) |
 | `STOP` | the buzzer's continuous sound is no longer audible |
-| `TERM <conn> auth\|unpair\|forget` | the dashcam disconnects that link: not authorized in time / a bond made outside the window (deleted) / COMMAND 4 (bond deleted) |
+| `TERM <conn> auth\|unpair\|forget` | the dashcam disconnects that link: not authorized in time / a new bond without the setup claim (deleted) / COMMAND 4 (bond deleted) |
 | `WINDOW 1\|0` | the pairing window opened / closed |
+| `ID <conn> ok\|busy\|closed` | the answer to `ID` (printed after the identify sound's `PLAY once 7`, if any) |
+| `CLAIM <conn>\|-` | the setup claim changed holder / ended (printed after the line that changed it, before its `TX` lines) |
 | `CMD recalibrate <conn>` | COMMAND 2 reached the engine |
 | `CTX <speed_kmh\|nan> <local_min\|nan>` | the answer to `CTXQ` |
 | `ERR <msg>` | a malformed input line |
