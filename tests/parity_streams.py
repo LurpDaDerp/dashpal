@@ -736,6 +736,21 @@ def build_short_mouth_opening() -> Stream:
     return _stream(d)
 
 
+def build_covered_yawn(hold_s: float = 2.5, talking: bool = False) -> Stream:
+    """The covered (hand-over-mouth) yawn proxy: the head tilts back 15 deg past its calibrated pitch, the eyes stay on
+    the road and squint to openness 0.4, and the mouth (behind the hand) never reads open: held >= 2 s it is half a
+    yawn (YAWN value 0.5 detail "covered").  talking: the same pose while the mouth moves (opens past the yawn ratio
+    several times a second), which resets the hold."""
+
+    d = calibrated_driver(fps=30)
+    if talking:
+        d.talk(hold_s, head=(0.0, 15.0), openness=0.4)
+    else:
+        d.hold(hold_s, head=(0.0, 15.0), openness=0.4)
+    d.road(3)
+    return _stream(d)
+
+
 def build_nod(openness: float) -> Stream:
     d = calibrated_driver(fps=30)
     d.nod(depth=22.0, openness=openness, low_s=0.6)
@@ -1187,6 +1202,9 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("low_rate_closures", build_low_rate_closures()),
         ("yawn_talk_laugh", build_yawn_talk_laugh()),
         ("short_mouth", build_short_mouth_opening()),
+        ("covered_yawn", build_covered_yawn(2.5)),
+        ("covered_yawn_1.9", build_covered_yawn(1.9)),
+        ("covered_yawn_talking", build_covered_yawn(4.0, talking=True)),
         ("nod_0.4", build_nod(0.4)),
         ("nod_0.02", build_nod(0.02)),
         ("slow_look_down", build_slow_look_down()),

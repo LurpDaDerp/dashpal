@@ -406,6 +406,19 @@ class TestDrowsiness(unittest.TestCase):
         core, outs = run(ps.build_short_mouth_opening().frames)
         self.assertEqual(events(outs, "YAWN"), [])
 
+    def test_covered_yawn(self):
+        """Hand over the mouth (proxy): head back >= 10 deg, eyes squinting to 0.2-0.6, mouth not reading open, held
+        >= 2 s -> half a yawn, detail "covered", logged only (it feeds the fatigue score's yawn row)."""
+        core, outs = run(ps.build_covered_yawn(2.5).frames)
+        y = events(outs, "YAWN")
+        self.assertEqual([(e.value, e.detail, e.audible, e.tier) for e in y], [(0.5, "covered", False, 0)])
+        self.assertAlmostEqual(y[0].t - y[0].t_start, DmsConfig().drowsiness.half_yawn_hold_s, delta=1.5 / 30)
+        self.assertEqual(max(o.yawns_15min for o in outs), 0.5)
+        _, outs = run(ps.build_covered_yawn(1.9).frames)                  # held 1.9 s: nothing
+        self.assertEqual(events(outs, "YAWN"), [])
+        _, outs = run(ps.build_covered_yawn(4.0, talking=True).frames)    # the same pose while talking: nothing
+        self.assertEqual(events(outs, "YAWN"), [])
+
     def test_head_nod(self):
         core, outs = run(ps.build_nod(openness=0.4).frames)
         self.assertEqual(len(events(outs, "HEAD_NOD")), 1)
