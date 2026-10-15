@@ -95,7 +95,7 @@ typedef struct {
     double closure_s, perclos, blink_rate_pm, yawns_15min;
     double fatigue_score;
     int fatigue_level, fatigue_active;  /* dms_fatigue_level_t */
-    int sound;                        /* DMS_SOUND_NONE / _WARNING / _CRITICAL: the continuous pattern */
+    int sound;                        /* DMS_SOUND_NONE / _WARNING / _CRITICAL / _NO_FACE: the continuous pattern */
     int chime;                        /* 1: play the advisory chime once, now */
     int critical_level;               /* 0..critical_levels-1: louder every 2 s */
     int n_events;

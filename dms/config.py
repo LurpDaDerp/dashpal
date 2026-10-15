@@ -147,8 +147,14 @@ class QualityConfig:
     lost_turn_yaw_deg: float = 35.0        # ... with the head already this far from its resting pose, is a look back
     lost_turn_max_s: float = 8.0           # a look-back lasts at most this long; after it the loss counts as occlusion
     occlusion_notice_s: float = 10.0       # no usable face this long at speed -> MONITORING_LIMITED (Euro NCAP 10 s)
-    face_lost_arm_s: float = 5.0           # a face tracked this long (with a road centre) arms FACE_LOST ...
-    face_lost_s: float = 4.0               # ... which fires when that face is then gone this long (turned around, left the view)
+    face_lost_arm_s: float = 5.0           # a face in view this long arms the no-face rule (no road centre needed; kept until
+                                           # the engine resets) ...
+    face_lost_s: float = 4.0               # ... which logs FACE_LOST once the face has then been out of view this long (turned
+                                           # around, slumped, left the seat, the camera knocked)
+    face_back_s: float = 1.0               # an absence ends once the face has been back in view this long (one in-view frame
+                                           # is flicker: a hand, glare)
+    face_unseen_arm_s: float = 30.0        # the car known moving this long in total since the reset arms the no-face rule for
+                                           # a face never seen (the camera aimed wrong, the driver out of frame)
 
 
 @dataclass
@@ -346,7 +352,8 @@ class DistractionConfig:
     phone_repeat_s: float = 600.0
     handheld_repeat_s: float = 60.0        # PHONE_HANDHELD (the device's behaviour model): logged at most once in this; it
                                            # sounds like any advisory (silent in the warm-up / before ready, alerts.advisory_repeat_s)
-    unresponsive_s: float = 5.0            # D4: no forward-road gaze this long after a distraction warning (D1 / D2 / FACE_LOST) ...
+    unresponsive_s: float = 5.0            # D4: no forward-road gaze this long after a distraction warning (D1 / D2; also the
+                                           # slump escalation's 4 + 5 s of absence) ...
     unresponsive_return_s: float = 2.0     # ... a return to the road at least this long cancels it (Euro NCAP: a return of
                                            # >= 2 s ends a glance sequence; shorter returns between looks away do not)
     repeat_count: int = 3                  # anti-annoyance 8: this many Tier-2 distraction warnings ...
@@ -497,13 +504,16 @@ class AlertConfig:
     """Spec "Alert policy" and "Anti-annoyance rules"."""
 
     warning_beeps_s: float = 3.0           # a fatigue warning plays its two-tone pattern this long
-    warning_max_s: float = 10.0            # a distraction warning (D1 / D2 / FACE_LOST) sounds at most this long (D4 unaffected)
+    warning_max_s: float = 10.0            # a distraction warning (D1 / D2) sounds at most this long (D4 unaffected)
     critical_step_s: float = 2.0           # Tier 3 gets louder every this ...
     critical_levels: int = 4               # ... over this many steps
     critical_clear_s: float = 1.0          # Tier 3 stops after eyes open + on-road this long ...
     face_gone_stop_s: float = 30.0         # ... or (logged: CRITICAL_STAND_DOWN) once the face has been gone this long with the
                                            # speed unknown or known below context.stationary_kmh the whole time (the driver
-                                           # left the car); a known speed at or above it during the absence keeps it sounding
+                                           # left the car); a known speed at or above it during the absence keeps it sounding.
+                                           # For a critical started with the face in view, or a slump escalation
+    no_face_restart_s: float = 5.0         # the no-face sound, once stopped, starts again no sooner than this
+    no_face_unknown_s: float = 3.0         # "moving" for the no-face rule ends after the speed has been unknown this long
     advisory_repeat_s: float = 600.0       # Tier 1: at most one per type in this
     warmup_s: float = 60.0                 # first minute of a drive: only Tier 3 and D1 (zones widened)
     shadow_mode: bool = False              # alerts computed and logged, never sounded (validation stage 3)

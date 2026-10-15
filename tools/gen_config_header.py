@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from dms import calibration, engine, windows  # noqa: E402
-from dms.alerts import MESSAGE, EventType, tier_of  # noqa: E402
+from dms.alerts import MESSAGE, SOUND_NAMES, EventType, tier_of  # noqa: E402
 from dms.config import CATEGORIES, DRAIN_GROUPS, SECTIONS, SHAPES, UNBOUNDED, DmsConfig  # noqa: E402
 from dms.face_geometry import PROCRUSTES_BASIS, SIGNATURE_LEN, SIGNATURE_PAIRS, SIGNATURE_SCALE, TEMPLATE  # noqa: E402
 
@@ -112,7 +112,10 @@ def emit_header(cfg: DmsConfig) -> str:
           "extern const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT];",
           "extern const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT];   /* 0 log, 1 advisory, 2 warning, 3 critical */",
           "extern const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT];",
-          "enum { DMS_SOUND_NONE = 0, DMS_SOUND_CHIME = 1, DMS_SOUND_WARNING = 2, DMS_SOUND_CRITICAL = 3 };",
+          "/* the engine's continuous sound (dms_output_t.sound; dms/alerts.py SOUND_*) */",
+          "enum { " + ", ".join(f"DMS_SOUND_{n.upper()} = {i}" for i, n in enumerate(SOUND_NAMES))
+          + f", DMS_SOUND_COUNT = {len(SOUND_NAMES)} }};",
+          "extern const char *const DMS_SOUND_NAMES[DMS_SOUND_COUNT];",
           ""]
     L += [f"#define DMS_SIGNATURE_LEN {SIGNATURE_LEN}",
           f"#define DMS_PROCRUSTES_N {len(PROCRUSTES_BASIS)}",
@@ -206,7 +209,8 @@ def emit_source(cfg: DmsConfig) -> str:
     L += ["};", "const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {"]
     for e in EventType:
         L.append(f"    {cstr(MESSAGE.get(e, ''))},")
-    L += ["};", "", "const int DMS_PROCRUSTES_BASIS[DMS_PROCRUSTES_N] = {" + ", ".join(str(i) for i in PROCRUSTES_BASIS) + "};",
+    L += ["};", "const char *const DMS_SOUND_NAMES[DMS_SOUND_COUNT] = {" + ", ".join(cstr(n) for n in SOUND_NAMES) + "};"]
+    L += ["", "const int DMS_PROCRUSTES_BASIS[DMS_PROCRUSTES_N] = {" + ", ".join(str(i) for i in PROCRUSTES_BASIS) + "};",
           "const double DMS_HEAD_TEMPLATE[DMS_PROCRUSTES_N][3] = {"]
     for row in TEMPLATE:
         L.append("    {" + ", ".join(lit(v) for v in row) + "},")

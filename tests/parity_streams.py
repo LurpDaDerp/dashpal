@@ -952,6 +952,154 @@ def build_face_lost_unarmed() -> Stream:
     return _stream(d)
 
 
+# ------------------------------------------------------------------ no face (the phone's speed gates the sound)
+def _nan_speed(d: Driver) -> None:
+    for x in d.frames:
+        x.speed_kmh = math.nan
+
+
+def build_no_face_parked() -> Stream:
+    """Parked (a known 0 km/h, never calibrated): the face in view 10 s, then gone 20 s - a silent FACE_LOST."""
+    d = Driver(fps=10, speed=0.0, seed=81, noise=0.0, blinks=False)
+    d.road(10.0)
+    d.lost(20.0)
+    d.road(3.0)
+    return _stream(d)
+
+
+def build_no_face_parked_then_drives() -> Stream:
+    """The face in view 10 s at a known 0, then gone 20 s: 8 s still at 0, then 30 km/h (the car drives off)."""
+    d = Driver(fps=10, speed=0.0, seed=82, noise=0.0, blinks=False)
+    d.road(10.0)
+    d.lost(8.0, speed=0.0)
+    d.lost(12.0, speed=30.0)
+    d.road(3.0, speed=30.0)
+    return _stream(d)
+
+
+def build_no_face_speed_drop() -> Stream:
+    """An absence at 60 km/h: a 2-s dip to 5 km/h (no stop), 60 again, a 6-s dip to 5 km/h (a stop after 3 s), 60
+    again, then exactly 10.0 km/h (moving)."""
+    d = calibrated_driver(fps=10)
+    d.lost(8.0, speed=60.0)
+    d.lost(2.0, speed=5.0)
+    d.lost(6.0, speed=60.0)
+    d.lost(6.0, speed=5.0)
+    d.lost(8.0, speed=60.0)
+    d.lost(6.0, speed=10.0)
+    d.road(4.0, speed=60.0)
+    return _stream(d)
+
+
+def build_no_face_flap() -> Stream:
+    """An absence of 30 s with the speed alternating 11 / 9 km/h every second (GPS jitter at the threshold)."""
+    d = calibrated_driver(fps=10)
+    for k in range(30):
+        d.lost(1.0, speed=11.0 if k % 2 == 0 else 9.0)
+    d.road(3.0)
+    return _stream(d)
+
+
+def build_no_face_speed_valid_blips() -> Stream:
+    """An absence at 60 km/h with a single frame without a speed every 2.5 s (speed_valid dropped for one STATE),
+    then 4 s without a speed, then 60 again."""
+    d = calibrated_driver(fps=10)
+    for k in range(200):
+        d.frame(face=False, speed=math.nan if k % 25 == 12 else 60.0)
+    d.lost(4.0, speed=math.nan)
+    d.lost(6.0, speed=60.0)
+    d.road(3.0)
+    return _stream(d)
+
+
+def build_no_face_flicker() -> Stream:
+    """At 60 km/h the face is out of view 4.5 s, then one in-view frame (a hand, glare), three times, then out of
+    view 4.5 s more and back for good."""
+    d = calibrated_driver(fps=10)
+    for _ in range(3):
+        d.lost(4.5)
+        d.road(0.1)
+    d.lost(4.5)
+    d.road(3.0)
+    return _stream(d)
+
+
+def build_no_face_unseen() -> Stream:
+    """No face from the first frame (the camera aimed wrong), the speed unknown 5 s, then a known 60 km/h."""
+    d = Driver(fps=10, speed=60.0, seed=83, noise=0.0, blinks=False)
+    d.lost(5.0, speed=math.nan)
+    d.lost(40.0, speed=60.0)
+    d.road(5.0, speed=60.0)
+    return _stream(d)
+
+
+def build_glance_then_gone(speed: float = 60.0) -> Stream:
+    """A LONG_GLANCE (60 km/h; NaN: the speed unknown throughout), the face leaves the view 1 s after the warning
+    for 12 s, then comes back still looking away 3 s, then the road."""
+    d = calibrated_driver(fps=10)
+    if not math.isfinite(speed):
+        _nan_speed(d)
+    d.glance(30, -25, 4.5, speed=speed)
+    d.lost(12.0, speed=speed)
+    d.glance(30, -25, 3.0, speed=speed)
+    d.road(5.0, speed=speed)
+    return _stream(d)
+
+
+def build_glance_short_loss() -> Stream:
+    """A LONG_GLANCE at 60 km/h; the gaze stays away, the face is out of view 2.5 s around the D4 deadline, then
+    back still looking away 3 s, then the road."""
+    d = calibrated_driver(fps=10)
+    d.glance(30, -25, 7.0)
+    d.lost(2.5)
+    d.glance(30, -25, 3.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_slump_quick_drop(speed: float = 80.0) -> Stream:
+    """At ``speed`` (NaN: unknown throughout) the head drops 25 degrees in 0.3 s and the face leaves the view
+    for 15 s (a slump), then the driver faces the road."""
+    d = calibrated_driver(fps=10, speed=80.0 if not math.isfinite(speed) else speed)
+    if not math.isfinite(speed):
+        _nan_speed(d)
+    for k in range(3):
+        f = (k + 1) / 3.0
+        d.frame(0.0, -25.0 * f, head=(0.0, -25.0 * f), speed=speed)
+    d.lost(15.0, speed=speed)
+    d.road(5.0, speed=speed)
+    return _stream(d)
+
+
+def build_turn_aside_gone() -> Stream:
+    """At 80 km/h the head turns 40 degrees aside and 20 down (reaching to the back seat), then the face is out of
+    view 15 s: not a slump."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.hold(0.5, yaw_p=60.0, pitch=-20.0, head=(40.0, -20.0))
+    d.lost(15.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_microsleep_then_gone(speed: float = 80.0) -> Stream:
+    """A microsleep at ``speed`` (a critical), then the face out of view 40 s at that speed, then the road."""
+    d = calibrated_driver(fps=10, speed=speed)
+    d.closure(2.0)
+    d.lost(40.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_fatigue_hold_face_gone() -> Stream:
+    """A microsleep holds FATIGUE_DROWSY (repeats every 5 min); the face is out of view when the repeat falls due."""
+    d = calibrated_driver(fps=10)
+    d.closure(1.3)
+    d.road(290.0)
+    d.lost(20.0)
+    d.road(10.0)
+    return _stream(d)
+
+
 def build_nuisance_tag() -> Stream:
     """A LONG_GLANCE, then tag_last_alert + force_recalibration at the drive's end time, then one
     more frame (a copy of the next frame at end + 0.01 s)."""
@@ -1226,6 +1374,21 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("face_lost_0.2fps", build_face_lost(20.0, fps=0.2)),
         ("face_lost_rearm", build_face_lost_rearm()),
         ("face_lost_unarmed", build_face_lost_unarmed()),
+        ("no_face_parked", build_no_face_parked()),
+        ("no_face_parked_then_drives", build_no_face_parked_then_drives()),
+        ("no_face_speed_drop", build_no_face_speed_drop()),
+        ("no_face_flap", build_no_face_flap()),
+        ("no_face_speed_valid_blips", build_no_face_speed_valid_blips()),
+        ("no_face_flicker", build_no_face_flicker()),
+        ("no_face_unseen", build_no_face_unseen()),
+        ("glance_then_gone", build_glance_then_gone()),
+        ("glance_then_gone_nan", build_glance_then_gone(math.nan)),
+        ("glance_short_loss", build_glance_short_loss()),
+        ("slump_quick_drop", build_slump_quick_drop()),
+        ("slump_quick_drop_nan", build_slump_quick_drop(math.nan)),
+        ("turn_aside_gone", build_turn_aside_gone()),
+        ("microsleep_then_gone", build_microsleep_then_gone()),
+        ("fatigue_hold_face_gone", build_fatigue_hold_face_gone()),
         ("nuisance_tag", build_nuisance_tag()),
         ("mirror_learning", build_mirror_learning()),
         ("rhd", build_rhd()),

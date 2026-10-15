@@ -77,6 +77,8 @@ typedef struct {
         double occlusion_notice_s;
         double face_lost_arm_s;
         double face_lost_s;
+        double face_back_s;
+        double face_unseen_arm_s;
     } quality;
     struct {
         double max_dt_s;
@@ -367,6 +369,8 @@ typedef struct {
         double critical_levels;
         double critical_clear_s;
         double face_gone_stop_s;
+        double no_face_restart_s;
+        double no_face_unknown_s;
         double advisory_repeat_s;
         double warmup_s;
         double shadow_mode;
@@ -428,7 +432,9 @@ typedef enum {
 extern const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT];
 extern const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT];   /* 0 log, 1 advisory, 2 warning, 3 critical */
 extern const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT];
-enum { DMS_SOUND_NONE = 0, DMS_SOUND_CHIME = 1, DMS_SOUND_WARNING = 2, DMS_SOUND_CRITICAL = 3 };
+/* the engine's continuous sound (dms_output_t.sound; dms/alerts.py SOUND_*) */
+enum { DMS_SOUND_NONE = 0, DMS_SOUND_CHIME = 1, DMS_SOUND_WARNING = 2, DMS_SOUND_CRITICAL = 3, DMS_SOUND_NO_FACE = 4, DMS_SOUND_COUNT = 5 };
+extern const char *const DMS_SOUND_NAMES[DMS_SOUND_COUNT];
 
 #define DMS_SIGNATURE_LEN 10
 #define DMS_PROCRUSTES_N 33

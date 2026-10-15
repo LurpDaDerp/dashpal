@@ -399,16 +399,20 @@ typedef struct {
     double repeat_times[DMS_CAP_SHORT];
     int has_last_voiced, last_voiced_type;
     double last_voiced_t;
+    int nf_on;                 /* the no-face sound is on ... */
+    double nf_quiet_until;     /* ... and once it stops, cannot start again before this */
 } dms_alerts_t;
 
 typedef struct { int sound, critical_level, chime; } dms_alert_out_t;
 
 void dms_alerts_reset(dms_alerts_t *a);
 /* voices the frame's events (ev[0..n) at call time) and appends D4 / F3 / repeat / stand-down events;
- * face_gone_s: the face gone this long with no known speed >= stationary_kmh meanwhile (0: face in view) */
+ * face_gone_s: the face gone this long with no known speed >= stationary_kmh meanwhile (0: face in view);
+ * in_view: the driver's face in view on this frame; no_face: the armed no-face rule (the face out of view
+ * >= quality.face_lost_s, held through an unconfirmed return); nf_moving: "moving" for the no-face rule */
 void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, double dt, dms_evlist_t *ev, int forward_ok,
-                       int eyes_open, int warmup, int ready, double face_gone_s, const dms_context_t *ctx,
-                       dms_alert_out_t *out);
+                       int eyes_open, int warmup, int ready, double face_gone_s, int in_view, int no_face, int nf_moving,
+                       const dms_context_t *ctx, dms_alert_out_t *out);
 
 /* ------------------------------------------------------------------ zone_learning.py */
 typedef struct {
@@ -468,8 +472,15 @@ struct dms_core {
     double prev_head[3];
     double unmonitored_s, monitored_run;
     int limited_emitted;
-    double face_seen_s, face_gone_s;   /* FACE_LOST */
-    int face_lost_armed;
+    double face_seen_s, face_gone_s;   /* the no-face rule: the face in view this long / out of view in this absence */
+    double face_back_s;                /* back in view since (the absence ends at quality.face_back_s) */
+    int face_lost_armed;               /* kept until the reset */
+    int face_lost_logged, face_lost_logged_audible;   /* FACE_LOST logged in this absence / an audible one */
+    int slump, slump_logged;           /* the absence began right after closed eyes or a head dropped down / escalated */
+    int last_face_closed;              /* the eyes closed on the last frame with the face in view */
+    int nf_moving;                     /* "moving" for the no-face rules (the phone's known speed) ... */
+    double speed_unknown_s;            /* ... the speed unknown this long in a row ... */
+    double moving_s;                   /* ... and moving this long in total since the reset */
     double absent_s;                   /* the face gone this long ... */
     int absent_moving;                 /* ... and a known speed >= stationary_kmh seen meanwhile (no critical stand-down) */
     double last_handheld_t;            /* the last PHONE_HANDHELD */

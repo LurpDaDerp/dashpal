@@ -14,7 +14,16 @@ minute of driving only Tier 3 and D1 may sound.  A LONG_GLANCE within ``distract
 (30 s) of it, are logged without sound - they still arm D4 and count toward the repeat advisory
 exactly as if voiced.  If the gaze is not back on the road 5 s after a distraction warning (D4: a
 return of >= 2 s cancels it) or 3 s after a critical alert (F3), UNRESPONSIVE escalates to Tier 3.
-Three Tier-2 distraction warnings in 10 min give one Tier-1 line instead of louder beeps.  Shadow
+Three Tier-2 distraction warnings in 10 min give one Tier-1 line instead of louder beeps.
+
+No face (the engine's no-face rule): the no-face sound (SOUND_NO_FACE, two beeps every 5 s) plays while
+the face has been out of view 4 s and the car is "moving" by the phone's speed (a known 10 km/h or more,
+ended by a known stop or 3 s without a speed); once stopped it starts again no sooner than
+``alerts.no_face_restart_s``.  No tier-1 or tier-2 alert starts while the face is out of view except the
+no-face alert (FACE_LOST): the others are logged with ``audible`` off; tier 3 is never muted by this.
+While the face is out of view D4 holds (it fires on the face's return if the gaze is still off the
+road), and when the no-face sound is wanted a pending D4 and the distraction warning end (the hand-over).
+Output priority: critical, no face, warning.  Shadow
 mode computes and logs everything but never sounds.  ``Event.audible`` means "would sound" (it
 stays set in shadow mode so the validation logs count what a live device would have done).
 """
@@ -24,8 +33,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .alerts import (DISTRACTION_WARNINGS, FATIGUE_WARNINGS, LOG_ONLY, SOUND_CRITICAL, SOUND_NONE, SOUND_WARNING, Event,
-                     EventType, Tier)
+from .alerts import (DISTRACTION_WARNINGS, FATIGUE_WARNINGS, LOG_ONLY, SOUND_CRITICAL, SOUND_NO_FACE, SOUND_NONE,
+                     SOUND_WARNING, Event, EventType, Tier)
 from .config import DmsConfig
 from .context import ContextState
 from .windows import CAP_SHORT, capped_append, prune_before
@@ -36,9 +45,9 @@ WARMUP_AUDIBLE = frozenset({EventType.LONG_GLANCE, EventType.FACE_LOST, EventTyp
                             EventType.FATIGUE_SEVERE})
 # Before the initial calibration is done (CALIBRATED: detection ready) only the eyes-closed rules may sound: they
 # need no road centre, and the closure rules themselves wait for the driver's open-eye baseline
-# (the fatigue warnings here can only be the hold that follows a microsleep).
+# (the fatigue warnings here can only be the hold that follows a microsleep); FACE_LOST needs no gaze either.
 PRE_READY_AUDIBLE = frozenset({EventType.MICROSLEEP, EventType.SLEEP, EventType.UNRESPONSIVE, EventType.FATIGUE_DROWSY,
-                               EventType.FATIGUE_SEVERE})
+                               EventType.FATIGUE_SEVERE, EventType.FACE_LOST})
 
 
 @dataclass
@@ -48,11 +57,15 @@ class AlertView:
     warmup: bool
     ready: bool = True        # the initial calibration is done
     face_gone_s: float = 0.0  # the face gone this long with no known speed >= stationary_kmh meanwhile (0: face in view)
+    in_view: bool = True      # the driver's face in view on this frame (quality != LOST)
+    no_face: bool = False     # the armed no-face rule: the face out of view >= quality.face_lost_s (held through an
+                              # unconfirmed return)
+    nf_moving: bool = False   # "moving" for the no-face rule (the phone's known speed; see DmsCore)
 
 
 @dataclass
 class AlertOutput:
-    sound: int = SOUND_NONE             # the continuous pattern: none / warning / critical
+    sound: int = SOUND_NONE             # the continuous pattern: none / warning / critical / no face
     critical_level: int = 0
     chime: bool = False                 # an advisory chime to play once (after any running pattern)
     critical_active: bool = False
@@ -80,10 +93,16 @@ class AlertManager:
         self.last_advisory: dict[EventType, float] = {}
         self.repeat_times: list[float] = []
         self.last_voiced: Event | None = None
+        self.nf_on = False                    # the no-face sound is on ...
+        self.nf_quiet_until = -1e9            # ... and once it stops, cannot start again before this
 
     def _voice(self, e: Event, t: float, ctx: ContextState, view: AlertView, out: AlertOutput) -> None:
         tier = e.tier
         if tier == Tier.LOG or not e.audible or e.type in LOG_ONLY:
+            e.audible = False
+            return
+        # no tier-1 or tier-2 alert starts while the face is out of view, except the no-face alert itself
+        if not view.in_view and tier < Tier.CRITICAL and e.type != EventType.FACE_LOST:
             e.audible = False
             return
         if not view.ready and e.type not in PRE_READY_AUDIBLE:
@@ -142,8 +161,13 @@ class AlertManager:
         for e in sorted(events, key=lambda x: -int(x.tier)):
             self._voice(e, t, ctx, view, out)
 
+        # the hand-over: when the no-face sound is wanted, it replaces a pending D4 and the distraction warning
+        if view.no_face and view.nf_moving:
+            self.distraction_warning = False
+            self.d4_deadline = math.nan
         # D4: no forward-road gaze within 5 s of a distraction warning (a return of unresponsive_return_s cancels it;
-        # shorter returns between looks away do not); the car known to have stopped cancels it too
+        # shorter returns between looks away do not); the car known to have stopped cancels it too.  While the face is
+        # out of view it holds: it fires on the face's return if the gaze is still off the road.
         if math.isfinite(self.d4_deadline):
             d = self.cfg.distraction
             if ctx.stopped:
@@ -152,6 +176,8 @@ class AlertManager:
                 self.d4_return += dt
                 if self.d4_return >= d.unresponsive_return_s:
                     self.d4_deadline = math.nan
+            elif not view.in_view:
+                self.d4_return = 0.0
             else:
                 self.d4_return = 0.0
                 if t >= self.d4_deadline:
@@ -204,12 +230,23 @@ class AlertManager:
             extra.append(e)
             self._voice(e, t, ctx, view, out)
 
+        # the no-face sound: wanted while the face is out of view and the car moving; once stopped, quiet for
+        # no_face_restart_s (a sound already on is never held on by this)
+        want = view.no_face and view.nf_moving
+        if want and not self.nf_on and t < self.nf_quiet_until:
+            want = False
+        if self.nf_on and not want:
+            self.nf_quiet_until = t + a.no_face_restart_s
+        self.nf_on = want
+
         out.critical_active = self.critical
         # a distraction warning sounds at most warning_max_s (D4 keeps its own deadline)
         out.warning_active = (self.distraction_warning and t - self.warning_start < a.warning_max_s) or t < self.fatigue_until
         if self.critical:
             out.sound = SOUND_CRITICAL
             out.critical_level = min(a.critical_levels - 1, int((t - self.critical_start) / a.critical_step_s))
+        elif self.nf_on:
+            out.sound = SOUND_NO_FACE
         elif out.warning_active:
             out.sound = SOUND_WARNING
         if a.shadow_mode:

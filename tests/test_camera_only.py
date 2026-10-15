@@ -62,6 +62,15 @@ class TestCameraOnly(unittest.TestCase):
         self.assertTrue(events(outs, "MICROSLEEP"))
         self.assertTrue(events(outs, "SLEEP"))
 
+    def test_camera_only_face_absence_never_sounds(self):
+        """No speed source: the no-face alert needs the phone's speed, so an absence is logged and stays silent."""
+        outs = self.check_stream(ps.build_face_gone(60.0, 80.0))
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertFalse(f[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertTrue(all(o.sound == 0 for o in outs))
+
     def test_camera_only_fatigue(self):
         outs = self.check_stream(ps.build_fatigue_rise())
         self.assertTrue(outs[-1].fatigue_active)

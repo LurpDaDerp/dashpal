@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import parity_streams as ps  # noqa: E402
 from scenarios import Driver, events, run  # noqa: E402
 
-from dms.alerts import SOUND_CHIME, SOUND_CRITICAL, SOUND_NONE, SOUND_WARNING  # noqa: E402
+from dms.alerts import SOUND_CHIME, SOUND_CRITICAL, SOUND_NO_FACE, SOUND_NONE, SOUND_WARNING  # noqa: E402
 from dms.config import DmsConfig  # noqa: E402
 from dms.context import VehicleContext  # noqa: E402
 from dms.engine import DmsCore  # noqa: E402
@@ -300,7 +300,14 @@ class TestDistraction(unittest.TestCase):
     def test_look_back_after_fast_turn(self):
         core, outs = run(ps.build_look_back().frames)      # 5 s out of view after a fast turn: far lateral, shoulder grace
         self.assertEqual(len(events(outs, "LOOK_BACK")), 1)
-        self.assertEqual(len(events(outs, "LONG_GLANCE")), 1)
+        lg = events(outs, "LONG_GLANCE")
+        self.assertEqual(len(lg), 1)
+        self.assertFalse(lg[0].audible)                    # out of view: only the no-face alert may start
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        lost = [o for o in outs if o.quality == "LOST"]
+        self.assertTrue(lost and all(o.sound != SOUND_WARNING for o in lost))
 
     def test_warmup_only_d1(self):
         core, outs = run(ps.build_warmup_d1().frames)
@@ -582,52 +589,273 @@ class TestAlerts(unittest.TestCase):
         self.assertFalse(any(o.chime for o in outs))
 
     def test_face_lost_edges(self):
-        """A tracked face gone 4 s is a distraction warning (3.9 s is not)."""
+        """At a known 60 km/h a face out of view 4 s gives FACE_LOST and the no-face sound (3.9 s does not); the
+        sound stops once the face has been back 1 s."""
         _, outs = run(ps.build_face_lost(3.9).frames)
         self.assertEqual(events(outs, "FACE_LOST"), [])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
         _, outs = run(ps.build_face_lost(4.1).frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
         self.assertTrue(f[0].audible)
+        self.assertTrue(f[0].clip)
         self.assertAlmostEqual(f[0].t - 75.0, 4.0, delta=0.05)
-        at = next(o for o in outs if any(e.type.value == "FACE_LOST" for e in o.events))
-        self.assertEqual(at.sound, SOUND_WARNING)
-        self.assertEqual(outs[-1].sound, SOUND_NONE)     # stops once the gaze is back on the road
+        back = 75.0 + 4.1
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < back + 0.95))
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t >= back + 1.05))
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t < f[0].t))
         self.assertEqual(events(outs, "UNRESPONSIVE"), [])
 
-    def test_face_lost_escalates_when_the_driver_stays_away(self):
+    def test_face_lost_does_not_escalate(self):
+        """10 s out of view without the slump signature: the no-face sound until the return is confirmed, no
+        warning, no critical (FACE_LOST no longer arms D4)."""
         _, outs = run(ps.build_face_lost(10.0).frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
-        u = events(outs, "UNRESPONSIVE")
-        self.assertEqual(len(u), 1)                      # D4: no road gaze 5 s after the warning
-        self.assertEqual(u[0].detail, "no_return")
-        self.assertAlmostEqual(u[0].t - f[0].t, 5.0, delta=0.05)
-        self.assertAlmostEqual(u[0].t - 75.0, 9.0, delta=0.05)
-        self.assertTrue(any(o.sound == SOUND_CRITICAL for o in outs))
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        back = 75.0 + 10.0
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < back + 0.95))
+        self.assertFalse(any(o.sound in (SOUND_CRITICAL, SOUND_WARNING) for o in outs))
         self.assertEqual(outs[-1].sound, SOUND_NONE)
 
-    def test_face_lost_rearms_after_the_face_is_back(self):
+    def test_face_lost_shadow_mode(self):
+        cfg = ps.shadow_cfg()
+        _, outs = run(ps.build_face_lost(10.0).frames, cfg)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)                    # "would sound"
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
+
+    def test_face_lost_arming_is_kept(self):
+        """Arming survives FACE_LOST: every absence of 4 s after the first 5 s of face is logged, the returns of 3 s
+        and 6 s between them end each absence (1 s of face)."""
         _, outs = run(ps.build_face_lost_rearm().frames)
         f = events(outs, "FACE_LOST")
-        self.assertEqual(len(f), 2)                      # the second loss came 3 s after the face's return
-        self.assertAlmostEqual(f[1].t - f[0].t, 5 + 3 + 5 + 6, delta=0.1)
+        self.assertEqual(len(f), 3)
+        self.assertTrue(all(e.audible for e in f))
+        self.assertAlmostEqual(f[1].t - f[0].t, 5 + 3, delta=0.1)
+        self.assertAlmostEqual(f[2].t - f[1].t, 5 + 6, delta=0.1)
+        starts = [o.t for prev, o in zip(outs, outs[1:]) if o.sound == SOUND_NO_FACE and prev.sound != SOUND_NO_FACE]
+        self.assertEqual(len(starts), 3)
 
     def test_face_lost_needs_a_face_seen_for_a_while(self):
+        """A face seen 3 s (under quality.face_lost_arm_s) and the car moving under 30 s: no FACE_LOST."""
         _, outs = run(ps.build_face_lost_unarmed().frames)
         self.assertEqual(events(outs, "FACE_LOST"), [])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
 
     def test_face_lost_at_low_frame_rates(self):
         """One missing frame proves at most timing.single_sample_s: at 1 fps the 5th missing frame
-        fires (0.5 + 1 + 1 + 1 + 1 s), at 0.2 fps the 2nd (0.5 + 5 s)."""
+        fires (0.5 + 1 + 1 + 1 + 1 s), at 0.2 fps the 2nd (0.5 + 5 s).  The first frame back counts at most
+        0.5 s too: at 1 fps the absence ends on the 2nd frame back; at 0.2 fps one frame back does not end it."""
         _, outs = run(ps.build_face_lost(8.0, fps=1.0).frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
         self.assertAlmostEqual(f[0].t - 75.0, 4.0, delta=0.01)
+        back = [o for o in outs if o.t >= 83.0]
+        self.assertEqual([o.sound for o in back[:3]], [SOUND_NO_FACE, SOUND_NONE, SOUND_NONE])
         _, outs = run(ps.build_face_lost(20.0, fps=0.2).frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
         self.assertAlmostEqual(f[0].t - 75.0, 5.0, delta=0.01)
+        self.assertEqual(outs[-1].quality, "TRACKING")
+        self.assertEqual(outs[-1].sound, SOUND_NO_FACE)
+
+
+class TestNoFace(unittest.TestCase):
+    """The no-face alert sounds only while the phone reports the car moving (a known 10 km/h or more; a known stop
+    of 3 s or 3 s without a speed ends it); with no speed it never sounds."""
+
+    @staticmethod
+    def starts(outs, sound=SOUND_NO_FACE):
+        return [o.t for prev, o in zip(outs, outs[1:]) if o.sound == sound and prev.sound != sound]
+
+    @staticmethod
+    def stops(outs, sound=SOUND_NO_FACE):
+        return [o.t for prev, o in zip(outs, outs[1:]) if o.sound != sound and prev.sound == sound]
+
+    def test_speed_unknown_is_silent(self):
+        """Calibrated, then the speed unknown (no phone) and the face gone 60 s: one silent FACE_LOST, nothing
+        sounds, no escalation and no stand-down."""
+        _, outs = run(ps.build_face_gone(60.0, math.nan).frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertFalse(f[0].audible)
+        self.assertFalse(f[0].clip)
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertEqual(events(outs, "CRITICAL_STAND_DOWN"), [])
+
+    def test_known_moving_repeats_until_the_face_is_back(self):
+        _, outs = run(ps.build_face_gone(60.0, 80.0).frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        back = 75.0 + 60.0
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < back + 0.85))
+        self.assertAlmostEqual(self.stops(outs)[0] - back, 1.0, delta=0.15)
+        self.assertEqual(len(self.starts(outs)), 1)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+
+    def test_speed_lost_stops_after_3_s(self):
+        """At 80 km/h, then the speed unknown 10 s into the absence (the link dropped): silent 3 s later."""
+        _, outs = run(ps.build_face_gone(60.0, 80.0, after=math.nan).frames)
+        nan_t = 75.0 + 10.0
+        self.assertEqual(len(self.starts(outs)), 1)
+        self.assertEqual(len(self.stops(outs)), 1)
+        self.assertAlmostEqual(self.stops(outs)[0] - nan_t, 3.0, delta=0.15)
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t >= nan_t + 3.05))
+
+    def test_parked_is_silent(self):
+        _, outs = run(ps.build_no_face_parked().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertFalse(f[0].audible)
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
+
+    def test_parked_then_drives(self):
+        """FACE_LOST silent at 4 s (parked), a second one audible at 8 s when the car moves off; the sound from then."""
+        _, outs = run(ps.build_no_face_parked_then_drives().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual([e.audible for e in f], [False, True])
+        self.assertAlmostEqual(f[0].value, 4.0, delta=0.05)
+        self.assertAlmostEqual(f[1].t - 10.0, 8.0, delta=0.15)
+        self.assertEqual(self.starts(outs), [f[1].t])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t < f[1].t))
+
+    def test_speed_drop(self):
+        """A 2-s dip under 10 km/h keeps the sound; a 6-s dip stops it 3 s in, and it starts again on the first
+        frame at 60 at least 5 s after the stop; exactly 10.0 km/h is moving."""
+        _, outs = run(ps.build_no_face_speed_drop().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        t0 = 75.0
+        starts, stops = self.starts(outs), self.stops(outs)
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(len(stops), 2)
+        dip = t0 + 8 + 2 + 6                       # the 6-s dip begins
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < dip + 2.9))
+        self.assertAlmostEqual(stops[0] - dip, 3.0, delta=0.15)
+        self.assertGreaterEqual(starts[1] - stops[0], 5.0 - 1e-6)
+        self.assertLess(starts[1] - stops[0], 5.15)
+        exact = t0 + 8 + 2 + 6 + 6 + 8              # 10.0 km/h from here
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if starts[1] <= o.t < exact + 6.0))
+        self.assertAlmostEqual(stops[1] - (exact + 6.0), 1.0, delta=0.15)   # the face back for 1 s
+
+    def test_speed_jitter_at_the_threshold(self):
+        _, outs = run(ps.build_no_face_flap().frames)
+        self.assertEqual(len(self.starts(outs)), 1)
+        self.assertEqual(len(self.stops(outs)), 1)
+        self.assertAlmostEqual(self.stops(outs)[0] - (75.0 + 30.0), 1.0, delta=0.15)
+
+    def test_single_frames_without_a_speed(self):
+        _, outs = run(ps.build_no_face_speed_valid_blips().frames)
+        starts, stops = self.starts(outs), self.stops(outs)
+        run_t = 75.0 + 20.0                          # 4 s without a speed from here
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if starts[0] <= o.t < run_t + 2.9))
+        self.assertAlmostEqual(stops[0] - run_t, 3.0, delta=0.15)
+        self.assertEqual(len(starts), 2)
+        self.assertGreaterEqual(starts[1] - stops[0], 5.0 - 1e-6)
+
+    def test_flicker_is_one_absence(self):
+        _, outs = run(ps.build_no_face_flicker().frames)
+        self.assertEqual(len(events(outs, "FACE_LOST")), 1)
+        self.assertEqual(len(self.starts(outs)), 1)
+        self.assertEqual(len(self.stops(outs)), 1)
+        final_back = 75.0 + 3 * 4.6 + 4.5
+        self.assertAlmostEqual(self.stops(outs)[0] - final_back, 1.0, delta=0.15)
+
+    def test_face_never_seen_arms_after_30_s_moving(self):
+        _, outs = run(ps.build_no_face_unseen().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        self.assertAlmostEqual(f[0].t - 5.0, 30.0, delta=0.15)
+        self.assertEqual(self.starts(outs), [f[0].t])
+
+    def test_glance_then_gone_hands_over(self):
+        """A sounding LONG_GLANCE, then the face out of view: the warning turns into the no-face sound at 4 s of
+        absence, and D4 is dropped (no UNRESPONSIVE)."""
+        _, outs = run(ps.build_glance_then_gone().frames)
+        lg, f = events(outs, "LONG_GLANCE"), events(outs, "FACE_LOST")
+        self.assertTrue(lg[0].audible)
+        self.assertEqual(len(f), 1)
+        at = next(o for o in outs if o.t >= f[0].t)
+        self.assertEqual(at.sound, SOUND_NO_FACE)
+        self.assertTrue(all(o.sound == SOUND_WARNING for o in outs if lg[0].t <= o.t < f[0].t))
+        self.assertFalse(any(o.sound == SOUND_WARNING for o in outs if o.t >= f[0].t))
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+
+    def test_glance_then_gone_without_a_speed_holds_d4(self):
+        """The same with no speed: no no-face sound, the warning runs to its 10-s cap, and D4 fires on the first
+        frame the face is back still looking away."""
+        _, outs = run(ps.build_glance_then_gone(math.nan).frames)
+        lg, f, u = events(outs, "LONG_GLANCE"), events(outs, "FACE_LOST"), events(outs, "UNRESPONSIVE")
+        self.assertFalse(f[0].audible)
+        self.assertFalse(any(o.sound == SOUND_NO_FACE for o in outs))
+        self.assertTrue(all(o.sound == SOUND_WARNING for o in outs if lg[0].t <= o.t < lg[0].t + 9.95))
+        self.assertEqual(len(u), 1)
+        self.assertEqual(u[0].detail, "no_return")
+        self.assertTrue(u[0].audible)
+        first_back = next(o for o in outs if o.t > f[0].t and o.quality != "LOST")
+        self.assertAlmostEqual(u[0].t, first_back.t, delta=1e-9)
+
+    def test_d4_holds_through_a_short_loss(self):
+        _, outs = run(ps.build_glance_short_loss().frames)
+        lg, u = events(outs, "LONG_GLANCE"), events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(u), 1)
+        lost = [o.t for o in outs if o.quality == "LOST"]
+        self.assertGreater(lg[0].t + 5.0, lost[0])                      # the deadline falls inside the loss ...
+        self.assertLess(lg[0].t + 5.0, lost[-1])
+        first_back = next(o for o in outs if o.t > lost[0] and o.quality != "LOST")
+        self.assertAlmostEqual(u[0].t, first_back.t, delta=1e-9)        # ... and D4 fires on the first frame back
+        self.assertEqual(events(outs, "FACE_LOST"), [])
+
+    def test_slump_escalates_at_9_s_while_moving(self):
+        _, outs = run(ps.build_slump_quick_drop().frames)
+        f, u = events(outs, "FACE_LOST"), events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        self.assertEqual(len(u), 1)
+        self.assertEqual(u[0].detail, "no_return")
+        self.assertTrue(u[0].audible)                                   # a critical voiced out of view sounds
+        self.assertTrue(u[0].clip)
+        self.assertAlmostEqual(u[0].t - f[0].t, 5.0, delta=0.15)
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < u[0].t))
+        back = max(o.t for o in outs if o.quality == "LOST")
+        self.assertTrue(all(o.sound == SOUND_CRITICAL for o in outs if u[0].t <= o.t <= back))
+        self.assertEqual(events(outs, "CRITICAL_STAND_DOWN"), [])
+        self.assertEqual(outs[-1].sound, SOUND_NONE)
+
+    def test_slump_without_a_speed_is_silent(self):
+        _, outs = run(ps.build_slump_quick_drop(math.nan).frames)
+        self.assertFalse(events(outs, "FACE_LOST")[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
+
+    def test_turn_aside_is_not_a_slump(self):
+        _, outs = run(ps.build_turn_aside_gone().frames)
+        self.assertTrue(events(outs, "FACE_LOST")[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertFalse(any(o.sound == SOUND_CRITICAL for o in outs))
+
+    def test_microsleep_then_gone_keeps_the_critical(self):
+        _, outs = run(ps.build_microsleep_then_gone().frames)
+        m, f = events(outs, "MICROSLEEP"), events(outs, "FACE_LOST")
+        self.assertTrue(m[0].audible)
+        self.assertTrue(f[0].audible)
+        back = max(o.t for o in outs if o.quality == "LOST")
+        self.assertTrue(all(o.sound == SOUND_CRITICAL for o in outs if m[0].t <= o.t <= back))
+        self.assertEqual(events(outs, "CRITICAL_STAND_DOWN"), [])
+
+    def test_fatigue_repeat_out_of_view_is_silent(self):
+        _, outs = run(ps.build_fatigue_hold_face_gone().frames)
+        lost = [o.t for o in outs if o.quality == "LOST"]
+        inside = [e for e in events(outs, "FATIGUE_DROWSY") if lost[0] <= e.t <= lost[-1]]
+        self.assertEqual(len(inside), 1)
+        self.assertFalse(inside[0].audible)
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if inside[0].t <= o.t <= lost[-1]))
 
     def test_nuisance_tag_and_recalibration(self):
         s = ps.build_nuisance_tag()          # the calls come before the stream's last frame
@@ -736,29 +964,29 @@ class TestVehicleContext(unittest.TestCase):
         self.assertTrue(all(o.sound == SOUND_CRITICAL for o in outs if m[0].t <= o.t < sd[0].t))
         self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t >= sd[0].t))
 
-    def test_face_gone_camera_only_stands_down(self):
-        """Speed unknown (camera only): FACE_LOST at 4 s, D4 at 9 s, the critical stops at 30 s."""
+    def test_face_gone_camera_only_is_silent(self):
+        """Speed unknown (camera only): a silent FACE_LOST at 4 s, no escalation, nothing sounds."""
         core, outs = run(ps.build_face_gone(60.0, math.nan).frames)
-        f, u, sd = events(outs, "FACE_LOST"), events(outs, "UNRESPONSIVE"), events(outs, "CRITICAL_STAND_DOWN")
-        self.assertAlmostEqual(u[0].t - f[0].t, 5.0, delta=0.15)
-        self.assertEqual(len(sd), 1)
-        self.assertAlmostEqual(sd[0].value, 30.0, delta=0.15)
-        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if sd[0].t <= o.t))
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertFalse(f[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertEqual(events(outs, "CRITICAL_STAND_DOWN"), [])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
 
-    def test_slumped_driver_at_known_speed_never_stands_down(self):
-        """Known 80 km/h: FACE_LOST at 4 s, D4 5 s later, and the critical keeps sounding while the face is gone
-        (60 s) - also when the speed becomes unknown 10 s in (the phone link dropped)."""
+    def test_face_gone_at_known_speed_sounds_the_no_face_alert(self):
+        """Known 80 km/h: the no-face sound from 4 s until 1 s after the face is back - and silent 3 s after the
+        speed becomes unknown 10 s in (the phone link dropped)."""
         for after in (None, math.nan):
             core, outs = run(ps.build_face_gone(60.0, 80.0, after=after).frames)
-            f, u = events(outs, "FACE_LOST"), events(outs, "UNRESPONSIVE")
+            f = events(outs, "FACE_LOST")
             self.assertEqual(len(f), 1, after)
             self.assertTrue(f[0].audible)
-            self.assertEqual(len(u), 1, after)
-            self.assertTrue(u[0].audible)
-            self.assertAlmostEqual(u[0].t - f[0].t, 5.0, delta=0.15)
+            self.assertEqual(events(outs, "UNRESPONSIVE"), [], after)
             self.assertEqual(events(outs, "CRITICAL_STAND_DOWN"), [], after)
-            back = 75.0 + 60.0
-            self.assertTrue(all(o.sound == SOUND_CRITICAL for o in outs if u[0].t <= o.t < back), after)
+            end = 75.0 + 60.0 + 1.0 if after is None else 75.0 + 10.0 + 3.0
+            self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < end - 0.15), after)
+            self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t >= end + 0.15), after)
 
     def test_parked_start_calibrates_on_the_drive(self):
         """The face in view 90 s at a known 0 km/h: readiness waits for the drive (a Stage-1 pass on moving

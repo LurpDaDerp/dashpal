@@ -213,7 +213,8 @@ class TestCalibrationEdges(unittest.TestCase):
         core, outs = run(ps.build_face_regained().frames)
         self.assertEqual(events(outs, "DRIVER_CHANGE"), [])
         self.assertEqual(len(events(outs, "CALIBRATED")), 1)
-        self.assertEqual(len(events(outs, "FACE_LOST", audible=True)), 1)     # the 12-s loss while driving
+        # both losses at a known 60 km/h: the 20-s one during calibration (no road centre is needed) and the 12-s one
+        self.assertEqual(len(events(outs, "FACE_LOST", audible=True)), 2)
 
     def test_passenger_face(self):
         core, outs = run(ps.build_passenger().frames)

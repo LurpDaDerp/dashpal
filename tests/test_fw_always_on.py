@@ -346,8 +346,7 @@ class EngineWithoutVehicleContext(unittest.TestCase):
 
         core = DmsCore()
         events = []
-        sound_after_stand_down = []
-        stand_down_t = math.inf
+        parked_sounds = []
         for x in d.frames:
             o = core.step(x)
             s = core.context.state
@@ -356,30 +355,30 @@ class EngineWithoutVehicleContext(unittest.TestCase):
             self.assertFalse(s.speed_known or s.stopped or s.stationary)
             self.assertEqual(o.speed_kmh, 50.0)
             events += o.events
-            stand_down_t = min([stand_down_t] + [e.t for e in o.events if e.type.value == "CRITICAL_STAND_DOWN"])
-            if stand_down_t < x.t < t_back:
-                sound_after_stand_down.append(o.sound)
+            if t_left <= x.t < t_back:
+                parked_sounds.append(o.sound)
 
         by_name = {}
         for e in events:
             by_name.setdefault(e.type.value, []).append(e)
-        # every warning and critical, sounded, is flagged for a clip; nothing else is
+        # every warning and critical, sounded, is flagged for a clip; nothing else is.  All sound except FACE_LOST:
+        # with no phone (no speed) the no-face alert is logged silent
         for e in events:
             self.assertEqual(bool(e.clip), int(e.tier) >= 2 and bool(e.audible), (e.type.value, e.t))
             if int(e.tier) >= 2:
-                self.assertTrue(e.audible, (e.type.value, e.t))
+                self.assertEqual(bool(e.audible), e.type.value != "FACE_LOST", (e.type.value, e.t))
         glances = by_name["LONG_GLANCE"]
         self.assertEqual(len(glances), 2)
         self.assertLess(glances[0].t, t_left)
         self.assertGreater(glances[1].t, t_back)
         self.assertTrue(all(e.t > t_back for e in by_name["MICROSLEEP"] + by_name["SLEEP"]))
-        # leaving the car: the warning and the critical for a missing driver, stood down once the face has been
-        # gone 30 s (the alert ends, monitoring does not); then silence and no events until the driver is back
+        # leaving the car with no phone: a silent FACE_LOST (the no-face alert sounds only while a phone reports the
+        # car moving) and the monitoring notice; silence and no other events until the driver is back
         parked = [e.type.value for e in events if t_left <= e.t < t_back]
-        self.assertEqual(parked, ["FACE_LOST", "UNRESPONSIVE", "MONITORING_LIMITED", "CRITICAL_STAND_DOWN"])
-        self.assertEqual(len(by_name["CRITICAL_STAND_DOWN"]), 1)
-        self.assertEqual(by_name["CRITICAL_STAND_DOWN"][0].detail, "face_gone")
-        self.assertTrue(sound_after_stand_down and set(sound_after_stand_down) == {0})
+        self.assertEqual(parked, ["FACE_LOST", "MONITORING_LIMITED"])
+        self.assertFalse(by_name["FACE_LOST"][0].audible)
+        self.assertNotIn("CRITICAL_STAND_DOWN", by_name)
+        self.assertTrue(parked_sounds and set(parked_sounds) == {0})
         self.assertEqual(by_name["MONITORING_RESTORED"][0].t, min(e.t for e in events if e.t >= t_back))
         # with no speed every powered second counts as driving (summary rates, fatigue time on task)
         ctx = core.context.state

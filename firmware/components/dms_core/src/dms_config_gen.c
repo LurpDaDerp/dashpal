@@ -46,6 +46,8 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->quality.occlusion_notice_s = 10.0;
     cfg->quality.face_lost_arm_s = 5.0;
     cfg->quality.face_lost_s = 4.0;
+    cfg->quality.face_back_s = 1.0;
+    cfg->quality.face_unseen_arm_s = 30.0;
     cfg->timing.max_dt_s = 0.5;
     cfg->timing.dt_clip_period_factor = 2.5;
     cfg->timing.dt_gap_factor = 6.0;
@@ -318,6 +320,8 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->alerts.critical_levels = 4.0;
     cfg->alerts.critical_clear_s = 1.0;
     cfg->alerts.face_gone_stop_s = 30.0;
+    cfg->alerts.no_face_restart_s = 5.0;
+    cfg->alerts.no_face_unknown_s = 3.0;
     cfg->alerts.advisory_repeat_s = 600.0;
     cfg->alerts.warmup_s = 60.0;
     cfg->alerts.shadow_mode = 0.0;
@@ -418,6 +422,8 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"quality.occlusion_notice_s", offsetof(dms_config_t, quality.occlusion_notice_s)},
     {"quality.face_lost_arm_s", offsetof(dms_config_t, quality.face_lost_arm_s)},
     {"quality.face_lost_s", offsetof(dms_config_t, quality.face_lost_s)},
+    {"quality.face_back_s", offsetof(dms_config_t, quality.face_back_s)},
+    {"quality.face_unseen_arm_s", offsetof(dms_config_t, quality.face_unseen_arm_s)},
     {"timing.max_dt_s", offsetof(dms_config_t, timing.max_dt_s)},
     {"timing.dt_clip_period_factor", offsetof(dms_config_t, timing.dt_clip_period_factor)},
     {"timing.dt_gap_factor", offsetof(dms_config_t, timing.dt_gap_factor)},
@@ -690,6 +696,8 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"alerts.critical_levels", offsetof(dms_config_t, alerts.critical_levels)},
     {"alerts.critical_clear_s", offsetof(dms_config_t, alerts.critical_clear_s)},
     {"alerts.face_gone_stop_s", offsetof(dms_config_t, alerts.face_gone_stop_s)},
+    {"alerts.no_face_restart_s", offsetof(dms_config_t, alerts.no_face_restart_s)},
+    {"alerts.no_face_unknown_s", offsetof(dms_config_t, alerts.no_face_unknown_s)},
     {"alerts.advisory_repeat_s", offsetof(dms_config_t, alerts.advisory_repeat_s)},
     {"alerts.warmup_s", offsetof(dms_config_t, alerts.warmup_s)},
     {"alerts.shadow_mode", offsetof(dms_config_t, alerts.shadow_mode)},
@@ -697,7 +705,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 318;
+const int DMS_CONFIG_KEY_COUNT = 322;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -820,6 +828,7 @@ const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Phone at your ear. Hands on the wheel, eyes on the road.",
     "",
 };
+const char *const DMS_SOUND_NAMES[DMS_SOUND_COUNT] = {"none", "chime", "warning", "critical", "no_face"};
 
 const int DMS_PROCRUSTES_BASIS[DMS_PROCRUSTES_N] = {4, 6, 10, 33, 54, 67, 117, 119, 121, 127, 129, 132, 133, 136, 143, 147, 198, 205, 263, 284, 297, 346, 348, 350, 356, 358, 361, 362, 365, 372, 376, 420, 425};
 const double DMS_HEAD_TEMPLATE[DMS_PROCRUSTES_N][3] = {

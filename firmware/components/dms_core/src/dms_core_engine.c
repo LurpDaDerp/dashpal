@@ -65,8 +65,14 @@ void dms_core_reset(dms_core_t *c)
     c->unmonitored_s = 0.0;
     c->limited_emitted = 0;
     c->monitored_run = 0.0;
-    c->face_seen_s = c->face_gone_s = 0.0;
+    c->face_seen_s = c->face_gone_s = c->face_back_s = 0.0;
     c->face_lost_armed = 0;
+    c->face_lost_logged = c->face_lost_logged_audible = 0;
+    c->slump = c->slump_logged = 0;
+    c->last_face_closed = 0;
+    c->nf_moving = 0;
+    c->speed_unknown_s = 0.0;
+    c->moving_s = 0.0;
     c->absent_s = 0.0;
     c->absent_moving = 0;
     c->last_handheld_t = -1e9;
@@ -409,6 +415,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     out->closure_s = eye_closure_s;
     out->look_down = look_down;
     out->eyes_lowered = eye_lowered;
+    if (quality != DMS_Q_LOST) c->last_face_closed = eye_closed;
 
 
     /* --- gaze pipeline */
@@ -622,29 +629,70 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         }
     }
 
-    /* --- face lost: a face in view for a while, then gone (turned around, leaning out of view).
-     * A distraction warning: it stops once the gaze is back on the road (hence the road centre it
-     * needs to arm) and escalates through D4 (a slumped driver at speed).  The first missing frame
-     * proves at most timing.single_sample_s, as for a glance. */
+    /* --- "moving" for the no-face rules: started by a known speed >= stationary_kmh, ended by a known stop
+     * (ctx->stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it. */
     if (gap) {
-        c->face_seen_s = c->face_gone_s = 0.0;
-        c->face_lost_armed = 0;
+        c->nf_moving = 0;
+        c->speed_unknown_s = 0.0;
+    }
+    if (ctx->speed_known) {
+        c->speed_unknown_s = 0.0;
+        if (!ctx->stationary)
+            c->nf_moving = 1;
+        else if (ctx->stopped)
+            c->nf_moving = 0;
+    } else {
+        c->speed_unknown_s += dt;
+        if (c->speed_unknown_s >= cfg->alerts.no_face_unknown_s) c->nf_moving = 0;
+    }
+    if (c->nf_moving) c->moving_s += dt;
+    const int moving = c->nf_moving;
+
+    /* --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked or
+     * aimed wrong).  It sounds only while moving (the phone's speed).  An absence ends once the face has been
+     * back face_back_s; until then face_gone_s is frozen.  Arming survives FACE_LOST and stream gaps.  The first
+     * missing frame proves at most timing.single_sample_s, as for a glance. */
+    const double ss = cfg->timing.single_sample_s;
+    if (gap) {
+        c->face_seen_s = c->face_gone_s = c->face_back_s = 0.0;
+        c->face_lost_logged = c->face_lost_logged_audible = c->slump = c->slump_logged = 0;
     }
     if (quality != DMS_Q_LOST) {
         c->face_seen_s += dt;
-        c->face_gone_s = 0.0;
-        if (c->face_seen_s >= cfg->quality.face_lost_arm_s && cs->has_centre) c->face_lost_armed = 1;
-    } else if (c->face_lost_armed) {
-        int first = c->face_seen_s > 0.0;
-        c->face_seen_s = 0.0;
-        c->face_gone_s += first ? (dt < cfg->timing.single_sample_s ? dt : cfg->timing.single_sample_s) : dt;
-        if (c->face_gone_s >= cfg->quality.face_lost_s) {
-            c->face_lost_armed = 0;
-            dms_ev_push(ev, DMS_EV_FACE_LOST, t, t - c->face_gone_s, c->face_gone_s, "", ctx->alert_ok, 0);
+        if (c->face_seen_s >= cfg->quality.face_lost_arm_s) c->face_lost_armed = 1;
+        if (c->face_gone_s > 0.0) {
+            c->face_back_s += c->face_back_s == 0.0 ? dms_py_min(dt, ss) : dt;
+            if (c->face_back_s >= cfg->quality.face_back_s) {
+                c->face_gone_s = c->face_back_s = 0.0;
+                c->face_lost_logged = c->face_lost_logged_audible = c->slump = c->slump_logged = 0;
+            }
         }
     } else {
-        c->face_seen_s = 0.0;
+        if (c->face_gone_s == 0.0) {   /* a new absence: the slump signature, from the last in-view frame */
+            const double ly = c->last_face_head_yaw, lp = c->last_face_head_pitch;
+            c->slump = isfinite(c->last_face_t) && t - c->last_face_t <= cfg->quality.lost_turn_window_s &&
+                       (c->last_face_closed ||
+                        (isfinite(lp) && lp <= -cfg->drowsiness.nod_drop_deg &&
+                         !(isfinite(ly) && fabs(ly) >= cfg->quality.lost_turn_yaw_deg)));
+        }
+        const int first = c->face_seen_s > 0.0;
+        c->face_seen_s = c->face_back_s = 0.0;
+        c->face_gone_s += first ? dms_py_min(dt, ss) : dt;
+        if (c->moving_s >= cfg->quality.face_unseen_arm_s) c->face_lost_armed = 1;
+        if (c->face_lost_armed && c->face_gone_s >= cfg->quality.face_lost_s &&
+            (!c->face_lost_logged || (moving && !c->face_lost_logged_audible))) {
+            c->face_lost_logged = 1;
+            c->face_lost_logged_audible = c->face_lost_logged_audible || moving;
+            dms_ev_push(ev, DMS_EV_FACE_LOST, t, t - c->face_gone_s, c->face_gone_s, "", moving, 0);
+        }
+        if (c->slump && moving && c->face_lost_armed && !c->slump_logged &&
+            c->face_gone_s >= cfg->quality.face_lost_s + cfg->distraction.unresponsive_s) {
+            /* a slump out of view at speed: the no-response critical, as D4 after a warning would give */
+            c->slump_logged = 1;
+            dms_ev_push(ev, DMS_EV_UNRESPONSIVE, t, t - c->face_gone_s, c->face_gone_s, "no_return", 1, 1);
+        }
     }
+    const int no_face = c->face_lost_armed && c->face_gone_s >= cfg->quality.face_lost_s;
     /* the critical stand-down clock: the face gone, the car never known to move meanwhile (the driver left) */
     if (quality == DMS_Q_LOST) {
         c->absent_s += dt;
@@ -658,8 +706,8 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     int forward_ok = (mode == DMS_G_VALID || mode == DMS_G_HEAD) && zone >= 0 && category == DMS_CAT_ON_ROAD;
     int eyes_open = quality != DMS_Q_LOST && !eye_closed;
     dms_alert_out_t ao;
-    dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ready, c->absent_moving ? 0.0 : c->absent_s, ctx,
-                      &ao);
+    dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ready, c->absent_moving ? 0.0 : c->absent_s,
+                      quality != DMS_Q_LOST, no_face, moving, ctx, &ao);
     out->sound = ao.sound;
     out->chime = ao.chime;
     out->critical_level = ao.critical_level;

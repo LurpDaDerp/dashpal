@@ -22,12 +22,14 @@ class EventType(Enum):
     # Tier 3 (spec F1-F3, D4)
     MICROSLEEP = "MICROSLEEP"                    # F1: both eyes closed >= 1 s (detail "nod": a nod with closed eyes)
     SLEEP = "SLEEP"                              # F2: closed >= 3 s
-    UNRESPONSIVE = "UNRESPONSIVE"                # F3 / D4: closed >= 6 s ("eyes_closed"), no on-road gaze 5 s after a distraction
-                                                 # warning (D4, "no_return") or 3 s after a critical alert (F3, "no_return_critical")
+    UNRESPONSIVE = "UNRESPONSIVE"                # F3 / D4: closed >= 6 s ("eyes_closed"), no on-road gaze 5 s after a LONG_GLANCE /
+                                                 # VATS warning (D4, "no_return"; also a slump out of view at 9 s of absence while
+                                                 # moving) or 3 s after a critical alert (F3, "no_return_critical")
     # Tier 2
     LONG_GLANCE = "LONG_GLANCE"                  # D1: attention buffer empty (detail = zone)
     VATS = "VATS"                                # D2: >= 10 s non-driving gaze within 30 s
-    FACE_LOST = "FACE_LOST"                      # a tracked face gone for quality.face_lost_s (4 s): turned around / out of view (value = s)
+    FACE_LOST = "FACE_LOST"                      # the armed no-face rule: the face out of view quality.face_lost_s (4 s), once per
+                                                 # absence (value = s gone); audible only while the phone reports the car moving
     FATIGUE_DROWSY = "FATIGUE_DROWSY"            # fatigue score 60-79 (repeats every 5 min)
     FATIGUE_SEVERE = "FATIGUE_SEVERE"            # fatigue score >= 80 or F4 (repeats every 2 min)
     # Tier 1 (FATIGUE_EARLY, REPEATED_DISTRACTION and MONITORING_LIMITED are logged, never sounded: LOG_ONLY)
@@ -82,7 +84,7 @@ TIER: dict[EventType, Tier] = {
     EventType.PHONE_HANDHELD: Tier.ADVISORY,
 }
 
-DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS, EventType.FACE_LOST})
+DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS})
 # Tier-1 events that are logged (and reported) but never sound: informational nags
 LOG_ONLY = frozenset({EventType.FATIGUE_EARLY, EventType.REPEATED_DISTRACTION, EventType.MONITORING_LIMITED})
 FATIGUE_WARNINGS = frozenset({EventType.FATIGUE_DROWSY, EventType.FATIGUE_SEVERE})
@@ -104,8 +106,9 @@ MESSAGE: dict[EventType, str] = {
     EventType.PHONE_HANDHELD: "Phone at your ear. Hands on the wheel, eyes on the road.",
 }
 
-SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL = 0, 1, 2, 3
-SOUND_NAMES = ("none", "chime", "warning", "critical")
+# the engine's continuous sound (EngineOutput.sound); SOUND_CHIME is never output there (one-shots: EngineOutput.chime)
+SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL, SOUND_NO_FACE = 0, 1, 2, 3, 4
+SOUND_NAMES = ("none", "chime", "warning", "critical", "no_face")
 
 
 def tier_of(event_type: EventType) -> Tier:

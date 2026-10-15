@@ -82,7 +82,7 @@ class EngineOutput:
     fatigue_score: float = 0.0
     fatigue_level: str = "ALERT"
     fatigue_active: bool = False
-    sound: int = 0                      # continuous pattern: none / warning / critical
+    sound: int = 0                      # continuous pattern: none / warning / critical / no face
     chime: bool = False                 # an advisory chime to play once, now
     critical_level: int = 0
     latency_ms: float = 0.0
@@ -172,9 +172,18 @@ class DmsCore:
         self.unmonitored_s = 0.0
         self.limited_emitted = False
         self.monitored_run = 0.0
-        self.face_seen_s = 0.0        # FACE_LOST: how long the face has been in view ...
-        self.face_lost_armed = False  # ... long enough (with a road centre) to arm the rule ...
-        self.face_gone_s = 0.0        # ... and how long it has been gone since
+        self.face_seen_s = 0.0        # the no-face rule: how long the face has been in view ...
+        self.face_lost_armed = False  # ... long enough to arm the rule (kept until the reset) ...
+        self.face_gone_s = 0.0        # ... how long it has been out of view in this absence (frozen during a return) ...
+        self.face_back_s = 0.0        # ... and back in view since (the absence ends at quality.face_back_s)
+        self.face_lost_logged = False          # FACE_LOST logged in this absence ...
+        self.face_lost_logged_audible = False  # ... and an audible one
+        self.slump = False            # this absence began right after closed eyes or a head dropped down (not turned aside) ...
+        self.slump_logged = False     # ... and escalated (UNRESPONSIVE no_return)
+        self.last_face_closed = False  # the eyes closed on the last frame with the face in view
+        self.nf_moving = False        # "moving" for the no-face rules (the phone's known speed) ...
+        self.speed_unknown_s = 0.0    # ... the speed unknown this long in a row ...
+        self.moving_s = 0.0           # ... and moving this long in total since the reset (arms a face never seen)
         self.absent_s = 0.0           # the face (any) gone this long ...
         self.absent_moving = False    # ... and a known speed >= stationary_kmh seen meanwhile (no critical stand-down)
         self.last_handheld_t = -1e9   # the last PHONE_HANDHELD
@@ -378,6 +387,8 @@ class DmsCore:
         events.extend(ev)
         out.openness, out.eyes_closed, out.closure_s = eye.openness, eye.closed, eye.closure_s
         out.look_down, out.eyes_lowered = look_down, eye.lowered
+        if quality != LOST:
+            self.last_face_closed = eye.closed
 
         # --- gaze pipeline
         mode = NONE
@@ -550,27 +561,65 @@ class DmsCore:
                 self.unmonitored_s = 0.0
                 self.limited_emitted = False
 
-        # --- face lost: a face in view for a while, then gone (turned around, leaning out of view).
-        # A distraction warning: it stops once the gaze is back on the road (hence the road centre
-        # it needs to arm) and escalates through D4 (a slumped driver at speed).  The first missing frame
-        # proves at most timing.single_sample_s, as for a glance (a slow device cannot time a gap from one frame).
+        # --- "moving" for the no-face rules: started by a known speed >= stationary_kmh, ended by a known stop
+        # (ctx.stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it.
         if gap:
-            self.face_seen_s = self.face_gone_s = 0.0
-            self.face_lost_armed = False
+            self.nf_moving, self.speed_unknown_s = False, 0.0
+        if ctx.speed_known:
+            self.speed_unknown_s = 0.0
+            if not ctx.stationary:
+                self.nf_moving = True
+            elif ctx.stopped:
+                self.nf_moving = False
+        else:
+            self.speed_unknown_s += dt
+            if self.speed_unknown_s >= cfg.alerts.no_face_unknown_s:
+                self.nf_moving = False
+        if self.nf_moving:
+            self.moving_s += dt
+        moving = self.nf_moving
+
+        # --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked or
+        # aimed wrong).  It sounds only while moving (the phone's speed).  An absence ends once the face has been
+        # back face_back_s; until then face_gone_s is frozen.  Arming survives FACE_LOST and stream gaps.  The first
+        # missing frame proves at most timing.single_sample_s, as for a glance (a slow device cannot time a gap from
+        # one frame).
+        if gap:
+            self.face_seen_s = self.face_gone_s = self.face_back_s = 0.0
+            self.face_lost_logged = self.face_lost_logged_audible = self.slump = self.slump_logged = False
         if quality != LOST:
             self.face_seen_s += dt
-            self.face_gone_s = 0.0
-            if self.face_seen_s >= q.face_lost_arm_s and cs.has_centre:
+            if self.face_seen_s >= q.face_lost_arm_s:
                 self.face_lost_armed = True
-        elif self.face_lost_armed:
-            first = self.face_seen_s > 0.0
-            self.face_seen_s = 0.0
-            self.face_gone_s += min(dt, cfg.timing.single_sample_s) if first else dt
-            if self.face_gone_s >= q.face_lost_s:
-                self.face_lost_armed = False
-                events.append(Event(EventType.FACE_LOST, t, t - self.face_gone_s, value=self.face_gone_s, audible=ctx.alert_ok))
+            if self.face_gone_s > 0.0:
+                self.face_back_s += min(dt, cfg.timing.single_sample_s) if self.face_back_s == 0.0 else dt
+                if self.face_back_s >= q.face_back_s:
+                    self.face_gone_s = self.face_back_s = 0.0
+                    self.face_lost_logged = self.face_lost_logged_audible = self.slump = self.slump_logged = False
         else:
-            self.face_seen_s = 0.0
+            if self.face_gone_s == 0.0:      # a new absence: the slump signature, from the last in-view frame
+                ly, lp = self.last_face_head
+                self.slump = (math.isfinite(self.last_face_t) and t - self.last_face_t <= q.lost_turn_window_s
+                              and (self.last_face_closed
+                                   or (math.isfinite(lp) and lp <= -cfg.drowsiness.nod_drop_deg
+                                       and not (math.isfinite(ly) and abs(ly) >= q.lost_turn_yaw_deg))))
+            first = self.face_seen_s > 0.0
+            self.face_seen_s = self.face_back_s = 0.0
+            self.face_gone_s += min(dt, cfg.timing.single_sample_s) if first else dt
+            if self.moving_s >= q.face_unseen_arm_s:
+                self.face_lost_armed = True
+            if self.face_lost_armed and self.face_gone_s >= q.face_lost_s and (
+                    not self.face_lost_logged or (moving and not self.face_lost_logged_audible)):
+                self.face_lost_logged = True
+                self.face_lost_logged_audible = self.face_lost_logged_audible or moving
+                events.append(Event(EventType.FACE_LOST, t, t - self.face_gone_s, value=self.face_gone_s, audible=moving))
+            if (self.slump and moving and self.face_lost_armed and not self.slump_logged
+                    and self.face_gone_s >= q.face_lost_s + cfg.distraction.unresponsive_s):
+                # a slump out of view at speed: the no-response critical, as D4 after a warning would give
+                self.slump_logged = True
+                events.append(Event(EventType.UNRESPONSIVE, t, t - self.face_gone_s, value=self.face_gone_s,
+                                    detail="no_return", audible=True, clip=True))
+        no_face = self.face_lost_armed and self.face_gone_s >= q.face_lost_s
         # the critical stand-down clock: the face gone, the car never known to move meanwhile (the driver left)
         if quality == LOST:
             self.absent_s += dt
@@ -584,7 +633,8 @@ class DmsCore:
         forward_ok = mode in (VALID, HEAD) and info is not None and info.category == ON_ROAD
         eyes_open = quality != LOST and not eye.closed
         extra, ao = self.alerts.update(t, dt, events, AlertView(forward_ok, eyes_open, warmup, ready,
-                                                                0.0 if self.absent_moving else self.absent_s), ctx)
+                                                                0.0 if self.absent_moving else self.absent_s,
+                                                                in_view=quality != LOST, no_face=no_face, nf_moving=moving), ctx)
         events.extend(extra)
         out.sound, out.chime, out.critical_level = ao.sound, ao.chime, ao.critical_level
 
