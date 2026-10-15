@@ -35,7 +35,9 @@ Every alert in this checklist is provoked at a desk or in a parked car with the 
    ```
    For a first bring-up flash the merged image (`./flash.sh <port>` or `flash.bat`). It clears NVS
    and with it every pairing. To reflash later without losing the bonds, flash only the app:
-   `idf.py -B build -p <port> app-flash`.
+   `idf.py -B build -p <port> app-flash`. For a passive buzzer build and flash the passive variant
+   instead (README section 11: `build_passive`, `release_firmware.py --buzzer passive`,
+   `./flash.sh <port> passive`).
 2. Find the board: `python tools/dms_device.py ports` must list one port marked `<- ESP32-S3`.
    Every later command finds it on its own (or pass `--port COM7` / `--port /dev/ttyACM0`).
 3. Check it: `python tools/dms_device.py stats` (storage mounted, buzzer pin, `"muted":0`) and
@@ -79,7 +81,7 @@ Do this once per phone, starting with no bonds (`python tools/dms_device.py ble 
 pairing window is open for the first 10 minutes after boot; later, `ble pair` opens it for 120 s.
 
 1. Start `python tools/dms_device.py monitor > pair_<phone>.log`.
-2. On the phone: RoadWise › Settings › DashPal › set up (or the onboarding step "Find my
+2. On the phone: RoadWise › Settings › DashPal › Set up DashPal (or the onboarding step "Find my
    DashPal"). Start the stopwatch at the tap.
 3. Answer "Is your DashPal beeping and flashing?" with yes as soon as the dashcam beeps and
    flashes. Accept the operating system's pairing prompt if one appears.
@@ -151,21 +153,42 @@ run.
      no speed reading), then lock the screen. `ble` must show the link's `state_flags` with
      drive-active (4) set and speed-valid (8) clear: no known speed, alerts may sound.
 3. Sit in front of the dashcam until it is calibrated, then provoke 20 glance warnings: look down at
-   your lap until the warning sounds on the phone (the look-away budget is 3.5 s), then look back at
-   the road. Leave at least 20 s between them (a glance warning within 15 s of the last one is
-   logged without sound).
+   your lap until the warning sounds on the phone, then look back at the road. With no known speed
+   the look-away budget is 3.5 s and a look at the lap drains it 1.25 times as fast, so the warning
+   sounds after about 2.8 s. Leave at least 20 s between them (a glance warning within 15 s of the
+   last one that sounded is logged without sound). In the background rows keep the screen locked and
+   the drive recording for at least 10 minutes, with the 20 warnings spread across it (about one
+   every 30 s): see the lease check below.
 4. `python tools/dms_device.py ble`: copy `ack_latency`, `counters.alerts_routed`,
    `counters.alerts_confirmed` and the `fallback_*` counters.
 
-Pass: `max_ms` under 750 (the default `ack_ms`), `no_ack` 0 and `late` 0, `alerts_confirmed` equal to
-`alerts_routed` minus the alerts the phone could not play (`fallback_cannot`).
+**The audio lease in the background.** The phone holds the lease while its latest STATE has
+`can_play` set and is no older than the STATE's own TTL: the app sends 30 (3000 ms; the dashcam
+clamps the field to 1–5 s), and the lease lapses once `now - last STATE > TTL`
+(`lease_holder` in `main/ble_link.c`). In the foreground the app sends a STATE every second. On
+Android in the background JS timers are paused, so the app sends one STATE per drive row instead
+(skipped only if one went out in the last 300 ms); rows can come up to about 2.5 s apart, so with
+radio delay a STATE can be close to 3 s old when the next one lands. A routed alert whose phone
+loses the lease falls back to the buzzer and counts in `counters.fallback_lease`. That counter moves
+only while an alert is routed (waiting for its ACK or playing on the phone): a lapse with no alert in
+flight leaves it unchanged, which is why the warnings are spread over the whole background run. Between
+warnings, run `python tools/dms_device.py ble` now and then and note the top-level `lease` (must be
+1) and the link's `state_age_ms` (must be at most 3000); copy the largest `state_age_ms` seen.
 
-| phone | app state | routed | confirmed | n | min (ms) | mean (ms) | max (ms) | no_ack | late / late_max (ms) | pass |
-|---|---|---|---|---|---|---|---|---|---|---|
-| iOS | foreground | | | | | | | | | |
-| iOS | background, locked, drive recording | | | | | | | | | |
-| Android | foreground | | | | | | | | | |
-| Android | background, locked, drive recording | | | | | | | | | |
+Pass: `max_ms` under 750 (the default `ack_ms`), `no_ack` 0 and `late` 0, `alerts_confirmed` equal to
+`alerts_routed` minus the alerts the phone could not play (`fallback_cannot`), and `fallback_lease` 0
+in every row. For the Android background row in particular: `fallback_lease` 0 over a background run
+of at least 10 minutes with the screen locked, every sampled `lease` 1 and `state_age_ms` at most
+3000. A non-zero `fallback_lease` there means the per-row STATE does not keep the lease alive in the
+Android background: a finding for the app (`src/dashcam/link.ts`, `ROW_STATE_FLOOR_MS` and
+`STATE_TTL_DS`).
+
+| phone | app state | run (min) | routed | confirmed | n | min (ms) | mean (ms) | max (ms) | no_ack | late / late_max (ms) | fallback_lease | lease samples (n, all 1?) | max state_age_ms seen | pass |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| iOS | foreground | | | | | | | | | | | | | |
+| iOS | background, locked, drive recording (≥ 10 min) | | | | | | | | | | | | | |
+| Android | foreground | | | | | | | | | | | | | |
+| Android | background, locked, drive recording (≥ 10 min) | | | | | | | | | | | | | |
 
 ## 4. Tone distinctiveness
 
@@ -174,27 +197,51 @@ The phone plays four DashPal tones (RoadWise `assets/sounds/`, generated by `scr
 warnings), `dp_wake` (critical alerts) and `dp_phone` (`PHONE_PATTERN`, `PHONE_HANDHELD`). Each must
 be recognisable alone, without the others to compare.
 
+**How the tones are played.** The app has no control that plays these four tones on the phone:
+Settings › DashPal › "Play test sound" sends the dashcam a test-sound command for the glance sound,
+and the dashcam plays it on its own buzzer, not on the phone. A real routed alert also adds a
+vibration, and a voice line on its first play, which would give the tone away. So the test plays the
+WAV files themselves: copy `assets/sounds/dp_glance.wav`, `dp_drowsy.wav`, `dp_wake.wav` and
+`dp_phone.wav` from the RoadWise repository (the files the app bundles,
+`src/core/alerts/adapters.ts`) onto the test phone and play them from its files app or any audio
+player. RoadWise plays its tones on the media stream, so a file
+player uses the same volume control and the same output: the loudspeaker, or the car's Bluetooth
+audio when the phone is connected to it.
+
 1. Listeners: at least 5 people who did not design the tones. Teach them once: play each WAV twice
-   with its meaning, through the test phone's loudspeaker.
-2. Place: a car on a road with the engine running and the radio or music at a normal level
-   (parked and idling, or as a passenger while someone else drives). Note the noise source.
-3. Blind test: a helper plays the four WAV files from the phone in a random order, 10 plays of each
-   (40 in all), at the phone's alert volume; the listener, not seeing the screen, names each one.
-   A random order:
+   with its meaning, through the output under test.
+2. Place: a car on a road with the engine running and the radio at a normal level from the car
+   itself, not from the test phone (a file player on the phone stops the phone's own music, where
+   RoadWise only ducks it): parked and idling, or as a passenger while someone else drives. Note
+   the noise source.
+3. Blind test, run twice per listener, once per output:
+   - **phone loudspeaker:** the phone not connected to the car's Bluetooth audio (disconnect it
+     from the car in the phone's Bluetooth settings);
+   - **car Bluetooth audio:** the phone connected to the car's Bluetooth media audio, the car's
+     source set to Bluetooth, its volume at the level the driver uses.
+
+   A helper plays the four WAV files in a random order, 10 plays of each (40 in all), at the
+   phone's media volume as set for driving; the listener, not seeing the screen, names each one. A
+   new random order for each run:
    `python -c "import random; s=['dp_glance','dp_drowsy','dp_wake','dp_phone']*10; random.shuffle(s); print('\n'.join(s))"`
-4. Record each listener's confusion counts (played → named).
+4. Record each listener's confusion counts (played → named) per output.
 
-Pass: every listener names every tone correctly in at least 9 of its 10 plays. A tone pair that is
-confused more than once by any listener is a finding for the app (the tone design is in
-`scripts/make-tones.js`).
+Pass: every listener names every tone correctly in at least 9 of its 10 plays, on both outputs. A
+tone pair that is confused more than once by any listener on either output is a finding for the app
+(the tone design is in `scripts/make-tones.js`).
 
-| listener | noise | dp_glance correct /10 | dp_drowsy /10 | dp_wake /10 | dp_phone /10 | confusions (played → named, count) | pass |
-|---|---|---|---|---|---|---|---|
-| 1 | | | | | | | |
-| 2 | | | | | | | |
-| 3 | | | | | | | |
-| 4 | | | | | | | |
-| 5 | | | | | | | |
+| listener | output | noise | dp_glance correct /10 | dp_drowsy /10 | dp_wake /10 | dp_phone /10 | confusions (played → named, count) | pass |
+|---|---|---|---|---|---|---|---|---|
+| 1 | phone loudspeaker | | | | | | | |
+| 1 | car Bluetooth | | | | | | | |
+| 2 | phone loudspeaker | | | | | | | |
+| 2 | car Bluetooth | | | | | | | |
+| 3 | phone loudspeaker | | | | | | | |
+| 3 | car Bluetooth | | | | | | | |
+| 4 | phone loudspeaker | | | | | | | |
+| 4 | car Bluetooth | | | | | | | |
+| 5 | phone loudspeaker | | | | | | | |
+| 5 | car Bluetooth | | | | | | | |
 
 ## 5. Bluetooth internal RAM
 
@@ -282,8 +329,9 @@ below 70 °C (`device.overheat_c` / `device.overheat_clear_c`, defaults in `main
 3. Cases: a phone linked with a drive recording; no phone (advertising only); each once with a face
    in view and once with an empty seat (the detector on every frame).
 4. From the log: the temperature at 1, 5, 10, 20 and 30 minutes, the steady value and the time to
-   reach it (within 1 °C over 5 minutes). Any `overheat` pause (LED triple blink, the phone shows the
-   dashcam paused) is a finding.
+   reach it (within 1 °C over 5 minutes). Any overheat pause is a finding: the log line
+   `chip at T C (>= 80): OVERHEATED`, the LED's triple blink, and on the phone Settings › DashPal
+   dropping from "Connected · Monitoring" to plain "Connected" (the dashcam reports itself paused).
 
 | case | ambient (°C) | 1 min | 5 min | 10 min | 20 min | 30 min | steady (°C) | time to steady (min) | vs 65 °C rating | paused? |
 |---|---|---|---|---|---|---|---|---|---|---|
