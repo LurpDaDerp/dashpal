@@ -207,13 +207,16 @@ class SourceChecks(unittest.TestCase):
 
     def test_the_vehicle_context_is_optional_input(self):
         # finish_frame starts from unknowns and only asks the link to fill them
-        ctx = self.finish.index("ble_gatt_context(&ctx.speed_kmh, &ctx.local_min)")
-        for field in ("speed_kmh", "yaw_rate_dps", "local_min"):
+        ctx = self.finish.index("ble_gatt_context(&ctx.speed_kmh, &ctx.local_min, &ctx.phone_live)")
+        for field in ("speed_kmh", "yaw_rate_dps", "local_min", "phone_live"):
             self.assertLess(self.finish.index(f"ctx.{field} = NAN;"), ctx)
-        # ble_gatt_context: NaN first, then nothing more without the link state (device.ble 0, a failed start)
+        # ble_gatt_context: NaN first (no live phone: 0), then nothing more without the link state (device.ble 0, a
+        # failed start)
         body = function_body(self.ble_gatt, "void ble_gatt_context(")
         self.assertLess(body.index("*speed_kmh = NAN;"), body.index("if (!s_L) return;"))
         self.assertLess(body.index("*local_min = NAN;"), body.index("if (!s_L) return;"))
+        self.assertLess(body.index("*phone_live = 0.0;"), body.index("if (!s_L) return;"))
+        self.assertIn("*phone_live = ble_link_phone_live(s_L, now) ? 1.0 : 0.0;", body)
         # ble_link_context: a speed only from a fresh primary phone state that says SPEED_VALID
         body = function_body(self.ble_link, "void ble_link_context(")
         self.assertRegex(body, r"\*speed_kmh = NAN;\s*if \(L->primary >= 0\)")
