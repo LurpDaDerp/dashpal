@@ -740,6 +740,39 @@ models and a small gaze network, on both cores.  Measured on the board with firm
 fps with a face tracked (mean 17.5); firmware 3.3 is estimated at about 20 fps, not measured on the
 board ([`COMPACT_PIPELINE.md`](COMPACT_PIPELINE.md)).  Nothing in dms-core depends on the frame rate.
 
+**Always on, power and heat.**  The dashcam works on its own: the frame loop, the trip log
+(`events.jsonl`, `summary.json`, `features.csv`) and the clips depend on no phone, no drive on the
+phone and no Bluetooth link (only HIL replays and `device.clips` gate the logs and clips; the link
+only receives events and may route sounds, with the buzzer as the fallback), and the board never
+sleeps unless sent `sleep` (`tests/test_fw_always_on.py` checks all of this on the source, the link
+core with no phone for hours, and a drive / 30 min parked / drive stream without any vehicle context
+through both engines).  Nothing lowers power while it runs: the CPU is fixed at 240 MHz
+(`CONFIG_PM_ENABLE` off, so no frequency scaling or automatic light sleep; Bluetooth modem sleep off),
+the camera captures continuously, an empty car runs the face detector on every frame, and Bluetooth
+advertises forever (20 ms for 30 s after boot / a disconnect and while the pairing window is open,
+152.5 ms with no phone).  A live 12 V socket therefore drains the car battery until the board is
+unplugged or sent `sleep`; the current draw is not measured.  Without a phone speed the camera-only
+policy counts every powered second as driving (`drive_s`, the summary rates, fatigue time on task),
+and one power-up is one trip directory however long it lasts.  The thermal guard is the on-chip
+sensor: inference pauses at 80 °C and resumes below 70 °C, while Seeed rates the XIAO ESP32S3 Sense
+to 65 °C.  The chip runs above ambient, a parked board in the sun adds heat, and during the pause the
+camera, Bluetooth and the storage writer keep running, so the chip keeps heating itself.
+
+*Measuring the chip temperature with Bluetooth on* (not yet done): flash the release image, leave
+`device.ble` at 1, mount the board as in the car (or on the desk with the room temperature noted) and
+let it run for at least 30 minutes, once with a phone linked and once with none (advertising only),
+both with a face in view and with an empty seat (the detector on every frame).  Read the chip
+temperature from the status line every 10 s (`... | 57.3 C | ...`; `log` replays it), from `stats`
+(`"temp"`, together with `heap_internal` and the `ble` block) and, with a phone linked, from STATUS
+`temp_c`; `ble` reports the internal RAM Bluetooth took.  Record the steady value and the time to
+reach it against the 65 °C rating and the 80 / 70 °C pause.  For the battery drain, read the current
+on a USB power meter over the same soak.  *Unofficial readings so far* (firmware without
+Bluetooth, on the desk, room temperature not recorded; the status lines of the local device logs
+under `artifacts/hil/`, which are not in git): 45–58 °C during the firmware 3.2 HIL dataset replays
+(≤ 5 fps, USB-fed, up to about 80 minutes after boot) and 55–57 °C during the "replay on" run at
+14–18 fps (about 3 minutes; the 57.3 °C status line in [`COMPACT_PIPELINE.md`](COMPACT_PIPELINE.md)
+§2, firmware 3.1).
+
 **Portable reuse.** The Python and C engines replay recorded feature logs. The live Python
 `DriverMonitor.process` frontend supplies camera-only inputs, matching the firmware without a
 phone; `process_input` and the low-level core take whole feature records (with any vehicle
@@ -780,3 +813,6 @@ context) for replay.  The RoadWise phone app's side of the DashPal link lives in
   no speed; the table in §8 replays a constant known speed).
 * FATIGUE_EARLY is logged, not sounded: a driver whose fatigue score sits at 40-59 hears
   nothing from the buzzer until it reaches DROWSY (60).
+* Always on: no automatic sleep, so a live 12 V socket drains the car battery until the board is
+  unplugged or sent `sleep`; the current draw and the steady chip temperature with Bluetooth on are
+  not measured (§9).  The overheat pause (80 °C) sits above Seeed's 65 °C rating for the board.
