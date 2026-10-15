@@ -112,6 +112,30 @@ class Simulator(unittest.TestCase):
         self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=4), new)
         self.assertIn("PLAY cont 1 0", new)
 
+    def test_no_face_alert(self):
+        """SND 6: routed to a live phone with the buzzer silent and never joined; the buzzer plays it only after a
+        can't-play fallback (PLAY cont 6 0); a disconnect stops it on both outputs; with no phone it never plays."""
+        lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 6 2 0"]
+        out = run(lines, "--boot-id", "9e3779b9")
+        alert = [f for n, f in tx(out, 1) if n == "ALERT"][-1]
+        self.assertEqual((alert["route"], alert["sound"], alert["tier"]), (1, 6, 2))
+        ack = "RX 1 " + frame("ALERT_ACK", alert_id=alert["alert_id"], outcome=1)
+        steps = [s for k in range(1, 12) for s in (f"T {900 * k}", "RX 1 " + STATE)]
+        confirmed = run(lines + [ack] + steps, "--boot-id", "9e3779b9")
+        self.assertFalse([l for l in confirmed if l.startswith("PLAY cont")])   # 10 s on the phone, never joined
+        self.assertNotIn(frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=4), " ".join(confirmed))
+        # the phone cannot play (a call): the buzzer takes it
+        cannot = frame("STATE", flags=0x04, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
+        new = after(None, lines + [ack], ["T 500", "RX 1 " + cannot], "--boot-id", "9e3779b9")
+        self.assertIn("PLAY cont 6 0", new)
+        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=3), new)
+        # a disconnect: silent on both outputs, then as long as no phone is back
+        gone = run(lines + [ack, "T 500", "D 1", "T 5000"], "--boot-id", "9e3779b9")
+        self.assertFalse([l for l in gone if l.startswith("PLAY cont")])
+        # no phone at all: never on the buzzer
+        alone = run(["T 0", "SND 6 2 0", "T 10000"], "--boot-id", "9e3779b9")
+        self.assertFalse([l for l in alone if l.startswith(("PLAY", "TX"))])
+
     def test_critical_and_mute(self):
         lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "SND 3 3 2", "MUTE 1", "MUTE 0", "SNDOFF"]
         out = run(lines, "--boot-id", "9e3779b9")

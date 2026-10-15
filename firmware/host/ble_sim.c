@@ -145,7 +145,7 @@ static int handle(char *line)
         r.value_x10 = (int16_t)g;
         ble_link_on_event(L, now_ms, &r);
     } else if (!strcmp(cmd, "SND")) {
-        if (sscanf(line, "SND %ld %ld %ld", &a, &b, &c) != 3 || a < 1 || a > 4 || b < 1 || b > 3 || c < 0 || c > 3) {
+        if (sscanf(line, "SND %ld %ld %ld", &a, &b, &c) != 3 || a < 1 || a > 6 || a == 5 || b < 1 || b > 3 || c < 0 || c > 3) {
             printf("ERR sound\n");
             return 0;
         }

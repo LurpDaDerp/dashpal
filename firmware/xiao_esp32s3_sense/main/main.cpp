@@ -101,6 +101,9 @@ static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t lev
     ble_once_t bo[ALERT_SOUNDS_MAX_ONCE];
     int n = 0;
     for (int i = 0; i < n_once && i < ALERT_SOUNDS_MAX_ONCE; ++i) bo[n++] = {(int)once[i], once_phone ? once_phone[i] : (uint8_t)0};
+    /* the no-face alert sounds only through a live phone link (ble_link.c): a frame that is not routed (camera
+     * check, replay) never sounds it on the buzzer */
+    if (cont == SOUND_NO_FACE && !route) cont = SOUND_NONE;
     if (cont == SOUND_NONE) alerts_set_continuous(SOUND_NONE);   /* before the gate can open */
     int gate;
     if (route) {
@@ -110,9 +113,10 @@ static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t lev
         if (gate >= 0)
             for (int i = 0; i < n; ++i) alerts_play_once(once[i]);
     }
-    if (gate < 0) {   /* no Bluetooth link state (device.ble 0): the buzzer, as always */
+    if (gate < 0) {   /* no Bluetooth link state (device.ble 0): the buzzer, as always - except the no-face alert */
         alerts_set_cont_gate(false);
         for (int i = 0; i < n; ++i) alerts_play_once(once[i]);
+        if (cont == SOUND_NO_FACE) cont = SOUND_NONE;
     }
     alerts_set_continuous(cont);
 }

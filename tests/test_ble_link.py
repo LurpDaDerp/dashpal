@@ -20,7 +20,7 @@ U8, U16, U32, I16 = ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_i
 
 DO = {1: "GATE", 2: "PLAY_ONCE", 3: "PAIRED_CHIME", 4: "IDENTIFY", 5: "TEST_SOUND", 6: "RECALIBRATE", 7: "FORGET", 8: "TERMINATE",
       9: "UNPAIR_TERMINATE", 10: "WINDOW"}
-GLANCE, DROWSY, WAKE, PHONE, CHIME = 1, 2, 3, 4, 5
+GLANCE, DROWSY, WAKE, PHONE, CHIME, NO_FACE = 1, 2, 3, 4, 5, 6
 CAN_PLAY, BUZZER_TOO, DRIVE, SPEED_VALID = 1, 2, 4, 8
 OK, CLOSED, BUSY = 0, 1, 2                                      # ble_link_on_identify
 CLAIM_MS = 180_000
@@ -890,6 +890,194 @@ class SyncAndEvents(unittest.TestCase):
 
 
 # ===================================================================================================
+class NoFace(unittest.TestCase):
+    """ALERT sound 6, the no-face alert: routed like any tier-2 alert while a phone is live, never joined by the buzzer,
+    and silent on both outputs while no phone is live (no primary link, or its last STATE older than its TTL)."""
+
+    def gate_opened(self, d: Dashcam, since: int) -> bool:
+        return ("GATE", 0, 0) in d.calls[since:]
+
+    def test_routed_and_never_joined(self):
+        d = leased()
+        self.assertEqual(d.sound(NO_FACE, 2), 1)
+        a = d.last_alert(1)
+        self.assertEqual((a["route"], a["sound"], a["tier"], a["level"], a["mode"]), (1, NO_FACE, 2, 0, 1))
+        d.ack(1, a["alert_id"], 1)
+        t_conf = d.t
+        for t in (t_conf + 3000, t_conf + 10_000):
+            d.run_to(t, phones=((1, 900, {}),))
+            self.assertEqual(d.gate, 1, t)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK"), [])
+        self.assertEqual(d.stats().fallbacks[4], 0)
+        self.assertFalse(d.frames(1, "STATUS")[-1]["flags"] & SF_BUZZER)
+
+    def test_a_joined_glance_warning_hands_over_without_the_buzzer(self):
+        d = leased()
+        d.sound(GLANCE, 2)
+        t_conf = d.t
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.run_to(t_conf + 3000, phones=((1, 900, {}),))
+        self.assertEqual(d.gate, 0)                                             # the glance warning was joined
+        m = d.mark()
+        self.assertEqual(d.sound(NO_FACE, 2), 1)                                # the hand-over: the buzzer stops at once
+        new = [f for n, f in d.since(m, 1) if n == "ALERT"][-1]
+        self.assertEqual((new["sound"], new["route"]), (NO_FACE, 1))
+        d.ack(1, new["alert_id"], 1)
+        d.run_to(d.t + 10_000, phones=((1, 900, {}),))
+        self.assertEqual(d.gate, 1)
+        self.assertEqual(d.stats().fallbacks[4], 1)                             # only the glance warning's join
+
+    def test_disconnect_silences_it_in_the_same_call(self):
+        d = leased()
+        d.connect(2, resume=0)                                                  # a second phone, never sent a STATE
+        d.sound(NO_FACE, 2)
+        a = d.last_alert(1)
+        d.ack(1, a["alert_id"], 1)
+        m, c = d.mark(), len(d.calls)
+        d.disconnect(1)
+        self.assertEqual(d.gate, 1)
+        self.assertFalse(self.gate_opened(d, c))                                # never a burst on the buzzer
+        self.assertEqual([(n, f) for n, f in d.since(m, 2) if n.startswith("ALERT")],
+                         [("ALERT_STOP", dict(alert_id=a["alert_id"], reason=0))])
+        self.assertEqual(d.stats().fallbacks[3], 0)
+        d.run_to(d.t + 5000)
+        self.assertEqual(d.gate, 1)
+        self.assertFalse(self.gate_opened(d, c))
+
+    def test_states_stopping_past_the_ttl_silence_it_then_a_state_restarts_it(self):
+        d = leased()                                                             # ttl 3 s
+        t_state = d.t
+        d.sound(NO_FACE, 2)
+        a = d.last_alert(1)
+        d.ack(1, a["alert_id"], 1)
+        c = len(d.calls)
+        d.run_to(t_state + 3000)
+        self.assertEqual(d.frames(1, "ALERT_STOP"), [])                          # still live at exactly the TTL
+        d.run_to(t_state + 3010)                                                 # one tick later: silent on both outputs
+        self.assertEqual(d.gate, 1)
+        self.assertEqual(d.frames(1, "ALERT_STOP")[-1], dict(alert_id=a["alert_id"], reason=0, _t=t_state + 3010, _conn=1))
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK"), [])
+        d.run_to(t_state + 8000)
+        self.assertFalse(self.gate_opened(d, c))
+        m = d.mark()
+        d.state(1)                                                               # the phone is back: a new alert, routed
+        new = [f for n, f in d.since(m, 1) if n == "ALERT"]
+        self.assertEqual([(f["sound"], f["route"]) for f in new], [(NO_FACE, 1)])
+        self.assertNotEqual(new[0]["alert_id"], a["alert_id"])
+        self.assertEqual(d.gate, 1)
+        d.ack(1, new[0]["alert_id"], 1)
+        d.run_to(d.t + 5000, phones=((1, 900, {}),))
+        self.assertEqual(d.gate, 1)
+        self.assertFalse(self.gate_opened(d, c))
+
+    def test_a_phone_that_cannot_play_hands_it_to_the_buzzer(self):
+        d = leased()
+        d.sound(NO_FACE, 2)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.state(1, flags=DRIVE)                                                  # live, but cannot play (a call)
+        self.assertEqual(d.gate, 0)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 3)
+        d.run_to(d.t + 5000, phones=((1, 900, {"flags": DRIVE}),))
+        self.assertEqual(d.gate, 0)
+        d2 = leased()
+        d2.state(1, flags=DRIVE)
+        self.assertEqual(d2.sound(NO_FACE, 2), 0)                               # started that way: route 0, the buzzer
+        self.assertEqual(d2.last_alert(1)["route"], 0)
+        d3 = leased()                                                            # no ACK in time: the buzzer
+        t0 = d3.t
+        d3.sound(NO_FACE, 2)
+        d3.at(t0 + 750)
+        self.assertEqual(d3.gate, 0)
+        self.assertEqual(d3.frames(1, "ALERT_FALLBACK")[-1]["cause"], 1)
+
+    def test_started_with_no_live_phone_it_is_silent(self):
+        d = Dashcam(bonds=1)
+        d.at(1000)
+        self.assertEqual(d.sound(NO_FACE, 2), 1)                                # no phone at all
+        d.at(5000)
+        self.assertEqual(d.gate, 1)
+        self.assertEqual(d.stats().alerts, 0)
+        d.connect(1, resume=0)                                                   # connected, no STATE yet: still silent
+        d.at(6000)
+        self.assertEqual(d.frames(1, "ALERT"), [])
+        self.assertEqual(d.gate, 1)
+        d.state(1)                                                               # live: the alert starts, routed
+        self.assertEqual([(f["sound"], f["route"]) for f in d.frames(1, "ALERT")], [(NO_FACE, 1)])
+        self.assertEqual(d.gate, 1)
+        m = d.mark()
+        self.assertEqual(d.sound(0, 0), 0)                                       # the engine stops it
+        self.assertEqual([n for n, _ in d.since(m, 1)].count("ALERT_STOP"), 1)
+        self.assertEqual(d.sound(NO_FACE, 2), 1)                                 # a new one while live: routed at once
+        self.assertEqual(d.last_alert(1)["route"], 1)
+
+    def test_other_sounds_without_a_phone_still_sound(self):
+        d = Dashcam(bonds=1)
+        d.at(1000)
+        self.assertEqual(d.sound(NO_FACE, 2), 1)
+        self.assertEqual(d.sound(GLANCE, 2), 0)                                  # the engine changed sound: the buzzer
+        self.assertEqual(d.sound(WAKE, 3), 0)
+        self.assertEqual(d.sound(NO_FACE, 2), 1)
+
+    def test_buzzer_too_plays_it_with_the_phone(self):
+        d = leased()
+        d.state(1, flags=CAN_PLAY | DRIVE | BUZZER_TOO)
+        self.assertEqual(d.sound(NO_FACE, 2), 0)
+        self.assertEqual(d.last_alert(1)["route"], 1)
+
+    def test_mute_and_unmute_without_a_phone(self):
+        d = Dashcam(bonds=1)
+        d.at(1000)
+        d.sound(NO_FACE, 2)
+        d.mute(True)
+        d.mute(False)
+        self.assertEqual(d.gate, 1)
+        self.assertEqual(d.stats().alerts, 0)
+
+    def test_randomized_never_on_the_buzzer_without_a_live_phone(self):
+        """Whatever the phones do, the buzzer plays the no-face alert only while a phone is live: the primary link's
+        last STATE within its TTL (and then only after that phone could not play it or did not answer in time)."""
+        rng = random.Random(20261015)
+        audible_steps = 0
+        for run in range(30):
+            d = Dashcam(bonds=1, ack_ms=rng.choice((300, 750)))
+            connected: set[int] = set()
+            ttl = {}
+            last_state = {}
+            cont = (0, 0)
+            for step in range(1200):
+                d.at(d.t + rng.choice((10, 20, 50)))
+                r = rng.random()
+                c = rng.choice((1, 2))
+                if r < 0.01 and c not in connected:
+                    d.connect(c, resume=rng.choice((None, 0)))
+                    connected.add(c)
+                elif r < 0.015 and c in connected:
+                    d.disconnect(c)
+                    connected.discard(c)
+                    last_state.pop(c, None)
+                elif r < 0.08 and c in connected:
+                    flags = CAN_PLAY | DRIVE if rng.random() < 0.8 else rng.choice((DRIVE, CAN_PLAY | DRIVE | BUZZER_TOO, 0))
+                    ttl[c] = rng.choice((10, 30, 50))
+                    d.state(c, flags=flags, ttl=ttl[c])
+                    last_state[c] = d.t
+                elif r < 0.12:
+                    cont = rng.choice(((0, 0), (NO_FACE, 2), (NO_FACE, 2), (GLANCE, 2), (WAKE, 3))) if rng.random() < 0.15 else cont
+                    d.sound(cont[0], cont[1])
+                elif r < 0.16 and c in connected:
+                    routed = [f for f in d.frames(c, "ALERT") if f["route"]]
+                    if routed:
+                        d.ack(c, routed[-1]["alert_id"], rng.choice((1, 1, 0)))
+                if cont[0] == NO_FACE and not d.gate:
+                    audible_steps += 1
+                    st = d.stats()
+                    ctx = (run, step, d.t)
+                    self.assertGreaterEqual(st.primary, 0, ctx)
+                    conn = d.info(st.primary).conn
+                    self.assertIn(conn, last_state, ctx)
+                    self.assertLessEqual(d.t - last_state[conn], ttl[conn] * 100, ctx)
+        self.assertGreater(audible_steps, 50)                                   # the fallbacks did happen
+
+
 class Routing(unittest.TestCase):
     def test_no_lease_buzzer_at_once_route_0(self):                         # edge row 1
         d = Dashcam(bonds=1)

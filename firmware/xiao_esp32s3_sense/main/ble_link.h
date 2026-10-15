@@ -46,8 +46,10 @@ extern "C" {
 #define BLE_ACK_MS_MAX 1500u
 #define BLE_ACK_LATE_KEEP 4u          /* no-ACK fallbacks remembered to time a late ALERT_ACK (stats only) */
 
-/* ALERT sound codes (the phone's sounds) */
-enum { BLE_SOUND_NONE = 0, BLE_SOUND_GLANCE = 1, BLE_SOUND_DROWSY = 2, BLE_SOUND_WAKE = 3, BLE_SOUND_PHONE = 4, BLE_SOUND_CHIME = 5 };
+/* ALERT sound codes (the phone's sounds).  6 no face: the driver not visible while the phone reports the car moving;
+ * long by nature, so never joined by the buzzer, and with no live phone silent on both outputs. */
+enum { BLE_SOUND_NONE = 0, BLE_SOUND_GLANCE = 1, BLE_SOUND_DROWSY = 2, BLE_SOUND_WAKE = 3, BLE_SOUND_PHONE = 4, BLE_SOUND_CHIME = 5,
+       BLE_SOUND_NO_FACE = 6 };
 
 /* STATUS state */
 enum { BLE_STATE_BOOTING = 0, BLE_STATE_NO_FACE, BLE_STATE_CALIBRATING, BLE_STATE_MONITORING, BLE_STATE_LIMITED, BLE_STATE_PAUSED,
@@ -154,7 +156,9 @@ void ble_link_init(ble_link_t *L, const ble_link_config_t *cfg, ble_link_cb_t cb
 /* The engine's sound request for this frame, BEFORE the buzzer is told (alerts_set_continuous /
  * alerts_play_once): the continuous sound's ALERT code (0 none), tier (2-3) and critical level, and the
  * one-shots.  One-shots the buzzer must play now go out through BLE_DO_PLAY_ONCE; the ones held for the
- * phone are not played.  Returns the gate (1 = the continuous sound must stay silent on the buzzer). */
+ * phone are not played.  Returns the gate (1 = the continuous sound must stay silent on the buzzer).
+ * BLE_SOUND_NO_FACE sounds only while a phone is live (the primary link, its last STATE within its TTL):
+ * otherwise no ALERT goes out and the gate holds the buzzer silent; it is never joined by the buzzer. */
 int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound, uint8_t cont_tier, uint8_t level, const ble_once_t *once,
                       int n_once);
 /* An engine event (seq assigned here); returns its seq. */

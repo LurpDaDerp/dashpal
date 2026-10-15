@@ -20,7 +20,12 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   sound to the phone only while the lease is fresh, and the phone must acknowledge each routed alert
   within `device.ble_ack_ms` (default 750 ms) or the dashcam's own buzzer plays it.
 - **Critical alerts (tier 3) always sound on the dashcam's buzzer as well, from the first moment.**
-  A tier-2 warning that is still active 3 s after the phone confirmed it is joined by the buzzer.
+  A tier-2 warning that is still active 3 s after the phone confirmed it is joined by the buzzer,
+  except the no-face alert (ALERT sound 6), which is never joined.
+- **The no-face alert sounds only through a live phone.** The dashcam raises it only while the phone
+  reports the car moving, and it plays it only while a phone is live (the primary link, its last STATE
+  within its TTL). With no phone, or one whose STATEs stopped, it is silent on both outputs; a phone
+  that is live but cannot play hands it to the buzzer like any other alert.
   Advisories (tier 1, one-shots) stay phone-only while the phone acknowledges them.
 - **Events are delivered at least once.** Every engine event gets a per-boot sequence number. The
   dashcam keeps the last 256 in a ring and replays them after a reconnect. The phone persists an
@@ -210,11 +215,17 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
 
   | sound | name | what |
   |---|---|---|
-  | 1 | glance | a distraction warning: LONG_GLANCE, VATS, FACE_LOST (buzzer sounds SOUND_DISTRACTION, SOUND_NO_FACE or SOUND_WARNING) |
+  | 1 | glance | a distraction warning: LONG_GLANCE, VATS (buzzer sounds SOUND_DISTRACTION or SOUND_WARNING) |
   | 2 | drowsy | a drowsiness warning (SOUND_DROWSY, the fatigue warning) |
   | 3 | wake | a critical alert (SOUND_CRITICAL, SOUND_DROWSY_CRITICAL) |
   | 4 | phone | phone use (SOUND_UNSAFE, SOUND_UNSAFE_ONCE, or a chime caused by PHONE_PATTERN / PHONE_HANDHELD) |
   | 5 | chime | any other audible advisory one-shot |
+  | 6 | no_face | the no-face alert: the driver's face out of view while the phone reports the car moving (FACE_LOST; buzzer SOUND_NO_FACE, two beeps every 5 s). Continuous, tier 2, never joined by the buzzer, silent on both outputs while no phone is live |
+
+  A phone treats a `sound` it does not know as the chime (level 1, every 2.5 s). An app that
+  predates sound 6 therefore plays the no-face alert as a continuous chime and, because it is
+  continuous, holds other audio ducked and mutes its own event tones for as long as the face is out
+  of view. The app and the firmware ship together; there is no capability negotiation.
 
   Never routed, gated or sent as ALERT: the ready, calibration, boot, button, test, identify and
   paired sounds and the COMMAND 6 test sounds.
@@ -357,7 +368,17 @@ requested. Inside it the alert may change sound, tier or level.
     to every synced link. The episode is now fallen back: every later alert in it stays on the buzzer
     and goes out with `route = 0`.
   - A confirmed tier-2 alert still active 3 s after its confirm: the buzzer joins (ALERT_FALLBACK
-    cause 4; the phone keeps playing). The buzzer then stays on for the rest of the episode.
+    cause 4; the phone keeps playing). The buzzer then stays on for the rest of the episode. The
+    no-face alert (sound 6) is never joined, also when it supersedes a glance warning the buzzer had
+    joined: the buzzer goes silent with the supersede.
+- **The no-face alert (sound 6) is phone-only.** It is routed as above while a phone is live: the
+  primary link, its last STATE within its TTL (`ttl_ds`), whether or not it can play. A fallback
+  while the phone is live (ALERT_ACK(0), a missed deadline, the lease lost to a STATE without
+  `can_play`) hands it to the buzzer as usual. When no phone is live (a disconnect, or the primary's
+  STATE older than its TTL) the dashcam ends it with ALERT_STOP(0) to every remaining synced link and
+  holds the buzzer silent: no ALERT_FALLBACK, in the same call for a disconnect, within one tick for
+  a lapsed TTL. A sound-6 episode that starts with no live phone sends no ALERT and stays silent. When
+  a phone is live again while the engine still requests it, a new alert starts with normal routing.
 - `buzzer_too` (from the primary's STATE): the buzzer always plays as well, warnings and one-shots
   alike (a one-shot at once, never again at fallback); ALERT is still `route = 1`.
 - No lease: the buzzer plays at once; ALERT `route = 0` to every synced link.
@@ -382,7 +403,7 @@ requested. Inside it the alert may change sound, tier or level.
 - Continuous: repeat until ALERT_STOP, ALERT_FALLBACK cause 1-3, a disconnect, or **3 s without any
   frame from the dashcam**. Cause 4: keep playing.
 - Repeat cadence (start to start, never faster than an item finishes): glance 2.5 s, drowsy 4 s,
-  wake 1.5 s at level 0 down to 1.0 s at level 2 or more. One-shots play once.
+  no face 5 s, wake 1.5 s at level 0 down to 1.0 s at level 2 or more. One-shots play once.
 - A HELLO with a different `boot_id`, or a new connection, clears the phone's alert table.
 
 ## 7. Events and timeline (phone)
@@ -441,7 +462,7 @@ Input (numbers decimal unless named hex):
 | `D <conn>` | the phone disconnects |
 | `RX <conn> <hex>` | a frame written to RX |
 | `EV <ev> <tier> <audible> <detail> <t_ms> <dur_ds> <value_x10>` | an engine event |
-| `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (ALERT sound code 1-4) |
+| `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (ALERT sound code 1-4 or 6) |
 | `SNDOFF` | no continuous sound |
 | `ONCE <sound_code>` | an advisory one-shot (ALERT sound code 4 or 5) |
 | `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated and bit 6 live are taken; the others are the link's own) |

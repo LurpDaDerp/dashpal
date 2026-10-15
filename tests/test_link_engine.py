@@ -4,9 +4,10 @@ wires them, to one phone that holds the audio lease and acknowledges every route
 
 Checks the engine 3.3 behaviours that reach the link: the distraction warning's 10-s cap (alerts.warning_max_s) stops
 the phone's alert with ALERT_STOP(0) while D4 is still pending; D4 (UNRESPONSIVE detail no_return) reaches the phone as
-an EVENT with detail 1 and a new critical alert; a critical alert that stands down because the face has been gone 30 s
-with no known speed ends with ALERT_STOP(0) and a log-only EVENT 31 (detail 5 face_gone); at a known 80 km/h it keeps
-going; log-only advisories never become an ALERT.
+an EVENT with detail 1 and a new critical alert; log-only advisories never become an ALERT.  The no-face alert: with no
+speed a silent EVENT 5 (FACE_LOST) and no ALERT; at a known 80 km/h one ALERT sound 6, routed, never joined by the
+buzzer, ended with ALERT_STOP(0) once the face has been back 1 s or 3 s after the speed is lost; a glance warning that
+the buzzer had joined hands over to it with the buzzer silent; a slump escalates to a wake alert.
 
 And the fatigue alerts (FatigueToPhone): a score >= 60 is an audible tier-2 EVENT and the drowsy sound for 3 s on the
 leased phone (buzzer gated) or on the buzzer without a lease; 40-59 is a silent EVENT; the clip flags; the RESUME
@@ -25,8 +26,10 @@ from tests.test_fw_pure import build_library as build_fw_pure
 GLANCE, DROWSY, WAKE, PHONE, CHIME = 1, 2, 3, 4, 5
 UNRESPONSIVE, MONITORING_LIMITED, CRITICAL_STAND_DOWN = 2, 11, 31
 FATIGUE_DROWSY, FATIGUE_SEVERE, FATIGUE_EARLY = 6, 7, 8   # EVENT ev (docs/BLE_PROTOCOL.md: the EventType order)
-SND_WARNING, SND_CRITICAL = 2, 3   # DMS_SOUND_*
-BUZ_NONE, BUZ_WARNING, BUZ_DROWSY = 0, 2, 9   # sound_t (alerts.h): the buzzer's continuous sound
+NO_FACE = 6                        # ALERT sound 6
+FACE_LOST = 5                      # EVENT ev
+SND_WARNING, SND_CRITICAL, SND_NO_FACE = 2, 3, 4   # DMS_SOUND_*
+BUZ_NONE, BUZ_WARNING, BUZ_DROWSY, BUZ_NO_FACE = 0, 2, 9, 11   # sound_t (alerts.h): the buzzer's continuous sound
 ACK_MS = 100   # a phone acknowledgement's round trip (one or two connection intervals)
 
 _STREAMS: dict | None = None
@@ -79,7 +82,7 @@ class Run:
             once = (ctypes.c_int * 4)()
             n = fw.alert_sounds_select(ctypes.byref(snd), ctypes.byref(out), cfg.alerts.warning_beeps_s, ctypes.byref(cont), once)
             phone = fw.alert_sounds_phone_cont(ctypes.byref(snd), ctypes.byref(out))
-            tier = 3 if out.sound == SND_CRITICAL else 2 if out.sound == SND_WARNING else 0
+            tier = 3 if out.sound == SND_CRITICAL else 2 if out.sound in (SND_WARNING, SND_NO_FACE) else 0
             level = out.critical_level if out.sound == SND_CRITICAL else 0
             d.sound(phone if cont.value else 0, tier, level, [(once[i], fw.alert_sounds_phone_once(ctypes.byref(out), once[i]))
                                                                for i in range(n)])
@@ -174,38 +177,85 @@ class EngineToPhone(LinkCase):
         stops = [f for f in run.frames("ALERT_STOP") if f["alert_id"] == wake[0]["alert_id"]]
         self.assertEqual([f["reason"] for f in stops], [0])
 
-    def test_stand_down_without_speed_stops_the_critical(self):
-        """face_gone_60_unknown: FACE_LOST, D4, then 30 s after the face went the critical stands down: ALERT_STOP(0) and
-        the log-only EVENT 31 face_gone; MONITORING_LIMITED is logged, never an ALERT."""
-        run = Run(self.fw, "face_gone_60_unknown")
-        seq = run.alert_frames()
-        wake = [(t, f) for t, n, f in seq if n == "ALERT" and f["sound"] == WAKE]
-        self.assertEqual(len({f["alert_id"] for _, f in wake}), 1)
-        wid = wake[0][1]["alert_id"]
-        stops = [(t, f) for t, n, f in seq if n == "ALERT_STOP" and f["alert_id"] == wid]
-        self.assertEqual([f["reason"] for _, f in stops], [0])
-        sd = run.events(CRITICAL_STAND_DOWN)
-        self.assertEqual(len(sd), 1)
-        self.assertEqual((sd[0]["tier_aud"], sd[0]["detail"], sd[0]["value_x10"], sd[0]["dur_ds"]), (0, 5, 300, 300))
-        self.assertEqual(stops[0][0], sd[0]["t_ms"])                                   # the stop at the stand-down
-        self.assertFalse([1 for t, n, f in seq if t > stops[0][0]])                     # and nothing after it
-        d4 = run.events(UNRESPONSIVE)
-        self.assertEqual([(f["detail"], f["tier_aud"]) for f in d4], [(1, 0x83)])      # D4 followed FACE_LOST
-        ml = run.events(MONITORING_LIMITED)
-        self.assertEqual([f["tier_aud"] for f in ml], [1])                             # tier 1, not audible
-        self.no_chime_alerts(run)
+    def test_no_face_without_speed_is_silent(self):
+        """face_gone_60_unknown (the speed unknown: no phone speed): one silent EVENT 5 (FACE_LOST), no ALERT, no D4, no
+        stand-down; MONITORING_LIMITED is logged, never an ALERT."""
+        for typed in (0, 1):
+            with self.subTest(typed=typed):
+                run = Run(self.fw, "face_gone_60_unknown", typed)
+                self.assertEqual(run.alert_frames(), [])
+                fl = run.events(FACE_LOST)
+                self.assertEqual([f["tier_aud"] for f in fl], [0x02])                  # tier 2, not audible
+                self.assertEqual(run.events(UNRESPONSIVE), [])
+                self.assertEqual(run.events(CRITICAL_STAND_DOWN), [])
+                self.assertEqual([f["tier_aud"] for f in run.events(MONITORING_LIMITED)], [1])
+                self.assertTrue(all(cont == BUZ_NONE for _, cont, _ in run.buzzer))
 
-    def test_no_stand_down_at_known_speed(self):
-        """face_gone_60_known_80: the critical keeps going while the face is gone; it ends when the driver is back."""
-        run = Run(self.fw, "face_gone_60_known_80")
-        self.assertEqual(run.events(CRITICAL_STAND_DOWN), [])
+    def no_face_alert(self, run: Run) -> tuple[int, dict, int, dict]:
+        """The one sound-6 ALERT (routed, tier 2) and its ALERT_STOP: (t, alert, t_stop, stop)."""
         seq = run.alert_frames()
-        wake = [(t, f) for t, n, f in seq if n == "ALERT" and f["sound"] == WAKE]
-        wid = wake[0][1]["alert_id"]
-        stops = [(t, f) for t, n, f in seq if n == "ALERT_STOP" and f["alert_id"] == wid]
+        nf = [(t, f) for t, n, f in seq if n == "ALERT" and f["sound"] == NO_FACE]
+        self.assertEqual(len({f["alert_id"] for _, f in nf}), 1)
+        t0, a = nf[0]
+        self.assertEqual((a["tier"], a["level"], a["mode"], a["route"]), (2, 0, 1, 1))
+        stops = [(t, f) for t, n, f in seq if n == "ALERT_STOP" and f["alert_id"] == a["alert_id"]]
         self.assertEqual(len(stops), 1)
-        self.assertGreater(stops[0][0] - wake[0][0], 50_000)                          # > 50 s: no stand-down at 30 s
-        self.no_chime_alerts(run)
+        return t0, a, stops[0][0], stops[0][1]
+
+    def test_no_face_at_known_speed_goes_to_the_phone(self):
+        """face_gone_60_known_80: one audible EVENT 5 and one ALERT sound 6 at 4 s, routed and never joined (the buzzer
+        gated throughout), ALERT_STOP(0) once the face has been back 1 s; no D4, no stand-down."""
+        for typed in (0, 1):
+            with self.subTest(typed=typed):
+                run = Run(self.fw, "face_gone_60_known_80", typed)
+                t0, a, t_stop, stop = self.no_face_alert(run)
+                self.assertEqual(stop["reason"], 0)
+                fl = run.events(FACE_LOST)
+                self.assertEqual([(f["tier_aud"], f["t_ms"]) for f in fl], [(0x82, t0)])
+                self.assertAlmostEqual(t_stop / 1000.0 - (75.0 + 60.0), 1.0, delta=0.15)
+                self.assertEqual(run.frames("ALERT_FALLBACK"), [])
+                self.assertTrue(all(gate == 1 for _, cont, gate in run.buzzer if cont == BUZ_NO_FACE))
+                self.assertIn(BUZ_NO_FACE, [cont for _, cont, _ in run.buzzer])
+                self.assertEqual(run.events(UNRESPONSIVE), [])
+                self.assertEqual(run.events(CRITICAL_STAND_DOWN), [])
+                self.no_chime_alerts(run)
+
+    def test_no_face_stops_3_s_after_the_speed_is_lost(self):
+        """face_gone_60_known_80_then_unknown: the phone stays connected but stops giving a speed 10 s into the absence
+        (the drive ended, the fix went bad): ALERT_STOP(0) 3 s later."""
+        run = Run(self.fw, "face_gone_60_known_80_then_unknown")
+        _, _, t_stop, stop = self.no_face_alert(run)
+        self.assertEqual(stop["reason"], 0)
+        self.assertAlmostEqual(t_stop / 1000.0 - (75.0 + 10.0), 3.0, delta=0.15)
+        self.assertEqual(run.frames("ALERT_FALLBACK"), [])
+
+    def test_a_joined_glance_warning_hands_over_with_the_buzzer_silent(self):
+        """glance_then_gone: the glance alert is joined by the buzzer after 3 s (cause 4); when the face has been out of
+        view 4 s it is superseded by the no-face alert, gated, with no new join."""
+        run = Run(self.fw, "glance_then_gone")
+        seq = run.alert_frames()
+        glance = [f for t, n, f in seq if n == "ALERT" and f["sound"] == GLANCE]
+        self.assertTrue(glance)
+        self.assertEqual([f["cause"] for f in run.frames("ALERT_FALLBACK")], [4])
+        self.assertEqual([f["alert_id"] for f in run.frames("ALERT_FALLBACK")], [glance[0]["alert_id"]])
+        t0, a, _, _ = self.no_face_alert(run)
+        g_stops = [(t, f["reason"]) for t, n, f in seq if n == "ALERT_STOP" and f["alert_id"] == glance[0]["alert_id"]]
+        self.assertEqual(g_stops, [(t0, 1)])                                           # superseded by the no-face alert
+        self.assertTrue(all(gate == 1 for _, cont, gate in run.buzzer if cont == BUZ_NO_FACE))
+        self.assertEqual(run.events(UNRESPONSIVE), [])
+
+    def test_slump_escalates_to_a_wake_alert(self):
+        """slump_quick_drop: the no-face alert at 4 s, then at 9 s UNRESPONSIVE no_return (EVENT detail 1, audible) and a
+        wake alert, on the buzzer as every critical."""
+        run = Run(self.fw, "slump_quick_drop")
+        t0, a, t_stop, stop = self.no_face_alert(run)
+        self.assertEqual(stop["reason"], 1)                                            # superseded by the critical
+        d4 = run.events(UNRESPONSIVE)
+        self.assertEqual([(f["detail"], f["tier_aud"]) for f in d4], [(1, 0x83)])
+        wake = [(t, f) for t, n, f in run.alert_frames() if n == "ALERT" and f["sound"] == WAKE]
+        self.assertEqual(wake[0][0], d4[0]["t_ms"])
+        self.assertAlmostEqual((wake[0][0] - t0) / 1000.0, 5.0, delta=0.15)
+        self.assertTrue(all(gate == 0 for ms, cont, gate in run.buzzer if ms >= wake[0][0] and cont != BUZ_NONE))
 
 
 class FatigueToPhone(LinkCase):

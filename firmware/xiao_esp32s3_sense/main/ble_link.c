@@ -69,6 +69,7 @@ struct ble_link {
     uint8_t cont_on, cont_sound, cont_tier, cont_level;
     alert_t cont;
     uint8_t ep_fell_back, ep_joined, gate;
+    uint8_t ep_nf_quiet;        /* the no-face alert with no live phone: no ALERT, the buzzer silent (gate 1) */
     alert_t once[BLE_LINK_MAX_ONCE];
     uint16_t last_alert_id;
     /* events */
@@ -130,6 +131,15 @@ static int lease_holder(const ble_link_t *L, uint32_t now)
 }
 
 static int routed(const alert_t *a) { return a->st == A_PENDING || a->st == A_WAIT || a->st == A_CONFIRMED; }
+
+/* a phone is live: the primary link, its last STATE within its TTL (whether or not it can play) - the no-face
+ * alert sounds only then (the user's rule: not connected, no alert) */
+static int phone_live(const ble_link_t *L, uint32_t now)
+{
+    if (L->primary < 0) return 0;
+    const link_t *k = &L->links[L->primary];
+    return k->used && k->have_state && (uint32_t)(now - k->st_rx_ms) <= ttl_ms(k);
+}
 
 /* ---- TX queues ------------------------------------------------------------------------------- */
 
@@ -251,6 +261,7 @@ static void update_gate(ble_link_t *L)
     if (alert_active(L) && routed(a) && a->tier <= 2 && !L->ep_joined && a->link >= 0 &&
         !(L->links[(int)a->link].st_flags & BLE_ST_BUZZER_TOO))
         g = 1;
+    if (alert_active(L) && L->cont_sound == BLE_SOUND_NO_FACE && L->ep_nf_quiet) g = 1;   /* no live phone: silent */
     if (g != L->gate) {
         L->gate = (uint8_t)g;
         emit(L, BLE_DO_GATE, 0, g);
@@ -291,16 +302,31 @@ static void fallback(ble_link_t *L, alert_t *a, int cause, int is_cont)
     }
 }
 
-/* deadlines, lease and primary changes for every routed alert; the tier-2 join */
+static void start_cont(ble_link_t *L, uint32_t now);
+static void end_cont(ble_link_t *L, int reason);
+
+/* deadlines, lease and primary changes for every routed alert; the tier-2 join; the no-face alert's live phone */
 static void route_check(ble_link_t *L, uint32_t now)
 {
+    if (alert_active(L) && L->cont_sound == BLE_SOUND_NO_FACE) {
+        if (!phone_live(L, now)) {
+            if (!L->ep_nf_quiet) {   /* the phone went (a disconnect, or no STATE within its TTL): silent, no fallback */
+                end_cont(L, BLE_STOP_CLEARED);
+                L->ep_nf_quiet = 1;
+            }
+        } else if (L->ep_nf_quiet) {   /* live again while the engine still asks for it: a new alert, normal routing */
+            L->ep_nf_quiet = L->ep_fell_back = L->ep_joined = 0;
+            start_cont(L, now);
+        }
+    }
     const int holder = lease_holder(L, now);
     alert_t *a = &L->cont;
     if (routed(a)) {
         if (a->link != holder) fallback(L, a, BLE_FB_LEASE, 1);
         else if (a->st == A_PENDING && elapsed(now, a->created_ms, L->ack_ms)) fallback(L, a, BLE_FB_NO_ACK, 1);
         else if (a->st == A_WAIT && elapsed(now, a->handoff_ms, L->ack_ms)) fallback(L, a, BLE_FB_NO_ACK, 1);
-        else if (a->st == A_CONFIRMED && a->tier == 2 && !L->ep_joined && elapsed(now, a->confirm_ms, BLE_JOIN_MS)) {
+        else if (a->st == A_CONFIRMED && a->tier == 2 && a->sound != BLE_SOUND_NO_FACE && !L->ep_joined &&
+                 elapsed(now, a->confirm_ms, BLE_JOIN_MS)) {   /* the no-face alert is long by nature: never joined */
             L->ep_joined = 1;   /* the buzzer joins for the rest of the episode; the phone keeps playing */
             const int64_t v[] = {a->id, BLE_FB_JOIN};
             send_all(L, BLE_ALERT_FALLBACK, v);
@@ -396,18 +422,22 @@ int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound, uint8_t c
         if (L->cont_on) {
             end_cont(L, BLE_STOP_CLEARED);
             L->cont_on = 0;
-            L->ep_fell_back = L->ep_joined = 0;
+            L->ep_fell_back = L->ep_joined = L->ep_nf_quiet = 0;
         }
     } else if (!L->cont_on || cont_sound != L->cont_sound || cont_tier != L->cont_tier) {
         const int was_on = L->cont_on;
         if (!was_on) L->ep_fell_back = L->ep_joined = 0;   /* a new episode */
+        /* the no-face alert is never joined, also when a joined glance warning hands over to it */
+        if (cont_sound == BLE_SOUND_NO_FACE) L->ep_joined = 0;
+        L->ep_nf_quiet = 0;
         L->cont_on = 1;
         L->cont_sound = cont_sound;
         L->cont_tier = cont_tier;
         L->cont_level = level;
         if (!L->muted) {
             if (was_on) end_cont(L, BLE_STOP_SUPERSEDED);
-            start_cont(L, now);
+            if (cont_sound == BLE_SOUND_NO_FACE && !phone_live(L, now)) L->ep_nf_quiet = 1;   /* no live phone: silent */
+            else start_cont(L, now);
         }
     } else if (level != L->cont_level) {
         L->cont_level = level;
@@ -430,10 +460,11 @@ void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted)
     if (muted) {
         if (L->cont_on) end_cont(L, BLE_STOP_MUTED);   /* no ALERT while muted */
         for (int n = 0; n < BLE_LINK_MAX_ONCE; ++n) L->once[n].st = A_FREE;
-        L->ep_fell_back = L->ep_joined = 0;
+        L->ep_fell_back = L->ep_joined = L->ep_nf_quiet = 0;
     } else if (L->cont_on) {
-        L->ep_fell_back = L->ep_joined = 0;            /* unmute with a sound on: a new alert, normal routing */
-        start_cont(L, now);
+        L->ep_fell_back = L->ep_joined = L->ep_nf_quiet = 0;   /* unmute with a sound on: a new alert, normal routing */
+        if (L->cont_sound == BLE_SOUND_NO_FACE && !phone_live(L, now)) L->ep_nf_quiet = 1;
+        else start_cont(L, now);
     }
     update_gate(L);
     status_check(L, now);
