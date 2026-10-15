@@ -171,7 +171,7 @@ refused. Device settings:
 |---|---|---|
 | `gaze_every_n` | 2 | run the gaze network on every Nth frame, counted from the first after an engine reset (in between the front end reuses the last gaze with its age; the landmark rules — eyes, head, mouth — run on every frame) |
 | `redetect_every_n` | 0 | face detector cadence: 0 = only to find a face (the face model's presence output says when the track is lost), N = also after every N tracked frames |
-| `overheat_c` / `overheat_clear_c` | 80 / 70 | pause processing when the chip is this hot (parked in the sun) |
+| `overheat_c` / `overheat_clear_c` | 80 / 70 | pause inference when the chip reaches `overheat_c` °C, resume below `overheat_clear_c` (camera, Bluetooth and the storage writer keep running; [heat](#5-install-in-the-car)) |
 | `clips`, `clip_pre_s`, `clip_post_s` | on, 10, 5 | dashcam clips around every warning / critical alert |
 | `clip_fps`, `clip_quality` | 1, 60 | JPEGs per second in a clip and their quality (a 15 s clip ≈ 150 KB of flash) |
 | `log_features`, `serial_frames` | on, 1 | the feature log; the per-frame JSON on USB (`serial_frames` 0 off, 1 while a USB host — a PC — is attached, 2 always) |
@@ -206,9 +206,21 @@ are accepted engine settings with no effect on the board.  A customized
   or the steering column — within about 20–30° of straight in front of the face, the whole face in
   view, not in direct sun.  The calibration removes the remaining offset; the device learns its own
   mount.
-* **Power** from the 12 V socket through the USB adapter.  If the socket stays live with the
-  ignition off, unplug the board when finished or send `sleep` over USB. There is no automatic
-  parked sleep or motion wake. BOOT, RESET or a power cycle resumes operation.
+* **Power** from the 12 V socket through the USB adapter.  The board is always on at full load
+  while powered, parked included: 240 MHz with no power management, the camera capturing
+  continuously, the face detector on every frame while no face is in view, and Bluetooth
+  advertising the whole time (every 20 ms for 30 s after boot or a disconnect and while the pairing
+  window is open, otherwise every 152.5 ms with no phone connected).  It monitors and logs to flash
+  with or without a phone.  There is no automatic parked sleep or motion wake, so a socket that
+  stays live with the ignition off drains the car battery until the board is unplugged or sent
+  `sleep` over USB (its current draw has not been measured yet).  BOOT, RESET or a power cycle
+  resumes operation.  Without a phone speed every powered second counts as driving time in the
+  trip summary and the fatigue time on task, and each power-up is one trip folder.
+* **Heat**: Seeed rates the XIAO ESP32S3 Sense to 65 °C; the firmware pauses inference at 80 °C
+  chip temperature and resumes below 70 °C (`device.overheat_c` / `overheat_clear_c`).  The chip runs
+  above the cabin temperature, a board parked in the sun takes on more, and during the pause the
+  camera, Bluetooth and the storage writer keep running, so the chip keeps heating itself.  `stats`
+  (`temp`) and the 10-s status line show the chip temperature.
 * Keep the face well lit. The stock camera cannot provide reliable monitoring in darkness;
   poor light or unreadable eyes produces limited monitoring.
 
@@ -353,7 +365,7 @@ The board keeps them in its flash:
 config.json                     your settings (only what differs from the defaults)
 dms/trip_0012/                  one folder per power-up / wake
     trip.json                   firmware, reset reason (BROWNOUT after a crank dip), settings applied / rejected
-    events.jsonl                every event: type, time, tier, logical alert request; uptime, unix (-1 until a phone sends the time)
+    events.jsonl, .jsonl.1, …   every event: type, time, tier, logical alert request; uptime, unix (-1 until a phone sends the time); 64 KB segments, all kept
     features.csv, .csv.1, …     the per-frame features (≤ 5 Hz, log.feature_rate_hz), 64 KB segments, the newest 4 kept per trip
     summary.json                counts per event type, longest glance, eyes-off-road share,
                                 mirror checks per minute, attention score (rewritten every minute)
