@@ -1,14 +1,15 @@
 # DashPal hardware validation
 
 The board-and-phone measurements that the host tests cannot make: pairing and reconnects on iOS and
-Android, the alert confirm latency, whether the four DashPal tones can be told apart by ear,
+Android, the pairing rules on real phones (the setup claim, one phone per window, the bond count,
+the 10-press recovery gesture), the alert confirm latency, whether the four DashPal tones can be told apart by ear,
 Bluetooth's internal-RAM use against its guards, the frame rate with Bluetooth on and off, the chip
 temperature over a long run with Bluetooth on, and the current draw. Each section names the exact
 commands, what to write down and what passes. Fill in the result tables in this file, then carry the
 numbers into the documents listed in [Recording the results](#recording-the-results).
 
 Everything the link logic does is already tested on the host (`tests/test_ble_link.py`,
-`tests/test_ble_sim.py`, `tests/test_ble_proto.py`, and the RoadWise `npm run e2e:dashpal` against
+`tests/test_ble_sim.py`, `tests/test_ble_proto.py`, `tests/test_ble_gatt_claim.py`, and the RoadWise `npm run e2e:dashpal` against
 `firmware/host/ble_sim.c`). The host tests cannot show radio timing, the phone operating systems'
 Bluetooth behaviour, real RAM, the real frame rate, heat or sound in a car.
 
@@ -60,10 +61,11 @@ Every alert in this checklist is provoked at a desk or in a parked car with the 
 Useful readings, used throughout:
 
 - `python tools/dms_device.py ble`: the Bluetooth status as JSON. `state` (`running`, or `failed`
-  with `reason`), `bonds`, `window_open`, `ack_ms`, `heap_internal_before` / `heap_internal_after`,
+  with `reason`), `bonds`, `window_open`, `claim` (the conn holding the setup claim, -1 none), `ack_ms`, `heap_internal_before` / `heap_internal_after`,
   per link `authorized`, `synced`, `encrypted`, `bonded`, `interval_ms`, `latency`, `timeout_ms`,
   `mtu`, `state_flags`, the `counters` (`alerts_routed`, `alerts_confirmed`, `fallback_no_ack`,
-  `fallback_cannot`, `fallback_lease`, `buzzer_joined`, `terminated`, ...) and `ack_latency`.
+  `fallback_cannot`, `fallback_lease`, `buzzer_joined`, `terminated`, `bonds_refused`,
+  `identify_busy`, ...) and `ack_latency`.
 - `python tools/dms_device.py monitor > run.log`: the progress log since power-up, then every
   console line live (frame lines left out). Lines carry the milliseconds since boot:
   `I (48211) ble: phone connected (conn 1)`. Only one program can hold the serial port at a time:
@@ -89,17 +91,68 @@ pairing window is open for the first 10 minutes after boot; later, `ble pair` op
 5. Stop `monitor`, then `python tools/dms_device.py ble`: `bonds` 1 (2 after the second phone), the
    link with `authorized` 1, `synced` 1, `encrypted` 1, `bonded` 1, `mtu` 247, `interval_ms`
    15–30, `timeout_ms` 6000.
-6. In `pair_<phone>.log`: the times of `phone connected (conn N)` and `conn N encrypted (new bond)`
-   (the dashcam played its paired sound and the identify LED pattern).
+6. In `pair_<phone>.log`: the times of `phone connected (conn N)`, `conn N identify 0x01: ok` and
+   `conn N encrypted (new bond): authorized` (the dashcam played its paired sound and the identify
+   LED pattern), then `pairing window closed`. **The identify and the new bond must carry the same
+   conn N**: the dashcam accepts a new bond only on the connection that made it beep. Record the
+   Android version and maker; do this on at least two Android versions (for example 12 and 14) and
+   on a Samsung.
+7. `ble` right after: `window_open` 0 and `claim` -1 (the first accepted bond closes the window).
 
 Pass: the phone pairs on the first attempt with no step other than the yes and the operating
-system's own prompt, and `ble` shows the link authorized and synced.
+system's own prompt, the identify and the bond share one conn, and `ble` shows the link authorized
+and synced and the window closed.
 
-| phone | tap → connected (s) | log: connected → encrypted (ms) | attempts | mtu / interval / timeout | prompts seen | pass |
-|---|---|---|---|---|---|---|
-| iOS | | | | | | |
-| Android | | | | | | |
-| second phone ("Add another phone", window by `ble pair`) | | | | | | |
+| phone | tap → connected (s) | log: connected → encrypted (ms) | identify conn = bond conn | attempts | mtu / interval / timeout | prompts seen | pass |
+|---|---|---|---|---|---|---|---|
+| iOS | | | | | | | |
+| Android (version, maker) | | | | | | | |
+| Android (version, maker) | | | | | | | |
+| second phone ("Add another phone", window by `ble pair`) | | | | | | | |
+
+### 1b. Pairing security
+
+The dashcam accepts a new pairing only from the phone that made it beep (the setup claim), one phone
+per pairing window (docs/BLE_PROTOCOL.md section 2). Keep `python tools/dms_device.py monitor >
+pairsec.log` running, stopping it only to run `ble`. Phone A is already paired unless a row says
+otherwise; phones B and C are not. A generic BLE tool (nRF Connect) on phone C acts as a stranger.
+
+| check | how | expected |
+|---|---|---|
+| one phone per window | `ble pair`; set up B to the end; then start setup on C | B pairs with one paired chime; the log shows `pairing window closed` right after B's `(new bond)`; `ble`: `bonds` +1, `window_open` 0; C finds no DashPal and nothing about C appears in the log |
+| busy: another phone is setting up | `ble pair`; start setup on B and stop at "Is your DashPal beeping and flashing?"; `ble` (note `claim`); start setup on C | `claim` = B's conn; the dashcam does not beep or flicker again for C (new app: C shows that another phone is setting up and writes no identify; an older app: the log shows `identify 0x01: refused (another phone holds the setup claim)` and `identify_busy` grows); then answer yes on B: B pairs, one chime |
+| bond without identify | `ble pair`; in nRF Connect on C connect to DashPal-XXXX and bond without writing IDENTIFY | the log shows `conn N encrypted (new bond): bond refused (no setup claim)` and C is disconnected; `ble`: `bonds` unchanged, `counters.bonds_refused` +1, `window_open` still 1 |
+| stranger during the owner's question | `ble pair`; B stops at the question; in nRF Connect on C connect and bond | C's bond is refused as above; no paired chime; then yes on B pairs B with one chime |
+| slow yes | `ble pair`; B waits 100 s at the question before yes | B pairs (the claim lasts 180 s from the beep, past the 120-s window) |
+| window times out on the question | `ble pair`; start setup on B at about 1:50; answer yes at about 2:10 | B pairs; `window_open` went 0 at 2:00 while `claim` stayed B's conn |
+| claim left by a killed app | `ble pair`; B stops at the question; swipe RoadWise away; start setup on B again at once | record how long until `claim` returns to -1 (log: `phone disconnected (conn N, ...)`) and whether the second attempt pairs or says another phone is setting up; 5 presses of BOOT clear the claim |
+| iOS pairing dialog left alone | `ble pair`; B (iOS) answers yes and leaves the system "Pair" dialog untouched for 60 s | the app gives up; `claim` returns to -1 when B disconnects; a new attempt pairs |
+| repeat pairing | on iOS: Settings › Bluetooth › DashPal-XXXX › Forget This Device; `ble pair`; set up again in RoadWise | one paired chime, `bonds` unchanged, the phone works again |
+| bond store full | with 4 bonds and A connected: `ble pair`; (1) bond from nRF Connect on C without identify; (2) set up B in RoadWise | (1) C's pairing fails at the pairing request and no bond is deleted (no `bond store full` line in the log, `bonds` still 4); (2) the log shows `bond store full: deleting the oldest bond of a phone that is not connected`, B pairs, `bonds` stays 4, A is still paired |
+| bond count | after A and B are paired | `ble`: `bonds` 2; every STATUS carries `bond_count` 2 |
+
+Pass: every row as expected, and no paired chime ever plays for a phone that did not make the
+dashcam beep.
+
+### 1c. Recovery gesture: forget every phone
+
+With A and B paired and A connected:
+
+1. Press BOOT 10 times within 6 s (each press short, at most 700 ms between a release and the next
+   press). Record how many tries it took to do it on purpose.
+2. Expected: the log shows `every bond deleted`, then `pairing window OPEN`; A disconnects; `ble`:
+   `bonds` 0, `window_open` 1. A and B each show "needs pairing again" in RoadWise when they next
+   connect.
+3. Set A up again: it pairs in the open window.
+4. Never by accident: 1 press (tag), 5 presses (pairing window) and a 3-s hold (recalibrate), each 5
+   times: `bonds` never changes.
+
+| check | tries / result | pass |
+|---|---|---|
+| 10 presses wipe and open the window | | |
+| A and B show "needs pairing again" | | |
+| A pairs again | | |
+| 1 press, 5 presses, 3-s hold never wipe | | |
 
 ## 2. Reconnect
 
@@ -375,3 +428,6 @@ Ah a day from the car battery (use 0.85 for the converter if it is unknown).
 4. The RoadWise app: `PRODUCT.md` (its "not yet measured on hardware" item and the DashPal testing
    line) and `product spec v3.md` (its open DashPal hardware item), with the pairing, reconnect,
    latency and tone results.
+5. If an Android phone bonded on a different conn than the one that identified (section 1, step 6),
+   that phone cannot pair: the app must then bond through an encrypted TX read on Android as it does
+   on iOS. Record the phone and version, and treat it as a release blocker.
