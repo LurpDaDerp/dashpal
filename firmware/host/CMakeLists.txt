@@ -51,3 +51,11 @@ add_executable(ble_sim ${CMAKE_CURRENT_SOURCE_DIR}/ble_sim.c ${FW_MAIN}/ble_prot
 target_include_directories(ble_sim PRIVATE ${FW_MAIN})
 target_compile_options(ble_sim PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
 target_link_libraries(ble_sim PRIVATE m)
+
+# The trip-log writers (trip_log.c: events.jsonl, summary.json, trip.json, features.csv) over an in-memory storage
+# stand-in, for tests/test_fw_trip_log.py (which also builds it with plain cc).
+add_library(trip_log_host SHARED ${CMAKE_CURRENT_SOURCE_DIR}/trip_log_host.c ${FW_MAIN}/trip_log.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/../components/dms_core/src/dms_config_gen.c)
+target_include_directories(trip_log_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shim ${FW_MAIN} ${CMAKE_CURRENT_SOURCE_DIR}/../components/dms_core/include)
+target_compile_options(trip_log_host PRIVATE -O2 -Wall -Wextra -Werror)
+target_link_libraries(trip_log_host PUBLIC m)
