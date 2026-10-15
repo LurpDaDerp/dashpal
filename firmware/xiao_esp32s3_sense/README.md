@@ -316,8 +316,8 @@ disconnected 2 s after it connected (30 s while the pairing window is open; the 
 stays for 3 minutes after the beep).  The phone also gets
 every event (kept for replay after a reconnect), the dashcam's state, and sends its GPS speed and
 local time for the engine.  Without a phone, or with Bluetooth off, every alert sounds on the
-buzzer.  If there is not enough internal RAM to start Bluetooth, the board runs without it and
-`ble` says why.
+buzzer, except that while the driver's face is out of view nothing new sounds (below).  If there
+is not enough internal RAM to start Bluetooth, the board runs without it and `ble` says why.
 
 **What it flags by default** (without a speed source; with the phone's speed see below):
 
@@ -330,8 +330,16 @@ buzzer.  If there is not enough internal RAM to start Bluetooth, the board runs 
   sounded is logged without sound;
 * 10 s of looking away within 30 s (`VATS`, warning; logged without sound within 30 s of a
   `LONG_GLANCE` that sounded);
-* a face that was in view for 5 s, then gone for 4 s (turned around, out of the camera's view:
-  `FACE_LOST`, warning);
+* the driver's face out of view for 4 s (turned around, slumped, out of the seat, the camera
+  covered), once the face has been in view for 5 s or the car has been moving for 30 s
+  (`FACE_LOST`, warning, logged once per absence).  It sounds, two short beeps every 5 s for as
+  long as the face stays away, only while a live phone recording a drive reports the car moving
+  (a known 10 km/h or more, until below 10 km/h for 3 s or no speed for 3 s): on the phone, or on
+  the buzzer when that phone cannot play it.  With no phone it is logged silent, and it does not
+  start the no-return `UNRESPONSIVE`.  A slump out of view (the face lost right after closed eyes
+  or a head drop) escalates to `UNRESPONSIVE` (detail `no_return`, critical) at 9 s of absence
+  while the car is moving.  While the face is out of view no other advisory or warning sounds
+  (each is logged silent); a critical alert already sounding keeps sounding;
 * a distraction warning sounds until the gaze is back on the road, for at most 10 s; no return to
   the road within 5 s of it (`UNRESPONSIVE`, critical; only a return of at least 2 s cancels it);
 * three lap glances of ≥ 1 s within 30 s (`PHONE_PATTERN`, advisory); a handheld phone at the ear
