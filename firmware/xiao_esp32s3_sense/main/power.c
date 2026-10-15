@@ -1,8 +1,11 @@
 /* Power / thermal.  Brownout detection stays enabled (sdkconfig, level 7 ~2.44 V, reset on trip):
  * cranking the engine can sag a 12 V-to-5 V adapter, and a clean reset beats running on a sagging
- * rail.  Nothing needs saving at that moment: the storage writer fsyncs every log at least every
- * 2 s, so a brownout or a pulled plug loses at most the last ~2 s of lines (plus the open clip's
- * last second). No additional power hardware is required. */
+ * rail.  Nothing needs saving at that moment: the storage writer fsyncs the event log within 1 s
+ * and the other logs at least every 10 s (or once 8 KB is pending; storage.c, trip_log.c), and
+ * summary.json is rewritten every minute, so a brownout or a pulled plug loses at most ~1 s of
+ * events, ~10 s of feature lines, the last minute's summary update and the open clip's last
+ * second.  The board never sleeps on its own: only the "sleep" command reaches power_deep_sleep.
+ * No additional power hardware is required. */
 #include "power.h"
 
 #include <math.h>
