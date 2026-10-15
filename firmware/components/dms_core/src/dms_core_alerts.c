@@ -140,7 +140,9 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
     }
     /* D4: no forward-road gaze within 5 s of a distraction warning (a return of unresponsive_return_s cancels it;
      * shorter returns between looks away do not); the car known to have stopped cancels it too.  While the face is
-     * out of view it holds: it fires on the face's return if the gaze is still off the road. */
+     * out of view it holds: it fires on the face's return if the gaze is still off the road.  The hold ends with
+     * the critical stand-down's rule: an absence of face_gone_stop_s with no known speed >= 10 km/h in it (the
+     * driver left the car) drops it, so it never fires minutes later on the driver getting back in. */
     if (isfinite(a->d4_deadline)) {
         if (ctx->stopped) {
             a->d4_deadline = NAN;
@@ -149,6 +151,7 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
             if (a->d4_return >= cfg->distraction.unresponsive_return_s) a->d4_deadline = NAN;
         } else if (!in_view) {
             a->d4_return = 0.0;
+            if (face_gone_s >= A_.face_gone_stop_s) a->d4_deadline = NAN;
         } else {
             a->d4_return = 0.0;
             if (t >= a->d4_deadline) {

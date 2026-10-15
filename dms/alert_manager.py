@@ -167,7 +167,9 @@ class AlertManager:
             self.d4_deadline = math.nan
         # D4: no forward-road gaze within 5 s of a distraction warning (a return of unresponsive_return_s cancels it;
         # shorter returns between looks away do not); the car known to have stopped cancels it too.  While the face is
-        # out of view it holds: it fires on the face's return if the gaze is still off the road.
+        # out of view it holds: it fires on the face's return if the gaze is still off the road.  The hold ends with
+        # the critical stand-down's rule: an absence of face_gone_stop_s with no known speed >= 10 km/h in it (the
+        # driver left the car) drops it, so it never fires minutes later on the driver getting back in.
         if math.isfinite(self.d4_deadline):
             d = self.cfg.distraction
             if ctx.stopped:
@@ -178,6 +180,8 @@ class AlertManager:
                     self.d4_deadline = math.nan
             elif not view.in_view:
                 self.d4_return = 0.0
+                if view.face_gone_s >= self.cfg.alerts.face_gone_stop_s:
+                    self.d4_deadline = math.nan
             else:
                 self.d4_return = 0.0
                 if t >= self.d4_deadline:

@@ -1046,6 +1046,18 @@ def build_glance_then_gone(speed: float = 60.0) -> Stream:
     return _stream(d)
 
 
+def build_glance_then_left() -> Stream:
+    """A LONG_GLANCE with the speed unknown throughout (no phone); the face leaves the view 1 s after the warning
+    for 60 s (the driver got out), then the driver is back in the seat looking down 3 s, then the road."""
+    d = calibrated_driver(fps=10)
+    _nan_speed(d)
+    d.glance(30, -25, 4.5, speed=math.nan)
+    d.lost(60.0, speed=math.nan)
+    d.glance(0, -35, 3.0, speed=math.nan)
+    d.road(5.0, speed=math.nan)
+    return _stream(d)
+
+
 def build_glance_short_loss() -> Stream:
     """A LONG_GLANCE at 60 km/h; the gaze stays away, the face is out of view 2.5 s around the D4 deadline, then
     back still looking away 3 s, then the road."""
@@ -1383,6 +1395,7 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("no_face_unseen", build_no_face_unseen()),
         ("glance_then_gone", build_glance_then_gone()),
         ("glance_then_gone_nan", build_glance_then_gone(math.nan)),
+        ("glance_then_left", build_glance_then_left()),
         ("glance_short_loss", build_glance_short_loss()),
         ("slump_quick_drop", build_slump_quick_drop()),
         ("slump_quick_drop_nan", build_slump_quick_drop(math.nan)),

@@ -801,6 +801,15 @@ class TestNoFace(unittest.TestCase):
         first_back = next(o for o in outs if o.t > f[0].t and o.quality != "LOST")
         self.assertAlmostEqual(u[0].t, first_back.t, delta=1e-9)
 
+    def test_d4_held_out_of_view_ends_when_the_driver_left(self):
+        """No phone: a sounding LONG_GLANCE, then the face out of view 60 s. The held D4 ends at 30 s of absence (the
+        critical stand-down's rule), so the driver back in the seat looking down hears no critical."""
+        _, outs = run(ps.build_glance_then_left().frames)
+        self.assertTrue(events(outs, "LONG_GLANCE")[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertFalse(any(o.sound == SOUND_CRITICAL for o in outs))
+        self.assertEqual(events(outs, "CRITICAL_STAND_DOWN"), [])
+
     def test_d4_holds_through_a_short_loss(self):
         _, outs = run(ps.build_glance_short_loss().frames)
         lg, u = events(outs, "LONG_GLANCE"), events(outs, "UNRESPONSIVE")
