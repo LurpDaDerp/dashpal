@@ -79,6 +79,9 @@ struct ble_link {
     int64_t epoch_off;
     uint32_t token_seq;
     ble_link_stats_t st;
+    /* the last no-ACK fallbacks, to time an ALERT_ACK that comes after the deadline (stats only) */
+    struct { uint16_t id; int8_t link; uint8_t used; uint32_t start_ms; } late[BLE_ACK_LATE_KEEP];
+    uint8_t late_next;
 };
 
 /* ---- small helpers --------------------------------------------------------------------------- */
@@ -213,6 +216,8 @@ static void status_check(ble_link_t *L, uint32_t now)
 /* ---- alerts ---------------------------------------------------------------------------------- */
 
 static int alert_route(const alert_t *a, int i) { return routed(a) && a->link == i; }
+/* the time a routed alert's ALERT_ACK latency counts from: its hand-off to NimBLE, else its creation */
+static uint32_t ack_start(const alert_t *a) { return a->st == A_WAIT ? a->handoff_ms : a->created_ms; }
 
 /* ALERT for a to every synced link: route 1 to the link it is routed to, 0 to the others */
 static void send_alert(ble_link_t *L, uint32_t now, const alert_t *a)
@@ -249,6 +254,13 @@ static void update_gate(ble_link_t *L)
 static void fallback(ble_link_t *L, alert_t *a, int cause, int is_cont)
 {
     if (!routed(a)) return;
+    if (cause == BLE_FB_NO_ACK) {   /* remembered, so a late ALERT_ACK can still be timed */
+        const unsigned n = L->late_next++ % BLE_ACK_LATE_KEEP;
+        L->late[n].id = a->id;
+        L->late[n].link = a->link;
+        L->late[n].used = 1;
+        L->late[n].start_ms = ack_start(a);
+    }
     a->st = A_DONE;
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
         link_t *k = &L->links[i];
@@ -554,7 +566,21 @@ static void alert_ack(ble_link_t *L, uint32_t now, int i, uint16_t id, int outco
         if (L->once[n].st != A_FREE && L->once[n].id == id) a = &L->once[n];
     if (!a || !routed(a) || a->link != i) {   /* not routed to this link, or already over */
         L->st.rx_ack_ignored++;
+        for (unsigned n = 0; n < BLE_ACK_LATE_KEEP; ++n)
+            if (L->late[n].used && L->late[n].id == id && L->late[n].link == i) {   /* after its no-ACK fallback */
+                const uint32_t ms = now - L->late[n].start_ms;
+                L->st.ack_late++;
+                if (ms > L->st.ack_late_max_ms) L->st.ack_late_max_ms = ms;
+                L->late[n].used = 0;
+            }
         return;
+    }
+    if (a->st == A_PENDING || a->st == A_WAIT) {   /* the first ALERT_ACK for it, in time */
+        const uint32_t ms = now - ack_start(a);
+        if (!L->st.ack_n || ms < L->st.ack_min_ms) L->st.ack_min_ms = ms;
+        if (ms > L->st.ack_max_ms) L->st.ack_max_ms = ms;
+        L->st.ack_sum_ms += ms;
+        L->st.ack_n++;
     }
     if (outcome == 1) {
         if (a->st != A_CONFIRMED) {

@@ -47,7 +47,7 @@ class Stats(ctypes.Structure):
                                    "tx_dropped", "events", "event_skips", "alerts", "alerts_routed", "alerts_confirmed")] + [
         ("fallbacks", U32 * 5), ("terminated", U32), ("bonds_refused", U32), ("primary", ctypes.c_int), ("lease", ctypes.c_int),
         ("gate", ctypes.c_int), ("window_open", ctypes.c_int), ("window_left_ms", U32), ("next_seq", U32), ("oldest_seq", U32),
-        ("time_synced", ctypes.c_int)]
+        ("time_synced", ctypes.c_int)] + [(n, U32) for n in ("ack_n", "ack_min_ms", "ack_max_ms", "ack_sum_ms", "ack_late", "ack_late_max_ms")]
 
 
 class Info(ctypes.Structure):
@@ -914,6 +914,140 @@ class OneShots(unittest.TestCase):
         self.assertEqual([s for _, s in d.played], [18, 19])                     # no slot: buzzer at once
         d.at(d.t + 750)
         self.assertEqual(sorted(s for _, s in d.played), list(range(10, 20)))
+
+
+# ===================================================================================================
+class AckLatency(unittest.TestCase):
+    """The ALERT_ACK latency the "ble" console status reports (stats only: no frame changes)."""
+
+    def lat(self, d: Dashcam) -> tuple:
+        s = d.stats()
+        return s.ack_n, s.ack_min_ms, s.ack_max_ms, s.ack_sum_ms, s.ack_late, s.ack_late_max_ms
+
+    def test_none_before_any_ack(self):
+        d = leased()
+        d.sound(GLANCE, 2)
+        self.assertEqual(self.lat(d), (0, 0, 0, 0, 0, 0))
+
+    def test_count_min_max_sum_over_warnings_and_one_shots(self):
+        d = leased()
+        t0 = d.t
+        d.sound(GLANCE, 2)                                                       # handed off at t0
+        d.at(t0 + 137)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        self.assertEqual(self.lat(d), (1, 137, 137, 137, 0, 0))
+        d.state(1)
+        t1 = d.t
+        d.sound(GLANCE, 2, once=[(17, PHONE)])
+        o = d.last_alert(1)
+        self.assertEqual((o["mode"], o["route"]), (0, 1))
+        d.at(t1 + 40)
+        d.ack(1, o["alert_id"], 1)
+        self.assertEqual(self.lat(d), (2, 40, 137, 177, 0, 0))
+        self.assertEqual(d.stats().alerts_confirmed, 2)
+
+    def test_only_the_first_ack_counts_either_outcome(self):
+        d = leased()
+        t0 = d.t
+        d.sound(GLANCE, 2)
+        a = d.last_alert(1)["alert_id"]
+        d.at(t0 + 60)
+        d.ack(1, a, 1)
+        d.at(t0 + 400)
+        d.ack(1, a, 1)                                                          # a repeat
+        d.ack(1, a, 0)                                                          # "cannot" after the confirm
+        self.assertEqual(self.lat(d), (1, 60, 60, 60, 0, 0))
+        d2 = leased()
+        t0 = d2.t
+        d2.sound(GLANCE, 2)
+        d2.at(t0 + 90)
+        d2.ack(1, d2.last_alert(1)["alert_id"], 0)                              # "cannot" first: it answered in time
+        self.assertEqual(self.lat(d2), (1, 90, 90, 90, 0, 0))
+        self.assertEqual(d2.stats().fallbacks[2], 1)
+
+    def test_counts_from_the_hand_off(self):
+        d = leased()
+        d.refuse.add(1)                                                          # NimBLE out of buffers
+        t0 = d.t
+        d.sound(GLANCE, 2)
+        d.at(t0 + 300)
+        d.refuse.clear()
+        d.flush()                                                                # handed off at t0 + 300
+        d.at(t0 + 420)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        self.assertEqual(self.lat(d)[:4], (1, 120, 120, 120))
+
+    def test_ack_before_the_hand_off_counts_from_creation(self):
+        d = leased()
+        d.refuse.add(1)
+        t0 = d.t
+        d.sound(GLANCE, 2)
+        d.at(t0 + 200)
+        self.assertEqual(d.frames(1, "ALERT"), [])                              # still queued
+        d.ack(1, 1, 1)                                                          # the first alert id
+        self.assertEqual(self.lat(d)[:4], (1, 200, 200, 200))
+
+    def test_late_ack_after_the_no_ack_fallback(self):
+        for once in (False, True):
+            with self.subTest(once=once):
+                d = leased()
+                t0 = d.t
+                d.sound(once=[(17, CHIME)]) if once else d.sound(GLANCE, 2)
+                a = d.last_alert(1)["alert_id"]
+                d.at(t0 + 750)                                                  # no ACK: the buzzer
+                self.assertEqual(d.stats().fallbacks[1], 1)
+                d.at(t0 + 910)
+                d.ack(1, a, 1)
+                self.assertEqual(self.lat(d), (0, 0, 0, 0, 1, 910))
+                self.assertEqual(d.stats().rx_ack_ignored, 1)
+                self.assertEqual(d.gate, 0)                                     # still too late to route
+                d.ack(1, a, 1)                                                  # a repeat is not a second late ACK
+                self.assertEqual(self.lat(d)[4:], (1, 910))
+
+    def test_late_counts_from_the_hand_off_and_keeps_the_max(self):
+        d = leased()
+        d.refuse.add(1)
+        t0 = d.t
+        d.sound(GLANCE, 2)
+        d.at(t0 + 300)
+        d.refuse.clear()
+        d.flush()                                                                # handed off at t0 + 300
+        a = d.last_alert(1)["alert_id"]
+        d.at(t0 + 1050)                                                          # deadline: hand-off + 750
+        d.at(t0 + 1300)
+        d.ack(1, a, 1)
+        self.assertEqual(self.lat(d)[4:], (1, 1000))
+        d.sound()                                                                # the episode ends
+        d.state(1)
+        t1 = d.t
+        d.sound(once=[(17, CHIME)])
+        self.assertEqual(d.last_alert(1)["route"], 1)
+        o = d.last_alert(1)["alert_id"]
+        d.at(t1 + 750)
+        d.at(t1 + 800)
+        d.ack(1, o, 1)
+        self.assertEqual(self.lat(d)[4:], (2, 1000))                            # 800 < 1000: the max stays
+
+    def test_not_counted_from_the_wrong_link_or_an_unrouted_alert(self):
+        d = Dashcam(bonds=2)
+        d.at(1000)
+        d.connect(1, resume=0)
+        d.connect(2, resume=0)
+        d.state(1)
+        d.sound(GLANCE, 2)
+        a = d.last_alert(1)["alert_id"]
+        d.at(d.t + 50)
+        d.ack(2, a, 1)                                                          # the passenger's ACK
+        self.assertEqual(self.lat(d), (0, 0, 0, 0, 0, 0))
+        d.at(d.t + 750)                                                         # falls back for no ACK
+        d.ack(2, a, 1)                                                          # late, and from the wrong link
+        self.assertEqual(self.lat(d), (0, 0, 0, 0, 0, 0))
+        d3 = Dashcam(bonds=1)
+        d3.connect(1, resume=0)                                                 # no lease: the buzzer plays it
+        d3.sound(GLANCE, 2)
+        self.assertEqual(d3.last_alert(1)["route"], 0)
+        d3.ack(1, d3.last_alert(1)["alert_id"], 1)
+        self.assertEqual(self.lat(d3), (0, 0, 0, 0, 0, 0))
 
 
 # ===================================================================================================

@@ -837,11 +837,14 @@ void ble_gatt_status_json(char *buf, size_t cap)
     OUT("],\"counters\":{\"rx_frames\":%u,\"rx_bad\":%u,\"rx_unauthorized\":%u,\"rx_ack_ignored\":%u,\"cmd_ignored\":%u,\"tx_frames\":%u,"
         "\"tx_retries\":%u,\"tx_dropped\":%u,\"notify_failed\":%u,\"events\":%u,\"event_skips\":%u,\"alerts\":%u,\"alerts_routed\":%u,"
         "\"alerts_confirmed\":%u,\"fallback_no_ack\":%u,\"fallback_cannot\":%u,\"fallback_lease\":%u,\"buzzer_joined\":%u,\"terminated\":%u,"
-        "\"bonds_refused\":%u,\"queue_drops\":%u}}}",
+        "\"bonds_refused\":%u,\"queue_drops\":%u},\"ack_latency\":{\"n\":%u,\"min_ms\":%u,\"max_ms\":%u,\"sum_ms\":%u,\"mean_ms\":%u,"
+        "\"late\":%u,\"late_max_ms\":%u,\"no_ack\":%u}}}",
         (unsigned)st.rx_frames, (unsigned)st.rx_bad, (unsigned)st.rx_unauthorized, (unsigned)st.rx_ack_ignored, (unsigned)st.cmd_ignored,
         (unsigned)st.tx_frames, (unsigned)st.tx_retries, (unsigned)st.tx_dropped, (unsigned)s_notify_fail, (unsigned)st.events,
         (unsigned)st.event_skips, (unsigned)st.alerts, (unsigned)st.alerts_routed, (unsigned)st.alerts_confirmed, (unsigned)st.fallbacks[1],
         (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallbacks[4], (unsigned)st.terminated, (unsigned)st.bonds_refused,
-        (unsigned)s_queue_drops);
+        (unsigned)s_queue_drops, (unsigned)st.ack_n, (unsigned)st.ack_min_ms, (unsigned)st.ack_max_ms, (unsigned)st.ack_sum_ms,
+        (unsigned)(st.ack_n ? st.ack_sum_ms / st.ack_n : 0u), (unsigned)st.ack_late, (unsigned)st.ack_late_max_ms,
+        (unsigned)st.fallbacks[BLE_FB_NO_ACK]);
 #undef OUT
 }

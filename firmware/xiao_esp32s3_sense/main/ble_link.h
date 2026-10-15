@@ -43,6 +43,7 @@ extern "C" {
 #define BLE_ACK_MS_DEFAULT 750u
 #define BLE_ACK_MS_MIN 300u
 #define BLE_ACK_MS_MAX 1500u
+#define BLE_ACK_LATE_KEEP 4u          /* no-ACK fallbacks remembered to time a late ALERT_ACK (stats only) */
 
 /* ALERT sound codes (the phone's sounds) */
 enum { BLE_SOUND_NONE = 0, BLE_SOUND_GLANCE = 1, BLE_SOUND_DROWSY = 2, BLE_SOUND_WAKE = 3, BLE_SOUND_PHONE = 4, BLE_SOUND_CHIME = 5 };
@@ -123,6 +124,12 @@ typedef struct {
     uint32_t window_left_ms;
     uint32_t next_seq, oldest_seq;
     int time_synced;
+    /* ALERT_ACK latency of routed alerts: from the ALERT's hand-off to NimBLE (its creation if the ACK came
+     * first) to the phone's first ALERT_ACK for it, either outcome, while the alert was still waiting.
+     * Late: an ALERT_ACK for an alert that had already fallen back for no ACK (fallbacks[BLE_FB_NO_ACK]),
+     * the last BLE_ACK_LATE_KEEP of them remembered; ack_late_max_ms is its latency the same way. */
+    uint32_t ack_n, ack_min_ms, ack_max_ms, ack_sum_ms;
+    uint32_t ack_late, ack_late_max_ms;
 } ble_link_stats_t;
 
 typedef struct {
