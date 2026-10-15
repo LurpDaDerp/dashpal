@@ -117,6 +117,9 @@ button_event_t alerts_button_poll(void);
 /* Called from the alerts task when 5 presses within 3 s ask for the Bluetooth pairing window (it must
  * only post to a queue).  Works while the pipeline is paused. */
 void alerts_set_pair_hook(void (*hook)(void));
+/* Called from the alerts task when 10 presses within 6 s ask to forget every phone and open the pairing window
+ * (the recovery gesture; it must only post to a queue).  Works while the pipeline is paused. */
+void alerts_set_wipe_hook(void (*hook)(void));
 
 /* Silence the buzzer (a passive buzzer's PWM stopped, the pin back to a plain GPIO), turn the LED
  * off, and hold both pins in that state through deep sleep. */

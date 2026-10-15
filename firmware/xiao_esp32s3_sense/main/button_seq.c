@@ -14,6 +14,7 @@ button_seq_event_t button_seq_update(button_seq_t *b, int pressed, uint32_t now_
             b->active = 1;
             b->count = 0;
             b->pair_sent = 0;
+            b->wipe_sent = 0;
             b->first_ms = now_ms;
         }
         b->press_ms = now_ms;
@@ -37,6 +38,11 @@ button_seq_event_t button_seq_update(button_seq_t *b, int pressed, uint32_t now_
             return BUTTON_SEQ_NONE;
         }
         b->count++;
+        if (b->count >= BUTTON_SEQ_WIPE_PRESSES && !b->wipe_sent &&
+            (uint32_t)(b->press_ms - b->first_ms) <= BUTTON_SEQ_WIPE_WINDOW_MS) {
+            b->wipe_sent = 1;
+            return BUTTON_SEQ_WIPE;
+        }
         if (b->count >= BUTTON_SEQ_PAIR_PRESSES && !b->pair_sent &&
             (uint32_t)(b->press_ms - b->first_ms) <= BUTTON_SEQ_PAIR_WINDOW_MS) {
             b->pair_sent = 1;

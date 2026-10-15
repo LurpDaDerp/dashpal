@@ -800,6 +800,13 @@ void ble_gatt_unpair_all(void)
     if (s_state == ST_RUNNING) post(M_UNPAIR_ALL, 0);
 }
 
+void ble_gatt_wipe_and_open(void)
+{
+    if (s_state != ST_RUNNING) return;
+    post(M_UNPAIR_ALL, 0);    /* every phone disconnected, every bond deleted ... */
+    post(M_OPEN_WINDOW, 0);   /* ... then the pairing window, in this order (one queue, one task) */
+}
+
 void ble_gatt_stats_json(char *buf, size_t cap)
 {
     ble_link_stats_t st;

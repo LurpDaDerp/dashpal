@@ -83,5 +83,25 @@ class GlueChecksTheClaim(unittest.TestCase):
         self.assertIn("case BLE_DO_UNPAIR_TERMINATE: post(M_UNPAIR, conn); break;", self.src)
 
 
+class RecoveryGesture(unittest.TestCase):
+    """10 presses within 6 s (button_seq.c, tested in tests/test_fw_pure.py ButtonSequence) reach the glue: every
+    phone is disconnected and every bond deleted, then the pairing window opens."""
+
+    def test_the_wipe_is_wired_from_the_button_to_the_bond_store(self):
+        alerts = strip_comments((MAIN_DIR / "alerts.c").read_text(encoding="utf-8"))
+        self.assertRegex(alerts, r"else if \(be == BUTTON_SEQ_WIPE\) \{\s*void \(\*hook\)\(void\) = s_wipe_hook;\s*if \(hook\) hook\(\);")
+        self.assertIn("void alerts_set_wipe_hook(void (*hook)(void)) { s_wipe_hook = hook; }", alerts)
+        main = strip_comments((MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
+        self.assertIn("alerts_set_wipe_hook(ble_gatt_wipe_and_open);", main)
+        src = strip_comments((MAIN_DIR / "ble_gatt.c").read_text(encoding="utf-8"))
+        body = function_body(src, "void ble_gatt_wipe_and_open(")
+        self.assertRegex(body, r"if \(s_state != ST_RUNNING\) return;\s*post\(M_UNPAIR_ALL, 0\);\s*post\(M_OPEN_WINDOW, 0\);")
+        # M_UNPAIR_ALL disconnects every link and clears the store; M_OPEN_WINDOW opens the 120-s window (and ends any claim)
+        unpair = case_body(function_body(src, "static void handle("), "case M_UNPAIR_ALL:")
+        self.assertLess(unpair.index("ble_gap_terminate("), unpair.index("ble_store_clear()"))
+        self.assertIn("ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS);", case_body(function_body(src, "static void handle("),
+                                                                                       "case M_OPEN_WINDOW:"))
+
+
 if __name__ == "__main__":
     unittest.main()

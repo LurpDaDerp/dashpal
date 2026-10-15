@@ -61,6 +61,7 @@ int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms);
 /* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
 void ble_gatt_open_window(void);     /* 5 presses / "ble pair": 120 s */
 void ble_gatt_unpair_all(void);      /* "ble unpair": every bond deleted, every phone disconnected */
+void ble_gatt_wipe_and_open(void);   /* 10 presses: every bond deleted, every phone disconnected, then the window (120 s) */
 
 /* The "ble" console status: one JSON object (no newline) into buf. */
 void ble_gatt_status_json(char *buf, size_t cap);

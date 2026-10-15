@@ -47,6 +47,7 @@ static volatile bool s_muted = false, s_sleeping = false;
 static volatile bool s_gate = false;                 /* the continuous sound is on the phone (Bluetooth) */
 static volatile sound_t s_sys_req = SOUND_NONE;      /* alerts_play_system: taken by the task */
 static void (*volatile s_pair_hook)(void) = NULL;
+static void (*volatile s_wipe_hook)(void) = NULL;
 static volatile led_mode_t s_led_mode = LED_BOOT;
 /* ESP32-S3 is 32-bit: protect the cross-core 64-bit LED deadlines from torn reads. */
 static portMUX_TYPE s_led_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -222,13 +223,17 @@ static void alerts_task(void *arg)
         if (raw != btn_last) { btn_last = raw; btn_count = 1; }
         else if (btn_count < DEBOUNCE_TICKS) btn_count++;
         if (btn_count >= DEBOUNCE_TICKS && raw != btn_stable) btn_stable = raw;
-        /* press sequences (button_seq.h): 1 press tags, 5 open the pairing window, a 3-s hold recalibrates */
+        /* press sequences (button_seq.h): 1 press tags, 5 open the pairing window, 10 forget every phone and open it,
+         * a 3-s hold recalibrates */
         const button_seq_event_t be = button_seq_update(&seq, btn_stable, (uint32_t)(now / 1000));
         if (be == BUTTON_SEQ_SHORT || be == BUTTON_SEQ_LONG) {
             button_event_t e = be == BUTTON_SEQ_SHORT ? BUTTON_SHORT : BUTTON_LONG;
             xQueueSend(s_button_q, &e, 0);
         } else if (be == BUTTON_SEQ_PAIR) {
             void (*hook)(void) = s_pair_hook;
+            if (hook) hook();
+        } else if (be == BUTTON_SEQ_WIPE) {
+            void (*hook)(void) = s_wipe_hook;
             if (hook) hook();
         }
     }
@@ -353,6 +358,7 @@ void alerts_set_led_override(led_mode_t mode, int64_t until_us)
 }
 
 void alerts_set_pair_hook(void (*hook)(void)) { s_pair_hook = hook; }
+void alerts_set_wipe_hook(void (*hook)(void)) { s_wipe_hook = hook; }
 void alerts_set_typed(bool typed) { s_typed = typed; }
 bool alerts_typed(void) { return s_typed; }
 void alerts_set_muted(bool muted) { s_muted = muted; }

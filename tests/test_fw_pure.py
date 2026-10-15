@@ -732,7 +732,7 @@ class BluetoothSounds(unittest.TestCase):
 
 class ButtonSequence(unittest.TestCase):
     """BOOT button press sequences (button_seq.c, docs/BLE_PROTOCOL.md section 8) at the alerts task's 10-ms ticks."""
-    SHORT, LONG, PAIR = 1, 2, 3
+    SHORT, LONG, PAIR, WIPE = 1, 2, 3, 4
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -767,6 +767,24 @@ class ButtonSequence(unittest.TestCase):
         self.assertEqual(self.run_presses(presses, 5000), [(1750, self.PAIR)])         # at the 5th release, no tag
         presses = [(i * 400, i * 400 + 150) for i in range(8)]                         # more presses: still once
         self.assertEqual(self.run_presses(presses, 6000), [(1750, self.PAIR)])
+
+    def test_ten_presses_within_6s_forget_every_phone(self):
+        presses = [(i * 500, i * 500 + 150) for i in range(10)]                        # 10th press at 4.5 s
+        self.assertEqual(self.run_presses(presses, 8000), [(2150, self.PAIR), (4650, self.WIPE)])   # 5th and 10th release
+        presses = [(i * 500, i * 500 + 150) for i in range(14)]                        # more presses: each once
+        self.assertEqual(self.run_presses(presses, 10000), [(2150, self.PAIR), (4650, self.WIPE)])
+        presses = [(i * 660, i * 660 + 100) for i in range(10)]                        # 5th at 2.64 s, 10th at 5.94 s
+        self.assertEqual(self.run_presses(presses, 9000), [(2740, self.PAIR), (6040, self.WIPE)])
+
+    def test_ten_presses_too_slow_do_not_forget(self):
+        presses = [(i * 690, i * 690 + 100) for i in range(10)]                        # one sequence, 10th at 6.21 s
+        self.assertEqual(self.run_presses(presses, 9000), [(2860, self.PAIR)])
+        presses = [(i * 300, i * 300 + 100) for i in range(9)]                         # 9 quick presses: pairing only
+        self.assertEqual(self.run_presses(presses, 5000), [(1300, self.PAIR)])
+
+    def test_a_long_hold_after_nine_presses_recalibrates_only(self):
+        presses = [(i * 300, i * 300 + 100) for i in range(9)] + [(2700, 6000)]
+        self.assertEqual(self.run_presses(presses, 8000), [(1300, self.PAIR), (5700, self.LONG)])
 
     def test_five_presses_too_slow(self):
         presses = [(i * 790, i * 790 + 100) for i in range(5)]                         # 690-ms gaps: one sequence, 5th at 3.16 s

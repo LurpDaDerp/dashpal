@@ -1116,6 +1116,7 @@ extern "C" void app_main(void)
         if (ble_gatt_prepare(&bc) == 0) {
             ble_gatt_set_muted(s_muted);
             alerts_set_pair_hook(ble_gatt_open_window);   /* 5 presses of the BOOT button */
+            alerts_set_wipe_hook(ble_gatt_wipe_and_open); /* 10 presses: forget every phone, then the window */
         }
     } else {
         ESP_LOGI(TAG, "Bluetooth off (device.ble 0): alerts on the buzzer only");
