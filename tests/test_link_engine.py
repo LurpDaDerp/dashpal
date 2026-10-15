@@ -6,7 +6,11 @@ Checks the engine 3.3 behaviours that reach the link: the distraction warning's 
 the phone's alert with ALERT_STOP(0) while D4 is still pending; D4 (UNRESPONSIVE detail no_return) reaches the phone as
 an EVENT with detail 1 and a new critical alert; a critical alert that stands down because the face has been gone 30 s
 with no known speed ends with ALERT_STOP(0) and a log-only EVENT 31 (detail 5 face_gone); at a known 80 km/h it keeps
-going; log-only advisories never become an ALERT."""
+going; log-only advisories never become an ALERT.
+
+And the fatigue alerts (FatigueToPhone): a score >= 60 is an audible tier-2 EVENT and the drowsy sound for 3 s on the
+leased phone (buzzer gated) or on the buzzer without a lease; 40-59 is a silent EVENT; the clip flags; the RESUME
+replay of the fatigue EVENT with its seq."""
 
 from __future__ import annotations
 
@@ -20,7 +24,10 @@ from tests.test_fw_pure import build_library as build_fw_pure
 
 GLANCE, DROWSY, WAKE, PHONE, CHIME = 1, 2, 3, 4, 5
 UNRESPONSIVE, MONITORING_LIMITED, CRITICAL_STAND_DOWN = 2, 11, 31
+FATIGUE_DROWSY, FATIGUE_SEVERE, FATIGUE_EARLY = 6, 7, 8   # EVENT ev (docs/BLE_PROTOCOL.md: the EventType order)
 SND_WARNING, SND_CRITICAL = 2, 3   # DMS_SOUND_*
+BUZ_NONE, BUZ_WARNING, BUZ_DROWSY = 0, 2, 9   # sound_t (alerts.h): the buzzer's continuous sound
+ACK_MS = 100   # a phone acknowledgement's round trip (one or two connection intervals)
 
 _STREAMS: dict | None = None
 
@@ -40,9 +47,9 @@ class SoundState(ctypes.Structure):   # alert_sounds_t
 
 class Run:
     """One stream through engine -> alert_sounds -> ble_link -> phone 1 (lease renewed every 1 s, every routed ALERT
-    acknowledged as playing)."""
+    acknowledged as playing ack_ms after it was sent).  flags: the phone's STATE flags (without CAN_PLAY: no lease)."""
 
-    def __init__(self, fw, name: str, typed: int = 0) -> None:
+    def __init__(self, fw, name: str, typed: int = 0, flags: int = CAN_PLAY | DRIVE, ack_ms: int = 0) -> None:
         s = stream(name)
         cfg = s.cfg or DmsConfig()
         eng = CEngine(cfg)
@@ -50,14 +57,21 @@ class Run:
         fw.alert_sounds_init(ctypes.byref(snd), typed, int(cfg.alerts.calib_done_beep))
         d = Dashcam(bonds=1)
         d.connect(1, resume=0)
-        d.state(1, flags=CAN_PLAY | DRIVE)
+        d.state(1, flags=flags)
         acked: set[int] = set()
+        due: list[tuple[int, int]] = []                # (ms, alert_id): acknowledgements on their way back
         self.sounds: list[tuple[int, int, int]] = []   # (ms, engine sound, phone code) at every change
+        self.buzzer: list[tuple[int, int, int]] = []   # (ms, buzzer continuous sound_t, link gate: 1 = buzzer silent) at every change
+        self.engine_events: list[tuple[int, int, int, int, int, bytes]] = []   # (ms, type, tier, audible, clip, detail)
         for x in s.frames:
             ms = int(round(x.t * 1000.0))
+            while due and due[0][0] <= ms:
+                t_ack, aid = due.pop(0)
+                d.at(max(t_ack, d.t))
+                d.ack(1, aid, 1)
             if ms // 1000 != d.t // 1000:
                 d.t = ms
-                d.state(1, flags=CAN_PLAY | DRIVE)
+                d.state(1, flags=flags)
             d.at(ms)
             out: Output = eng.step(x)
             # main.cpp finish_frame: alert_sounds_select, the phone codes, then app_sound_set -> ble_link_on_sound
@@ -73,13 +87,19 @@ class Run:
                 self.sounds.append((ms, out.sound, phone))
             for i in range(out.n_events):   # main.cpp ble_event: every engine event while monitoring
                 e = out.events[i]
+                self.engine_events.append((ms, e.type, e.tier, e.audible, e.clip, e.detail))
                 r = d.L.ble_link_make_event(e.type, e.tier, e.audible, e.detail, e.t, e.t_start, e.value)
                 d.L.ble_link_on_event(d.mem, d.t, ctypes.byref(r))
             d.flush()
             for f in d.frames(1, "ALERT"):
                 if f["route"] == 1 and f["alert_id"] not in acked:
                     acked.add(f["alert_id"])
-                    d.ack(1, f["alert_id"], 1)
+                    if ack_ms:
+                        due.append((f["_t"] + ack_ms, f["alert_id"]))
+                    else:
+                        d.ack(1, f["alert_id"], 1)
+            if not self.buzzer or self.buzzer[-1][1:] != (cont.value, d.gate):
+                self.buzzer.append((ms, cont.value, d.gate))
         self.d = d
 
     def frames(self, name: str) -> list[dict]:
@@ -92,7 +112,9 @@ class Run:
         return [(t, n, f) for t, c, n, f in self.d.sent if c == 1 and n in ("ALERT", "ALERT_STOP")]
 
 
-class EngineToPhone(unittest.TestCase):
+class LinkCase(unittest.TestCase):
+    """The engine -> alert_sounds -> link libraries for the test classes below (no tests of its own)."""
+
     @classmethod
     def setUpClass(cls) -> None:
         fw = ctypes.CDLL(str(build_fw_pure()))
@@ -110,6 +132,8 @@ class EngineToPhone(unittest.TestCase):
     def no_chime_alerts(self, run: Run) -> None:
         self.assertEqual([f for f in run.frames("ALERT") if f["sound"] in (CHIME, PHONE)], [])
 
+
+class EngineToPhone(LinkCase):
     def test_warning_cap_stops_the_phone_alert_while_d4_is_pending(self):
         """warning_cap (D4 at 30 s): the glance alert sounds 10 s, ALERT_STOP(0), silence, then D4 as a new wake alert."""
         for typed in (0, 1):
@@ -182,6 +206,105 @@ class EngineToPhone(unittest.TestCase):
         self.assertEqual(len(stops), 1)
         self.assertGreater(stops[0][0] - wake[0][0], 50_000)                          # > 50 s: no stand-down at 30 s
         self.no_chime_alerts(run)
+
+
+class FatigueToPhone(LinkCase):
+    """Fatigue alerts end to end (no board): the engine's own fatigue score on drowsy_blinking_15fps (80 s of driving,
+    then 0.6-s closures every 2.4 s at 60 km/h: the score passes 40-59 at 120 s and >= 60 at 180 s) and fatigue_early
+    (the score stays in 40-59) through alert_sounds and the link.
+
+    >= 60 (FATIGUE_DROWSY, tier 2): an audible EVENT 6, and the drowsy sound for alerts.warning_beeps_s (3 s) - on the
+    phone while it holds the audio lease (ALERT sound 2 route 1, the buzzer gated), on the buzzer without one.
+    40-59 (FATIGUE_EARLY, tier 1): logged on purpose and silent - an EVENT 8 that is not audible, never an ALERT, never
+    the buzzer.  Every EVENT has a seq; a RESUME after a reconnect re-sends it exactly once with that seq (the phone's
+    store-once is tested in the app: src/dashcam/__tests__/store.test.ts, __e2e__/events.e2e.ts)."""
+
+    def drowsy_event(self, run: Run) -> dict:
+        """The single FATIGUE_DROWSY EVENT (its 5-min repeat falls after the stream ends), after a silent 40-59 one."""
+        drowsy = run.events(FATIGUE_DROWSY)
+        self.assertEqual(len(drowsy), 1)
+        early = run.events(FATIGUE_EARLY)
+        self.assertEqual([f["tier_aud"] for f in early], [1])              # 40-59 first: tier 1, not audible
+        self.assertLess(early[0]["t_ms"], drowsy[0]["t_ms"])
+        return drowsy[0]
+
+    def test_drowsy_warning_goes_to_the_leased_phone(self):
+        """The phone confirms ACK_MS after the ALERT.  (The warning lasts warning_beeps_s = 3 s and a confirmed tier-2
+        alert still active 3 s after its confirm brings the buzzer in, ALERT_FALLBACK cause 4: the stop frame must come
+        before confirm + 3 s, i.e. within the acknowledgement's round trip of the 3 s.  At 15 fps here it does; with a
+        frame period longer than the round trip (e.g. 4.4 fps and a 100-ms round trip) the buzzer joins for the rest of
+        that frame, by at most one frame period.)"""
+        beeps_ms = int(DmsConfig().alerts.warning_beeps_s * 1000)
+        for typed in (0, 1):
+            with self.subTest(typed=typed):
+                run = Run(self.fw, "drowsy_blinking_15fps", typed, ack_ms=ACK_MS)
+                ev = self.drowsy_event(run)
+                self.assertEqual((ev["tier_aud"], ev["detail"]), (0x82, 0))     # tier 2, audible
+                self.assertGreaterEqual(ev["value_x10"], 600)                    # the score, >= 60
+                seq = run.alert_frames()
+                self.assertEqual([(n, f["sound"], f["tier"], f["mode"], f["route"], f["uptime_ms"]) for _, n, f in seq[:1]],
+                                 [("ALERT", DROWSY, 2, 1, 1, ev["t_ms"])])
+                aid = seq[0][2]["alert_id"]
+                self.assertEqual([(t - ev["t_ms"], n, f) for t, n, f in seq[1:]],
+                                 [(beeps_ms, "ALERT_STOP", dict(alert_id=aid, reason=0))])   # 3 s, then cleared
+                self.assertEqual(run.frames("ALERT_FALLBACK"), [])
+                # the buzzer: asked for the drowsy rhythm (typed) / the warning rhythm (tiers) for 3 s, gated throughout
+                on = [(t, b, g) for t, b, g in run.buzzer if b != BUZ_NONE]
+                self.assertEqual(on, [(ev["t_ms"], BUZ_DROWSY if typed else BUZ_WARNING, 1)])
+                off = [t for t, b, g in run.buzzer if t > ev["t_ms"] and b == BUZ_NONE]
+                self.assertEqual(off[0] - ev["t_ms"], beeps_ms)
+                self.no_chime_alerts(run)
+
+    def test_drowsy_warning_without_a_lease_plays_on_the_buzzer(self):
+        beeps_ms = int(DmsConfig().alerts.warning_beeps_s * 1000)
+        run = Run(self.fw, "drowsy_blinking_15fps", typed=1, flags=DRIVE)      # connected, cannot play: no lease
+        ev = self.drowsy_event(run)
+        self.assertEqual(ev["tier_aud"], 0x82)
+        self.assertEqual([(f["sound"], f["route"]) for f in run.frames("ALERT")], [(DROWSY, 0)])   # told, not asked to play
+        on = [(t, b, g) for t, b, g in run.buzzer if b != BUZ_NONE]
+        self.assertEqual(on, [(ev["t_ms"], BUZ_DROWSY, 0)])                     # the buzzer plays DROWSY, ungated
+        off = [t for t, b, g in run.buzzer if t > ev["t_ms"] and b == BUZ_NONE]
+        self.assertEqual(off[0] - ev["t_ms"], beeps_ms)
+
+    def test_early_fatigue_is_logged_and_silent(self):
+        """fatigue_early: the score reaches 40-59 and stays below 60.  Intended: FATIGUE_EARLY is in the engine's LOG_ONLY
+        set (dms/alerts.py, dms_core_alerts.c) - an EVENT for the phone's log, never a sound anywhere, no clip."""
+        run = Run(self.fw, "fatigue_early", typed=1)
+        early = run.events(FATIGUE_EARLY)
+        self.assertTrue(early)
+        self.assertTrue(all(f["tier_aud"] == 1 and 400 <= f["value_x10"] < 600 for f in early))   # tier 1, not audible, 40-59
+        self.assertEqual(run.events(FATIGUE_DROWSY) + run.events(FATIGUE_SEVERE), [])
+        self.assertEqual(run.frames("ALERT"), [])
+        self.assertEqual([b for _, b, _ in run.buzzer], [BUZ_NONE])           # the buzzer never asked for anything
+        self.assertEqual([e[2:5] for e in run.engine_events if e[1] == FATIGUE_EARLY], [(1, 0, 0)] * len(early))
+
+    def test_clip_flags(self):
+        """The engine asks for a clip with FATIGUE_DROWSY and FATIGUE_SEVERE (tier 2), never with FATIGUE_EARLY.  (The
+        clip file itself is written on the board: docs/FATIGUE_VERIFICATION.md.)"""
+        run = Run(self.fw, "drowsy_blinking_15fps", typed=1)
+        fat = [e[1:5] for e in run.engine_events if e[1] in (FATIGUE_DROWSY, FATIGUE_EARLY)]
+        self.assertEqual(fat, [(FATIGUE_EARLY, 1, 0, 0), (FATIGUE_DROWSY, 2, 1, 1)])
+        run = Run(self.fw, "repeat_microsleep", typed=1)                          # F4 forces Severe
+        sev = [e[2:5] for e in run.engine_events if e[1] == FATIGUE_SEVERE]
+        self.assertEqual(sev, [(2, 1, 1)])
+        self.assertEqual([f["tier_aud"] for f in run.events(FATIGUE_SEVERE)], [0x82])
+
+    def test_resume_replays_the_fatigue_event_once_with_its_seq(self):
+        run = Run(self.fw, "drowsy_blinking_15fps", typed=1)
+        d = run.d
+        ev = self.drowsy_event(run)
+        n = len(run.frames("EVENT"))
+        self.assertEqual([f["seq"] for f in run.frames("EVENT")], list(range(n)))   # every EVENT numbered, sent once
+        d.disconnect(1)
+        d.at(d.t + 5000)
+        d.connect(1, resume=ev["seq"])                                         # the phone had persisted everything before it
+        again = run.frames("EVENT")[n:]
+        self.assertEqual([f["seq"] for f in again], list(range(ev["seq"], n)))   # it and each later one, once, in order
+        strip = lambda f: {k: v for k, v in f.items() if not k.startswith("_")}  # noqa: E731
+        self.assertEqual(strip(again[0]), strip(ev))                           # the same record, the same seq
+        d.disconnect(1)
+        d.connect(1, resume=n)                                                 # fully synced: nothing re-sent
+        self.assertEqual(len(run.frames("EVENT")), n + len(again))
 
 
 if __name__ == "__main__":
