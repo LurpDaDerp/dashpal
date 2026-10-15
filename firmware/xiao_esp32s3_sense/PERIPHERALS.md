@@ -199,10 +199,26 @@ microphone is unused. The camera uses its own control bus and clock; no header p
 buzzer's is configured.
 
 The camera cannot measure vehicle speed or determine whether the car is parked. Monitoring
-stays active while powered and uses the conservative 3-second default look-away budget.
-No automatic parked sleep, motion wake, turn-based adjustment or wall-clock night multiplier is
-applied. Use `sleep` over USB explicitly; press BOOT or RESET to resume. Use the button while parked.
-During sleep the buzzer pin is held off (a passive buzzer's PWM stopped first).
+stays active while powered and, without a phone speed, uses the conservative 3.5-second default
+look-away budget. No automatic parked sleep, motion wake or turn-based adjustment is applied, and
+the night multiplier needs the local time from a linked phone. Use `sleep` over USB explicitly;
+press BOOT or RESET to resume. Use the button while parked. During sleep the buzzer pin is held off
+(a passive buzzer's PWM stopped first).
+
+## Power and heat
+
+The board draws USB power at full load the whole time it is powered, parked included: both cores
+at 240 MHz with no power management, the camera capturing continuously, the face detector on every
+frame while no face is in view, and Bluetooth advertising every 152.5 ms with no phone connected
+(every 20 ms for 30 s after boot or a disconnect and while the pairing window is open). A 12 V socket
+that stays live with the ignition off therefore drains the car battery until the board is unplugged
+or sent `sleep`; the current draw has not been measured yet.
+
+The on-chip temperature sensor is the only thermal input. Seeed rates the XIAO ESP32S3 Sense to
+65 °C; the firmware pauses inference at 80 °C chip temperature and resumes below 70 °C
+(`device.overheat_c` / `overheat_clear_c`). The chip runs above the cabin temperature, and a board
+in direct sun takes on more heat. During the pause the camera, Bluetooth and the flash writer keep
+running, so the chip keeps heating itself. Mount the board out of direct sun.
 
 Alerts sound on the buzzer, show on the built-in LED and are recorded in USB event lines and flash
 logs. `mute` / `shadow_mode` silence the buzzer and the LED alert indication while every alert is
