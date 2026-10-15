@@ -59,6 +59,8 @@ struct ble_link {
     uint8_t bond_count;
     uint8_t window;
     uint32_t window_start, window_len;
+    int8_t claim;               /* the setup claim: the link index holding it (-1 none), and its last IDENTIFY 0x01 */
+    uint32_t claim_ms;
     uint8_t dev_state, dev_flags, fps_x10, muted;
     int8_t temp_c;
     link_t links[BLE_LINK_MAX_LINKS];
@@ -110,6 +112,12 @@ static uint32_t ttl_ms(const link_t *k)
 static int state_fresh(const link_t *k, uint32_t now) { return k->have_state && !elapsed(now, k->st_rx_ms, BLE_STATE_FRESH_MS); }
 
 int ble_link_window_open(const ble_link_t *L, uint32_t now) { return L->window && !elapsed(now, L->window_start, L->window_len); }
+
+/* a setup claim is live while its link is connected and its last IDENTIFY 0x01 is under BLE_CLAIM_MS old */
+static int claim_live(const ble_link_t *L, uint32_t now)
+{
+    return L->claim >= 0 && L->links[(int)L->claim].used && !elapsed(now, L->claim_ms, BLE_CLAIM_MS);
+}
 
 /* the link holding the audio lease (the primary, with a fresh can_play STATE), or -1 */
 static int lease_holder(const ble_link_t *L, uint32_t now)
@@ -478,6 +486,7 @@ void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn)
 {
     const int i = find_link(L, conn);
     if (i < 0) return;
+    if (L->claim == i) L->claim = -1;               /* its setup claim ends with it */
     memset(&L->links[i], 0, sizeof L->links[i]);   /* gone: nothing more is queued for it */
     if (L->primary == i) L->primary = -1;
     refresh(L, now);                                /* its routed alerts fall back (lease) */
@@ -492,6 +501,8 @@ void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int author
     if (!k->authorized) {
         k->synced = 0;
         k->q_n = 0;
+    } else if (L->claim == i) {
+        L->claim = -1;   /* a phone already bonded that identified before encrypting: paired, its claim is used up */
     }
     refresh(L, now);
 }
@@ -499,12 +510,15 @@ void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int author
 int ble_link_on_bonded(ble_link_t *L, uint32_t now, uint16_t conn)
 {
     const int i = find_link(L, conn);
-    if (ble_link_window_open(L, now)) {
+    if (i >= 0 && claim_live(L, now) && L->claim == i) {   /* the phone that made the dashcam beep */
+        L->claim = -1;                                      /* used up */
         L->chimed = 1;
         L->last_chime_ms = now;
         emit(L, BLE_DO_PAIRED_CHIME, conn, 0);
+        ble_link_close_window(L, now);                      /* one window admits one phone */
         return 1;
     }
+    if (i >= 0 && L->claim == i) L->claim = -1;             /* an expired claim the tick has not dropped yet */
     if (i >= 0) {
         link_t *k = &L->links[i];
         k->refused = 1;
@@ -517,6 +531,41 @@ int ble_link_on_bonded(ble_link_t *L, uint32_t now, uint16_t conn)
     emit(L, BLE_DO_UNPAIR_TERMINATE, conn, 0);
     refresh(L, now);
     return 0;
+}
+
+int ble_link_on_identify(ble_link_t *L, uint32_t now, uint16_t conn, uint8_t value)
+{
+    const int i = find_link(L, conn);
+    if (i >= 0 && L->links[i].authorized) {   /* a paired phone: always; it never takes the claim */
+        if (value == 0x01) emit(L, BLE_DO_IDENTIFY, conn, 0);
+        return BLE_ID_OK;
+    }
+    if (i < 0 || L->links[i].term_sent) return BLE_ID_CLOSED;   /* not in the table, or being disconnected */
+    const int holder = claim_live(L, now) ? L->claim : -1;
+    if (holder != i && !ble_link_window_open(L, now)) return BLE_ID_CLOSED;
+    if (holder >= 0 && holder != i) {          /* another phone is setting the dashcam up: no sound */
+        L->st.identify_busy++;
+        return BLE_ID_BUSY;
+    }
+    if (value == 0x01) {                       /* takes (or restarts) the setup claim */
+        L->claim = (int8_t)i;
+        L->claim_ms = now;
+        emit(L, BLE_DO_IDENTIFY, conn, 0);
+    }
+    return BLE_ID_OK;
+}
+
+int ble_link_holds_claim(const ble_link_t *L, uint32_t now, uint16_t conn)
+{
+    const int i = find_link(L, conn);
+    return i >= 0 && claim_live(L, now) && L->claim == i;
+}
+
+int ble_link_claim_conn(const ble_link_t *L, uint32_t now, uint16_t *conn)
+{
+    if (!claim_live(L, now)) return 0;
+    if (conn) *conn = L->links[(int)L->claim].conn;
+    return 1;
 }
 
 static void hello(ble_link_t *L, uint32_t now, int i)
@@ -598,7 +647,7 @@ static void command(ble_link_t *L, uint32_t now, int i, int op, int arg)
 {
     const uint16_t conn = L->links[i].conn;
     switch (op) {
-    case BLE_OP_IDENTIFY: emit(L, BLE_DO_IDENTIFY, conn, 0); break;
+    case BLE_OP_IDENTIFY: ble_link_on_identify(L, now, conn, 0x01); break;   /* authorized: the sound, no claim */
     case BLE_OP_RECALIBRATE: emit(L, BLE_DO_RECALIBRATE, conn, 0); break;
     case BLE_OP_PAIR_WINDOW: ble_link_open_window(L, now, BLE_WINDOW_MS); break;
     case BLE_OP_FORGET: emit(L, BLE_DO_FORGET, conn, 0); break;
@@ -686,6 +735,7 @@ void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms)
 {
     const int was = ble_link_window_open(L, now);
     const uint32_t left = was ? L->window_len - (uint32_t)(now - L->window_start) : 0;
+    L->claim = -1;   /* (re)opening ends any setup claim: the owner's 5 presses always break a stuck one */
     if (!was || ms > left) {
         L->window = 1;
         L->window_start = now;
@@ -699,6 +749,7 @@ void ble_link_close_window(ble_link_t *L, uint32_t now)
 {
     const int was = ble_link_window_open(L, now);
     L->window = 0;
+    L->claim = -1;   /* an explicit close ends the setup claim too (a timeout does not: ble_link_tick) */
     if (was) emit(L, BLE_DO_WINDOW, 0, 0);
     status_check(L, now);
 }
@@ -711,11 +762,23 @@ void ble_link_tick(ble_link_t *L, uint32_t now)
         L->window = 0;
         emit(L, BLE_DO_WINDOW, 0, 0);
     }
+    /* a setup claim BLE_CLAIM_MS past its last IDENTIFY 0x01: dropped, and its link (still not authorized) with it */
+    if (L->claim >= 0 && !claim_live(L, now)) {
+        link_t *k = &L->links[(int)L->claim];
+        L->claim = -1;
+        if (k->used && !k->authorized && !k->term_sent) {
+            k->term_sent = 1;
+            L->st.terminated++;
+            emit(L, BLE_DO_TERMINATE, k->conn, 0);
+        }
+    }
     const int window = ble_link_window_open(L, now);
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
         link_t *k = &L->links[i];
         if (!k->used) continue;
-        if (!k->authorized && !k->term_sent &&
+        /* not authorized: the claim holder lasts as long as its claim (the grace runs from identify, and outlives
+         * a window timeout); a link that connected inside a still-open window has 30 s to identify; others 2 s */
+        if (!k->authorized && !k->term_sent && L->claim != i &&
             elapsed(now, k->connect_ms, (k->in_window && window) ? BLE_AUTH_PAIRING_MS : BLE_AUTH_MS)) {
             k->term_sent = 1;
             L->st.terminated++;
@@ -861,6 +924,7 @@ void ble_link_init(ble_link_t *L, const ble_link_config_t *cfg, ble_link_cb_t cb
     L->bond_count = cfg->bond_count;
     L->primary = -1;
     L->cont.link = -1;
+    L->claim = -1;
     if (cfg->bond_count == 0) ble_link_open_window(L, now, BLE_WINDOW_BOOT_MS);
 }
 
@@ -902,6 +966,7 @@ void ble_link_stats(const ble_link_t *L, uint32_t now, ble_link_stats_t *s)
     s->next_seq = L->next_seq;
     s->oldest_seq = oldest_seq(L);
     s->time_synced = L->time_synced;
+    s->claim = claim_live(L, now) ? L->claim : -1;
 }
 
 void ble_link_link_info(const ble_link_t *L, uint32_t now, int i, ble_link_info_t *info)

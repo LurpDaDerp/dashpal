@@ -102,6 +102,7 @@ typedef struct {
 } ble_info_t;
 
 #define BLE_INFO_FLAG_PAIRING_OPEN 0x01
+#define BLE_INFO_FLAG_SETUP_BUSY 0x02    /* another link (not the reader's) holds the setup claim */
 
 void ble_info_pack(const ble_info_t *info, uint8_t out[BLE_INFO_LEN]);
 /* BLE_OK, BLE_E_SHORT (fewer than 14 bytes) or BLE_E_VERSION (ver != 1); trailing bytes ignored */

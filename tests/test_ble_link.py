@@ -1,5 +1,6 @@
 """The DashPal BLE link logic (firmware/xiao_esp32s3_sense/main/ble_link.c, docs/BLE_PROTOCOL.md section 5) on the host:
-authorization timers and the pairing window, hello / RESUME replay, the lease and alert routing (the buzzer gate, held
+authorization timers and the pairing window, the setup claim (IDENTIFY from one link at a time, a bond accepted only on the
+claiming link and closing the window, the grace from identify), hello / RESUME replay, the lease and alert routing (the buzzer gate, held
 one-shots, tier 3 always on the buzzer, the tier-2 join, episode stickiness, buzzer_too, mute), the primary link with two
 phones, the engine context, STATUS cadence, the clock offset, malformed frames, keep-until-sent TX, and a randomized
 safety check of the gate.  Every firmware row of the plan's edge-case matrix (1, 2, 3, 5, 6, 7, 8, 11, 13, 16, 18, 19,
@@ -21,6 +22,8 @@ DO = {1: "GATE", 2: "PLAY_ONCE", 3: "PAIRED_CHIME", 4: "IDENTIFY", 5: "TEST_SOUN
       9: "UNPAIR_TERMINATE", 10: "WINDOW"}
 GLANCE, DROWSY, WAKE, PHONE, CHIME = 1, 2, 3, 4, 5
 CAN_PLAY, BUZZER_TOO, DRIVE, SPEED_VALID = 1, 2, 4, 8
+OK, CLOSED, BUSY = 0, 1, 2                                      # ble_link_on_identify
+CLAIM_MS = 180_000
 SF_MUTED, SF_PAIRING, SF_TIME, SF_CALIB, SF_PRIMARY, SF_BUZZER, SF_LIVE = 1, 2, 4, 8, 16, 32, 64
 BOOT = 0x9E3779B9
 
@@ -47,7 +50,8 @@ class Stats(ctypes.Structure):
                                    "tx_dropped", "events", "event_skips", "alerts", "alerts_routed", "alerts_confirmed")] + [
         ("fallbacks", U32 * 5), ("terminated", U32), ("bonds_refused", U32), ("primary", ctypes.c_int), ("lease", ctypes.c_int),
         ("gate", ctypes.c_int), ("window_open", ctypes.c_int), ("window_left_ms", U32), ("next_seq", U32), ("oldest_seq", U32),
-        ("time_synced", ctypes.c_int)] + [(n, U32) for n in ("ack_n", "ack_min_ms", "ack_max_ms", "ack_sum_ms", "ack_late", "ack_late_max_ms")]
+        ("time_synced", ctypes.c_int)] + [(n, U32) for n in ("ack_n", "ack_min_ms", "ack_max_ms", "ack_sum_ms", "ack_late", "ack_late_max_ms")] + [
+        ("identify_busy", U32), ("claim", ctypes.c_int)]
 
 
 class Info(ctypes.Structure):
@@ -78,6 +82,12 @@ def lib():
         L.ble_link_on_security.argtypes = [P, U32, U16, ctypes.c_int]
         L.ble_link_on_bonded.argtypes = [P, U32, U16]
         L.ble_link_on_bonded.restype = ctypes.c_int
+        L.ble_link_on_identify.argtypes = [P, U32, U16, U8]
+        L.ble_link_on_identify.restype = ctypes.c_int
+        L.ble_link_holds_claim.argtypes = [P, U32, U16]
+        L.ble_link_holds_claim.restype = ctypes.c_int
+        L.ble_link_claim_conn.argtypes = [P, U32, ctypes.POINTER(U16)]
+        L.ble_link_claim_conn.restype = ctypes.c_int
         L.ble_link_on_rx.argtypes = [P, U32, U16, ctypes.c_char_p, ctypes.c_size_t]
         L.ble_link_tick.argtypes = [P, U32]
         L.ble_link_open_window.argtypes = [P, U32, U32]
@@ -175,6 +185,18 @@ class Dashcam:
         self.L.ble_link_on_disconnect(self.mem, self.t, conn)
         self.flush()
 
+    def identify(self, conn: int, value: int = 1) -> int:
+        """A write to the IDENTIFY characteristic: OK, CLOSED or BUSY."""
+        r = self.L.ble_link_on_identify(self.mem, self.t, conn, value)
+        self.flush()
+        return r
+
+    def bond(self, conn: int) -> int:
+        """A new bond on conn (NimBLE stored its keys): 1 accepted, 0 refused."""
+        r = self.L.ble_link_on_bonded(self.mem, self.t, conn)
+        self.flush()
+        return r
+
     def rx(self, conn: int, name: str, **fields) -> None:
         self.rx_raw(conn, ref_encode(name, fields))
 
@@ -244,6 +266,17 @@ class Dashcam:
     def did(self, what: str) -> list[tuple[str, int, int]]:
         return [c for c in self.calls if c[0] == what]
 
+    def claim(self) -> int | None:
+        """The conn holding a live setup claim, or None."""
+        c = U16()
+        return c.value if self.L.ble_link_claim_conn(self.mem, self.t, ctypes.byref(c)) else None
+
+    def holds(self, conn: int) -> bool:
+        return bool(self.L.ble_link_holds_claim(self.mem, self.t, conn))
+
+    def window(self) -> bool:
+        return bool(self.L.ble_link_window_open(self.mem, self.t))
+
 
 def leased(bonds: int = 1, **kw) -> Dashcam:
     """A dashcam with phone 1 connected, synced, holding the lease (STATE can_play + drive_active)."""
@@ -285,7 +318,7 @@ class Authorization(unittest.TestCase):
         d.at(2000)
         self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 3, 0)])
 
-    def test_inside_the_window_a_new_phone_gets_30s_to_bond(self):       # edge row 19
+    def test_inside_the_window_a_new_phone_gets_30s_to_identify(self):   # edge row 19
         d = Dashcam(bonds=0)                                                 # zero bonds: window open 10 min
         self.assertTrue(d.L.ble_link_window_open(d.mem, 0))
         d.at(1000)
@@ -312,8 +345,11 @@ class Authorization(unittest.TestCase):
         d = Dashcam(bonds=0)
         d.at(5000)
         d.L.ble_link_on_connect(d.mem, d.t, 1)
+        self.assertEqual(d.identify(1), OK)                                 # the setup claim
         self.assertEqual(d.L.ble_link_on_bonded(d.mem, d.t, 1), 1)
         self.assertEqual(d.did("PAIRED_CHIME"), [("PAIRED_CHIME", 1, 0)])
+        self.assertEqual(d.did("WINDOW")[-1], ("WINDOW", 0, 0))             # the first bond closes the window
+        self.assertFalse(d.window())
         d.L.ble_link_on_security(d.mem, d.t, 1, 1)
         self.assertTrue(d.L.ble_link_authorized(d.mem, 1))
         d.at(40000)
@@ -374,7 +410,8 @@ class Authorization(unittest.TestCase):
         d = Dashcam(bonds=0)
         d.at(1000)
         d.L.ble_link_on_connect(d.mem, d.t, 1)
-        d.L.ble_link_on_bonded(d.mem, d.t, 1)
+        d.identify(1)
+        self.assertEqual(d.L.ble_link_on_bonded(d.mem, d.t, 1), 1)
         d.L.ble_link_set_bonds(d.mem, d.t, 1)
         d.L.ble_link_on_security(d.mem, d.t, 1, 1)
         d.rx(1, "COMMAND", op=7, arg=0)
@@ -386,6 +423,308 @@ class Authorization(unittest.TestCase):
         d.rx(1, "COMMAND", op=5, arg=0)                                      # long after: the chime again
         self.assertEqual(len(d.did("PAIRED_CHIME")), 2)
         self.assertEqual(len(d.frames(1, "PAIRED")), 2)
+
+
+# ===================================================================================================
+class SetupClaim(unittest.TestCase):
+    """The setup claim (docs/BLE_PROTOCOL.md section 2, "Setup claim"): the first link that is not authorized and writes
+    IDENTIFY 0x01 inside the window holds it; only that link can bond, and its bond closes the window."""
+
+    @staticmethod
+    def window_dashcam(t: int = 1000, bonds: int = 0, conns: tuple = (1, 2)) -> Dashcam:
+        d = Dashcam(bonds=bonds)
+        if bonds:
+            d.L.ble_link_open_window(d.mem, 0, 120000)
+        d.at(t)
+        for c in conns:
+            d.connect(c, authorized=False, hello=False)
+        return d
+
+    def test_identify_with_the_window_closed_is_refused(self):
+        d = Dashcam(bonds=1)
+        d.at(1000)
+        d.connect(5, authorized=False, hello=False)
+        self.assertEqual(d.identify(5), CLOSED)
+        self.assertEqual(d.identify(5, 0), CLOSED)
+        self.assertEqual(d.did("IDENTIFY"), [])
+        self.assertIsNone(d.claim())
+        self.assertEqual(d.identify(9), CLOSED)                              # not in the link table
+        d0 = Dashcam(bonds=0)
+        self.assertEqual(d0.identify(9), CLOSED)                             # ... even inside the window
+
+    def test_first_identify_takes_the_claim_and_the_others_are_busy(self):
+        d = self.window_dashcam()
+        self.assertEqual(d.identify(1), OK)
+        self.assertEqual(d.did("IDENTIFY"), [("IDENTIFY", 1, 0)])
+        self.assertEqual(d.claim(), 1)
+        self.assertEqual(d.stats().claim, 0)                                 # link index
+        self.assertTrue(d.holds(1))
+        self.assertFalse(d.holds(2))
+        self.assertEqual(d.identify(2), BUSY)                                # no sound for the second phone
+        self.assertEqual(d.identify(2, 0), BUSY)
+        self.assertEqual(len(d.did("IDENTIFY")), 1)
+        self.assertEqual(d.stats().identify_busy, 2)
+        self.assertEqual(d.claim(), 1)
+
+    def test_identify_again_restarts_the_claim(self):
+        d = self.window_dashcam(conns=(1,))
+        d.identify(1)
+        d.at(100_000)
+        self.assertEqual(d.identify(1), OK)
+        self.assertEqual(len(d.did("IDENTIFY")), 2)
+        d.at(181_000)                                                        # 180 s after the first: still held
+        self.assertEqual(d.claim(), 1)
+        d.at(100_000 + CLAIM_MS - 10)
+        self.assertEqual(d.did("TERMINATE"), [])
+        d.at(100_000 + CLAIM_MS)
+        self.assertIsNone(d.claim())
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 1, 0)])
+
+    def test_disconnect_frees_the_claim(self):
+        d = self.window_dashcam()
+        d.identify(1)
+        d.disconnect(1)
+        self.assertIsNone(d.claim())
+        self.assertEqual(d.identify(2), OK)
+        self.assertEqual(d.claim(), 2)
+        d.connect(1, authorized=False, hello=False)                          # the same handle again: a new link
+        self.assertEqual(d.identify(1), BUSY)
+
+    def test_a_bond_on_another_link_is_refused_and_the_window_stays_open(self):
+        d = self.window_dashcam()
+        d.identify(1)
+        self.assertEqual(d.bond(2), 0)
+        self.assertEqual(d.did("UNPAIR_TERMINATE"), [("UNPAIR_TERMINATE", 2, 0)])
+        self.assertEqual(d.did("PAIRED_CHIME"), [])
+        self.assertTrue(d.window())
+        self.assertEqual(d.claim(), 1)
+        self.assertEqual(d.stats().bonds_refused, 1)
+        self.assertEqual(d.identify(2), CLOSED)                             # being disconnected: no sound
+        self.assertEqual(len(d.did("IDENTIFY")), 1)
+
+    def test_a_bond_without_identify_is_refused_inside_the_window(self):
+        d = self.window_dashcam(conns=(5,))
+        self.assertEqual(d.bond(5), 0)
+        self.assertEqual(d.did("UNPAIR_TERMINATE"), [("UNPAIR_TERMINATE", 5, 0)])
+        self.assertTrue(d.window())
+        self.assertEqual(d.identify(5), CLOSED)                             # a refused link cannot claim afterwards
+
+    def test_the_claimants_bond_closes_the_window_and_drops_the_others(self):
+        d = self.window_dashcam()
+        d.identify(1)
+        d.at(5000)
+        self.assertEqual(d.bond(1), 1)
+        self.assertEqual(d.did("PAIRED_CHIME"), [("PAIRED_CHIME", 1, 0)])
+        self.assertEqual(d.calls[-1], ("WINDOW", 0, 0))
+        self.assertFalse(d.window())
+        self.assertIsNone(d.claim())
+        self.assertEqual(d.stats().window_open, 0)
+        d.L.ble_link_on_security(d.mem, d.t, 1, 1)
+        self.assertTrue(d.L.ble_link_authorized(d.mem, 1))
+        d.at(5010)                                                           # link 2 connected 4 s ago, window closed
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 2, 0)])
+        d.disconnect(2)
+        d.connect(3, authorized=False, hello=False)                          # nobody else until the window opens again
+        self.assertEqual(d.identify(3), CLOSED)
+        self.assertEqual(d.bond(3), 0)
+        self.assertEqual(len(d.did("PAIRED_CHIME")), 1)
+
+    def test_the_zero_bond_boot_window_closes_at_the_first_bond(self):
+        d = self.window_dashcam(t=3000, conns=(1,))
+        self.assertTrue(d.window())
+        d.identify(1)
+        d.bond(1)
+        self.assertFalse(d.L.ble_link_window_open(d.mem, d.t))
+        self.assertEqual(d.did("WINDOW"), [("WINDOW", 0, 1), ("WINDOW", 0, 0)])
+
+    def test_the_grace_runs_from_identify(self):
+        d = Dashcam(bonds=0)
+        d.connect(5, authorized=False, hello=False)                          # at 0, inside the window
+        d.at(20_000)
+        d.identify(5)
+        d.at(31_000)                                                         # the 30-s connect rule no longer applies
+        d.at(60_000)
+        self.assertEqual(d.did("TERMINATE"), [])
+        d.at(20_000 + CLAIM_MS - 10)
+        self.assertEqual(d.did("TERMINATE"), [])
+        d.at(20_000 + CLAIM_MS)                                              # not bonded in 180 s: the claim ends, link dropped
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 5, 0)])
+        self.assertIsNone(d.claim())
+        self.assertEqual(d.stats().claim, -1)
+        d.at(400_000)
+        self.assertEqual(len(d.did("TERMINATE")), 1)
+
+    def test_the_claim_outlives_the_window_timeout(self):
+        d = Dashcam(bonds=1)
+        d.L.ble_link_open_window(d.mem, 0, 120000)                           # Add another phone at 0
+        d.at(100_000)
+        d.connect(1, authorized=False, hello=False)
+        d.at(110_000)
+        self.assertEqual(d.identify(1), OK)
+        d.at(120_000)
+        self.assertFalse(d.window())                                         # closed on time for everyone else
+        self.assertEqual(d.claim(), 1)
+        d.at(150_000)
+        d.connect(2, authorized=False, hello=False)
+        self.assertEqual(d.identify(2), CLOSED)
+        d.at(152_000)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 2, 0)])          # the 2-s rule
+        d.disconnect(2)
+        d.at(200_000)                                                        # a late "Yes": still bonds
+        self.assertEqual(d.bond(1), 1)
+        self.assertEqual(d.did("PAIRED_CHIME"), [("PAIRED_CHIME", 1, 0)])
+        self.assertEqual(d.did("WINDOW"), [("WINDOW", 0, 1), ("WINDOW", 0, 0)])   # no second close
+        self.assertEqual(d.identify(1), CLOSED)                              # bonded, not yet authorized: no new claim
+
+    def test_the_claimant_identifies_again_after_the_window_timed_out(self):
+        d = Dashcam(bonds=1)
+        d.L.ble_link_open_window(d.mem, 0, 120000)
+        d.at(100_000)
+        d.connect(1, authorized=False, hello=False)
+        d.identify(1)
+        d.at(130_000)
+        self.assertEqual(d.identify(1), OK)                                  # restarts the claim, beeps
+        self.assertEqual(len(d.did("IDENTIFY")), 2)
+        d.at(130_000 + CLAIM_MS - 10)
+        self.assertEqual(d.claim(), 1)
+
+    def test_an_explicit_close_drops_the_claim(self):
+        d = self.window_dashcam(bonds=1, conns=(1,))
+        d.at(5000)
+        d.identify(1)
+        d.L.ble_link_close_window(d.mem, 10_000)
+        d.t = 10_000
+        self.assertIsNone(d.claim())
+        d.at(10_010)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 1, 0)])
+        self.assertEqual(d.bond(1), 0)
+
+    def test_opening_the_window_again_drops_the_claim(self):
+        d = Dashcam(bonds=1)
+        d.L.ble_link_open_window(d.mem, 0, 120000)
+        d.at(1000)
+        d.connect(1, authorized=False, hello=False)
+        d.at(2000)
+        d.identify(1)
+        d.at(40_000)
+        d.connect(2, authorized=False, hello=False)
+        self.assertEqual(d.identify(2), BUSY)
+        d.L.ble_link_open_window(d.mem, 50_000, 120000)                     # 5 presses: breaks a stuck claim
+        d.t = 50_000
+        self.assertIsNone(d.claim())
+        self.assertEqual(d.identify(2), OK)
+        self.assertEqual(d.claim(), 2)
+        d.at(50_010)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 1, 0)])          # 49 s after connecting, no claim
+        # COMMAND 3 from an authorized phone ends a claim too
+        p = leased(bonds=1)
+        p.connect(2, authorized=False, hello=False)
+        p.rx(1, "COMMAND", op=3, arg=0)
+        self.assertEqual(p.identify(2), OK)
+        self.assertEqual(p.claim(), 2)
+        p.rx(1, "COMMAND", op=3, arg=0)
+        self.assertIsNone(p.claim())
+
+    def test_an_authorized_phone_identifies_without_claiming(self):
+        d = leased(bonds=1)
+        self.assertEqual(d.identify(1), OK)                                  # window closed: still accepted
+        self.assertEqual(d.did("IDENTIFY"), [("IDENTIFY", 1, 0)])
+        self.assertIsNone(d.claim())
+        d.L.ble_link_open_window(d.mem, d.t, 120000)
+        d.connect(2, authorized=False, hello=False)
+        self.assertEqual(d.identify(2), OK)
+        self.assertEqual(d.identify(1), OK)                                  # does not disturb the other's claim
+        d.rx(1, "COMMAND", op=1, arg=0)                                       # COMMAND 1: the same sound
+        self.assertEqual([c[1] for c in d.did("IDENTIFY")], [1, 2, 1, 1])
+        self.assertEqual(d.claim(), 2)
+        self.assertEqual(d.identify(1, 0), OK)
+        self.assertEqual(d.stats().identify_busy, 0)
+
+    def test_other_values_neither_sound_nor_claim(self):
+        d = self.window_dashcam()
+        self.assertEqual(d.identify(1, 2), OK)
+        self.assertEqual(d.identify(1, 0), OK)
+        self.assertEqual(d.did("IDENTIFY"), [])
+        self.assertIsNone(d.claim())
+        self.assertEqual(d.identify(2), OK)                                  # so the next 0x01 still takes it
+        self.assertEqual(d.claim(), 2)
+
+    def test_a_bonded_phone_that_identified_before_encrypting_uses_up_its_claim(self):
+        d = Dashcam(bonds=1)
+        d.L.ble_link_open_window(d.mem, 0, 120000)
+        d.at(1000)
+        d.connect(1, authorized=False, hello=False)
+        d.identify(1)
+        d.L.ble_link_on_security(d.mem, d.t, 1, 1)                           # its old keys: authorized, no new bond
+        self.assertIsNone(d.claim())
+        self.assertTrue(d.window())                                          # no new phone: the window stays
+        d.connect(2, authorized=False, hello=False)
+        self.assertEqual(d.identify(2), OK)
+
+    def test_randomized_one_bond_per_opening_and_only_the_claimant(self):
+        """Whatever the links do: at most one accepted bond per opening of the window, every accepted bond is on the link
+        whose last accepted IDENTIFY 0x01 is under 180 s old, a BUSY or CLOSED identify never sounds, and a live claim
+        is always held by a connected link that is not authorized."""
+        rng = random.Random(20261015)
+        accepted_total = busy_total = 0
+        for run in range(80):
+            d = Dashcam(bonds=rng.choice((0, 1)))
+            per_opening = 0
+            connected: dict[int, bool] = {}                                   # conn -> authorized
+            last_id: dict[int, int] = {}                                      # conn -> its last OK identify 0x01
+            seen_calls = len(d.calls)
+            for step in range(400):
+                ctx = (run, step, d.t)
+                r = rng.random()
+                c = rng.choice((1, 2, 3))
+                if r < 0.12 and c not in connected and len(connected) < 2:
+                    auth = rng.random() < 0.2
+                    d.connect(c, authorized=auth, hello=False)
+                    connected[c] = auth
+                elif r < 0.17 and c in connected:
+                    d.disconnect(c)
+                    del connected[c]
+                    last_id.pop(c, None)
+                elif r < 0.40 and c in connected:
+                    v = rng.choice((1, 1, 1, 0, 2))
+                    n = len(d.did("IDENTIFY"))
+                    res = d.identify(c, v)
+                    if res != OK:
+                        self.assertEqual(len(d.did("IDENTIFY")), n, ctx)
+                        busy_total += res == BUSY
+                    elif v == 1 and not connected[c]:
+                        last_id[c] = d.t
+                elif r < 0.52 and c in connected:
+                    holder = d.claim()
+                    if d.bond(c):
+                        self.assertEqual(per_opening, 0, ctx)
+                        self.assertEqual(holder, c, ctx)
+                        self.assertLess(d.t - last_id[c], CLAIM_MS, ctx)
+                        self.assertFalse(d.window(), ctx)
+                        per_opening += 1
+                        accepted_total += 1
+                        d.L.ble_link_on_security(d.mem, d.t, c, 1)
+                        connected[c] = True
+                elif r < 0.56:
+                    d.L.ble_link_open_window(d.mem, d.t, 120000)
+                    per_opening = 0
+                elif r < 0.57:
+                    d.L.ble_link_close_window(d.mem, d.t)
+                else:
+                    d.at(d.t + rng.choice((10, 500, 5000, 30_000, 90_000)))
+                for name, conn, _ in d.calls[seen_calls:]:                       # the glue disconnects them
+                    if name in ("TERMINATE", "UNPAIR_TERMINATE") and conn in connected:
+                        d.disconnect(conn)
+                        del connected[conn]
+                        last_id.pop(conn, None)
+                seen_calls = len(d.calls)
+                h = d.claim()
+                if h is not None:
+                    self.assertIn(h, connected, ctx)
+                    self.assertFalse(connected[h], ctx)
+                    self.assertLess(d.t - last_id[h], CLAIM_MS, ctx)
+        self.assertGreater(accepted_total, 20)                                 # bonds were accepted ...
+        self.assertGreater(busy_total, 8)                                      # ... and refused as busy
 
 
 # ===================================================================================================
