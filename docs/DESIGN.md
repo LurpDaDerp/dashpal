@@ -404,10 +404,13 @@ head carries most of a large gaze shift).
   (critical; `t_start` = the warning).  While the face is out of view D4 holds (it fires on the
   first frame the face is back if the gaze is still off the road); when the no-face sound is wanted
   (out of view 4 s while moving) the pending D4 and the distraction warning end - the no-face
-  alert takes over.  The hold ends with the critical stand-down's rule: an absence of
-  `alerts.face_gone_stop_s` = 30 s with no known speed ≥ 10 km/h in it (the driver left the car)
-  drops the pending D4, so it never fires minutes later on the driver getting back in
-  (`glance_then_left`).  Only a return to the road of ≥
+  alert takes over.  An absence of `alerts.face_gone_stop_s` = 30 s drops the pending D4,
+  whatever the speed meanwhile, so it never fires minutes later on the driver getting back in:
+  moving with a live phone the hand-over ends it at 4 s, so a hold that long means the car never
+  moved (the driver left, `glance_then_left`) or no live phone gave a speed - a speed the gone
+  phone left held, or one known before a disconnect early in the absence, proves nothing about
+  now (`glance_phone_stopped_left`, `glance_gone_phone_dropped`).  The critical stand-down keeps
+  its own rule (below).  Only a return to the road of ≥
   `distraction.unresponsive_return_s` = 2 s cancels it (Euro NCAP: a return of ≥ 2 s ends a
   glance sequence): three 4-s looks with 1.5-s returns at 100 km/h reach D4 during the second
   look, where a 3.5-s budget, the 50 % re-arm and the 15-s re-alert gap would otherwise leave one

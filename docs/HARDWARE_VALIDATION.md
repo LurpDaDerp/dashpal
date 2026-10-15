@@ -281,6 +281,11 @@ on a laptop.
     drops the head forward quickly out of view and stays out 15 s. Expected: never a sound on the
     buzzer (no no-face tone, no critical at ~9 s, although the dashcam still holds the phone's last
     speed for 10 s); `FACE_LOST` in `events.jsonl` with `audible` 0 and no `UNRESPONSIVE`.
+12. At speed the tester looks down until the glance warning sounds, turns the phone's Bluetooth off,
+    and within 1 s leans out of view for 40 s, then sits back looking down 3 s, then at the road.
+    Expected: no critical on the buzzer when the face is back (the pending `UNRESPONSIVE` is dropped
+    at 30 s of absence); `LONG_GLANCE` and a `FACE_LOST` with `audible` 0 in `events.jsonl`, no
+    `UNRESPONSIVE`.
 
 | step | phone | expected | seen (latency, s) | pass |
 |---|---|---|---|---|
@@ -295,6 +300,7 @@ on a laptop.
 | 9 quick head drop | | tone ~4 s, critical ~9 s | | |
 | 10 Android speed accuracy | | reported | | |
 | 11 Bluetooth off, then a head drop | | buzzer never, FACE_LOST audible 0, no UNRESPONSIVE | | |
+| 12 glance warning, Bluetooth off, 40 s out of view | | no critical on the return, no UNRESPONSIVE | | |
 
 ## 4. Tone distinctiveness
 
