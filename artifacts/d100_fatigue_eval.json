@@ -1,0 +1,695 @@
+{
+ "classes": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  15,
+  16,
+  17
+ ],
+ "runs": [
+  {
+   "fps": 7.5,
+   "drivers": 93,
+   "classes": {
+    "C1 drive safe": {
+     "clips": 106,
+     "closure_share": 0.0094,
+     "microsleep_share": 0.0094,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0094,
+     "audible_any_share": 0.0094
+    },
+    "C2 sleep": {
+     "clips": 97,
+     "closure_share": 0.6289,
+     "microsleep_share": 0.6289,
+     "sleep_share": 0.4639,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0412,
+     "audible_any_share": 0.6495,
+     "miss_closed_look_down": 1,
+     "miss_closed_shallow": 6,
+     "miss_not_read_closed": 28,
+     "miss_too_short": 1
+    },
+    "C3 yawn": {
+     "clips": 95,
+     "closure_share": 0.1474,
+     "microsleep_share": 0.1474,
+     "sleep_share": 0.0316,
+     "yawn_share": 0.2105,
+     "covered_yawn_share": 0.0105,
+     "head_nod_share": 0.0105,
+     "audible_any_share": 0.1474
+    },
+    "C4 talk left": {
+     "clips": 103,
+     "closure_share": 0.0485,
+     "microsleep_share": 0.0485,
+     "sleep_share": 0.0097,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0194,
+     "audible_any_share": 0.0485
+    },
+    "C5 talk right": {
+     "clips": 102,
+     "closure_share": 0.0392,
+     "microsleep_share": 0.0392,
+     "sleep_share": 0.0196,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0588,
+     "audible_any_share": 0.0686
+    },
+    "C15 smoke mouth": {
+     "clips": 88,
+     "closure_share": 0.0114,
+     "microsleep_share": 0.0114,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0114,
+     "audible_any_share": 0.0341
+    },
+    "C16 eat left": {
+     "clips": 90,
+     "closure_share": 0.0111,
+     "microsleep_share": 0.0111,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0111,
+     "audible_any_share": 0.1667
+    },
+    "C17 eat right": {
+     "clips": 93,
+     "closure_share": 0.0215,
+     "microsleep_share": 0.0215,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0108,
+     "head_nod_share": 0.086,
+     "audible_any_share": 0.1613
+    }
+   },
+   "perception": "landmarks only",
+   "sleep_clips_without_closure_alert": [
+    {
+     "clip": "night/C2/P003_V1_S1",
+     "seconds": 3.73,
+     "face_frames": 28,
+     "frames": 28,
+     "longest_closed_s": 0.53,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P006_V3_S4",
+     "seconds": 7.87,
+     "face_frames": 59,
+     "frames": 59,
+     "longest_closed_s": 0.53,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P006_V3_S5",
+     "seconds": 6.13,
+     "face_frames": 46,
+     "frames": 46,
+     "longest_closed_s": 5.87,
+     "look_down_in_it": false,
+     "why": "closed_shallow"
+    },
+    {
+     "clip": "night/C2/P006_V3_S1",
+     "seconds": 6.27,
+     "face_frames": 47,
+     "frames": 47,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P007_V4_S1",
+     "seconds": 6.13,
+     "face_frames": 46,
+     "frames": 46,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P008_V1_S2",
+     "seconds": 8.8,
+     "face_frames": 66,
+     "frames": 66,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P008_V1_S2",
+     "seconds": 0.67,
+     "face_frames": 5,
+     "frames": 5,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "too_short"
+    },
+    {
+     "clip": "day/C2/P010_V1_S2",
+     "seconds": 13.33,
+     "face_frames": 100,
+     "frames": 100,
+     "longest_closed_s": 0.8,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P020_V1_S2",
+     "seconds": 2.13,
+     "face_frames": 16,
+     "frames": 16,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P023_V1_S1",
+     "seconds": 4.53,
+     "face_frames": 34,
+     "frames": 34,
+     "longest_closed_s": 0.4,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P024_V1_S1",
+     "seconds": 3.73,
+     "face_frames": 28,
+     "frames": 28,
+     "longest_closed_s": 1.73,
+     "look_down_in_it": false,
+     "why": "closed_shallow"
+    },
+    {
+     "clip": "day/C2/P028_V1_S1",
+     "seconds": 5.87,
+     "face_frames": 44,
+     "frames": 44,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P031_V4_S1",
+     "seconds": 6.13,
+     "face_frames": 46,
+     "frames": 46,
+     "longest_closed_s": 0.53,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P032_V3_S1",
+     "seconds": 5.2,
+     "face_frames": 39,
+     "frames": 39,
+     "longest_closed_s": 0.27,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P034_V4_S1",
+     "seconds": 5.2,
+     "face_frames": 39,
+     "frames": 39,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P043_V4_S1",
+     "seconds": 4.67,
+     "face_frames": 35,
+     "frames": 35,
+     "longest_closed_s": 0.13,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P051_V3_S1",
+     "seconds": 3.73,
+     "face_frames": 28,
+     "frames": 28,
+     "longest_closed_s": 0.53,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P051_V3_S2",
+     "seconds": 7.33,
+     "face_frames": 55,
+     "frames": 55,
+     "longest_closed_s": 1.6,
+     "look_down_in_it": false,
+     "why": "closed_shallow"
+    },
+    {
+     "clip": "night/C2/P052_V3_S1",
+     "seconds": 4.53,
+     "face_frames": 34,
+     "frames": 34,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P053_V3_S1",
+     "seconds": 6.13,
+     "face_frames": 46,
+     "frames": 46,
+     "longest_closed_s": 0.27,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P054_V3_S1",
+     "seconds": 5.33,
+     "face_frames": 40,
+     "frames": 40,
+     "longest_closed_s": 0.27,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P055_V3_S1",
+     "seconds": 6.13,
+     "face_frames": 46,
+     "frames": 46,
+     "longest_closed_s": 0.93,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P063_V3_S1",
+     "seconds": 5.47,
+     "face_frames": 41,
+     "frames": 41,
+     "longest_closed_s": 1.07,
+     "look_down_in_it": false,
+     "why": "closed_shallow"
+    },
+    {
+     "clip": "night/C2/P065_V3_S1",
+     "seconds": 4.13,
+     "face_frames": 31,
+     "frames": 31,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P066_V3_S1",
+     "seconds": 6.13,
+     "face_frames": 30,
+     "frames": 46,
+     "longest_closed_s": 0.67,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P068_V3_S1",
+     "seconds": 4.0,
+     "face_frames": 30,
+     "frames": 30,
+     "longest_closed_s": 1.07,
+     "look_down_in_it": true,
+     "why": "closed_look_down"
+    },
+    {
+     "clip": "night/C2/P070_V3_S1",
+     "seconds": 4.13,
+     "face_frames": 31,
+     "frames": 31,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P071_V3_S1",
+     "seconds": 3.47,
+     "face_frames": 26,
+     "frames": 26,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P075_V3_S1",
+     "seconds": 4.67,
+     "face_frames": 35,
+     "frames": 35,
+     "longest_closed_s": 1.33,
+     "look_down_in_it": false,
+     "why": "closed_shallow"
+    },
+    {
+     "clip": "night/C2/P082_V3_S1",
+     "seconds": 6.13,
+     "face_frames": 46,
+     "frames": 46,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P084_V3_S1",
+     "seconds": 6.27,
+     "face_frames": 47,
+     "frames": 47,
+     "longest_closed_s": 0.53,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P087_V3_S1",
+     "seconds": 4.13,
+     "face_frames": 31,
+     "frames": 31,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P089_V1_S1",
+     "seconds": 9.87,
+     "face_frames": 74,
+     "frames": 74,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P090_V1_S1",
+     "seconds": 5.2,
+     "face_frames": 39,
+     "frames": 39,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P096_V1_S1",
+     "seconds": 5.33,
+     "face_frames": 40,
+     "frames": 40,
+     "longest_closed_s": 2.67,
+     "look_down_in_it": false,
+     "why": "closed_shallow"
+    },
+    {
+     "clip": "day/C2/P097_V1_S1",
+     "seconds": 5.33,
+     "face_frames": 40,
+     "frames": 40,
+     "longest_closed_s": 0.93,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    }
+   ]
+  },
+  {
+   "fps": 7.5,
+   "drivers": 93,
+   "classes": {
+    "C1 drive safe": {
+     "clips": 106,
+     "closure_share": 0.0,
+     "microsleep_share": 0.0,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0,
+     "audible_any_share": 0.0
+    },
+    "C2 sleep": {
+     "clips": 97,
+     "closure_share": 0.8041,
+     "microsleep_share": 0.8041,
+     "sleep_share": 0.5567,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0309,
+     "audible_any_share": 0.8041,
+     "miss_closed_look_down": 3,
+     "miss_closed_shallow": 1,
+     "miss_not_read_closed": 14,
+     "miss_too_short": 1
+    },
+    "C3 yawn": {
+     "clips": 95,
+     "closure_share": 0.1368,
+     "microsleep_share": 0.1368,
+     "sleep_share": 0.0421,
+     "yawn_share": 0.2105,
+     "covered_yawn_share": 0.0105,
+     "head_nod_share": 0.0105,
+     "audible_any_share": 0.1368
+    },
+    "C4 talk left": {
+     "clips": 103,
+     "closure_share": 0.0194,
+     "microsleep_share": 0.0194,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0194,
+     "audible_any_share": 0.0291
+    },
+    "C5 talk right": {
+     "clips": 102,
+     "closure_share": 0.0196,
+     "microsleep_share": 0.0196,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0588,
+     "audible_any_share": 0.049
+    },
+    "C15 smoke mouth": {
+     "clips": 88,
+     "closure_share": 0.0,
+     "microsleep_share": 0.0,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0114,
+     "audible_any_share": 0.0227
+    },
+    "C16 eat left": {
+     "clips": 90,
+     "closure_share": 0.0,
+     "microsleep_share": 0.0,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0,
+     "head_nod_share": 0.0111,
+     "audible_any_share": 0.1556
+    },
+    "C17 eat right": {
+     "clips": 93,
+     "closure_share": 0.0,
+     "microsleep_share": 0.0,
+     "sleep_share": 0.0,
+     "yawn_share": 0.0,
+     "covered_yawn_share": 0.0108,
+     "head_nod_share": 0.086,
+     "audible_any_share": 0.129
+    }
+   },
+   "perception": "eye model (eye_landmarks_compact.tflite)",
+   "sleep_clips_without_closure_alert": [
+    {
+     "clip": "night/C2/P003_V1_S1",
+     "seconds": 3.73,
+     "face_frames": 28,
+     "frames": 28,
+     "longest_closed_s": 0.8,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P006_V3_S4",
+     "seconds": 7.87,
+     "face_frames": 59,
+     "frames": 59,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P006_V3_S1",
+     "seconds": 6.27,
+     "face_frames": 47,
+     "frames": 47,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P008_V1_S2",
+     "seconds": 0.67,
+     "face_frames": 5,
+     "frames": 5,
+     "longest_closed_s": 0.27,
+     "look_down_in_it": false,
+     "why": "too_short"
+    },
+    {
+     "clip": "night/C2/P009_V1_S1",
+     "seconds": 1.2,
+     "face_frames": 9,
+     "frames": 9,
+     "longest_closed_s": 1.2,
+     "look_down_in_it": true,
+     "why": "closed_look_down"
+    },
+    {
+     "clip": "night/C2/P009_V1_S2",
+     "seconds": 1.6,
+     "face_frames": 12,
+     "frames": 12,
+     "longest_closed_s": 1.07,
+     "look_down_in_it": true,
+     "why": "closed_look_down"
+    },
+    {
+     "clip": "day/C2/P012_V1_S1",
+     "seconds": 2.13,
+     "face_frames": 16,
+     "frames": 16,
+     "longest_closed_s": 0.93,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P020_V1_S2",
+     "seconds": 2.13,
+     "face_frames": 16,
+     "frames": 16,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P031_V4_S1",
+     "seconds": 6.13,
+     "face_frames": 46,
+     "frames": 46,
+     "longest_closed_s": 0.53,
+     "look_down_in_it": true,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P032_V3_S1",
+     "seconds": 5.2,
+     "face_frames": 39,
+     "frames": 39,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P035_V4_S1",
+     "seconds": 5.47,
+     "face_frames": 41,
+     "frames": 41,
+     "longest_closed_s": 1.07,
+     "look_down_in_it": false,
+     "why": "closed_shallow"
+    },
+    {
+     "clip": "night/C2/P051_V3_S1",
+     "seconds": 3.73,
+     "face_frames": 28,
+     "frames": 28,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P054_V3_S1",
+     "seconds": 5.33,
+     "face_frames": 40,
+     "frames": 40,
+     "longest_closed_s": 0.93,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P067_V3_S1",
+     "seconds": 4.13,
+     "face_frames": 31,
+     "frames": 31,
+     "longest_closed_s": 1.47,
+     "look_down_in_it": true,
+     "why": "closed_look_down"
+    },
+    {
+     "clip": "night/C2/P068_V3_S1",
+     "seconds": 4.0,
+     "face_frames": 30,
+     "frames": 30,
+     "longest_closed_s": 0.67,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P070_V3_S1",
+     "seconds": 4.13,
+     "face_frames": 31,
+     "frames": 31,
+     "longest_closed_s": 0.27,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P071_V3_S1",
+     "seconds": 3.47,
+     "face_frames": 26,
+     "frames": 26,
+     "longest_closed_s": 0.0,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "night/C2/P087_V3_S1",
+     "seconds": 4.13,
+     "face_frames": 31,
+     "frames": 31,
+     "longest_closed_s": 0.27,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    },
+    {
+     "clip": "day/C2/P090_V1_S1",
+     "seconds": 5.2,
+     "face_frames": 39,
+     "frames": 39,
+     "longest_closed_s": 0.4,
+     "look_down_in_it": false,
+     "why": "not_read_closed"
+    }
+   ]
+  }
+ ]
+}
