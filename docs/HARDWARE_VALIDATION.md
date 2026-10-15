@@ -140,9 +140,10 @@ With A and B paired and A connected:
 
 1. Press BOOT 10 times within 6 s (each press short, at most 700 ms between a release and the next
    press). Record how many tries it took to do it on purpose.
-2. Expected: the log shows `every bond deleted`, then `pairing window OPEN`; A disconnects; `ble`:
-   `bonds` 0, `window_open` 1. A and B each show "needs pairing again" in RoadWise when they next
-   connect.
+2. Expected: the log shows `pairing window OPEN` (at the 5th press) and later `every bond deleted`,
+   with no second `pairing window OPEN` line (the window is already open); A disconnects; `ble`:
+   `bonds` 0, `window_open` 1, `window_left_s` about 120 (the wipe restarts the 120 s). A and B each
+   show "needs pairing again" in RoadWise when they next connect.
 3. Set A up again: it pairs in the open window.
 4. Never by accident: 1 press (tag), 5 presses (pairing window) and a 3-s hold (recalibrate), each 5
    times: `bonds` never changes.
