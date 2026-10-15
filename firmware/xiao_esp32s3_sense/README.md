@@ -351,8 +351,8 @@ speed the engine uses the fixed policy `vehicle.assumed_speed_kmh` = 50 (a polic
 speed estimate) with the look-away budget `distraction.buffer_unknown_s` = 3.5 s: calibration and
 alerting do not wait for movement and there is no low-speed suppression.  With the phone's speed:
 the budget is 3.5 s at 50 km/h or more and 6 s at 20–50 km/h; advisories and warnings sound from
-20 km/h and keep sounding until the speed has stayed below 15 km/h for 2 s; critical alerts sound
-from 10 km/h; a known speed below 10 km/h for 3 s ends a running distraction warning and a pending
+20 km/h and keep sounding until the speed has stayed below 15 km/h for 2 s, and so does `MICROSLEEP`;
+`SLEEP` and `UNRESPONSIVE` sound from 10 km/h; a known speed below 10 km/h for 3 s ends a running distraction warning and a pending
 `UNRESPONSIVE`; the calibration learns at 20 km/h or more.  The phone's local time turns on the
 fatigue night factor (x1.15 between 00:00 and 06:00).  Face loss keeps monitoring active and can
 produce `MONITORING_LIMITED`; it never triggers sleep.

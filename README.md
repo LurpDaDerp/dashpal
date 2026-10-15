@@ -19,7 +19,8 @@ does not put the device to sleep.
 plays the alerts while it confirms each one within 750 ms (otherwise the buzzer plays it; critical
 alerts always sound on the buzzer too), receives every event, and sends its GPS speed and local
 time: the engine then uses the speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h),
-the speed gates (warnings from 20 km/h, critical alerts from 10 km/h) and the night factor.
+the speed gates (warnings and microsleeps from 20 km/h, sleep and unresponsive alerts from 10 km/h)
+and the night factor.
 Protocol: [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md).
 
 ```

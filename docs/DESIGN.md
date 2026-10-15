@@ -486,10 +486,10 @@ driver who left the car with a critical running, or a camera still powered after
 for that absence (a slumped driver at speed keeps the alarm, also if the phone link drops later).
 
 **Speed context** (`context.py`).  Without a speed source the camera-only policy keeps every
-gate open (assumed 50 km/h) even when the car is parked.  With the phone's speed: Tier 1 / 2
-sound from 20 km/h and keep sounding until the speed has stayed below `context.alert_off_kmh` =
-15 km/h for `context.alert_off_hold_s` = 2 s (hysteresis); Tier 3 from 10 km/h (`critical_ok`:
-at a known stop not even an eye closure sounds); a known speed < 10 km/h for
+gate open (assumed 50 km/h) even when the car is parked.  With the phone's speed: Tier 1 / 2 and
+MICROSLEEP (`alert_ok`) sound from 20 km/h and keep sounding until the speed has stayed below
+`context.alert_off_kmh` = 15 km/h for `context.alert_off_hold_s` = 2 s (hysteresis); SLEEP and
+UNRESPONSIVE from 10 km/h (`critical_ok`: at a known stop not even an eye closure sounds); a known speed < 10 km/h for
 `context.stop_hold_s` = 3 s (`stopped`; an unknown speed never counts) ends a running distraction
 warning and a pending D4.  The firmware holds the last speed 10 s after the link drops, then NaN.
 `shadow_mode` computes and logs detections while keeping the buzzer silent; `mute` /
@@ -791,7 +791,9 @@ context) for replay.  The RoadWise phone app's side of the DashPal link lives in
 * Two faces in view: the detector keeps the most confident face, not necessarily the driver.
 * The on-board store holds about half a dozen event clips and the recent trips' logs; older data
   is deleted automatically, so clips worth keeping must be downloaded (`tools/dms_device.py pull`).
-* The yawn's hand-over-mouth rule is a proxy (head tilt + squint), untested on real data.
+* The yawn's hand-over-mouth rule is a proxy (head tilt + squint).  On 100-Driver Cam3 clips
+  (tools/d100_fatigue_eval.py, 7.5 fps) it fires on 1 of 95 yawning clips, 1 of 183 eating clips and
+  none of the smoking-at-the-mouth or drive-safe clips; real covered yawns are untested.
 * Looking down vs eyes closed from landmarks alone: eyes-only downward looks without a head
   or lower-lid cue can still read as a closure (100-Driver texting: 10-14 % of clips),
   and an eyes-closed slump with the head going down together and the lower lid not raised reads as
