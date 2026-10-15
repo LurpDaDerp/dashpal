@@ -34,8 +34,9 @@ from a fix whose speed accuracy is ≤ 2 m/s) and the local time, which the firm
 source reports, 6 s at 20-50 km/h; mirror / cluster grace 1.5 s; far lateral 1.25x with a 1.5-s
 shoulder grace; a LONG_GLANCE within 15 s of the last one that sounded (and a VATS within 30 s of
 it) is logged without sound but still arms D4; a distraction warning sounds at most 10 s; D4 5 s
-after the warning, cancelled only by a return of ≥ 2 s; FACE_LOST at 4 s; a critical stands down
-(logged) after the face has been gone 30 s unless a known speed ≥ 10 km/h was seen meanwhile;
+after the warning, cancelled only by a return of ≥ 2 s; FACE_LOST at 4 s of the face out of view,
+and the no-face alert (two beeps every 5 s) only while the phone reports the car moving; a critical
+stands down (logged) after the face has been gone 30 s unless a known speed ≥ 10 km/h was seen meanwhile;
 FATIGUE_EARLY, REPEATED_DISTRACTION and MONITORING_LIMITED are logged, never sounded; the
 detection-ready sound is off by default; with a known speed the advisories and warnings need
 20 km/h (off after 2 s below 15), a known stop (< 10 km/h for 3 s) ends a running distraction
@@ -183,9 +184,10 @@ widened by 5° (`calibration.widen_until_confirmed`; on LBW this alone removed 2
 fatigue hold that follows a microsleep): they need no road centre, and they themselves wait for the
 driver's open-eye baseline (≥ 10 one-hertz samples, ~10-15 s) and use the onset classification of
 §5, so a look down cannot pass for a closure; a critical alert raised before ready clears on open
-eyes alone (no gaze can be judged yet).  Distraction warnings, FACE_LOST, advisories and
-MONITORING_LIMITED are logged but silent until ready - before it the zones rest on a provisional
-centre, which is exactly what produced the old warm-up's nuisance glances.  After ready, the rest
+eyes alone (no gaze can be judged yet).  FACE_LOST (the no-face alert needs no gaze) sounds before
+ready too.  Distraction warnings, advisories and MONITORING_LIMITED are logged but silent until
+ready - before it the zones rest on a provisional centre, which is exactly what produced the old
+warm-up's nuisance glances.  After ready, the rest
 of the spec's 60-s warm-up keeps its rule (Tier 3, and of Tiers 1 / 2 only LONG_GLANCE, FACE_LOST
 and the fatigue warnings; zones widened).  A manual
 recalibration and a driver change start a new epoch (ready again, one more `CALIBRATED`); a
@@ -290,7 +292,7 @@ and replayed through the C engine): mirror / cluster / phone glances during cali
 low (the road above it is learned); an 18-s junction look at the start (corrected, no late alert);
 a 45° off-axis mount (ready, infotainment glance detected); glasses glare (10 % of frames read the
 eyes shut: no closure alert); a hand / cup over the face during calibration; the face lost 20 s
-during calibration and 12 s later (no driver change, one FACE_LOST); a passenger's face picked
+during calibration and 12 s later (no driver change, a FACE_LOST for each: no road centre is needed); a passenger's face picked
 while the driver looks away (no distraction alert from the passenger, FACE_LOST for the absent
 driver); the passenger first, then the driver (driver change, calibrated on the driver); tunnels
 and sun flicker with a 15 % EAR drop (silent); a mirrored camera (`vehicle.camera_mirrored`);
@@ -338,23 +340,62 @@ head carries most of a large gaze shift).
   only after a refill to 50 % - and one within `distraction.realert_min_s` = 15 s of the last
   LONG_GLANCE that sounded is logged without sound (it still arms D4 and counts toward the
   repeat line exactly as if voiced).  A face lost right after a fast head turn counts as a
-  far-lateral look back.
+  far-lateral look back for the gaze; its LONG_GLANCE is logged without sound (out of view only
+  the no-face alert starts).
 * **D2** VATS: ≥ 10 s of non-driving gaze in the last 30 s (mirrors and cluster never count);
   logged without sound (same meaning) within `distraction.vats_after_glance_s` = 30 s of a
   LONG_GLANCE that sounded.
 * **D3** phone pattern: three lap glances of ≥ 1 s within 30 s at ≥ 20 km/h → advisory, once per
   10 min.
-* **Face lost** (an addition, `engine.py`): a face tracked for `quality.face_lost_arm_s` = 5 s
-  with a road centre, then gone for `quality.face_lost_s` = 4 s (turned around, leaning out of
-  view, left the seat, slumped) → `FACE_LOST`, a Tier-2 distraction warning: it beeps until the
-  gaze is back on the road (at most 10 s), sounds during the warm-up (it needs no gaze), and D4
-  escalates it - the slumped driver at speed.  It
-  re-arms only after the face is back for 5 s; the first missing frame counts at most 0.5 s
-  (below).  Fast head turns that lose the face are also a look back (D1); `MONITORING_LIMITED`
-  stays the 10-s advisory for a camera that never sees a usable face.
+* **No face** (an addition, `engine.py`, `alert_manager.py`): the driver's face out of view
+  (`quality` LOST; HEAD_ONLY counts as in view, a passenger's face alone as no face) - turned
+  around, slumped, out of the seat, a hand or visor over the lens, the camera knocked or aimed
+  wrong.  The user's rule: it sounds only while the phone reports the car moving, and never
+  without a phone.
+  - *Moving* is a latch: set by a known speed ≥ `context.stationary_kmh` = 10 km/h (exactly 10
+    counts), cleared by a known stop (`stopped`: < 10 km/h for 3 s), by the speed unknown for
+    `alerts.no_face_unknown_s` = 3 s, by a stream gap or a reset.  An assumed speed never sets it.
+    The holds keep GPS jitter at 10 km/h and single frames without a speed from restarting the
+    alert; after a real stop the alert can play one more burst.
+  - *Armed* (kept until the engine resets; FACE_LOST and stream gaps do not clear it): the face
+    in view `quality.face_lost_arm_s` = 5 s in a row, or the car moving
+    `quality.face_unseen_arm_s` = 30 s in total (a face never seen: the camera aimed wrong).  No
+    road centre is needed.
+  - An *absence* starts on the first frame out of view (it counts at most 0.5 s, below) and ends
+    once the face has been back `quality.face_back_s` = 1 s (the first frame back counts at most
+    0.5 s); during an unconfirmed return the absence clock is frozen, so a single in-view frame
+    (flicker, glare, a hand) neither ends it nor stops the sound.
+  - `FACE_LOST` (tier 2) is logged once per absence when the armed absence reaches
+    `quality.face_lost_s` = 4 s, audible only while moving; if it was silent and moving starts
+    later in the same absence, one more, audible, is logged.  It sounds in the warm-up and before
+    ready.
+  - The engine's sound `no_face` (`SOUND_NO_FACE` = 4) plays while the armed absence is ≥ 4 s and
+    the car is moving: two 200-ms beeps 200 ms apart every 5 s, no time cap.  It stops on the
+    first frame the absence has ended or moving has ended; once stopped it starts again no sooner
+    than `alerts.no_face_restart_s` = 5 s.  Output priority: critical, no face, warning.
+  - No tier-1 or tier-2 alert starts while the face is out of view except FACE_LOST: LONG_GLANCE
+    and VATS (also the look-back glance), PHONE_HANDHELD, the fatigue repeats and chimes are logged
+    with `audible` 0 and arm nothing.  Tier 3 is never muted by this.
+  - *Slump*: an absence that begins within `quality.lost_turn_window_s` = 0.6 s of a frame with
+    the eyes closed, or with the head pitched `drowsiness.nod_drop_deg` = 15° or more below its
+    resting pose and not turned aside (yaw < `quality.lost_turn_yaw_deg` = 35°), escalates at 9 s
+    of absence (4 + `distraction.unresponsive_s`) while moving to `UNRESPONSIVE` detail
+    `no_return` (critical, audible, a clip), once per absence.  The closure rules need TRACKING
+    frames and 1.5 s with the head going down, so a head that drops out of view quickly gets no
+    MICROSLEEP; this covers it.  Other long absences do not escalate (a knocked camera would
+    otherwise alarm for the rest of the drive).
+  - On the device the no-face alert sounds only through a live phone link (the primary link, its
+    last STATE within its TTL): with no phone, or one whose STATEs stopped, it is silent on both
+    outputs, and it is never joined by the buzzer (`docs/BLE_PROTOCOL.md` §5).  A phone that is
+    live but cannot play hands it to the buzzer.
+  - Fast head turns that lose the face are also a look back (D1); `MONITORING_LIMITED` stays the
+    10-s advisory for a camera that never sees a usable face.
 * **D4** (in the alert manager): no forward-road gaze within `distraction.unresponsive_s` = 5 s
-  of a D1 / D2 / face-lost warning (voiced or quiet) → `UNRESPONSIVE` detail `no_return`
-  (critical; `t_start` = the warning).  Only a return to the road of ≥
+  of a D1 / D2 warning (voiced or quiet) → `UNRESPONSIVE` detail `no_return`
+  (critical; `t_start` = the warning).  While the face is out of view D4 holds (it fires on the
+  first frame the face is back if the gaze is still off the road); when the no-face sound is wanted
+  (out of view 4 s while moving) the pending D4 and the distraction warning end - the no-face
+  alert takes over.  Only a return to the road of ≥
   `distraction.unresponsive_return_s` = 2 s cancels it (Euro NCAP: a return of ≥ 2 s ends a
   glance sequence): three 4-s looks with 1.5-s returns at 100 km/h reach D4 during the second
   look, where a 3.5-s budget, the 50 % re-arm and the 15-s re-alert gap would otherwise leave one
@@ -463,11 +504,14 @@ level below 20 fps).  Any other unmeasurable signal's weight is spread over the 
 
 `alert_manager.py` (before detection is ready only the eye-closure rules sound, §2): four logical
 tiers — 0 log, 1 advisory, 2 warning, 3 critical. The firmware's sound follows the event kind by
-default (`device.alert_sounds` 1: looking away, drowsy, eyes closed / no response, no face, unsafe
-behaviour; `main/alert_sounds.c`): an advisory plays once, a warning repeats until it clears, a
-critical alert escalates every 2 s (Euro NCAP: sleep warnings more urgent than distraction
-warnings); with `device.alert_sounds` 0 tier 1 is one 150-ms beep, tier 2 a double beep every 1 s,
-tier 3 fast beeping that steps from 2.5 to 10 beeps/s every 2 s.  A linked phone holding the audio
+default (`device.alert_sounds` 1: looking away, a double pip every 1.8 s; drowsy, four pips every
+0.9 s; eyes closed / no response; unsafe behaviour, three pips every 2.0 s; `main/alert_sounds.c`):
+an advisory plays once, a warning repeats until it clears, a critical alert escalates every 2 s
+(Euro NCAP: sleep warnings more urgent than distraction warnings); with `device.alert_sounds` 0
+tier 1 is one 150-ms beep, tier 2 a double beep every 1 s, tier 3 fast beeping that steps from 2.5
+to 10 beeps/s every 2 s.  The no-face alert is the same in both modes: two 200-ms beeps 200 ms
+apart every 5 s (a soft A6 / F#6 pair on a passive buzzer) - sparse and calm, since it can last
+minutes; it differs from the tier-2 warning by cadence (5 s against 1 s), beep length and gap.  A linked phone holding the audio
 lease plays the advisories and warnings while it acknowledges each one within `device.ble_ack_ms`
 (750 ms), else the buzzer plays it; critical alerts always sound on the buzzer too
 (`docs/BLE_PROTOCOL.md` §5).  The built-in LED is solid while a tier sounds and for 1.5 s after a
@@ -484,6 +528,9 @@ BOOT short press tags the last alert; hold 3 s to recalibrate.
 `alerts.face_gone_stop_s` = 30 s with the speed unknown or known < 10 km/h the whole time (a
 driver who left the car with a critical running, or a camera still powered after parking).  A known speed ≥ 10 km/h at any moment of the absence disables it
 for that absence (a slumped driver at speed keeps the alarm, also if the phone link drops later).
+It applies to a critical started with the face in view and to a slump escalation; a critical voiced
+out of view otherwise never starts (the no-face rule).  Without a phone a driver who leaves the car
+hears nothing: FACE_LOST is logged silent and nothing escalates.
 
 **Speed context** (`context.py`).  Without a speed source the camera-only policy keeps every
 gate open (assumed 50 km/h) even when the car is parked.  The phone sends its speed only during a
@@ -517,7 +564,7 @@ epoch, nothing but closures before ready, no closure alert before the eye baseli
 calibration edge case of §2 and the guaranteed readiness (looking around or on the phone for the
 first minute, eyes never readable).
 
-**Rule edges** (`tests/test_engine.py`, 81 tests): 3.49 / 3.51 s glances at 100 fps, the 1.5-s
+**Rule edges** (`tests/test_engine.py`, 102 tests): 3.49 / 3.51 s glances at 100 fps, the 1.5-s
 mirror grace (4.99 / 5.01 s), lap 2.79 / 2.81 s, far lateral 2.79 / 2.81 s, shoulder check (with
 and without the grace), city 5.99 / 6.01 s, Low sensitivity cap 3.99 / 4.01 s, blink hold-through,
 50-ms returns, re-arm at 50 %, the 15-s re-alert, VATS (and a quiet VATS that still arms D4),
@@ -526,7 +573,14 @@ cap, warning stop, turn extension, look back, warm-up, microsleep 0.99 / 1.01 s,
 unresponsive, F3 `no_return_critical`, the speed context (alert hysteresis, the known stop,
 a parked look at known 0 silent and audible camera-only, a link drop at a stop then the
 camera-only fallback, a stop during a warning, the critical stand-down at known 0 and camera only,
-none at known 80 even when the speed becomes unknown, FACE_LOST → D4 at +5 s, the parked start),
+none at known 80 even when the speed becomes unknown, the parked start), the no-face rule (silent
+with no speed or parked, the sound at a known 60-80 km/h until the face has been back 1 s, a 2-s dip
+under 10 km/h kept and a 6-s one stopping it at 3 s with the 5-s restart quiet, exactly 10 km/h
+moving, jitter at 9 / 11 km/h and single frames without a speed never restarting it, 3 s without a
+speed stopping it, flicker as one absence, a face never seen armed by 30 s of moving, a glance
+warning handed over, D4 held through a loss and firing on the return, the slump escalation at 9 s
+and none without a speed or for a turn aside, a microsleep's critical kept out of view, fatigue
+repeats and look-back glances silent out of view, shadow mode),
 critical loudness and clearing, squints, the looking-down gate, the 20-km/h gate, F4, low-rate
 closures, yawn vs talking vs laughing, nods, fatigue, shadow mode, the log-only lines (repeated
 distraction, monitoring limited, early fatigue), tags, recalibration, zone learning within a trip, nothing carried over between
@@ -707,7 +761,9 @@ and only free header pins are accepted. `tests/test_fw_console.py` checks the `d
 also maps the engine's events to the typed sounds (no chime for log-only or tier-0 events).
 `tests/test_ble_proto.py` and `tests/test_ble_link.py` run the Bluetooth codec on the golden vectors
 and the link logic (routing, lease, acknowledgements, fallback, `buzzer_too`, authorization timers,
-event replay) in C on the host. `tools/dms_device.py beep` is the on-device buzzer check.
+event replay, the no-face alert: never joined, silent with no live phone, a randomized check that the
+buzzer never plays it without one) in C on the host; `tests/test_link_engine.py` runs the C engine's
+no-face streams through `alert_sounds` and the link. `tools/dms_device.py beep` is the on-device buzzer check.
 
 ## 9. Camera-only deployment and portable reuse
 
