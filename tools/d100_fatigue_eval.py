@@ -9,16 +9,22 @@ after it), at an assumed 7.5 fps (the clips are every 4th frame of 30-fps video)
 * a closure alert (MICROSLEEP / SLEEP / UNRESPONSIVE eyes_closed), any audible alert;
 * a YAWN (full, value 1) and a covered YAWN (detail "covered", value 0.5), HEAD_NOD;
 
-and per C2 (sleep) clip without a closure alert, why:
+and per C2 (sleep) clip without a closure alert, why, read from the engine's own F1 gates (dms/drowsiness.py
+``Drowsiness.eyes``) on every frame where a closure had counted >= drowsiness.microsleep_s (1 s) and F1 had not fired:
 
 * ``too_short``: the clip is shorter than the 1-s microsleep rule;
 * ``no_face``: the face was tracked in under half the frames;
-* ``closed_look_down``: the engine read the eyes closed for >= 1 s, but with look-down evidence in that closure, where
-  F1 counts only from drowsiness.look_down_min_s (1.5 s), and the closure (or the clip) ended before that;
-* ``closed_shallow``: the engine read the eyes closed for >= 1 s without look-down evidence, but under half of the
-  closure's frames were >= 80 % closed (drowsiness.deep_share, the squint guard);
-* ``not_read_closed``: long enough, face tracked, but the engine never read the eyes closed for 1 s: either the staged
-  "sleep" clip holds no 1-s closure or the perception missed it (check the frames).
+* ``closed_look_down``: on some such frame the squint guard passed and only the look-down rule held F1 back (the
+  closure has look-down evidence, so F1 counts from drowsiness.look_down_min_s, 1.5 s), and the closure (or the clip)
+  ended before 1.5 s;
+* ``closed_shallow``: on every such frame under half of the closure's frames were >= 80 % closed
+  (deep_frames < drowsiness.deep_share * closed_frames, the squint guard, checked before the look-down rule);
+* ``closed_no_baseline``: the closure counted 1 s before the driver's open-eye baseline existed;
+* ``not_read_closed``: long enough, face tracked, but no closure ever counted 1 s; ``detail`` says how far it got:
+  ``lowered`` (the lids were low for >= 1 s but read as a look down, not a closure), ``closed_under_1s`` (read closed,
+  never for 1 s) or ``never_closed`` (never read closed: the staged "sleep" clip holds no closure the perception saw).
+
+Each miss carries ``blocked``: per gate, the frames on which it was the first to fail.
 
 What it cannot do: the clips are seconds long (median ~5.6 s), so the fatigue score (10-min baseline, 5- and 15-min
 windows) never runs; the fatigue weights and ramps need minutes-long drowsy-driving video (UTA-RLDD, NTHU-DDD or
@@ -37,6 +43,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -61,6 +68,47 @@ DEFAULT_CLASSES = [1, 2, 3, 4, 5, 15, 16, 17]
 
 def is_closure(e) -> bool:
     return e.type in (EventType.MICROSLEEP, EventType.SLEEP) or (e.type == EventType.UNRESPONSIVE and e.detail == "eyes_closed")
+
+
+class Gates:
+    """The F1 gates of ``Drowsiness.eyes``, read after each engine step: per frame where a closure has counted
+    >= microsleep_s and F1 has not fired, the first gate that fails, in the order the engine checks them."""
+
+    def __init__(self, cfg: DmsConfig, dt: float) -> None:
+        self.d = cfg.drowsiness
+        self.dt = dt
+        self.blocked: dict[str, int] = defaultdict(int)
+        self.max_counted = self.max_closure = 0.0
+        self.lowered_run = self.longest_lowered = 0
+
+    def see(self, eng: DmsCore) -> None:
+        dr, e, d = eng.drowsiness, eng.drowsiness.eye, self.d
+        self.lowered_run = self.lowered_run + 1 if e.lowered else 0
+        self.longest_lowered = max(self.longest_lowered, self.lowered_run)
+        if not e.closed:
+            return
+        self.max_closure = max(self.max_closure, e.closure_s)
+        self.max_counted = max(self.max_counted, e.counted_s)
+        if e.counted_s < d.microsleep_s or dr.fired[0]:
+            return
+        if not math.isfinite(eng.calibration.state.ear_open):
+            gate = "no_baseline"
+        elif dr.deep_frames < d.deep_share * dr.closed_frames:
+            gate = "shallow"
+        elif dr.ep_look_down and e.counted_s < max(d.microsleep_s, d.look_down_min_s):
+            gate = "look_down"
+        else:
+            gate = "none"     # every gate passed: F1 fires on this frame (not reached when no closure alert came)
+        self.blocked[gate] += 1
+
+    def why(self) -> tuple[str, str | None]:
+        b = self.blocked
+        if b:
+            return ("closed_look_down" if b.get("look_down") else "closed_shallow" if b.get("shallow")
+                    else "closed_no_baseline" if b.get("no_baseline") else "closed_other"), None
+        detail = ("lowered" if self.longest_lowered * self.dt >= self.d.microsleep_s - 1e-9
+                  else "closed_under_1s" if self.max_closure > 0.0 else "never_closed")
+        return "not_read_closed", detail
 
 
 def run(cfg: DmsConfig, fps: float, cache: Path, classes: set[int] | None, probs: np.ndarray | None = None,
@@ -104,24 +152,22 @@ def run(cfg: DmsConfig, fps: float, cache: Path, classes: set[int] | None, probs
             eng = copy.deepcopy(core)
             tt = t
             evs = []
-            frames = faces = run_closed = longest_closed = 0
-            run_ld = longest_ld = False
+            frames = faces = 0
+            gates = Gates(cfg, dt)
             for i in clips[c]:
                 x = from_row(rows[i])
                 x.t = tt
                 o = eng.step(x)
+                gates.see(eng)
                 tt += dt
                 frames += 1
                 faces += int(rows[i, face_i] > 0.5)
-                run_ld = (run_ld or bool(o.look_down)) if o.eyes_closed else False
-                run_closed = run_closed + 1 if o.eyes_closed else 0
-                if run_closed > longest_closed:
-                    longest_closed, longest_ld = run_closed, run_ld
                 evs += o.events
             for j in range(int(2.0 * fps)):   # a little road after the clip so a running closure can end
                 x = from_row(rows[base[j % len(base)]])
                 x.t = tt
                 o = eng.step(x)
+                gates.see(eng)
                 tt += dt
                 evs += o.events
             closure = [e for e in evs if is_closure(e)]
@@ -138,12 +184,15 @@ def run(cfg: DmsConfig, fps: float, cache: Path, classes: set[int] | None, probs
             r["head_nod"] += int(any(e.type == EventType.HEAD_NOD for e in evs))
             r["audible_any"] += int(bool(audible))
             item = {"clip": c, "class": cls, "frames": frames, "seconds": round(frames * dt, 2), "face_frames": faces,
-                    "longest_closed_s": round(longest_closed * dt, 2), "look_down_in_it": longest_ld, "closure_alert": bool(closure), "yawn": len(yawn),
-                    "covered_yawn": len(covered), "audible": audible}
+                    "longest_closed_s": round(gates.max_closure, 2), "max_counted_s": round(gates.max_counted, 2),
+                    "closure_alert": bool(closure), "yawn": len(yawn), "covered_yawn": len(covered), "audible": audible}
             if cls == 2 and not closure:
-                item["why"] = ("too_short" if frames < need else "no_face" if faces < 0.5 * frames
-                               else ("closed_look_down" if longest_ld else "closed_shallow") if longest_closed >= need
-                               else "not_read_closed")
+                why, detail = gates.why()
+                item["why"] = "too_short" if frames < need else "no_face" if faces < 0.5 * frames else why
+                if item["why"] == why:
+                    item["blocked"] = dict(gates.blocked)
+                    if detail:
+                        item["detail"] = detail
                 r["miss_" + item["why"]] += 1
             per_clip.append(item)
     table = {}
@@ -188,7 +237,8 @@ def main() -> int:
             r = run(cfg, f, args.cache, classes, probs)
             r["perception"] = label
             r["sleep_clips_without_closure_alert"] = [
-                {k: c[k] for k in ("clip", "seconds", "face_frames", "frames", "longest_closed_s", "look_down_in_it", "why")}
+                {k: c[k] for k in ("clip", "seconds", "face_frames", "frames", "longest_closed_s", "max_counted_s", "why",
+                                   "detail", "blocked") if k in c}
                 for c in r["clips"] if "why" in c]
             runs.append(r)
     args.out.parent.mkdir(parents=True, exist_ok=True)
