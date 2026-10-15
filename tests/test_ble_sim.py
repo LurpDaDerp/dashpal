@@ -50,16 +50,39 @@ class Simulator(unittest.TestCase):
         self.assertNotEqual(a, "BOOT 00000000")
 
     def test_pairing_flow(self):
-        out = run(["T 1000", "C 1 0 0", "T 2000", "BOND 1", "RX 1 " + HELLO_CMD, "RX 1 " + frame("COMMAND", op=5, arg=0), "T 40000"],
-                  "--boot-id", "9e3779b9", "--bonds", "0")
+        out = run(["T 1000", "C 1 0 0", "ID 1 1", "T 2000", "BOND 1", "RX 1 " + HELLO_CMD, "RX 1 " + frame("COMMAND", op=5, arg=0),
+                   "T 40000"], "--boot-id", "9e3779b9", "--bonds", "0")
         self.assertEqual(out[1], "WINDOW 1")                        # zero bonds: the window is open from boot
-        self.assertIn("PLAY once 6", out)                           # the bond chime
+        i = out.index("ID 1 ok")
+        self.assertEqual(out[i - 1:i + 2], ["PLAY once 7", "ID 1 ok", "CLAIM 1"])   # the identify sound, the setup claim
+        j = out.index("PLAY once 6")                                # the bond chime ...
+        self.assertEqual(out[j + 1:j + 3], ["WINDOW 0", "CLAIM -"])  # ... closes the window and uses the claim up
         self.assertEqual(out.count("PLAY once 6"), 1)               # COMMAND 5 right after: no second chime
         names = [n for n, _ in tx(out, 1)]
         self.assertEqual(names[:2], ["HELLO", "STATUS"])
         self.assertIn("PAIRED", names)
         self.assertEqual([f for n, f in tx(out, 1) if n == "PAIRED"][0]["bond_count"], 1)
         self.assertNotIn("TERM 1 auth", out)
+
+    def test_identify_busy_and_bond_without_claim(self):
+        out = run(["T 1000", "C 1 0 0", "C 2 0 0", "ID 1 1", "ID 2 1", "ID 2 0", "BOND 2", "T 1500"], "--boot-id", "9e3779b9",
+                  "--bonds", "0")
+        self.assertEqual([l for l in out if l.startswith(("ID", "CLAIM", "TERM", "PLAY", "WINDOW"))],
+                         ["WINDOW 1", "PLAY once 7", "ID 1 ok", "CLAIM 1", "ID 2 busy", "ID 2 busy", "TERM 2 unpair"])
+        # the claimant still pairs; its bond closes the window
+        out = run(["T 1000", "C 1 0 0", "C 2 0 0", "ID 1 1", "BOND 2", "D 2", "BOND 1"], "--boot-id", "9e3779b9", "--bonds", "0")
+        self.assertEqual([l for l in out if l.startswith(("CLAIM", "TERM", "WINDOW")) or l == "PLAY once 6"],
+                         ["WINDOW 1", "CLAIM 1", "TERM 2 unpair", "PLAY once 6", "WINDOW 0", "CLAIM -"])
+
+    def test_identify_closed_and_claim_expiry(self):
+        out = run(["T 0", "C 3 0 0", "ID 3 1"], "--boot-id", "1", "--bonds", "1")
+        self.assertEqual(out[-1], "ID 3 closed")                    # the window is closed
+        self.assertNotIn("PLAY once 7", out)
+        out = run(["T 0", "C 3 0 0", "T 20000", "ID 3 1", "T 199990", "T 200000"], "--boot-id", "1", "--bonds", "0")
+        self.assertEqual(out[-2:], ["TERM 3 auth", "CLAIM -"])     # 180 s after the identify, not 30 s after connecting
+        self.assertEqual(out.count("TERM 3 auth"), 1)
+        out = run(["T 0", "C 3 0 0", "ID 3 1", "D 3"], "--boot-id", "1", "--bonds", "0")
+        self.assertEqual(out[-1], "CLAIM -")                        # a disconnect ends it
 
     def test_unknown_phone_terminated(self):
         out = run(["T 0", "C 4 0 1", "RX 4 " + HELLO_CMD, "T 1990", "T 2000"], "--boot-id", "1", "--bonds", "1")
@@ -111,9 +134,9 @@ class Simulator(unittest.TestCase):
         self.assertEqual(ctx, ["CTX nan nan", "CTX 90.000 600.000", "CTX nan 601.000"])
 
     def test_bad_input(self):
-        out = run(["T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1"], "--boot-id", "1")
+        out = run(["T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1", "ID 1", "ID 1 256"], "--boot-id", "1")
         self.assertEqual([l for l in out if l.startswith("ERR")],
-                         ["ERR time", "ERR rx", "ERR rx", "ERR sound", "ERR unknown command", "ERR event"])
+                         ["ERR time", "ERR rx", "ERR rx", "ERR sound", "ERR unknown command", "ERR event", "ERR identify", "ERR identify"])
 
     def test_block_simulates_enomem(self):
         out = run(["T 0", "C 1 1 1", "BLOCK 1 1", "RX 1 " + HELLO_CMD, "EV 3 2 1 0 0 0 0", "T 100", "BLOCK 1 0", "T 200"],

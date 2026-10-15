@@ -7,7 +7,9 @@
  *   build/ble_sim [--boot-id HEX] [--ack-ms N] [--bonds N]
  *
  * NimBLE is replaced by "every notify succeeds" (BLOCK <conn> 1 makes a phone's notifies fail, as with
- * ENOMEM).  The buzzer is replaced by PLAY / STOP lines: what it audibly plays. */
+ * ENOMEM).  The buzzer is replaced by PLAY / STOP lines: what it audibly plays.  ID <conn> <value> is a write
+ * to the IDENTIFY characteristic (answered ID <conn> ok|busy|closed), and a CLAIM <conn>|- line reports every
+ * change of the setup claim's holder. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>
@@ -29,6 +31,7 @@ static int cont_code, cont_tier, cont_level;   /* what the engine requests */
 static int audible_code = -1, audible_level = -1;
 static unsigned blocked;                        /* bit per conn handle (< 32): notifies fail */
 static uint8_t bonds;
+static int claim_shown = -1;                    /* the conn holding the setup claim as last reported, -1 none */
 
 static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
 {
@@ -59,10 +62,22 @@ static void report_buzzer(void)
     audible_level = level;
 }
 
+/* CLAIM <conn> | CLAIM - when the setup claim's holder changed */
+static void report_claim(void)
+{
+    uint16_t c = 0;
+    const int holder = ble_link_claim_conn(L, now_ms, &c) ? (int)c : -1;
+    if (holder == claim_shown) return;
+    if (holder < 0) printf("CLAIM -\n");
+    else printf("CLAIM %d\n", holder);
+    claim_shown = holder;
+}
+
 static void flush_tx(void)
 {
     ble_tx_t tx;
     unsigned skip = 0;
+    report_claim();
     while (ble_link_tx_next(L, now_ms, skip, &tx)) {
         const int ok = !(tx.conn < 32 && (blocked >> tx.conn & 1u));
         ble_link_tx_done(L, now_ms, &tx, ok);
@@ -157,6 +172,10 @@ static int handle(char *line)
         if (sscanf(line, "PAIRWIN %ld", &a) != 1) { printf("ERR pairwin\n"); return 0; }
         if (a) ble_link_open_window(L, now_ms, BLE_WINDOW_MS);
         else ble_link_close_window(L, now_ms);
+    } else if (!strcmp(cmd, "ID")) {
+        if (sscanf(line, "ID %ld %ld", &a, &b) != 2 || a < 0 || a > 0xFFFF || b < 0 || b > 255) { printf("ERR identify\n"); return 0; }
+        const int r = ble_link_on_identify(L, now_ms, (uint16_t)a, (uint8_t)b);
+        printf("ID %ld %s\n", a, r == BLE_ID_OK ? "ok" : r == BLE_ID_BUSY ? "busy" : "closed");
     } else if (!strcmp(cmd, "BOND")) {
         if (sscanf(line, "BOND %ld", &a) != 1) { printf("ERR bond\n"); return 0; }
         if (ble_link_on_bonded(L, now_ms, (uint16_t)a)) {
