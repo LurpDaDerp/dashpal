@@ -493,7 +493,8 @@ until the speed has stayed below `context.alert_off_kmh` = 15 km/h for `context.
 = 2 s (hysteresis); Tier 3 sounds from 10 km/h (`critical_ok`: at a known stop not even an eye
 closure sounds), except MICROSLEEP, which sounds with the warnings (`alert_ok`: from 20 km/h until
 below 15 km/h for 2 s), so between 10 km/h and that gate an eye closure first sounds at 3 s as
-SLEEP (pinned by `test_closure_at_12_kmh_sounds_sleep_not_microsleep`); a known speed < 10 km/h for
+SLEEP (pinned by `test_closure_at_12_kmh_sounds_sleep_not_microsleep`, and in the C engine
+by the parity stream `closure(3.5, 0.02, 12.0)`); a known speed < 10 km/h for
 `context.stop_hold_s` = 3 s (`stopped`; an unknown speed never counts) ends a running distraction
 warning and a pending D4.  The firmware holds the last speed 10 s after the link drops, then NaN.
 The RoadWise app scores DashPal events only at 10 mph (16.09 km/h) or more, and only those with

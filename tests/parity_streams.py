@@ -1193,7 +1193,7 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("warmup_d1", build_warmup_d1()),
         ("warmup_microsleep", build_warmup_microsleep()),
     ]
-    for args in ((0.99,), (1.01,), (6.2,), (5.0,), (10.0, 0.4), (1.5, 0.02, 15.0), (1.3,)):
+    for args in ((0.99,), (1.01,), (6.2,), (5.0,), (10.0, 0.4), (1.5, 0.02, 15.0), (3.5, 0.02, 12.0), (1.3,)):
         out.append((f"closure{args}", build_closure(*args)))
     for args in ((4.0, 0.2), (1.4, 0.05), (1.6, 0.05), (1.4, 0.05, True), (1.6, 0.05, True)):
         out.append((f"look_down{args}", build_look_down(*args)))
