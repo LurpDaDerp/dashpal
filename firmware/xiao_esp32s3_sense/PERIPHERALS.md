@@ -39,7 +39,7 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | looking away (distraction) | double pip: 100 / 100 / 100 ms, 1.5 s between sets | LONG_GLANCE, VATS warning until the eyes are back on the road (at most 10 s) | short and crisp, a tap on the shoulder, not an alarm |
 | drowsy | staccato: 4 × (70 on / 60 off), 500 ms between sets | FATIGUE_DROWSY / FATIGUE_SEVERE warning | rapid and jarring, cuts through drowsiness |
 | eyes closed / no response (most urgent) | the drowsy staccato, its pause shrinking 500 → 300 → 150 → 60 ms every 2 s | MICROSLEEP, SLEEP, UNRESPONSIVE (no response to a warning), until the eyes are open and on the road | the same family as drowsy, escalating |
-| no face (tracking lost) | long slow pulse: 450 / 350 ms, continuous | FACE_LOST warning (at most 10 s) | a flat "searching" device state, apart from driving interventions |
+| no face (driver not visible) | two beeps: 200 / 200 / 200 ms, 4.4 s between sets (one set every 5 s), the same in both sound modes | FACE_LOST: while the face has been out of view for 4 s and a live phone reports the car moving, for as long as both last (no time cap); here only when that phone cannot play it, never with no live phone | soft and spaced out, because it can last minutes |
 | unsafe behaviour (phone use) | triple pip: 3 × (100 / 100 ms), 1.5 s between sets | PHONE_PATTERN, PHONE_HANDHELD advisory (one set) | added: a prompt like distraction, told apart by its third pip |
 | detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) | added (development) |
 | boot | one short blip (60 ms) | monitoring started | |
@@ -57,11 +57,12 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | calibrated | one 400 ms beep | road-centre calibration done; only with `alerts.calib_done_beep` (off by default) |
 | boot | one short blip | monitoring started |
 | button | two clicks | BOOT press registered (tag / recalibrate) |
+| no face | as above: two beeps every 5 s | the no-face alert, as in the typed sounds |
 | identify, paired | as above | Bluetooth setup and every new pairing |
 
 **Check the wiring** after flashing: `python tools/dms_device.py beep` (or type `beep` in a serial
 terminal) plays every rhythm in turn, even in shadow mode: with typed sounds looking away, drowsy,
-no face, unsafe behaviour and detection ready (~13 s); with tier sounds tier 1, 2 and 3 (~5 s). The
+no face, unsafe behaviour and detection ready (~12 s); with tier sounds tier 1, 2 and 3 (~5 s). The
 reply names the pin in use.
 
 **Soldered to another pin?** Any of D0–D5 or D7–D10 works; set its GPIO number and reboot:
@@ -165,7 +166,7 @@ active buzzer has a rhythm, the tones keep its on/off timing exactly and add pit
 | looking away | 1900 / 100, rest 100, 2200 / 100, rest 1500 (rising pair) | 2100/2450 after 4 s, 2300/2700 after 8 s |
 | drowsy | (3000 / 70, rest 60, 2700 / 70, rest 60) × 2, the last rest 500: a jittery hi-lo staccato | 3150/2800 after 4 s, 3300/2900 after 8 s |
 | eyes closed / no response | the staccato as a wide two-tone siren 2800/3300, pause 500 | every 2 s: 2900/3400 with pause 300; rising chirps 2600→3600 with pause 150; chirps 2800→3900 with pause 60 |
-| no face | 1100→950 glide over 450, rest 350 (a low falling "boop", deliberately quiet off resonance) | 1300→1100 after 4 s, 1600→1350 after 8 s |
+| no face | A6 1760 / 200, rest 200, F#6 1480 / 200, rest 4400 (a soft falling pair every 5 s, below the urgent band; the same in both sound modes) | none |
 | unsafe behaviour (phone) | 2900, 2500, 2100 / 100 each, rests 100, rest 1500 ("no-no-no") | 3100/2700/2300 after 4 s, 3300/2900/2500 after 8 s |
 | detection ready | C7 2093 / 80, rest 80, E7 2637 / 80, rest 80, G7 3136 / 400 (major chord upwards) | |
 | boot | C7 2093 / 60 (one short blip) | |
@@ -173,9 +174,9 @@ active buzzer has a rhythm, the tones keep its on/off timing exactly and add pit
 | paired | D7 2349 / 150, rest 80, F#7 2960 / 150, rest 80, A7 3520 / 300 (a rising triad) | |
 | button | 1400 / 40, rest 80, 1800 / 40 (soft: below the loud band) | |
 | tier 1 / 2 / 3 (`alert_sounds 0`) | chime 2600→2350 / 150; warning 2400 / 150, rest 100, 2900 / 150, rest 600; critical two-tone 2800/3300 | critical every 2 s: 2900/3400, 3000/3500, 3100/3600, with the active buzzer's faster rhythm |
-| `beep` | typed: every sound above, each warning also at its top level, eyes closed through all four levels (~21 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
+| `beep` | typed: every sound above, each warning also at its top level, eyes closed through all four levels (~19 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
 
-The tier-2 warnings escalate only in pitch, so their timing stays as specified. The level is read
+The tier-2 warnings other than no face escalate only in pitch, so their timing stays as specified; no face keeps one pitch. The level is read
 at the start of each set, so a set is never cut off part-way.
 
 **Why these pitches.**
@@ -187,8 +188,8 @@ at the start of each set, so a set is never cut off part-way.
 * Urgency: warning-design studies (Edworthy, Loxley & Dennis 1991; Hellier, Edworthy & Dennis 1993;
   IEC 60601-1-8 alarm melodies) find that perceived urgency rises with pitch, pulse rate and wide or
   irregular pitch movement. So drowsiness sits above distraction, and eyes-closed climbs and speeds
-  up into chirps. No face is low and calm, because it reports a device state rather than an
-  intervention.
+  up into chirps. No face is lower (1.5–1.8 kHz) and calm, because it can last minutes while the
+  driver is out of view.
 * Recognition: each alert has its own contour (rising, alternating, falling, descending, chord), so
   the driver can tell them apart without looking.
 
