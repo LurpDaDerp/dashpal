@@ -100,12 +100,13 @@ tier-2 join delay and the fatigue warning both last 3 s).
 ### 5b. Trip log, summary and clip
 
 1. Wait at least a minute after the last event (summary.json is rewritten every minute), then
-   `python tools/dms_device.py pull dms/trip_NNNN --dest fatigue_check`.
+   `python tools/dms_device.py pull dms/trip_NNNN --dest fatigue_check` (the files land under
+   `fatigue_check/dms/trip_NNNN/`, the device path below `--dest`).
 2. events.jsonl: every event line from the monitor is there, once, with `type`, `t`, `t_start`,
    `value`, `detail`, `tier`, `audible`, `clip` (only when set) and `unix` (the wall time when a phone
    had synced the time this boot, else -1):
 
-       python -c "import json,sys; [print(r) for r in map(json.loads, open(sys.argv[1])) if r['type'].startswith('FATIGUE')]" fatigue_check/trip_NNNN/events.jsonl
+       python -c "import json,sys; [print(r) for r in map(json.loads, open(sys.argv[1])) if r['type'].startswith('FATIGUE')]" fatigue_check/dms/trip_NNNN/events.jsonl
 
    Expected: `FATIGUE_EARLY` with `"tier":1,"audible":false` and no `clip`; `FATIGUE_DROWSY` /
    `FATIGUE_SEVERE` with `"tier":2,"audible":true,"clip":true` (`audible` false in a5).
@@ -127,7 +128,7 @@ tier-2 join delay and the fatigue warning both last 3 s).
 
    Find the event's clip with
 
-       python -c "import json,glob,sys; [print(p, e) for p in glob.glob(sys.argv[1] + '/clip_*.json') for e in json.load(open(p))['events'] if e['tag'].startswith('FATIGUE')]" fatigue_check/trip_NNNN
+       python -c "import json,glob,sys; [print(p, e) for p in glob.glob(sys.argv[1] + '/clip_*.json') for e in json.load(open(p))['events'] if e['tag'].startswith('FATIGUE')]" fatigue_check/dms/trip_NNNN
 
    Open the `.mjpg` with `ffplay -f mjpeg` or VLC. There is no clip for `FATIGUE_EARLY`. With
    `device.clips` on and free space (`stats`), it is a bug when no clip's sidecar lists the event's tag
