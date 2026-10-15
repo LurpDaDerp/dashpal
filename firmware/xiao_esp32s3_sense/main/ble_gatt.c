@@ -422,6 +422,8 @@ static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
         lock();
         const int rc = ble_link_on_identify(s_L, now_ms(), conn, v);
         unlock();
+        ESP_LOGI(TAG, "conn %u identify 0x%02x: %s", conn, v,
+                 rc == BLE_ID_OK ? "ok" : rc == BLE_ID_BUSY ? "refused (another phone holds the setup claim)" : "refused (pairing window closed)");
         return rc == BLE_ID_OK ? 0 : 0x80;   /* busy (another phone is setting up) or closed (the window is closed) */
     }
     case CHR_TX: {
