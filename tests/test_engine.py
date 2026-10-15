@@ -382,6 +382,22 @@ class TestDrowsiness(unittest.TestCase):
         self.assertEqual(len(m), 1)
         self.assertFalse(m[0].audible)
 
+    def test_closure_at_12_kmh_sounds_sleep_not_microsleep(self):
+        """At a known 12 km/h a microsleep is silent (it needs `alert_ok`: from 20 km/h) but a sleep
+        sounds (`critical_ok`: from 10 km/h). The app scores DashPal events only at 10 mph
+        (16.09 km/h) or more, so this alarm costs no points."""
+        _, outs = self._closure(3.5, speed=12.0)
+        m, s = events(outs, "MICROSLEEP"), events(outs, "SLEEP")
+        self.assertEqual(len(m), 1)
+        self.assertFalse(m[0].audible)
+        self.assertEqual(len(s), 1)
+        self.assertTrue(s[0].audible)
+        self.assertAlmostEqual(s[0].t - m[0].t, 2.0, delta=0.05)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        critical = [o.t for o in outs if o.sound == SOUND_CRITICAL]
+        self.assertTrue(critical)
+        self.assertGreaterEqual(min(critical), s[0].t - 1e-6)    # silent until the sleep
+
     def test_repeat_microsleep_forces_severe(self):
         core, outs = run(ps.build_repeat_microsleep().frames)
         self.assertEqual(len(events(outs, "REPEAT_MICROSLEEP")), 1)
