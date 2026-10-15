@@ -17,10 +17,12 @@ does not put the device to sleep.
 
 **Bluetooth: the RoadWise phone app (DashPal link, optional).**  A paired phone that records a drive
 plays the alerts while it confirms each one within 750 ms (otherwise the buzzer plays it; critical
-alerts always sound on the buzzer too), receives every event, and sends its GPS speed and local
-time: the engine then uses the speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h),
-the speed gates (warnings and microsleeps from 20 km/h, sleep and unresponsive alerts from 10 km/h)
-and the night factor.
+alerts always sound on the buzzer too), receives every event, and sends its GPS speed (only from a
+fix whose speed accuracy is 2 m/s or better) and local time: the engine then uses the
+speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h), the speed gates (warnings from
+20 km/h until below 15 km/h for 2 s; critical alerts from 10 km/h, except a microsleep, which
+sounds with the warnings) and the night factor.  The app scores DashPal events only at 10 mph
+(16.09 km/h) or more, so an alarm at 10–16 km/h costs no points.
 Protocol: [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md).
 
 ```

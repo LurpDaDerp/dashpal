@@ -28,7 +28,7 @@ gliding re-anchors, drowsy-from-the-start fatigue baselines.
 
 (4) Speed context from the phone: the dashcam links to the RoadWise phone app over Bluetooth (the
 DashPal link, `docs/BLE_PROTOCOL.md`); during a recorded drive the phone sends its GPS speed (only
-with a good fix) and the local time, which the firmware feeds into the engine's `speed_kmh` /
+from a fix whose speed accuracy is ≤ 2 m/s) and the local time, which the firmware feeds into the engine's `speed_kmh` /
 `local_min` inputs (stale or absent: NaN, the camera-only policy), and it may play the alerts.
 (5) Alert timing (§4, §7): a look-away budget of 3.5 s at ≥ 50 km/h (EU ADDW) and while no speed
 source reports, 6 s at 20-50 km/h; mirror / cluster grace 1.5 s; far lateral 1.25x with a 1.5-s
@@ -486,12 +486,18 @@ driver who left the car with a critical running, or a camera still powered after
 for that absence (a slumped driver at speed keeps the alarm, also if the phone link drops later).
 
 **Speed context** (`context.py`).  Without a speed source the camera-only policy keeps every
-gate open (assumed 50 km/h) even when the car is parked.  With the phone's speed: Tier 1 / 2 and
-MICROSLEEP (`alert_ok`) sound from 20 km/h and keep sounding until the speed has stayed below
-`context.alert_off_kmh` = 15 km/h for `context.alert_off_hold_s` = 2 s (hysteresis); SLEEP and
-UNRESPONSIVE from 10 km/h (`critical_ok`: at a known stop not even an eye closure sounds); a known speed < 10 km/h for
+gate open (assumed 50 km/h) even when the car is parked.  The phone sends its speed only during a
+recorded drive, from a fix at most 2 s old whose speed accuracy is ≤ 2 m/s; otherwise the speed
+is unknown.  With the phone's speed: Tier 1 / 2 (`alert_ok`) sound from 20 km/h and keep sounding
+until the speed has stayed below `context.alert_off_kmh` = 15 km/h for `context.alert_off_hold_s`
+= 2 s (hysteresis); Tier 3 sounds from 10 km/h (`critical_ok`: at a known stop not even an eye
+closure sounds), except MICROSLEEP, which sounds with the warnings (`alert_ok`: from 20 km/h until
+below 15 km/h for 2 s), so between 10 km/h and that gate an eye closure first sounds at 3 s as
+SLEEP (pinned by `test_closure_at_12_kmh_sounds_sleep_not_microsleep`); a known speed < 10 km/h for
 `context.stop_hold_s` = 3 s (`stopped`; an unknown speed never counts) ends a running distraction
 warning and a pending D4.  The firmware holds the last speed 10 s after the link drops, then NaN.
+The RoadWise app scores DashPal events only at 10 mph (16.09 km/h) or more, and only audible
+ones, so an alarm at 10-16 km/h costs no points and a silent event is never scored.
 `shadow_mode` computes and logs detections while keeping the buzzer silent; `mute` /
 `unmute` silence and restore the buzzer and LED alert indication. `audible` counts what the buzzer
 sounded (or would have, in shadow mode). No sensor or button press is interpreted as vehicle motion.
