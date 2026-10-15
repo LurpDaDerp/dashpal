@@ -95,10 +95,27 @@ def guards(body: str, pos: int) -> list[str]:
         m = re.fullmatch(r"(?:else\s+)?if\s*\((.*)\)", head, flags=re.S)
         out.append(m.group(1) if m else head)
     line_from = max(code.rfind("\n", 0, pos), stack[-1] if stack else -1) + 1
-    m = re.search(r"\b(?:if|for|while)\s*\(", code[line_from:pos])
-    if m:
-        out.append(balanced(body, line_from + m.end() - 1))
+    for m in re.finditer(r"\b(?:if|for|while)\s*\(", code[line_from:pos]):   # every one: `if (a) if (b) call()`
+        open_at = line_from + m.end() - 1
+        cond = balanced(body, open_at)
+        if ";" not in code[open_at + len(cond) + 2:pos]:   # still governs pos (not `if (a) x(); call()`)
+            out.append(cond)
     return out
+
+
+def governed(body: str, at: int) -> str:
+    """What the if / for / while at body[at] governs: its block's contents or its single statement."""
+    code = blank_strings(body)
+    open_at = code.index("(", at)
+    i = open_at + len(balanced(body, open_at)) + 2
+    while code[i].isspace():
+        i += 1
+    if code[i] == "{":
+        return function_body(body[i:], "").strip()
+    return body[i:code.index(";", i) + 1].strip()
+
+
+EXITS = re.compile(r"\b(?:return|continue|break|goto)\b")
 
 
 class SourceChecks(unittest.TestCase):
@@ -137,6 +154,11 @@ class SourceChecks(unittest.TestCase):
     def test_the_back_end_finishes_every_frame_it_is_handed(self):
         finish = self.backend.index("finish_frame(f, &s_fin)")
         self.assertEqual(guards(self.backend, finish), ["for (;;)"])
+        # every condition in the loop, and its one way out: no frame yet (the console poll timed out)
+        self.assertEqual(conditions(self.backend), [";;", "!f", "f->reset_engine", "f->res.face", "s_settings.device.clips && !f->is_hil"])
+        self.assertEqual(EXITS.findall(blank_strings(self.backend)), ["continue"])
+        self.assertEqual(governed(self.backend, self.backend.index("if (!f)")), "continue;")
+        self.assertLess(self.backend.index("if (!f) continue;"), finish)
         push = self.backend.index("clips_push_frame(")
         self.assertEqual(guards(self.backend, push)[-1], "s_settings.device.clips && !f->is_hil")
 
@@ -155,6 +177,25 @@ class SourceChecks(unittest.TestCase):
             self.assertEqual(got, want, call)
             for g in guards(self.finish, positions[0]):
                 self.assertIsNone(LINK_WORDS.search(g), f"{call} guarded by {g!r}")
+
+    def test_finish_frame_runs_to_the_end_and_no_link_condition_reaches_the_logs(self):
+        # no early exit anywhere: every frame reaches the trip log, the clip requests and the summary
+        self.assertEqual(EXITS.findall(blank_strings(self.finish)), [])
+        # the only conditions that name the phone or a link, and what each governs: the phone's event,
+        # and the per-frame JSON line for a USB host
+        linked = [(c, governed(self.finish, m.start()))
+                  for m in re.finditer(r"\b(?:if|while|for|switch)\s*\(", blank_strings(self.finish))
+                  for c in [balanced(self.finish, m.end() - 1)] if LINK_WORDS.search(c)]
+        self.assertEqual([c for c, _ in linked],
+                         ["monitoring", "dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())"])
+        self.assertEqual(linked[0][1], "ble_event(e);")
+        self.assertEqual(set(re.findall(r"\b(\w+)\s*\(", linked[1][1])), {"power_temperature_c", "serial_io_print_frame"})
+        # the four writes, statement for statement
+        for stmt in ("if (!f->is_hil) trip_log_event(e, event_unix(e));",
+                     "if (!f->is_hil) trip_log_frame(&in);",
+                     "if (e->clip && dev->clips && !f->is_hil) clips_request(DMS_EVENT_NAMES[e->type], e->t);",
+                     "if (!f->is_hil && t - st->last_summary_t >= cfg->log.fatigue_timeline_s) { write_summary(); st->last_summary_t = t; }"):
+            self.assertEqual(self.finish.count(stmt), 1, stmt)
 
     def test_monitoring_gates_only_the_phone(self):
         self.assertIn("const bool monitoring = live_frame && !camcheck_active();", self.finish)
