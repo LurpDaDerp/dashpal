@@ -99,7 +99,12 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   the window, with no identify, or on another link) is deleted and the link disconnected.
 - **The first accepted bond closes the pairing window**, so one window admits one phone.
 - A link that is not authorized is disconnected:
-  - if it holds the setup claim, when the claim ends;
+  - if it holds the setup claim, when the claim expires (180 s after its last `IDENTIFY 0x01`).
+    When the claim ends because the window is opened again or explicitly closed, the link falls
+    under the two rules below, counted from when it connected: after a close it goes at once (if
+    it connected more than 2 s before); after a reopen a link that connected inside the window
+    stays until 30 s after connecting, and while it does it can write `IDENTIFY 0x01` again and
+    take the free claim;
   - otherwise, if it connected while the window was open, 30 s after connecting (time to
     identify), as long as the window stays open;
   - otherwise, 2 s after connecting.

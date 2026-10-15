@@ -625,6 +625,36 @@ class SetupClaim(unittest.TestCase):
         p.rx(1, "COMMAND", op=3, arg=0)
         self.assertIsNone(p.claim())
 
+    def test_after_a_reopen_the_former_holder_falls_under_the_connect_rules(self):
+        """BLE_PROTOCOL.md section 2: a claim ended by reopening the window leaves its link under the 30-s rule from
+        connect; it is not dropped at once, and in that time it can identify again and take the free claim."""
+        d = Dashcam(bonds=1)
+        d.L.ble_link_open_window(d.mem, 0, 120000)
+        d.at(10_000)
+        d.connect(1, authorized=False, hello=False)
+        d.at(12_000)
+        d.identify(1)
+        d.L.ble_link_open_window(d.mem, 20_000, 120000)                     # 5 presses, 10 s after it connected
+        d.t = 20_000
+        self.assertIsNone(d.claim())
+        d.at(39_990)
+        self.assertEqual(d.did("TERMINATE"), [])                             # still inside its 30 s from connect
+        d.at(40_000)
+        self.assertEqual(d.did("TERMINATE"), [("TERMINATE", 1, 0)])
+        e = Dashcam(bonds=1)                                                 # the same, but it identifies again
+        e.L.ble_link_open_window(e.mem, 0, 120000)
+        e.at(10_000)
+        e.connect(1, authorized=False, hello=False)
+        e.at(12_000)
+        e.identify(1)
+        e.L.ble_link_open_window(e.mem, 20_000, 120000)
+        e.t = 20_000
+        e.at(25_000)
+        self.assertEqual(e.identify(1), OK)
+        self.assertEqual(e.claim(), 1)
+        e.at(60_000)
+        self.assertEqual(e.did("TERMINATE"), [])                             # the claim keeps it now
+
     def test_an_authorized_phone_identifies_without_claiming(self):
         d = leased(bonds=1)
         self.assertEqual(d.identify(1), OK)                                  # window closed: still accepted
