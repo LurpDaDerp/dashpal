@@ -409,10 +409,11 @@ void dms_alerts_reset(dms_alerts_t *a);
 /* voices the frame's events (ev[0..n) at call time) and appends D4 / F3 / repeat / stand-down events;
  * face_gone_s: the face gone this long with no known speed >= stationary_kmh meanwhile (0: face in view);
  * in_view: the driver's face in view on this frame; no_face: the armed no-face rule (the face out of view
- * >= quality.face_lost_s, held through an unconfirmed return); nf_moving: "moving" for the no-face rule */
+ * >= quality.face_lost_s, held through an unconfirmed return); nf_moving: "moving" for the no-face rule;
+ * absent_s: the face gone this long, whatever the speed meanwhile (0: face in view) */
 void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, double dt, dms_evlist_t *ev, int forward_ok,
                        int eyes_open, int warmup, int ready, double face_gone_s, int in_view, int no_face, int nf_moving,
-                       const dms_context_t *ctx, dms_alert_out_t *out);
+                       double absent_s, const dms_context_t *ctx, dms_alert_out_t *out);
 
 /* ------------------------------------------------------------------ zone_learning.py */
 typedef struct {

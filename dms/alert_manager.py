@@ -61,6 +61,7 @@ class AlertView:
     no_face: bool = False     # the armed no-face rule: the face out of view >= quality.face_lost_s (held through an
                               # unconfirmed return)
     nf_moving: bool = False   # "moving" for the no-face rule (the phone's known speed; see DmsCore)
+    absent_s: float = 0.0     # the face gone this long, whatever the speed meanwhile (0: face in view)
 
 
 @dataclass
@@ -167,9 +168,11 @@ class AlertManager:
             self.d4_deadline = math.nan
         # D4: no forward-road gaze within 5 s of a distraction warning (a return of unresponsive_return_s cancels it;
         # shorter returns between looks away do not); the car known to have stopped cancels it too.  While the face is
-        # out of view it holds: it fires on the face's return if the gaze is still off the road.  The hold ends with
-        # the critical stand-down's rule: an absence of face_gone_stop_s with no known speed >= 10 km/h in it (the
-        # driver left the car) drops it, so it never fires minutes later on the driver getting back in.
+        # out of view it holds: it fires on the face's return if the gaze is still off the road.  An absence of
+        # face_gone_stop_s drops it, whatever the speed meanwhile, so it never fires minutes later on the driver
+        # getting back in: moving with a live phone the hand-over above ended it at face_lost_s, so a hold this long
+        # means the phone gave no live speed (none, or gone - a speed it left held, or one known before a disconnect,
+        # proves nothing about now) or the car never moved (the driver left).
         if math.isfinite(self.d4_deadline):
             d = self.cfg.distraction
             if ctx.stopped:
@@ -180,7 +183,7 @@ class AlertManager:
                     self.d4_deadline = math.nan
             elif not view.in_view:
                 self.d4_return = 0.0
-                if view.face_gone_s >= self.cfg.alerts.face_gone_stop_s:
+                if view.absent_s >= self.cfg.alerts.face_gone_stop_s:
                     self.d4_deadline = math.nan
             else:
                 self.d4_return = 0.0

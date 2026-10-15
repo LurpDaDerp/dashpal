@@ -641,7 +641,8 @@ class DmsCore:
         eyes_open = quality != LOST and not eye.closed
         extra, ao = self.alerts.update(t, dt, events, AlertView(forward_ok, eyes_open, warmup, ready,
                                                                 0.0 if self.absent_moving else self.absent_s,
-                                                                in_view=quality != LOST, no_face=no_face, nf_moving=moving), ctx)
+                                                                in_view=quality != LOST, no_face=no_face, nf_moving=moving,
+                                                                absent_s=self.absent_s), ctx)
         events.extend(extra)
         out.sound, out.chime, out.critical_level = ao.sound, ao.chime, ao.critical_level
 

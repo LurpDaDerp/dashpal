@@ -122,7 +122,7 @@ static void push_and_voice(dms_alerts_t *a, const dms_config_t *cfg, dms_evlist_
 
 void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, double dt, dms_evlist_t *ev, int forward_ok,
                        int eyes_open, int warmup, int ready, double face_gone_s, int in_view, int no_face, int nf_moving,
-                       const dms_context_t *ctx, dms_alert_out_t *out)
+                       double absent_s, const dms_context_t *ctx, dms_alert_out_t *out)
 {
     out->sound = DMS_SOUND_NONE;
     out->critical_level = 0;
@@ -140,9 +140,11 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
     }
     /* D4: no forward-road gaze within 5 s of a distraction warning (a return of unresponsive_return_s cancels it;
      * shorter returns between looks away do not); the car known to have stopped cancels it too.  While the face is
-     * out of view it holds: it fires on the face's return if the gaze is still off the road.  The hold ends with
-     * the critical stand-down's rule: an absence of face_gone_stop_s with no known speed >= 10 km/h in it (the
-     * driver left the car) drops it, so it never fires minutes later on the driver getting back in. */
+     * out of view it holds: it fires on the face's return if the gaze is still off the road.  An absence of
+     * face_gone_stop_s drops it, whatever the speed meanwhile, so it never fires minutes later on the driver
+     * getting back in: moving with a live phone the hand-over above ended it at face_lost_s, so a hold this long
+     * means the phone gave no live speed (none, or gone - a speed it left held, or one known before a disconnect,
+     * proves nothing about now) or the car never moved (the driver left). */
     if (isfinite(a->d4_deadline)) {
         if (ctx->stopped) {
             a->d4_deadline = NAN;
@@ -151,7 +153,7 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
             if (a->d4_return >= cfg->distraction.unresponsive_return_s) a->d4_deadline = NAN;
         } else if (!in_view) {
             a->d4_return = 0.0;
-            if (face_gone_s >= A_.face_gone_stop_s) a->d4_deadline = NAN;
+            if (absent_s >= A_.face_gone_stop_s) a->d4_deadline = NAN;
         } else {
             a->d4_return = 0.0;
             if (t >= a->d4_deadline) {

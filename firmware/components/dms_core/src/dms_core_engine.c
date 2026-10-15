@@ -714,7 +714,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     int eyes_open = quality != DMS_Q_LOST && !eye_closed;
     dms_alert_out_t ao;
     dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ready, c->absent_moving ? 0.0 : c->absent_s,
-                      quality != DMS_Q_LOST, no_face, moving, ctx, &ao);
+                      quality != DMS_Q_LOST, no_face, moving, c->absent_s, ctx, &ao);
     out->sound = ao.sound;
     out->chime = ao.chime;
     out->critical_level = ao.critical_level;

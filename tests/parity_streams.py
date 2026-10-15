@@ -1121,6 +1121,37 @@ def build_face_gone_phone_dropped() -> Stream:
     return _stream(d)
 
 
+def build_glance_phone_stopped_left() -> Stream:
+    """At 80 km/h the phone's updates stop (the app killed, the phone dead); a LONG_GLANCE follows and the face leaves
+    the view 1 s after the warning for 60 s (the driver pulled over and got out), the absence starting while the speed
+    from the dead phone is still held; then the driver is back in the seat looking down 3 s, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    t_last = d.t
+    d.glance(30, -25, 4.5)
+    d.lost(60.0)
+    d.glance(0, -35, 3.0)
+    d.road(5.0)
+    _phone_stops(d, t_last)
+    return _stream(d)
+
+
+def build_glance_gone_phone_dropped() -> Stream:
+    """At 80 km/h a LONG_GLANCE and the face leaves the view 1 s after the warning for 60 s; the phone disconnects
+    cleanly 2 s into the absence (phone_live 0 and the speed unknown on the same frame), before the no-face alert can
+    take over; then the driver is back in the seat looking down 3 s, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.glance(30, -25, 4.5)
+    t0 = d.t
+    d.lost(60.0)
+    d.glance(0, -35, 3.0)
+    d.road(5.0)
+    for x in d.frames:
+        x.phone_live = 1.0 if x.t < t0 + 2.0 else 0.0
+        if x.t >= t0 + 2.0:
+            x.speed_kmh = math.nan
+    return _stream(d)
+
+
 def build_turn_aside_gone() -> Stream:
     """At 80 km/h the head turns 40 degrees aside and 20 down (reaching to the back seat), then the face is out of
     view 15 s: not a slump."""
@@ -1439,6 +1470,8 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("slump_quick_drop_nan", build_slump_quick_drop(math.nan)),
         ("slump_phone_stopped", build_slump_phone_stopped()),
         ("face_gone_phone_dropped", build_face_gone_phone_dropped()),
+        ("glance_phone_stopped_left", build_glance_phone_stopped_left()),
+        ("glance_gone_phone_dropped", build_glance_gone_phone_dropped()),
         ("turn_aside_gone", build_turn_aside_gone()),
         ("microsleep_then_gone", build_microsleep_then_gone()),
         ("fatigue_hold_face_gone", build_fatigue_hold_face_gone()),

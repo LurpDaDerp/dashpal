@@ -867,6 +867,29 @@ class TestNoFace(unittest.TestCase):
         self.assertEqual(self.stops(outs), [t_drop])
         self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t >= t_drop))
 
+    def test_d4_held_out_of_view_ends_after_the_phone_stopped(self):
+        """The phone's updates stop at 80 km/h, then a sounding LONG_GLANCE and the face out of view 60 s, starting
+        while the engine still holds the dead phone's speed. The held D4 ends at 30 s of absence, so the driver back in
+        the seat looking down hears no critical."""
+        s = ps.build_glance_phone_stopped_left()
+        _, outs = run(s.frames)
+        lost0 = next(x.t for x in s.frames if not x.face)
+        self.assertTrue(any(x.t == lost0 and math.isfinite(x.speed_kmh) and x.phone_live == 0.0 for x in s.frames))
+        self.assertTrue(events(outs, "LONG_GLANCE")[0].audible)
+        self.assertFalse(events(outs, "FACE_LOST")[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertFalse(any(o.sound == SOUND_CRITICAL for o in outs))
+
+    def test_d4_held_out_of_view_ends_after_a_disconnect_early_in_the_absence(self):
+        """A sounding LONG_GLANCE at 80 km/h, the face out of view 60 s, the phone disconnecting 2 s into the absence
+        (before the no-face alert takes over at 4 s). The held D4 ends at 30 s of absence: no critical on the driver's
+        return, though the speed was known at the start of the absence."""
+        _, outs = run(ps.build_glance_gone_phone_dropped().frames)
+        self.assertTrue(events(outs, "LONG_GLANCE")[0].audible)
+        self.assertFalse(events(outs, "FACE_LOST")[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertFalse(any(o.sound == SOUND_CRITICAL for o in outs))
+
     def test_turn_aside_is_not_a_slump(self):
         _, outs = run(ps.build_turn_aside_gone().frames)
         self.assertTrue(events(outs, "FACE_LOST")[0].audible)
