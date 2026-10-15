@@ -12,7 +12,7 @@ Follow [the installation guide](README.md#3-flash-the-firmware).
 | 8 MB flash | Firmware, models, settings, logs and clips; same partition layout |
 | **KY-012 active buzzer, D0 / GPIO1** | Audible alerts: one rhythm per kind of alert (or per tier), plus boot / detection-ready / button / Bluetooth (identify, paired) sounds. A passive buzzer instead needs the passive firmware variant ([below](#passive-buzzer-optional-firmware-variant)): the same rhythms with a pitch per alert |
 | GPIO21 user LED, active low | Status patterns; solid while an alert sounds |
-| GPIO0 BOOT button | Short press tags an alert; 5 presses within 3 s open the Bluetooth pairing window; 3-s press recalibrates; wake after explicit sleep |
+| GPIO0 BOOT button | Short press tags an alert; 5 presses within 3 s open the Bluetooth pairing window; 10 presses within 6 s forget every phone and open it; 3-s press recalibrates; wake after explicit sleep |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
 | Chip temperature sensor | Thermal protection only, not behavior inference |
 

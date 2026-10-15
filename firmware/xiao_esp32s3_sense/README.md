@@ -289,6 +289,8 @@ These updates are logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 * **short press while parked** — "that alert was wrong": tags the last alert in the log (for tuning;
   it never switches an alert off); it acts 0.7 s after the release, when no second press followed;
 * **5 presses within 3 s** — open the Bluetooth pairing window for 120 s (to pair another phone);
+* **10 presses within 6 s** — forget every paired phone, then open the pairing window (to remove a
+  phone that is not yours; every phone then pairs again);
 * **hold 3 s** — recalibrate from scratch now (rarely needed: re-mounting the camera mid-drive is
   detected, and posture changes are followed by themselves).
 * 2-4 presses, and a press released between 1 and 3 s, do nothing.
@@ -297,10 +299,12 @@ These updates are logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 The board is a Bluetooth LE accessory named `DashPal-XXXX` (the last 4 hex digits of its Bluetooth
 address).  Pairing: with no phone paired it is open for pairing for the first 10 minutes after each
 boot; otherwise press BOOT 5 times (or `ble pair` on the console, or "Add another phone" in the app)
-for 120 s.  During setup the app makes the board play its identify sound; every new pairing plays
-the paired sound, so the owner hears any phone that pairs.  At most 4 phones stay paired (the
+for 120 s.  During setup the app makes the board play its identify sound, and only the phone that
+made it beep can pair (while one phone is setting up, others cannot make it beep); the first phone
+that pairs closes the window, so one window admits one phone.  Every new pairing plays the paired
+sound, so the owner hears any phone that pairs.  At most 4 phones stay paired (the
 oldest one not connected is dropped for a new one), 2 can be connected at once; `ble unpair`
-forgets them all.  While a paired phone records a drive with RoadWise and can play sound, it plays
+or 10 presses of BOOT forget them all.  While a paired phone records a drive with RoadWise and can play sound, it plays
 the dashcam's alerts and the buzzer stays quiet, but only as long as the phone keeps confirming:
 an alert the phone does not confirm within `ble_ack_ms` (750 ms), or a phone that stops checking
 in, goes to the buzzer at once.  Critical alerts (eyes closed, no response) always sound on the
@@ -308,7 +312,8 @@ buzzer too, a warning still on after 3 s of phone playback is joined by the buzz
 "Also beep on DashPal" makes every alert the phone plays sound on the buzzer as well (a warning for
 as long as it lasts; an advisory at once, and never a second time if the phone does not confirm
 it).  Only a phone that is encrypted, bonded and in the bond store gets frames; any other link is
-disconnected 2 s after it connected (30 s while the pairing window is open).  The phone also gets
+disconnected 2 s after it connected (30 s while the pairing window is open; the phone setting up
+stays for 3 minutes after the beep).  The phone also gets
 every event (kept for replay after a reconnect), the dashcam's state, and sends its GPS speed and
 local time for the engine.  Without a phone, or with Bluetooth off, every alert sounds on the
 buzzer.  If there is not enough internal RAM to start Bluetooth, the board runs without it and
@@ -618,7 +623,8 @@ where it stopped.
   ones with the button, and replay the drive with other thresholds (section 7).
 * **The phone does not find or pair with the board** — `ble` shows whether Bluetooth runs (and why
   not), the bonds and the pairing window.  With a phone already paired, open the window with 5
-  presses of BOOT or `ble pair`; flashing the merged image clears every pairing.
+  presses of BOOT or `ble pair` (5 presses also free the window from another phone stuck setting
+up); 10 presses forget every phone; flashing the merged image clears every pairing.
 * **Watchdog resets** — the pipeline runs alone on core 1; do not move it to core 0.
 
 ## 11. Build from source
