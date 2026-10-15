@@ -630,12 +630,19 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     }
 
     /* --- "moving" for the no-face rules: started by a known speed >= stationary_kmh, ended by a known stop
-     * (ctx->stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it. */
-    if (gap) {
+     * (ctx->stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it.  With no
+     * live phone (phone_live 0: none linked, a disconnect, or its updates past their lease) it ends at once and
+     * cannot start, whatever speed the context still holds, so nothing out of view sounds after the phone is gone
+     * (the no-face alert, FACE_LOST's audible flag, the slump escalation).  NaN: no phone link known, the speed
+     * alone decides. */
+    const int phone_gone = isfinite(x->phone_live) && x->phone_live < 0.5;
+    if (gap || phone_gone) {
         c->nf_moving = 0;
         c->speed_unknown_s = 0.0;
     }
-    if (ctx->speed_known) {
+    if (phone_gone) {
+        /* nothing: not moving */
+    } else if (ctx->speed_known) {
         c->speed_unknown_s = 0.0;
         if (!ctx->stationary)
             c->nf_moving = 1;

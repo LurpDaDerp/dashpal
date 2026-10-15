@@ -843,6 +843,30 @@ class TestNoFace(unittest.TestCase):
         self.assertEqual(events(outs, "UNRESPONSIVE"), [])
         self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
 
+    def test_slump_after_the_phone_stopped_is_silent(self):
+        """The phone's updates stop at 80 km/h and a slump follows 2 s later. The engine still holds the speed 10 s,
+        but with no live phone (3 s after the last update) nothing out of view sounds: FACE_LOST silent, no slump
+        escalation, no sound at all."""
+        s = ps.build_slump_phone_stopped()
+        _, outs = run(s.frames)
+        self.assertTrue(any(math.isfinite(x.speed_kmh) and x.phone_live == 0.0 and not x.face for x in s.frames))
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertFalse(f[0].audible)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
+
+    def test_phone_disconnect_stops_the_no_face_sound_at_once(self):
+        """A clean disconnect 10 s into an absence at 80 km/h: the no-face sound ends on that frame (no 3-s wait for
+        the speed), and nothing sounds for the rest of the absence."""
+        s = ps.build_face_gone_phone_dropped()
+        _, outs = run(s.frames)
+        t_drop = next(x.t for x in s.frames if x.phone_live == 0.0)
+        self.assertTrue(events(outs, "FACE_LOST")[0].audible)
+        self.assertEqual(len(self.starts(outs)), 1)
+        self.assertEqual(self.stops(outs), [t_drop])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t >= t_drop))
+
     def test_turn_aside_is_not_a_slump(self):
         _, outs = run(ps.build_turn_aside_gone().frames)
         self.assertTrue(events(outs, "FACE_LOST")[0].audible)

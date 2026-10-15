@@ -142,6 +142,7 @@ static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
     if (!context) {
         out->brightness = out->sharpness = NAN;
         out->speed_kmh = out->yaw_rate_dps = out->local_min = NAN;
+        out->phone_live = NAN;
     }
 }
 

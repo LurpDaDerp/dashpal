@@ -52,6 +52,8 @@ typedef struct {
                                        * NaN = absent (the front end sets NaN: set them after dms_frontend_process) */
     double phone_handheld;            /* 1 on the frame the device's behaviour model + temporal rule saw a handheld phone at the
                                        * ear, 0 otherwise; NaN = no behaviour model (the front end sets NaN) */
+    double phone_live;                /* 1 while a linked phone is live (its last STATE within its lease), 0 with none; NaN =
+                                       * no phone link known: the no-face rules go by the speed alone (copied from the context) */
 } dms_input_t;
 
 typedef struct {

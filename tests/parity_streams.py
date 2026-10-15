@@ -1083,6 +1083,44 @@ def build_slump_quick_drop(speed: float = 80.0) -> Stream:
     return _stream(d)
 
 
+def _phone_stops(d: Driver, t_last: float, ttl_s: float = 3.0, hold_s: float = 10.0) -> None:
+    """The phone live throughout (phone_live 1) until its last state update at ``t_last``, as the firmware gives the
+    engine: live within the lease (``ttl_s``), the speed held while the update is fresh (``hold_s``), then unknown."""
+    for x in d.frames:
+        x.phone_live = 1.0 if x.t <= t_last + ttl_s else 0.0
+        if x.t > t_last + hold_s:
+            x.speed_kmh = math.nan
+
+
+def build_slump_phone_stopped() -> Stream:
+    """At 80 km/h the phone's updates stop (out of range, Bluetooth off) and 2 s later the head drops 25 degrees in
+    0.3 s and the face leaves the view for 15 s (a slump), then the driver faces the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    t_last = d.t
+    d.road(2.0)
+    for k in range(3):
+        f = (k + 1) / 3.0
+        d.frame(0.0, -25.0 * f, head=(0.0, -25.0 * f))
+    d.lost(15.0)
+    d.road(5.0)
+    _phone_stops(d, t_last)
+    return _stream(d)
+
+
+def build_face_gone_phone_dropped() -> Stream:
+    """At 80 km/h the face is out of view 20 s; the phone disconnects cleanly 10 s into the absence (phone_live 0 and
+    the speed unknown on the same frame), then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    t0 = d.t
+    d.lost(20.0)
+    d.road(5.0)
+    for x in d.frames:
+        x.phone_live = 1.0 if x.t < t0 + 10.0 else 0.0
+        if x.t >= t0 + 10.0:
+            x.speed_kmh = math.nan
+    return _stream(d)
+
+
 def build_turn_aside_gone() -> Stream:
     """At 80 km/h the head turns 40 degrees aside and 20 down (reaching to the back seat), then the face is out of
     view 15 s: not a slump."""
@@ -1399,6 +1437,8 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("glance_short_loss", build_glance_short_loss()),
         ("slump_quick_drop", build_slump_quick_drop()),
         ("slump_quick_drop_nan", build_slump_quick_drop(math.nan)),
+        ("slump_phone_stopped", build_slump_phone_stopped()),
+        ("face_gone_phone_dropped", build_face_gone_phone_dropped()),
         ("turn_aside_gone", build_turn_aside_gone()),
         ("microsleep_then_gone", build_microsleep_then_gone()),
         ("fatigue_hold_face_gone", build_fatigue_hold_face_gone()),

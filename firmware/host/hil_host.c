@@ -236,6 +236,7 @@ const char *hil_host_step(hil_host_t *h, unsigned seq, double t, int face, int t
     }
     memset(&h->ctx, 0, sizeof h->ctx);
     h->ctx.speed_kmh = NAN;
+    h->ctx.phone_live = NAN;
     h->ctx.yaw_rate_dps = NAN;
     h->ctx.local_min = NAN;
     h->ctx.brightness = face ? (double)luma : NAN;

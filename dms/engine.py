@@ -562,10 +562,17 @@ class DmsCore:
                 self.limited_emitted = False
 
         # --- "moving" for the no-face rules: started by a known speed >= stationary_kmh, ended by a known stop
-        # (ctx.stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it.
-        if gap:
+        # (ctx.stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it.  With no
+        # live phone (phone_live 0: none linked, a disconnect, or its updates past their lease) it ends at once and
+        # cannot start, whatever speed the context still holds, so nothing out of view sounds after the phone is gone
+        # (the no-face alert, FACE_LOST's audible flag, the slump escalation).  NaN: no phone link known, the speed
+        # alone decides.
+        phone_gone = math.isfinite(x.phone_live) and x.phone_live < 0.5
+        if gap or phone_gone:
             self.nf_moving, self.speed_unknown_s = False, 0.0
-        if ctx.speed_known:
+        if phone_gone:
+            pass
+        elif ctx.speed_known:
             self.speed_unknown_s = 0.0
             if not ctx.stationary:
                 self.nf_moving = True
