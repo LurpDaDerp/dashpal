@@ -112,10 +112,27 @@ tier-2 join delay and the fatigue warning both last 3 s).
 3. summary.json: `events` counts every fatigue line of events.jsonl; `audible` counts the audible
    ones (`FATIGUE_EARLY` never appears under `audible`). `python tools/dms_device.py summary` shows
    the same counts live as `[count, audible]`.
-4. Clips: `clip_NNNN_FATIGUE_DROWSY.mjpg` and `.json` (and `..._FATIGUE_SEVERE`) in the trip directory,
-   10 s before to 5 s after the event at 1 frame/s; open the `.mjpg` with `ffplay -f mjpeg` or VLC.
-   There is no clip for `FATIGUE_EARLY`. A missing clip with `device.clips` on and free space (`stats`)
-   is a bug; with the flash full, the oldest clips are deleted first.
+4. Clips: the board records one clip at a time (`device.clip_pre_s` before to `device.clip_post_s`
+   after the event, 10 s and 5 s by default, at 1 frame/s), so a fatigue event's clip is one of:
+   - its own clip, `clip_NNNN_FATIGUE_DROWSY.mjpg` / `clip_NNNN_FATIGUE_SEVERE.mjpg` and its `.json`
+     sidecar. Method A gives this.
+   - another clip that was already recording when the event fired. The event is added to that clip
+     instead of starting a new one: the clip keeps its first event's name, and its `.json` sidecar lists
+     the fatigue event under `events` as `{"tag":"FATIGUE_DROWSY","t":..}`, with `t` equal to the
+     events.jsonl line's `t`. Method B gives this: the microsleep fires first in the same frame, so the
+     file is `clip_NNNN_MICROSLEEP.mjpg` with `FATIGUE_DROWSY` as its second tag (and `FATIGUE_SEVERE`
+     rides on the second microsleep's clip the same way).
+   - no clip, when the last clip started for an event less than 20 s before (the clip rate limit; its
+     sidecar's first `events` entry has that `t`) or that clip was still being written.
+
+   Find the event's clip with
+
+       python -c "import json,glob,sys; [print(p, e) for p in glob.glob(sys.argv[1] + '/clip_*.json') for e in json.load(open(p))['events'] if e['tag'].startswith('FATIGUE')]" fatigue_check/trip_NNNN
+
+   Open the `.mjpg` with `ffplay -f mjpeg` or VLC. There is no clip for `FATIGUE_EARLY`. With
+   `device.clips` on and free space (`stats`), it is a bug when no clip's sidecar lists the event's tag
+   at its `t` and no clip's first `events` entry lies in the 20 s before it.
+   With the flash full, the oldest clips are deleted first.
 
 ### 5c. Bluetooth delivery and store-once
 
@@ -129,11 +146,15 @@ tier-2 join delay and the fatigue warning both last 3 s).
 
        adb exec-out run-as com.lurp.safedrive cat files/SQLite/roadwise.db > roadwise.db
        adb exec-out run-as com.lurp.safedrive cat files/SQLite/roadwise.db-wal > roadwise.db-wal
-       sqlite3 roadwise.db "SELECT boot_id, seq, name, tier, audible, COUNT(*) FROM dashcam_events WHERE name LIKE 'FATIGUE%' GROUP BY boot_id, seq"
+       sqlite3 roadwise.db "SELECT boot_id, seq, name, tier, audible, t_ms FROM dashcam_events ORDER BY boot_id, seq"
 
-   Expected: every fatigue line of this boot's events.jsonl appears once (count 1), with its seq, the
-   same tier and audible flag; the seqs have no gaps across the reconnects. In `python tools/dms_device.py
-   ble` the phone's link shows `unacked` 0 (it acknowledged everything).
+   The table's key is `(dashcam_id, boot_id, seq)` and the app inserts with `INSERT OR IGNORE`, so a
+   row can never appear twice; the check is that nothing is missing or changed. Expected, for this
+   boot: the seqs run from the first one stored without a gap across the reconnects (every engine
+   event has a seq, so the gap check is over all rows, not only the fatigue ones), and the fatigue rows
+   match the fatigue lines of this boot's events.jsonl one for one, in order, with the same name, tier
+   and audible flag and `t_ms` / 1000 equal to the line's `t` (within 1 ms). In
+   `python tools/dms_device.py ble` the phone's link shows `unacked` 0 (it acknowledged everything).
 
 ### 5d. App deduction (moving car, passenger-staged)
 
