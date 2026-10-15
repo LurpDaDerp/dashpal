@@ -496,8 +496,10 @@ below 15 km/h for 2 s), so between 10 km/h and that gate an eye closure first so
 SLEEP (pinned by `test_closure_at_12_kmh_sounds_sleep_not_microsleep`); a known speed < 10 km/h for
 `context.stop_hold_s` = 3 s (`stopped`; an unknown speed never counts) ends a running distraction
 warning and a pending D4.  The firmware holds the last speed 10 s after the link drops, then NaN.
-The RoadWise app scores DashPal events only at 10 mph (16.09 km/h) or more, and only audible
-ones, so an alarm at 10-16 km/h costs no points and a silent event is never scored.
+The RoadWise app scores DashPal events only at 10 mph (16.09 km/h) or more, and only those with
+the EVENT `audible` bit, so an alarm at 10-16 km/h costs no points and an event the speed gates
+kept silent is never scored.  The bit ignores `mute` and `shadow_mode`, so an alert they kept
+silent is still scored.
 `shadow_mode` computes and logs detections while keeping the buzzer silent; `mute` /
 `unmute` silence and restore the buzzer and LED alert indication. `audible` counts what the buzzer
 sounded (or would have, in shadow mode). No sensor or button press is interpreted as vehicle motion.
