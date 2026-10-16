@@ -394,10 +394,12 @@ head carries most of a large gaze shift).
     return frames in a row (the first counts at most 0.5 s); any other frame in view (a profile turned away, a
     slumped head, closed eyes) holds the clock and breaks a return.  So a single in-view frame (flicker, glare, a
     hand) neither ends an absence nor stops the sound, a driver in sunglasses facing the road ends one before
-    calibration too, and a driver turned to the back seat in view does not.  Until the clock reaches
-    `face_lost_s`, each return frame can also take off `quality.face_drain_rate` x min(`dt`, 0.5 s) (the clock
-    then grows only while more than r / (1 + r) of the frames are out of view); the rate is 0, off, because any
-    drain delayed the alert for real look-aways on 100-Driver (§8 "No-face false alerts").
+    calibration too, and a driver turned to the back seat in view does not.  While the clock is under
+    `quality.face_drain_below_s` = 1 s (and `face_lost_s`), each return frame also takes off
+    `quality.face_drain_rate` = 0.5 x min(`dt`, 0.5 s), so short misses of a present driver (a hand, glare) do not
+    add up (under the floor the clock grows only while more than 1/3 of the frames are out of view); from 1 s on a
+    return only holds the clock, so a real absence alerts at most 1 s later than without the drain.  A faster
+    drain, or one past 1 s, delayed the alert for real look-aways on 100-Driver (§8 "No-face false alerts").
   - *A picture too dark or too bright* (`scene_luma` below `quality.blind_luma_lo` = 20 or above
     `blind_luma_hi` = 235): a frame with no face found cannot be judged unless the absence is *judged* - a face
     was found and rejected during it (another face, a low score, out of frame), or the last frame in view, at
@@ -646,7 +648,8 @@ speed stopping it, flicker as one absence, a face never seen armed by 30 s of mo
 warning handed over, D4 held through a loss and firing on the return, the slump escalation at 9 s
 and none without a speed or for a turn aside, a microsleep's critical kept out of view, fatigue
 repeats and look-back glances silent out of view, shadow mode; what counts as an absence: shoulder checks adding up
-with the drain off and not with it on, 60 % random misses, a profile turned away never draining or ending one before
+past the 1-s drain floor and not with the drain up to face_lost_s, short misses of a present driver drained and
+added up with no drain, the floor bounding a real alert's delay, 60 % random misses, a profile turned away never draining or ending one before
 and after calibration, a profile return holding the alert, glare sweeps, the drain's arithmetic, sunglasses ending
 one never calibrated, closed eyes on return holding until MICROSLEEP, open eyes at the lap ending it, the first
 frame after an 8-s gap at 0.4 fps, D4 inside a flickering absence and handed over in a full one; the slump: a bobbing

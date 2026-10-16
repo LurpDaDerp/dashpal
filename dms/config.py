@@ -154,11 +154,13 @@ class QualityConfig:
                                            # knocked or covered)
     face_back_s: float = 1.0               # an absence ends once the face has been back facing the road this long in a row (one
                                            # in-view frame is flicker: a hand, glare)
-    face_drain_rate: float = 0.0           # until the absence reaches face_lost_s, each return frame (in view, facing the road,
-                                           # the eyes not closed, not HEAD_ONLY with the head dropped) takes off this many times
-                                           # its own time (at most timing.single_sample_s per frame; r: the clock grows only while
-                                           # more than r / (1 + r) of the frames are out of view).  0: off - any drain delayed the
-                                           # alert for real look-aways on 100-Driver (tools/noface_eval.py)
+    face_drain_rate: float = 0.5           # while the absence clock is under face_drain_below_s (and face_lost_s), each return
+                                           # frame (in view, facing the road, the eyes not closed, not HEAD_ONLY with the head
+                                           # dropped) takes off this many times its own time (at most timing.single_sample_s per
+                                           # frame), so short misses of a present driver do not add up ...
+    face_drain_below_s: float = 1.0        # ... and from this clock on nothing drains, so a real absence's alert comes at most this
+                                           # much later (on 100-Driver a drain past 1 s, or faster than 0.5, delayed the alert for
+                                           # real look-aways: tools/noface_eval.py)
     slump_escalate_s: float = 9.0          # a slump out of view escalates (UNRESPONSIVE no_return) once the absence reaches this
                                            # while moving
     slump_closure_s: float = 0.3           # the slump's closed-eyes half: the eyes closed at least this long on the last frame in
@@ -620,8 +622,8 @@ class DmsConfig:
         if len(self.zones) > 15:
             raise ValueError("at most 15 zones (+ OTHER: the C engine's fixed table)")
         q = self.quality
-        if not q.face_drain_rate >= 0.0:
-            raise ValueError("quality.face_drain_rate must be >= 0")
+        if not (q.face_drain_rate >= 0.0 and q.face_drain_below_s >= 0.0):
+            raise ValueError("quality: need face_drain_rate >= 0 and face_drain_below_s >= 0")
         if not q.face_lost_s <= q.slump_escalate_s:
             raise ValueError("quality: need face_lost_s <= slump_escalate_s")
         if not q.blind_luma_lo < q.blind_luma_hi:

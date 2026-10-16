@@ -1155,9 +1155,18 @@ def build_glance_gone_phone_dropped() -> Stream:
 # ------------------------------------------------------------------ no face: what counts as an absence (tests/test_engine.py
 # TestNoFaceAbsence); the engine's defaults unless a builder says otherwise
 def drain_cfg(rate: float = 2.0) -> DmsConfig:
-    """quality.face_drain_rate on (off by default): each return frame takes off rate x its time."""
+    """The drain up to face_lost_s: each return frame takes off rate x its time until the absence reaches face_lost_s
+    (by default 0.5 x, only while the clock is under quality.face_drain_below_s = 1 s)."""
     cfg = DmsConfig()
     cfg.quality.face_drain_rate = rate
+    cfg.quality.face_drain_below_s = cfg.quality.face_lost_s
+    return cfg
+
+
+def no_drain_cfg() -> DmsConfig:
+    """quality.face_drain_rate 0: a return frame only holds the clock."""
+    cfg = DmsConfig()
+    cfg.quality.face_drain_rate = 0.0
     return cfg
 
 
@@ -1241,6 +1250,27 @@ def build_no_face_glare_sweeps(cfg: DmsConfig | None = None) -> Stream:
     for _ in range(8):
         d.lost(3.0)
         d.road(0.4)
+    d.road(5.0)
+    return _stream(d, cfg)
+
+
+def build_no_face_short_misses(cfg: DmsConfig | None = None) -> Stream:
+    """At 80 km/h for 40 s an upright driver facing the road whose face is missed for 0.3 s in every second (a hand
+    passing while eating), then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    for _ in range(40):
+        d.lost(0.3)
+        d.road(0.7)
+    d.road(5.0)
+    return _stream(d, cfg)
+
+
+def build_no_face_miss_then_gone(cfg: DmsConfig | None = None) -> Stream:
+    """At 80 km/h: 0.9 s out of view, 0.5 s back facing the road, then out of view 10 s, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.lost(0.9)
+    d.road(0.5)
+    d.lost(10.0)
     d.road(5.0)
     return _stream(d, cfg)
 
@@ -1986,6 +2016,10 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("nf_glare_sweeps", build_no_face_glare_sweeps()),
         ("nf_glare_sweeps_drain", build_no_face_glare_sweeps(drain_cfg())),
         ("nf_drain_then_lost", build_no_face_drain_then_lost()),
+        ("nf_short_misses", build_no_face_short_misses()),
+        ("nf_short_misses_no_drain", build_no_face_short_misses(no_drain_cfg())),
+        ("nf_miss_then_gone", build_no_face_miss_then_gone()),
+        ("nf_miss_then_gone_no_drain", build_no_face_miss_then_gone(no_drain_cfg())),
         ("nf_drain_then_lost_drain", build_no_face_drain_then_lost(drain_cfg())),
         ("nf_sunglasses_return_uncal", build_sunglasses_return(False)),
         ("nf_sunglasses_return", build_sunglasses_return(True)),

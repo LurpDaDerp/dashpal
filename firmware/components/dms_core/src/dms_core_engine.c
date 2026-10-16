@@ -717,8 +717,9 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
      * or aimed wrong).  It sounds only while moving (the phone's speed).
      * The absence clock face_gone_s: a counted frame out of view adds its dt (the first of a run at most
      * timing.single_sample_s - a slow device cannot time a gap from one frame - also after a stream gap or a frame
-     * that cannot be judged).  Until it reaches face_lost_s, each return frame takes off quality.face_drain_rate x
-     * min(dt, single_sample_s) (0 by default: the clock then holds on a return, as on any frame in view).  The absence
+     * that cannot be judged).  While it is under quality.face_drain_below_s (1 s) and face_lost_s, each return frame
+     * takes off quality.face_drain_rate (0.5) x min(dt, single_sample_s), so short misses of a present driver do not
+     * add up; from that clock on a return holds it, as any frame in view does.  The absence
      * ends when the clock is back at 0 or after quality.face_back_s of return frames in a row; any other frame with
      * the face in view (turned away, slumped, eyes closed) holds the clock and breaks a return.
      * A frame with no face found in a picture too dark or too bright (scene_luma outside blind_luma_lo..hi) cannot be
@@ -753,7 +754,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
             if (nf_return) {
                 const double step = dms_py_min(dt, ss);
                 c->face_back_s += c->face_back_s == 0.0 ? step : dt;
-                if (c->face_gone_s < cfg->quality.face_lost_s)
+                if (c->face_gone_s < dms_py_min(cfg->quality.face_lost_s, cfg->quality.face_drain_below_s))
                     c->face_gone_s = dms_py_max(0.0, c->face_gone_s - cfg->quality.face_drain_rate * step);
                 if (c->face_gone_s == 0.0 || c->face_back_s >= cfg->quality.face_back_s) end_absence(c);
             } else {

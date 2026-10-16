@@ -934,8 +934,9 @@ class TestNoFace(unittest.TestCase):
 
 class TestNoFaceAbsence(unittest.TestCase):
     """What counts as an absence for the no-face rule: only a face facing the road counts as back (a face turned
-    away, with closed eyes or unreadable with the head dropped holds the clock); the optional drain
-    (quality.face_drain_rate, off by default); the slump signature; the first frame of a run; stream gaps."""
+    away, with closed eyes or unreadable with the head dropped holds the clock); the drain (quality.face_drain_rate
+    0.5 while the clock is under quality.face_drain_below_s = 1 s by default, and up to face_lost_s at 2 with
+    drain_cfg); the slump signature; the first frame of a run; stream gaps."""
 
     starts = staticmethod(TestNoFace.starts)
     stops = staticmethod(TestNoFace.stops)
@@ -952,9 +953,10 @@ class TestNoFaceAbsence(unittest.TestCase):
             prev = x.t
         return g
 
-    def test_shoulder_checks_add_up_without_the_drain(self):
-        """Five 1.3-s looks over the shoulder with 0.6 s back facing the road: the returns hold the clock (default), so
-        the looks add up to FACE_LOST in the 4th; with the drain on (2) each return takes off 1.2 s and nothing fires."""
+    def test_shoulder_checks_add_up_past_the_drain_floor(self):
+        """Five 1.3-s looks over the shoulder with 0.6 s back facing the road: each look passes the 1-s drain floor, so
+        by default the returns hold the clock and the looks add up to FACE_LOST in the 4th; with the drain up to
+        face_lost_s (2) each return takes off 1.2 s and nothing fires."""
         _, outs = run(ps.build_no_face_shoulder_checks().frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
@@ -967,7 +969,8 @@ class TestNoFaceAbsence(unittest.TestCase):
 
     def test_intermittent_misses_with_and_without_the_drain(self):
         """An upright driver facing the road whose face is missed on 60 % of the frames for 40 s: FACE_LOST with the
-        default rule; nothing with the drain on (the clock grows only while more than 2/3 of the frames are missed)."""
+        default rule (the clock soon passes the 1-s floor); nothing with the drain up to face_lost_s at 2 (the clock
+        grows only while more than 2/3 of the frames are missed)."""
         _, outs = run(ps.build_no_face_intermittent().frames)
         self.assertEqual(len(events(outs, "FACE_LOST")), 1)
         s = ps.build_no_face_intermittent(cfg=ps.drain_cfg())
@@ -1030,8 +1033,9 @@ class TestNoFaceAbsence(unittest.TestCase):
                 self.assertAlmostEqual(self.stops(outs)[0] - (75.0 + 7 * 3.4 + 3.0), 1.0, delta=0.15)
 
     def test_the_drain_takes_off_twice_the_return(self):
-        """3.5 s out, 0.8 s back facing the road, 3 s out: with the drain on the clock is 3.5 - 1.6 = 1.9 after the
-        return and reaches 4 s 2.1 s into the second look (without it: 0.5 s in)."""
+        """3.5 s out, 0.8 s back facing the road, 3 s out: with the drain up to face_lost_s at 2 the clock is 3.5 - 1.6
+        = 1.9 after the return and reaches 4 s 2.1 s into the second look (by default, past the 1-s floor, nothing
+        drains: 0.5 s in)."""
         _, outs = run(ps.build_no_face_drain_then_lost().frames)
         f = events(outs, "FACE_LOST")
         self.assertAlmostEqual(f[0].t - 75.0, 3.5 + 0.8 + 0.4, delta=0.05)
@@ -1042,13 +1046,43 @@ class TestNoFaceAbsence(unittest.TestCase):
         self.assertAlmostEqual(f[0].t - 75.0, 3.5 + 0.8 + 2.0, delta=0.05)
         self.assertAlmostEqual(f[0].value, 4.0, delta=1e-6)
 
-    def test_the_drain_needs_a_positive_or_zero_rate(self):
-        cfg = DmsConfig()
-        cfg.quality.face_drain_rate = -0.1
-        with self.assertRaises(ValueError):
-            cfg.validate()
-        cfg.quality.face_drain_rate = 0.0
-        cfg.validate()
+    def test_short_misses_of_a_present_driver_do_not_add_up(self):
+        """Missed 0.3 s in every second for 40 s: by default each 0.7-s return drains the 0.3 s (0.5 x, under the 1-s
+        floor) and nothing is logged or sounds; with no drain the misses add up to FACE_LOST on the 14th miss."""
+        _, outs = run(ps.build_no_face_short_misses().frames)
+        self.assertEqual(events(outs, "FACE_LOST"), [])
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
+        s = ps.build_no_face_short_misses(ps.no_drain_cfg())
+        _, outs = run(s.frames, s.cfg)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        self.assertAlmostEqual(f[0].t - 75.0, 13.0 + 0.1, delta=0.05)    # 13 misses of 0.3 s, then the 14th's first frame
+
+    def test_the_drain_floor_bounds_the_delay_of_a_real_absence(self):
+        """0.9 s out, 0.5 s back facing the road, then gone: the return drains 0.25 s (under the 1-s floor), so the
+        alert comes 0.25 s later than with no drain, and never more than the floor later."""
+        at = {}
+        for name, cfg in (("default", None), ("none", ps.no_drain_cfg())):
+            s = ps.build_no_face_miss_then_gone(cfg)
+            _, outs = run(s.frames, s.cfg)
+            f = events(outs, "FACE_LOST")
+            self.assertEqual(len(f), 1)
+            self.assertTrue(f[0].audible)
+            at[name] = f[0].t
+        self.assertAlmostEqual(at["none"] - 75.0, 0.9 + 0.5 + 3.0, delta=0.05)
+        self.assertAlmostEqual(at["default"] - at["none"], 0.3, delta=0.05)    # 0.25 s, on the next 0.1-s frame
+        self.assertLessEqual(at["default"] - at["none"], DmsConfig().quality.face_drain_below_s)
+
+    def test_the_drain_needs_a_positive_or_zero_rate_and_floor(self):
+        for key in ("face_drain_rate", "face_drain_below_s"):
+            with self.subTest(key=key):
+                cfg = DmsConfig()
+                setattr(cfg.quality, key, -0.1)
+                with self.assertRaises(ValueError):
+                    cfg.validate()
+                setattr(cfg.quality, key, 0.0)
+                cfg.validate()
 
     def test_sunglasses_end_an_absence(self):
         """A driver in dark sunglasses (HEAD_ONLY throughout) facing the road ends an absence 1 s after the return,

@@ -47,7 +47,8 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->quality.face_lost_arm_s = 5.0;
     cfg->quality.face_lost_s = 4.0;
     cfg->quality.face_back_s = 1.0;
-    cfg->quality.face_drain_rate = 0.0;
+    cfg->quality.face_drain_rate = 0.5;
+    cfg->quality.face_drain_below_s = 1.0;
     cfg->quality.slump_escalate_s = 9.0;
     cfg->quality.slump_closure_s = 0.3;
     cfg->quality.blind_luma_lo = 20.0;
@@ -435,6 +436,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"quality.face_lost_s", offsetof(dms_config_t, quality.face_lost_s)},
     {"quality.face_back_s", offsetof(dms_config_t, quality.face_back_s)},
     {"quality.face_drain_rate", offsetof(dms_config_t, quality.face_drain_rate)},
+    {"quality.face_drain_below_s", offsetof(dms_config_t, quality.face_drain_below_s)},
     {"quality.slump_escalate_s", offsetof(dms_config_t, quality.slump_escalate_s)},
     {"quality.slump_closure_s", offsetof(dms_config_t, quality.slump_closure_s)},
     {"quality.blind_luma_lo", offsetof(dms_config_t, quality.blind_luma_lo)},
@@ -727,7 +729,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 333;
+const int DMS_CONFIG_KEY_COUNT = 334;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -776,7 +778,8 @@ const char *dms_config_validate(const dms_config_t *cfg)
     int circles = 0;
     for (int i = 0; i < cfg->n_zones; ++i) if (cfg->zones[i].shape == DMS_SHAPE_CIRCLE) circles++;
     if (circles != 1) return "exactly one circle zone (the road centre) is required";
-    if (!(cfg->quality.face_drain_rate >= 0.0)) return "quality.face_drain_rate must be >= 0";
+    if (!(cfg->quality.face_drain_rate >= 0.0 && cfg->quality.face_drain_below_s >= 0.0))
+        return "quality: need face_drain_rate >= 0 and face_drain_below_s >= 0";
     if (!(cfg->quality.face_lost_s <= cfg->quality.slump_escalate_s)) return "quality: need face_lost_s <= slump_escalate_s";
     if (!(cfg->quality.blind_luma_lo < cfg->quality.blind_luma_hi)) return "quality: need blind_luma_lo < blind_luma_hi";
     if (!(cfg->quality.blind_onset_s > 0.0 && cfg->quality.blind_cover_seen_s >= 0.0))

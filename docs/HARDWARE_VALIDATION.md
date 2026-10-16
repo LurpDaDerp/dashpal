@@ -302,8 +302,9 @@ on a laptop.
 15. Stopped at a light (or parked with the drive recording) for 2 min, the tester out of view. Expected:
     never a tone; `FACE_LOST` with `audible` 0 at most.
 16. At speed, five quick shoulder checks of about 1.5 s with about 0.5 s back facing the road between
-    them. Expected: record whether the tone sounds (with `quality.face_drain_rate` 0 the checks add up and
-    it can sound in the third; a figure for tuning the drain, no expected value).
+    them. Expected: record whether the tone sounds (each check passes the 1-s drain floor,
+    `quality.face_drain_below_s`, so the checks add up and it can sound in the third; a figure for tuning
+    the drain, no expected value).
 17. A second person in the rear seat, visible to the camera. At speed the tester turns fully away for
     3 s and back. Expected: the status line shows "another face (re-detecting)" while away and the
     tester's face tracked within 0.5 s of turning back; no `FACE_LOST` for a turn under 4 s.

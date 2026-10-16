@@ -79,6 +79,7 @@ typedef struct {
         double face_lost_s;
         double face_back_s;
         double face_drain_rate;
+        double face_drain_below_s;
         double slump_escalate_s;
         double slump_closure_s;
         double blind_luma_lo;
