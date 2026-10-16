@@ -228,7 +228,7 @@ sends STATE every second while it plays (every 0.45 s during a critical alert). 
 does not answer in time counts in `fallback_no_ack` (`ack_latency.no_ack`); a confirmed alert whose
 phone then sends nothing for more than 3 s (1.5 s for a critical) counts in `fallback_quiet`, and
 `fallback_lost` counts every cause-3 fallback (that one, a primary change, a disconnect, a fresh STATE
-that says it cannot play). Between warnings run `python tools/dms_device.py ble` now and then and note
+that says it cannot play, a hello from the phone the alert is routed to). Between warnings run `python tools/dms_device.py ble` now and then and note
 the top-level `target` (must be 1). Also time the first audible tone of each warning: film the phone
 with the dashcam's USB log in frame (or log the player's first `playing` status against the ALERT's
 arrival).

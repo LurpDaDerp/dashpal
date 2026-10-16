@@ -251,8 +251,9 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   alert, 2 muted.
 - ALERT_FALLBACK `cause`: 1 no acknowledgement in time, 2 the phone said it cannot play (at any
   time, also after a confirm), 3 the phone was lost (another link became primary, the phone
-  disconnected, its fresh STATE dropped `can_play`, or a confirmed continuous alert's phone sent
-  nothing for more than 3 s, 1.5 s for a critical), 4 reserved: the dashcam does not send it; a
+  disconnected, its fresh STATE dropped `can_play`, a confirmed continuous alert's phone sent
+  nothing for more than 3 s, 1.5 s for a critical, or the phone sent COMMAND 7 hello again: its app
+  started over and forgot the alert), 4 reserved: the dashcam does not send it; a
   phone that receives it keeps playing.
 - PAIRED is the answer to COMMAND 5.
 
@@ -306,7 +307,7 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   | 4 | forget me | deletes this peer's bond, then disconnects |
   | 5 | pair confirm | plays the paired chime unless the bond chime played in the last 10 s, then sends PAIRED |
   | 6 | test sound | `arg` = ALERT sound 1-5, played on the buzzer (ignored while an alert sounds) |
-  | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0` |
+  | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0`; an alert routed to this phone falls back to the buzzer first (cause 3) |
 
   Unknown `op` values and COMMAND 6 with `arg` outside 1-5 are ignored and counted.
 - The `IDENTIFY` characteristic takes 1 byte, `0x01` = identify (other values are ignored, but a
@@ -347,7 +348,11 @@ before bonding.
 ### Links and sync
 
 - A link gets no frames until its first COMMAND 7 hello or RESUME ("synced").
-- COMMAND 7: HELLO + STATUS (+ ALERT `route = 0` if an alert is active). Live events are then held
+- COMMAND 7: HELLO + STATUS (+ ALERT `route = 0` if an alert is active). A hello on a link that
+  already has alerts routed to it means the phone's app started over (a new process, iOS state
+  restoration) and forgot them: the continuous alert, confirmed or not, and every one-shot still
+  waiting for its ALERT_ACK fall back to the buzzer (ALERT_FALLBACK cause 3) before the STATUS, so
+  the STATUS shows the buzzer playing; a one-shot already confirmed stays as it is. Live events are then held
   back for that link until its RESUME arrives. With no RESUME within 2 s the dashcam sends the whole
   ring from `oldest_seq` and then live events.
 - RESUME: as in section 3.2, then live events.
@@ -393,7 +398,8 @@ requested. Inside it the alert may change sound, tier or level.
   - ALERT_ACK(1): confirmed. The buzzer stays silent for as long as the phone plays it; it never
     joins.
   - **Fallback**: ALERT_ACK(0) at any time, a missed deadline, the routing target changing
-    (another primary, a disconnect, a fresh STATE without `can_play`), or a confirmed continuous
+    (another primary, a disconnect, a fresh STATE without `can_play`), a hello from the routed link
+    (its app started over), or a confirmed continuous
     alert other than sound 6 whose link has sent no valid frame for more than 3 s (1.5 s for tier 3;
     the quiet guard). The gate opens (the buzzer continues in phase), ALERT_FALLBACK goes to every
     synced link, and the episode is fallen back: every later alert in it stays on the buzzer and

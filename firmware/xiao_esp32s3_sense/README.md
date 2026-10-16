@@ -308,8 +308,9 @@ or 10 presses of BOOT forget them all.  While a paired phone is connected, with 
 with RoadWise in front or in the background, it plays every alert, critical ones (eyes closed, no
 response) included, and the buzzer stays quiet, but only as long as the phone keeps confirming: an
 alert the phone does not confirm within `ble_ack_ms` (750 ms; 400 ms for a critical alert), a phone
-that says it cannot play (a call, vibration only, the media volume under a quarter, headphones), or a
-phone that goes quiet for 3 s (1.5 s during a critical alert) hands the alert to the buzzer at once,
+that says it cannot play (a call, vibration only, the media volume under a quarter, headphones), a
+phone that goes quiet for 3 s (1.5 s during a critical alert), or a phone whose app starts its link over
+(it says hello again) hands the alert to the buzzer at once,
 and the buzzer keeps it until that alert episode ends.  The buzzer never joins an alert the phone
 plays; the app's "Also beep on DashPal" makes every alert the phone plays sound on the buzzer as well
 (a warning or critical alert for as long as it lasts; an advisory at once, and never a second time if

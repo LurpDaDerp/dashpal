@@ -1323,6 +1323,72 @@ class Routing(unittest.TestCase):
         self.assertEqual(d2.gate, 1)
         self.assertEqual(d2.stats().fallback_quiet, 0)
 
+    def test_hello_on_a_link_with_a_routed_alert_hands_it_to_the_buzzer(self):
+        """A hello (COMMAND 7) on a link that already has the continuous alert routed to it means the phone's app started
+        over (a new process, iOS state restoration) and has forgotten the alert: confirmed or still waiting for its ACK,
+        a warning or a critical alert goes to the buzzer at once (ALERT_FALLBACK cause 3), the hello's STATUS says the
+        buzzer plays and the phone gets the alert again with route 0; the episode stays on the buzzer although the new
+        app keeps sending STATE (the quiet guard never fires for it)."""
+        for sound, tier in ((DROWSY, 2), (WAKE, 3)):
+            for confirmed in (True, False):
+                with self.subTest(tier=tier, confirmed=confirmed):
+                    d = with_phone()
+                    d.sound(sound, tier)
+                    a = d.last_alert(1)["alert_id"]
+                    if confirmed:
+                        d.ack(1, a, 1)
+                    self.assertEqual(d.gate, 1)
+                    m = d.mark()
+                    d.rx(1, "COMMAND", op=7, arg=0)
+                    self.assertEqual(d.gate, 0)
+                    got = d.since(m, 1)
+                    self.assertEqual([(f["alert_id"], f["cause"]) for n, f in got if n == "ALERT_FALLBACK"], [(a, 3)])
+                    self.assertEqual([n for n, f in got if n in ("HELLO", "STATUS")], ["HELLO", "STATUS"])
+                    status = [f for n, f in got if n == "STATUS"][-1]
+                    self.assertEqual(status["flags"] & SF_BUZZER, SF_BUZZER)
+                    self.assertEqual([(f["alert_id"], f["route"]) for n, f in got if n == "ALERT"], [(a, 0)])
+                    self.assertEqual(d.stats().fallbacks[3], 1)
+                    d.rx(1, "RESUME", boot_id=BOOT, next_seq=0)
+                    d.run_to(d.t + 30_000, phones=((1, 1000, {}),))
+                    self.assertEqual(d.gate, 0)
+                    self.assertEqual(d.stats().fallbacks[1:4], [0, 0, 1])
+                    m = d.mark()
+                    d.sound(GLANCE, 2)                                          # the same episode: on the buzzer
+                    self.assertEqual([f["route"] for n, f in d.since(m, 1) if n == "ALERT"], [0])
+                    self.assertEqual(d.gate, 0)
+
+    def test_hello_on_a_link_with_a_routed_one_shot(self):
+        """A one-shot still waiting for its ACK when its phone says hello again plays on the buzzer then (cause 3); one the
+        phone already confirmed (and played) is not played a second time."""
+        d = with_phone()
+        d.sound(once=((5, CHIME),))
+        a = d.last_alert(1)["alert_id"]
+        self.assertEqual(d.played, [])
+        d.at(d.t + 100)
+        d.rx(1, "COMMAND", op=7, arg=0)
+        self.assertEqual(d.played, [(d.t, 5)])
+        self.assertEqual([(f["alert_id"], f["cause"]) for f in d.frames(1, "ALERT_FALLBACK")], [(a, 3)])
+        d.at(d.t + 2000)                                                        # its deadline passes: nothing more
+        self.assertEqual(len(d.played), 1)
+        d2 = with_phone()
+        d2.sound(once=((5, CHIME),))
+        d2.ack(1, d2.last_alert(1)["alert_id"], 1)
+        d2.at(d2.t + 100)
+        d2.rx(1, "COMMAND", op=7, arg=0)
+        d2.at(d2.t + 5000)
+        self.assertEqual(d2.played, [])
+        self.assertEqual(d2.frames(1, "ALERT_FALLBACK"), [])
+
+    def test_hello_on_another_link_leaves_the_routed_alert(self):
+        """A second phone's hello does not touch an alert routed to the first one."""
+        d = with_phone(bonds=2)
+        d.sound(WAKE, 3)
+        d.ack(1, d.last_alert(1)["alert_id"], 1)
+        d.connect(2)
+        self.assertEqual(d.gate, 1)
+        self.assertEqual(d.frames(1, "ALERT_FALLBACK"), [])
+        self.assertEqual(d.last_alert(2)["route"], 0)
+
     def test_disconnect_mid_alert(self):
         d = with_phone()
         d.sound(GLANCE, 2)

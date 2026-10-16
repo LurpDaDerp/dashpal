@@ -644,6 +644,15 @@ static void hello(ble_link_t *L, uint32_t now, int i)
     link_t *k = &L->links[i];
     k->synced = 1;
     send_hello(L, now, i);
+    /* a hello on a link that has alerts routed to it: the phone's app started over (a new process, iOS state
+     * restoration) and forgot them, so they go to the buzzer now (cause 3), before the STATUS that says so.  A one-shot
+     * the phone already confirmed has played and stays as it is. */
+    if (alert_route(&L->cont, i)) fallback(L, &L->cont, BLE_FB_LOST, 1);
+    for (int n = 0; n < BLE_LINK_MAX_ONCE; ++n) {
+        alert_t *o = &L->once[n];
+        if ((o->st == A_PENDING || o->st == A_WAIT) && o->link == i) fallback(L, o, BLE_FB_LOST, 0);
+    }
+    update_gate(L);
     send_status(L, now, i);
     if (alert_active(L) && L->cont.st != A_FREE) {   /* visual only: never re-routed */
         const alert_t *a = &L->cont;
