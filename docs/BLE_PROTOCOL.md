@@ -620,10 +620,11 @@ requested. Inside it the alert may change sound, tier or level.
 - Continuous: repeat until ALERT_STOP, ALERT_FALLBACK cause 1-3, a disconnect, or **3 s without any
   frame from the dashcam**. Cause 4 (never sent by the dashcam): keep playing.
 - The phone can play when its alert player works, its alert style allows sound, no call is active
-  or ringing, its media volume is at least a quarter of the maximum and no wired, USB or LE-audio
-  headphones are connected, whether the app is in front, in the background, or woken by the ALERT
-  itself; after a playback failure it answers ALERT_ACK(0) for 30 s. A critical alert whose tone has
-  neither loaded nor started 500 ms after it was asked to play counts as a playback failure.
+  or ringing, its media volume is at least a quarter of the maximum and no wired or USB headphones
+  (on Android also an LE-audio headset) are connected, whether the app is in front, in the
+  background, or woken by the ALERT itself; after a playback failure it answers ALERT_ACK(0) for
+  30 s. A critical alert whose tone has neither loaded nor started 500 ms after it was asked to play
+  counts as a playback failure.
 - Repeat cadence (start to start, never faster than an item finishes): glance 2.5 s, drowsy 4 s,
   no face 5 s, wake 1.5 s at level 0 down to 1.0 s at level 2 or more. One-shots play once.
 - A HELLO with a different `boot_id`, or a new connection, clears the phone's alert table.
