@@ -1,0 +1,2 @@
+# Shell scripts keep LF on every checkout (core.autocrlf would give them CRLF, which bash in WSL cannot run).
+*.sh text eol=lf

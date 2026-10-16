@@ -52,6 +52,32 @@ target_include_directories(ble_sim PRIVATE ${FW_MAIN})
 target_compile_options(ble_sim PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
 target_link_libraries(ble_sim PRIVATE m)
 
+# The link's cryptography (ble_crypto_mbedtls.c) over mbedTLS from the ESP-IDF tree ($IDF_PATH, else ~/esp/esp-idf), its
+# upstream default configuration, for tests/test_ble_crypto.py (which builds the same with firmware/host/build_ble.sh).
+# Without the tree these targets are skipped.
+if(DEFINED ENV{IDF_PATH})
+    set(BLE_IDF_DIR $ENV{IDF_PATH})
+else()
+    set(BLE_IDF_DIR $ENV{HOME}/esp/esp-idf)
+endif()
+set(BLE_MBEDTLS_DIR ${BLE_IDF_DIR}/components/mbedtls/mbedtls)
+if(EXISTS ${BLE_MBEDTLS_DIR}/CMakeLists.txt)
+    set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+    set(GEN_FILES OFF CACHE BOOL "" FORCE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    add_subdirectory(${BLE_MBEDTLS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/mbedtls_cmake EXCLUDE_FROM_ALL)
+    # mbedTLS headers as system headers: our -Werror -Wconversion apply to our files only
+    set_target_properties(mbedcrypto PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES ${BLE_MBEDTLS_DIR}/include)
+    add_library(ble_crypto SHARED ${FW_MAIN}/ble_crypto_mbedtls.c)
+    target_include_directories(ble_crypto PUBLIC ${FW_MAIN})
+    target_compile_options(ble_crypto PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
+    target_link_libraries(ble_crypto PRIVATE mbedcrypto)
+else()
+    message(STATUS "no mbedTLS tree at ${BLE_MBEDTLS_DIR}: the Bluetooth cryptography targets are skipped (set IDF_PATH)")
+endif()
+
 # The trip-log writers (trip_log.c: events.jsonl, summary.json, trip.json, features.csv) over an in-memory storage
 # stand-in, for tests/test_fw_trip_log.py (which also builds it with plain cc).
 add_library(trip_log_host SHARED ${CMAKE_CURRENT_SOURCE_DIR}/trip_log_host.c ${FW_MAIN}/trip_log.c

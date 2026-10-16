@@ -11,7 +11,7 @@ dependencies = ["numpy>=1.26", "onnxruntime>=1.17"]
 
 [project.optional-dependencies]
 camera = ["mediapipe>=0.10.14", "opencv-python>=4.9"]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "cryptography>=42", "segno>=1.6", "pyserial>=3.5", "zxing-cpp>=2.2"]   # the last four: the Bluetooth pairing tests and tools/provision_dashpal.py
 
 [tool.setuptools.packages.find]
 include = ["dms*"]
