@@ -5,7 +5,8 @@
 #   mbedtls/libmbedcrypto.a  mbedTLS from the ESP-IDF tree (${IDF_PATH:-$HOME/esp/esp-idf}/components/mbedtls/mbedtls),
 #                            its upstream default configuration, compiled once (about 30 s) without -Werror
 #   libble_crypto.so         ble_crypto_mbedtls.c + mbedTLS: tests/test_ble_crypto.py
-#   libble_auth.so           ble_proto.c + ble_link.c + ble_auth.c + ble_crypto_mbedtls.c + mbedTLS: tests/test_ble_auth.py
+#   libble_auth.so           ble_proto.c + ble_link.c + ble_auth.c + ble_selftest.c + ble_crypto_mbedtls.c + mbedTLS:
+#                            tests/test_ble_auth.py
 #   ble_sim                  the line-protocol simulator (firmware/host/ble_sim.c) over the same sources: tests/test_ble_sim.py
 #                            and RoadWise's src/dashcam/__e2e__/sim.ts
 #
@@ -24,8 +25,8 @@ FORCE=0
 
 CRYPTO_SRC=("$MAIN/ble_crypto_mbedtls.c")
 CRYPTO_HDR=("$MAIN/ble_crypto.h")
-AUTH_SRC=("$MAIN/ble_proto.c" "$MAIN/ble_link.c" "$MAIN/ble_auth.c" "${CRYPTO_SRC[@]}")
-AUTH_HDR=("$MAIN/ble_proto.h" "$MAIN/ble_link.h" "$MAIN/ble_auth.h" "${CRYPTO_HDR[@]}")
+AUTH_SRC=("$MAIN/ble_proto.c" "$MAIN/ble_link.c" "$MAIN/ble_auth.c" "$MAIN/ble_selftest.c" "${CRYPTO_SRC[@]}")
+AUTH_HDR=("$MAIN/ble_proto.h" "$MAIN/ble_link.h" "$MAIN/ble_auth.h" "$MAIN/ble_selftest.h" "${CRYPTO_HDR[@]}")
 
 SIM_DEPS=("$HERE/ble_sim.c" "$MAIN/ble_gatt.h" "${AUTH_SRC[@]}" "${AUTH_HDR[@]}")
 

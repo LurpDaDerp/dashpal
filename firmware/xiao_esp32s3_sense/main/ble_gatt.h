@@ -1,17 +1,18 @@
-/* The DashPal Bluetooth link on the device (docs/BLE_PROTOCOL.md): NimBLE peripheral, GATT table (INFO,
- * IDENTIFY, TX, RX, the pairing service, Device Information), advertising, pairing window, bonds, and the
- * "ble_link" task (core 0) that runs the pure link logic (ble_link.c) and notifies its frames.
+/* The DashPal Bluetooth link on the device (docs/BLE_PROTOCOL.md): NimBLE peripheral with no Bluetooth pairing or bonding,
+ * GATT table (INFO, IDENTIFY, TX, RX, AUTH, the pairing service, Device Information), advertising, pairing window, the
+ * pairing code (eFuse) and the paired phones' records (NVS), the "ble_link" task (core 0) that runs the pure link logic
+ * (ble_link.c) and notifies its frames sealed (ble_auth.c), and the "ble_auth" worker that computes pairings.
  *
  * Two steps:
- *   ble_gatt_prepare (boot, before the back-end task): the link state (PSRAM), its mutex and queue.  From
- *     then on the back end routes every sound and event through it; with no phone connected that simply
- *     means "the buzzer plays".
+ *   ble_gatt_prepare (boot, before the back-end task): the link and auth state (PSRAM), the code and the records, the
+ *     mutex and queue.  From then on the back end routes every sound and event through it; with no phone connected that
+ *     simply means "the buzzer plays".
  *   ble_gatt_start (the end of app_main): the controller and the NimBLE host, if internal RAM allows;
  *     on any failure Bluetooth is released again and the reason shows in the "ble" status.
  *
- * Threads: every call below is safe from any task (one mutex around the pure core; nothing here blocks
- * for long).  NimBLE itself is only called from the NimBLE host task and the ble_link task (both
- * internal-RAM stacks on core 0); bond-store / NVS work runs there too. */
+ * Threads: every call below is safe from any task (one mutex around the pure cores; nothing here blocks for long, a
+ * pairing's NVS write excepted).  NimBLE itself is only called from the NimBLE host task and the ble_link task (both
+ * internal-RAM stacks on core 0); NVS work runs there too. */
 #ifndef BLE_GATT_H
 #define BLE_GATT_H
 
@@ -25,8 +26,8 @@
 extern "C" {
 #endif
 
-#define BLE_FW_MAJOR 3          /* INFO fw_major / fw_minor and the DIS firmware revision: dms-core 3.3 */
-#define BLE_FW_MINOR 3
+#define BLE_FW_MAJOR 3          /* INFO fw_major / fw_minor and the DIS firmware revision: dms-core 3.4 */
+#define BLE_FW_MINOR 4
 
 typedef struct {
     uint32_t boot_id;           /* random, non-zero, drawn this boot */
@@ -61,13 +62,21 @@ int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms);
 
 /* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
 void ble_gatt_open_window(void);     /* 5 presses / "ble pair": 120 s */
-void ble_gatt_unpair_all(void);      /* "ble unpair": every bond deleted, every phone disconnected */
-void ble_gatt_wipe_and_open(void);   /* 10 presses: every bond deleted, every phone disconnected, then the window (120 s) */
+void ble_gatt_unpair_all(void);      /* "ble unpair": every phone forgotten and disconnected */
+void ble_gatt_wipe_and_open(void);   /* 10 presses: every phone forgotten and disconnected, then the window (120 s) */
 
 /* The "ble" console status: one JSON object (no newline) into buf. */
 void ble_gatt_status_json(char *buf, size_t cap);
-/* A short block for "stats": "state":..,"bonds":..,"links":..,"target":.. (no braces). */
+/* A short block for "stats": "state":..,"phones":..,"links":..,"target":.. (no braces). */
 void ble_gatt_stats_json(char *buf, size_t cap);
+/* The console's pairing-code commands (docs/BLE_PROTOCOL.md section 8), one JSON object each (no newline):
+ *   label:    the code, its name and link, only while no phone is paired;
+ *   keygen:   burns a new board's code into eFuse once (confirm = 1; 0 prints the usage), then prints as label;
+ *   selftest: the cryptography against published values and the v2 vectors, one timed X25519 and one timed pairing
+ *             answer through the worker. */
+void ble_gatt_label_json(char *buf, size_t cap);
+void ble_gatt_keygen_json(int confirm, char *buf, size_t cap);
+void ble_gatt_selftest_json(char *buf, size_t cap);
 
 #ifdef __cplusplus
 }

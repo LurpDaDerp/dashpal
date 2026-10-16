@@ -80,6 +80,8 @@ typedef struct ble_auth ble_auth_t;   /* the state: caller memory (PSRAM on the 
 size_t ble_auth_sizeof(void);
 /* L: the link core this drives (claims, deadlines, authorization, the window's one-time code, the phone count) */
 void ble_auth_init(ble_auth_t *A, const ble_auth_config_t *cfg, ble_link_t *L);
+/* the identity address (INFO mac, and every derivation's mac), when it is known only after init (NimBLE's sync) */
+void ble_auth_set_mac(ble_auth_t *A, const uint8_t mac[6]);
 /* The board's pairing code S (16 bytes; NULL: unkeyed, no pairing possible).  Wipe the caller's copy after. */
 void ble_auth_set_code(ble_auth_t *A, const uint8_t *S);
 int ble_auth_keyed(const ble_auth_t *A);

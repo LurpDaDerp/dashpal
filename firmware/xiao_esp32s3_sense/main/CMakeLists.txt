@@ -36,11 +36,15 @@ idf_component_register(SRCS "main.cpp"
                             "button_seq.c"
                             "ble_proto.c"
                             "ble_link.c"
+                            "ble_auth.c"
+                            "ble_crypto_mbedtls.c"
+                            "ble_selftest.c"
+                            "ble_label.c"
                             "ble_gatt.c"
                        INCLUDE_DIRS "." "glue"
                        REQUIRES dms_core esp_timer esp_partition esp_mm
                                 esp_driver_gpio esp_driver_ledc esp_driver_tsens esp_driver_usb_serial_jtag json esp32-camera joltwallet__littlefs
-                                bt nvs_flash bootloader_support esp_hw_support)
+                                bt nvs_flash bootloader_support esp_hw_support mbedtls efuse)
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wall -Wextra -Wno-missing-field-initializers)
 # TFLM's DebugLog (its own error text) is routed through ESP_LOG by tflm_models.cc
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=DebugLog")

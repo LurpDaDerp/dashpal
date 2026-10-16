@@ -28,4 +28,14 @@ menu "Driver monitor (DMS)"
 
     endchoice
 
+    config DMS_LINK_DOMAIN
+        string "Pairing link domain (https)"
+        default ""
+        help
+            The domain of the DashPal pairing link printed in every label's QR code,
+            https://<domain>/dashpal#d=<id>&k=<code> (docs/BLE_PROTOCOL.md section 2).  It must be a domain
+            you control that serves the RoadWise app's App Link and Universal Link files, and it can
+            never change for a label already printed.  Empty: "ble label" prints the code without a link
+            (tools/provision_dashpal.py --domain builds it).
+
 endmenu

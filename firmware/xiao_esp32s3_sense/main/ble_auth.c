@@ -426,6 +426,8 @@ void ble_auth_init(ble_auth_t *A, const ble_auth_config_t *cfg, ble_link_t *L)
     A->L = L;
 }
 
+void ble_auth_set_mac(ble_auth_t *A, const uint8_t mac[6]) { memcpy(A->cfg.mac, mac, 6); }
+
 void ble_auth_set_code(ble_auth_t *A, const uint8_t *S)
 {
     bc_wipe(A->S, sizeof A->S);

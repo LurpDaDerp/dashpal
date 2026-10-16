@@ -71,7 +71,7 @@ if(EXISTS ${BLE_MBEDTLS_DIR}/CMakeLists.txt)
     target_compile_options(ble_crypto PRIVATE ${BLE_STRICT})
     target_link_libraries(ble_crypto PRIVATE mbedcrypto)
     # the link v2 core (codec, link logic, authentication, cryptography) for tests/test_ble_auth.py ...
-    set(BLE_AUTH_SOURCES ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c ${FW_MAIN}/ble_auth.c ${FW_MAIN}/ble_crypto_mbedtls.c)
+    set(BLE_AUTH_SOURCES ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c ${FW_MAIN}/ble_auth.c ${FW_MAIN}/ble_selftest.c ${FW_MAIN}/ble_crypto_mbedtls.c)
     add_library(ble_auth SHARED ${BLE_AUTH_SOURCES})
     target_include_directories(ble_auth PUBLIC ${FW_MAIN})
     target_compile_options(ble_auth PRIVATE ${BLE_STRICT})

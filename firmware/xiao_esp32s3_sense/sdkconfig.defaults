@@ -65,7 +65,9 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 # Bluetooth LE: the link to the RoadWise phone app (main/ble_gatt.c, docs/BLE_PROTOCOL.md).  NimBLE as a
 # peripheral only (no central / observer / GATT client, no 5.0 extended advertising), host + controller on
 # core 0 next to the camera driver (the pipeline's core 1 untouched), the host's memory pools in PSRAM
-# (internal RAM is the scarce resource), 2 phones at once, 4 bonds kept in NVS, LE Secure Connections only.
+# (internal RAM is the scarce resource), 2 phones at once.  No Bluetooth pairing or bonding: the security manager
+# is off and all security is the link's own (the AUTH handshakes and sealed frames, main/ble_auth.c); the paired
+# phones' keys are kept in NVS by the firmware (namespace dp_pair).
 # The controller stays in ROM / IRAM (BT_CTRL_RUN_IN_FLASH_ONLY off): LittleFS erases the flash constantly.
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
@@ -79,12 +81,7 @@ CONFIG_BT_CTRL_BLE_MAX_ACT=3
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y
 CONFIG_BT_CTRL_PINNED_TO_CORE_0=y
-CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
-# CONFIG_BT_NIMBLE_SM_LEGACY is not set
-CONFIG_BT_NIMBLE_SM_SC=y
-CONFIG_BT_NIMBLE_NVS_PERSIST=y
-CONFIG_BT_NIMBLE_MAX_BONDS=4
-# CONFIG_BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION is not set
+# CONFIG_BT_NIMBLE_SECURITY_ENABLE is not set
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
 # CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT is not set
 CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y

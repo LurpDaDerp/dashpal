@@ -139,7 +139,11 @@
 #define APP_BLE_INTERNAL_BUDGET (48 * 1024)
 #define APP_BLE_INTERNAL_FLOOR (24 * 1024)
 #define APP_BLE_TASK_PRIORITY 5        /* the ble_link task (core 0): ticks, notifies; above the back end */
-#define APP_BLE_TASK_STACK 4096        /* internal RAM: it runs NimBLE / bond-store (NVS) calls */
+#define APP_BLE_TASK_STACK 4096        /* internal RAM: it runs NimBLE and the pairing records' NVS calls */
+#define APP_BLE_AUTH_PRIORITY 3        /* the pairing worker (core 0): one X25519 and the key derivation per pairing, and the
+                                        * window's next key pair; above the back end (2), level with the console, below the
+                                        * JSON writer (4), the ble_link task (5) and the eye / alerts tasks (6) */
+#define APP_BLE_AUTH_STACK 8192        /* PSRAM: it never touches the flash */
 
 /* --- console diagnostics (status_log.c; the periodic status line in main.cpp) --- */
 #define APP_STATUS_LOG_S 10            /* one human-readable status line at most this often */

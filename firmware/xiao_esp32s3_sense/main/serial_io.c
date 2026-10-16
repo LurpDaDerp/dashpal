@@ -35,7 +35,7 @@ static volatile int s_replay = 0;
 int serial_io_bench_arg(void) { return s_bench_arg; }
 int serial_io_replay(void) { return s_replay; }
 
-static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"bench [arg]\",\"replay [on|off]\",\"camcheck [frames]\",\"stream [on|preview|off] [full|half]\",\"ble [pair|unpair|on|off]\"";
+static const char ENGINE_COMMANDS[] = "\"reset\",\"calib\",\"tag\",\"stats\",\"summary\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"bench [arg]\",\"replay [on|off]\",\"camcheck [frames]\",\"stream [on|preview|off] [full|half]\",\"ble [pair|unpair|on|off|label|keygen confirm|selftest]\"";
 
 /* ---- the file / settings console on the flash file system (console_fs.c) ---- */
 static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
@@ -118,18 +118,32 @@ static void reader_task(void *arg)
                 }
             } else if (!strcmp(arg, "pair")) {
                 const bool up = !strcmp(ble_gatt_state(), "running");
-                if (up) ble_gatt_open_window();
+                if (up) {
+                    alerts_play_system(SOUND_SYSTEM);   /* the console is the power port: the owner hears it */
+                    ble_gatt_open_window();
+                }
                 printf("{\"ok\":\"ble pair\",\"window_s\":%d,\"state\":\"%s\"}\n", up ? 120 : 0, ble_gatt_state());
             } else if (!strcmp(arg, "unpair")) {
                 const bool up = !strcmp(ble_gatt_state(), "running");
-                if (up) ble_gatt_unpair_all();
+                if (up) {
+                    alerts_play_system(SOUND_SYSTEM);
+                    ble_gatt_unpair_all();
+                }
                 printf("{\"ok\":\"ble unpair\",\"done\":%d,\"state\":\"%s\"}\n", up ? 1 : 0, ble_gatt_state());
+            } else if (!strcmp(arg, "label") || !strcmp(arg, "keygen") || !strcmp(arg, "keygen confirm") || !strcmp(arg, "selftest")) {
+                /* the pairing code (only while no phone is paired), its one-time burn, the cryptography check */
+                char js[320];
+                if (!strcmp(arg, "label")) ble_gatt_label_json(js, sizeof js);
+                else if (!strcmp(arg, "selftest")) ble_gatt_selftest_json(js, sizeof js);
+                else ble_gatt_keygen_json(!strcmp(arg, "keygen confirm"), js, sizeof js);
+                printf("%s\n", js);
+                memset(js, 0, sizeof js);
             } else if (!strcmp(arg, "on") || !strcmp(arg, "off")) {
                 char set[32];   /* = "set device.ble 1|0": config.json, applied after "reboot" */
                 snprintf(set, sizeof set, "set device.ble %d", !strcmp(arg, "on"));
                 console_fs_handle(&CONSOLE_ENV, set);
             } else {
-                printf("{\"error\":\"usage: ble [pair|unpair|on|off]\",\"cmd\":\"ble\"}\n");
+                printf("{\"error\":\"usage: ble [pair|unpair|on|off|label|keygen confirm|selftest]\",\"cmd\":\"ble\"}\n");
             }
             continue;
         }
