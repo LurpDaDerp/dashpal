@@ -69,7 +69,9 @@ static ble_link_t *s_L;
 static ble_auth_t *s_A;
 static SemaphoreHandle_t s_lock;
 static QueueHandle_t s_q;
-static QueueHandle_t s_jobq;        /* pairing computations for the worker (depth 1) */
+static QueueHandle_t s_jobq;        /* a token per job for the worker (depth 1): never the job itself */
+static ble_auth_job_t *s_slot;      /* the job waiting for the worker (PSRAM, under s_lock; wiped when taken) */
+static bool s_slot_full;            /* under s_lock */
 static SemaphoreHandle_t s_stopped_sem;
 static ble_gatt_config_t s_cfg;
 static volatile int s_state = ST_OFF;
@@ -184,10 +186,27 @@ static int save_records(void *user, const uint8_t *blob, size_t n)
     return e == ESP_OK ? 0 : -1;
 }
 
+/* Hand a job to the worker (s_lock held): the job, with its secrets (the code, a precomputed private key), goes into
+ * the one slot, which the worker copies out and wipes under the lock; the queue carries only a token, so no secret
+ * stays in its storage.  -1 while the slot is taken (the worker has not picked up the last job yet). */
+static int put_job(const ble_auth_job_t *job)
+{
+    if (!s_worker_ok || !s_jobq || !s_slot || s_slot_full) return -1;
+    memcpy(s_slot, job, sizeof *s_slot);
+    s_slot_full = true;
+    const uint8_t token = 1;
+    if (xQueueSend(s_jobq, &token, 0) != pdTRUE) {
+        bc_wipe(s_slot, sizeof *s_slot);
+        s_slot_full = false;
+        return -1;
+    }
+    return 0;
+}
+
 static int post_job(void *user, const ble_auth_job_t *job)
 {
     (void)user;
-    return s_worker_ok && s_jobq && xQueueSend(s_jobq, job, 0) == pdTRUE ? 0 : -1;
+    return put_job(job);
 }
 
 static void on_auth(void *user, int what, uint16_t conn, const uint8_t *id)
@@ -467,14 +486,25 @@ static void worker_task(void *arg)
         return;
     }
     for (;;) {
-        if (xQueueReceive(s_jobq, job, pdMS_TO_TICKS(500)) == pdTRUE) {
-            ble_auth_compute(s_A, job);   /* the X25519 and the derivation, outside the lock */
-            s_job_done_us = esp_timer_get_time();
-            lock();
-            ble_auth_install(s_A, now_ms(), job);   /* only for the same link and request; wiped either way */
+        uint8_t token;
+        if (xQueueReceive(s_jobq, &token, pdMS_TO_TICKS(500)) == pdTRUE) {
+            lock();   /* the slot: copied out and wiped at once */
+            const bool have = s_slot_full;
+            if (have) {
+                memcpy(job, s_slot, sizeof *job);
+                bc_wipe(s_slot, sizeof *s_slot);
+                s_slot_full = false;
+            }
             unlock();
-            bc_wipe(job, sizeof *job);
-            kick();
+            if (have) {
+                ble_auth_compute(s_A, job);   /* the X25519 and the derivation, outside the lock */
+                s_job_done_us = esp_timer_get_time();
+                lock();
+                ble_auth_install(s_A, now_ms(), job);   /* only for the same link and request; wiped either way */
+                unlock();
+                bc_wipe(job, sizeof *job);
+                kick();
+            }
         }
         if (s_stopping) continue;
         lock();
@@ -644,15 +674,18 @@ int ble_gatt_prepare(const ble_gatt_config_t *cfg)
     s_A = (ble_auth_t *)heap_caps_calloc(1, ble_auth_sizeof(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_lock = xSemaphoreCreateMutex();
     s_q = xQueueCreate(32, sizeof(msg_t));
-    s_jobq = xQueueCreate(1, sizeof(ble_auth_job_t));
+    s_jobq = xQueueCreate(1, sizeof(uint8_t));
+    s_slot = (ble_auth_job_t *)heap_caps_calloc(1, sizeof *s_slot, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_stopped_sem = xSemaphoreCreateBinary();
-    if (!s_L || !s_A || !s_lock || !s_q || !s_jobq || !s_stopped_sem) {
+    if (!s_L || !s_A || !s_lock || !s_q || !s_jobq || !s_slot || !s_stopped_sem) {
         snprintf(s_reason, sizeof s_reason, "out of memory for the link state");
         s_state = ST_FAILED;
         heap_caps_free(s_L);
         heap_caps_free(s_A);
+        heap_caps_free(s_slot);
         s_L = NULL;
         s_A = NULL;
+        s_slot = NULL;
         return -1;
     }
     /* phones are counted for the window at ble_gatt_start; until then it stays closed */
@@ -977,7 +1010,14 @@ void ble_gatt_selftest_json(char *buf, size_t cap)
         if (ble_auth_make_pair(s_A, job.b, job.B) == 0) job.have_pair = 1;
         s_job_done_us = 0;
         const int64_t t1 = esp_timer_get_time();
-        if (xQueueSend(s_jobq, &job, pdMS_TO_TICKS(200)) == pdTRUE) {
+        int posted = -1;
+        for (int i = 0; i < 20 && posted != 0; ++i) {   /* the slot may hold a pairing for up to 200 ms */
+            lock();
+            posted = put_job(&job);
+            unlock();
+            if (posted != 0) vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        if (posted == 0) {
             for (int i = 0; i < 300 && s_job_done_us < t1; ++i) vTaskDelay(pdMS_TO_TICKS(10));
             if (s_job_done_us >= t1) pr_ms = (int)((s_job_done_us - t1 + 500) / 1000);
         }

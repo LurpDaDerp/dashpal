@@ -124,10 +124,24 @@ class Glue(unittest.TestCase):
         self.assertRegex(cfg, r"#define APP_BLE_TASK_PRIORITY 5\b")
         w = function_body(self.src, "static void worker_task(")
         compute = w.index("ble_auth_compute(s_A, job);")
-        self.assertLess(compute, w.index("lock();"))                               # the X25519 outside the lock
-        self.assertLess(w.index("lock();"), w.index("ble_auth_install(s_A, now_ms(), job);"))
+        install = w.index("ble_auth_install(s_A, now_ms(), job);")
+        self.assertRegex(w[:compute], r"(?<!un)lock\(\);[^;]*;\s*if \(have\) \{\s*memcpy\(job, s_slot, sizeof \*job\);\s*"
+                                      r"bc_wipe\(s_slot, sizeof \*s_slot\);\s*s_slot_full = false;\s*\}\s*unlock\(\);")
+        self.assertRegex(w[compute:install], r"(?<!un)lock\(\);\s*$")                # the X25519 outside the lock, install under it
         self.assertIn("ble_auth_make_pair(s_A, pair, pair + 32)", w)
-        self.assertIn("return s_worker_ok && s_jobq && xQueueSend(s_jobq, job, 0) == pdTRUE ? 0 : -1;", self.src)
+        self.assertIn("xQueueReceive(s_jobq, &token, pdMS_TO_TICKS(500))", w)
+
+    def test_the_queue_carries_no_secret(self):
+        """the job (the code, a precomputed private key) waits in a slot the worker wipes; the queue holds a token"""
+        self.assertIn("s_jobq = xQueueCreate(1, sizeof(uint8_t));", self.src)
+        self.assertNotRegex(self.src, r"xQueue(Send|Receive)\(s_jobq, (&?job|s_slot)")
+        put = function_body(self.src, "static int put_job(")
+        self.assertLess(put.index("s_slot_full) return -1;"), put.index("memcpy(s_slot, job, sizeof *s_slot);"))
+        self.assertIn("xQueueSend(s_jobq, &token, 0) != pdTRUE", put)
+        self.assertIn("bc_wipe(s_slot, sizeof *s_slot);", put)                      # a failed send leaves nothing behind
+        self.assertIn("return put_job(job);", function_body(self.src, "static int post_job("))
+        st = function_body(self.src, "void ble_gatt_selftest_json(")
+        self.assertRegex(st, r"(?<!un)lock\(\);\s*posted = put_job\(&job\);\s*unlock\(\);")
 
     def test_the_status_reports_the_host_task_stack(self):
         h = function_body(self.src, "static void host_task(")
