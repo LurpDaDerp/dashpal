@@ -189,7 +189,7 @@ class DmsCore:
         self.last_view_lit = False    # ... its picture inside the brightness limits ...
         self.last_view_cue = False    # ... and a sign of the driver leaving on it (turned away, a fast turn, dropped, eyes closed) ...
         self.last_view_slump = False  # ... of them a dropped head or a closure (a slump's sign, never bounded in the dark)
-        self.nf_turn_only = False     # this absence was judged by a turn alone (no slump sign, no cover, no face rejected) ...
+        self.nf_turn_only = False     # this absence was judged by a turn alone (no slump sign, no face rejected) ...
         self.nf_dark_s = 0.0          # ... and has had no face found in a picture too dark or too bright this long in a row
         self.nf_moving = False        # "moving" for the no-face rules (the phone's known speed) ...
         self.speed_unknown_s = 0.0    # ... the speed unknown this long in a row ...
@@ -646,9 +646,10 @@ class DmsCore:
         # most blind_onset_s before, showed the driver leaving (last_view_cue), or had the face in view
         # blind_cover_seen_s in a picture inside the limits (a covered or knocked camera).  A frame that cannot be judged
         # holds the clock and every absence flag and never ends an absence.  An absence judged by a turn alone (the last
-        # view not facing the road or turning fast, with no dropped head or closure, no cover, and no face found and
-        # rejected since) ends after quality.blind_turn_s in a row of frames with no face in such a picture: a driver who
-        # looked back and faced the road again may not be found again in the dark.  Arming survives FACE_LOST and stream
+        # view not facing the road or turning fast, with no dropped head or closure, and no face found and rejected
+        # since) ends after quality.blind_turn_s in a row of frames with no face in such a picture: a driver who looked
+        # back and faced the road again may not be found again in the dark.  The turn wins over a cover (a lit last
+        # view after blind_cover_seen_s): a palm over the lens shows no turn on the last view, so it stays unbounded.  Arming survives FACE_LOST and stream
         # gaps.
         ss = cfg.timing.single_sample_s
         sl = x.scene_luma
@@ -684,7 +685,8 @@ class DmsCore:
                 recent = math.isfinite(since) and 0.0 <= since <= q.blind_onset_s
                 cover = recent and self.last_view_lit and self.last_view_run_s >= q.blind_cover_seen_s
                 self.nf_judged = x.face or (recent and self.last_view_cue) or cover
-                self.nf_turn_only = self.nf_judged and not x.face and not cover and not self.last_view_slump
+                self.nf_turn_only = (self.nf_judged and not x.face and recent and self.last_view_cue
+                                     and not self.last_view_slump)
             if x.face:
                 self.nf_turn_only = False
             if not x.face and out_of_range and self.nf_turn_only and not self.slump:

@@ -1453,22 +1453,23 @@ def build_no_face_dim_turn() -> Stream:
     return _stream(d)
 
 
-def build_no_face_dim_turn_unfound() -> Stream:
-    """A dim cabin (picture at 15): a shoulder check (the head to 50 degrees in 0.3 s) and the face is lost; the driver
-    faces the road again but no face is found at 14 for 60 s (the detector cannot find the face again in the dark), then
-    the face back at 15."""
-    d = _dim_driver(15.0)
+def build_no_face_dim_turn_unfound(seen: float = 15.0, dark: float = 14.0) -> Stream:
+    """A dim cabin (picture at ``seen`` while the face is tracked): a shoulder check (the head to 50 degrees in 0.3 s)
+    and the face is lost; the driver faces the road again but no face is found at ``dark`` for 60 s (the detector
+    cannot find the face again in the dark), then the face back at ``seen``.  With ``seen`` at 20 or brighter the frames
+    with the face are inside the brightness limits and only the lost ones are too dark."""
+    d = _dim_driver(seen)
     n0 = len(d.frames)
     for k in range(3):
         f = (k + 1) / 3
         d.frame(60.0 * f, 0.0, head=(50.0 * f, 0.0))
-    _luma(d.frames, 15.0, n0)
+    _luma(d.frames, seen, n0)
     n1 = len(d.frames)
     d.lost(60.0)
-    _luma(d.frames, 14.0, n1)
+    _luma(d.frames, dark, n1)
     n2 = len(d.frames)
     d.road(5.0)
-    _luma(d.frames, 15.0, n2)
+    _luma(d.frames, seen, n2)
     return _stream(d)
 
 
@@ -2046,6 +2047,7 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("nf_dim_slump", build_no_face_dim_slump()),
         ("nf_dim_turn_unfound", build_no_face_dim_turn_unfound()),
         ("nf_dim_slump_long", build_no_face_dim_slump(40.0)),
+        ("nf_turn_lit_then_dark", build_no_face_dim_turn_unfound(22.0, 14.0)),
         ("nf_cover_lit", build_no_face_cover(120.0, 3.0)),
         ("nf_cover_dark", build_no_face_cover(15.0, 2.0)),
         ("nf_slump_then_dark", build_no_face_slump_then_dark()),

@@ -1343,6 +1343,25 @@ class TestNoFacePicture(unittest.TestCase):
         after = [g for t, g in clocks if t >= stop[0]]
         self.assertEqual(max(after), 0.0)                       # the absence ended and the dark frames hold it at 0
 
+    def test_a_turn_seen_in_a_lit_frame_then_lost_in_the_dark_stops_after_the_dark_bound(self):
+        """The face tracked in a picture inside the brightness limits (22, 25), a shoulder check, then no face found in
+        a picture too dark (14, 18) for 60 s: the turn on the last view wins over a covered camera, so the alert stops
+        15 s after the loss as when the face's own frames were dark."""
+        for seen, dark in ((22.0, 14.0), (25.0, 18.0)):
+            with self.subTest(seen=seen, dark=dark):
+                s = ps.build_no_face_dim_turn_unfound(seen, dark)
+                _, outs = run(s.frames)
+                lost0 = next(x.t for x in s.frames if not x.face)
+                f = events(outs, "FACE_LOST")
+                self.assertEqual(len(f), 1)
+                self.assertTrue(f[0].audible)
+                self.assertAlmostEqual(f[0].t - lost0, 3.9, delta=0.05)
+                stop = TestNoFace.stops(outs)
+                self.assertEqual(len(stop), 1)
+                self.assertAlmostEqual(stop[0] - lost0, 15.0, delta=0.15)
+                self.assertFalse(any(o.sound for o in outs if o.t >= stop[0]))
+                self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+
     def test_a_slump_in_a_dark_cabin_is_not_bounded(self):
         """The dark bound is for a turn only: a slump out of view in a dim cabin for 40 s escalates at 9 s and its
         absence runs the whole 40 s."""

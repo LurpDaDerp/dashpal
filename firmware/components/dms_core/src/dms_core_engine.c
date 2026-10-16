@@ -727,9 +727,10 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
      * most blind_onset_s before, showed the driver leaving (last_view_cue), or had the face in view
      * blind_cover_seen_s in a picture inside the limits (a covered or knocked camera).  A frame that cannot be judged
      * holds the clock and every absence flag and never ends an absence.  An absence judged by a turn alone (the last
-     * view not facing the road or turning fast, with no dropped head or closure, no cover, and no face found and
-     * rejected since) ends after quality.blind_turn_s in a row of frames with no face in such a picture: a driver who
-     * looked back and faced the road again may not be found again in the dark.  Arming survives FACE_LOST and stream
+     * view not facing the road or turning fast, with no dropped head or closure, and no face found and rejected
+     * since) ends after quality.blind_turn_s in a row of frames with no face in such a picture: a driver who looked
+     * back and faced the road again may not be found again in the dark.  The turn wins over a cover (a lit last
+     * view after blind_cover_seen_s): a palm over the lens shows no turn on the last view, so it stays unbounded.  Arming survives FACE_LOST and stream
      * gaps. */
     const double ss = cfg->timing.single_sample_s;
     const double sl = x->scene_luma;
@@ -769,7 +770,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
             const int recent = isfinite(since) && 0.0 <= since && since <= cfg->quality.blind_onset_s;
             const int cover = recent && c->last_view_lit && c->last_view_run_s >= cfg->quality.blind_cover_seen_s;
             c->nf_judged = x->face || (recent && c->last_view_cue) || cover;
-            c->nf_turn_only = c->nf_judged && !x->face && !cover && !c->last_view_slump;
+            c->nf_turn_only = c->nf_judged && !x->face && recent && c->last_view_cue && !c->last_view_slump;
         }
         if (x->face) c->nf_turn_only = 0;
         if (!x->face && out_of_range && c->nf_turn_only && !c->slump) {
