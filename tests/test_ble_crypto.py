@@ -106,6 +106,8 @@ class Rfc(unittest.TestCase):
         for u in points:
             with self.subTest(u=u.hex()):
                 self.assertIsNone(x25519(k, u))
+                out = ctypes.create_string_buffer(32)
+                self.assertEqual(lib().bc_x25519(out, k, u), -1)          # refused (-2 is kept for an internal error)
 
     def test_hkdf_rfc5869(self):
         self.assertEqual(hkdf(bytes(range(13)), b"\x0b" * 22, bytes(range(0xF0, 0xFA)), 42).hex(),

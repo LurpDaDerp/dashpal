@@ -79,14 +79,15 @@ static void blind_init(blind_t *b, const uint8_t *a, size_t na, const uint8_t *c
 
 /* ---- X25519 -------------------------------------------------------------------------------------- */
 
-/* out = X25519(priv, point) with point given as 32 little-endian bytes (NULL: the base point 9) */
+/* out = X25519(priv, point) with point given as 32 little-endian bytes (NULL: the base point 9): 0; -1 when the point
+ * is refused (low order, or an all-zero result); -2 on an internal error (such as an allocation failure) */
 static int x25519_mul(uint8_t out[32], const uint8_t priv[32], const uint8_t *point)
 {
     mbedtls_ecp_group grp;
     mbedtls_ecp_keypair key;
     mbedtls_ecp_point P, R;
     blind_t bl;
-    int ok = 0;
+    int ok = 0, refused = 0, rc;
     mbedtls_ecp_group_init(&grp);
     mbedtls_ecp_keypair_init(&key);
     mbedtls_ecp_point_init(&P);
@@ -96,16 +97,23 @@ static int x25519_mul(uint8_t out[32], const uint8_t priv[32], const uint8_t *po
     if (mbedtls_ecp_read_key(MBEDTLS_ECP_DP_CURVE25519, &key, priv, 32) != 0) goto done;   /* clamps the scalar */
     if (point) {
         if (mbedtls_ecp_point_read_binary(&grp, &P, point, 32) != 0) goto done;              /* masks bit 255 */
-        if (mbedtls_ecp_check_pubkey(&grp, &P) != 0) goto done;                               /* low-order points */
+        if ((rc = mbedtls_ecp_check_pubkey(&grp, &P)) != 0) {                                 /* low-order points */
+            refused = rc == MBEDTLS_ERR_ECP_INVALID_KEY;                                         /* else: allocation */
+            goto done;
+        }
     } else if (mbedtls_ecp_copy(&P, &grp.G) != 0) {
         goto done;
     }
-    if (mbedtls_ecp_mul(&grp, &R, &key.MBEDTLS_PRIVATE(d), &P, blind_rng, &bl) != 0) goto done;
+    if ((rc = mbedtls_ecp_mul(&grp, &R, &key.MBEDTLS_PRIVATE(d), &P, blind_rng, &bl)) != 0) {
+        refused = rc == MBEDTLS_ERR_ECP_INVALID_KEY;
+        goto done;
+    }
     if (mbedtls_mpi_write_binary_le(&R.MBEDTLS_PRIVATE(X), out, 32) != 0) goto done;
     {
         uint8_t z = 0;   /* an all-zero result: refused */
         for (int i = 0; i < 32; ++i) z = (uint8_t)(z | out[i]);
         ok = z != 0;
+        refused = !ok;
     }
 done:
     mbedtls_ecp_point_free(&R);
@@ -114,7 +122,7 @@ done:
     mbedtls_ecp_group_free(&grp);
     bc_wipe(&bl, sizeof bl);
     if (!ok) bc_wipe(out, 32);
-    return ok ? 0 : -1;
+    return ok ? 0 : refused ? -1 : -2;
 }
 
 int bc_x25519_public(const uint8_t priv[32], uint8_t pub[32]) { return x25519_mul(pub, priv, NULL); }

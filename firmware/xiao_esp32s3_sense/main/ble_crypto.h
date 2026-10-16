@@ -21,10 +21,11 @@ typedef void (*bc_rand_fn)(void *u, uint8_t *out, size_t n);
 /* X25519 key pair: priv = 32 random bytes from rand (used as the scalar, clamped as RFC 7748 says), pub = X25519(priv, 9).
  * 0, or -1 on an internal error. */
 int bc_x25519_keypair(bc_rand_fn rand, void *rand_user, uint8_t priv[32], uint8_t pub[32]);
-/* the public key of a given scalar: 0 / -1 */
+/* the public key of a given scalar: 0, or a negative value on an internal error */
 int bc_x25519_public(const uint8_t priv[32], uint8_t pub[32]);
-/* out = X25519(priv, peer): 0, or -1 when the result would be all zero (a low-order peer point) or on an error.
- * The peer's bit 255 is ignored (RFC 7748). */
+/* out = X25519(priv, peer): 0; -1 when the peer's key is refused (a low-order point, or an all-zero result); -2 on an
+ * internal error (such as an allocation failure), which says nothing about the peer's key.  The peer's bit 255 is
+ * ignored (RFC 7748). */
 int bc_x25519(uint8_t out[32], const uint8_t priv[32], const uint8_t peer[32]);
 
 void bc_sha256(const uint8_t *in, size_t n, uint8_t out[32]);

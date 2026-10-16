@@ -1064,6 +1064,41 @@ class Worker(Base):
         cam.write(1, fin)
         self.assertEqual(cam.verdict(1), "R_OK")
 
+    def test_our_own_failure_is_not_a_wrong_code(self):
+        cam = Cam(worker=True)
+        cam.connect(1)
+        a = dp.Phone(Rng(1))
+        cam.write(1, a.pair_req(S, MAC, cam.info(1)["nc"]).req)
+        job = cam.jobs[-1]
+        job.ok = -2                                                     # the dashcam's X25519 or HKDF failed (an mbedTLS error)
+        cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(job))
+        self.assertEqual(cam.verdict(1), "R_NOT_NOW")                  # not R_WRONG_CODE: the phone's code was right
+        self.assertEqual((cam.stats().auth_fail, cam.state(1), cam.claim()), (0, "none", 1))
+        cam.at(cam.t + 2000)
+        self.assertEqual(cam.terms(1), [])                             # not condemned
+        p = a.pair_req(S, MAC, cam.info(1)["nc"])                      # it asks again within its claim
+        cam.write(1, p.req)
+        j = cam.jobs[-1]
+        cam.L.ble_auth_compute(cam.auth, ctypes.byref(j))
+        self.assertEqual(j.ok, 1)
+        cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(j))
+        cam.write(1, a.pair_fin(p, cam.read(1)))
+        self.assertEqual(cam.verdict(1), "R_OK")
+
+    def test_a_refused_phone_key_is_a_wrong_code(self):
+        cam = Cam(worker=True)
+        cam.connect(1)
+        a = dp.Phone(Rng(1))
+        cam.write(1, a.pair_req(S, MAC, cam.info(1)["nc"]).req)
+        job = cam.jobs[-1]
+        job.req[34:66] = (U8 * 32)()                                   # an all-zero phone key: a low-order point
+        cam.L.ble_auth_compute(cam.auth, ctypes.byref(job))
+        self.assertEqual(job.ok, -1)
+        cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(job))
+        self.assertEqual((cam.verdict(1), cam.stats().auth_fail), ("R_WRONG_CODE", 1))
+        cam.at(cam.t + 1000)
+        self.assertEqual(cam.terms(1), [(1, "code")])
+
     def test_a_precomputed_pair_is_used_once(self):
         cam = Cam(worker=True)
         self.assertEqual(cam.L.ble_auth_wants_pair(cam.auth, cam.t), 1)

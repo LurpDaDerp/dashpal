@@ -223,13 +223,18 @@ from the holder never moves it); the read value is `[0x00]` until the dashcam's 
 ```
 b, B   = the dashcam's key pair for this request (precomputed while the window is open; used once)
 Nd     = 16 random bytes
-Z      = X25519(b, A)                    (all zero: R_WRONG_CODE, condemned)
+Z      = X25519(b, A)                    (A refused, a low-order point or an all-zero Z: R_WRONG_CODE, condemned)
 T_pair = SHA-256("DPv2 pair" || mac || Nc || id_p || prev_id || prev_proof || A || Np || B || Nd)
 OKM    = HKDF-SHA-256(salt = code, IKM = Z, info = T_pair, L = 64)
 K_pair = OKM[0..32], k_conf = OKM[32..64]
 proof_d = HMAC(k_conf, "DPv2 dashcam" || T_pair)[0..16]
 proof_p = HMAC(k_conf, "DPv2 phone"   || T_pair)[0..16]
 ```
+
+When the dashcam cannot compute its answer itself (its worker is busy, or its own key pair, X25519 or
+HKDF fails on an internal error such as memory), the RESULT is R_NOT_NOW: nothing is counted, the
+connection is not condemned and keeps the claim to its end, so the phone reads INFO again (a new
+`Nc`) and sends a new PAIR_REQ.
 
 `Nc` here is the one the tag was checked against (the phone's, read before its request). The phone
 checks `proof_d` (a wrong one: it disconnects and stores nothing), then writes **PAIR_FIN** (18 bytes)

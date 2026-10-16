@@ -52,7 +52,7 @@ typedef struct {
     uint8_t req[BLE_AUTH_PAIR_REQ_LEN];
     uint8_t have_pair;            /* b, B: the precomputed key pair (else computed in the job) */
     uint8_t b[32], B[32];
-    int8_t ok;                    /* 1 done, -1 refused (an all-zero shared secret) or failed */
+    int8_t ok;                    /* 1 done, -1 the phone's key refused (an all-zero shared secret), -2 our own failure */
     uint8_t nd[16], proof_d[16], proof_p[16], k_pair[32];
 } ble_auth_job_t;
 
@@ -156,7 +156,7 @@ void ble_auth_pair_tag(const uint8_t code[16], const uint8_t mac[6], const uint8
 /* prev_proof = HMAC(k_pair, "DPv2 replace" || mac || nc || id_p)[0..16] */
 void ble_auth_prev_proof(const uint8_t k_pair[32], const uint8_t mac[6], const uint8_t nc[16], const uint8_t id_p[8], uint8_t out[16]);
 /* the dashcam's side of a pairing, with its key pair (b, B = X25519(b, 9)): Z = X25519(b, A), T_pair, K_pair, k_conf,
- * proof_d, proof_p.  0, or -1 (an all-zero Z) */
+ * proof_d, proof_p.  0, -1 (the phone's key refused: an all-zero Z) or -2 (an internal error) */
 int ble_auth_pair_keys(const uint8_t code[16], const uint8_t mac[6], const uint8_t nc[16], const uint8_t *req, const uint8_t b[32],
                        const uint8_t B[32], const uint8_t nd[16], uint8_t Z[32], uint8_t t_pair[32], uint8_t k_pair[32], uint8_t k_conf[32],
                        uint8_t proof_d[16], uint8_t proof_p[16]);

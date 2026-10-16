@@ -334,7 +334,8 @@ int ble_auth_pair_keys(const uint8_t code[16], const uint8_t mac[6], const uint8
                        const uint8_t B[32], const uint8_t nd[16], uint8_t Z[32], uint8_t t_pair[32], uint8_t k_pair[32], uint8_t k_conf[32],
                        uint8_t proof_d[16], uint8_t proof_p[16])
 {
-    if (bc_x25519(Z, b, req + 34) != 0) return -1;   /* an all-zero shared secret: refused */
+    const int zr = bc_x25519(Z, b, req + 34);
+    if (zr) return zr == -1 ? -1 : -2;   /* -1: the phone's key refused (an all-zero Z); -2: our own failure */
     cat_t c = {{0}, 0};
     cat_str(&c, "DPv2 pair");
     cat(&c, mac, 6);
@@ -348,7 +349,7 @@ int ble_auth_pair_keys(const uint8_t code[16], const uint8_t mac[6], const uint8
     memcpy(k_pair, okm, 32);
     memcpy(k_conf, okm + 32, 32);
     bc_wipe(okm, sizeof okm);
-    if (rc) return -1;
+    if (rc) return -2;
     proofs(k_conf, 32, t_pair, proof_d, proof_p);
     return 0;
 }
@@ -634,12 +635,14 @@ static void pair_req(ble_auth_t *A, uint32_t now, alink_t *k, uint16_t mtu, cons
 void ble_auth_compute(const ble_auth_t *A, ble_auth_job_t *job)
 {
     uint8_t Z[32], t[32], kc[32];
-    job->ok = -1;
+    job->ok = -2;   /* our own failure until the keys are made */
     if (!job->have_pair && bc_x25519_keypair(A->cfg.rand, A->cfg.rand_user, job->b, job->B) != 0) goto done;
     rnd(A, job->nd, sizeof job->nd);
-    if (ble_auth_pair_keys(job->code, job->mac, job->nc, job->req, job->b, job->B, job->nd, Z, t, job->k_pair, kc, job->proof_d,
-                           job->proof_p) == 0)
-        job->ok = 1;
+    {
+        const int rc = ble_auth_pair_keys(job->code, job->mac, job->nc, job->req, job->b, job->B, job->nd, Z, t, job->k_pair, kc,
+                                          job->proof_d, job->proof_p);
+        job->ok = (int8_t)(rc == 0 ? 1 : rc == -1 ? -1 : -2);
+    }
 done:
     bc_wipe(job->b, sizeof job->b);
     bc_wipe(job->code, sizeof job->code);
@@ -652,12 +655,16 @@ void ble_auth_install(ble_auth_t *A, uint32_t now, ble_auth_job_t *job)
 {
     alink_t *k = find(A, job->conn);
     if (k && k->state == BLE_AUTH_ST_PAIR_COMPUTING && k->gen == job->gen) {
-        if (job->ok != 1) {   /* an all-zero shared secret: a bad public key */
+        if (job->ok == -1) {   /* an all-zero shared secret: a bad public key */
             A->st.auth_fail++;
             k->state = BLE_AUTH_ST_NONE;
             wipe_pairing(k);
             result(k, BLE_AUTH_R_WRONG_CODE);
             ble_link_condemn(A->L, now, k->conn, BLE_TERM_CODE);
+        } else if (job->ok != 1) {   /* our own computation failed: says nothing of the phone; it may ask again in its claim */
+            k->state = BLE_AUTH_ST_NONE;
+            wipe_pairing(k);
+            result(k, BLE_AUTH_R_NOT_NOW);
         } else {
             memcpy(k->p_kpair, job->k_pair, 32);
             memcpy(k->p_proof_p, job->proof_p, 16);
