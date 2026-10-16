@@ -290,8 +290,10 @@ iOS state-restoration relaunch with the connection kept simply runs the session 
 
 A condemned connection: 1 s after its verdict (meanwhile every AUTH write answers R_NOT_NOW). The
 claim holder: its claim's fixed end. A connection made while the window was open: 30 s after
-connecting while the window stays open. Any other: 5 s after connecting, or 10 s once a SESSION_REQ
-was accepted, and 10 s after a stored pairing.
+connecting while that window stays open. Any other, and one whose window has closed (closed by its
+time, by another phone's pairing or by a command): 5 s after connecting, or 10 s after connecting
+once a SESSION_REQ was accepted, and 10 s after a stored pairing (from the pairing); a deadline
+already passed when the window closes ends the connection at the link's next tick (within 50 ms).
 
 ## 3. Framing
 

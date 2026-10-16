@@ -1025,6 +1025,21 @@ class Deadlines(Base):
         cam.at(35_000)                                                 # the window closed: back to 5 s from connecting
         self.assertEqual(cam.terms(2), [(2, "auth")])
 
+    def test_another_phone_pairing_ends_the_30s_of_a_link_in_the_window(self):
+        cam = Cam()
+        cam.connect(2)                                                 # phone B, inside the window
+        cam.connect(1)
+        cam.at(8000)
+        self.assertEqual(cam.terms(), [])
+        self.assertEqual(pair(cam, 1, dp.Phone(Rng(1))), "R_OK")      # phone A pairs: the window closes
+        self.assertFalse(cam.window())
+        cam.at(8000)
+        self.assertEqual(cam.terms(), [(2, "auth")])                   # B is past connect + 5 s: cut now, not at 30 s
+        cam.at(17_999)
+        self.assertEqual(cam.terms(1), [])                             # A: 10 s from its pairing
+        cam.at(18_000)
+        self.assertEqual(cam.terms(1), [(1, "auth")])
+
 
 class Worker(Base):
     def test_results_for_a_gone_link_or_an_older_request_are_discarded(self):

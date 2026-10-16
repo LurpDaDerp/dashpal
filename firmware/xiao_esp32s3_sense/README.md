@@ -314,8 +314,10 @@ hears any phone that pairs.  At most 4 phones stay paired (the oldest one not co
 for a new one), 2 can be connected at once; `ble unpair` (which beeps) or 10 presses of BOOT forget
 them all.  Every connection proves the phone's key on both sides and every message is encrypted,
 authenticated and numbered (AES-128-GCM, keys new for each connection); a link that has not proven
-it is disconnected 5 s after it connected (10 s once it asked for the proof or just paired, 30 s
-while the pairing window it connected in stays open), 1 s after a wrong code or proof on it.
+it is disconnected 5 s after it connected (10 s after connecting once it asked for the proof, 10 s
+after it pairs, 30 s after connecting while the pairing window it connected in stays open; once that
+window closes the 5 s or 10 s rule applies again, at once if its time has passed), 1 s after a wrong
+code or proof on it.
 `ble selftest` checks the board's cryptography against published values and times one key exchange
 and one pairing answer.  While a paired phone is connected, with or without a drive and
 with RoadWise in front or in the background, it plays every alert, critical ones (eyes closed, no
