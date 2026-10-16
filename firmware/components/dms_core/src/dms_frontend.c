@@ -139,6 +139,9 @@ static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
      * "certainly open"): the caller sets it after this call when an eye model provides it */
     out->closed_p_r = out->closed_p_l = NAN;
     out->phone_handheld = NAN;
+    /* nor is the whole-frame luma: a zeroed context would read "dark" and hold every absence; NaN reads "unknown"
+     * (the too-dark / too-bright test off) until the caller sets it after this call */
+    out->scene_luma = NAN;
     if (!context) {
         out->brightness = out->sharpness = NAN;
         out->speed_kmh = out->yaw_rate_dps = out->local_min = NAN;

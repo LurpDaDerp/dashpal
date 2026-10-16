@@ -57,7 +57,7 @@ void dms_core_reset(dms_core_t *c)
     reset_gaze(c);
     c->last_face_t = NAN;
     c->last_face_head_yaw = c->last_face_head_pitch = NAN;
-    c->yaw_ema = NAN;
+    c->yaw_ema = c->pitch_ema = NAN;
     for (int k = 0; k < 4; ++k) c->ref_face[k] = NAN;
     c->other_since = NAN;
     dms_ring_init(&c->head_r, DMS_CAP_HEAD_SPEED);
@@ -66,13 +66,21 @@ void dms_core_reset(dms_core_t *c)
     c->limited_emitted = 0;
     c->monitored_run = 0.0;
     c->face_seen_s = c->face_gone_s = c->face_back_s = 0.0;
+    c->lost_prev = 0;
     c->face_lost_armed = 0;
     c->face_lost_logged = c->face_lost_logged_audible = 0;
     c->slump = c->slump_logged = 0;
-    c->last_face_closed = 0;
+    c->nf_judged = 0;
+    c->last_face_closure_s = 0.0;
+    c->last_view_t = NAN;
+    c->last_view_run_s = 0.0;
+    c->last_view_lit = c->last_view_cue = 0;
     c->nf_moving = 0;
     c->speed_unknown_s = 0.0;
     c->moving_s = 0.0;
+    c->move_start_t = NAN;
+    c->move_readings = 0;
+    c->move_last_kmh = NAN;
     c->absent_s = 0.0;
     c->absent_moving = 0;
     c->last_handheld_t = -1e9;
@@ -152,6 +160,13 @@ void dms_core_summary(const dms_core_t *c, dms_summary_t *out)
 }
 
 /* ------------------------------------------------------------------ helpers */
+/* engine._end_absence: the no-face rule's absence ends (the clock and every absence flag) */
+static void end_absence(dms_core_t *c)
+{
+    c->face_gone_s = c->face_back_s = 0.0;
+    c->face_lost_logged = c->face_lost_logged_audible = c->slump = c->slump_logged = c->nf_judged = 0;
+}
+
 static void median_push(dms_core_t *c, double t, double yaw, double pitch, double *gy, double *gp)
 {
     const double window = c->cfg.smoothing.median_window_s, max_n = c->cfg.smoothing.median_max_samples;
@@ -334,8 +349,9 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     if (face) {
         double a = dms_py_min(1.0, dt / 20.0);
         c->yaw_ema = !isfinite(c->yaw_ema) ? x->head_yaw : c->yaw_ema + a * (x->head_yaw - c->yaw_ema);
+        c->pitch_ema = !isfinite(c->pitch_ema) ? x->head_pitch : c->pitch_ema + a * (x->head_pitch - c->pitch_ema);
     }
-    int quality;
+    int quality, yaw_ok = 0;
     if (!face || !(x->det_score >= cfg->quality.min_detector_score) || !(x->in_frame >= cfg->quality.lost_in_frame_fraction)) {
         quality = DMS_Q_LOST;
     } else {
@@ -345,10 +361,10 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
                        !(cfg->quality.min_sharpness > 0.0 && x->sharpness < cfg->quality.min_sharpness);
         /* an off-axis mount (the driver's usual yaw past max - rel) tracks up to offaxis_head_yaw_deg */
         double usual = isfinite(cs->head_yaw) ? cs->head_yaw : c->yaw_ema;
-        int yaw_ok = fabs(x->head_yaw) <= cfg->quality.max_head_yaw_deg ||
-                     (fabs(x->head_yaw) <= cfg->quality.offaxis_head_yaw_deg &&
-                      fabs(usual) >= cfg->quality.offaxis_min_usual_deg &&
-                      fabs(x->head_yaw - usual) <= cfg->quality.offaxis_rel_deg);
+        yaw_ok = fabs(x->head_yaw) <= cfg->quality.max_head_yaw_deg ||
+                 (fabs(x->head_yaw) <= cfg->quality.offaxis_head_yaw_deg &&
+                  fabs(usual) >= cfg->quality.offaxis_min_usual_deg &&
+                  fabs(x->head_yaw - usual) <= cfg->quality.offaxis_rel_deg);
         quality = yaw_ok && eyes_ok && gaze_ok && light_ok && x->in_frame >= cfg->quality.min_in_frame_fraction ? DMS_Q_TRACKING
                                                                                                              : DMS_Q_HEAD_ONLY;
     }
@@ -415,8 +431,21 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     out->closure_s = eye_closure_s;
     out->look_down = look_down;
     out->eyes_lowered = eye_lowered;
-    if (quality != DMS_Q_LOST) c->last_face_closed = eye_closed;
-
+    /* the no-face rule's view of a frame with the face in view: a return frame (facing the road - the quality step's
+     * camera-relative yaw test and under lost_turn_yaw_deg from the usual yaw - the eyes not closed, and not HEAD_ONLY
+     * with the head nod_drop_deg below the usual pitch) and the cue of a driver leaving.  The usual pose is the head
+     * centre, or before one the slow averages yaw_ema / pitch_ema. */
+    int nf_return = 0, nf_cue = 0;
+    if (quality != DMS_Q_LOST) {
+        const double nf_ry = isfinite(head_rel_yaw) ? head_rel_yaw : x->head_yaw - c->yaw_ema;
+        const double nf_rp = isfinite(head_rel_pitch) ? head_rel_pitch : x->head_pitch - c->pitch_ema;
+        const int facing = yaw_ok && isfinite(nf_ry) && fabs(nf_ry) < cfg->quality.lost_turn_yaw_deg;
+        const int dropped = isfinite(nf_rp) && nf_rp <= -cfg->drowsiness.nod_drop_deg;
+        nf_return = facing && !eye_closed && !(quality == DMS_Q_HEAD_ONLY && dropped);
+        nf_cue = !facing || head_speed >= cfg->quality.lost_turn_speed_dps || dropped ||
+                 (quality == DMS_Q_TRACKING && eye_closed && eye_closure_s >= cfg->quality.slump_closure_s);
+        c->last_face_closure_s = eye_closed ? eye_closure_s : 0.0;
+    }
 
     /* --- gaze pipeline */
     int mode = DMS_G_NONE, fresh = 0;
@@ -629,71 +658,134 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         }
     }
 
-    /* --- "moving" for the no-face rules: started by a known speed >= stationary_kmh, ended by a known stop
-     * (ctx->stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it.  With no
-     * live phone (phone_live 0: none linked, a disconnect, or its updates past their lease) it ends at once and
-     * cannot start, whatever speed the context still holds, so nothing out of view sounds after the phone is gone
-     * (the no-face alert, FACE_LOST's audible flag, the slump escalation).  NaN: no phone link known, the speed
-     * alone decides. */
+    /* --- "moving" for the no-face rules: started once a known speed >= stationary_kmh has held
+     * alerts.no_face_move_hold_s with alerts.no_face_move_readings different values, or no_face_move_hold_max_s
+     * whatever the values (a GPS spike of one or two fixes, which the phone re-sends and the dashcam holds while the
+     * STATE is fresh, never starts it); ended by a known stop (ctx->stopped) or the speed unknown for
+     * alerts.no_face_unknown_s.  An assumed speed never starts it.  With no live phone (phone_live 0: none linked, a
+     * disconnect, or the phone's STATE past its TTL) it ends at once and cannot start, whatever speed the context
+     * still holds, so nothing out of view sounds after the phone is gone (the no-face alert, FACE_LOST's audible
+     * flag, the slump escalation).  NaN: no phone link known, the speed alone decides.  Every path that ends it
+     * also resets the start hold. */
     const int phone_gone = isfinite(x->phone_live) && x->phone_live < 0.5;
     if (gap || phone_gone) {
         c->nf_moving = 0;
         c->speed_unknown_s = 0.0;
+        c->move_start_t = NAN;
+        c->move_readings = 0;
     }
     if (phone_gone) {
         /* nothing: not moving */
     } else if (ctx->speed_known) {
         c->speed_unknown_s = 0.0;
-        if (!ctx->stationary)
-            c->nf_moving = 1;
-        else if (ctx->stopped)
-            c->nf_moving = 0;
+        if (!ctx->stationary) {
+            if (!c->nf_moving) {
+                if (!isfinite(c->move_start_t)) {
+                    c->move_start_t = t;
+                    c->move_readings = 1;
+                } else if (x->speed_kmh != c->move_last_kmh) {
+                    c->move_readings++;   /* a new STATE value is a new reading */
+                }
+                const double held = t - c->move_start_t;
+                if ((held >= cfg->alerts.no_face_move_hold_s && (double)c->move_readings >= cfg->alerts.no_face_move_readings) ||
+                    held >= cfg->alerts.no_face_move_hold_max_s) {
+                    c->nf_moving = 1;
+                    c->move_start_t = NAN;
+                    c->move_readings = 0;
+                }
+            }
+        } else {
+            c->move_start_t = NAN;
+            c->move_readings = 0;
+            if (ctx->stopped) c->nf_moving = 0;
+        }
     } else {
+        c->move_start_t = NAN;
+        c->move_readings = 0;
         c->speed_unknown_s += dt;
         if (c->speed_unknown_s >= cfg->alerts.no_face_unknown_s) c->nf_moving = 0;
     }
+    c->move_last_kmh = x->speed_kmh;
     if (c->nf_moving) c->moving_s += dt;
     const int moving = c->nf_moving;
 
-    /* --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked or
-     * aimed wrong).  It sounds only while moving (the phone's speed).  An absence ends once the face has been
-     * back face_back_s; until then face_gone_s is frozen.  Arming survives FACE_LOST and stream gaps.  The first
-     * missing frame proves at most timing.single_sample_s, as for a glance. */
+    /* --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked, covered
+     * or aimed wrong).  It sounds only while moving (the phone's speed).
+     * The absence clock face_gone_s: a counted frame out of view adds its dt (the first of a run at most
+     * timing.single_sample_s - a slow device cannot time a gap from one frame - also after a stream gap or a frame
+     * that cannot be judged).  Until it reaches face_lost_s, each return frame takes off quality.face_drain_rate x
+     * min(dt, single_sample_s) (0 by default: the clock then holds on a return, as on any frame in view).  The absence
+     * ends when the clock is back at 0 or after quality.face_back_s of return frames in a row; any other frame with
+     * the face in view (turned away, slumped, eyes closed) holds the clock and breaks a return.
+     * A frame with no face found in a picture too dark or too bright (scene_luma outside blind_luma_lo..hi) cannot be
+     * judged, unless the absence is judged: a face was found and rejected during it, or the last frame in view, at
+     * most blind_onset_s before, showed the driver leaving (last_view_cue), or had the face in view
+     * blind_cover_seen_s in a picture inside the limits (a covered or knocked camera).  A frame that cannot be judged
+     * holds the clock and every absence flag and never ends an absence.  Arming survives FACE_LOST and stream gaps. */
     const double ss = cfg->timing.single_sample_s;
+    const double sl = x->scene_luma;
+    const int out_of_range = isfinite(sl) && (sl < cfg->quality.blind_luma_lo || sl > cfg->quality.blind_luma_hi);
     if (gap) {
-        c->face_seen_s = c->face_gone_s = c->face_back_s = 0.0;
-        c->face_lost_logged = c->face_lost_logged_audible = c->slump = c->slump_logged = 0;
+        c->face_seen_s = 0.0;
+        c->lost_prev = 0;
+        c->last_view_t = NAN;
+        end_absence(c);
     }
     if (quality != DMS_Q_LOST) {
+        c->lost_prev = 0;
         c->face_seen_s += dt;
         if (c->face_seen_s >= cfg->quality.face_lost_arm_s) c->face_lost_armed = 1;
+        c->last_view_t = t;
+        c->last_view_run_s = c->face_seen_s;
+        c->last_view_lit = !out_of_range;
+        c->last_view_cue = nf_cue;
         if (c->face_gone_s > 0.0) {
-            c->face_back_s += c->face_back_s == 0.0 ? dms_py_min(dt, ss) : dt;
-            if (c->face_back_s >= cfg->quality.face_back_s) {
-                c->face_gone_s = c->face_back_s = 0.0;
-                c->face_lost_logged = c->face_lost_logged_audible = c->slump = c->slump_logged = 0;
+            if (nf_return) {
+                const double step = dms_py_min(dt, ss);
+                c->face_back_s += c->face_back_s == 0.0 ? step : dt;
+                if (c->face_gone_s < cfg->quality.face_lost_s)
+                    c->face_gone_s = dms_py_max(0.0, c->face_gone_s - cfg->quality.face_drain_rate * step);
+                if (c->face_gone_s == 0.0 || c->face_back_s >= cfg->quality.face_back_s) end_absence(c);
+            } else {
+                c->face_back_s = 0.0;
             }
+        } else {
+            c->nf_judged = 0;   /* no absence runs */
         }
     } else {
-        if (c->face_gone_s == 0.0) {   /* a new absence: the slump signature, from the last in-view frame */
-            const double ly = c->last_face_head_yaw, lp = c->last_face_head_pitch;
-            c->slump = isfinite(c->last_face_t) && t - c->last_face_t <= cfg->quality.lost_turn_window_s &&
-                       (c->last_face_closed ||
-                        (isfinite(lp) && lp <= -cfg->drowsiness.nod_drop_deg &&
-                         !(isfinite(ly) && fabs(ly) >= cfg->quality.lost_turn_yaw_deg)));
+        if (!c->nf_judged) {
+            const double since = t - c->last_view_t;
+            const int recent = isfinite(since) && 0.0 <= since && since <= cfg->quality.blind_onset_s;
+            c->nf_judged = x->face || (recent && c->last_view_cue) ||
+                           (recent && c->last_view_lit && c->last_view_run_s >= cfg->quality.blind_cover_seen_s);
         }
-        const int first = c->face_seen_s > 0.0;
-        c->face_seen_s = c->face_back_s = 0.0;
-        c->face_gone_s += first ? dms_py_min(dt, ss) : dt;
-        if (c->moving_s >= cfg->quality.face_unseen_arm_s) c->face_lost_armed = 1;
+        if (!x->face && out_of_range && !c->nf_judged) {
+            /* cannot be judged: the clock and every absence flag hold */
+            c->face_seen_s = c->face_back_s = 0.0;
+            c->lost_prev = 0;
+        } else {
+            if (c->face_gone_s == 0.0) {   /* a new absence: the slump signature, from the last in-view frame */
+                const double ly = c->last_face_head_yaw, lp = c->last_face_head_pitch;
+                c->slump = isfinite(c->last_face_t) && 0.0 <= t - c->last_face_t && t - c->last_face_t <= cfg->quality.lost_turn_window_s &&
+                           (c->last_face_closure_s >= cfg->quality.slump_closure_s ||
+                            (isfinite(lp) && lp <= -cfg->drowsiness.nod_drop_deg &&
+                             !(isfinite(ly) && fabs(ly) >= cfg->quality.lost_turn_yaw_deg)));
+            }
+            const int first = !c->lost_prev;
+            c->lost_prev = 1;
+            c->face_seen_s = c->face_back_s = 0.0;
+            c->face_gone_s += first ? dms_py_min(dt, ss) : dt;
+            if (c->moving_s >= cfg->quality.face_unseen_arm_s) c->face_lost_armed = 1;
+        }
+        /* FACE_LOST and the slump escalation go by the clock as it stands (held on a frame that cannot be judged),
+         * so the logged events follow the sound when the car starts moving in a picture too dark to judge */
         if (c->face_lost_armed && c->face_gone_s >= cfg->quality.face_lost_s &&
             (!c->face_lost_logged || (moving && !c->face_lost_logged_audible))) {
             c->face_lost_logged = 1;
             c->face_lost_logged_audible = c->face_lost_logged_audible || moving;
             dms_ev_push(ev, DMS_EV_FACE_LOST, t, t - c->face_gone_s, c->face_gone_s, "", moving, 0);
         }
-        if (c->slump && moving && c->face_lost_armed && !c->slump_logged &&
-            c->face_gone_s >= cfg->quality.face_lost_s + cfg->distraction.unresponsive_s) {
+        if (c->slump && moving && c->face_lost_armed && !c->slump_logged && c->face_gone_s >= cfg->quality.slump_escalate_s) {
             /* a slump out of view at speed: the no-response critical, as D4 after a warning would give */
             c->slump_logged = 1;
             dms_ev_push(ev, DMS_EV_UNRESPONSIVE, t, t - c->face_gone_s, c->face_gone_s, "no_return", 1, 1);

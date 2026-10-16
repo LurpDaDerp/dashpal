@@ -165,9 +165,16 @@ class TestHostBackend(unittest.TestCase):
         back = self.HostBackend(1.1614, width=800, height=800)
         # the image-quality statistics main.cpp feeds the engine: a mid-grey frame reads ~128 (RGB565 truncation), flat
         grey = hp.rgb_to_rgb565_be(np.full((800, 800, 3), 130, np.uint8))
-        luma, sharp = back.image_quality(grey, z["landmarks"][0].astype(np.float32))
+        luma, sharp, scene = back.image_quality(grey, z["landmarks"][0].astype(np.float32))
         self.assertAlmostEqual(luma, 128.0, delta=2.0)
         self.assertAlmostEqual(sharp, 0.0, delta=1e-3)
+        self.assertAlmostEqual(scene, luma, delta=1e-3)                  # the whole frame's luma (flat: the same)
+        half = np.full((800, 800, 3), 130, np.uint8)
+        half[:, :400] = 10                                               # the face box (centre) half dark: the whole frame
+        luma2, _, scene2 = back.image_quality(hp.rgb_to_rgb565_be(half), z["landmarks"][0].astype(np.float32))
+        self.assertAlmostEqual(scene2, 0.5 * (luma + back.image_quality(hp.rgb_to_rgb565_be(np.full((800, 800, 3), 10, np.uint8)), None)[0]),
+                               delta=2.0)
+        self.assertEqual(back.image_quality(grey, None)[2], back.image_quality(grey, None)[0])   # no face: the same statistic
         lines = []
         for k in range(len(z["landmarks"])):
             lm = z["landmarks"][k].astype(np.float32)

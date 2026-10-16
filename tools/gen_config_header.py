@@ -200,6 +200,13 @@ def emit_source(cfg: DmsConfig) -> str:
           "    int circles = 0;",
           "    for (int i = 0; i < cfg->n_zones; ++i) if (cfg->zones[i].shape == DMS_SHAPE_CIRCLE) circles++;",
           "    if (circles != 1) return \"exactly one circle zone (the road centre) is required\";",
+          "    if (!(cfg->quality.face_drain_rate >= 0.0)) return \"quality.face_drain_rate must be >= 0\";",
+          "    if (!(cfg->quality.face_lost_s <= cfg->quality.slump_escalate_s)) return \"quality: need face_lost_s <= slump_escalate_s\";",
+          "    if (!(cfg->quality.blind_luma_lo < cfg->quality.blind_luma_hi)) return \"quality: need blind_luma_lo < blind_luma_hi\";",
+          "    if (!(cfg->quality.blind_onset_s > 0.0 && cfg->quality.blind_cover_seen_s >= 0.0))",
+          "        return \"quality: need blind_onset_s > 0 and blind_cover_seen_s >= 0\";",
+          "    if (!(cfg->alerts.no_face_move_hold_s >= 0.0 && cfg->alerts.no_face_move_readings >= 1.0 && cfg->alerts.no_face_move_hold_max_s >= cfg->alerts.no_face_move_hold_s))",
+          "        return \"alerts: need no_face_move_hold_s >= 0, no_face_move_readings >= 1 and no_face_move_hold_max_s >= no_face_move_hold_s\";",
           "    return 0;", "}", "",
           "const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {"]
     for e in EventType:

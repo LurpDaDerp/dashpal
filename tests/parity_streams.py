@@ -1002,12 +1002,12 @@ def build_no_face_flap() -> Stream:
 
 def build_no_face_speed_valid_blips() -> Stream:
     """An absence at 60 km/h with a single frame without a speed every 2.5 s (speed_valid dropped for one STATE),
-    then 4 s without a speed, then 60 again."""
+    then 4 s without a speed, then 60 again for 9 s (one value: "moving" again after 6 s)."""
     d = calibrated_driver(fps=10)
     for k in range(200):
         d.frame(face=False, speed=math.nan if k % 25 == 12 else 60.0)
     d.lost(4.0, speed=math.nan)
-    d.lost(6.0, speed=60.0)
+    d.lost(9.0, speed=60.0)
     d.road(3.0)
     return _stream(d)
 
@@ -1149,6 +1149,475 @@ def build_glance_gone_phone_dropped() -> Stream:
         x.phone_live = 1.0 if x.t < t0 + 2.0 else 0.0
         if x.t >= t0 + 2.0:
             x.speed_kmh = math.nan
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ no face: what counts as an absence (tests/test_engine.py
+# TestNoFaceAbsence); the engine's defaults unless a builder says otherwise
+def drain_cfg(rate: float = 2.0) -> DmsConfig:
+    """quality.face_drain_rate on (off by default): each return frame takes off rate x its time."""
+    cfg = DmsConfig()
+    cfg.quality.face_drain_rate = rate
+    return cfg
+
+
+def _luma(frames: list[FrameInput], value: float, start: int = 0, end: int | None = None) -> None:
+    """The whole frame's mean luma (scene_luma) on frames[start:end]."""
+    for x in frames[start:end]:
+        x.scene_luma = value
+
+
+def _seconds(d: Driver, seconds: float) -> int:
+    return int(round(seconds * d.fps))
+
+
+def uncalibrated_driver(fps: float = 10.0, speed: float = 15.0, seed: int = 91, **kw) -> Driver:
+    """A driver who is never calibrated (15 km/h: the calibration learns from 20 km/h, the no-face rule's "moving"
+    from 10): 10 s facing the road arms the no-face rule and starts "moving" (one speed value: 6 s)."""
+    d = Driver(fps=fps, speed=speed, seed=seed, noise=0.0, blinks=False, **kw)
+    d.road(10.0)
+    return d
+
+
+def _driver(calibrated: bool, speed: float = 80.0, fps: float = 10.0) -> Driver:
+    return calibrated_driver(fps=fps, speed=speed) if calibrated else uncalibrated_driver(fps=fps)
+
+
+def _profile(d: Driver, seconds: float, **kw) -> None:
+    """The face in view as a profile turned away: camera yaw 60 (past max_head_yaw_deg), 48 from the usual yaw."""
+    d.hold(seconds, yaw_p=-60.0, head=(-48.0, 0.0), **kw)
+
+
+def build_no_face_shoulder_checks(cfg: DmsConfig | None = None) -> Stream:
+    """At 100 km/h, five looks over the shoulder of 1.3 s out of view with 0.6 s back facing the road between them."""
+    d = calibrated_driver(fps=10, speed=100.0)
+    for _ in range(5):
+        d.lost(1.3)
+        d.road(0.6)
+    d.road(5.0)
+    return _stream(d, cfg)
+
+
+def build_no_face_intermittent(p_lost: float = 0.6, seed: int = 5, cfg: DmsConfig | None = None) -> Stream:
+    """At 80 km/h for 40 s an upright driver facing the road whose face the detector misses on a random p_lost of the
+    frames (glare, a hand, motion blur), then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    rng = random.Random(seed)
+    for _ in range(_seconds(d, 40.0)):
+        if rng.random() < p_lost:
+            d.lost(0.1)
+        else:
+            d.road(0.1)
+    d.road(5.0)
+    return _stream(d, cfg)
+
+
+def build_no_face_profile_intermittent(calibrated: bool = True, cfg: DmsConfig | None = None, seed: int = 7) -> Stream:
+    """For 30 s the face is missed on a random 60 % of the frames and in view on the others only as a profile turned
+    away (calibrated at 80 km/h, or never calibrated at 15 km/h), then the road."""
+    d = _driver(calibrated)
+    rng = random.Random(seed)
+    for _ in range(_seconds(d, 30.0)):
+        if rng.random() < 0.6:
+            d.lost(0.1)
+        else:
+            _profile(d, 0.1)
+    d.road(5.0)
+    return _stream(d, cfg)
+
+
+def build_no_face_profile_return(calibrated: bool = True) -> Stream:
+    """The face out of view 8 s, then back in view 5 s as a profile turned away, then the road."""
+    d = _driver(calibrated)
+    d.lost(8.0)
+    _profile(d, 5.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_no_face_glare_sweeps(cfg: DmsConfig | None = None) -> Stream:
+    """At 80 km/h, eight glare sweeps: 3 s out of view, then 0.4 s back facing the road; then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    for _ in range(8):
+        d.lost(3.0)
+        d.road(0.4)
+    d.road(5.0)
+    return _stream(d, cfg)
+
+
+def build_no_face_drain_then_lost(cfg: DmsConfig | None = None) -> Stream:
+    """At 80 km/h: 3.5 s out of view, 0.8 s back facing the road, 3 s out of view, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.lost(3.5)
+    d.road(0.8)
+    d.lost(3.0)
+    d.road(5.0)
+    return _stream(d, cfg)
+
+
+def build_sunglasses_return(calibrated: bool = False) -> Stream:
+    """A driver in dark sunglasses (the eyes never readable: HEAD_ONLY), facing the road: never calibrated with them on
+    from the start, or calibrated before putting them on; the face out of view 8 s, then back 3 s, then on."""
+    d = _driver(calibrated)
+    n0 = len(d.frames) if calibrated else 0      # calibrated without them; never calibrated with them on throughout
+    d.lost(8.0)
+    d.road(3.0)
+    d.road(5.0)
+    for x in d.frames[n0:]:
+        if x.face:
+            x.vis_r = x.vis_l = 0.0
+    return _stream(d)
+
+
+def build_return_eyes_closed_after_alert() -> Stream:
+    """At 80 km/h the face out of view 8 s (the no-face alert sounds), then back facing the road with the eyes closed
+    5 s, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.lost(8.0)
+    d.closure(5.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_return_lap_open_eyes() -> Stream:
+    """At 80 km/h the face out of view 8 s, then back with open eyes looking at the lap 20 s, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.lost(8.0)
+    d.glance(0, -40, 20.0, head_share=0.6)
+    d.road(5.0)
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ no face: slumps
+def _head_drop(d: Driver, depth: float = 25.0, frames: int = 3, **kw) -> None:
+    for k in range(frames):
+        f = (k + 1) / frames
+        d.frame(0.0, -depth * f, head=(0.0, -depth * f), **kw)
+
+
+def build_slump_bobbing(eyes: str = "closed", calibrated: bool = True) -> Stream:
+    """The head drops 25 degrees in 0.3 s and the face leaves the view; then 8 times: 2.3 s out of view and 0.7 s back
+    in view slumped (pitched 30 degrees down) with the eyes closed (``eyes`` "closed") or unreadable ("unreadable");
+    then the road.  Calibrated at 80 km/h, or never calibrated at 15 km/h."""
+    d = _driver(calibrated)
+    _head_drop(d)
+    bobs = []
+    for _ in range(8):
+        d.lost(2.3)
+        n0 = len(d.frames)
+        d.hold(0.7, pitch=-30.0, head=(0.0, -30.0), openness=0.02 if eyes == "closed" else 1.0)
+        bobs.append((n0, len(d.frames)))
+    d.road(5.0)
+    if eyes != "closed":
+        for a, b in bobs:
+            for x in d.frames[a:b]:
+                x.vis_r = x.vis_l = 0.0
+    return _stream(d)
+
+
+def build_blink_turn_gone() -> Stream:
+    """At 80 km/h (20 fps) the head turned 45 degrees toward the passenger, a 0.15-s blink, and the face leaves the
+    view for 12 s at once (a look to the back seat starting with a blink), then the road."""
+    d = calibrated_driver(fps=20, speed=80.0)
+    d.hold(1.0, yaw_p=60.0, head=(45.0, 0.0))
+    d.hold(0.15, yaw_p=60.0, head=(45.0, 0.0), openness=0.02)
+    d.lost(12.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_slump_long_closure() -> Stream:
+    """At 80 km/h (20 fps) the eyes close for 0.4 s facing the road, then the face leaves the view for 12 s."""
+    d = calibrated_driver(fps=20, speed=80.0)
+    d.closure(0.4)
+    d.lost(12.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_slump_sideways() -> Stream:
+    """At 80 km/h (20 fps) the eyes close for 0.5 s while the head falls sideways to 40 degrees, then the face leaves
+    the view for 12 s."""
+    d = calibrated_driver(fps=20, speed=80.0)
+    n = _seconds(d, 0.5)
+    for k in range(n):
+        f = (k + 1) / n
+        d.frame(0.0, 0.0, head=(40.0 * f, 0.0), openness=0.02)
+    d.lost(12.0)
+    d.road(5.0)
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ no face: "moving" from the phone's speed
+def build_stopped_spike(segments: list[tuple[float, float]], lost_s: float = 14.0) -> Stream:
+    """Calibrated at 60 km/h, the car stops (a known 0, 10 s); the face leaves the view: 6 s at 0, then the speed
+    ``segments`` [(km/h, seconds)] (GPS spikes, or the car pulling away), then 0 for the rest of ``lost_s``."""
+    d = calibrated_driver(fps=10, speed=60.0)
+    d.road(10.0, speed=0.0)
+    d.lost(6.0, speed=0.0)
+    used = 6.0
+    for kmh, s in segments:
+        d.lost(s, speed=kmh)
+        used += s
+    d.lost(max(0.0, lost_s - used), speed=0.0)
+    d.road(5.0, speed=0.0)
+    return _stream(d)
+
+
+def build_move_hold_flap() -> Stream:
+    """Parked (a known 0, never moving): the face in view 10 s, then out of view 30 s with the speed alternating 9 / 11
+    km/h every second."""
+    d = Driver(fps=10, speed=0.0, seed=84, noise=0.0, blinks=False)
+    d.road(10.0)
+    for k in range(30):
+        d.lost(1.0, speed=9.0 if k % 2 == 0 else 11.0)
+    d.road(3.0, speed=0.0)
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ no face: a picture too dark or too bright
+def build_no_face_dark_unseen(luma: float = 10.0) -> Stream:
+    """No face from the first frame, the whole picture at ``luma`` (a dark cabin; 240: the sun in the lens), at a
+    known 60 km/h for 200 s."""
+    d = Driver(fps=10, speed=60.0, seed=85, noise=0.0, blinks=False)
+    d.lost(200.0)
+    _luma(d.frames, luma)
+    return _stream(d)
+
+
+def _dim_driver(scene: float, speed: float = 80.0) -> Driver:
+    """Calibrated at ``speed``, the whole picture at ``scene`` throughout (the face itself still tracked)."""
+    d = calibrated_driver(fps=10, speed=speed)
+    _luma(d.frames, scene)
+    return d
+
+
+def build_no_face_dusk_fade() -> Stream:
+    """Dusk: the face tracked facing the road in a picture at 15, then no face found at 14 for 120 s (the detection
+    fades with the light), then the face back at 15."""
+    d = _dim_driver(15.0)
+    n0 = len(d.frames)
+    d.lost(120.0)
+    _luma(d.frames, 14.0, n0)
+    n1 = len(d.frames)
+    d.road(5.0)
+    _luma(d.frames, 15.0, n1)
+    return _stream(d)
+
+
+def build_no_face_dim_turn() -> Stream:
+    """A dim cabin (picture at 15): the head turns to 50 degrees at about 90 degrees/s and the face is lost, then no
+    face found at 14 for 30 s, then the road."""
+    d = _dim_driver(15.0)
+    n0 = len(d.frames)
+    for k in range(6):
+        f = (k + 1) / 6
+        d.frame(60.0 * f, 0.0, head=(50.0 * f, 0.0))
+    _luma(d.frames, 15.0, n0)
+    n1 = len(d.frames)
+    d.lost(30.0)
+    _luma(d.frames, 14.0, n1)
+    n2 = len(d.frames)
+    d.road(5.0)
+    _luma(d.frames, 15.0, n2)
+    return _stream(d)
+
+
+def build_no_face_dim_slump() -> Stream:
+    """A dim cabin (picture at 15): the head drops 25 degrees in 0.3 s and the face leaves the view for 15 s at 14."""
+    d = _dim_driver(15.0)
+    n0 = len(d.frames)
+    _head_drop(d)
+    _luma(d.frames, 15.0, n0)
+    n1 = len(d.frames)
+    d.lost(15.0)
+    _luma(d.frames, 14.0, n1)
+    n2 = len(d.frames)
+    d.road(5.0)
+    _luma(d.frames, 15.0, n2)
+    return _stream(d)
+
+
+def build_no_face_cover(lit: float = 120.0, covered: float = 3.0) -> Stream:
+    """At 80 km/h the face tracked facing the road in a picture at ``lit``, then the lens covered with a palm for 20 s
+    (no face, the picture at ``covered``), then uncovered."""
+    d = _dim_driver(lit)
+    n0 = len(d.frames)
+    d.lost(20.0)
+    _luma(d.frames, covered, n0)
+    n1 = len(d.frames)
+    d.road(5.0)
+    _luma(d.frames, lit, n1)
+    return _stream(d)
+
+
+def build_no_face_slump_then_dark() -> Stream:
+    """A slump in daylight (picture at 120): out of view 2 s lit, 3 s at 8 (an underpass), then lit with no face 10 s."""
+    d = _dim_driver(120.0)
+    _head_drop(d)
+    d.lost(2.0)
+    n1 = len(d.frames)
+    d.lost(3.0)
+    n2 = len(d.frames)
+    d.lost(10.0)
+    d.road(5.0)
+    _luma(d.frames, 120.0)
+    _luma(d.frames, 8.0, n1, n2)
+    return _stream(d)
+
+
+def build_no_face_streetlights(cause: bool) -> Stream:
+    """At night with no face found the picture goes 2.5 s dark (at 10) and 1.5 s lit (at 40) by turns for 32 s, the
+    driver gone.  The absence starts with a turn away (``cause``) or with the face last seen facing the road in the
+    dark between two streetlights."""
+    d = _dim_driver(10.0)
+    if cause:
+        n0 = len(d.frames)
+        for k in range(6):
+            f = (k + 1) / 6
+            d.frame(60.0 * f, 0.0, head=(50.0 * f, 0.0))
+        _luma(d.frames, 10.0, n0)
+    for _ in range(8):
+        n0 = len(d.frames)
+        d.lost(2.5)
+        _luma(d.frames, 10.0, n0)
+        n1 = len(d.frames)
+        d.lost(1.5)
+        _luma(d.frames, 40.0, n1)
+    n0 = len(d.frames)
+    d.road(5.0)
+    _luma(d.frames, 40.0, n0)
+    return _stream(d)
+
+
+def build_no_face_streetlights_present() -> Stream:
+    """At night (picture at 10) a driver facing the road whose face is found only in 0.5-s glimpses under streetlights
+    (picture at 40) every 5 s, for 60 s."""
+    d = _dim_driver(10.0)
+    for _ in range(12):
+        n0 = len(d.frames)
+        d.lost(4.5)
+        _luma(d.frames, 10.0, n0)
+        n1 = len(d.frames)
+        d.road(0.5)
+        _luma(d.frames, 40.0, n1)
+    return _stream(d)
+
+
+def build_no_face_lit_to_unlit() -> Stream:
+    """At night on a continuously lit road (picture at 40) the face tracked facing the road, then an unlit road
+    (picture at 10) where no face is found for 60 s, then the face back."""
+    d = _dim_driver(40.0)
+    n0 = len(d.frames)
+    d.lost(60.0)
+    _luma(d.frames, 10.0, n0)
+    n1 = len(d.frames)
+    d.road(5.0)
+    _luma(d.frames, 10.0, n1)
+    return _stream(d)
+
+
+def build_no_face_goes_dark() -> Stream:
+    """The face last seen facing the road in a dark picture (at 15); no face found in a lit picture (at 30) for 8 s
+    (the alert sounds), then the picture at 8 for 10 s, then at 30 again with no face 5 s, then the face back."""
+    d = _dim_driver(15.0)
+    n0 = len(d.frames)
+    d.lost(8.0)
+    _luma(d.frames, 30.0, n0)
+    n1 = len(d.frames)
+    d.lost(10.0)
+    _luma(d.frames, 8.0, n1)
+    n2 = len(d.frames)
+    d.lost(5.0)
+    d.road(5.0)
+    _luma(d.frames, 30.0, n2)
+    return _stream(d)
+
+
+def build_no_face_dusk_flicker() -> Stream:
+    """Dusk: the face last seen facing the road at 18; no face for 20 s while the picture flickers between 18 and 22
+    on alternate frames, then the face back at 22."""
+    d = _dim_driver(18.0)
+    n0 = len(d.frames)
+    d.lost(20.0)
+    for k, x in enumerate(d.frames[n0:]):
+        x.scene_luma = 18.0 if k % 2 == 0 else 22.0
+    n1 = len(d.frames)
+    d.road(5.0)
+    _luma(d.frames, 22.0, n1)
+    return _stream(d)
+
+
+def build_no_face_passenger_dark() -> Stream:
+    """At night (picture at 10) the face last seen facing the road; no face 2 s, then the detector finds the passenger
+    (another place and size: rejected) for 3 s, then no face 10 s, then the driver back."""
+    d = _dim_driver(10.0)
+    d.lost(2.0)
+    n0 = len(d.frames)
+    d.glance(20, -30, 3.0, head_share=0.2)
+    for x in d.frames[n0:]:
+        x.box_x += 0.35
+        x.iod *= 0.45
+        x.head_yaw -= 30.0
+    d.lost(10.0)
+    d.road(5.0)
+    _luma(d.frames, 10.0)
+    return _stream(d)
+
+
+def build_no_face_dark_drive_off() -> Stream:
+    """Parked (a known 0): the face last seen facing the road in a dark picture (at 15); no face in a lit picture
+    (at 30) for 6 s (a silent FACE_LOST), then the picture at 8 and the car pulls away (11, 13, 16, 20, 25, 30 km/h, one
+    a second, then 30) for 15 s, then the face back."""
+    d = Driver(fps=10, speed=0.0, seed=86, noise=0.0, blinks=False)
+    d.road(10.0)
+    _luma(d.frames, 15.0)
+    n0 = len(d.frames)
+    d.lost(6.0)
+    _luma(d.frames, 30.0, n0)
+    n1 = len(d.frames)
+    for kmh in (11.0, 13.0, 16.0, 20.0, 25.0):
+        d.lost(1.0, speed=kmh)
+    d.lost(10.0, speed=30.0)
+    _luma(d.frames, 8.0, n1)
+    n2 = len(d.frames)
+    d.road(5.0, speed=30.0)
+    _luma(d.frames, 30.0, n2)
+    return _stream(d)
+
+
+# ------------------------------------------------------------------ no face: other edges
+def build_gap_then_lost(fps: float = 0.4) -> Stream:
+    """A calibrated driver at a slow frame rate, an 8-s stream gap, then the face out of view 20 s, then the road."""
+    d = calibrated_driver(fps=fps, speed=80.0)
+    d.t += 8.0
+    d.lost(20.0)
+    d.road(10.0)
+    return _stream(d)
+
+
+def build_d4_flicker(seed: int = 9) -> Stream:
+    """A LONG_GLANCE at 80 km/h, then for 8 s the face missed on a random 60 % of the frames and in view as a profile
+    turned away (off the road) on the others, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.glance(30, -25, 4.5)
+    rng = random.Random(seed)
+    for _ in range(_seconds(d, 8.0)):
+        if rng.random() < 0.6:
+            d.lost(0.1)
+        else:
+            _profile(d, 0.1)
+    d.road(5.0)
+    return _stream(d)
+
+
+def build_d4_full_absence() -> Stream:
+    """A LONG_GLANCE at 80 km/h, then the face fully out of view 8 s, then back still looking away 3 s, then the road."""
+    d = calibrated_driver(fps=10, speed=80.0)
+    d.glance(30, -25, 4.5)
+    d.lost(8.0)
+    d.glance(30, -25, 3.0)
+    d.road(5.0)
     return _stream(d)
 
 
@@ -1350,6 +1819,17 @@ def build_fuzz(seed: int, minutes: float = 8.0) -> Stream:
                     x.closed_p_l = math.nan
                 else:
                     x.gaze_yaw = math.nan
+    if seed % 3 != 2:
+        # the whole picture's mean luma on two thirds of the streams: segments of unknown, dark, dim, normal and
+        # saturated pictures (the no-face rule's too-dark / too-bright test)
+        lrng = random.Random(7000 + seed)
+        k = 0
+        while k < len(d.frames):
+            n = lrng.randint(5, 300)
+            v = lrng.choice([math.nan, 3.0, 15.0, 19.9, 20.0, 60.0, 120.0, 235.0, 240.0])
+            for x in d.frames[k:k + n]:
+                x.scene_luma = v
+            k += n
     if seed % 2 == 0:
         # the device's behaviour model on half the streams: 0 on every frame it watched, 1 where its rule fired
         # (bursts, so the repeat limit and the advisory rate limit are exercised); NaN elsewhere (no model)
@@ -1473,6 +1953,57 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("glance_phone_stopped_left", build_glance_phone_stopped_left()),
         ("glance_gone_phone_dropped", build_glance_gone_phone_dropped()),
         ("turn_aside_gone", build_turn_aside_gone()),
+        ("nf_shoulder_checks", build_no_face_shoulder_checks()),
+        ("nf_shoulder_checks_drain", build_no_face_shoulder_checks(drain_cfg())),
+        ("nf_intermittent", build_no_face_intermittent()),
+        ("nf_intermittent_drain", build_no_face_intermittent(cfg=drain_cfg())),
+        ("nf_profile_intermittent", build_no_face_profile_intermittent(True)),
+        ("nf_profile_intermittent_uncal", build_no_face_profile_intermittent(False)),
+        ("nf_profile_intermittent_drain", build_no_face_profile_intermittent(True, drain_cfg())),
+        ("nf_profile_intermittent_uncal_drain", build_no_face_profile_intermittent(False, drain_cfg())),
+        ("nf_profile_return", build_no_face_profile_return(True)),
+        ("nf_profile_return_uncal", build_no_face_profile_return(False)),
+        ("nf_glare_sweeps", build_no_face_glare_sweeps()),
+        ("nf_glare_sweeps_drain", build_no_face_glare_sweeps(drain_cfg())),
+        ("nf_drain_then_lost", build_no_face_drain_then_lost()),
+        ("nf_drain_then_lost_drain", build_no_face_drain_then_lost(drain_cfg())),
+        ("nf_sunglasses_return_uncal", build_sunglasses_return(False)),
+        ("nf_sunglasses_return", build_sunglasses_return(True)),
+        ("nf_return_eyes_closed", build_return_eyes_closed_after_alert()),
+        ("nf_return_lap_open_eyes", build_return_lap_open_eyes()),
+        ("slump_bobbing_closed", build_slump_bobbing("closed", True)),
+        ("slump_bobbing_unreadable", build_slump_bobbing("unreadable", True)),
+        ("slump_bobbing_closed_uncal", build_slump_bobbing("closed", False)),
+        ("slump_bobbing_unreadable_uncal", build_slump_bobbing("unreadable", False)),
+        ("blink_turn_gone", build_blink_turn_gone()),
+        ("slump_long_closure", build_slump_long_closure()),
+        ("slump_sideways", build_slump_sideways()),
+        ("stopped_spike_1x1s", build_stopped_spike([(12.0, 1.0)])),
+        ("stopped_spike_1x2.9s", build_stopped_spike([(12.0, 2.9)])),
+        ("stopped_spike_2x", build_stopped_spike([(12.0, 1.0), (14.0, 1.7)])),
+        ("stopped_spike_3x", build_stopped_spike([(12.0, 1.0), (14.0, 1.0), (16.0, 1.5)])),
+        ("stopped_spike_held_7s", build_stopped_spike([(12.0, 7.0)])),
+        ("stopped_pull_away", build_stopped_spike([(10.0, 1.0), (12.0, 1.0), (15.0, 1.0), (18.0, 1.0), (21.0, 4.0)])),
+        ("move_hold_flap", build_move_hold_flap()),
+        ("nf_dark_unseen", build_no_face_dark_unseen(10.0)),
+        ("nf_bright_unseen", build_no_face_dark_unseen(240.0)),
+        ("nf_dusk_fade", build_no_face_dusk_fade()),
+        ("nf_dim_turn", build_no_face_dim_turn()),
+        ("nf_dim_slump", build_no_face_dim_slump()),
+        ("nf_cover_lit", build_no_face_cover(120.0, 3.0)),
+        ("nf_cover_dark", build_no_face_cover(15.0, 2.0)),
+        ("nf_slump_then_dark", build_no_face_slump_then_dark()),
+        ("nf_streetlights_cause", build_no_face_streetlights(True)),
+        ("nf_streetlights_no_cause", build_no_face_streetlights(False)),
+        ("nf_streetlights_present", build_no_face_streetlights_present()),
+        ("nf_lit_to_unlit", build_no_face_lit_to_unlit()),
+        ("nf_goes_dark", build_no_face_goes_dark()),
+        ("nf_dusk_flicker", build_no_face_dusk_flicker()),
+        ("nf_passenger_dark", build_no_face_passenger_dark()),
+        ("nf_dark_drive_off", build_no_face_dark_drive_off()),
+        ("gap_then_lost_0.4fps", build_gap_then_lost(0.4)),
+        ("d4_flicker", build_d4_flicker()),
+        ("d4_full_absence", build_d4_full_absence()),
         ("microsleep_then_gone", build_microsleep_then_gone()),
         ("fatigue_hold_face_gone", build_fatigue_hold_face_gone()),
         ("nuisance_tag", build_nuisance_tag()),

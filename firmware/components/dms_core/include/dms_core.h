@@ -54,6 +54,9 @@ typedef struct {
                                        * ear, 0 otherwise; NaN = no behaviour model (the front end sets NaN) */
     double phone_live;                /* 1 while a linked phone is live (its last STATE within its lease), 0 with none; NaN =
                                        * no phone link known: the no-face rules go by the speed alone (copied from the context) */
+    double scene_luma;                /* mean luma 0-255 of the whole frame (step 8) on every frame, with or without a face; NaN =
+                                       * unknown: the no-face rule's too-dark / too-bright test is off (the front end sets NaN
+                                       * whatever the context holds: set it after dms_frontend_process) */
 } dms_input_t;
 
 typedef struct {

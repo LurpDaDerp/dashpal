@@ -164,7 +164,8 @@ class DmsCore:
         self._reset_gaze()
         self.last_face_t = math.nan
         self.last_face_head = (math.nan, math.nan)
-        self.yaw_ema = math.nan                                  # the driver's usual head yaw (off-axis mounts)
+        self.yaw_ema = math.nan                                  # the driver's usual head yaw (off-axis mounts) ...
+        self.pitch_ema = math.nan                                # ... and pitch (the no-face rule's usual pose before a centre)
         self.ref_face = (math.nan, math.nan, math.nan, math.nan)  # the driver's face: box x, box y, IOD, head yaw (EMA)
         self.other_since = math.nan
         self.head_hist: list[tuple[float, float]] = []
@@ -174,16 +175,25 @@ class DmsCore:
         self.monitored_run = 0.0
         self.face_seen_s = 0.0        # the no-face rule: how long the face has been in view ...
         self.face_lost_armed = False  # ... long enough to arm the rule (kept until the reset) ...
-        self.face_gone_s = 0.0        # ... how long it has been out of view in this absence (frozen during a return) ...
-        self.face_back_s = 0.0        # ... and back in view since (the absence ends at quality.face_back_s)
+        self.face_gone_s = 0.0        # ... the absence clock: the counted time out of view, less the drain of return frames ...
+        self.face_back_s = 0.0        # ... and back facing the road since, in a row (the absence ends at quality.face_back_s)
+        self.lost_prev = False        # the last frame was a counted out-of-view frame (the next one is not a run's first)
         self.face_lost_logged = False          # FACE_LOST logged in this absence ...
         self.face_lost_logged_audible = False  # ... and an audible one
         self.slump = False            # this absence began right after closed eyes or a head dropped down (not turned aside) ...
         self.slump_logged = False     # ... and escalated (UNRESPONSIVE no_return)
-        self.last_face_closed = False  # the eyes closed on the last frame with the face in view
+        self.nf_judged = False        # this absence can be judged in a picture too dark or too bright (a cause was seen)
+        self.last_face_closure_s = 0.0  # the running closure on the last frame with the face in view (0: eyes not closed)
+        self.last_view_t = math.nan   # the last frame with the face in view: its time ...
+        self.last_view_run_s = 0.0    # ... how long the face had then been in view in a row ...
+        self.last_view_lit = False    # ... its picture inside the brightness limits ...
+        self.last_view_cue = False    # ... and a sign of the driver leaving on it (turned away, a fast turn, dropped, eyes closed)
         self.nf_moving = False        # "moving" for the no-face rules (the phone's known speed) ...
         self.speed_unknown_s = 0.0    # ... the speed unknown this long in a row ...
         self.moving_s = 0.0           # ... and moving this long in total since the reset (arms a face never seen)
+        self.move_start_t = math.nan  # the start hold: a known speed >= stationary_kmh since then (NaN: no hold runs) ...
+        self.move_readings = 0        # ... with this many different values ...
+        self.move_last_kmh = math.nan  # ... and the last frame's speed input
         self.absent_s = 0.0           # the face (any) gone this long ...
         self.absent_moving = False    # ... and a known speed >= stationary_kmh seen meanwhile (no critical stand-down)
         self.last_handheld_t = -1e9   # the last PHONE_HANDHELD
@@ -327,6 +337,9 @@ class DmsCore:
         if face:
             a = min(1.0, dt / 20.0)
             self.yaw_ema = x.head_yaw if not math.isfinite(self.yaw_ema) else self.yaw_ema + a * (x.head_yaw - self.yaw_ema)
+            self.pitch_ema = (x.head_pitch if not math.isfinite(self.pitch_ema)
+                              else self.pitch_ema + a * (x.head_pitch - self.pitch_ema))
+        yaw_ok = False
         if not face or not (x.det_score >= q.min_detector_score) or not (x.in_frame >= q.lost_in_frame_fraction):
             quality = LOST
         else:
@@ -387,8 +400,20 @@ class DmsCore:
         events.extend(ev)
         out.openness, out.eyes_closed, out.closure_s = eye.openness, eye.closed, eye.closure_s
         out.look_down, out.eyes_lowered = look_down, eye.lowered
+        # the no-face rule's view of a frame with the face in view: a return frame (facing the road - the quality step's
+        # camera-relative yaw test and under lost_turn_yaw_deg from the usual yaw - the eyes not closed, and not HEAD_ONLY
+        # with the head nod_drop_deg below the usual pitch) and the cue of a driver leaving.  The usual pose is the head
+        # centre, or before one the slow averages yaw_ema / pitch_ema.
+        nf_return = nf_cue = False
         if quality != LOST:
-            self.last_face_closed = eye.closed
+            nf_ry = head_rel_yaw if math.isfinite(head_rel_yaw) else x.head_yaw - self.yaw_ema
+            nf_rp = head_rel_pitch if math.isfinite(head_rel_pitch) else x.head_pitch - self.pitch_ema
+            facing = yaw_ok and math.isfinite(nf_ry) and abs(nf_ry) < q.lost_turn_yaw_deg
+            dropped = math.isfinite(nf_rp) and nf_rp <= -d.nod_drop_deg
+            nf_return = facing and not eye.closed and not (quality == HEAD_ONLY and dropped)
+            nf_cue = (not facing or head_speed >= q.lost_turn_speed_dps or dropped
+                      or (quality == TRACKING and eye.closed and eye.closure_s >= q.slump_closure_s))
+            self.last_face_closure_s = eye.closure_s if eye.closed else 0.0
 
         # --- gaze pipeline
         mode = NONE
@@ -561,67 +586,121 @@ class DmsCore:
                 self.unmonitored_s = 0.0
                 self.limited_emitted = False
 
-        # --- "moving" for the no-face rules: started by a known speed >= stationary_kmh, ended by a known stop
-        # (ctx.stopped) or the speed unknown for alerts.no_face_unknown_s.  An assumed speed never starts it.  With no
-        # live phone (phone_live 0: none linked, a disconnect, or its updates past their lease) it ends at once and
-        # cannot start, whatever speed the context still holds, so nothing out of view sounds after the phone is gone
-        # (the no-face alert, FACE_LOST's audible flag, the slump escalation).  NaN: no phone link known, the speed
-        # alone decides.
+        # --- "moving" for the no-face rules: started once a known speed >= stationary_kmh has held
+        # alerts.no_face_move_hold_s with alerts.no_face_move_readings different values, or no_face_move_hold_max_s
+        # whatever the values (a GPS spike of one or two fixes, which the phone re-sends and the dashcam holds while the
+        # STATE is fresh, never starts it); ended by a known stop (ctx.stopped) or the speed unknown for
+        # alerts.no_face_unknown_s.  An assumed speed never starts it.  With no live phone (phone_live 0: none linked, a
+        # disconnect, or the phone's STATE past its TTL) it ends at once and cannot start, whatever speed the context
+        # still holds, so nothing out of view sounds after the phone is gone (the no-face alert, FACE_LOST's audible
+        # flag, the slump escalation).  NaN: no phone link known, the speed alone decides.  Every path that ends it
+        # also resets the start hold.
+        al = cfg.alerts
         phone_gone = math.isfinite(x.phone_live) and x.phone_live < 0.5
         if gap or phone_gone:
             self.nf_moving, self.speed_unknown_s = False, 0.0
+            self.move_start_t, self.move_readings = math.nan, 0
         if phone_gone:
             pass
         elif ctx.speed_known:
             self.speed_unknown_s = 0.0
             if not ctx.stationary:
-                self.nf_moving = True
-            elif ctx.stopped:
-                self.nf_moving = False
+                if not self.nf_moving:
+                    if not math.isfinite(self.move_start_t):
+                        self.move_start_t, self.move_readings = t, 1
+                    elif x.speed_kmh != self.move_last_kmh:
+                        self.move_readings += 1          # a new STATE value is a new reading
+                    held = t - self.move_start_t
+                    if ((held >= al.no_face_move_hold_s and self.move_readings >= al.no_face_move_readings)
+                            or held >= al.no_face_move_hold_max_s):
+                        self.nf_moving = True
+                        self.move_start_t, self.move_readings = math.nan, 0
+            else:
+                self.move_start_t, self.move_readings = math.nan, 0
+                if ctx.stopped:
+                    self.nf_moving = False
         else:
+            self.move_start_t, self.move_readings = math.nan, 0
             self.speed_unknown_s += dt
-            if self.speed_unknown_s >= cfg.alerts.no_face_unknown_s:
+            if self.speed_unknown_s >= al.no_face_unknown_s:
                 self.nf_moving = False
+        self.move_last_kmh = x.speed_kmh
         if self.nf_moving:
             self.moving_s += dt
         moving = self.nf_moving
 
-        # --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked or
-        # aimed wrong).  It sounds only while moving (the phone's speed).  An absence ends once the face has been
-        # back face_back_s; until then face_gone_s is frozen.  Arming survives FACE_LOST and stream gaps.  The first
-        # missing frame proves at most timing.single_sample_s, as for a glance (a slow device cannot time a gap from
-        # one frame).
+        # --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked, covered
+        # or aimed wrong).  It sounds only while moving (the phone's speed).
+        # The absence clock face_gone_s: a counted frame out of view adds its dt (the first of a run at most
+        # timing.single_sample_s - a slow device cannot time a gap from one frame - also after a stream gap or a frame
+        # that cannot be judged).  Until it reaches face_lost_s, each return frame takes off quality.face_drain_rate x
+        # min(dt, single_sample_s) (0 by default: the clock then holds on a return, as on any frame in view).  The absence
+        # ends when the clock is back at 0 or after quality.face_back_s of return frames in a row; any other frame with
+        # the face in view (turned away, slumped, eyes closed) holds the clock and breaks a return.
+        # A frame with no face found in a picture too dark or too bright (scene_luma outside blind_luma_lo..hi) cannot be
+        # judged, unless the absence is judged: a face was found and rejected during it, or the last frame in view, at
+        # most blind_onset_s before, showed the driver leaving (last_view_cue), or had the face in view
+        # blind_cover_seen_s in a picture inside the limits (a covered or knocked camera).  A frame that cannot be judged
+        # holds the clock and every absence flag and never ends an absence.  Arming survives FACE_LOST and stream gaps.
+        ss = cfg.timing.single_sample_s
+        sl = x.scene_luma
+        out_of_range = math.isfinite(sl) and (sl < q.blind_luma_lo or sl > q.blind_luma_hi)
         if gap:
-            self.face_seen_s = self.face_gone_s = self.face_back_s = 0.0
-            self.face_lost_logged = self.face_lost_logged_audible = self.slump = self.slump_logged = False
+            self.face_seen_s = 0.0
+            self.lost_prev = False
+            self.last_view_t = math.nan
+            self._end_absence()
         if quality != LOST:
+            self.lost_prev = False
             self.face_seen_s += dt
             if self.face_seen_s >= q.face_lost_arm_s:
                 self.face_lost_armed = True
+            self.last_view_t, self.last_view_run_s = t, self.face_seen_s
+            self.last_view_lit, self.last_view_cue = not out_of_range, nf_cue
             if self.face_gone_s > 0.0:
-                self.face_back_s += min(dt, cfg.timing.single_sample_s) if self.face_back_s == 0.0 else dt
-                if self.face_back_s >= q.face_back_s:
-                    self.face_gone_s = self.face_back_s = 0.0
-                    self.face_lost_logged = self.face_lost_logged_audible = self.slump = self.slump_logged = False
+                if nf_return:
+                    step = min(dt, ss)
+                    self.face_back_s += step if self.face_back_s == 0.0 else dt
+                    if self.face_gone_s < q.face_lost_s:
+                        self.face_gone_s = max(0.0, self.face_gone_s - q.face_drain_rate * step)
+                    if self.face_gone_s == 0.0 or self.face_back_s >= q.face_back_s:
+                        self._end_absence()
+                else:
+                    self.face_back_s = 0.0
+            else:
+                self.nf_judged = False                    # no absence runs
         else:
-            if self.face_gone_s == 0.0:      # a new absence: the slump signature, from the last in-view frame
-                ly, lp = self.last_face_head
-                self.slump = (math.isfinite(self.last_face_t) and t - self.last_face_t <= q.lost_turn_window_s
-                              and (self.last_face_closed
-                                   or (math.isfinite(lp) and lp <= -cfg.drowsiness.nod_drop_deg
-                                       and not (math.isfinite(ly) and abs(ly) >= q.lost_turn_yaw_deg))))
-            first = self.face_seen_s > 0.0
-            self.face_seen_s = self.face_back_s = 0.0
-            self.face_gone_s += min(dt, cfg.timing.single_sample_s) if first else dt
-            if self.moving_s >= q.face_unseen_arm_s:
-                self.face_lost_armed = True
+            if not self.nf_judged:
+                since = t - self.last_view_t
+                recent = math.isfinite(since) and 0.0 <= since <= q.blind_onset_s
+                self.nf_judged = (x.face or (recent and self.last_view_cue)
+                                  or (recent and self.last_view_lit and self.last_view_run_s >= q.blind_cover_seen_s))
+            if not x.face and out_of_range and not self.nf_judged:
+                # cannot be judged: the clock and every absence flag hold
+                self.face_seen_s = self.face_back_s = 0.0
+                self.lost_prev = False
+            else:
+                if self.face_gone_s == 0.0:      # a new absence: the slump signature, from the last in-view frame
+                    ly, lp = self.last_face_head
+                    self.slump = (math.isfinite(self.last_face_t) and 0.0 <= t - self.last_face_t <= q.lost_turn_window_s
+                                  and (self.last_face_closure_s >= q.slump_closure_s
+                                       or (math.isfinite(lp) and lp <= -cfg.drowsiness.nod_drop_deg
+                                           and not (math.isfinite(ly) and abs(ly) >= q.lost_turn_yaw_deg))))
+                first = not self.lost_prev
+                self.lost_prev = True
+                self.face_seen_s = self.face_back_s = 0.0
+                self.face_gone_s += min(dt, ss) if first else dt
+                if self.moving_s >= q.face_unseen_arm_s:
+                    self.face_lost_armed = True
+            # FACE_LOST and the slump escalation go by the clock as it stands (held on a frame that cannot be judged),
+            # so the logged events follow the sound when the car starts moving in a picture too dark to judge
             if self.face_lost_armed and self.face_gone_s >= q.face_lost_s and (
                     not self.face_lost_logged or (moving and not self.face_lost_logged_audible)):
                 self.face_lost_logged = True
                 self.face_lost_logged_audible = self.face_lost_logged_audible or moving
                 events.append(Event(EventType.FACE_LOST, t, t - self.face_gone_s, value=self.face_gone_s, audible=moving))
             if (self.slump and moving and self.face_lost_armed and not self.slump_logged
-                    and self.face_gone_s >= q.face_lost_s + cfg.distraction.unresponsive_s):
+                    and self.face_gone_s >= q.slump_escalate_s):
                 # a slump out of view at speed: the no-response critical, as D4 after a warning would give
                 self.slump_logged = True
                 events.append(Event(EventType.UNRESPONSIVE, t, t - self.face_gone_s, value=self.face_gone_s,
@@ -662,6 +741,12 @@ class DmsCore:
         out.events = events
         self.last_output = out
         return out
+
+    def _end_absence(self) -> None:
+        """The no-face rule's absence ends: the clock and every absence flag."""
+
+        self.face_gone_s = self.face_back_s = 0.0
+        self.face_lost_logged = self.face_lost_logged_audible = self.slump = self.slump_logged = self.nf_judged = False
 
     # ------------------------------------------------------------------ driver identity
     def _driver_change(self) -> None:

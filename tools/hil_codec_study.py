@@ -67,8 +67,8 @@ def main() -> int:
             raw = hp.rgb_to_rgb565_be(canvas)
             res = pipe.process(raw)   # the reference: tracked on the exact frame
             info = dict(seq=i, t=m.t)
-            luma, sharp = backs["raw"].image_quality(raw, res["landmarks"] if res["face"] else None)
-            r_raw = backs["raw"].step(i, m.t, res, luma, sharp, bool(res["face"]), False, frame=raw)
+            luma, sharp, scene = backs["raw"].image_quality(raw, res["landmarks"] if res["face"] else None)
+            r_raw = backs["raw"].step(i, m.t, res, luma, sharp, bool(res["face"]), False, frame=raw, scene=scene)
             acc["raw"]["frames"] += 1
             if r_raw["gv"] and m.label is not None:
                 acc["raw"]["err"].append(ang_err(r_raw["gv"], m.label))
@@ -98,8 +98,8 @@ def main() -> int:
                             a["lm_eye"].append(float(d[EYE_IDX].mean()))
                             a["lm_iris"].append(float(d[IRIS].mean()))
                 b = backs[name_of(v)]
-                l2, s2 = b.image_quality(frame, vres["landmarks"] if vres["face"] else None)
-                r = b.step(i, m.t, vres, l2, s2, bool(vres["face"]), False, frame=frame)
+                l2, s2, sc2 = b.image_quality(frame, vres["landmarks"] if vres["face"] else None)
+                r = b.step(i, m.t, vres, l2, s2, bool(vres["face"]), False, frame=frame, scene=sc2)
                 if r["gv"] and r_raw["gv"]:
                     a["gaze_vs_raw"].append(ang_err(r["gv"], r_raw["gv"]))
                 if r["gv"] and m.label is not None:

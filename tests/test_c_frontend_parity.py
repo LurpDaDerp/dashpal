@@ -89,6 +89,66 @@ class TestFrontendParity(unittest.TestCase):
         for name, v in worst.items():
             self.assertLessEqual(v, tol.get(name, 1e-4), name)
 
+    def _frontend(self, cfg: DmsConfig):
+        fe = ctypes.create_string_buffer(self.lib.dms_frontend_sizeof())
+        self.lib.dms_frontend_init(fe, None, config_struct(self.lib, cfg), None)
+        return fe
+
+    def test_scene_luma_is_never_copied_from_the_context(self):
+        """The whole-frame luma is set by the caller after the front end: a context holding 0 or 50 still gives NaN,
+        with and without a face (a zeroed context must read "unknown", never "dark")."""
+        lib = self.lib
+        cfg = DmsConfig()
+        cfg.front_end.focal_scale = 1.1614
+        fe = self._frontend(cfg)
+        lm = np.load(DATA / "lbw_frames_200.npz")["landmarks"][0].astype(np.float32)
+        for value in (0.0, 50.0):
+            ctx = Input()
+            ctx.scene_luma = value
+            ctx.phone_live = 1.0
+            for landmarks in (lm.ctypes.data, None):
+                out = Input()
+                lib.dms_frontend_process(fe, ctypes.c_double(1.0), landmarks, 800, 800, ctypes.c_double(1.0), 0, None,
+                                         ctypes.byref(ctx), ctypes.byref(out))
+                self.assertTrue(math.isnan(out.scene_luma), (value, landmarks is not None))
+                self.assertEqual(out.phone_live, 1.0)                 # the rest of the context is copied
+
+    def test_a_zeroed_context_still_gives_face_lost(self):
+        """A dms_input_t context built with memset(0), only the speed (60 km/h) and phone_live set, through the front
+        end and the C core: the face in view 20 s, then gone 10 s at speed gives an audible FACE_LOST at 4 s - the
+        zeroed scene_luma never reads as too dark to judge (with 0 it would: a steady face facing the road, lost in a
+        picture below quality.blind_luma_lo with no cause, holds the absence)."""
+        lib = self.lib
+        lib.dms_core_sizeof.restype = ctypes.c_size_t
+        lib.dms_core_init.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.dms_core_step.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        from test_c_core_parity import EVENT_TYPES, Output
+        cfg = DmsConfig()
+        cfg.front_end.focal_scale = 1.1614
+        fe = self._frontend(cfg)
+        core = ctypes.create_string_buffer(lib.dms_core_sizeof())
+        self.assertEqual(lib.dms_core_init(core, config_struct(lib, cfg)), 0)
+        z = np.load(DATA / "lbw_frames_200.npz")
+        lms, gazes = z["landmarks"].astype(np.float32), z["gaze"].astype(np.float32)
+        ctx = Input()                                                   # all zero, as memset
+        ctx.speed_kmh, ctx.phone_live = 60.0, 1.0
+        found = []
+        for k in range(150):
+            t = 0.2 * k
+            face = k < 100
+            lm, gz = lms[0], gazes[0]                                   # one steady frame: no turn, no cause
+            inp, out = Input(), Output()
+            lib.dms_frontend_process(fe, ctypes.c_double(t), lm.ctypes.data if face else None, 800, 800, ctypes.c_double(1.0),
+                                     0, gz.ctypes.data if face else None, ctypes.byref(ctx), ctypes.byref(inp))
+            self.assertTrue(math.isnan(inp.scene_luma))
+            lib.dms_core_step(core, ctypes.byref(inp), ctypes.byref(out))
+            for i in range(out.n_events):
+                if EVENT_TYPES[out.events[i].type].value == "FACE_LOST":
+                    found.append((out.events[i].t, out.events[i].audible))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0][1], 1)
+        self.assertAlmostEqual(found[0][0] - 20.0, 4.0, delta=0.25)
+
 
 if __name__ == "__main__":
     unittest.main()

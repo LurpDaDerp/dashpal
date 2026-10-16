@@ -62,6 +62,8 @@ class FrameInput:
                                   # ear, 0 otherwise; NaN = no behaviour model (PHONE_HANDHELD never fires)
     phone_live: float = NAN       # 1 while a linked phone is live (its last state update within its lease), 0 with none;
                                   # NaN = no phone link known (the no-face rules then go by the speed alone)
+    scene_luma: float = NAN       # mean luma 0-255 of the whole frame (step 8) on every frame, with or without a face; NaN =
+                                  # unknown (the no-face rule's too-dark / too-bright test is then off)
 
 
 SCALAR_FIELDS = [f.name for f in fields(FrameInput) if f.name != "sig"]

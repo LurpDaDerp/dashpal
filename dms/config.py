@@ -149,10 +149,28 @@ class QualityConfig:
     occlusion_notice_s: float = 10.0       # no usable face this long at speed -> MONITORING_LIMITED (Euro NCAP 10 s)
     face_lost_arm_s: float = 5.0           # a face in view this long arms the no-face rule (no road centre needed; kept until
                                            # the engine resets) ...
-    face_lost_s: float = 4.0               # ... which logs FACE_LOST once the face has then been out of view this long (turned
-                                           # around, slumped, left the seat, the camera knocked)
-    face_back_s: float = 1.0               # an absence ends once the face has been back in view this long (one in-view frame
-                                           # is flicker: a hand, glare)
+    face_lost_s: float = 4.0               # ... which logs FACE_LOST once the absence clock (the time the face has then been
+                                           # counted out of view) reaches this (turned around, slumped, left the seat, the camera
+                                           # knocked or covered)
+    face_back_s: float = 1.0               # an absence ends once the face has been back facing the road this long in a row (one
+                                           # in-view frame is flicker: a hand, glare)
+    face_drain_rate: float = 0.0           # until the absence reaches face_lost_s, each return frame (in view, facing the road,
+                                           # the eyes not closed, not HEAD_ONLY with the head dropped) takes off this many times
+                                           # its own time (at most timing.single_sample_s per frame; r: the clock grows only while
+                                           # more than r / (1 + r) of the frames are out of view).  0: off - any drain delayed the
+                                           # alert for real look-aways on 100-Driver (tools/noface_eval.py)
+    slump_escalate_s: float = 9.0          # a slump out of view escalates (UNRESPONSIVE no_return) once the absence reaches this
+                                           # while moving
+    slump_closure_s: float = 0.3           # the slump's closed-eyes half: the eyes closed at least this long on the last frame in
+                                           # view (a blink during a head turn is not a slump)
+    blind_luma_lo: float = 20.0            # a frame with no face found whose whole-frame mean luma (scene_luma) is below this ...
+    blind_luma_hi: float = 235.0           # ... or above this cannot be judged ...
+    blind_onset_s: float = 1.0             # ... unless the last in-view frame, at most this long before, showed a cause (not facing
+                                           # the road, a turn at lost_turn_speed_dps, the head dropped, the eyes closed
+                                           # slump_closure_s) ...
+    blind_cover_seen_s: float = 2.0        # ... or the face had been in view this long in a picture inside the limits (a covered or
+                                           # knocked camera), or a face was found and rejected during the absence; a frame that
+                                           # cannot be judged holds the absence and never ends it
     face_unseen_arm_s: float = 30.0        # the car known moving this long in total since the reset arms the no-face rule for
                                            # a face never seen (the camera aimed wrong, the driver out of frame)
 
@@ -514,6 +532,11 @@ class AlertConfig:
                                            # For a critical started with the face in view, or a slump escalation
     no_face_restart_s: float = 5.0         # the no-face sound, once stopped, starts again no sooner than this
     no_face_unknown_s: float = 3.0         # "moving" for the no-face rule ends after the speed has been unknown this long
+    no_face_move_hold_s: float = 3.0       # "moving" for the no-face rule starts once a known speed >= context.stationary_kmh has
+                                           # held this long ...
+    no_face_move_readings: float = 3.0     # ... with at least this many different speed values (a spike of one or two GPS fixes,
+                                           # which the phone re-sends and the dashcam holds, never starts it) ...
+    no_face_move_hold_max_s: float = 6.0   # ... or has held this long whatever the values
     advisory_repeat_s: float = 600.0       # Tier 1: at most one per type in this
     warmup_s: float = 60.0                 # first minute of a drive: only Tier 3 and D1 (zones widened)
     shadow_mode: bool = False              # alerts computed and logged, never sounded (validation stage 3)
@@ -591,6 +614,20 @@ class DmsConfig:
             raise ValueError("exactly one circle zone (the on-road road centre) is required")
         if len(self.zones) > 15:
             raise ValueError("at most 15 zones (+ OTHER: the C engine's fixed table)")
+        q = self.quality
+        if not q.face_drain_rate >= 0.0:
+            raise ValueError("quality.face_drain_rate must be >= 0")
+        if not q.face_lost_s <= q.slump_escalate_s:
+            raise ValueError("quality: need face_lost_s <= slump_escalate_s")
+        if not q.blind_luma_lo < q.blind_luma_hi:
+            raise ValueError("quality: need blind_luma_lo < blind_luma_hi")
+        if not (q.blind_onset_s > 0.0 and q.blind_cover_seen_s >= 0.0):
+            raise ValueError("quality: need blind_onset_s > 0 and blind_cover_seen_s >= 0")
+        a = self.alerts
+        if not (a.no_face_move_hold_s >= 0.0 and a.no_face_move_readings >= 1.0
+                and a.no_face_move_hold_max_s >= a.no_face_move_hold_s):
+            raise ValueError("alerts: need no_face_move_hold_s >= 0, no_face_move_readings >= 1 and "
+                             "no_face_move_hold_max_s >= no_face_move_hold_s")
         return self
 
     # ------------------------------------------------------------------ JSON

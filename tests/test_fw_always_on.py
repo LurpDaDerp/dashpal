@@ -155,7 +155,9 @@ class SourceChecks(unittest.TestCase):
         finish = self.backend.index("finish_frame(f, &s_fin)")
         self.assertEqual(guards(self.backend, finish), ["for (;;)"])
         # every condition in the loop, and its one way out: no frame yet (the console poll timed out)
-        self.assertEqual(conditions(self.backend), [";;", "!f", "f->reset_engine", "f->res.face", "s_settings.device.clips && !f->is_hil"])
+        # (f->res.face twice: the face box of the image statistics, then the whole-frame luma pass with a face)
+        self.assertEqual(conditions(self.backend), [";;", "!f", "f->reset_engine", "f->res.face", "f->res.face",
+                                                    "s_settings.device.clips && !f->is_hil"])
         self.assertEqual(EXITS.findall(blank_strings(self.backend)), ["continue"])
         self.assertEqual(governed(self.backend, self.backend.index("if (!f)")), "continue;")
         self.assertLess(self.backend.index("if (!f) continue;"), finish)
@@ -221,6 +223,30 @@ class SourceChecks(unittest.TestCase):
         body = function_body(self.ble_link, "void ble_link_context(")
         self.assertRegex(body, r"\*speed_kmh = NAN;\s*if \(L->primary >= 0\)")
         self.assertIn("k->used && state_fresh(k, now) && (k->st_flags & BLE_ST_SPEED_VALID)", body)
+
+    def test_scene_luma_reaches_the_engine_after_the_front_end(self):
+        """The no-face rule's whole-frame luma: computed on every frame (the no-face statistic itself, or a second
+        step-8 pass over the whole frame with a face), set after the front end (which always leaves it NaN) and before
+        the engine step, on the board and in the HIL host twin."""
+        fe = self.finish.index("dms_frontend_process(")
+        self.assertLess(fe, self.finish.index("in.scene_luma = (double)f->scene_luma;"))
+        self.assertLess(self.finish.index("in.scene_luma = (double)f->scene_luma;"), self.finish.index("dms_core_step("))
+        self.assertIn("f->scene_luma = f->luma;", self.backend)
+        face_pass = re.search(r"if \(f->res\.face\) \{\s*float scene_var;\s*iq_luma_stats_rgb565\((.*?)\);", self.backend, re.S)
+        self.assertIsNotNone(face_pass)
+        self.assertIn("0, 0, APP_FRAME_W - 1, APP_FRAME_H - 1, 8,", face_pass.group(1))
+        self.assertIn("&f->scene_luma", face_pass.group(1))
+        host = strip_comments((ROOT / "firmware/host/hil_host.c").read_text(encoding="utf-8"))
+        step = function_body(host, "const char *hil_host_step(")
+        self.assertLess(step.index("dms_frontend_process("), step.index("h->in.scene_luma = (double)scene;"))
+        self.assertLess(step.index("h->in.scene_luma = (double)scene;"), step.index("dms_core_step("))
+        iq = function_body(host, "void hil_host_image_quality(")
+        self.assertIn("*scene = *luma;", iq)
+        self.assertIn("iq_luma_stats_rgb565(frame_be, w, hgt, 0, 0, w - 1, hgt - 1, 8, scene, &scene_var);", iq)
+        front = strip_comments((ROOT / "firmware/components/dms_core/src/dms_frontend.c").read_text(encoding="utf-8"))
+        empty = function_body(front, "static void empty_input(")
+        self.assertIn("out->scene_luma = NAN;", empty)
+        self.assertNotIn("scene_luma", function_body(empty, "if (!context)"))
 
     def test_the_buzzer_is_the_fallback(self):
         body = function_body(self.main, "static void app_sound_set(")

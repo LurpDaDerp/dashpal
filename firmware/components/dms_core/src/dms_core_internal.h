@@ -464,7 +464,8 @@ struct dms_core {
     int look_back_zone;
     double last_rel_pitch, last_rel_t;
     double last_face_t, last_face_head_yaw, last_face_head_pitch;
-    double yaw_ema;              /* the driver's usual head yaw (off-axis mounts) */
+    double yaw_ema;              /* the driver's usual head yaw (off-axis mounts) ... */
+    double pitch_ema;            /* ... and pitch (the no-face rule's usual pose before a centre) */
     double ref_face[4];          /* the driver's face: box x, box y, IOD, head yaw (other-face test) */
     double other_since;
     dms_ring_t head_r;
@@ -473,15 +474,23 @@ struct dms_core {
     double prev_head[3];
     double unmonitored_s, monitored_run;
     int limited_emitted;
-    double face_seen_s, face_gone_s;   /* the no-face rule: the face in view this long / out of view in this absence */
-    double face_back_s;                /* back in view since (the absence ends at quality.face_back_s) */
+    double face_seen_s, face_gone_s;   /* the no-face rule: the face in view this long / the absence clock (the counted time
+                                        * out of view, less the drain of return frames) */
+    double face_back_s;                /* back facing the road since, in a row (the absence ends at quality.face_back_s) */
+    int lost_prev;                     /* the last frame was a counted out-of-view frame (the next is not a run's first) */
     int face_lost_armed;               /* kept until the reset */
     int face_lost_logged, face_lost_logged_audible;   /* FACE_LOST logged in this absence / an audible one */
     int slump, slump_logged;           /* the absence began right after closed eyes or a head dropped down / escalated */
-    int last_face_closed;              /* the eyes closed on the last frame with the face in view */
+    int nf_judged;                     /* this absence can be judged in a picture too dark or too bright (a cause was seen) */
+    double last_face_closure_s;        /* the running closure on the last frame with the face in view (0: eyes not closed) */
+    double last_view_t, last_view_run_s;   /* the last frame with the face in view: its time, the face in view this long ... */
+    int last_view_lit, last_view_cue;  /* ... its picture inside the brightness limits, a sign of the driver leaving on it */
     int nf_moving;                     /* "moving" for the no-face rules (the phone's known speed) ... */
     double speed_unknown_s;            /* ... the speed unknown this long in a row ... */
     double moving_s;                   /* ... and moving this long in total since the reset */
+    double move_start_t;               /* the start hold: a known speed >= stationary_kmh since then (NaN: no hold runs) ... */
+    int move_readings;                 /* ... with this many different values ... */
+    double move_last_kmh;              /* ... and the last frame's speed input */
     double absent_s;                   /* the face gone this long ... */
     int absent_moving;                 /* ... and a known speed >= stationary_kmh seen meanwhile (no critical stand-down) */
     double last_handheld_t;            /* the last PHONE_HANDHELD */

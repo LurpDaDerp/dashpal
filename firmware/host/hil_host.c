@@ -161,8 +161,9 @@ int hil_host_detect(const int8_t *cls8, float s0, int z0, const int8_t *reg8, fl
     return 1;
 }
 
-/* main.cpp's image-quality call: the face box (468 mesh points) sampled every 2nd pixel, the whole frame every 8th. */
-void hil_host_image_quality(const uint16_t *frame_be, int w, int hgt, const float *landmarks, float *luma, float *sharp)
+/* main.cpp's image-quality calls: the face box (468 mesh points) sampled every 2nd pixel, the whole frame every 8th;
+ * scene: the whole frame's mean luma every 8th pixel on every call (the same value as luma without landmarks). */
+void hil_host_image_quality(const uint16_t *frame_be, int w, int hgt, const float *landmarks, float *luma, float *sharp, float *scene)
 {
     int x0 = 0, y0 = 0, x1 = w - 1, y1 = hgt - 1;
     if (landmarks) {
@@ -180,6 +181,13 @@ void hil_host_image_quality(const uint16_t *frame_be, int w, int hgt, const floa
         y1 = (int)(maxy * hgt);
     }
     iq_luma_stats_rgb565(frame_be, w, hgt, x0, y0, x1, y1, landmarks ? 2 : 8, luma, sharp);
+    if (scene) {
+        *scene = *luma;
+        if (landmarks) {
+            float scene_var;
+            iq_luma_stats_rgb565(frame_be, w, hgt, 0, 0, w - 1, hgt - 1, 8, scene, &scene_var);
+        }
+    }
 }
 
 /* behavior.c behavior_frame, first half: is the model due on this frame (engine time t)?
@@ -218,7 +226,7 @@ void hil_host_bhv_end(hil_host_t *h, double t, const int8_t *q)
  * model's P(closed) right / left (NaN unknown).  Call hil_host_bhv_begin (/ _end) first.  Returns the
  * result line (static in h), or NULL. */
 const char *hil_host_step(hil_host_t *h, unsigned seq, double t, int face, int tracked, int ran_detector, float presence, const float *landmarks,
-                          float luma, float sharp, int want_gaze, const int8_t *emb_r, const int8_t *emb_l, const float *rects,
+                          float luma, float sharp, float scene, int want_gaze, const int8_t *emb_r, const int8_t *emb_l, const float *rects,
                           const float *closed_p, int send_landmarks, float ms_rx, float ms_dec)
 {
     float gaze[3] = {0};
@@ -243,6 +251,7 @@ const char *hil_host_step(hil_host_t *h, unsigned seq, double t, int face, int t
     h->ctx.sharpness = face ? (double)sharp : NAN;
     dms_frontend_process(h->fe, t, face ? landmarks : NULL, h->width, h->height, presence, 0, gaze_ran ? gaze : NULL, &h->ctx, &h->in);
     h->in.phone_handheld = h->bhv_active ? (h->bhv_fired ? 1.0 : 0.0) : NAN;
+    h->in.scene_luma = (double)scene;   /* the whole frame's mean luma (the front end leaves it NaN) */
     if (face && closed_p) {
         h->in.closed_p_r = (double)closed_p[0];
         h->in.closed_p_l = (double)closed_p[1];

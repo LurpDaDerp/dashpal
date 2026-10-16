@@ -252,12 +252,12 @@ def _host_lib(lib: Path | None = None) -> ctypes.CDLL:
     L.hil_host_free.argtypes = [P]
     L.hil_host_detect.argtypes = [P, F, I, P, F, I, P, F, I, P, F, I, P, I, I, ctypes.POINTER(D)]
     L.hil_host_detect.restype = I
-    L.hil_host_image_quality.argtypes = [P, I, I, P, ctypes.POINTER(F), ctypes.POINTER(F)]
+    L.hil_host_image_quality.argtypes = [P, I, I, P, ctypes.POINTER(F), ctypes.POINTER(F), ctypes.POINTER(F)]
     L.hil_host_bhv_begin.argtypes = [P, D, I, P, P, P]
     L.hil_host_bhv_begin.restype = I
     L.hil_host_bhv_end.argtypes = [P, D, P]
     L.hil_host_step.restype = ctypes.c_char_p
-    L.hil_host_step.argtypes = [P, ctypes.c_uint, D, I, I, I, F, P, F, F, I, P, P, P, P, I, F, F]
+    L.hil_host_step.argtypes = [P, ctypes.c_uint, D, I, I, I, F, P, F, F, F, I, P, P, P, P, I, F, F]
     if lib is None:
         _LIB = L
     return L
@@ -292,13 +292,14 @@ class HostBackend:
     def reset(self) -> None:
         self.lib.hil_host_reset(self.h)
 
-    def image_quality(self, frame: np.ndarray, landmarks: np.ndarray | None) -> tuple[float, float]:
+    def image_quality(self, frame: np.ndarray, landmarks: np.ndarray | None) -> tuple[float, float, float]:
+        """main.cpp's image statistics: (face-region luma, its Laplacian variance, the whole frame's luma)."""
         f = np.ascontiguousarray(frame)
         lm = None if landmarks is None else np.ascontiguousarray(landmarks, dtype=np.float32)
-        luma, sharp = ctypes.c_float(), ctypes.c_float()
+        luma, sharp, scene = ctypes.c_float(), ctypes.c_float(), ctypes.c_float()
         self.lib.hil_host_image_quality(f.ctypes.data, self.width, self.height, None if lm is None else lm.ctypes.data,
-                                        ctypes.byref(luma), ctypes.byref(sharp))
-        return luma.value, sharp.value
+                                        ctypes.byref(luma), ctypes.byref(sharp), ctypes.byref(scene))
+        return luma.value, sharp.value, scene.value
 
     def behavior_frame(self, t: float, frame: np.ndarray | None, res: dict) -> None:
         """main.cpp backend_task: behavior_frame before the engine step (no-op without the model)."""
@@ -312,7 +313,7 @@ class HostBackend:
             self.lib.hil_host_bhv_end(self.h, t, q.ctypes.data)
 
     def step(self, seq: int, t: float, res: dict, luma: float, sharp: float, want_gaze: bool = True, send_landmarks: bool = True,
-             ms_rx: float = 0.0, ms_dec: float = 0.0, frame: np.ndarray | None = None) -> dict:
+             ms_rx: float = 0.0, ms_dec: float = 0.0, frame: np.ndarray | None = None, scene: float = math.nan) -> dict:
         self.behavior_frame(t, frame, res)
         lm = res.get("landmarks")
         lm32 = None if lm is None else np.ascontiguousarray(lm, dtype=np.float32)
@@ -322,7 +323,7 @@ class HostBackend:
             rects = np.ascontiguousarray(np.asarray(res["eye_rect"], dtype=np.float32).reshape(-1))
         cpv = np.ascontiguousarray(np.asarray(res.get("closed_p", [math.nan, math.nan]), dtype=np.float32))
         line = self.lib.hil_host_step(self.h, seq, t, int(res["face"]), int(res["tracked"]), int(res["ran_detector"]), float(res["presence"]),
-                                      None if lm32 is None else lm32.ctypes.data, luma, sharp, int(want_gaze),
+                                      None if lm32 is None else lm32.ctypes.data, luma, sharp, scene, int(want_gaze),
                                       None if emb is None else emb[0].ctypes.data, None if emb is None else emb[1].ctypes.data,
                                       None if rects is None else rects.ctypes.data, cpv.ctypes.data, int(send_landmarks), ms_rx, ms_dec)
         if not line:
@@ -347,11 +348,11 @@ class TwinDevice:
             self.back.reset()
             self.n = 0
         res = self.pipe.process(frame)
-        luma, sharp = self.back.image_quality(frame, res["landmarks"] if res["face"] else None)
+        luma, sharp, scene = self.back.image_quality(frame, res["landmarks"] if res["face"] else None)
         want = bool(res["face"]) and (self.gaze_every_n <= 1 or self.n % self.gaze_every_n == 0)
         self.n += 1
         r = self.back.step(int(info["seq"]), float(info["t"]), res, luma, sharp, want, self.send_landmarks,
-                           float(info.get("rx_ms", 0.0)), float(info.get("dec_ms", 0.0)), frame=frame)
+                           float(info.get("rx_ms", 0.0)), float(info.get("dec_ms", 0.0)), frame=frame, scene=scene)
         for k in ("hil", "seq", "t"):
             r.pop(k, None)
         return r

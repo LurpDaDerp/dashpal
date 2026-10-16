@@ -351,7 +351,8 @@ typedef struct {
     float cap_ms;           /* core 1 waiting for the frame */
     stream_mode_t stream;
     pipeline_result_t res;
-    float luma, sharp;
+    float luma, sharp;      /* the face region's mean luma and Laplacian variance (the whole frame without a face) */
+    float scene_luma;       /* the whole frame's mean luma (step 8) on every frame: the no-face rule's dark / bright test */
     int want_gaze;          /* a face, and gaze_every_n selects this frame */
     float post_ms;          /* image-quality statistics (core 0, before the engine) */
     float wait_ms;          /* core 1 waiting for the back end to finish the previous frame */
@@ -620,6 +621,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     dms_frontend_process(s_fe, t, r->face ? r->landmarks : nullptr, APP_FRAME_W, APP_FRAME_H, r->presence, 0, gaze_ran ? gaze : nullptr,
                          &ctx, &in);
     in.phone_handheld = f->phone_handheld;   /* the behaviour model's rule (NaN: no model) */
+    in.scene_luma = (double)f->scene_luma;   /* the whole frame's mean luma (the front end leaves it NaN) */
     /* the eye model's eye-state head: P(closed) per eye (the front end leaves them NaN = unknown) */
     if (r->face) {
         in.closed_p_r = (double)r->closed_p[0];
@@ -810,11 +812,19 @@ static void backend_task(void *arg)
             s_fin.n_period = s_fin.n_backend = 0;
             ESP_LOGI(TAG, "engine reset: %s", f->is_hil ? "a dataset replay starts (engine on the dataset's clock)" : "the replay ended (camera, wall clock)");
         }
-        /* image quality of the face region (camera-only quality gate: the engine's context) */
+        /* image quality of the face region (camera-only quality gate: the engine's context), and the whole frame's
+         * mean luma at step 8 on every frame (the no-face rule's too-dark / too-bright test): the same call without a
+         * face, a second one over the whole frame with one */
         {
             int x0 = 0, y0 = 0, x1 = APP_FRAME_W - 1, y1 = APP_FRAME_H - 1;
             if (f->res.face) face_box(f->res.landmarks, &x0, &y0, &x1, &y1);
             iq_luma_stats_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, x0, y0, x1, y1, f->res.face ? 2 : 8, &f->luma, &f->sharp);
+            f->scene_luma = f->luma;
+            if (f->res.face) {
+                float scene_var;
+                iq_luma_stats_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, 0, 0, APP_FRAME_W - 1, APP_FRAME_H - 1, 8,
+                                     &f->scene_luma, &scene_var);
+            }
         }
         f->post_ms = (float)(esp_timer_get_time() - t0) * 1e-3f;
         /* the phone-at-ear model when due (~1.25 Hz, with a face): this frame's engine input */

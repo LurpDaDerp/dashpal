@@ -83,7 +83,7 @@ D, I, UC = ctypes.c_double, ctypes.c_int, ctypes.c_ubyte
 INPUT_SCALARS = ["det_score", "in_frame", "gaze_yaw", "gaze_pitch", "gaze_age", "head_yaw", "head_pitch", "head_roll",
                  "ear_r", "ear_l", "eye_w_r", "eye_w_l", "vis_r", "vis_l", "mar", "mouth_w", "iod", "box_x", "box_y",
                  "brightness", "sharpness"]
-INPUT_TAIL = ["lower_lid_r", "lower_lid_l", "closed_p_r", "closed_p_l", "phone_handheld", "phone_live"]
+INPUT_TAIL = ["lower_lid_r", "lower_lid_l", "closed_p_r", "closed_p_l", "phone_handheld", "phone_live", "scene_luma"]
 
 
 class Input(ctypes.Structure):

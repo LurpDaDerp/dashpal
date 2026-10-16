@@ -78,6 +78,13 @@ typedef struct {
         double face_lost_arm_s;
         double face_lost_s;
         double face_back_s;
+        double face_drain_rate;
+        double slump_escalate_s;
+        double slump_closure_s;
+        double blind_luma_lo;
+        double blind_luma_hi;
+        double blind_onset_s;
+        double blind_cover_seen_s;
         double face_unseen_arm_s;
     } quality;
     struct {
@@ -371,6 +378,9 @@ typedef struct {
         double face_gone_stop_s;
         double no_face_restart_s;
         double no_face_unknown_s;
+        double no_face_move_hold_s;
+        double no_face_move_readings;
+        double no_face_move_hold_max_s;
         double advisory_repeat_s;
         double warmup_s;
         double shadow_mode;
