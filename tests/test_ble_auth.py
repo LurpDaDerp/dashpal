@@ -10,8 +10,10 @@ the cryptography package or the mbedTLS tree."""
 from __future__ import annotations
 
 import ctypes
+import json
 import random
 import unittest
+from pathlib import Path
 
 from tests.ble_host_build import build
 
@@ -137,10 +139,13 @@ class Cam:
         self.save_fail = False
         self.jobs: list[Job] = []
         self.tx: list[tuple[int, bytes, bytes]] = []  # (conn, wire, plain)
+        self.script: list[bytes] = []                 # random values handed out first, in order (the vectors' fixed inputs)
         self._lcb = LINKCB(lambda u, what, conn, arg: self.calls.append((what, conn, arg)))
 
         def rand(_u, out, n):
-            ctypes.memmove(out, self.rng(n), n)
+            v = self.script.pop(0) if self.script else self.rng(n)
+            assert len(v) == n, (len(v), n)
+            ctypes.memmove(out, v, n)
 
         def save(_u, blob, n):
             self.saves.append(ctypes.string_at(blob, n))
@@ -1111,6 +1116,211 @@ class Forget(Base):
         up(cam, 1, phones[0])
         cam.rx(1, phones[0].sealer.seal(bytes.fromhex("86010400")))
         self.assertIn((7, 1, 0), cam.calls)                             # BLE_DO_FORGET: the glue calls ble_auth_forget
+
+
+V2 = json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8")).get("v2")
+h = bytes.fromhex
+
+
+class Vectors(Base):
+    """every byte of the shared v2 vectors (tools/make_auth_vectors.py, the cryptography package) through the C (mbedTLS)"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        if V2 is None:
+            raise unittest.SkipTest("tests/ble_vectors.json has no v2 section")
+        L = lib()
+        L.bc_x25519_public.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        L.bc_x25519.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
+
+    def test_the_generator_reproduces_the_section(self):
+        import subprocess
+        import sys
+        tool = Path(__file__).resolve().parents[1] / "tools/make_auth_vectors.py"
+        r = subprocess.run([sys.executable, str(tool), "--check"], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        top = list(json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8")))
+        self.assertEqual(top[-1], "v2")                                 # appended last: the file is append-only
+
+    def test_code_and_link(self):
+        L = lib()
+        for kind, k in (("label", 0), ("once", 1)):
+            c = V2["code"][kind]
+            out = buf(35)
+            L.ble_auth_code_text(h(c["S"]), k, 1, out)
+            self.assertEqual(out.value.decode(), c["text"])
+            self.assertEqual(L.ble_auth_check_byte(h(c["S"]), k), c["check"])
+            got = buf(16)
+            self.assertEqual(L.ble_auth_code_parse(c["text"].encode(), got), k)
+            self.assertEqual(got.raw, h(c["S"]))
+        for alias in V2["code"]["aliases"]:
+            got = buf(16)
+            self.assertEqual(L.ble_auth_code_parse(alias.encode(), got), 0, alias)
+            self.assertEqual(got.raw, h(V2["code"]["label"]["S"]))
+        for bad in V2["code"]["invalid"]:
+            self.assertEqual(L.ble_auth_code_parse(bad["text"].encode(), buf(16)), -1, bad)
+        for v in V2["link"]["valid"][:2]:
+            out = buf(128)
+            L.ble_auth_link_text(V2["link"]["domain"].encode(), h(v["d"]), h(v["S"]), 0 if v["kind"] == "label" else 1, out, 128)
+            self.assertEqual(out.value.decode(), v["url"])
+
+    def test_info(self):
+        for v in V2["info"]["valid"]:
+            f = v["fields"]
+            raw = bytes([f["ver"], f["proto_min"], f["proto_max"], f["fw_major"], f["fw_minor"]]) + h(f["mac"]) + \
+                bytes([f["peer_bonded"], f["bond_count"], f["flags"]]) + h(f["nc"])
+            self.assertEqual(raw.hex(), v["hex"])
+        cam = Cam()                                                     # keyed, window open, no phone
+        cam.script = [h(V2["info"]["valid"][0]["fields"]["nc"])]
+        cam.connect(1)
+        out = buf(30)
+        cam.L.ble_auth_info(cam.auth, cam.t, 1, out)
+        self.assertEqual(out.raw.hex(), V2["info"]["valid"][0]["hex"])
+        cam = Cam(keyed=False, records=[(bytes(range(1, 9)), bytes(32))])   # unkeyed, window closed (one record here)
+        cam.L.ble_auth_info(cam.auth, cam.t, 9, out)                    # not a link: Nc zero
+        want = h(V2["info"]["valid"][2]["hex"])
+        self.assertEqual(out.raw[:12] + out.raw[13:], want[:12] + want[13:])
+
+    def test_x25519(self):
+        L, x = lib(), V2["x25519"]
+        pub = buf(32)
+        L.bc_x25519_public(h(x["alice_priv"]), pub)
+        self.assertEqual(pub.raw.hex(), x["alice_pub"])
+        out = buf(32)
+        self.assertEqual(L.bc_x25519(out, h(x["alice_priv"]), h(x["bob_pub"])), 0)
+        self.assertEqual(out.raw.hex(), x["shared"])
+
+    def test_pair_derivations(self):
+        L, p = lib(), V2["pair"]
+        req = h(p["pair_req"])
+        self.assertEqual(req[34:66].hex(), p["A"])
+        tag = buf(16)
+        L.ble_auth_pair_tag(h(p["S"]), h(p["mac"]), h(p["nc"]), req, tag)
+        self.assertEqual(tag.raw, req[82:])
+        outs = [buf(32), buf(32), buf(32), buf(32), buf(16), buf(16)]
+        self.assertEqual(L.ble_auth_pair_keys(h(p["S"]), h(p["mac"]), h(p["nc"]), req, h(p["b"]), h(p["B"]), h(p["nd"]), *outs), 0)
+        self.assertEqual([o.raw.hex() for o in outs], [p["Z"], p["T_pair"], p["K_pair"], p["k_conf"], p["proof_d"], p["proof_p"]])
+        pp = buf(16)
+        pv = p["prev_proven"]
+        L.ble_auth_prev_proof(h(pv["prev_k_pair"]), h(p["mac"]), h(p["nc"]), h(pv["id_p"]), pp)
+        self.assertEqual(pp.raw.hex(), pv["prev_proof"])
+
+    def pair_flow(self, cam: Cam, conn: int, req: bytes, nc: bytes, code: bytes) -> tuple[bytes, str]:
+        """the request on conn (whose Nc is nc), the dashcam's key pair and Nd from the vectors: the PAIR_RESP and the verdict"""
+        p = V2["pair"]
+        cam.script = [bytes(16), h(p["b"]), h(p["nd"])]               # the redrawn Nc, b, Nd
+        self.assertEqual(cam.write(conn, req), 0)
+        resp = cam.read(conn)
+        ph = dp.Phone(Rng(1), id_p=req[2:10])
+        fin = ph.pair_fin(dp.Pairing(req, h(p["a"]), code, h(p["mac"]), nc, req[2:10]), resp)
+        if fin is None:
+            return resp, "no_fin"
+        cam.write(conn, fin)
+        return resp, cam.verdict(conn)
+
+    def test_pair_through_the_state_machine(self):
+        p = V2["pair"]
+        cam = Cam()
+        cam.script = [h(p["nc"])]
+        cam.connect(1)
+        resp, v = self.pair_flow(cam, 1, h(p["pair_req"]), h(p["nc"]), h(p["S"]))
+        self.assertEqual(resp.hex(), p["pair_resp"])
+        self.assertEqual(v, "R_OK")
+        blob = buf(200)
+        n = cam.L.ble_auth_serialize(cam.auth, blob, 200)
+        self.assertEqual(n, 54)                                         # 6 + 44 + the CRC
+        self.assertEqual(blob.raw[6:6 + 40], h(p["id_p"]) + h(p["K_pair"]))
+        cam = Cam()                                                     # the same phone's request made over another Nc
+        cam.script = [h(p["other_nc"]["against_nc"])]
+        cam.connect(1)
+        cam.write(1, h(p["other_nc"]["pair_req"]))
+        self.assertEqual(cam.verdict(1), p["other_nc"]["expect"])
+
+    def test_prev_id_proven_and_unproven(self):
+        p = V2["pair"]
+        cases = (("prev_proven", [p["prev_proven"]["id_p"]]), ("prev_unproven", [p["id_p"], h(p["prev_unproven"]["pair_req"])[2:10].hex()]))
+        for case, want in cases:
+            with self.subTest(case=case):
+                cam = Cam(records=[(h(p["id_p"]), h(p["K_pair"]))])
+                cam.open_window()
+                cam.script = [h(p["nc"])]
+                cam.connect(1)
+                _, v = self.pair_flow(cam, 1, h(p[case]["pair_req"]), h(p["nc"]), h(p["S"]))
+                self.assertEqual(v, "R_OK")
+                self.assertEqual([i.hex() for i in cam.ids()], want)
+
+    def test_pair_under_the_one_time_code(self):
+        p, o = V2["pair"], V2["pair"]["under_once"]
+        cam, phones = paired_cam(1)
+        up(cam, 2, phones[0])
+        cam.rx(2, phones[0].sealer.seal(h(V2["add_phone"]["hex"])))
+        cam.script = [h(p["nc"])]
+        cam.connect(1)
+        resp, v = self.pair_flow(cam, 1, h(o["pair_req"]), h(p["nc"]), h(o["S1"]))
+        self.assertEqual(resp.hex(), o["pair_resp"])
+        self.assertEqual(v, "R_OK")
+
+    def session_cam(self) -> Cam:
+        s = V2["session"]
+        cam = Cam(records=[(h(s["id_p"]), h(s["K_pair"]))])
+        cam.script = [h(s["nc"])]
+        cam.connect(1)
+        cam.script = [h(s["nd"])]
+        self.assertEqual(cam.write(1, h(s["session_req"])), 0)
+        self.assertEqual(cam.read(1).hex(), s["session_resp"])
+        cam.write(1, h(s["session_fin"]))
+        self.assertEqual(cam.verdict(1), "R_OK")
+        return cam
+
+    def test_session(self):
+        L, s = lib(), V2["session"]
+        bid = buf(8)
+        L.ble_auth_bid(h(s["K_pair"]), h(s["mac"]), h(s["nc"]), bid)
+        self.assertEqual(bid.raw.hex(), s["bid"])
+        L.ble_auth_bid(h(s["K_pair"]), h(s["mac"]), h(s["bid_other_nc"]["nc"]), bid)
+        self.assertEqual(bid.raw.hex(), s["bid_other_nc"]["bid"])
+        outs = [buf(32), buf(16), buf(16), buf(16), buf(16), buf(16)]
+        L.ble_auth_session_keys(h(s["K_pair"]), h(s["mac"]), h(s["id_p"]), h(s["np"]), h(s["nd"]), *outs)
+        self.assertEqual([o.raw.hex() for o in outs[:4]], [s["T_s"], s["k_dp"], s["k_pd"], s["k_conf"]])
+        self.assertEqual("a002" + s["nd"] + outs[4].raw.hex(), s["session_resp"])
+        self.assertEqual("2102" + outs[5].raw.hex(), s["session_fin"])
+        self.assertTrue(self.session_cam().authorized(1))
+
+    def test_results_and_add_phone(self):
+        for r in V2["result"]:
+            self.assertEqual(r["hex"], "e002" + format(r["code"], "02x"))
+        want = {r["name"]: r["hex"] for r in V2["result"]}
+        cam = Cam(keyed=False)
+        cam.connect(1)
+        cam.write(1, dp.Phone(Rng(1)).pair_req(S, MAC, cam.info(1)["nc"]).req)
+        self.assertEqual(cam.read(1).hex(), want["R_UNKEYED"])
+        self.assertEqual(self.session_cam().read(1).hex(), want["R_OK"])
+        self.assertEqual(V2["add_phone"]["hex"], "8801" + V2["add_phone"]["S1"])
+
+    def test_sealed(self):
+        L, s = lib(), V2["session"]
+        keys = {"k_dp": h(s["k_dp"]), "k_pd": h(s["k_pd"])}
+        for v in V2["sealed"]:
+            with self.subTest(v["desc"]):
+                plain = h(v["plain"])
+                out = buf(48)
+                n = L.ble_auth_seal_raw(keys[v["key"]], v["dir"], v["ctr"], plain, len(plain), out)
+                self.assertEqual(out.raw[:n].hex(), v["wire"])
+                o, c = buf(48), U32()
+                self.assertEqual(L.ble_auth_open_raw(keys[v["key"]], v["dir"], h(v["wire"]), n, o, ctypes.byref(c)), len(plain))
+                self.assertEqual((o.raw[:len(plain)], c.value), (plain, v["ctr"]))
+
+    def test_sealed_invalid_through_a_session(self):
+        s = V2["session"]
+        for v in V2["sealed_invalid"]:
+            with self.subTest(v["desc"]):
+                cam = self.session_cam()
+                for c in v.get("accepted", []):
+                    self.assertGreater(cam.rx(1, dp.seal(h(s["k_pd"]), 2, c, bytes.fromhex("86010700"))), 0)
+                got = cam.rx(1, h(v["wire"]))
+                outcome = "bad" if got == E_BAD else "replay" if got == E_REPLAY else "ok" if got > 0 else str(got)
+                self.assertEqual(outcome, v["expect"])
 
 
 class Property(Base):
