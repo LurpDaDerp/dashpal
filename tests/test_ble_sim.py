@@ -250,6 +250,33 @@ class Pairing(Base):
         self.assertEqual(s.send("T 15999"), [])
         self.assertEqual(s.send("T 16000"), ["TERM 2 claim", "CLAIM -"])   # 15 s after the request that took it
 
+    def test_a_failure_of_its_own_keeps_the_claim_for_a_new_request(self):
+        s = self.sim()
+        s.send("T 1000", "C 1")
+        ph = phone(15, paired=False)
+        self.assertEqual(s.send("PAIRFAIL 1"), [])
+        v, out = s.pair(1, ph)
+        self.assertEqual(v, "R_NOT_NOW")                                # the dashcam's own failure, not a wrong code
+        self.assertIn("CLAIM 1", out)
+        self.assertEqual(s.send("T 2500"), [])                          # not condemned: no TERM 1 s later
+        self.assertEqual(s.info(1)["flags"] & 0x03, 0x01)               # the window open; the holder is not told busy
+        v, out = s.pair(1, ph)                                          # a new request (new key, the new Nc) in the claim
+        self.assertEqual(v, "R_OK")
+        self.assertIn(f"PAIRED 1 {ph.id_p.hex()}", out)
+        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {ph.id_p.hex()}"])
+        s = self.sim()
+        s.send("T 0", "C 1", "PAIRFAIL 2")
+        ph = phone(16, paired=False)
+        self.assertEqual([s.pair(1, ph)[0] for _ in range(3)], ["R_NOT_NOW", "R_NOT_NOW", "R_OK"])   # two, then none
+        s = self.sim()
+        s.send("T 0", "C 1", "PAIRFAIL 1", "PAIRFAIL 0")                # 0 cancels
+        self.assertEqual(s.pair(1, phone(17, paired=False))[0], "R_OK")
+        s = self.sim()
+        s.send("T 0", "C 1", "PAIRFAIL 1")
+        self.assertEqual(s.pair(1, phone(18, paired=False))[0], "R_NOT_NOW")
+        self.assertEqual(s.send("T 14999"), [])
+        self.assertEqual(s.send("T 15000"), ["TERM 1 claim", "CLAIM -"])   # the claim still ends 15 s after its request
+
     def test_add_phone_one_time_code(self):
         a = phone(10)
         s = self.sim(phones=[a])
@@ -431,10 +458,11 @@ class Routing(Base):
 
     def test_bad_input(self):
         s = self.sim()
-        out = s.send("T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1", "AW 1 zz", "C 99", "C 1 22", "MTU 1", "INFO x", "AR")
+        out = s.send("T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1", "AW 1 zz", "C 99", "C 1 22", "MTU 1", "INFO x", "AR", "PAIRFAIL",
+                     "PAIRFAIL -1", "PAIRFAIL 256")
         self.assertEqual([x for x in out if x.startswith("ERR")],
                          ["ERR time", "ERR rx", "ERR rx", "ERR sound", "ERR unknown command", "ERR event", "ERR aw", "ERR connect",
-                          "ERR connect", "ERR mtu", "ERR info", "ERR ar"])
+                          "ERR connect", "ERR mtu", "ERR info", "ERR ar", "ERR pairfail", "ERR pairfail", "ERR pairfail"])
         s.send("C 1")
         self.assertEqual(s.send("AW 1 1002"), ["AW 1 80"])              # malformed: ATT 0x80
         self.assertEqual(s.send("AR 1"), ["AR 1 00"])

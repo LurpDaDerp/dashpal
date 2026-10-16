@@ -7,7 +7,8 @@
  * NimBLE is replaced by "every notify succeeds" (BLOCK <conn> 1 makes a phone's notifies fail, as with ENOMEM).  The
  * buzzer is replaced by PLAY / STOP lines: what it audibly plays.  The AUTH characteristic is AW (write) / AR (read), INFO
  * is INFO; every TX frame is printed sealed and in clear, every RX frame must be sealed.  A pairing computes at once (the
- * device's worker), and the window's key pair is precomputed after every command that leaves one wanted. */
+ * device's worker, run inside the write; PAIRFAIL makes the next ones fail as the dashcam's own internal error), and the
+ * window's key pair is precomputed after every command that leaves one wanted. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>
@@ -35,6 +36,7 @@ static unsigned blocked;                        /* bit per conn handle (< 32): n
 static int claim_shown = -1;                    /* the conn holding the setup claim as last reported, -1 none */
 static uint16_t mtu_of[MAX_CONN];
 static int forget_conn = -1;                    /* COMMAND 4 seen: ble_auth_forget after the command (the device's link task) */
+static int pair_fail;                           /* PAIRFAIL: this many more pairings fail as the dashcam's own */
 static uint64_t rng_state;
 
 static const char *const TERM_TXT[] = {"auth", "seal", "proof", "code", "claim", "forget", "replaced"};
@@ -92,6 +94,22 @@ static void on_auth(void *user, int what, uint16_t conn, const uint8_t *id)
         break;
     default: break;
     }
+}
+
+/* the device's worker, run at once inside the PAIR_REQ write: the pairing's X25519 and key derivation, then its install.
+ * While PAIRFAIL's count lasts, a computation that succeeded is reported as our own failure (as an mbedTLS allocation
+ * failure would be), so the phone is answered R_NOT_NOW and keeps the claim. */
+static int post_job(void *user, const ble_auth_job_t *job)
+{
+    (void)user;
+    ble_auth_job_t j = *job;
+    ble_auth_compute(A, &j);
+    if (pair_fail > 0 && j.ok == 1) {
+        pair_fail--;
+        j.ok = -2;
+    }
+    ble_auth_install(A, now_ms, &j);   /* wipes j */
+    return 0;
 }
 
 /* what the buzzer plays now: the requested continuous sound unless muted or gated */
@@ -271,6 +289,9 @@ static int handle(char *line)
         if (sscanf(line, "PAIRWIN %ld", &a) != 1) { printf("ERR pairwin\n"); return 0; }
         if (a) ble_link_open_window(L, now_ms, BLE_WINDOW_MS);
         else ble_link_close_window(L, now_ms);
+    } else if (!strcmp(cmd, "PAIRFAIL")) {
+        if (sscanf(line, "PAIRFAIL %ld", &a) != 1 || a < 0 || a > 255) { printf("ERR pairfail\n"); return 0; }
+        pair_fail = (int)a;
     } else if (!strcmp(cmd, "WIPE")) {   /* 10 presses' first half / "ble unpair": every phone forgotten, every link ended */
         ble_auth_forget_all(A, now_ms);
         printf("PHONES 0\n");
@@ -356,6 +377,7 @@ int main(int argc, char **argv)
     ble_link_init(L, &cfg, on_do, NULL, 0);
     ac.rand = rand_fill;
     ac.notify = on_auth;
+    ac.post_job = post_job;
     ac.fw_major = BLE_FW_MAJOR;
     ac.fw_minor = BLE_FW_MINOR;
     ble_auth_init(A, &ac, L);
