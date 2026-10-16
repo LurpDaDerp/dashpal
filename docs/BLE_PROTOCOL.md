@@ -522,7 +522,7 @@ Output:
 | `BOOT <boot_id hex>` | the first line |
 | `TX <conn> <hex>` | a frame notified to that phone (NimBLE accepted it) |
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
-| `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify) |
+| `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify); never a one-shot or the identify sound while the requested continuous sound is tier 3, gated or not |
 | `STOP` | the buzzer's continuous sound is no longer audible |
 | `TERM <conn> auth\|unpair\|forget` | the dashcam disconnects that link: not authorized in time / a new bond without the setup claim (deleted) / COMMAND 4 (bond deleted) |
 | `WINDOW 1\|0` | the pairing window opened / closed |

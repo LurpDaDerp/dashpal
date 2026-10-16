@@ -33,14 +33,18 @@ static unsigned blocked;                        /* bit per conn handle (< 32): n
 static uint8_t bonds;
 static int claim_shown = -1;                    /* the conn holding the setup claim as last reported, -1 none */
 
+/* the requested continuous sound is critical (tier 3), gated or not: alerts.c sounds no one-shot and no identify sound
+ * on the buzzer then (alerts_play_once drops the one-shot, the identify system sound is skipped) */
+static int critical_on(void) { return cont_code && cont_tier >= 3; }
+
 static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
 {
     (void)user;
     switch (what) {
     case BLE_DO_GATE: gate = arg; break;
-    case BLE_DO_PLAY_ONCE: if (!muted) printf("PLAY once %d\n", arg); break;
+    case BLE_DO_PLAY_ONCE: if (!muted && !critical_on()) printf("PLAY once %d\n", arg); break;
     case BLE_DO_PAIRED_CHIME: printf("PLAY once %d\n", SOUND_PAIRED_CODE); break;
-    case BLE_DO_IDENTIFY: printf("PLAY once %d\n", SOUND_IDENTIFY_CODE); break;
+    case BLE_DO_IDENTIFY: if (!critical_on()) printf("PLAY once %d\n", SOUND_IDENTIFY_CODE); break;
     case BLE_DO_TEST_SOUND: printf("PLAY once %d\n", arg); break;
     case BLE_DO_RECALIBRATE: printf("CMD recalibrate %u\n", (unsigned)conn); break;
     case BLE_DO_FORGET: printf("TERM %u forget\n", (unsigned)conn); break;

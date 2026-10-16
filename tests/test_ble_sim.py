@@ -169,6 +169,23 @@ class Simulator(unittest.TestCase):
         self.assertIn("PLAY once 5", new)
         self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=1, cause=1), new)
 
+    def test_no_one_shot_on_the_buzzer_during_a_critical(self):
+        """While the requested continuous sound is critical, gated or not, the buzzer sounds no one-shot and no identify
+        sound (alerts.c), so neither prints PLAY once: a one-shot with no phone, a held one-shot that falls back while the
+        phone plays the critical, and an identify.  The paired chime still sounds, and once the critical ends a one-shot
+        plays again."""
+        alone = run(["T 100", "SND 3 3 0", "T 200", "ONCE 5", "T 300", "SNDOFF", "ONCE 5"], "--boot-id", "9e3779b9")
+        self.assertEqual([l for l in alone if l.startswith(("PLAY", "STOP"))], ["PLAY cont 3 0", "STOP", "PLAY once 5"])
+        steps = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "T 100"]
+        aid = [f for n, f in tx(run(steps, "--boot-id", "9e3779b9"), 1) if n == "ALERT"][-1]["alert_id"]
+        steps += ["RX 1 " + frame("ALERT_ACK", alert_id=aid, outcome=1), "T 200", "ONCE 5", "T 400", "RX 1 " + STATE,
+                  "RX 1 " + frame("COMMAND", op=1, arg=0), "T 900", "RX 1 " + STATE, "T 1000"]
+        gated = run(steps, "--boot-id", "9e3779b9")
+        self.assertEqual([f["cause"] for n, f in tx(gated, 1) if n == "ALERT_FALLBACK"], [1])   # the one-shot fell back at 950
+        self.assertEqual([l for l in gated if l.startswith(("PLAY", "STOP"))], [])
+        chime = run(["T 0", "C 1 0 0", "SND 3 3 0", "ID 1 1", "BOND 1"], "--boot-id", "9e3779b9", "--bonds", "0")
+        self.assertEqual([l for l in chime if l.startswith("PLAY once")], ["PLAY once 6"])
+
     def test_context(self):
         st = frame("STATE", flags=0x0D, ttl_ds=30, speed_cms=2500, local_min=600, boot_id=BOOT, ack_seq=0)
         out = run(["T 0", "CTXQ", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + st, "CTXQ", "T 60000", "CTXQ"], "--boot-id", "9e3779b9")
