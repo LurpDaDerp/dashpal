@@ -340,8 +340,10 @@ is not enough internal RAM to start Bluetooth, the board runs without it and `bl
   the road counts as back (a face turned away, slumped or with closed eyes holds the count), and the
   absence ends after 1 s of it.  In a picture too dark or too bright to judge (the whole frame's mean
   brightness below 20 or above 235), a face lost without a sign of the driver leaving (a turn, a
-  slump, closed eyes, a covered lens, another face found) holds the count instead of adding to it, so
-  a dark cabin or the sun in the lens does not beep all drive.  A slump out of view (the face lost
+  slump, closed eyes, a covered lens, another face found) holds the count instead of adding to it, and
+  an absence started by a turn alone ends after 15 s in a row with no face found in such a picture
+  (the driver may face the road again where the camera cannot find the face), so a dark cabin or the
+  sun in the lens does not beep all drive.  A slump out of view (the face lost
   right after the eyes had been closed 0.3 s, or a head drop) escalates to `UNRESPONSIVE` (detail
   `no_return`, critical) at 9 s of absence while the car is moving.  While the face is out of view no other advisory or warning sounds
   (each is logged silent); a critical alert already sounding keeps sounding;

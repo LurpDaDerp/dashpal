@@ -74,7 +74,9 @@ void dms_core_reset(dms_core_t *c)
     c->last_face_closure_s = 0.0;
     c->last_view_t = NAN;
     c->last_view_run_s = 0.0;
-    c->last_view_lit = c->last_view_cue = 0;
+    c->last_view_lit = c->last_view_cue = c->last_view_slump = 0;
+    c->nf_turn_only = 0;
+    c->nf_dark_s = 0.0;
     c->nf_moving = 0;
     c->speed_unknown_s = 0.0;
     c->moving_s = 0.0;
@@ -165,6 +167,8 @@ static void end_absence(dms_core_t *c)
 {
     c->face_gone_s = c->face_back_s = 0.0;
     c->face_lost_logged = c->face_lost_logged_audible = c->slump = c->slump_logged = c->nf_judged = 0;
+    c->nf_turn_only = 0;
+    c->nf_dark_s = 0.0;
 }
 
 static void median_push(dms_core_t *c, double t, double yaw, double pitch, double *gy, double *gp)
@@ -435,15 +439,15 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
      * camera-relative yaw test and under lost_turn_yaw_deg from the usual yaw - the eyes not closed, and not HEAD_ONLY
      * with the head nod_drop_deg below the usual pitch) and the cue of a driver leaving.  The usual pose is the head
      * centre, or before one the slow averages yaw_ema / pitch_ema. */
-    int nf_return = 0, nf_cue = 0;
+    int nf_return = 0, nf_cue = 0, nf_slump_cue = 0;
     if (quality != DMS_Q_LOST) {
         const double nf_ry = isfinite(head_rel_yaw) ? head_rel_yaw : x->head_yaw - c->yaw_ema;
         const double nf_rp = isfinite(head_rel_pitch) ? head_rel_pitch : x->head_pitch - c->pitch_ema;
         const int facing = yaw_ok && isfinite(nf_ry) && fabs(nf_ry) < cfg->quality.lost_turn_yaw_deg;
         const int dropped = isfinite(nf_rp) && nf_rp <= -cfg->drowsiness.nod_drop_deg;
         nf_return = facing && !eye_closed && !(quality == DMS_Q_HEAD_ONLY && dropped);
-        nf_cue = !facing || head_speed >= cfg->quality.lost_turn_speed_dps || dropped ||
-                 (quality == DMS_Q_TRACKING && eye_closed && eye_closure_s >= cfg->quality.slump_closure_s);
+        nf_slump_cue = dropped || (quality == DMS_Q_TRACKING && eye_closed && eye_closure_s >= cfg->quality.slump_closure_s);
+        nf_cue = !facing || head_speed >= cfg->quality.lost_turn_speed_dps || nf_slump_cue;
         c->last_face_closure_s = eye_closed ? eye_closure_s : 0.0;
     }
 
@@ -721,7 +725,11 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
      * judged, unless the absence is judged: a face was found and rejected during it, or the last frame in view, at
      * most blind_onset_s before, showed the driver leaving (last_view_cue), or had the face in view
      * blind_cover_seen_s in a picture inside the limits (a covered or knocked camera).  A frame that cannot be judged
-     * holds the clock and every absence flag and never ends an absence.  Arming survives FACE_LOST and stream gaps. */
+     * holds the clock and every absence flag and never ends an absence.  An absence judged by a turn alone (the last
+     * view not facing the road or turning fast, with no dropped head or closure, no cover, and no face found and
+     * rejected since) ends after quality.blind_turn_s in a row of frames with no face in such a picture: a driver who
+     * looked back and faced the road again may not be found again in the dark.  Arming survives FACE_LOST and stream
+     * gaps. */
     const double ss = cfg->timing.single_sample_s;
     const double sl = x->scene_luma;
     const int out_of_range = isfinite(sl) && (sl < cfg->quality.blind_luma_lo || sl > cfg->quality.blind_luma_hi);
@@ -739,6 +747,8 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         c->last_view_run_s = c->face_seen_s;
         c->last_view_lit = !out_of_range;
         c->last_view_cue = nf_cue;
+        c->last_view_slump = nf_slump_cue;
+        c->nf_dark_s = 0.0;
         if (c->face_gone_s > 0.0) {
             if (nf_return) {
                 const double step = dms_py_min(dt, ss);
@@ -756,8 +766,16 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         if (!c->nf_judged) {
             const double since = t - c->last_view_t;
             const int recent = isfinite(since) && 0.0 <= since && since <= cfg->quality.blind_onset_s;
-            c->nf_judged = x->face || (recent && c->last_view_cue) ||
-                           (recent && c->last_view_lit && c->last_view_run_s >= cfg->quality.blind_cover_seen_s);
+            const int cover = recent && c->last_view_lit && c->last_view_run_s >= cfg->quality.blind_cover_seen_s;
+            c->nf_judged = x->face || (recent && c->last_view_cue) || cover;
+            c->nf_turn_only = c->nf_judged && !x->face && !cover && !c->last_view_slump;
+        }
+        if (x->face) c->nf_turn_only = 0;
+        if (!x->face && out_of_range && c->nf_turn_only && !c->slump) {
+            c->nf_dark_s += dt;
+            if (c->nf_dark_s >= cfg->quality.blind_turn_s) end_absence(c);   /* judged by a turn alone, not found again in the dark */
+        } else {
+            c->nf_dark_s = 0.0;
         }
         if (!x->face && out_of_range && !c->nf_judged) {
             /* cannot be judged: the clock and every absence flag hold */

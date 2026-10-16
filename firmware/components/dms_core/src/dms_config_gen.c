@@ -54,6 +54,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->quality.blind_luma_hi = 235.0;
     cfg->quality.blind_onset_s = 1.0;
     cfg->quality.blind_cover_seen_s = 2.0;
+    cfg->quality.blind_turn_s = 15.0;
     cfg->quality.face_unseen_arm_s = 30.0;
     cfg->timing.max_dt_s = 0.5;
     cfg->timing.dt_clip_period_factor = 2.5;
@@ -440,6 +441,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"quality.blind_luma_hi", offsetof(dms_config_t, quality.blind_luma_hi)},
     {"quality.blind_onset_s", offsetof(dms_config_t, quality.blind_onset_s)},
     {"quality.blind_cover_seen_s", offsetof(dms_config_t, quality.blind_cover_seen_s)},
+    {"quality.blind_turn_s", offsetof(dms_config_t, quality.blind_turn_s)},
     {"quality.face_unseen_arm_s", offsetof(dms_config_t, quality.face_unseen_arm_s)},
     {"timing.max_dt_s", offsetof(dms_config_t, timing.max_dt_s)},
     {"timing.dt_clip_period_factor", offsetof(dms_config_t, timing.dt_clip_period_factor)},
@@ -725,7 +727,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 332;
+const int DMS_CONFIG_KEY_COUNT = 333;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -779,6 +781,7 @@ const char *dms_config_validate(const dms_config_t *cfg)
     if (!(cfg->quality.blind_luma_lo < cfg->quality.blind_luma_hi)) return "quality: need blind_luma_lo < blind_luma_hi";
     if (!(cfg->quality.blind_onset_s > 0.0 && cfg->quality.blind_cover_seen_s >= 0.0))
         return "quality: need blind_onset_s > 0 and blind_cover_seen_s >= 0";
+    if (!(cfg->quality.blind_turn_s >= cfg->quality.face_lost_s)) return "quality: need blind_turn_s >= face_lost_s";
     if (!(cfg->alerts.no_face_move_hold_s >= 0.0 && cfg->alerts.no_face_move_readings >= 1.0 && cfg->alerts.no_face_move_hold_max_s >= cfg->alerts.no_face_move_hold_s))
         return "alerts: need no_face_move_hold_s >= 0, no_face_move_readings >= 1 and no_face_move_hold_max_s >= no_face_move_hold_s";
     return 0;

@@ -484,7 +484,10 @@ struct dms_core {
     int nf_judged;                     /* this absence can be judged in a picture too dark or too bright (a cause was seen) */
     double last_face_closure_s;        /* the running closure on the last frame with the face in view (0: eyes not closed) */
     double last_view_t, last_view_run_s;   /* the last frame with the face in view: its time, the face in view this long ... */
-    int last_view_lit, last_view_cue;  /* ... its picture inside the brightness limits, a sign of the driver leaving on it */
+    int last_view_lit, last_view_cue;  /* ... its picture inside the brightness limits, a sign of the driver leaving on it ... */
+    int last_view_slump;               /* ... of them a dropped head or a closure (a slump's sign, never bounded in the dark) */
+    int nf_turn_only;                  /* this absence was judged by a turn alone (no slump sign, no cover, no face rejected) ... */
+    double nf_dark_s;                  /* ... and has had no face found in a picture too dark or too bright this long in a row */
     int nf_moving;                     /* "moving" for the no-face rules (the phone's known speed) ... */
     double speed_unknown_s;            /* ... the speed unknown this long in a row ... */
     double moving_s;                   /* ... and moving this long in total since the reset */

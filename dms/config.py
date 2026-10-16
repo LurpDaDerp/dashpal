@@ -171,6 +171,11 @@ class QualityConfig:
     blind_cover_seen_s: float = 2.0        # ... or the face had been in view this long in a picture inside the limits (a covered or
                                            # knocked camera), or a face was found and rejected during the absence; a frame that
                                            # cannot be judged holds the absence and never ends it
+    blind_turn_s: float = 15.0             # an absence judged only by a turn (not facing the road or a fast turn on the last view:
+                                           # no dropped head or closure, no cover, no face found and rejected) ends after this long
+                                           # in a row of frames with no face found in a picture too dark or too bright (the driver
+                                           # may face the road again where the detector cannot find the face); at least
+                                           # face_lost_s, so a turn in the dark still alerts
     face_unseen_arm_s: float = 30.0        # the car known moving this long in total since the reset arms the no-face rule for
                                            # a face never seen (the camera aimed wrong, the driver out of frame)
 
@@ -623,6 +628,8 @@ class DmsConfig:
             raise ValueError("quality: need blind_luma_lo < blind_luma_hi")
         if not (q.blind_onset_s > 0.0 and q.blind_cover_seen_s >= 0.0):
             raise ValueError("quality: need blind_onset_s > 0 and blind_cover_seen_s >= 0")
+        if not q.blind_turn_s >= q.face_lost_s:
+            raise ValueError("quality: need blind_turn_s >= face_lost_s")
         a = self.alerts
         if not (a.no_face_move_hold_s >= 0.0 and a.no_face_move_readings >= 1.0
                 and a.no_face_move_hold_max_s >= a.no_face_move_hold_s):

@@ -187,7 +187,10 @@ class DmsCore:
         self.last_view_t = math.nan   # the last frame with the face in view: its time ...
         self.last_view_run_s = 0.0    # ... how long the face had then been in view in a row ...
         self.last_view_lit = False    # ... its picture inside the brightness limits ...
-        self.last_view_cue = False    # ... and a sign of the driver leaving on it (turned away, a fast turn, dropped, eyes closed)
+        self.last_view_cue = False    # ... and a sign of the driver leaving on it (turned away, a fast turn, dropped, eyes closed) ...
+        self.last_view_slump = False  # ... of them a dropped head or a closure (a slump's sign, never bounded in the dark)
+        self.nf_turn_only = False     # this absence was judged by a turn alone (no slump sign, no cover, no face rejected) ...
+        self.nf_dark_s = 0.0          # ... and has had no face found in a picture too dark or too bright this long in a row
         self.nf_moving = False        # "moving" for the no-face rules (the phone's known speed) ...
         self.speed_unknown_s = 0.0    # ... the speed unknown this long in a row ...
         self.moving_s = 0.0           # ... and moving this long in total since the reset (arms a face never seen)
@@ -404,15 +407,15 @@ class DmsCore:
         # camera-relative yaw test and under lost_turn_yaw_deg from the usual yaw - the eyes not closed, and not HEAD_ONLY
         # with the head nod_drop_deg below the usual pitch) and the cue of a driver leaving.  The usual pose is the head
         # centre, or before one the slow averages yaw_ema / pitch_ema.
-        nf_return = nf_cue = False
+        nf_return = nf_cue = nf_slump_cue = False
         if quality != LOST:
             nf_ry = head_rel_yaw if math.isfinite(head_rel_yaw) else x.head_yaw - self.yaw_ema
             nf_rp = head_rel_pitch if math.isfinite(head_rel_pitch) else x.head_pitch - self.pitch_ema
             facing = yaw_ok and math.isfinite(nf_ry) and abs(nf_ry) < q.lost_turn_yaw_deg
             dropped = math.isfinite(nf_rp) and nf_rp <= -d.nod_drop_deg
             nf_return = facing and not eye.closed and not (quality == HEAD_ONLY and dropped)
-            nf_cue = (not facing or head_speed >= q.lost_turn_speed_dps or dropped
-                      or (quality == TRACKING and eye.closed and eye.closure_s >= q.slump_closure_s))
+            nf_slump_cue = dropped or (quality == TRACKING and eye.closed and eye.closure_s >= q.slump_closure_s)
+            nf_cue = not facing or head_speed >= q.lost_turn_speed_dps or nf_slump_cue
             self.last_face_closure_s = eye.closure_s if eye.closed else 0.0
 
         # --- gaze pipeline
@@ -641,7 +644,11 @@ class DmsCore:
         # judged, unless the absence is judged: a face was found and rejected during it, or the last frame in view, at
         # most blind_onset_s before, showed the driver leaving (last_view_cue), or had the face in view
         # blind_cover_seen_s in a picture inside the limits (a covered or knocked camera).  A frame that cannot be judged
-        # holds the clock and every absence flag and never ends an absence.  Arming survives FACE_LOST and stream gaps.
+        # holds the clock and every absence flag and never ends an absence.  An absence judged by a turn alone (the last
+        # view not facing the road or turning fast, with no dropped head or closure, no cover, and no face found and
+        # rejected since) ends after quality.blind_turn_s in a row of frames with no face in such a picture: a driver who
+        # looked back and faced the road again may not be found again in the dark.  Arming survives FACE_LOST and stream
+        # gaps.
         ss = cfg.timing.single_sample_s
         sl = x.scene_luma
         out_of_range = math.isfinite(sl) and (sl < q.blind_luma_lo or sl > q.blind_luma_hi)
@@ -656,7 +663,8 @@ class DmsCore:
             if self.face_seen_s >= q.face_lost_arm_s:
                 self.face_lost_armed = True
             self.last_view_t, self.last_view_run_s = t, self.face_seen_s
-            self.last_view_lit, self.last_view_cue = not out_of_range, nf_cue
+            self.last_view_lit, self.last_view_cue, self.last_view_slump = not out_of_range, nf_cue, nf_slump_cue
+            self.nf_dark_s = 0.0
             if self.face_gone_s > 0.0:
                 if nf_return:
                     step = min(dt, ss)
@@ -673,8 +681,17 @@ class DmsCore:
             if not self.nf_judged:
                 since = t - self.last_view_t
                 recent = math.isfinite(since) and 0.0 <= since <= q.blind_onset_s
-                self.nf_judged = (x.face or (recent and self.last_view_cue)
-                                  or (recent and self.last_view_lit and self.last_view_run_s >= q.blind_cover_seen_s))
+                cover = recent and self.last_view_lit and self.last_view_run_s >= q.blind_cover_seen_s
+                self.nf_judged = x.face or (recent and self.last_view_cue) or cover
+                self.nf_turn_only = self.nf_judged and not x.face and not cover and not self.last_view_slump
+            if x.face:
+                self.nf_turn_only = False
+            if not x.face and out_of_range and self.nf_turn_only and not self.slump:
+                self.nf_dark_s += dt
+                if self.nf_dark_s >= q.blind_turn_s:
+                    self._end_absence()          # judged by a turn alone, not found again in the dark: it ends here
+            else:
+                self.nf_dark_s = 0.0
             if not x.face and out_of_range and not self.nf_judged:
                 # cannot be judged: the clock and every absence flag hold
                 self.face_seen_s = self.face_back_s = 0.0
@@ -747,6 +764,8 @@ class DmsCore:
 
         self.face_gone_s = self.face_back_s = 0.0
         self.face_lost_logged = self.face_lost_logged_audible = self.slump = self.slump_logged = self.nf_judged = False
+        self.nf_turn_only = False
+        self.nf_dark_s = 0.0
 
     # ------------------------------------------------------------------ driver identity
     def _driver_change(self) -> None:

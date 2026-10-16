@@ -205,6 +205,7 @@ def emit_source(cfg: DmsConfig) -> str:
           "    if (!(cfg->quality.blind_luma_lo < cfg->quality.blind_luma_hi)) return \"quality: need blind_luma_lo < blind_luma_hi\";",
           "    if (!(cfg->quality.blind_onset_s > 0.0 && cfg->quality.blind_cover_seen_s >= 0.0))",
           "        return \"quality: need blind_onset_s > 0 and blind_cover_seen_s >= 0\";",
+          "    if (!(cfg->quality.blind_turn_s >= cfg->quality.face_lost_s)) return \"quality: need blind_turn_s >= face_lost_s\";",
           "    if (!(cfg->alerts.no_face_move_hold_s >= 0.0 && cfg->alerts.no_face_move_readings >= 1.0 && cfg->alerts.no_face_move_hold_max_s >= cfg->alerts.no_face_move_hold_s))",
           "        return \"alerts: need no_face_move_hold_s >= 0, no_face_move_readings >= 1 and no_face_move_hold_max_s >= no_face_move_hold_s\";",
           "    return 0;", "}", "",

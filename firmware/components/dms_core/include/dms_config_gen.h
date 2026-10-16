@@ -85,6 +85,7 @@ typedef struct {
         double blind_luma_hi;
         double blind_onset_s;
         double blind_cover_seen_s;
+        double blind_turn_s;
         double face_unseen_arm_s;
     } quality;
     struct {

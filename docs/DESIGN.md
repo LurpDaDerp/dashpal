@@ -406,8 +406,13 @@ head carries most of a large gaze shift).
     `quality.blind_cover_seen_s` = 2 s in a picture inside the limits (a covered or knocked camera).  A frame that
     cannot be judged neither adds to the clock nor counts as back; it holds the clock and every absence flag and
     never ends an absence, so a sounding alert keeps sounding, and a slump before an underpass escalates once
-    the picture can be judged again.  So a cabin too dark for the camera (no illuminator) or the sun in the lens
-    no longer beeps every 5 s for the whole drive, while a turn away, a slump or a covered lens still alerts.  20
+    the picture can be judged again.  An absence judged by a turn alone (the last view not facing the road or
+    turning fast, with no dropped head or closure, no cover, and no face found and rejected since) ends after
+    `quality.blind_turn_s` = 15 s in a row of frames with no face in such a picture (any in-view frame, lit
+    frame or rejected face breaks the run): a driver who looked back and faced the road again may not be found
+    again in the dark, and the alert would otherwise sound until the face is.  A slump, a cover and a rejected
+    face are never bounded.  So a cabin too dark for the camera (no illuminator) or the sun in the lens does not
+    beep every 5 s for the whole drive, while a turn away, a slump or a covered lens still alerts.  20
     is `quality.min_brightness`, the floor for reading the eyes; the limits are whole-frame means (a face-region
     mean would read a turned head's dark hair as dark) and are not yet measured on the board in darkness.
   - `FACE_LOST` (tier 2) is logged once per absence when the armed clock reaches
@@ -649,8 +654,8 @@ slumped head with closed or unreadable eyes holding and escalating at 9 s, befor
 slump, a blink during a head turn not a slump, 0.3-s closures facing the road or falling sideways, the own key; the
 start hold: one- and two-fix spikes at a stop silent, three readings over 3 s or one value held 6 s or a pull-away
 starting it, 9 / 11 km/h jitter, the zero hold; the picture: no face ever in a dark or saturated picture, a dusk fade,
-a lens covered in a dark cabin silent, a turn or a slump in a dim cabin, a daylight cover, a slump before an
-underpass, streetlights with the driver gone (with and without a cause) and present, a lit road onto an unlit one, a
+a lens covered in a dark cabin silent, a turn or a slump in a dim cabin, a turn in a dim cabin never found again
+ending at 15 s, a slump in a dim cabin for 40 s never bounded, a daylight cover, a slump before an underpass, streetlights with the driver gone (with and without a cause) and present, a lit road onto an unlit one, a
 sounding alert held through 10 s of dark, a flickering dusk picture, a rejected face judging a dark absence, moving
 off in the dark, an unknown scene_luma),
 critical loudness and clearing, squints, the looking-down gate, the 20-km/h gate, F4, low-rate
@@ -978,7 +983,10 @@ context) for replay.  The RoadWise phone app's side of the DashPal link lives in
   steady and with open eyes is taken for a camera that cannot see, so a lens covered in a cabin already that dark,
   or a slow turn away (under 60°/s, lost before 35°), sounds nothing; a night drive from a continuously lit road
   onto an unlit one with the face lost as the light goes is taken for a covered camera and can sound until the face
-  is back.  The limits are defaults, not measured on the board in darkness or glare.
+  is back.  A driver who turns, faces the road again and is not found again in the dark hears the alert until the
+  face is found for 1 s or at most 15 s after the loss (`quality.blind_turn_s`); one who stays turned away in the
+  dark longer than that hears it stop.  The limits and the 15 s are defaults, not measured on the board in darkness
+  or glare.
 * No-face: a spike of three or more GPS fixes at 10 km/h or more while stopped can count as moving; a face backlit
   against bright windows that the detector misses most of the time counts as out of view; before calibration a
   dropped head is no slump signature (closed eyes are).

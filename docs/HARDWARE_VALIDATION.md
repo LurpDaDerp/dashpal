@@ -293,8 +293,10 @@ on a laptop.
     uncovering; in `features.csv` `scene_luma` below 20 on the covered frames (if it stays at 20 or
     more, the cover counted as an ordinary absence: report the values).
 14. A night drive in a dark cabin, the tester facing forward 5 min. Expected: no tone. Then, with the
-    face tracked, the tester turns to the back seat for 10 s. Expected: the tone about 4 s after the
-    turn. Record `scene_luma` from `features.csv` for frames with and without a face; if the face goes
+    face tracked, the tester turns to the back seat for 10 s and faces forward again. Expected: the tone
+    about 4 s after the turn, stopping about 1 s after facing forward. If it keeps sounding, record for
+    how long (it stops at the latest 15 s after the face was lost, `quality.blind_turn_s`): the face was
+    not found again in the dark. Record `scene_luma` from `features.csv` for frames with and without a face; if the face goes
     undetected while `scene_luma` is 20 or more, report the values (`quality.blind_luma_lo` is tuned
     from them).
 15. Stopped at a light (or parked with the drive recording) for 2 min, the tester out of view. Expected:
@@ -326,7 +328,7 @@ on a laptop.
 | 11 Bluetooth off, then a head drop | | buzzer never, FACE_LOST audible 0, no UNRESPONSIVE | | |
 | 12 glance warning, Bluetooth off, 40 s out of view | | no critical on the return, no UNRESPONSIVE | | |
 | 13 lens covered in daylight | | tone ~4 s, stops ~1 s after uncovering; scene_luma < 20 | | |
-| 14 dark cabin | | no tone facing forward; tone ~4 s after a turn; scene_luma values | | |
+| 14 dark cabin | | no tone facing forward; tone ~4 s after a turn, stops ~1 s after facing forward (at the latest 15 s after the loss: record how long); scene_luma values | | |
 | 15 stopped, out of view | | never a tone | | |
 | 16 five shoulder checks | | record (no expected value) | | |
 | 17 rear passenger visible | | "another face (re-detecting)", driver back within 0.5 s | | |

@@ -1286,6 +1286,43 @@ class TestNoFacePicture(unittest.TestCase):
         self.assertEqual(len(u), 1)
         self.assertAlmostEqual(u[0].value, 9.0, delta=0.06)
 
+    def test_a_turn_in_a_dark_cabin_never_found_again_stops_after_the_dark_bound(self):
+        """A shoulder check in a dim cabin, then the driver facing the road but not found again in the dark: the alert
+        sounds at 4 s and the absence ends after quality.blind_turn_s (15 s) of dark frames with no face; then nothing
+        sounds or is logged until the face is back."""
+        s = ps.build_no_face_dim_turn_unfound()
+        core = DmsCore()
+        outs, clocks = [], []
+        for x in s.frames:
+            outs.append(core.step(x))
+            clocks.append((x.t, core.face_gone_s))
+        lost0 = next(x.t for x in s.frames if not x.face)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual(len(f), 1)
+        self.assertTrue(f[0].audible)
+        self.assertAlmostEqual(f[0].t - lost0, 3.9, delta=0.05)
+        self.assertEqual(TestNoFace.starts(outs), [f[0].t])
+        stop = TestNoFace.stops(outs)
+        self.assertEqual(len(stop), 1)
+        self.assertAlmostEqual(stop[0] - lost0, 15.0, delta=0.15)
+        self.assertEqual(events(outs, "UNRESPONSIVE"), [])
+        after = [g for t, g in clocks if t >= stop[0]]
+        self.assertEqual(max(after), 0.0)                       # the absence ended and the dark frames hold it at 0
+
+    def test_a_slump_in_a_dark_cabin_is_not_bounded(self):
+        """The dark bound is for a turn only: a slump out of view in a dim cabin for 40 s escalates at 9 s and its
+        absence runs the whole 40 s."""
+        s = ps.build_no_face_dim_slump(40.0)
+        core = DmsCore()
+        outs, clocks = [], []
+        for x in s.frames:
+            outs.append(core.step(x))
+            clocks.append(core.face_gone_s)
+        u = events(outs, "UNRESPONSIVE")
+        self.assertEqual(len(u), 1)
+        self.assertAlmostEqual(u[0].value, 9.0, delta=0.06)
+        self.assertAlmostEqual(max(clocks), 40.0, delta=0.2)
+
     def test_a_lens_covered_in_daylight_alerts_until_uncovered(self):
         s = ps.build_no_face_cover(120.0, 3.0)
         _, outs = run(s.frames)
@@ -1386,7 +1423,7 @@ class TestNoFacePicture(unittest.TestCase):
         cfg.quality.blind_luma_lo = 240.0
         with self.assertRaises(ValueError):
             cfg.validate()
-        for key, value in (("blind_onset_s", 0.0), ("blind_cover_seen_s", -1.0)):
+        for key, value in (("blind_onset_s", 0.0), ("blind_cover_seen_s", -1.0), ("blind_turn_s", 3.9)):
             cfg = DmsConfig()
             setattr(cfg.quality, key, value)
             with self.assertRaises(ValueError):
