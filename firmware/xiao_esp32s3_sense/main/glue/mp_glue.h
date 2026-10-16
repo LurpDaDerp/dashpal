@@ -79,6 +79,25 @@ mp_roi_t mp_detection_to_roi(const mp_detection_t *det, int width, int height);
 /* Previous landmarks (478 x 3 normalized) -> tracking ROI (bbox, rotation 33 -> 263, square_long, x1.5). */
 mp_roi_t mp_landmarks_to_roi(const float *landmarks, int width, int height);
 
+/* Driver-first re-acquisition: where the pipeline last tracked the face it kept (ROI centre and width in
+ * pixels) and when (the frame time). */
+typedef struct {
+    int valid;
+    double cx, cy, w, t;
+} mp_face_ref_t;
+
+/* The reference is live at time t: valid, t finite and 0 <= t - ref.t <= accept_s (a clock that went
+ * backwards makes it stale). */
+int mp_face_ref_live(const mp_face_ref_t *ref, double t, double accept_s);
+
+/* The candidate to acquire among n ROIs (with their scores): the highest-scoring one that is not
+ * "another face" against a live ref - farther than box x width from it AND narrower than (1 - ratio) x
+ * its width - with *keep = 1.  When every candidate is another face, the highest-scoring one with
+ * *keep = 0 (to report, not to track).  ref_live 0: the highest score, *keep = 1.  Ties keep the first.
+ * Returns the index, or -1 when n <= 0. */
+int mp_pick_face(const mp_roi_t *rois, const float *scores, int n, const mp_face_ref_t *ref, int ref_live, double box, double ratio,
+                 int width, int *keep);
+
 /* Mesh output (1434 crop pixels) -> MediaPipe normalized landmarks (x/W, y/H, z/W). */
 void mp_project_landmarks(const float *raw, const mp_roi_t *roi, int width, int height, float *landmarks);
 

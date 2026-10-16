@@ -130,10 +130,13 @@ void hil_host_free(hil_host_t *h)
 }
 
 /* pipeline.cc run_detector after the invoke: the compact detector's four int8 outputs (+ scale /
- * zero point each) and its .norm (mean[16], std[16]) -> the best face's ROI (cx, cy, w, h, rotation in
- * frame pixels; mp_detection_to_roi).  1 = a face, 0 = none. */
+ * zero point each) and its .norm (mean[16], std[16]) -> the face to acquire's ROI (cx, cy, w, h, rotation in
+ * frame pixels; mp_detection_to_roi), picked by mp_pick_face against ref (valid, cx, cy, w, t: where the
+ * pipeline last tracked the face it kept) at frame time t with the rule's numbers; *keep 0 = only another
+ * face (report it, do not track it).  1 = a face, 0 = none. */
 int hil_host_detect(const int8_t *cls8, float s0, int z0, const int8_t *reg8, float s1, int z1, const int8_t *cls16, float s2, int z2,
-                    const int8_t *reg16, float s3, int z3, const float *norm, int width, int height, double roi_out[5])
+                    const int8_t *reg16, float s3, int z3, const float *norm, int width, int height, const double ref[5], double t,
+                    double box, double ratio, double accept_s, double roi_out[5], int *keep)
 {
     detc_outputs_t o;
     o.cls8 = (detc_tensor_t){cls8, s0, z0};
@@ -145,14 +148,26 @@ int hil_host_detect(const int8_t *cls8, float s0, int z0, const int8_t *reg8, fl
     mp_detection_t cand[MP_MAX_DETECTIONS], kept[MP_MAX_DETECTIONS];
     int n = detc_decode(&o, MP_DETECTOR_MIN_SCORE, (detc_detection_t *)cand, MP_MAX_DETECTIONS);
     n = mp_weighted_nms(cand, n, MP_NMS_IOU, kept, MP_MAX_DETECTIONS);
+    *keep = 1;
     if (n <= 0) return 0;
-    int bi = 0;
-    for (int i = 1; i < n; i++)
-        if (kept[i].score > kept[bi].score) bi = i;
-    mp_detection_t best = kept[bi];
     const mp_roi_t pad = mp_letterbox_roi(width, height, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE);
-    mp_unletterbox(&best, &pad, width, height);
-    const mp_roi_t roi = mp_detection_to_roi(&best, width, height);
+    mp_roi_t rois[MP_MAX_DETECTIONS];
+    float scores[MP_MAX_DETECTIONS];
+    for (int i = 0; i < n; i++) {
+        mp_unletterbox(&kept[i], &pad, width, height);
+        rois[i] = mp_detection_to_roi(&kept[i], width, height);
+        scores[i] = kept[i].score;
+    }
+    mp_face_ref_t r = {0, 0.0, 0.0, 0.0, 0.0};
+    if (ref) {
+        r.valid = ref[0] != 0.0;
+        r.cx = ref[1];
+        r.cy = ref[2];
+        r.w = ref[3];
+        r.t = ref[4];
+    }
+    const int bi = mp_pick_face(rois, scores, n, &r, mp_face_ref_live(&r, t, accept_s), box, ratio, width, keep);
+    const mp_roi_t roi = rois[bi];
     roi_out[0] = roi.cx;
     roi_out[1] = roi.cy;
     roi_out[2] = roi.w;

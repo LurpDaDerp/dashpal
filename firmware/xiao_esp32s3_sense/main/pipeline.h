@@ -27,6 +27,8 @@ typedef struct {
     float presence;
     int tracked;               /* ROI came from the previous landmarks */
     int ran_detector;
+    int kept_other;            /* the face reported is another face (narrower, away from where the driver was tracked):
+                                  not tracked, the detector runs again on the next frame */
     mp_roi_t roi;
     float landmarks[MP_NUM_LANDMARKS * 3];   /* MediaPipe normalized (x/W, y/H, z/W) */
     /* when face: the two eye crops exactly as the eye model got them ([0] right eye, mirrored; [1]
@@ -43,8 +45,12 @@ void pipeline_reset(void);
 /* Detector cadence: 0 = only when there is no face (MediaPipe VIDEO policy, the default),
  * N > 0 = also after N tracked frames (1 = every frame). */
 void pipeline_set_redetect_every(int n);
-/* Process one captured frame (the frame buffer is not returned here). */
-int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out);
+/* Driver-first re-acquisition (mp_pick_face): once a face has been tracked, a detector candidate farther than
+ * box frame widths from where it was last tracked and narrower than (1 - ratio) x its width is another face for
+ * accept_s.  Call before the pipeline task starts (the settings load once at boot): nothing else writes these. */
+void pipeline_set_face_rule(double box, double ratio, double accept_s);
+/* Process one captured frame at time t (the engine's clock; NaN: no time, the re-acquisition rule off). */
+int pipeline_process(const camera_fb_t *fb, double t, pipeline_result_t *out);
 
 #ifdef __cplusplus
 }

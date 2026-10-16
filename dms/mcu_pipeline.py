@@ -21,6 +21,10 @@ Pipeline
     tracking (VIDEO mode): the next ROI comes from the previous landmarks (bbox, rotation from
     landmarks 33 -> 263, square_long, x1.5); the detector runs again only when the presence
     score drops below 0.5.
+
+This is the float MediaPipe reference used to validate the models (num_faces 1: the highest score), not the board's
+frame policy: the board picks the driver first on re-acquisition (glue/mp_glue.c mp_pick_face, mirrored by
+tools/hil_twin.py).
 """
 
 from __future__ import annotations

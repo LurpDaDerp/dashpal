@@ -423,7 +423,8 @@ static void log_status(uint32_t frames, double window_s, const frame_t *f, float
     }
     ESP_LOGI(TAG, "        face %s%s (presence %.2f) | %s | %s, zone %s | calibration %s %.0f%% | sound %s%s | LED %s | %.1f C | "
                   "free RAM %u KB internal (lowest since boot %u), %u KB PSRAM, stack free %u B pipeline / %u B back end",
-             r->face ? "yes" : "no", r->face ? (r->tracked ? ", tracked" : ", detected") : "", r->presence, quality_txt(o->quality), gaze,
+             r->face ? "yes" : "no", r->face ? (r->kept_other ? ", another face (re-detecting)" : r->tracked ? ", tracked" : ", detected") : "",
+             r->presence, quality_txt(o->quality), gaze,
              zone, CAL_TXT[o->calib_status & 3], o->calib_progress * 100.0, SOUND_TXT(o->sound), s_muted ? " (muted)" : "",
              LED_TXT[led], power_temperature_c(), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -490,7 +491,7 @@ static void bench_landmarks(void)
     pipeline_reset();
     for (int i = 0; i < 3; ++i) {
         rf->timestamp.tv_sec = 0;
-        if (pipeline_process(rf, &r) != 0) { printf("{\"bench\":\"lmcheck\",\"error\":1}\n"); break; }
+        if (pipeline_process(rf, NAN, &r) != 0) { printf("{\"bench\":\"lmcheck\",\"error\":1}\n"); break; }
         uint32_t h = 2166136261u;
         const uint8_t *p = (const uint8_t *)r.landmarks;
         for (size_t k = 0; k < sizeof r.landmarks; ++k) h = (h ^ p[k]) * 16777619u;
@@ -990,7 +991,7 @@ static void pipeline_task(void *arg)
         }
 
         /* stage 1 (core 1): landmarks */
-        if (pipeline_process(f->fb, &f->res) != 0) {
+        if (pipeline_process(f->fb, f->t, &f->res) != 0) {
             camera_xiao_release(cam);
             xSemaphoreGive(s_free_slots);
             ESP_LOGE(TAG, "pipeline error on frame %" PRIu32, frame_index++);
@@ -1107,6 +1108,9 @@ extern "C" void app_main(void)
     if (!s_frames) status_log_halt("out of PSRAM for the pipeline's frame slots");
     pipeline_init();
     pipeline_set_redetect_every(dev->redetect_every_n);
+    /* driver-first re-acquisition: the engine's other-face numbers (before the pipeline task starts) */
+    pipeline_set_face_rule(s_settings.engine.quality.other_face_box, s_settings.engine.quality.other_face_iod_ratio,
+                           s_settings.engine.quality.other_face_accept_s);
     log_heap("after init");
 
     char boot[512];

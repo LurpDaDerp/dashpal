@@ -145,7 +145,14 @@ def p_closed(out42: float) -> float:
 class TwinPipeline:
     """main/pipeline.cc pipeline_process on (H, W, 2) big-endian RGB565 frames."""
 
-    def __init__(self, models: Path = MODELS, redetect_every: int = 0, lib: ctypes.CDLL | None = None):
+    def __init__(self, models: Path = MODELS, redetect_every: int = 0, lib: ctypes.CDLL | None = None,
+                 face_rule: tuple[float, float, float] | None = None):
+        # pipeline_set_face_rule: quality.other_face_box, other_face_iod_ratio, other_face_accept_s (the defaults)
+        if face_rule is None:
+            from dms.config import QualityConfig
+            q = QualityConfig()
+            face_rule = (q.other_face_box, q.other_face_iod_ratio, q.other_face_accept_s)
+        self.face_rule = tuple(float(v) for v in face_rule)
         self.face = CompactModel("face_landmarks_compact", models)
         self.eye = CompactModel("eye_landmarks_compact", models)
         self.has_closed = int(self.eye.out["shape"][-1]) > 42
@@ -158,8 +165,9 @@ class TwinPipeline:
     def reset(self) -> None:
         self.prev: np.ndarray | None = None
         self.since_detect = 0
+        self.ref: tuple[float, float, float, float] | None = None   # pipeline.cc s_ref: (cx, cy, w, t) of the kept face
 
-    def _detect(self, img: np.ndarray):
+    def _detect(self, img: np.ndarray, t: float):
         """run_detector: the letterbox crop -> the compact detector -> the device's decode / NMS / ROI."""
         from dms.mcu_pipeline import Roi
 
@@ -169,18 +177,21 @@ class TwinPipeline:
         x = cp.space_to_depth_int8(cp.crop(img, lb, 128, 128), 4)
         outs = self.detector.run(x)
         by_last = {}
-        for d, t in zip(self.detector.outs, outs):
+        for d, o in zip(self.detector.outs, outs):
             s, z = d["quantization"]
-            by_last[int(d["shape"][-1])] = (np.ascontiguousarray(t.reshape(-1), dtype=np.int8), float(s), int(z))
+            by_last[int(d["shape"][-1])] = (np.ascontiguousarray(o.reshape(-1), dtype=np.int8), float(s), int(z))
         args = []
         for last in (2, 32, 6, 96):   # cls8, reg8, cls16, reg16
             a, s, z = by_last[last]
             args += [a.ctypes.data, s, z]
         roi = (ctypes.c_double * 5)()
-        found = self.lib.hil_host_detect(*args, self.det_norm.ctypes.data, w, h, roi)
+        ref = (ctypes.c_double * 5)(*([1.0, *self.ref] if self.ref is not None else [0.0, 0.0, 0.0, 0.0, 0.0]))
+        keep = ctypes.c_int(1)
+        box, ratio, accept_s = self.face_rule
+        found = self.lib.hil_host_detect(*args, self.det_norm.ctypes.data, w, h, ref, t, box, ratio, accept_s, roi, ctypes.byref(keep))
         if not found:
-            return None
-        return Roi(roi[0], roi[1], roi[2], roi[3], roi[4])
+            return None, 1
+        return Roi(roi[0], roi[1], roi[2], roi[3], roi[4]), keep.value
 
     def _landmarks(self, img: np.ndarray, roi) -> tuple[dict | None, float]:
         h, w = img.shape[:2]
@@ -202,21 +213,24 @@ class TwinPipeline:
         return {"landmarks": cp.merge_eyes(lm, eyes, rects, w, h), "eye_input": crops,
                 "eye_rect": [(r.cx, r.cy, r.w, r.h, r.rotation) for r in rects], "closed_p": pc}, presence
 
-    def process(self, frame: np.ndarray) -> dict:
+    def process(self, frame: np.ndarray, t: float = math.nan) -> dict:
+        """pipeline_process(fb, t, out): t is the frame time (the engine's clock; NaN: the re-acquisition rule off)."""
         from dms.mcu_pipeline import landmarks_to_roi
 
         img = rgb565_be_to_rgb(frame)
         h, w = img.shape[:2]
-        out = {"face": 0, "presence": 0.0, "tracked": 0, "ran_detector": 0, "landmarks": None, "closed_p": [math.nan, math.nan]}
+        out = {"face": 0, "presence": 0.0, "tracked": 0, "ran_detector": 0, "kept_other": 0, "landmarks": None,
+               "closed_p": [math.nan, math.nan]}
         stale = self.redetect_every > 0 and self.since_detect >= self.redetect_every
         for attempt in (1, 2):
+            keep = 1
             if self.prev is not None and not stale:
                 roi, tracked = landmarks_to_roi(self.prev, w, h), 1
                 self.since_detect += 1
             else:
                 out["ran_detector"] = 1
                 self.since_detect = 0
-                roi = self._detect(img)
+                roi, keep = self._detect(img, t)
                 if roi is None:
                     self.prev = None
                     return out
@@ -229,9 +243,15 @@ class TwinPipeline:
                     stale = True   # tracking lost: MediaPipe re-runs the detector on the same frame
                     continue
                 return out
-            self.prev = res["landmarks"]
             out.update(res)
             out["face"] = 1
+            if not keep:
+                # only another face: reported, not tracked (the detector runs again on the next frame)
+                self.prev = None
+                out["kept_other"] = 1
+                return out
+            self.prev = res["landmarks"]
+            self.ref = (roi.cx, roi.cy, roi.w, t)
             return out
         return out
 
@@ -250,7 +270,8 @@ def _host_lib(lib: Path | None = None) -> ctypes.CDLL:
     L.hil_host_egaze_info.argtypes = [P, ctypes.POINTER(I), ctypes.POINTER(F), ctypes.POINTER(I)]
     L.hil_host_reset.argtypes = [P]
     L.hil_host_free.argtypes = [P]
-    L.hil_host_detect.argtypes = [P, F, I, P, F, I, P, F, I, P, F, I, P, I, I, ctypes.POINTER(D)]
+    L.hil_host_detect.argtypes = [P, F, I, P, F, I, P, F, I, P, F, I, P, I, I, ctypes.POINTER(D), D, D, D, D, ctypes.POINTER(D),
+                                  ctypes.POINTER(I)]
     L.hil_host_detect.restype = I
     L.hil_host_image_quality.argtypes = [P, I, I, P, ctypes.POINTER(F), ctypes.POINTER(F), ctypes.POINTER(F)]
     L.hil_host_bhv_begin.argtypes = [P, D, I, P, P, P]
@@ -336,7 +357,9 @@ class TwinDevice:
 
     def __init__(self, focal_scale: float, overrides: dict[str, float] | None = None, gaze_every_n: int = GAZE_EVERY_N, send_landmarks: bool = True,
                  behavior_margin_q: int = BEHAVIOR_MARGIN_Q):
-        self.pipe = TwinPipeline()
+        ov = overrides or {}
+        self.pipe = TwinPipeline(face_rule=(ov.get("quality.other_face_box", 0.15), ov.get("quality.other_face_iod_ratio", 0.4),
+                                            ov.get("quality.other_face_accept_s", 30.0)))
         self.back = HostBackend(focal_scale, overrides, behavior_margin_q=behavior_margin_q)
         self.gaze_every_n = max(1, gaze_every_n)
         self.send_landmarks = send_landmarks
@@ -347,7 +370,7 @@ class TwinDevice:
             self.pipe.reset()
             self.back.reset()
             self.n = 0
-        res = self.pipe.process(frame)
+        res = self.pipe.process(frame, float(info["t"]))
         luma, sharp, scene = self.back.image_quality(frame, res["landmarks"] if res["face"] else None)
         want = bool(res["face"]) and (self.gaze_every_n <= 1 or self.n % self.gaze_every_n == 0)
         self.n += 1

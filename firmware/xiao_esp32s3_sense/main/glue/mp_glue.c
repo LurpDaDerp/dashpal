@@ -342,6 +342,31 @@ mp_roi_t mp_detection_to_roi(const mp_detection_t *det, int width, int height)
                           rotation_from_points(x0, y0, x1, y1));
 }
 
+int mp_face_ref_live(const mp_face_ref_t *ref, double t, double accept_s)
+{
+    if (!ref || !ref->valid || !isfinite(t) || !isfinite(ref->t)) return 0;
+    const double age = t - ref->t;
+    return age >= 0.0 && age <= accept_s;
+}
+
+int mp_pick_face(const mp_roi_t *rois, const float *scores, int n, const mp_face_ref_t *ref, int ref_live, double box, double ratio,
+                 int width, int *keep)
+{
+    *keep = 1;
+    if (n <= 0) return -1;
+    const int test = ref_live && ref && ref->w > 0.0 && width > 0;
+    int best_any = 0, best_ok = -1;
+    for (int i = 0; i < n; ++i) {
+        if (scores[i] > scores[best_any]) best_any = i;
+        const int other = test && hypot(rois[i].cx - ref->cx, rois[i].cy - ref->cy) / (double)width > box &&
+                          rois[i].w / ref->w < 1.0 - ratio;
+        if (!other && (best_ok < 0 || scores[i] > scores[best_ok])) best_ok = i;
+    }
+    if (best_ok >= 0) return best_ok;
+    *keep = 0;
+    return best_any;
+}
+
 mp_roi_t mp_landmarks_to_roi(const float *landmarks, int width, int height)
 {
     /* the extremes of the float coordinates, then scaled: x -> (double)x * width is monotonic, so

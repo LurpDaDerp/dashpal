@@ -20,6 +20,10 @@ EXT_RAM_BSS_ATTR static float s_prev[MP_NUM_LANDMARKS * 3];
 static int s_have_prev = 0;
 static int s_frames_since_detect = 0;
 static int s_redetect_every = APP_REDETECT_EVERY_N_FRAMES;
+/* driver-first re-acquisition: where the kept face was last tracked, and the rule's numbers
+ * (quality.other_face_box, other_face_iod_ratio, other_face_accept_s; pipeline_set_face_rule) */
+static mp_face_ref_t s_ref = {0, 0.0, 0.0, 0.0, 0.0};
+static double s_rule_box = 0.15, s_rule_ratio = 0.4, s_rule_accept_s = 30.0;
 static_assert(sizeof(detc_detection_t) == sizeof(mp_detection_t), "det_compact.h detections must be laid out like mp_detection_t");
 
 static inline float ms_since(int64_t t0) { return (float)(esp_timer_get_time() - t0) * 1e-3f; }
@@ -117,15 +121,33 @@ extern "C" int pipeline_init(void)
 
 extern "C" void pipeline_set_redetect_every(int n) { s_redetect_every = n < 0 ? 0 : n; }
 
+extern "C" void pipeline_set_face_rule(double box, double ratio, double accept_s)
+{
+    s_rule_box = box;
+    s_rule_ratio = ratio;
+    s_rule_accept_s = accept_s;
+}
+
 extern "C" void pipeline_reset(void)
 {
     s_have_prev = 0;
     s_frames_since_detect = 0;
+    s_ref.valid = 0;
+}
+
+static void set_ref(const mp_roi_t *roi, double t)
+{
+    s_ref.valid = 1;
+    s_ref.cx = roi->cx;
+    s_ref.cy = roi->cy;
+    s_ref.w = roi->w;
+    s_ref.t = t;
 }
 
 
-/* Detector stage: letterbox the frame into the int8 input tensor, run, decode, NMS, keep the best. */
-static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_times_t *times)
+/* Detector stage: letterbox the frame into the int8 input tensor, run, decode, NMS, then the candidate to acquire
+ * (mp_pick_face: the driver first while ref_live; *keep 0 = only another face, to report but not to track). */
+static int run_detector(const mp_image_t *img, int ref_live, mp_roi_t *roi, int *keep, pipeline_times_t *times)
 {
     status_log_stage("face detector");
     int64_t t0 = esp_timer_get_time();
@@ -159,10 +181,16 @@ static int run_detector(const mp_image_t *img, mp_detection_t *best, pipeline_ti
     n = mp_weighted_nms(cand, n, MP_NMS_IOU, kept, MP_MAX_DETECTIONS);
     times->detect_ms += ms_since(t0);
     if (n <= 0) return 0;
-    int bi = 0;
-    for (int i = 1; i < n; i++) if (kept[i].score > kept[bi].score) bi = i;   /* num_faces 1: the highest score */
-    *best = kept[bi];
-    mp_unletterbox(best, &pad, img->width, img->height);
+    mp_roi_t rois[MP_MAX_DETECTIONS];
+    float scores[MP_MAX_DETECTIONS];
+    for (int i = 0; i < n; i++) {
+        mp_unletterbox(&kept[i], &pad, img->width, img->height);
+        rois[i] = mp_detection_to_roi(&kept[i], img->width, img->height);
+        scores[i] = kept[i].score;
+    }
+    /* num_faces 1: the highest score - the driver's face first once one has been tracked */
+    const int bi = mp_pick_face(rois, scores, n, &s_ref, ref_live, s_rule_box, s_rule_ratio, img->width, keep);
+    *roi = rois[bi];
     return 1;
 }
 
@@ -250,13 +278,15 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
     return 0;
 }
 
-extern "C" int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out)
+extern "C" int pipeline_process(const camera_fb_t *fb, double t, pipeline_result_t *out)
 {
     memset(&out->times, 0, sizeof(out->times));
     out->face = 0;
     out->presence = 0.0f;
     out->tracked = 0;
     out->ran_detector = 0;
+    out->kept_other = 0;
+    const int ref_live = mp_face_ref_live(&s_ref, t, s_rule_accept_s);   /* t NaN (the bench): the rule off */
     out->closed_p[0] = out->closed_p[1] = NAN;
     mp_image_t img = {fb->buf, (int)fb->width, (int)fb->height, MP_PIX_RGB565_BE};
 
@@ -265,22 +295,20 @@ extern "C" int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out)
     for (;;) {
         attempts++;
         mp_roi_t roi;
-        int tracked = 0;
+        int tracked = 0, keep = 1;
         if (s_have_prev && !stale) {
             roi = mp_landmarks_to_roi(s_prev, img.width, img.height);
             tracked = 1;
             s_frames_since_detect++;
         } else {
-            mp_detection_t det;
             out->ran_detector = 1;
             s_frames_since_detect = 0;
-            int found = run_detector(&img, &det, &out->times);
+            int found = run_detector(&img, ref_live, &roi, &keep, &out->times);
             if (found < 0) return -1;
             if (found == 0) {
                 s_have_prev = 0;
                 return 0;   /* no face */
             }
-            roi = mp_detection_to_roi(&det, img.width, img.height);
         }
         float presence = 0.0f;
         if (run_landmarks(&img, &roi, out->landmarks, &presence, &out->times, out->eye_input, out->eye_rect, out->closed_p) != 0) return -1;
@@ -297,9 +325,17 @@ extern "C" int pipeline_process(const camera_fb_t *fb, pipeline_result_t *out)
             }
             return 0;
         }
+        out->face = 1;
+        if (!keep) {
+            /* only another face found: reported (the engine calls it another face), not tracked - the detector runs
+             * again on the next frame and picks the driver as soon as the driver's face is found */
+            s_have_prev = 0;
+            out->kept_other = 1;
+            return 0;
+        }
         memcpy(s_prev, out->landmarks, sizeof(s_prev));
         s_have_prev = 1;
-        out->face = 1;
+        set_ref(&roi, t);   /* where the kept face is: the detector's ROI on acquisition, the tracking ROI after */
         return 0;
     }
 }
