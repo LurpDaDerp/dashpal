@@ -3,7 +3,8 @@
 encoder for the vectors themselves and a fuzz pass (never a crash, never an accepted short frame).
 
 The C is built into ``firmware/host/build/libble_host.so`` (with ble_link.c, tests/test_ble_link.py) with plain
-``cc`` when a source is newer than the library."""
+``cc`` when a source is newer than the library; the simulator and the link v2 libraries are built by
+firmware/host/build_ble.sh (tests/ble_host_build.py)."""
 
 from __future__ import annotations
 
@@ -49,16 +50,6 @@ def build_ble_lib() -> Path:
         BUILD.mkdir(parents=True, exist_ok=True)
         subprocess.run([_cc(), *CFLAGS, "-fPIC", "-shared", f"-I{MAIN}", *map(str, sources), "-lm", "-o", str(lib)], check=True)
     return lib
-
-
-def build_ble_sim() -> Path:
-    """firmware/host/build/ble_sim: the line-protocol simulator (docs/BLE_PROTOCOL.md section 9)."""
-    exe = BUILD / "ble_sim"
-    sources = [HOST / "ble_sim.c"] + LIB_SOURCES
-    if _stale(exe, sources + LIB_HEADERS):
-        BUILD.mkdir(parents=True, exist_ok=True)
-        subprocess.run([_cc(), *CFLAGS, f"-I{MAIN}", *map(str, sources), "-lm", "-o", str(exe)], check=True)
-    return exe
 
 
 class Info(ctypes.Structure):

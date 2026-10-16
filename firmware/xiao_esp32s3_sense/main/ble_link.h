@@ -1,5 +1,5 @@
 /* DashPal BLE link logic (docs/BLE_PROTOCOL.md sections 2, 3 and 5): the phone links and their
- * authorization timers, the pairing window and its setup claim, the primary link and the routing target, alert routing
+ * authentication deadlines, the pairing window, its setup claim and one-time code, the primary link and the routing target, alert routing
  * (every tier routed to the connected phone, the buzzer gate, held one-shots, the quiet guard, episode
  * stickiness, buzzer_too), per-alert identity and acknowledgement deadlines, the event ring with
  * hello / RESUME replay, the TX queues (alerts / status / echo before events, kept until NimBLE takes
@@ -28,11 +28,14 @@ extern "C" {
 #define BLE_LINK_MAX_ONCE 8           /* one-shots held for the phone at once */
 
 /* timings (ms) */
-#define BLE_WINDOW_BOOT_MS 600000u    /* zero bonds: the pairing window is open this long after boot */
-#define BLE_WINDOW_MS 120000u         /* button / "ble pair" / COMMAND 3 */
-#define BLE_AUTH_MS 2000u             /* not authorized this long after connecting: disconnected */
-#define BLE_AUTH_PAIRING_MS 30000u    /* ... a link that connected inside the open window: time to identify */
-#define BLE_CLAIM_MS 180000u          /* the setup claim lasts this long after its holder's last IDENTIFY 0x01 */
+#define BLE_WINDOW_BOOT_MS 600000u    /* no phone paired: the pairing window is open this long after boot */
+#define BLE_WINDOW_MS 120000u         /* button / "ble pair" / COMMAND 3 / ADD_PHONE */
+#define BLE_AUTH_MS 5000u             /* not authenticated this long after connecting: disconnected ... */
+#define BLE_AUTH_SESSION_MS 10000u    /* ... unless a SESSION_REQ was accepted (until this long after connecting) or a pairing
+                                       * was stored on it (this long after that) */
+#define BLE_AUTH_PAIRING_MS 30000u    /* a link that connected inside the open window: this long, while the window stays open */
+#define BLE_CLAIM_MS 15000u           /* the setup claim ends this long after the PAIR_REQ that took it (never extended) */
+#define BLE_CONDEMN_MS 1000u          /* a terminating verdict (wrong code or proof): disconnected this long after it */
 #define BLE_RESUME_WAIT_MS 2000u      /* after a hello, events wait this long for RESUME, then the whole ring goes */
 #define BLE_STATE_FRESH_MS 10000u     /* a STATE younger than this: primary candidate, speed context, periodic STATUS */
 #define BLE_ONCE_KEEP_MS 3000u        /* a confirmed one-shot still honours ALERT_ACK(0) this long */
@@ -73,6 +76,16 @@ enum { BLE_STATE_BOOTING = 0, BLE_STATE_NO_FACE, BLE_STATE_CALIBRATING, BLE_STAT
 /* ALERT_STOP reasons, ALERT_FALLBACK causes */
 enum { BLE_STOP_CLEARED = 0, BLE_STOP_SUPERSEDED = 1, BLE_STOP_MUTED = 2 };
 enum { BLE_FB_NO_ACK = 1, BLE_FB_CANNOT = 2, BLE_FB_LOST = 3, BLE_FB_JOIN = 4 /* reserved: never sent */ };
+/* BLE_DO_TERMINATE reasons (arg) */
+enum { BLE_TERM_AUTH = 0,       /* not authenticated in time, or no free link slot */
+       BLE_TERM_SEAL = 1,       /* 32 frames, re-handshake proofs or pairing tags failed in one session, or its counter ran out */
+       BLE_TERM_PROOF = 2,      /* a wrong SESSION_FIN or PAIR_FIN proof on a link not authenticated (condemned) */
+       BLE_TERM_CODE = 3,       /* a PAIR_REQ tag matching no code on a link not authenticated (condemned) */
+       BLE_TERM_CLAIM = 4,      /* the setup claim ended by time with no pairing stored */
+       BLE_TERM_FORGET = 5,     /* the phone's pairing was deleted (COMMAND 4, "ble unpair", 10 presses) */
+       BLE_TERM_REPLACED = 6 }; /* the same phone authenticated on the other link */
+/* ble_link_note_auth kinds */
+enum { BLE_AUTH_NOTE_SESSION = 1, BLE_AUTH_NOTE_PAIRED = 2 };
 /* COMMAND ops */
 enum { BLE_OP_IDENTIFY = 1, BLE_OP_RECALIBRATE, BLE_OP_PAIR_WINDOW, BLE_OP_FORGET, BLE_OP_PAIR_CONFIRM, BLE_OP_TEST_SOUND, BLE_OP_HELLO };
 /* EVENT detail codes */
@@ -83,14 +96,13 @@ enum { BLE_DETAIL_NONE = 0, BLE_DETAIL_NO_RETURN = 1, BLE_DETAIL_EYES_CLOSED = 2
 typedef enum {
     BLE_DO_GATE = 1,         /* arg 1: the buzzer's continuous sound is routed to the phone (silent), 0: audible */
     BLE_DO_PLAY_ONCE,        /* arg = the one-shot's buzzer sound: play it on the buzzer now (no routing target, or a fallback) */
-    BLE_DO_PAIRED_CHIME,     /* a new bond (or COMMAND 5): the paired chime + LED */
-    BLE_DO_IDENTIFY,         /* an accepted IDENTIFY 0x01 or COMMAND 1: the identify melody + LED, ~3 s */
+    BLE_DO_PAIRED_CHIME,     /* a pairing was stored (or COMMAND 5): the paired chime + LED */
+    BLE_DO_IDENTIFY,         /* COMMAND 1 from an authenticated phone: the identify melody + LED, ~3 s */
     BLE_DO_TEST_SOUND,       /* COMMAND 6: arg = ALERT sound code 1-5, on the buzzer */
     BLE_DO_RECALIBRATE,      /* COMMAND 2 */
-    BLE_DO_FORGET,           /* COMMAND 4: conn: delete this peer's bond, then disconnect */
-    BLE_DO_TERMINATE,        /* conn: disconnect it (not authorized in time) */
-    BLE_DO_UNPAIR_TERMINATE, /* conn: a new bond on a link without the setup claim: delete it, disconnect */
-    BLE_DO_WINDOW,           /* arg 1: the pairing window opened, 0: it closed (advertising, LED) */
+    BLE_DO_FORGET,           /* COMMAND 4: conn: delete this phone's pairing (ble_auth_forget), which disconnects it */
+    BLE_DO_TERMINATE,        /* conn: disconnect it; arg = BLE_TERM_* */
+    BLE_DO_WINDOW = 10,      /* arg 1: the pairing window opened, 0: it closed (advertising, LED) */
 } ble_do_t;
 
 typedef void (*ble_link_cb_t)(void *user, ble_do_t what, uint16_t conn, int arg);
@@ -114,7 +126,7 @@ typedef struct {
 typedef struct {
     uint32_t boot_id;          /* random, non-zero */
     uint32_t ack_ms;           /* device.ble_ack_ms (clamped to BLE_ACK_MS_MIN..MAX) */
-    uint8_t bond_count;        /* at boot: 0 opens the window for BLE_WINDOW_BOOT_MS */
+    uint8_t bond_count;        /* phones paired at boot: 0 opens the window for BLE_WINDOW_BOOT_MS */
 } ble_link_config_t;
 
 /* Counters and the current state, for the "ble" console status. */
@@ -122,7 +134,7 @@ typedef struct {
     uint32_t rx_frames, rx_bad, rx_unauthorized, rx_ack_ignored, cmd_ignored;
     uint32_t tx_frames, tx_retries, tx_dropped, events, event_skips;
     uint32_t alerts, alerts_routed, alerts_confirmed, fallbacks[5];   /* fallbacks[cause]; [4] stays 0 (cause 4 is never sent) */
-    uint32_t terminated, bonds_refused;
+    uint32_t terminated;
     int primary;               /* link index, -1 none */
     int target;                /* 1: an alert would be routed to the primary now */
     int gate;                  /* 1: the continuous sound is on the phone (buzzer silent) */
@@ -136,7 +148,7 @@ typedef struct {
      * the last BLE_ACK_LATE_KEEP of them remembered; ack_late_max_ms is its latency the same way. */
     uint32_t ack_n, ack_min_ms, ack_max_ms, ack_sum_ms;
     uint32_t ack_late, ack_late_max_ms;
-    uint32_t identify_busy;    /* IDENTIFY writes refused because another link holds the setup claim */
+    uint32_t claim_busy;       /* PAIR_REQs answered R_BUSY: another link holds the setup claim */
     int claim;                 /* the link index holding a live setup claim, -1 none */
     uint32_t fallback_quiet;   /* cause-3 fallbacks for a phone that went quiet (counted in fallbacks[3] too) */
 } ble_link_stats_t;
@@ -173,33 +185,58 @@ uint32_t ble_link_on_event(ble_link_t *L, uint32_t now, const ble_event_rec_t *e
  * ignored), fps x 10, chip temperature. */
 void ble_link_set_device(ble_link_t *L, uint32_t now, uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
 void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted);
+/* the number of phones paired (STATUS / PAIRED bond_count) */
 void ble_link_set_bonds(ble_link_t *L, uint32_t now, uint8_t bond_count);
 void ble_link_set_ack_ms(ble_link_t *L, uint32_t ack_ms);
 
 /* --- NimBLE (through the ble_link task) --- */
 void ble_link_on_connect(ble_link_t *L, uint32_t now, uint16_t conn);
 void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn);
-/* After encryption / a security change: authorized = encrypted && bonded && the peer is in the bond store. */
+/* The link's authentication (ble_auth.c, docs/BLE_PROTOCOL.md section 2.2):
+ * authorized 1: its first session completed (SESSION_FIN verified): it may be primary, get frames and send commands; a
+ * setup claim it held is used up.  authorized 0: its session is gone: no frames, nothing routed to it, its queue cleared. */
 void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int authorized);
-/* A new pairing completed (a bond was created) on conn.  Returns 1 = accepted: only on the link holding the
- * setup claim (the claim is used up, the paired chime plays and the pairing window closes, so one window
- * admits one phone); 0 = refused (BLE_DO_UNPAIR_TERMINATE; the link never becomes authorized). */
+/* PAIR_REQ on an authenticated link: the session is dropped first (authorized 0) and the link is a setup link again */
+void ble_link_drop_session(ble_link_t *L, uint32_t now, uint16_t conn);
+/* A re-handshake completed on an authenticated link: not synced until its next COMMAND 7 (its queue is cleared, alerts
+ * routed to it fall back with cause 3) */
+void ble_link_on_rekey(ble_link_t *L, uint32_t now, uint16_t conn);
+/* A pairing was stored on conn.  Returns 1 when conn held the live setup claim: the claim is used up, the paired chime
+ * plays, the window closes (so one window admits one phone, and the one-time code is wiped) and the link has until
+ * BLE_AUTH_SESSION_MS from now for its first session; 0 otherwise (nothing changes: the caller stores a pairing only for
+ * the claimant). */
 int ble_link_on_bonded(ble_link_t *L, uint32_t now, uint16_t conn);
-/* A write of value to the IDENTIFY characteristic on conn (docs/BLE_PROTOCOL.md section 2, "Setup claim"):
- *   - an authorized link: BLE_ID_OK; 0x01 plays the identify sound (BLE_DO_IDENTIFY); never takes the claim;
- *   - another link while a different link holds a live setup claim: BLE_ID_BUSY (no sound);
- *   - another link with the pairing window closed (and not holding the claim): BLE_ID_CLOSED;
- *   - otherwise BLE_ID_OK; 0x01 takes (or restarts) the setup claim for this link and plays the sound.
- * The glue answers BLE_ID_BUSY and BLE_ID_CLOSED with ATT error 0x80.
- * The claim ends when its link disconnects or becomes authorized, when its bond is accepted, BLE_CLAIM_MS after
- * its last 0x01, and whenever the window is opened or explicitly closed (a window timeout does not end it). */
+/* The setup claim (docs/BLE_PROTOCOL.md section 2, "Setup claim"), checks 5 and 6 of a PAIR_REQ:
+ *   BLE_ID_OK: conn holds the live claim, or the window is open and no other link holds it;
+ *   BLE_ID_CLOSED: the window is closed and conn does not hold the claim (or conn is unknown or being disconnected);
+ *   BLE_ID_BUSY: the window is open and another link holds the live claim (counted in claim_busy).
+ * ble_link_claim_check only answers; ble_link_take_claim also takes it on OK: the claim's end is fixed when it is taken,
+ * now + BLE_CLAIM_MS, and a holder taking it again never moves it.  The claim ends when its link disconnects or becomes
+ * authorized, when its pairing is stored, at its fixed end (its link, not authenticated, is then disconnected:
+ * BLE_TERM_CLAIM), and whenever the window is opened or explicitly closed (a window timeout does not end it). */
 enum { BLE_ID_OK = 0, BLE_ID_CLOSED, BLE_ID_BUSY };
-int ble_link_on_identify(ble_link_t *L, uint32_t now, uint16_t conn, uint8_t value);
-/* 1 when conn holds a live setup claim (the glue gates bond-store eviction and repeat pairing on it) */
+int ble_link_claim_check(ble_link_t *L, uint32_t now, uint16_t conn);
+int ble_link_take_claim(ble_link_t *L, uint32_t now, uint16_t conn);
+/* 1 when conn holds a live setup claim (a PAIR_FIN is accepted only then) */
 int ble_link_holds_claim(const ble_link_t *L, uint32_t now, uint16_t conn);
 /* 1 and *conn = the link holding a live setup claim, 0 = none (INFO flags bit 1) */
 int ble_link_claim_conn(const ble_link_t *L, uint32_t now, uint16_t *conn);
-/* A write to RX: decoded, dispatched; dropped and counted unless conn is authorized. */
+/* A terminating verdict on a link not authenticated: disconnected BLE_CONDEMN_MS later with reason (BLE_TERM_CODE /
+ * BLE_TERM_PROOF), so the phone can read the verdict first.  Idempotent: the first verdict's time and reason stay. */
+void ble_link_condemn(ble_link_t *L, uint32_t now, uint16_t conn, int reason);
+int ble_link_condemned(const ble_link_t *L, uint16_t conn);
+/* An accepted AUTH request on a link not authenticated extends its deadline: BLE_AUTH_NOTE_SESSION (a SESSION_REQ): until
+ * connect + BLE_AUTH_SESSION_MS; BLE_AUTH_NOTE_PAIRED (a stored pairing): until now + BLE_AUTH_SESSION_MS.  Never shortens. */
+void ble_link_note_auth(ble_link_t *L, uint32_t now, uint16_t conn, int kind);
+/* Disconnect conn now (BLE_DO_TERMINATE with reason), once; an authenticated link stops being one at once (nothing more is
+ * routed to it, its alerts fall back with cause 3) */
+void ble_link_terminate(ble_link_t *L, uint32_t now, uint16_t conn, int reason);
+/* The one-time code ADD_PHONE armed for the open window: 1 and out = the code, 0 = none.  It is wiped whenever the window
+ * closes for any reason (a pairing, its time, an explicit close) and whenever it is opened again. */
+int ble_link_once_code(const ble_link_t *L, uint32_t now, uint8_t out[16]);
+/* A frame written to RX, already opened from its seal (ble_auth_open): decoded, dispatched; dropped and counted unless
+ * conn is authorized.  ADD_PHONE (BLE_RX_ADD_PHONE) opens the window like COMMAND 3 and arms its code (an all-zero or
+ * short code is ignored, the window still opens). */
 void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *buf, size_t len);
 /* Timers (call at least every 50 ms): window expiry, authorization timeouts, RESUME waits, deadlines, the quiet
  * guard, primary / routing target, STATUS cadence. */
@@ -239,7 +276,7 @@ int ble_link_epoch_ms(const ble_link_t *L, uint32_t uptime_ms, int64_t *epoch_ms
 uint32_t ble_link_boot_id(const ble_link_t *L);
 void ble_link_stats(const ble_link_t *L, uint32_t now, ble_link_stats_t *s);
 void ble_link_link_info(const ble_link_t *L, uint32_t now, int i, ble_link_info_t *info);
-/* 1 when conn is an authorized link (IDENTIFY writes, TX reads) */
+/* 1 when conn is an authorized (authenticated) link */
 int ble_link_authorized(const ble_link_t *L, uint16_t conn);
 
 /* STATUS "live" (bit 6): a blink - an eye closure of BLE_BLINK_MIN_S..BLE_BLINK_MAX_S - seen in the last

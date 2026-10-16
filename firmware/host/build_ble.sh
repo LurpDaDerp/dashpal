@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Host build of the DashPal Bluetooth link's cryptography (docs/BLE_PROTOCOL.md section 9), for tests/test_ble_*.py.
+# Host build of the DashPal Bluetooth link v2 (docs/BLE_PROTOCOL.md section 9), for tests/test_ble_*.py.
 # Run from anywhere; everything lands in firmware/host/build/:
 #
 #   mbedtls/libmbedcrypto.a  mbedTLS from the ESP-IDF tree (${IDF_PATH:-$HOME/esp/esp-idf}/components/mbedtls/mbedtls),
 #                            its upstream default configuration, compiled once (about 30 s) without -Werror
 #   libble_crypto.so         ble_crypto_mbedtls.c + mbedTLS: tests/test_ble_crypto.py
+#   libble_auth.so           ble_proto.c + ble_link.c + ble_auth.c + ble_crypto_mbedtls.c + mbedTLS: tests/test_ble_auth.py
+#   ble_sim                  the line-protocol simulator (firmware/host/ble_sim.c) over the same sources: tests/test_ble_sim.py
+#                            and RoadWise's src/dashcam/__e2e__/sim.ts
 #
 # A target is rebuilt when it is missing or older than one of its sources (or with --force).  Prints BUILT when it
 # built anything.  Exit 3: a source or the mbedTLS tree is missing; exit 4: a compiler error.
@@ -21,8 +24,12 @@ FORCE=0
 
 CRYPTO_SRC=("$MAIN/ble_crypto_mbedtls.c")
 CRYPTO_HDR=("$MAIN/ble_crypto.h")
+AUTH_SRC=("$MAIN/ble_proto.c" "$MAIN/ble_link.c" "$MAIN/ble_auth.c" "${CRYPTO_SRC[@]}")
+AUTH_HDR=("$MAIN/ble_proto.h" "$MAIN/ble_link.h" "$MAIN/ble_auth.h" "${CRYPTO_HDR[@]}")
 
-for f in "${CRYPTO_SRC[@]}" "${CRYPTO_HDR[@]}" "$HERE/build_ble.sh"; do
+SIM_DEPS=("$HERE/ble_sim.c" "$MAIN/ble_gatt.h" "${AUTH_SRC[@]}" "${AUTH_HDR[@]}")
+
+for f in "${SIM_DEPS[@]}" "$HERE/build_ble.sh"; do
     [ -f "$f" ] || { echo "missing $f"; exit 3; }
 done
 { [ -d "$MBED/library" ] && [ -d "$MBED/include" ]; } || { echo "no mbedTLS tree at $MBED (set IDF_PATH)"; exit 3; }
@@ -49,6 +56,14 @@ fi
 
 if stale "$OUT/libble_crypto.so" "${CRYPTO_SRC[@]}" "${CRYPTO_HDR[@]}" "$LIB_MBED" "$HERE/build_ble.sh"; then
     "$CC" "${FLAGS[@]}" -fPIC -shared -I"$MAIN" -isystem "$MBED/include" "${CRYPTO_SRC[@]}" "$LIB_MBED" -o "$OUT/libble_crypto.so" || exit 4
+    built=1
+fi
+if stale "$OUT/libble_auth.so" "${AUTH_SRC[@]}" "${AUTH_HDR[@]}" "$LIB_MBED" "$HERE/build_ble.sh"; then
+    "$CC" "${FLAGS[@]}" -fPIC -shared -I"$MAIN" -isystem "$MBED/include" "${AUTH_SRC[@]}" "$LIB_MBED" -lm -o "$OUT/libble_auth.so" || exit 4
+    built=1
+fi
+if stale "$OUT/ble_sim" "${SIM_DEPS[@]}" "$LIB_MBED" "$HERE/build_ble.sh"; then
+    "$CC" "${FLAGS[@]}" -I"$MAIN" -isystem "$MBED/include" "$HERE/ble_sim.c" "${AUTH_SRC[@]}" "$LIB_MBED" -lm -o "$OUT/ble_sim" || exit 4
     built=1
 fi
 [ $built = 1 ] && echo BUILT

@@ -1,15 +1,13 @@
-/* DashPal BLE link simulator: the firmware's real ble_link.c + ble_proto.c behind a line protocol on
- * stdin / stdout, for the cross-repository test (RoadWise npm run e2e:dashpal) and by hand.  The
- * protocol is documented in docs/BLE_PROTOCOL.md section 9.
+/* DashPal BLE link simulator: the firmware's real ble_link.c, ble_auth.c and ble_proto.c (with ble_crypto_mbedtls.c over
+ * mbedTLS) behind a line protocol on stdin / stdout, for the cross-repository test (RoadWise npm run e2e:dashpal) and by
+ * hand.  The protocol is documented in docs/BLE_PROTOCOL.md section 9.  Build: firmware/host/build_ble.sh.
  *
- *   gcc -O2 -std=c99 -Wall -Wextra -Werror -I../xiao_esp32s3_sense/main ble_sim.c \
- *       ../xiao_esp32s3_sense/main/ble_link.c ../xiao_esp32s3_sense/main/ble_proto.c -lm -o build/ble_sim
- *   build/ble_sim [--boot-id HEX] [--ack-ms N] [--bonds N]
+ *   build/ble_sim [--boot-id HEX] [--ack-ms N] [--label 32HEX] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]
  *
- * NimBLE is replaced by "every notify succeeds" (BLOCK <conn> 1 makes a phone's notifies fail, as with
- * ENOMEM).  The buzzer is replaced by PLAY / STOP lines: what it audibly plays.  ID <conn> <value> is a write
- * to the IDENTIFY characteristic (answered ID <conn> ok|busy|closed), and a CLAIM <conn>|- line reports every
- * change of the setup claim's holder. */
+ * NimBLE is replaced by "every notify succeeds" (BLOCK <conn> 1 makes a phone's notifies fail, as with ENOMEM).  The
+ * buzzer is replaced by PLAY / STOP lines: what it audibly plays.  The AUTH characteristic is AW (write) / AR (read), INFO
+ * is INFO; every TX frame is printed sealed and in clear, every RX frame must be sealed.  A pairing computes at once (the
+ * device's worker), and the window's key pair is precomputed after every command that leaves one wanted. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>
@@ -19,23 +17,50 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "ble_auth.h"
+#include "ble_gatt.h"   /* BLE_FW_MAJOR / BLE_FW_MINOR (the header is plain C) */
 #include "ble_link.h"
 
 #define SOUND_PAIRED_CODE 6     /* PLAY once codes beyond the ALERT sounds */
 #define SOUND_IDENTIFY_CODE 7
+#define MAX_CONN 32
 
 static ble_link_t *L;
+static ble_auth_t *A;
 static uint32_t now_ms;
 static int muted, gate;
 static int cont_code, cont_tier, cont_level;   /* what the engine requests */
 static int audible_code = -1, audible_level = -1;
 static unsigned blocked;                        /* bit per conn handle (< 32): notifies fail */
-static uint8_t bonds;
 static int claim_shown = -1;                    /* the conn holding the setup claim as last reported, -1 none */
+static uint16_t mtu_of[MAX_CONN];
+static int forget_conn = -1;                    /* COMMAND 4 seen: ble_auth_forget after the command (the device's link task) */
+static uint64_t rng_state;
+
+static const char *const TERM_TXT[] = {"auth", "seal", "proof", "code", "claim", "forget", "replaced"};
 
 /* the requested continuous sound is critical (tier 3), gated or not: alerts.c sounds no one-shot and no identify sound
  * on the buzzer then (alerts_play_once drops the one-shot, the identify system sound is skipped) */
 static int critical_on(void) { return cont_code && cont_tier >= 3; }
+
+static void rand_fill(void *u, uint8_t *out, size_t n)   /* splitmix64: deterministic with --seed */
+{
+    (void)u;
+    for (size_t i = 0; i < n; ++i) {
+        if (i % 8 == 0) {
+            uint64_t z = (rng_state += 0x9E3779B97F4A7C15ull);
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+            z ^= z >> 31;
+            memcpy(out + i, &z, n - i < 8 ? n - i : 8);
+        }
+    }
+}
+
+static void hex_out(const uint8_t *b, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) printf("%02x", b[i]);
+}
 
 static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
 {
@@ -47,10 +72,25 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
     case BLE_DO_IDENTIFY: if (!critical_on()) printf("PLAY once %d\n", SOUND_IDENTIFY_CODE); break;
     case BLE_DO_TEST_SOUND: printf("PLAY once %d\n", arg); break;
     case BLE_DO_RECALIBRATE: printf("CMD recalibrate %u\n", (unsigned)conn); break;
-    case BLE_DO_FORGET: printf("TERM %u forget\n", (unsigned)conn); break;
-    case BLE_DO_TERMINATE: printf("TERM %u auth\n", (unsigned)conn); break;
-    case BLE_DO_UNPAIR_TERMINATE: printf("TERM %u unpair\n", (unsigned)conn); break;
+    case BLE_DO_FORGET: forget_conn = conn; break;
+    case BLE_DO_TERMINATE: printf("TERM %u %s\n", (unsigned)conn, arg >= 0 && arg <= BLE_TERM_REPLACED ? TERM_TXT[arg] : "auth"); break;
     case BLE_DO_WINDOW: printf("WINDOW %d\n", arg); break;
+    }
+}
+
+static void on_auth(void *user, int what, uint16_t conn, const uint8_t *id)
+{
+    (void)user;
+    switch (what) {
+    case BLE_AUTH_EV_UP: printf("AUTH %u up\n", (unsigned)conn); break;
+    case BLE_AUTH_EV_REKEY: printf("AUTH %u rekey\n", (unsigned)conn); break;
+    case BLE_AUTH_EV_DROPPED: printf("AUTH %u dropped\n", (unsigned)conn); break;
+    case BLE_AUTH_EV_PAIRED:
+        printf("PAIRED %u ", (unsigned)conn);
+        hex_out(id, 8);
+        printf("\n");
+        break;
+    default: break;
     }
 }
 
@@ -77,12 +117,34 @@ static void report_claim(void)
     claim_shown = holder;
 }
 
+/* the device's deferred work: a forget (the link task), the window's next key pair (the worker) */
+static void deferred(void)
+{
+    if (forget_conn >= 0) {
+        const uint16_t c = (uint16_t)forget_conn;
+        forget_conn = -1;
+        ble_auth_forget(A, now_ms, c);
+    }
+    if (ble_auth_wants_pair(A, now_ms)) {
+        uint8_t b[32], B[32];
+        if (ble_auth_make_pair(A, b, B) == 0) ble_auth_give_pair(A, b, B);
+        bc_wipe(b, sizeof b);
+    }
+}
+
 static void flush_tx(void)
 {
     ble_tx_t tx;
     unsigned skip = 0;
+    deferred();
     report_claim();
     while (ble_link_tx_next(L, now_ms, skip, &tx)) {
+        uint8_t wire[BLE_SEALED_MAX];
+        const int n = ble_auth_seal(A, now_ms, tx.conn, tx.buf, tx.len, wire, sizeof wire);
+        if (n < 0) {   /* not authenticated (or its counter ran out): never sent in clear */
+            ble_link_tx_done(L, now_ms, &tx, 1);
+            continue;
+        }
         const int ok = !(tx.conn < 32 && (blocked >> tx.conn & 1u));
         ble_link_tx_done(L, now_ms, &tx, ok);
         if (!ok) {
@@ -90,7 +152,9 @@ static void flush_tx(void)
             continue;
         }
         printf("TX %u ", (unsigned)tx.conn);
-        for (int i = 0; i < tx.len; ++i) printf("%02x", tx.buf[i]);
+        hex_out(wire, (size_t)n);
+        printf(" ");
+        hex_out(tx.buf, tx.len);
         printf("\n");
     }
     report_buzzer();
@@ -114,6 +178,8 @@ static void sound(const ble_once_t *once, int n)
     ble_link_on_sound(L, now_ms, (uint8_t)cont_code, (uint8_t)cont_tier, (uint8_t)cont_level, once, n);
 }
 
+static int conn_ok(long c) { return c >= 0 && c < MAX_CONN; }
+
 static int handle(char *line)
 {
     char cmd[16] = "";
@@ -126,17 +192,46 @@ static int handle(char *line)
         now_ms = (uint32_t)a;
         ble_link_tick(L, now_ms);
     } else if (!strcmp(cmd, "C")) {
-        if (sscanf(line, "C %ld %ld %ld", &a, &b, &c) != 3 || a < 0 || a > 0xFFFF) { printf("ERR connect\n"); return 0; }
+        const int k = sscanf(line, "C %ld %ld", &a, &b);
+        if (k < 1 || !conn_ok(a) || (k == 2 && (b < 23 || b > 517))) { printf("ERR connect\n"); return 0; }
+        mtu_of[a] = (uint16_t)(k == 2 ? b : 247);
         ble_link_on_connect(L, now_ms, (uint16_t)a);
-        if (c) ble_link_on_security(L, now_ms, (uint16_t)a, b != 0);
+        ble_auth_on_connect(A, now_ms, (uint16_t)a);
+    } else if (!strcmp(cmd, "MTU")) {
+        if (sscanf(line, "MTU %ld %ld", &a, &b) != 2 || !conn_ok(a) || b < 23 || b > 517) { printf("ERR mtu\n"); return 0; }
+        mtu_of[a] = (uint16_t)b;
     } else if (!strcmp(cmd, "D")) {
-        if (sscanf(line, "D %ld", &a) != 1) { printf("ERR disconnect\n"); return 0; }
+        if (sscanf(line, "D %ld", &a) != 1 || !conn_ok(a)) { printf("ERR disconnect\n"); return 0; }
+        ble_auth_on_disconnect(A, (uint16_t)a);
         ble_link_on_disconnect(L, now_ms, (uint16_t)a);
-    } else if (!strcmp(cmd, "RX")) {
-        uint8_t buf[512];
+    } else if (!strcmp(cmd, "INFO")) {
+        if (sscanf(line, "INFO %ld", &a) != 1 || !conn_ok(a)) { printf("ERR info\n"); return 0; }
+        uint8_t out[BLE_INFO_LEN_V2];
+        ble_auth_info(A, now_ms, (uint16_t)a, out);
+        printf("INFO %ld ", a);
+        hex_out(out, sizeof out);
+        printf("\n");
+    } else if (!strcmp(cmd, "AW")) {
+        uint8_t buf[256];
         size_t n = 0;
-        if (sscanf(line, "RX %ld %1023s", &a, hex) != 2 || parse_hex(hex, buf, sizeof buf, &n)) { printf("ERR rx\n"); return 0; }
-        ble_link_on_rx(L, now_ms, (uint16_t)a, buf, n);
+        if (sscanf(line, "AW %ld %1023s", &a, hex) != 2 || !conn_ok(a) || parse_hex(hex, buf, sizeof buf, &n)) { printf("ERR aw\n"); return 0; }
+        const int st = ble_auth_write(A, now_ms, (uint16_t)a, mtu_of[a], buf, n);
+        printf("AW %ld %02x\n", a, (unsigned)st);
+    } else if (!strcmp(cmd, "AR")) {
+        if (sscanf(line, "AR %ld", &a) != 1 || !conn_ok(a)) { printf("ERR ar\n"); return 0; }
+        uint8_t out[BLE_AUTH_PAIR_RESP_LEN];
+        const size_t n = ble_auth_read(A, (uint16_t)a, out, sizeof out);
+        printf("AR %ld ", a);
+        hex_out(out, n);
+        printf("\n");
+    } else if (!strcmp(cmd, "RX")) {
+        uint8_t buf[512], plain[64];
+        size_t n = 0;
+        if (sscanf(line, "RX %ld %1023s", &a, hex) != 2 || !conn_ok(a) || parse_hex(hex, buf, sizeof buf, &n)) { printf("ERR rx\n"); return 0; }
+        const int m = ble_auth_open(A, now_ms, (uint16_t)a, buf, n, plain, sizeof plain);
+        if (m > 0) ble_link_on_rx(L, now_ms, (uint16_t)a, plain, (size_t)m);
+        else if (m == BLE_AUTH_E_NOT_UP) ble_link_on_rx(L, now_ms, (uint16_t)a, NULL, 0);   /* counted as unauthorized */
+        else printf("DROP %ld %s\n", a, m == BLE_AUTH_E_REPLAY ? "replay" : "bad");
     } else if (!strcmp(cmd, "EV")) {
         if (sscanf(line, "EV %ld %ld %ld %ld %ld %ld %ld", &a, &b, &c, &d, &e, &f, &g) != 7) { printf("ERR event\n"); return 0; }
         ble_event_rec_t r;
@@ -176,17 +271,18 @@ static int handle(char *line)
         if (sscanf(line, "PAIRWIN %ld", &a) != 1) { printf("ERR pairwin\n"); return 0; }
         if (a) ble_link_open_window(L, now_ms, BLE_WINDOW_MS);
         else ble_link_close_window(L, now_ms);
-    } else if (!strcmp(cmd, "ID")) {
-        if (sscanf(line, "ID %ld %ld", &a, &b) != 2 || a < 0 || a > 0xFFFF || b < 0 || b > 255) { printf("ERR identify\n"); return 0; }
-        const int r = ble_link_on_identify(L, now_ms, (uint16_t)a, (uint8_t)b);
-        printf("ID %ld %s\n", a, r == BLE_ID_OK ? "ok" : r == BLE_ID_BUSY ? "busy" : "closed");
-    } else if (!strcmp(cmd, "BOND")) {
-        if (sscanf(line, "BOND %ld", &a) != 1) { printf("ERR bond\n"); return 0; }
-        if (ble_link_on_bonded(L, now_ms, (uint16_t)a)) {
-            if (bonds < 4) bonds++;
-            ble_link_set_bonds(L, now_ms, bonds);
-            ble_link_on_security(L, now_ms, (uint16_t)a, 1);
+    } else if (!strcmp(cmd, "WIPE")) {   /* 10 presses' first half / "ble unpair": every phone forgotten, every link ended */
+        ble_auth_forget_all(A, now_ms);
+        printf("PHONES 0\n");
+    } else if (!strcmp(cmd, "PHONES")) {
+        printf("PHONES %d", ble_auth_count(A));
+        for (int i = 0; i < ble_auth_count(A); ++i) {
+            uint8_t id[8];
+            ble_auth_record_id(A, i, id);
+            printf(" ");
+            hex_out(id, 8);
         }
+        printf("\n");
     } else if (!strcmp(cmd, "BLOCK")) {
         if (sscanf(line, "BLOCK %ld %ld", &a, &b) != 2 || a < 0 || a > 31) { printf("ERR block\n"); return 0; }
         if (b) blocked |= 1u << a;
@@ -205,26 +301,75 @@ static int handle(char *line)
     return 0;
 }
 
+static int hexarg(const char *s, uint8_t *out, size_t want)
+{
+    size_t n = 0;
+    return parse_hex(s, out, want, &n) == 0 && n == want ? 0 : -1;
+}
+
 int main(int argc, char **argv)
 {
-    ble_link_config_t cfg = {0, BLE_ACK_MS_DEFAULT, 1};
-    int have_boot = 0;
+    ble_link_config_t cfg = {0, BLE_ACK_MS_DEFAULT, 0};
+    ble_auth_config_t ac;
+    memset(&ac, 0, sizeof ac);
+    static const uint8_t DEFAULT_MAC[6] = {0xf4, 0x12, 0xfa, 0x0c, 0x9e, 0x01};
+    memcpy(ac.mac, DEFAULT_MAC, 6);
+    uint8_t label[16], blob[BLE_AUTH_BLOB_MAX];
+    int have_boot = 0, have_label = 0, have_seed = 0, n_phones = 0;
+    size_t blob_n = 6;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--boot-id")) { cfg.boot_id = (uint32_t)strtoul(argv[i + 1], NULL, 16); have_boot = 1; }
         else if (!strcmp(argv[i], "--ack-ms")) cfg.ack_ms = (uint32_t)strtoul(argv[i + 1], NULL, 10);
-        else if (!strcmp(argv[i], "--bonds")) cfg.bond_count = (uint8_t)strtoul(argv[i + 1], NULL, 10);
+        else if (!strcmp(argv[i], "--label")) {
+            if (hexarg(argv[i + 1], label, 16)) { fprintf(stderr, "--label: 32 hex digits\n"); return 2; }
+            have_label = 1;
+        } else if (!strcmp(argv[i], "--mac")) {
+            if (hexarg(argv[i + 1], ac.mac, 6)) { fprintf(stderr, "--mac: 12 hex digits\n"); return 2; }
+        } else if (!strcmp(argv[i], "--seed")) {
+            rng_state = strtoull(argv[i + 1], NULL, 16);
+            have_seed = 1;
+        } else if (!strcmp(argv[i], "--phone")) {   /* id:key, a pairing stored before boot (records as ble_auth_serialize) */
+            const char *colon = strchr(argv[i + 1], ':');
+            char id_hex[17] = "";
+            if (!colon || colon - argv[i + 1] != 16 || n_phones >= BLE_AUTH_MAX_PHONES) { fprintf(stderr, "--phone: 16HEX:64HEX, 4 at most\n"); return 2; }
+            memcpy(id_hex, argv[i + 1], 16);
+            uint8_t *r = blob + blob_n;
+            if (hexarg(id_hex, r, 8) || hexarg(colon + 1, r + 8, 32)) { fprintf(stderr, "--phone: 16HEX:64HEX\n"); return 2; }
+            const uint32_t order = (uint32_t)(n_phones + 1);
+            memcpy(r + 40, &order, 4);   /* little-endian host (x86, the e2e's WSL) */
+            blob_n += 44;
+            n_phones++;
+        }
     }
     if (!have_boot || !cfg.boot_id) {   /* the device draws a random non-zero boot id every boot */
         uint32_t x = (uint32_t)time(NULL) ^ ((uint32_t)getpid() << 16) ^ (uint32_t)clock();
         x ^= x << 13; x ^= x >> 17; x ^= x << 5;
         cfg.boot_id = x ? x : 1;
     }
-    bonds = cfg.bond_count;
+    if (!have_seed) rng_state = (uint64_t)time(NULL) * 0x2545F4914F6CDD1Dull ^ (uint64_t)getpid() ^ (uint64_t)cfg.boot_id << 32;
+    cfg.bond_count = (uint8_t)n_phones;
     L = (ble_link_t *)calloc(1, ble_link_sizeof());
-    if (!L) return 1;
+    A = (ble_auth_t *)calloc(1, ble_auth_sizeof());
+    if (!L || !A) return 1;
     setvbuf(stdout, NULL, _IOLBF, 0);
     printf("BOOT %08x\n", (unsigned)cfg.boot_id);
     ble_link_init(L, &cfg, on_do, NULL, 0);
+    ac.rand = rand_fill;
+    ac.notify = on_auth;
+    ac.fw_major = BLE_FW_MAJOR;
+    ac.fw_minor = BLE_FW_MINOR;
+    ble_auth_init(A, &ac, L);
+    if (have_label) ble_auth_set_code(A, label);
+    bc_wipe(label, sizeof label);
+    if (n_phones) {
+        blob[0] = BLE_AUTH_RECORD_VERSION;
+        blob[1] = (uint8_t)n_phones;
+        const uint32_t counter = (uint32_t)n_phones;
+        memcpy(blob + 2, &counter, 4);
+        const uint32_t crc = bc_crc32(blob, blob_n);
+        memcpy(blob + blob_n, &crc, 4);
+        if (ble_auth_load(A, blob, blob_n + 4) != 0) { fprintf(stderr, "--phone: unreadable records\n"); return 2; }
+    }
     flush_tx();
     char line[1200];
     while (fgets(line, sizeof line, stdin)) {
@@ -233,5 +378,6 @@ int main(int argc, char **argv)
         fflush(stdout);
     }
     free(L);
+    free(A);
     return 0;
 }

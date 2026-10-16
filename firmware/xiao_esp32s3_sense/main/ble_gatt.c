@@ -133,8 +133,7 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         break;
     }
     case BLE_DO_RECALIBRATE: serial_io_inject(CMD_CALIB); break;
-    case BLE_DO_FORGET:
-    case BLE_DO_UNPAIR_TERMINATE: post(M_UNPAIR, conn); break;
+    case BLE_DO_FORGET: post(M_UNPAIR, conn); break;
     case BLE_DO_TERMINATE: post(M_TERMINATE, conn); break;
     case BLE_DO_WINDOW:
         s_window_open = arg != 0;
@@ -415,16 +414,7 @@ static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     }
     case CHR_IDENTIFY: {
         if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_UNLIKELY;
-        uint8_t v = 0;
-        if (OS_MBUF_PKTLEN(ctxt->om) < 1 || os_mbuf_copydata(ctxt->om, 0, 1, &v) != 0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-        /* the core decides (the sound comes back through BLE_DO_IDENTIFY): a bonded phone always; any other link only
-         * while the window is open and no other link holds the setup claim, and its 0x01 takes the claim */
-        lock();
-        const int rc = ble_link_on_identify(s_L, now_ms(), conn, v);
-        unlock();
-        ESP_LOGI(TAG, "conn %u identify 0x%02x: %s", conn, v,
-                 rc == BLE_ID_OK ? "ok" : rc == BLE_ID_BUSY ? "refused (another phone holds the setup claim)" : "refused (pairing window closed)");
-        return rc == BLE_ID_OK ? 0 : 0x80;   /* busy (another phone is setting up) or closed (the window is closed) */
+        return 0x80;   /* kept so the handles stay put; an authenticated phone beeps the dashcam with COMMAND 1 */
     }
     case CHR_TX: {
         lock();
@@ -872,13 +862,13 @@ void ble_gatt_status_json(char *buf, size_t cap)
     OUT("],\"counters\":{\"rx_frames\":%u,\"rx_bad\":%u,\"rx_unauthorized\":%u,\"rx_ack_ignored\":%u,\"cmd_ignored\":%u,\"tx_frames\":%u,"
         "\"tx_retries\":%u,\"tx_dropped\":%u,\"notify_failed\":%u,\"events\":%u,\"event_skips\":%u,\"alerts\":%u,\"alerts_routed\":%u,"
         "\"alerts_confirmed\":%u,\"fallback_no_ack\":%u,\"fallback_cannot\":%u,\"fallback_lost\":%u,\"fallback_quiet\":%u,\"terminated\":%u,"
-        "\"bonds_refused\":%u,\"identify_busy\":%u,\"queue_drops\":%u},\"ack_latency\":{\"n\":%u,\"min_ms\":%u,\"max_ms\":%u,\"sum_ms\":%u,\"mean_ms\":%u,"
+        "\"setup_busy\":%u,\"queue_drops\":%u},\"ack_latency\":{\"n\":%u,\"min_ms\":%u,\"max_ms\":%u,\"sum_ms\":%u,\"mean_ms\":%u,"
         "\"late\":%u,\"late_max_ms\":%u,\"no_ack\":%u}}}",
         (unsigned)st.rx_frames, (unsigned)st.rx_bad, (unsigned)st.rx_unauthorized, (unsigned)st.rx_ack_ignored, (unsigned)st.cmd_ignored,
         (unsigned)st.tx_frames, (unsigned)st.tx_retries, (unsigned)st.tx_dropped, (unsigned)s_notify_fail, (unsigned)st.events,
         (unsigned)st.event_skips, (unsigned)st.alerts, (unsigned)st.alerts_routed, (unsigned)st.alerts_confirmed, (unsigned)st.fallbacks[1],
-        (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallback_quiet, (unsigned)st.terminated, (unsigned)st.bonds_refused,
-        (unsigned)st.identify_busy, (unsigned)s_queue_drops, (unsigned)st.ack_n, (unsigned)st.ack_min_ms, (unsigned)st.ack_max_ms, (unsigned)st.ack_sum_ms,
+        (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallback_quiet, (unsigned)st.terminated,
+        (unsigned)st.claim_busy, (unsigned)s_queue_drops, (unsigned)st.ack_n, (unsigned)st.ack_min_ms, (unsigned)st.ack_max_ms, (unsigned)st.ack_sum_ms,
         (unsigned)(st.ack_n ? st.ack_sum_ms / st.ack_n : 0u), (unsigned)st.ack_late, (unsigned)st.ack_late_max_ms,
         (unsigned)st.fallbacks[BLE_FB_NO_ACK]);
 #undef OUT

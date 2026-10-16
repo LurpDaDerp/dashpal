@@ -46,15 +46,10 @@ add_library(ble_host SHARED ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c)
 target_include_directories(ble_host PUBLIC ${FW_MAIN})
 target_compile_options(ble_host PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
 target_link_libraries(ble_host PUBLIC m)
-# ... and the line-protocol simulator the cross-repository test drives (docs/BLE_PROTOCOL.md section 9).
-add_executable(ble_sim ${CMAKE_CURRENT_SOURCE_DIR}/ble_sim.c ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c)
-target_include_directories(ble_sim PRIVATE ${FW_MAIN})
-target_compile_options(ble_sim PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
-target_link_libraries(ble_sim PRIVATE m)
 
-# The link's cryptography (ble_crypto_mbedtls.c) over mbedTLS from the ESP-IDF tree ($IDF_PATH, else ~/esp/esp-idf), its
-# upstream default configuration, for tests/test_ble_crypto.py (which builds the same with firmware/host/build_ble.sh).
-# Without the tree these targets are skipped.
+# The link v2 (its cryptography over mbedTLS from the ESP-IDF tree, $IDF_PATH else ~/esp/esp-idf, with its upstream default
+# configuration; ble_auth; the simulator): tests/test_ble_crypto.py, test_ble_auth.py and test_ble_sim.py build the same
+# with firmware/host/build_ble.sh.  Without the tree these targets are skipped.
 if(DEFINED ENV{IDF_PATH})
     set(BLE_IDF_DIR $ENV{IDF_PATH})
 else()
@@ -70,10 +65,22 @@ if(EXISTS ${BLE_MBEDTLS_DIR}/CMakeLists.txt)
     add_subdirectory(${BLE_MBEDTLS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/mbedtls_cmake EXCLUDE_FROM_ALL)
     # mbedTLS headers as system headers: our -Werror -Wconversion apply to our files only
     set_target_properties(mbedcrypto PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES ${BLE_MBEDTLS_DIR}/include)
+    set(BLE_STRICT -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
     add_library(ble_crypto SHARED ${FW_MAIN}/ble_crypto_mbedtls.c)
     target_include_directories(ble_crypto PUBLIC ${FW_MAIN})
-    target_compile_options(ble_crypto PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
+    target_compile_options(ble_crypto PRIVATE ${BLE_STRICT})
     target_link_libraries(ble_crypto PRIVATE mbedcrypto)
+    # the link v2 core (codec, link logic, authentication, cryptography) for tests/test_ble_auth.py ...
+    set(BLE_AUTH_SOURCES ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c ${FW_MAIN}/ble_auth.c ${FW_MAIN}/ble_crypto_mbedtls.c)
+    add_library(ble_auth SHARED ${BLE_AUTH_SOURCES})
+    target_include_directories(ble_auth PUBLIC ${FW_MAIN})
+    target_compile_options(ble_auth PRIVATE ${BLE_STRICT})
+    target_link_libraries(ble_auth PRIVATE mbedcrypto m)
+    # ... and the line-protocol simulator the cross-repository test drives (docs/BLE_PROTOCOL.md section 9)
+    add_executable(ble_sim ${CMAKE_CURRENT_SOURCE_DIR}/ble_sim.c ${BLE_AUTH_SOURCES})
+    target_include_directories(ble_sim PRIVATE ${FW_MAIN})
+    target_compile_options(ble_sim PRIVATE ${BLE_STRICT})
+    target_link_libraries(ble_sim PRIVATE mbedcrypto m)
 else()
     message(STATUS "no mbedTLS tree at ${BLE_MBEDTLS_DIR}: the Bluetooth cryptography targets are skipped (set IDF_PATH)")
 endif()

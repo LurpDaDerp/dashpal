@@ -59,15 +59,11 @@ class GlueChecksTheClaim(unittest.TestCase):
         self.assertLess(body.index("holds_claim("), body.index("ble_store_util_delete_peer("))
         self.assertTrue(body.rstrip().endswith("return BLE_GAP_REPEAT_PAIRING_IGNORE;"))
 
-    def test_identify_goes_through_the_core(self):
+    def test_identify_is_refused(self):
         body = case_body(self.chr, "case CHR_IDENTIFY:")
-        self.assertIn("const int rc = ble_link_on_identify(s_L, now_ms(), conn, v);", body)
-        self.assertIn("return rc == BLE_ID_OK ? 0 : 0x80;", body)
-        for gone in ("ble_link_window_open", "ble_link_authorized", "identify()"):
-            self.assertNotIn(gone, body)
-        # the sound comes back only through the core's BLE_DO_IDENTIFY
-        self.assertEqual(re.findall(r"\bidentify\(\);", self.src), ["identify();"])
-        self.assertIn("case BLE_DO_IDENTIFY: identify(); break;", self.src)
+        self.assertIn("return 0x80;", body)
+        self.assertNotIn("ble_link_", body)
+        self.assertIn("case BLE_DO_IDENTIFY: identify(); break;", self.src)   # the sound: COMMAND 1 from an authenticated phone
 
     def test_info_flags_bit_1_is_another_links_claim(self):
         body = case_body(self.chr, "case CHR_INFO:")
@@ -76,11 +72,10 @@ class GlueChecksTheClaim(unittest.TestCase):
         proto = (MAIN_DIR / "ble_proto.h").read_text(encoding="utf-8")
         self.assertRegex(proto, r"#define BLE_INFO_FLAG_SETUP_BUSY 0x02\b")
 
-    def test_a_refused_bond_is_still_deleted(self):
+    def test_a_bond_without_the_claim_is_never_authorized(self):
         body = case_body(self.gap, "case BLE_GAP_EVENT_ENC_CHANGE:")
         self.assertIn("const int ok = new_bond ? ble_link_on_bonded(s_L, now_ms(), conn) : 1;", body)
         self.assertIn("const int auth = ok && d.sec_state.encrypted && d.sec_state.bonded && stored;", body)
-        self.assertIn("case BLE_DO_UNPAIR_TERMINATE: post(M_UNPAIR, conn); break;", self.src)
 
 
 class RecoveryGesture(unittest.TestCase):

@@ -1,208 +1,443 @@
-"""The BLE link simulator (firmware/host/ble_sim.c, docs/BLE_PROTOCOL.md section 9): the line protocol the
-cross-repository test drives, end to end on the real ble_link.c / ble_proto.c."""
+"""The BLE link simulator (firmware/host/ble_sim.c, docs/BLE_PROTOCOL.md section 9): the line protocol the cross-repository
+test drives, end to end on the real ble_link.c / ble_auth.c / ble_proto.c with mbedTLS, against the independent Python
+phone of tests/dp_phone.py: pairing over AW / AR (a wrong code, a captured request, the one-time code, a PAIR_REQ on an
+authenticated link), sessions and a re-handshake, every TX frame sealed (the phone opens it to the printed plain frame),
+RX frames sealed (tampered ones dropped, the 32nd ends the link), forgetting, and the alert routing, events and context
+through the sealed link.  Skipped without the cryptography package or the mbedTLS tree."""
 
 from __future__ import annotations
 
 import subprocess
 import unittest
 
-from tests.test_ble_proto import build_ble_sim, ref_decode, ref_encode
+from tests.ble_host_build import build
+from tests.test_ble_proto import ref_decode, ref_encode
+
+try:
+    from tests import dp_phone as dp
+except ImportError:   # pragma: no cover
+    dp = None
 
 BOOT = 0x9E3779B9
+LABEL = bytes(range(16))
+MAC = bytes.fromhex("f412fa0c9e01")
 
 
-def frame(name: str, **fields) -> str:
-    return ref_encode(name, fields).hex()
-
-
-def run(lines: list[str], *args: str) -> list[str]:
-    exe = build_ble_sim()
-    out = subprocess.run([str(exe), *args], input="\n".join(lines + ["Q"]) + "\n", capture_output=True, text=True, timeout=30, check=True)
-    return out.stdout.splitlines()
-
-
-def after(lines: list[str], steps_before: list[str], steps_after: list[str], *args: str) -> list[str]:
-    """The output lines the steps_after produce (the simulator is deterministic for a fixed --boot-id)."""
-    a = run(steps_before, *args)
-    b = run(steps_before + steps_after, *args)
-    assert b[:len(a)] == a
-    return b[len(a):]
-
-
-def tx(lines: list[str], conn: int | None = None) -> list[tuple[str, dict]]:
-    got = []
-    for line in lines:
-        parts = line.split()
-        if parts[0] == "TX" and (conn is None or int(parts[1]) == conn):
-            got.append(ref_decode(bytes.fromhex(parts[2]), "tx"))
-    return got
+def frame(name: str, **fields) -> bytes:
+    return ref_encode(name, fields)
 
 
 STATE = frame("STATE", flags=0x05, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
 HELLO_CMD = frame("COMMAND", op=7, arg=0)
 
 
-class Simulator(unittest.TestCase):
-    def test_boot_line_and_boot_id(self):
-        self.assertEqual(run([], "--boot-id", "9e3779b9")[0], "BOOT 9e3779b9")
-        a, b = run([])[0], run([])[0]
-        self.assertRegex(a, r"^BOOT [0-9a-f]{8}$")
-        self.assertNotEqual(a, "BOOT 00000000")
+class Rng:
+    def __init__(self, seed: int) -> None:
+        import random
+        self.r = random.Random(seed)
 
+    def __call__(self, n: int) -> bytes:
+        return self.r.randbytes(n)
+
+
+class Sim:
+    """A running simulator: send() writes lines and returns what they printed (up to the CTXQ sentinel's answer)."""
+
+    def __init__(self, *args: str, label: bytes | None = LABEL, phones=(), seed: str = "1", boot: str = "9e3779b9") -> None:
+        argv = [str(build("ble_sim")), "--boot-id", boot, "--seed", seed]
+        if label is not None:
+            argv += ["--label", label.hex()]
+        for p in phones:
+            argv += ["--phone", f"{p.id_p.hex()}:{p.k_pair.hex()}"]
+        self.p = subprocess.Popen(argv + list(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.lines: list[str] = []
+        self.phone_of: dict[int, object] = {}   # conn -> the phone whose sealer opens its TX
+        self.opened: set[str] = set()           # TX lines already opened (each once: the phone's replay window)
+        self.boot = self._read_until_ready()
+
+    def _read_until_ready(self) -> list[str]:
+        return self.send()
+
+    def close(self) -> None:
+        if self.p.poll() is None:
+            self.p.stdin.write("Q\n")
+            self.p.stdin.flush()
+            self.p.wait(timeout=10)
+
+    def send(self, *lines: str) -> list[str]:
+        for ln in lines:
+            self.p.stdin.write(ln + "\n")
+        self.p.stdin.write("CTXQ\n")
+        self.p.stdin.flush()
+        out = []
+        while True:
+            ln = self.p.stdout.readline()
+            assert ln, f"the simulator exited: {out}"
+            ln = ln.rstrip("\n")
+            if ln.startswith("CTX "):
+                break
+            out.append(ln)
+        self.lines += out
+        return out
+
+    # --- the AUTH characteristic ---
+    def info(self, c: int) -> dict:
+        (ln,) = [x for x in self.send(f"INFO {c}") if x.startswith("INFO")]
+        return dp.parse_info(bytes.fromhex(ln.split()[2]))
+
+    def aw(self, c: int, data: bytes) -> tuple[int, list[str]]:
+        out = self.send(f"AW {c} {data.hex()}")
+        st = [x for x in out if x.startswith(f"AW {c} ")]
+        return int(st[0].split()[2], 16), out
+
+    def ar(self, c: int) -> bytes:
+        (ln,) = [x for x in self.send(f"AR {c}") if x.startswith(f"AR {c} ")]
+        return bytes.fromhex(ln.split()[2])
+
+    def pair(self, c: int, phone, code: bytes = LABEL, prev=None) -> tuple[str, list[str]]:
+        nc = self.info(c)["nc"]
+        p = phone.pair_req(code, MAC, nc, prev=prev)
+        st, out = self.aw(c, p.req)
+        assert st == 0
+        resp = self.ar(c)
+        if resp[0] == dp.REC_RESULT:
+            return dp.R_NAME[resp[2]], out
+        fin = phone.pair_fin(p, resp)
+        assert fin is not None
+        st, out2 = self.aw(c, fin)
+        return dp.R_NAME[self.ar(c)[2]], out + out2
+
+    def session(self, c: int, phone) -> tuple[str, list[str]]:
+        nc = self.info(c)["nc"]
+        req, np = phone.session_req(MAC, nc)
+        self.aw(c, req)
+        resp = self.ar(c)
+        if resp[0] == dp.REC_RESULT:
+            return dp.R_NAME[resp[2]], []
+        fin, keys = phone.session_fin(MAC, np, resp)
+        st, out = self.aw(c, fin)
+        v = dp.R_NAME[self.ar(c)[2]]
+        if v == "R_OK":
+            phone.up(keys)
+            self.phone_of[c] = phone
+        return v, out
+
+    def up(self, c: int, phone, hello: bool = True) -> list[str]:
+        self.send(f"C {c}")
+        v, out = self.session(c, phone)
+        assert v == "R_OK", v
+        return self.rx(c, HELLO_CMD) if hello else out
+
+    def rx(self, c: int, plain: bytes, phone=None) -> list[str]:
+        ph = phone or self.phone_of[c]
+        return self.send(f"RX {c} {ph.sealer.seal(plain).hex()}")
+
+    # --- output ---
+    def tx(self, lines: list[str], c: int | None = None) -> list[tuple[str, dict]]:
+        """the TX frames for c in lines, each opened by its phone and checked against the printed plain frame"""
+        got = []
+        for ln in lines:
+            parts = ln.split()
+            if parts[0] != "TX" or (c is not None and int(parts[1]) != c):
+                continue
+            conn, wire, plain = int(parts[1]), bytes.fromhex(parts[2]), bytes.fromhex(parts[3])
+            ph = self.phone_of.get(conn)
+            if ph is not None and ph.sealer is not None and ln not in self.opened:
+                self.opened.add(ln)
+                opened = ph.sealer.open(wire)
+                assert opened == plain, (opened, plain.hex())
+            got.append(ref_decode(plain, "tx"))
+        return got
+
+
+def phone(seed: int, paired: bool = True):
+    rng = Rng(seed)
+    ph = dp.Phone(rng)
+    if paired:
+        ph.k_pair = rng(32)
+    return ph
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if dp is None:
+            raise unittest.SkipTest("the cryptography package is not installed (pip install cryptography)")
+        build("ble_sim")
+
+    def sim(self, *args, **kw) -> Sim:
+        s = Sim(*args, **kw)
+        self.addCleanup(s.close)
+        return s
+
+
+class Boot(Base):
+    def test_boot_line_window_and_seed(self):
+        s = self.sim()
+        self.assertEqual(s.boot, ["BOOT 9e3779b9", "WINDOW 1"])       # no phone paired: the window is open from boot
+        a, b = self.sim(seed="5"), self.sim(seed="5")
+        self.assertEqual(a.info(1)["nc"], b.info(1)["nc"])              # (no link: zeros) ...
+        a.send("C 1")
+        b.send("C 1")
+        self.assertEqual(a.info(1)["nc"], b.info(1)["nc"])              # ... --seed makes the nonces repeat
+        self.assertEqual(self.sim(phones=[phone(1)]).boot, ["BOOT 9e3779b9"])   # a phone paired: closed
+
+    def test_info(self):
+        s = self.sim(phones=[phone(1)])
+        s.send("C 1")
+        i = s.info(1)
+        self.assertEqual((i["proto_min"], i["proto_max"], i["mac"], i["peer_bonded"], i["bond_count"], i["flags"]), (2, 2, MAC, 0, 1, 0x04))
+        self.assertEqual(self.sim(label=None).info(1)["flags"], 0x01)  # unkeyed, window open
+
+
+class Pairing(Base):
     def test_pairing_flow(self):
-        out = run(["T 1000", "C 1 0 0", "ID 1 1", "T 2000", "BOND 1", "RX 1 " + HELLO_CMD, "RX 1 " + frame("COMMAND", op=5, arg=0),
-                   "T 40000"], "--boot-id", "9e3779b9", "--bonds", "0")
-        self.assertEqual(out[1], "WINDOW 1")                        # zero bonds: the window is open from boot
-        i = out.index("ID 1 ok")
-        self.assertEqual(out[i - 1:i + 2], ["PLAY once 7", "ID 1 ok", "CLAIM 1"])   # the identify sound, the setup claim
-        j = out.index("PLAY once 6")                                # the bond chime ...
-        self.assertEqual(out[j + 1:j + 3], ["WINDOW 0", "CLAIM -"])  # ... closes the window and uses the claim up
-        self.assertEqual(out.count("PLAY once 6"), 1)               # COMMAND 5 right after: no second chime
-        names = [n for n, _ in tx(out, 1)]
+        s = self.sim()
+        s.send("T 1000", "C 1")
+        ph = phone(2, paired=False)
+        nc = s.info(1)["nc"]
+        v, out = s.pair(1, ph)
+        self.assertEqual(v, "R_OK")
+        self.assertNotEqual(s.info(1)["nc"], nc)                        # redrawn at the tag check, and still paired
+        self.assertIn("CLAIM 1", out)
+        i = out.index("PLAY once 6")
+        self.assertEqual(out[i + 1:i + 2], ["WINDOW 0"])
+        self.assertIn(f"PAIRED 1 {ph.id_p.hex()}", out)
+        self.assertEqual(s.lines.count("PLAY once 6"), 1)
+        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {ph.id_p.hex()}"])
+        v, out = s.session(1, ph)
+        self.assertEqual(v, "R_OK")
+        self.assertIn("AUTH 1 up", out)
+        out = s.rx(1, HELLO_CMD) + s.rx(1, frame("COMMAND", op=5, arg=0))
+        names = [n for n, _ in s.tx(out, 1)]
         self.assertEqual(names[:2], ["HELLO", "STATUS"])
-        self.assertIn("PAIRED", names)
-        self.assertEqual([f for n, f in tx(out, 1) if n == "PAIRED"][0]["bond_count"], 1)
-        self.assertNotIn("TERM 1 auth", out)
+        self.assertEqual([f for n, f in s.tx(out, 1) if n == "PAIRED"][0]["bond_count"], 1)
+        self.assertEqual(s.lines.count("PLAY once 6"), 1)               # COMMAND 5 right after: no second chime
+        self.assertFalse([x for x in s.send("T 40000") if x.startswith("TERM")])
 
-    def test_identify_busy_and_bond_without_claim(self):
-        out = run(["T 1000", "C 1 0 0", "C 2 0 0", "ID 1 1", "ID 2 1", "ID 2 0", "BOND 2", "T 1500"], "--boot-id", "9e3779b9",
-                  "--bonds", "0")
-        self.assertEqual([l for l in out if l.startswith(("ID", "CLAIM", "TERM", "PLAY", "WINDOW"))],
-                         ["WINDOW 1", "PLAY once 7", "ID 1 ok", "CLAIM 1", "ID 2 busy", "ID 2 busy", "TERM 2 unpair"])
-        # the claimant still pairs; its bond closes the window
-        out = run(["T 1000", "C 1 0 0", "C 2 0 0", "ID 1 1", "BOND 2", "D 2", "BOND 1"], "--boot-id", "9e3779b9", "--bonds", "0")
-        self.assertEqual([l for l in out if l.startswith(("CLAIM", "TERM", "WINDOW")) or l == "PLAY once 6"],
-                         ["WINDOW 1", "CLAIM 1", "TERM 2 unpair", "PLAY once 6", "WINDOW 0", "CLAIM -"])
+    def test_wrong_code_condemns_for_one_second(self):
+        s = self.sim()
+        s.send("T 0", "C 1")
+        p = phone(3, paired=False).pair_req(bytes(16), MAC, s.info(1)["nc"])
+        self.assertEqual(s.send(f"AW 1 {p.req.hex()}"), ["AW 1 00"])
+        self.assertEqual(s.send("AR 1"), ["AR 1 e00205"])
+        self.assertEqual(s.send("T 999"), [])
+        self.assertEqual(s.send("T 1000"), ["TERM 1 code"])
 
-    def test_identify_closed_and_claim_expiry(self):
-        out = run(["T 0", "C 3 0 0", "ID 3 1"], "--boot-id", "1", "--bonds", "1")
-        self.assertEqual(out[-1], "ID 3 closed")                    # the window is closed
-        self.assertNotIn("PLAY once 7", out)
-        out = run(["T 0", "C 3 0 0", "T 20000", "ID 3 1", "T 199990", "T 200000"], "--boot-id", "1", "--bonds", "0")
-        self.assertEqual(out[-2:], ["TERM 3 auth", "CLAIM -"])     # 180 s after the identify, not 30 s after connecting
-        self.assertEqual(out.count("TERM 3 auth"), 1)
-        out = run(["T 0", "C 3 0 0", "ID 3 1", "D 3"], "--boot-id", "1", "--bonds", "0")
-        self.assertEqual(out[-1], "CLAIM -")                        # a disconnect ends it
+    def test_a_captured_request_is_refused_on_a_new_connection(self):
+        s = self.sim()
+        s.send("C 1")
+        p = phone(4, paired=False).pair_req(LABEL, MAC, s.info(1)["nc"])
+        s.send("D 1", "C 2")
+        s.send(f"AW 2 {p.req.hex()}")
+        self.assertEqual(s.send("AR 2"), ["AR 2 e00205"])
 
-    def test_unknown_phone_terminated(self):
-        out = run(["T 0", "C 4 0 1", "RX 4 " + HELLO_CMD, "T 1990", "T 2000"], "--boot-id", "1", "--bonds", "1")
-        self.assertEqual(tx(out), [])
-        self.assertEqual(out[-1], "TERM 4 auth")
+    def test_unkeyed_mtu_busy_and_claim_expiry(self):
+        s = self.sim(label=None)
+        s.send("C 1")
+        self.assertEqual(s.pair(1, phone(5, False))[0], "R_UNKEYED")
+        s = self.sim()
+        s.send("C 1 23")
+        self.assertEqual(s.pair(1, phone(5, False))[0], "R_MTU")
+        s.send("MTU 1 185")
+        s.send("T 1000", "C 2")
+        a = phone(6, False)
+        p = a.pair_req(LABEL, MAC, s.info(2)["nc"])
+        st, out = s.aw(2, p.req)
+        self.assertIn("CLAIM 2", out)
+        self.assertEqual(s.pair(1, phone(7, False))[0], "R_BUSY")
+        self.assertEqual(s.info(1)["flags"] & 0x02, 0x02)
+        self.assertEqual(s.send("T 15999"), [])
+        self.assertEqual(s.send("T 16000"), ["TERM 2 claim", "CLAIM -"])   # 15 s after the request that took it
+
+    def test_add_phone_one_time_code(self):
+        a = phone(10)
+        s = self.sim(phones=[a])
+        s.up(1, a)
+        s1 = dp.draw_once(Rng(11))
+        self.assertIn("WINDOW 1", s.rx(1, dp.add_phone(s1)))
+        b = phone(12, False)
+        s.send("C 2")
+        v, out = s.pair(2, b, code=s1)
+        self.assertEqual(v, "R_OK")
+        self.assertIn(f"PAIRED 2 {b.id_p.hex()}", out)
+        self.assertIn("WINDOW 0", out)
+        s.send("PAIRWIN 1", "D 2", "C 2")                               # a later window: that code is gone
+        self.assertEqual(s.pair(2, phone(13, False), code=s1)[0], "R_WRONG_CODE")
+
+    def test_pair_req_on_an_authenticated_link(self):
+        a = phone(14)
+        s = self.sim(phones=[a])
+        s.up(1, a)
+        s.send("PAIRWIN 1")
+        again = phone(15, False)
+        v, out = s.pair(1, again, prev=(a.id_p, a.k_pair))
+        self.assertEqual(v, "R_OK")
+        self.assertIn("AUTH 1 dropped", out)
+        self.assertIn(f"PAIRED 1 {again.id_p.hex()}", out)
+        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {again.id_p.hex()}"])   # replaced: the count is unchanged
+
+    def test_wipe_and_forget(self):
+        a, b = phone(16), phone(17)
+        s = self.sim(phones=[a, b])
+        s.up(1, a)
+        out = s.rx(1, frame("COMMAND", op=4, arg=0))
+        self.assertIn("TERM 1 forget", out)
+        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {b.id_p.hex()}"])
+        s.send("D 1")
+        s.up(2, b)
+        self.assertEqual(s.send("WIPE"), ["TERM 2 forget", "PHONES 0"])
+        s.send("D 2", "C 2")
+        self.assertEqual(s.session(2, b)[0], "R_UNKNOWN_PHONE")
+        self.assertEqual(s.send("AR 2"), ["AR 2 e00202"])
+
+
+class Sessions(Base):
+    def test_tampered_frames_and_the_32nd(self):
+        a = phone(20)
+        s = self.sim(phones=[a])
+        s.up(1, a)
+        good = a.sealer.seal(STATE)
+        bad = bytearray(good)
+        bad[6] ^= 0x40
+        for _ in range(31):
+            self.assertEqual(s.send(f"RX 1 {bytes(bad).hex()}"), ["DROP 1 bad"])
+        self.assertEqual(s.send(f"RX 1 {good.hex()}"), [])              # the link is kept
+        self.assertEqual(s.send(f"RX 1 {good.hex()}"), ["DROP 1 replay"])
+        self.assertEqual(s.send(f"RX 1 {bytes(bad).hex()}"), ["TERM 1 seal", "DROP 1 bad"])
+
+    def test_rekey_then_routing_after_the_hello(self):
+        a = phone(21)
+        s = self.sim(phones=[a])
+        s.up(1, a)
+        s.rx(1, STATE)
+        out = s.send("SND 1 2 0")
+        self.assertEqual([f["route"] for n, f in s.tx(out, 1) if n == "ALERT"], [1])
+        v, out = s.session(1, a)                                        # an iOS relaunch: a new handshake on the up link
+        self.assertEqual(v, "R_OK")
+        self.assertIn("AUTH 1 rekey", out)
+        self.assertIn("PLAY cont 1 0", out)                             # the routed alert went to the buzzer (cause 3)
+        s.send("SNDOFF")
+        out = s.rx(1, HELLO_CMD) + s.rx(1, STATE) + s.send("SND 2 2 0")
+        self.assertEqual([n for n, _ in s.tx(out, 1)][:2], ["HELLO", "STATUS"])
+        self.assertEqual([f["route"] for n, f in s.tx(out, 1) if n == "ALERT"], [1])   # routed again, new keys
+
+    def test_unknown_phone_and_no_request_terminated(self):
+        s = self.sim(phones=[phone(22)])
+        s.send("T 0", "C 4")
+        self.assertEqual(s.session(4, phone(23))[0], "R_UNKNOWN_PHONE")
+        out = s.send(f"RX 4 {dp.seal(bytes(16), 2, 0, HELLO_CMD).hex()}")
+        self.assertEqual(out, [])                                       # not authenticated: dropped, nothing sent
+        self.assertEqual(s.send("T 4999"), [])
+        self.assertEqual(s.send("T 5000"), ["TERM 4 auth"])
+
+    def test_the_same_phone_on_two_links(self):
+        a = phone(24)
+        s = self.sim(phones=[a])
+        s.up(1, a)
+        s.send("C 2")
+        v, out = s.session(2, a)
+        self.assertEqual(v, "R_OK")
+        self.assertIn("TERM 1 replaced", out)
+
+
+class Routing(Base):
+    """the routing scenarios, through the sealed link"""
+
+    def linked(self, *args, ack_ms: str | None = None):
+        a = phone(30)
+        s = self.sim(*(["--ack-ms", ack_ms] if ack_ms else []), *args, phones=[a])
+        s.send("T 0")
+        s.up(1, a)
+        s.rx(1, STATE)
+        return s, a
 
     def test_backfill_and_routed_alert(self):
-        lines = ["T 0"] + [f"EV 3 2 1 0 {1000 * i} 35 35" for i in range(3)] + [
-            "T 5000", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + frame("RESUME", boot_id=BOOT, next_seq=1), "RX 1 " + STATE,
-            "SND 1 2 0"]
-        out = run(lines, "--boot-id", "9e3779b9")
-        frames = tx(out, 1)
+        a = phone(31)
+        s = self.sim(phones=[a])
+        s.send("T 0", *[f"EV 3 2 1 0 {1000 * i} 35 35" for i in range(3)], "T 5000")
+        s.up(1, a)
+        out = s.rx(1, frame("RESUME", boot_id=BOOT, next_seq=1)) + s.rx(1, STATE) + s.send("SND 1 2 0")
+        frames = s.tx(out, 1)
         self.assertEqual([f["seq"] for n, f in frames if n == "EVENT"], [1, 2])
         alert = [f for n, f in frames if n == "ALERT"][-1]
         self.assertEqual((alert["route"], alert["sound"]), (1, 1))
-        self.assertNotIn("PLAY cont 1 0", out)                     # on the phone: the buzzer is silent
-        # no acknowledgement: the buzzer at 750 ms, with ALERT_FALLBACK cause 1
-        new = after(out, lines + ["T 5749"], ["T 5750"], "--boot-id", "9e3779b9")
-        self.assertNotIn("PLAY cont 1 0", run(lines + ["T 5749"], "--boot-id", "9e3779b9"))
-        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=1), new)
+        self.assertNotIn("PLAY cont 1 0", out)                          # on the phone: the buzzer is silent
+        self.assertFalse([x for x in s.send("T 5749") if x.startswith("PLAY")])
+        new = s.send("T 5750")                                          # no acknowledgement: the buzzer at 750 ms
+        self.assertIn(("ALERT_FALLBACK", {"alert_id": alert["alert_id"], "cause": 1}), s.tx(new, 1))
         self.assertIn("PLAY cont 1 0", new)
-        # acknowledged: the buzzer stays silent while the phone keeps sending (never joined) ...
-        ack = "RX 1 " + frame("ALERT_ACK", alert_id=alert["alert_id"], outcome=1)
-        steps = [ack] + [s for k in range(1, 12) for s in (f"T {5000 + 900 * k}", "RX 1 " + STATE)] + ["T 17900"]   # last STATE 14900
-        held = run(lines + steps, "--boot-id", "9e3779b9")
-        self.assertNotIn("PLAY cont 1 0", held)
-        self.assertNotIn("ALERT_FALLBACK", [n for n, _ in tx(held, 1)])
-        # ... and takes it once the phone has sent nothing for more than 3 s (the quiet guard, cause 3)
-        new = after(held, lines + steps, ["T 17901"], "--boot-id", "9e3779b9")
-        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=3), new)
+
+    def test_acknowledged_then_quiet(self):
+        s, a = self.linked()
+        out = s.send("SND 1 2 0")
+        aid = [f for n, f in s.tx(out, 1) if n == "ALERT"][-1]["alert_id"]
+        s.rx(1, frame("ALERT_ACK", alert_id=aid, outcome=1))
+        held = []
+        for k in range(1, 12):
+            held += s.send(f"T {900 * k}")
+            held += s.rx(1, STATE)
+        held += s.send("T 12899")
+        self.assertNotIn("PLAY cont 1 0", held)                         # never joined while the phone keeps sending
+        new = s.send("T 12901")                                         # quiet for more than 3 s: the buzzer (cause 3)
+        self.assertIn(("ALERT_FALLBACK", {"alert_id": aid, "cause": 3}), s.tx(new, 1))
         self.assertIn("PLAY cont 1 0", new)
 
     def test_no_face_alert(self):
-        """SND 6: routed to a live phone with the buzzer silent; the buzzer plays it only after a
-        can't-play fallback (PLAY cont 6 0); a disconnect stops it on both outputs; with no phone it never plays."""
-        lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 6 2 0"]
-        out = run(lines, "--boot-id", "9e3779b9")
-        alert = [f for n, f in tx(out, 1) if n == "ALERT"][-1]
+        s, a = self.linked()
+        out = s.send("SND 6 2 0")
+        alert = [f for n, f in s.tx(out, 1) if n == "ALERT"][-1]
         self.assertEqual((alert["route"], alert["sound"], alert["tier"]), (1, 6, 2))
-        ack = "RX 1 " + frame("ALERT_ACK", alert_id=alert["alert_id"], outcome=1)
-        steps = [s for k in range(1, 12) for s in (f"T {900 * k}", "RX 1 " + STATE)]
-        confirmed = run(lines + [ack] + steps, "--boot-id", "9e3779b9")
-        self.assertFalse([l for l in confirmed if l.startswith("PLAY cont")])   # 10 s on the phone, never joined
-        self.assertNotIn(frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=4), " ".join(confirmed))
-        # the phone cannot play (a call): the buzzer takes it
+        s.rx(1, frame("ALERT_ACK", alert_id=alert["alert_id"], outcome=1))
         cannot = frame("STATE", flags=0x04, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
-        new = after(None, lines + [ack], ["T 500", "RX 1 " + cannot], "--boot-id", "9e3779b9")
-        self.assertIn("PLAY cont 6 0", new)
-        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=3), new)
-        # a disconnect: silent on both outputs, then as long as no phone is back
-        gone = run(lines + [ack, "T 500", "D 1", "T 5000"], "--boot-id", "9e3779b9")
-        self.assertFalse([l for l in gone if l.startswith("PLAY cont")])
-        # no phone at all: never on the buzzer
-        alone = run(["T 0", "SND 6 2 0", "T 10000"], "--boot-id", "9e3779b9")
-        self.assertFalse([l for l in alone if l.startswith(("PLAY", "TX"))])
+        new = s.send("T 500") + s.rx(1, cannot)
+        self.assertIn("PLAY cont 6 0", new)                             # the phone cannot play: the buzzer takes it
+        s2, a2 = self.linked()
+        s2.send("SND 6 2 0", "T 500")
+        gone = s2.send("D 1", "T 5000")
+        self.assertFalse([x for x in gone if x.startswith("PLAY cont")])   # a disconnect: silent on both outputs
+        alone = self.sim(phones=[phone(32)])
+        self.assertFalse([x for x in alone.send("T 0", "SND 6 2 0", "T 10000") if x.startswith(("PLAY", "TX"))])
 
-    def test_critical_and_mute(self):
-        """A critical alert is routed like any other: the buzzer waits up to 400 ms for the phone, then plays it (here no
-        ALERT_ACK); a level step on the buzzer; mute stops it; unmuting starts a new alert, routed again; a phone that
-        acknowledges in time and keeps sending STATE plays it alone."""
-        lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "T 399", "T 400", "SND 3 3 2", "MUTE 1",
-                 "MUTE 0", "T 799", "T 800", "SNDOFF"]
-        out = run(lines, "--boot-id", "9e3779b9")
-        plays = [l for l in out if l.startswith(("PLAY", "STOP"))]
-        self.assertEqual(plays, ["PLAY cont 3 0", "PLAY cont 3 2", "STOP", "PLAY cont 3 2", "STOP"])
-        self.assertFalse([l for l in run(lines[:6], "--boot-id", "9e3779b9") if l.startswith("PLAY")])   # waits for the phone
-        self.assertFalse([l for l in run(lines[:10], "--boot-id", "9e3779b9")[len(run(lines[:9], "--boot-id", "9e3779b9")):]
-                          if l.startswith("PLAY")])                               # unmuted: routed again, silent
-        alerts = [f for n, f in tx(out, 1) if n == "ALERT"]
-        self.assertEqual([(f["route"], f["tier"]) for f in alerts[:1]], [(1, 3)])
-        self.assertEqual([f["cause"] for n, f in tx(out, 1) if n == "ALERT_FALLBACK"], [1, 1])   # 400 ms, before and after the mute
-        self.assertEqual([f["reason"] for n, f in tx(out, 1) if n == "ALERT_STOP"], [2, 0])
-        aid = alerts[0]["alert_id"]
-        ok = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "T 100",
-              "RX 1 " + frame("ALERT_ACK", alert_id=aid, outcome=1)] + [s for k in range(1, 20) for s in (f"T {450 * k}", "RX 1 " + STATE)]
-        played = run(ok, "--boot-id", "9e3779b9")
-        self.assertFalse([l for l in played if l.startswith("PLAY cont")])
-        self.assertEqual([n for n, _ in tx(played, 1) if n == "ALERT_FALLBACK"], [])
+    def test_critical_and_one_shot(self):
+        s, a = self.linked()
+        out = s.send("SND 3 3 0") + s.send("T 399")
+        self.assertFalse([x for x in out if x.startswith("PLAY")])      # waits up to 400 ms for the phone
+        self.assertIn("PLAY cont 3 0", s.send("T 400"))
+        s.send("SNDOFF")
+        s.send("ONCE 5", "T 1149")
+        self.assertIn("PLAY once 5", s.send("T 1150"))                   # 750 ms with no ALERT_ACK
 
-    def test_one_shot_fallback(self):
-        steps = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "ONCE 5", "T 749"]
-        self.assertNotIn("PLAY once 5", run(steps, "--boot-id", "9e3779b9"))
-        new = after(None, steps, ["T 750"], "--boot-id", "9e3779b9")
-        self.assertIn("PLAY once 5", new)
-        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=1, cause=1), new)
-
-    def test_no_one_shot_on_the_buzzer_during_a_critical(self):
-        """While the requested continuous sound is critical, gated or not, the buzzer sounds no one-shot and no identify
-        sound (alerts.c), so neither prints PLAY once: a one-shot with no phone, a held one-shot that falls back while the
-        phone plays the critical, and an identify.  The paired chime still sounds, and once the critical ends a one-shot
-        plays again."""
-        alone = run(["T 100", "SND 3 3 0", "T 200", "ONCE 5", "T 300", "SNDOFF", "ONCE 5"], "--boot-id", "9e3779b9")
-        self.assertEqual([l for l in alone if l.startswith(("PLAY", "STOP"))], ["PLAY cont 3 0", "STOP", "PLAY once 5"])
-        steps = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "T 100"]
-        aid = [f for n, f in tx(run(steps, "--boot-id", "9e3779b9"), 1) if n == "ALERT"][-1]["alert_id"]
-        steps += ["RX 1 " + frame("ALERT_ACK", alert_id=aid, outcome=1), "T 200", "ONCE 5", "T 400", "RX 1 " + STATE,
-                  "RX 1 " + frame("COMMAND", op=1, arg=0), "T 900", "RX 1 " + STATE, "T 1000"]
-        gated = run(steps, "--boot-id", "9e3779b9")
-        self.assertEqual([f["cause"] for n, f in tx(gated, 1) if n == "ALERT_FALLBACK"], [1])   # the one-shot fell back at 950
-        self.assertEqual([l for l in gated if l.startswith(("PLAY", "STOP"))], [])
-        chime = run(["T 0", "C 1 0 0", "SND 3 3 0", "ID 1 1", "BOND 1"], "--boot-id", "9e3779b9", "--bonds", "0")
-        self.assertEqual([l for l in chime if l.startswith("PLAY once")], ["PLAY once 6"])
-
-    def test_context(self):
+    def test_context_and_commands(self):
+        s, a = self.linked()
         st = frame("STATE", flags=0x0D, ttl_ds=30, speed_cms=2500, local_min=600, boot_id=BOOT, ack_seq=0)
-        out = run(["T 0", "CTXQ", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + st, "CTXQ", "T 60000", "CTXQ"], "--boot-id", "9e3779b9")
-        ctx = [l for l in out if l.startswith("CTX")]
-        self.assertEqual(ctx, ["CTX nan nan", "CTX 90.000 600.000", "CTX nan 601.000"])
-
-    def test_bad_input(self):
-        out = run(["T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1", "ID 1", "ID 1 256"], "--boot-id", "1")
-        self.assertEqual([l for l in out if l.startswith("ERR")],
-                         ["ERR time", "ERR rx", "ERR rx", "ERR sound", "ERR unknown command", "ERR event", "ERR identify", "ERR identify"])
+        s.rx(1, st)
+        s.p.stdin.write("CTXQ\n")
+        s.p.stdin.flush()
+        self.assertEqual(s.p.stdout.readline().strip(), "CTX 90.000 600.000")
+        self.assertEqual(s.send(), [])
+        self.assertIn("PLAY once 7", s.rx(1, frame("COMMAND", op=1, arg=0)))   # identify: only from an authenticated phone
+        self.assertIn("CMD recalibrate 1", s.rx(1, frame("COMMAND", op=2, arg=0)))
 
     def test_block_simulates_enomem(self):
-        out = run(["T 0", "C 1 1 1", "BLOCK 1 1", "RX 1 " + HELLO_CMD, "EV 3 2 1 0 0 0 0", "T 100", "BLOCK 1 0", "T 200"],
-                  "--boot-id", "9e3779b9")
-        i = out.index("T 200") if "T 200" in out else None
-        self.assertIsNone(i)
-        self.assertEqual([n for n, _ in tx(out, 1)][:2], ["HELLO", "STATUS"])
+        a = phone(33)
+        s = self.sim(phones=[a])
+        s.send("T 0", "C 1")
+        s.session(1, a)
+        out = s.send("BLOCK 1 1") + s.rx(1, HELLO_CMD) + s.send("EV 3 2 1 0 0 0 0", "T 100")
+        self.assertEqual(s.tx(out, 1), [])
+        out = s.send("BLOCK 1 0", "T 200")
+        self.assertEqual([n for n, _ in s.tx(out, 1)][:2], ["HELLO", "STATUS"])   # the phone opens every one (new counters)
+
+    def test_bad_input(self):
+        s = self.sim()
+        out = s.send("T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1", "AW 1 zz", "C 99", "C 1 22", "MTU 1", "INFO x", "AR")
+        self.assertEqual([x for x in out if x.startswith("ERR")],
+                         ["ERR time", "ERR rx", "ERR rx", "ERR sound", "ERR unknown command", "ERR event", "ERR aw", "ERR connect",
+                          "ERR connect", "ERR mtu", "ERR info", "ERR ar"])
+        s.send("C 1")
+        self.assertEqual(s.send("AW 1 1002"), ["AW 1 80"])              # malformed: ATT 0x80
+        self.assertEqual(s.send("AR 1"), ["AR 1 00"])
 
 
 if __name__ == "__main__":
