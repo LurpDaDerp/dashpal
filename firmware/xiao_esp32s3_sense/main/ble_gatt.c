@@ -85,6 +85,7 @@ static uint16_t s_adv_itvl, s_adv_uuid;
 static uint32_t s_notify_fail, s_queue_drops;
 static size_t s_heap_before, s_heap_after;
 static TaskHandle_t s_task, s_worker;
+static TaskHandle_t s_host;         /* NimBLE's host task while it runs (under s_lock): its stack high-water mark */
 
 /* connections as NimBLE sees them (under s_lock) */
 typedef struct {
@@ -440,7 +441,13 @@ static void on_reset(int reason) { ESP_LOGW(TAG, "NimBLE host reset (reason %d)"
 static void host_task(void *param)
 {
     (void)param;
+    lock();
+    s_host = xTaskGetCurrentTaskHandle();   /* the GATT callbacks (the AUTH handshakes, every RX open) run on this stack */
+    unlock();
     nimble_port_run();   /* returns after nimble_port_stop */
+    lock();
+    s_host = NULL;       /* before the task deletes itself, so the status never reads a deleted task */
+    unlock();
     nimble_port_freertos_deinit();
 }
 
@@ -1008,12 +1015,14 @@ void ble_gatt_status_json(char *buf, size_t cap)
     memset(li, 0, sizeof li);
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) auth_st[i] = -1;
     int keyed = 0;
+    int host_free = -1;   /* the NimBLE host task's stack high-water mark in bytes; -1 while it is not running */
     const uint32_t now = now_ms();
     if (s_L) {
         lock();
         ble_link_stats(s_L, now, &st);
         ble_auth_stats(s_A, &as);
         keyed = ble_auth_keyed(s_A);
+        if (s_host) host_free = (int)uxTaskGetStackHighWaterMark(s_host);
         for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
             ble_link_link_info(s_L, now, i, &li[i]);
             if (li[i].used) auth_st[i] = ble_auth_link_state(s_A, li[i].conn);
@@ -1024,11 +1033,12 @@ void ble_gatt_status_json(char *buf, size_t cap)
 #define OUT(...) do { if (o < cap) o += (size_t)snprintf(buf + o, cap - o, __VA_ARGS__); } while (0)
     OUT("{\"ble\":{\"state\":\"%s\",\"reason\":\"%s\",\"name\":\"%s\",\"addr\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"boot_id\":\"%08x\","
         "\"keyed\":%d,\"phones\":%d,\"window_open\":%d,\"window_left_s\":%u,\"claim\":%d,\"ack_ms\":%u,\"heap_internal_before\":%u,"
-        "\"heap_internal_after\":%u,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,\"gate\":%d,\"links\":[",
+        "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
+        "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
         (unsigned)s_cfg.boot_id, keyed, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000),
         st.claim >= 0 && st.claim < BLE_LINK_MAX_LINKS && li[st.claim].used ? (int)li[st.claim].conn : -1, (unsigned)s_cfg.ack_ms,
-        (unsigned)s_heap_before, (unsigned)s_heap_after, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
+        (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);
     int first = 1;
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {

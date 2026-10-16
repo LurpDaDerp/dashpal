@@ -643,7 +643,8 @@ requested. Inside it the alert may change sound, tier or level.
   more presses within 6 s of the first press = forget every phone, disconnect every phone, then open
   the pairing window. 2-4 presses = nothing. Holding 3 s recalibrates (and ends the sequence).
 - Console: `ble` (status JSON: keyed, phones paired, each link's auth state, the auth counters
-  `auth_ok`, `auth_fail`, `pair_ok`, `seal_fail`, `rx_replay`, `rekey_ok`; never the code), `ble pair`
+  `auth_ok`, `auth_fail`, `pair_ok`, `seal_fail`, `rx_replay`, `rekey_ok`, `nimble_stack_free` (the
+  NimBLE host task's stack high-water mark in bytes, -1 while it is not running); never the code), `ble pair`
   (open the window; beeps), `ble unpair` (forget every phone; beeps), `ble label` (the pairing code,
   the name and the link, only while no phone is paired), `ble keygen confirm` (burns a new board's
   pairing code into eFuse once, irreversibly, then prints it as `ble label`; refused on a block that

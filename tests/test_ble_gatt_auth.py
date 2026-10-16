@@ -129,6 +129,18 @@ class Glue(unittest.TestCase):
         self.assertIn("ble_auth_make_pair(s_A, pair, pair + 32)", w)
         self.assertIn("return s_worker_ok && s_jobq && xQueueSend(s_jobq, job, 0) == pdTRUE ? 0 : -1;", self.src)
 
+    def test_the_status_reports_the_host_task_stack(self):
+        h = function_body(self.src, "static void host_task(")
+        self.assertRegex(h, r"(?<!un)lock\(\);\s*s_host = xTaskGetCurrentTaskHandle\(\);\s*unlock\(\);\s*nimble_port_run\(\);\s*"
+                            r"(?<!un)lock\(\);\s*s_host = NULL;\s*unlock\(\);\s*nimble_port_freertos_deinit\(\);")   # cleared before it deletes itself
+        st = function_body(self.src, "void ble_gatt_status_json(")
+        read_at = st.index("if (s_host) host_free = (int)uxTaskGetStackHighWaterMark(s_host);")
+        self.assertLess(st.index("lock();"), read_at)
+        self.assertLess(read_at, st.index("unlock();"))                           # read under the lock
+        self.assertIn('\\"nimble_stack_free\\":%d', st)
+        hv = (ROOT / "docs/HARDWARE_VALIDATION.md").read_text(encoding="utf-8")
+        self.assertRegex(hv, r"\| H3 \|[^\n]*`nimble_stack_free` >= 512")
+
     def test_records_and_code_at_prepare(self):
         prep = function_body(self.src, "int ble_gatt_prepare(")
         self.assertIn("ble_auth_label_parse(blk, S)", prep)

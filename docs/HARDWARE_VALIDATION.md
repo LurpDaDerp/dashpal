@@ -64,7 +64,8 @@ Useful readings, used throughout:
 - `python tools/dms_device.py ble`: the Bluetooth status as JSON. `state` (`running`, or `failed`
   with `reason`), `keyed` (the board has its pairing code), `phones` (paired), `window_open`,
   `claim` (the conn holding the setup claim, -1 none), `ack_ms`, `heap_internal_before` /
-  `heap_internal_after`, per link `auth` (`none`, `pair_computing`, `pair_wait_fin`, `session_wait`,
+  `heap_internal_after`, `nimble_stack_free` (the NimBLE host task's stack high-water mark in bytes,
+  -1 while it is not running), per link `auth` (`none`, `pair_computing`, `pair_wait_fin`, `session_wait`,
   `up`, `up_rekey`), `authorized`, `synced`, `interval_ms`, `latency`, `timeout_ms`, `mtu`,
   `state_flags`, `state_age_ms`, the top-level and per-link `target` (an alert would be routed to
   that phone now), the `counters` (`alerts_routed`, `alerts_confirmed`, `fallback_no_ack`,
@@ -94,7 +95,7 @@ tools/dms_device.py monitor > pair_<phone>.log` running, stopping it only to run
 | H1 | the eFuse block is blank | **before the first `ble keygen`** on a XIAO ESP32S3: `espefuse.py --port <port> summary` | `BLOCK_USR_DATA` all zero and not write-protected (otherwise stop: the code needs another block) |
 | H1b | the code is burned once | `python tools/provision_dashpal.py --port <port> --out-dir labels --domain <LINK_DOMAIN>`; then `ble keygen confirm` again; `reboot`; `ble` | two label files; the second keygen answers `block not blank`; after the reboot `keyed` 1; the scanned label QR equals the tool's link |
 | H2 | the cryptography and its timing | `ble selftest` 20 times, the board running a drive (a phone connected and sending speed, both DMS cores loaded) | `ok` every time; `x25519_ms` <= 200; `pair_resp_ms` <= 1000 in 20 of 20 |
-| H3 | memory | the boot log after `Bluetooth started`; `ble` `heap_internal_after`; `idf.py size` | internal RAM above `APP_BLE_INTERNAL_FLOOR`; app < 1.5 MB; after 100 sessions (connect, session, disconnect) the NimBLE host task's stack high-water mark >= 512 B (`uxTaskGetStackHighWaterMark`) |
+| H3 | memory | the boot log after `Bluetooth started`; `ble` `heap_internal_after`; `idf.py size`; 100 sessions (connect, session, disconnect), a pairing (PAIR_REQ, PAIR_FIN with its record stored) and a minute of sealed RX writes, then `ble` `nimble_stack_free` | internal RAM above `APP_BLE_INTERNAL_FLOOR`; app < 1.5 MB; `nimble_stack_free` >= 512 (bytes left on the NimBLE host task's stack at its deepest) |
 | H12 | AUTH answers on Android | in nRF Connect write `10 01` (a malformed write) and a PAIR_REQ with a wrong code to AUTH | the malformed write gets ATT error 0x80 and its callback fires (status 128); the wrong code is answered ATT 0 and the AUTH read gives `e00205`; the GATT queue never stalls |
 
 ### 1b. Setup and the 10-s target
