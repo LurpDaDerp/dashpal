@@ -15,7 +15,9 @@ working tree - and writes ``artifacts/noface_eval.json``:
   - ``uncalibrated``: a 10-s prefix, which arms the no-face rule but leaves the engine uncalibrated
     (clips where the engine is ready at the clip's start are dropped and counted).
   For the benign classes (every class but C6, C7, C9, C10, C12 and C20): the clips with an audible
-  FACE_LOST and the no-face sound seconds.  For the look-away classes (C6, C7 texting, C9 / C10 looking
+  FACE_LOST and the no-face sound seconds, in all and for the attentive ones (every benign class but C2
+  asleep and C22 turned to the passenger, whose eyes are off the road: a face turned away or with closed
+  eyes holds the absence by design).  For the look-away classes (C6, C7 texting, C9 / C10 looking
   left / right, C12 looking down, C20 reaching behind): the clips with any audible alert (FACE_LOST,
   LONG_GLANCE, VATS or UNRESPONSIVE) and the median time from the clip's start to the first; the
   glance warnings (an audible LONG_GLANCE or VATS) followed by D4 (UNRESPONSIVE no_return) and those
@@ -54,6 +56,7 @@ D100_CACHE = Path("/mnt/c/Users/lurpd/Documents/dev/dms-student-work/dms_logic/d
 D100_FPS = 7.5
 D100_FOCAL = 1.1614
 LOOK_AWAY = (6, 7, 9, 10, 12, 20)
+EYES_OFF_BENIGN = (2, 22)      # benign classes whose driver is not watching the road: C2 asleep, C22 turned to the passenger
 PREFIXES = {"calibrated": 75.0, "uncalibrated": 10.0}
 OUT = ROOT / "artifacts" / "noface_eval.json"
 
@@ -293,10 +296,18 @@ def _lbw_cache() -> Path:
     return DATA / f"lbw_inputs_{h.hexdigest()[:10]}.npz"
 
 
+def attentive_face_lost(benign: dict) -> int:
+    """Benign clips with an audible FACE_LOST, less those of the classes whose driver is not watching the road."""
+
+    by = benign["face_lost_by_class"]
+    return benign["face_lost_clips"] - sum(by.get(f"C{c}", 0) for c in EYES_OFF_BENIGN)
+
+
 def gate(res: dict) -> list[str]:
-    """The safety gate: LBW gives no audible FACE_LOST, and in both 100-Driver runs no look-away class has fewer clips
-    with an audible alert than with the baseline engine.  (The benign FACE_LOST clips are reported side by side;
-    tests/test_noface_eval.py holds them at or below the stored value.)"""
+    """The gate: LBW gives no audible FACE_LOST; in both 100-Driver runs no look-away class has fewer clips with an
+    audible alert than with the baseline engine, and the attentive benign clips with an audible FACE_LOST are not more
+    than with the baseline engine.  (All benign clips are reported side by side; tests/test_noface_eval.py also holds
+    them at or below the stored value.)"""
 
     bad = []
     new, base = res["new"], res["baseline"]
@@ -308,6 +319,9 @@ def gate(res: dict) -> list[str]:
             for cls, row in b["look_away"].items():
                 if n["look_away"][cls]["alerted"] < row["alerted"]:
                     bad.append(f"{mode} {cls}: look-away clips alerted {n['look_away'][cls]['alerted']} < {row['alerted']}")
+            na, ba = attentive_face_lost(n["benign"]), attentive_face_lost(b["benign"])
+            if na > ba:
+                bad.append(f"{mode}: attentive benign clips with an audible FACE_LOST {na} > {ba}")
     return bad
 
 
@@ -348,7 +362,7 @@ def main() -> int:
         for mode in r.get("d100", {}):
             m = r["d100"][mode]
             print(f"  {mode}: benign FACE_LOST clips {m['benign']['face_lost_clips']}/{m['benign']['clips']}"
-                  f" ({m['benign']['no_face_sound_s']} s); look-away alerted {m['look_away_total']['alerted']}/"
+                  f" ({m['benign']['no_face_sound_s']} s), attentive {attentive_face_lost(m['benign'])}; look-away alerted {m['look_away_total']['alerted']}/"
                   f"{m['look_away_total']['clips']}; d4 {m['d4']}")
     return 1 if res["gate_failures"] else 0
 

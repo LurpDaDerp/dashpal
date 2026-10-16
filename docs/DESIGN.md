@@ -817,13 +817,14 @@ drives, every FACE_LOST false, a known 60 km/h and a live phone): audible FACE_L
 0 (the one was a single frame after a 7.9-s stream gap counted as 4 s).  100-Driver Cam3 (each
 clip after the same driver's C1 frames, 75 s - calibrated - or 10 s - armed but uncalibrated -, a known 60 km/h with
 a live phone, then 2 s of C1): clips with an audible FACE_LOST among the benign classes (every class but C6, C7, C9,
-C10, C12 and C20) and clips with any audible alert (FACE_LOST, LONG_GLANCE, VATS or UNRESPONSIVE) among the
-look-aways:
+C10, C12 and C20), the attentive ones among them (every benign class but C2 asleep and C22 turned to the passenger,
+whose eyes are off the road), and clips with any audible alert (FACE_LOST, LONG_GLANCE, VATS or UNRESPONSIVE) among
+the look-aways:
 
-| run | benign, baseline | benign, new | look-aways alerted, baseline | new |
-|---|---|---|---|---|
-| calibrated | 24 (88.4 s) | 26 (93.9 s) | 229 / 580 | 230 / 580 |
-| uncalibrated | 17 (62.0 s) | 18 (65.9 s) | 66 / 580 | 69 / 580 |
+| run | benign, baseline | benign, new | attentive, baseline | new | look-aways alerted, baseline | new |
+|---|---|---|---|---|---|---|
+| calibrated | 24 (88.4 s) | 23 (85.6 s) | 20 | 18 | 229 / 580 | 230 / 580 |
+| uncalibrated | 17 (62.0 s) | 18 (64.3 s) | 14 | 14 | 66 / 580 | 69 / 580 |
 
 | run | class | clips | alerted, baseline | new | median s to the first, baseline | new |
 |---|---|---|---|---|---|---|
@@ -835,24 +836,29 @@ look-aways:
 | calibrated | C20 | 92 | 22 | 23 | 4.67 | 4.67 |
 | uncalibrated | C6 | 92 | 0 | 0 | - | - |
 | uncalibrated | C7 | 101 | 1 | 1 | 6.0 | 6.0 |
-| uncalibrated | C9 | 98 | 37 | 38 | 4.4 | 4.47 |
+| uncalibrated | C9 | 98 | 37 | 38 | 4.4 | 4.53 |
 | uncalibrated | C10 | 100 | 1 | 1 | 4.27 | 4.27 |
 | uncalibrated | C12 | 97 | 7 | 7 | 5.2 | 5.2 |
 | uncalibrated | C20 | 92 | 20 | 22 | 4.8 | 4.87 |
 
-The benign clips added (C2 sleep, C22 talking to the passenger) are a driver asleep and one turned to the passenger:
-a face turned away no longer counts as back.  Glance warnings ending in D4: 30
-of 266 in both.  Measured and not adopted (the same runs,
-`--set`): `quality.face_lost_s` 5 s cut the benign clips to 15 (calibrated) but alerted 204 of the look-aways
-(C9 looking left 41 -> 28); the drain at rate 2 with 4 s cut them to 20 and alerted 212 (C20 reaching behind
-22 -> 14); both together 10 and 192.  The short clips (median about 5-6 s) censor long absences, but the drain also
-delays a driver who looks away most of the time and back now and then (a C9 driver out of view 85 % of the frames
-builds the clock at about half speed), so the gate (no look-away class below the baseline) keeps both off; a lower
-rate (0.25 to 0.5) still lost C12 / C20 clips.  The board's own detector on HIL (S03, S07, S11, 5,507 frames with a
-face present) gives one LOST frame and no presence between 0.3 and 0.5.  No dataset has the board in darkness
-(100-Driver night is near-infrared) or the whole-frame luma, so the too-dark / too-bright rule, the start hold and
-driver-first re-acquisition are pinned by synthetic parity streams only; `features.csv` logs `scene_luma` to fit
-the limits.
+The gate: LBW 0; in both runs no look-away class below the baseline, and the attentive benign clips not above the
+baseline (all benign clips are also held at or below the stored value).  On 100-Driver the false alerts for
+attentive drivers fall only a little (20 -> 18 calibrated, 14 -> 14 uncalibrated): almost every benign clip left has
+the face missed for 4 s or more in a row (C17, a hand over the face while eating, is most of them), which no drain
+can tell from a look-away.  The C22 clips added (one in each run) are drivers turned to the passenger for several
+seconds, whom the rule now counts as not back (a face turned away holds the absence); the calibrated C2 clip of the
+facing-the-road rule (a sleeping driver, eyes closed) is removed by the drain.  The drain is the narrowest setting
+that cut benign clips with no look-away lost, from a sweep (`--set` and a patched engine) of the rate (0.5, 1, 2,
+4), a floor on the clock (1, 2, 3 s, none), a minimum return run (1-4 frames), and drains on every return frame,
+on tracked eyes with an on-road gaze only, or (part of the grid) on tracked eyes only: 0.5 below 1 s (calibrated 26 -> 23 against the same rules without it); a rate of 1 below
+1 s lost 3 look-away clips, 2 below 1 s lost 8, 2 up to 4 s (no floor) lost 34; no setting moved the uncalibrated
+benign clips without losing look-aways.  Measured and not adopted: `quality.face_lost_s` 5 s cut the benign clips to
+15 (calibrated) but alerted 204 of the look-aways (C9 looking left 41 -> 28).  The short clips (median about 5-6 s)
+censor long absences, so a delayed alert shows as a lost one.  Glance warnings ending in D4: 30 of 266 in both.  The
+board's own detector on HIL (S03, S07, S11, 5,507 frames with a face present) gives one LOST frame and no presence
+between 0.3 and 0.5.  No dataset has the board in darkness (100-Driver night is near-infrared) or the whole-frame
+luma, so the too-dark / too-bright rule with its 15-s turn bound, the start hold and driver-first re-acquisition are
+pinned by synthetic parity streams only; `features.csv` logs `scene_luma` to fit the limits.
 
 **Python ↔ C parity** (`tests/test_c_core_parity.py`, streams in `tests/parity_streams.py`):
 synthetic streams (168; every rule-edge scenario including the posture / re-anchoring ones and

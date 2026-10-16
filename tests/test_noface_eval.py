@@ -1,7 +1,9 @@
 """The no-face regression gate on the repository's datasets (tools/noface_eval.py, artifacts/noface_eval.json): the
 working tree's engine gives no audible FACE_LOST on LBW (attentive drivers), in both 100-Driver runs (calibrated and
 uncalibrated) no look-away class has fewer clips with an audible alert than the baseline engine stored in the
-artifact, and the benign clips with an audible FACE_LOST stay at or below the stored value.  Skipped unless the LBW
+artifact, the attentive benign clips (every benign class but C2 asleep and C22 turned to the passenger) with an audible
+FACE_LOST are not more than with the baseline engine, and all benign clips with an audible FACE_LOST stay at or below
+the stored value.  Skipped unless the LBW
 input cache and the 100-Driver cache are on this machine (WSL)."""
 
 from __future__ import annotations
@@ -54,6 +56,12 @@ class NoFaceEvalGate(unittest.TestCase):
                 with self.subTest(mode=mode, cls=cls):
                     self.assertGreaterEqual(self.new["d100"][mode]["look_away"][cls]["alerted"], row["alerted"])
 
+    def test_attentive_benign_face_lost_is_not_above_the_baseline(self):
+        for mode in self.ne.PREFIXES:
+            with self.subTest(mode=mode):
+                self.assertLessEqual(self.ne.attentive_face_lost(self.new["d100"][mode]["benign"]),
+                                     self.ne.attentive_face_lost(self.stored["baseline"]["d100"][mode]["benign"]))
+
     def test_benign_face_lost_is_not_above_the_stored_value(self):
         for mode in self.ne.PREFIXES:
             with self.subTest(mode=mode):
@@ -63,6 +71,29 @@ class NoFaceEvalGate(unittest.TestCase):
     def test_the_artifact_passed_its_gate(self):
         self.assertEqual(self.stored["gate_failures"], [])
 
+
+
+class GateLogic(unittest.TestCase):
+    """gate() on hand-made results (no dataset needed): the attentive benign clips are held against the baseline."""
+
+    @staticmethod
+    def res(base_by: dict, new_by: dict) -> dict:
+        def run(by):
+            look = {"C9": {"alerted": 5}}
+            d = {"benign": {"face_lost_clips": sum(by.values()), "face_lost_by_class": by}, "look_away": look}
+            return {"lbw": {"face_lost_audible": 0}, "d100": {"calibrated": d, "uncalibrated": d}}
+        return {"baseline": run(base_by), "new": run(new_by)}
+
+    def test_more_attentive_clips_than_the_baseline_fail(self):
+        import noface_eval as ne
+        bad = ne.gate(self.res({"C17": 3}, {"C17": 4}))
+        self.assertEqual(len(bad), 2)
+        self.assertIn("attentive benign clips with an audible FACE_LOST 4 > 3", bad[0])
+
+    def test_eyes_off_classes_are_not_counted_as_attentive(self):
+        import noface_eval as ne
+        self.assertEqual(ne.gate(self.res({"C17": 3, "C22": 1}, {"C17": 3, "C2": 1, "C22": 4})), [])
+        self.assertEqual(ne.gate(self.res({"C17": 3}, {"C17": 2})), [])
 
 if __name__ == "__main__":
     unittest.main()
