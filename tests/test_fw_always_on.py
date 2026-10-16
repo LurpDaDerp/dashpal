@@ -258,13 +258,28 @@ class SourceChecks(unittest.TestCase):
         self.assertIsNotNone(fallback)
         self.assertIn("alerts_set_cont_gate(false);", fallback.group(1))
         self.assertIn("alerts_play_once(once[i]);", fallback.group(1))
-        # the continuous sound always reaches the buzzer task; the gate alone (0 without a lease holder) decides
+        # the continuous sound always reaches the buzzer task; the gate alone (0 without a routing target) decides
         last = body.rstrip().splitlines()[-1].strip()
         self.assertEqual(last, "alerts_set_continuous(cont);")
         self.assertEqual(guards(body, body.rindex("alerts_set_continuous(cont);")), [])
         # the link's gate is the value ble_link_on_sound returns, and only its GATE action closes the buzzer
         self.assertIn("case BLE_DO_GATE: alerts_set_cont_gate(arg != 0); break;", self.ble_gatt)
         self.assertRegex(function_body(self.ble_link, "int ble_link_on_sound("), r"update_gate\(L\);\s*status_check\(L, now\);\s*return L->gate;")
+
+    def test_the_buzzer_task_honours_the_gate_for_every_tier(self):
+        """alerts.c: the link's gate silences the continuous sound whatever its tier (a critical alert the phone plays is
+        not doubled on the buzzer), and no one-shot starts while the continuous sound is critical, gated or not."""
+        alerts = strip_comments((MAIN_DIR / "alerts.c").read_text(encoding="utf-8"))
+        task = function_body(alerts, "static void alerts_task(")
+        self.assertIn("const bool gated = s_gate;", task)
+        self.assertEqual(len(re.findall(r"\bgated\s*=", task)), 1)                    # no critical exemption anywhere
+        self.assertIn("const bool crit = alerts_sound_is_critical((sound_t)cont.sound);", task)
+        self.assertRegex(task, r"if \(s_muted \|\| gated\) beep = 0;")
+        self.assertRegex(task, r"if \(cont\.sound != SOUND_NONE && \(!gated \|\| crit\)\) \{\s*once\.sound = SOUND_NONE;")
+        # the one-shot queue is read only in the branch that the critical check above closes
+        self.assertEqual(task.count("xQueueReceive(s_once_q"), 1)
+        self.assertLess(task.index("(!gated || crit)"), task.index("xQueueReceive(s_once_q"))
+        self.assertIn("if (alerts_sound_is_critical(want)) xQueueReset(s_once_q);", task)
 
     # ---------------------------------------------------------------- 3b: sleep and heat
     def test_deep_sleep_only_on_the_sleep_command(self):

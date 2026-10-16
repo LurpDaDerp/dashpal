@@ -174,16 +174,18 @@ static void alerts_task(void *arg)
             s_sys_req = SOUND_NONE;
             if (!(sreq == SOUND_IDENTIFY && alerts_sound_is_critical((sound_t)cont.sound))) buzzer_player_start(&sys, sreq, 0);
         }
-        /* the Bluetooth gate: the continuous sound plays on the phone; its rhythm keeps running here in
-         * phase (a fallback continues mid-pattern) and one-shots may sound over it.  Never for tier 3. */
-        const bool gated = s_gate && !alerts_sound_is_critical((sound_t)cont.sound);
+        /* the Bluetooth gate: the continuous sound plays on the phone, tier 3 included; its rhythm keeps
+         * running here in phase (a fallback continues mid-pattern).  One-shots may sound over a gated
+         * warning, never over a critical, gated or not (nothing else is heard during tier 3). */
+        const bool gated = s_gate;
+        const bool crit = alerts_sound_is_critical((sound_t)cont.sound);
         uint32_t beep = 0;                          /* the tone (Hz) or 1 = on */
         if (cont.sound != SOUND_NONE) {
             beep = sound_tick(&cont, drive);
             if (s_muted || gated) beep = 0;
         }
-        if (cont.sound != SOUND_NONE && !gated) {
-            once.sound = SOUND_NONE;                /* an audible tier sound cuts a one-shot short */
+        if (cont.sound != SOUND_NONE && (!gated || crit)) {
+            once.sound = SOUND_NONE;                /* an audible tier sound, or any critical, cuts a one-shot short */
         } else if (sys.sound == SOUND_NONE) {       /* one-shots wait while a system sound plays */
             if (once.sound == SOUND_NONE) {
                 once_req_t r;
