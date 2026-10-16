@@ -1039,13 +1039,13 @@ extern "C" void app_main(void)
     if (serial_io_init() != 0) ESP_LOGW(TAG, "serial commands unavailable");
 
     status_log_boot_step(2, BOOT_STEPS, "flash file system and settings");
-    {   /* NVS: the Bluetooth bonds and the radio's calibration (a merged-image flash erases it) */
+    {   /* NVS: the paired phones (dp_pair) and the radio's calibration (a merged-image flash erases it) */
         esp_err_t e = nvs_flash_init();
         if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-            ESP_LOGW(TAG, "NVS: %s - erasing it (Bluetooth bonds are lost)", esp_err_to_name(e));
+            ESP_LOGW(TAG, "NVS: %s - erasing it (the paired phones are forgotten)", esp_err_to_name(e));
             if (nvs_flash_erase() == ESP_OK) e = nvs_flash_init();
         }
-        if (e != ESP_OK) ESP_LOGE(TAG, "NVS unavailable (%s): Bluetooth bonds will not survive a reboot", esp_err_to_name(e));
+        if (e != ESP_OK) ESP_LOGE(TAG, "NVS unavailable (%s): paired phones will not survive a reboot", esp_err_to_name(e));
     }
     if (storage_init(nullptr) != 0) ESP_LOGW(TAG, "no flash storage: default settings, no trip logs or clips (monitoring still runs)");
     app_settings_defaults(&s_settings);

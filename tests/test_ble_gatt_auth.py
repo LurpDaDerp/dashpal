@@ -195,6 +195,19 @@ class Console(unittest.TestCase):
         self.assertIn('ble_gatt_keygen_json(!strcmp(arg, "keygen confirm"), js, sizeof js);', ser)
         self.assertIn("ble_gatt_selftest_json(js, sizeof js);", ser)
 
+    def test_no_text_speaks_of_bluetooth_bonds(self):
+        """the link has no OS bond: nothing tells a driver to forget DashPal in the phone's Bluetooth settings"""
+        texts = {"tools/dms_device.py": (ROOT / "tools/dms_device.py").read_text(encoding="utf-8"),
+                 "serial_io.h": (MAIN_DIR / "serial_io.h").read_text(encoding="utf-8"),
+                 "main.cpp": (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"),
+                 "alerts.h": (MAIN_DIR / "alerts.h").read_text(encoding="utf-8"),
+                 "buzzer_pattern.c": (MAIN_DIR / "buzzer_pattern.c").read_text(encoding="utf-8")}
+        for name, text in texts.items():
+            with self.subTest(name=name):
+                self.assertNotRegex(text, r"(?i)\bbonds?\b|\bbonded\b|Bluetooth settings")
+        self.assertIn("every phone forgotten: each phone must set up again in the RoadWise app", texts["tools/dms_device.py"])
+        self.assertIn('"ble [pair|unpair|on|off|label|keygen confirm|selftest]"', texts["serial_io.h"])
+
     def test_version_is_3_4(self):
         self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 4\b")
         self.assertIn('#define FIRMWARE_VERSION "dms-core 3.4 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))

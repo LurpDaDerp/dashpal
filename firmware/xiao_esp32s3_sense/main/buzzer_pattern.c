@@ -16,7 +16,7 @@
  *   unsafe behaviour  triple pip    3 x (100 on / 100 off), 1.5 s between sets       (phone use)
  *   detection ready   pip-pip-beeeep 80 / 80 / 80 / 80 / 400, once                  calibration done
  *   identify          4 x (4 x 60-ms pips 40 ms apart), 500 ms between sets, ~3 s    Bluetooth setup: "this is me"
- *   paired            150 / 80 / 150 / 80 / 300, once                                a phone has bonded
+ *   paired            150 / 80 / 150 / 80 / 300, once                                a phone has paired
  *   boot              one 60-ms blip                                                 monitoring started
  * A one-shot pass of a rhythm (loop 0) ends at its last beep: a trailing pause is not waited out. */
 #include "buzzer_pattern.h"
@@ -52,7 +52,7 @@ static const uint16_t R_IDENTIFY[] = {                           /* "this is me"
     60, 40, 60, 40, 60, 40, 60, 500, 60, 40, 60, 40, 60, 40, 60, 500,
     60, 40, 60, 40, 60, 40, 60, 500, 60, 40, 60, 40, 60, 40, 60,
 };
-static const uint16_t R_PAIRED[] = {150, 80, 150, 80, 300};       /* a phone has bonded */
+static const uint16_t R_PAIRED[] = {150, 80, 150, 80, 300};       /* a phone has paired */
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */

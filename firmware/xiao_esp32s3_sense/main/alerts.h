@@ -53,7 +53,7 @@ typedef enum {
     LED_ALERT,        /* solid on */
     LED_SLEEP,        /* off */
     LED_ERROR,        /* slow blink, 1 s on / 1 s off: halted at boot, or the camera is failing */
-    LED_IDENTIFY,     /* flicker, 10 Hz: identify (Bluetooth setup) / a phone just bonded */
+    LED_IDENTIFY,     /* flicker, 10 Hz: identify (Bluetooth setup) / a phone just paired */
     LED_PAIRING,      /* a 50-ms flash every 250 ms: the Bluetooth pairing window is open */
     LED_MODE_COUNT
 } led_mode_t;

@@ -3,7 +3,9 @@
  * config, set, unset, defaults), "log" (replay the retained ESP_LOG lines since power-up,
  * status_log.h), "stream ..." (the PC viewer's live camera stream, stream.h), "beep" (play every buzzer tier once: a wiring check) and "reboot"
  * (flush the logs, restart: applies config.json edits),
- * "ble [pair|unpair|on|off]" (the Bluetooth link: status, pairing window, delete every bond, device.ble),
+ * "ble [pair|unpair|on|off|label|keygen confirm|selftest]" (the Bluetooth link: status, pairing window, forget every
+ * phone, device.ble, the pairing code's label while no phone is paired, the one eFuse burn of a new board's pairing code,
+ * the cryptography self-test),
  * all served by the console task itself, so they work even while the pipeline is halted. */
 #ifndef SERIAL_IO_H
 #define SERIAL_IO_H
