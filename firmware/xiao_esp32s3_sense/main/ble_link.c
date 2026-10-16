@@ -25,7 +25,7 @@ enum {
     A_FREE = 0,     /* no ALERT (none requested, or muted) */
     A_UNROUTED,     /* sent with route 0 everywhere: the buzzer plays it */
     A_PENDING,      /* routed (route 1): waiting for NimBLE to take the ALERT */
-    A_WAIT,         /* routed: handed to NimBLE, waiting for ALERT_ACK until handoff + ack_ms */
+    A_WAIT,         /* routed: handed to NimBLE, waiting for ALERT_ACK until handoff + its deadline (ack_deadline) */
     A_CONFIRMED,    /* routed: the phone plays it */
     A_DONE,         /* fell back to the buzzer (or the buzzer always had it) */
 };
@@ -42,6 +42,7 @@ typedef struct {
     uint8_t used, authorized, refused, synced, ev_active, wait_resume, in_window, term_sent;
     uint16_t conn;
     uint32_t connect_ms, hello_ms;
+    uint32_t rx_ms;             /* the last valid RX frame of any type (its connect before the first): the quiet guard, primary rule 4 */
     uint8_t have_state, st_flags, st_ttl_ds, have_ack;
     uint16_t st_speed_cms;
     uint32_t st_rx_ms, ack_seq;
@@ -68,7 +69,7 @@ struct ble_link {
     /* the continuous sound the engine requests, and its ALERT */
     uint8_t cont_on, cont_sound, cont_tier, cont_level;
     alert_t cont;
-    uint8_t ep_fell_back, ep_joined, gate;
+    uint8_t ep_fell_back, gate;
     uint8_t ep_nf_quiet;        /* the no-face alert with no live phone: no ALERT, the buzzer silent (gate 1) */
     alert_t once[BLE_LINK_MAX_ONCE];
     uint16_t last_alert_id;
@@ -120,17 +121,27 @@ static int claim_live(const ble_link_t *L, uint32_t now)
     return L->claim >= 0 && L->links[(int)L->claim].used && !elapsed(now, L->claim_ms, BLE_CLAIM_MS);
 }
 
-/* the link holding the audio lease (the primary, with a fresh can_play STATE), or -1 */
-static int lease_holder(const ble_link_t *L, uint32_t now)
+/* a connected link: authorized and synced (a hello or RESUME on this connection) */
+static int connected(const link_t *k) { return k->used && k->authorized && k->synced; }
+
+/* the routing target: the primary, unless its STATE is within its TTL and lacks can_play (the phone said it cannot play
+ * now), or -1.  A primary with no STATE yet, or an older one, is the target: the ALERT wakes it and its ALERT_ACK decides. */
+static int route_target(const ble_link_t *L, uint32_t now)
 {
     if (L->primary < 0) return -1;
     const link_t *k = &L->links[L->primary];
-    if (!k->used || !k->authorized || !k->synced || !k->have_state || !(k->st_flags & BLE_ST_CAN_PLAY)) return -1;
-    if ((uint32_t)(now - k->st_rx_ms) > ttl_ms(k)) return -1;
+    if (!connected(k)) return -1;
+    if (k->have_state && (uint32_t)(now - k->st_rx_ms) <= ttl_ms(k) && !(k->st_flags & BLE_ST_CAN_PLAY)) return -1;
     return L->primary;
 }
 
 static int routed(const alert_t *a) { return a->st == A_PENDING || a->st == A_WAIT || a->st == A_CONFIRMED; }
+
+/* how long a routed alert waits for its ALERT_ACK: ack_ms, a critical (tier 3) at most BLE_ACK_CRIT_MS */
+static uint32_t ack_deadline(const ble_link_t *L, const alert_t *a)
+{
+    return a->tier >= 3 && L->ack_ms > BLE_ACK_CRIT_MS ? BLE_ACK_CRIT_MS : L->ack_ms;
+}
 
 /* a phone is live: the primary link, its last STATE within its TTL (whether or not it can play) - the no-face
  * alert sounds only then (the user's rule: not connected, no alert) */
@@ -218,7 +229,21 @@ static void send_status(ble_link_t *L, uint32_t now, int i)
     k->last_status_ms = now;
 }
 
-/* STATUS on a change of state / flags (per link), and periodically to links with a recent STATE */
+static int alert_route(const alert_t *a, int i) { return routed(a) && a->link == i; }
+
+/* 1 while any alert is routed to link i: the continuous one, or a one-shot waiting for its ALERT_ACK or confirmed
+ * (until it is freed BLE_ONCE_KEEP_MS after its confirm) */
+static int routed_here(const ble_link_t *L, int i)
+{
+    if (alert_active(L) && alert_route(&L->cont, i)) return 1;
+    for (int n = 0; n < BLE_LINK_MAX_ONCE; ++n)
+        if (alert_route(&L->once[n], i)) return 1;
+    return 0;
+}
+
+/* STATUS on a change of state / flags (per link), every BLE_STATUS_ROUTED_PERIOD_MS to a link any alert is routed to
+ * (it wakes a suspended phone and ticks one whose timers are paused, so its repeats, its failure timers and its STATEs
+ * keep going), and periodically to links with a recent STATE */
 static void status_check(ble_link_t *L, uint32_t now)
 {
     const uint32_t period = alert_active(L) ? BLE_STATUS_ALERT_PERIOD_MS : BLE_STATUS_PERIOD_MS;
@@ -226,14 +251,13 @@ static void status_check(ble_link_t *L, uint32_t now)
         link_t *k = &L->links[i];
         if (!k->used || !k->synced) continue;
         if (!k->status_sent || k->last_state != L->dev_state || k->last_flags != status_flags(L, now, i) ||
+            (routed_here(L, i) && elapsed(now, k->last_status_ms, BLE_STATUS_ROUTED_PERIOD_MS)) ||
             (state_fresh(k, now) && elapsed(now, k->last_status_ms, period)))
             send_status(L, now, i);
     }
 }
 
 /* ---- alerts ---------------------------------------------------------------------------------- */
-
-static int alert_route(const alert_t *a, int i) { return routed(a) && a->link == i; }
 /* the time a routed alert's ALERT_ACK latency counts from: its hand-off to NimBLE, else its creation */
 static uint32_t ack_start(const alert_t *a) { return a->st == A_WAIT ? a->handoff_ms : a->created_ms; }
 
@@ -254,13 +278,13 @@ static uint16_t new_alert_id(ble_link_t *L)
     return L->last_alert_id;
 }
 
+/* the buzzer is silent while the continuous alert, whatever its tier, is routed to a phone (waiting for its ALERT_ACK or
+ * confirmed) that has not asked for "also beep on DashPal"; the buzzer never joins an alert the phone plays */
 static void update_gate(ble_link_t *L)
 {
     int g = 0;
     const alert_t *a = &L->cont;
-    if (alert_active(L) && routed(a) && a->tier <= 2 && !L->ep_joined && a->link >= 0 &&
-        !(L->links[(int)a->link].st_flags & BLE_ST_BUZZER_TOO))
-        g = 1;
+    if (alert_active(L) && routed(a) && a->link >= 0 && !(L->links[(int)a->link].st_flags & BLE_ST_BUZZER_TOO)) g = 1;
     if (alert_active(L) && L->cont_sound == BLE_SOUND_NO_FACE && L->ep_nf_quiet) g = 1;   /* no live phone: silent */
     if (g != L->gate) {
         L->gate = (uint8_t)g;
@@ -305,7 +329,7 @@ static void fallback(ble_link_t *L, alert_t *a, int cause, int is_cont)
 static void start_cont(ble_link_t *L, uint32_t now);
 static void end_cont(ble_link_t *L, int reason);
 
-/* deadlines, lease and primary changes for every routed alert; the tier-2 join; the no-face alert's live phone */
+/* deadlines, routing-target changes and the quiet guard for every routed alert; the no-face alert's live phone */
 static void route_check(ble_link_t *L, uint32_t now)
 {
     if (alert_active(L) && L->cont_sound == BLE_SOUND_NO_FACE) {
@@ -315,22 +339,23 @@ static void route_check(ble_link_t *L, uint32_t now)
                 L->ep_nf_quiet = 1;
             }
         } else if (L->ep_nf_quiet) {   /* live again while the engine still asks for it: a new alert, normal routing */
-            L->ep_nf_quiet = L->ep_fell_back = L->ep_joined = 0;
+            L->ep_nf_quiet = L->ep_fell_back = 0;
             start_cont(L, now);
         }
     }
-    const int holder = lease_holder(L, now);
+    const int target = route_target(L, now);
     alert_t *a = &L->cont;
     if (routed(a)) {
-        if (a->link != holder) fallback(L, a, BLE_FB_LEASE, 1);
-        else if (a->st == A_PENDING && elapsed(now, a->created_ms, L->ack_ms)) fallback(L, a, BLE_FB_NO_ACK, 1);
-        else if (a->st == A_WAIT && elapsed(now, a->handoff_ms, L->ack_ms)) fallback(L, a, BLE_FB_NO_ACK, 1);
-        else if (a->st == A_CONFIRMED && a->tier == 2 && a->sound != BLE_SOUND_NO_FACE && !L->ep_joined &&
-                 elapsed(now, a->confirm_ms, BLE_JOIN_MS)) {   /* the no-face alert is long by nature: never joined */
-            L->ep_joined = 1;   /* the buzzer joins for the rest of the episode; the phone keeps playing */
-            const int64_t v[] = {a->id, BLE_FB_JOIN};
-            send_all(L, BLE_ALERT_FALLBACK, v);
-            L->st.fallbacks[BLE_FB_JOIN]++;
+        const uint32_t deadline = ack_deadline(L, a);
+        if (a->link != target) fallback(L, a, BLE_FB_LOST, 1);
+        else if (a->st == A_PENDING && elapsed(now, a->created_ms, deadline)) fallback(L, a, BLE_FB_NO_ACK, 1);
+        else if (a->st == A_WAIT && elapsed(now, a->handoff_ms, deadline)) fallback(L, a, BLE_FB_NO_ACK, 1);
+        else if (a->st == A_CONFIRMED && a->sound != BLE_SOUND_NO_FACE &&
+                 (uint32_t)(now - L->links[(int)a->link].rx_ms) > (a->tier >= 3 ? BLE_PHONE_QUIET_CRIT_MS : BLE_PHONE_QUIET_MS)) {
+            /* the quiet guard: the phone confirmed it but has sent nothing since for longer than that (a silent link loss,
+             * a hung or frozen app).  Not for the no-face alert: its phone stops being live at the TTL and it goes silent. */
+            L->st.fallback_quiet++;
+            fallback(L, a, BLE_FB_LOST, 1);
         }
     }
     for (int n = 0; n < BLE_LINK_MAX_ONCE; ++n) {
@@ -338,9 +363,10 @@ static void route_check(ble_link_t *L, uint32_t now)
         if (o->st == A_CONFIRMED) {
             if (elapsed(now, o->confirm_ms, BLE_ONCE_KEEP_MS)) o->st = A_FREE;
         } else if (routed(o)) {
-            if (o->link != holder) fallback(L, o, BLE_FB_LEASE, 0);
-            else if (o->st == A_PENDING && elapsed(now, o->created_ms, L->ack_ms)) fallback(L, o, BLE_FB_NO_ACK, 0);
-            else if (o->st == A_WAIT && elapsed(now, o->handoff_ms, L->ack_ms)) fallback(L, o, BLE_FB_NO_ACK, 0);
+            const uint32_t deadline = ack_deadline(L, o);
+            if (o->link != target) fallback(L, o, BLE_FB_LOST, 0);
+            else if (o->st == A_PENDING && elapsed(now, o->created_ms, deadline)) fallback(L, o, BLE_FB_NO_ACK, 0);
+            else if (o->st == A_WAIT && elapsed(now, o->handoff_ms, deadline)) fallback(L, o, BLE_FB_NO_ACK, 0);
         }
     }
     update_gate(L);
@@ -358,7 +384,7 @@ static void start_cont(ble_link_t *L, uint32_t now)
     a->link = -1;
     a->created_ms = now;
     L->st.alerts++;
-    const int h = lease_holder(L, now);
+    const int h = route_target(L, now);
     if (h >= 0 && !L->ep_fell_back) {
         a->st = A_PENDING;
         a->link = (int8_t)h;
@@ -387,7 +413,7 @@ static void sound_once(ble_link_t *L, uint32_t now, const ble_once_t *o)
         return;
     }
     alert_t tmp, *a = NULL;
-    const int h = lease_holder(L, now);
+    const int h = route_target(L, now);
     if (h >= 0 && !(L->cont_on && L->ep_fell_back))
         for (int n = 0; n < BLE_LINK_MAX_ONCE && !a; ++n)
             if (L->once[n].st == A_FREE) a = &L->once[n];
@@ -422,13 +448,11 @@ int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound, uint8_t c
         if (L->cont_on) {
             end_cont(L, BLE_STOP_CLEARED);
             L->cont_on = 0;
-            L->ep_fell_back = L->ep_joined = L->ep_nf_quiet = 0;
+            L->ep_fell_back = L->ep_nf_quiet = 0;
         }
     } else if (!L->cont_on || cont_sound != L->cont_sound || cont_tier != L->cont_tier) {
         const int was_on = L->cont_on;
-        if (!was_on) L->ep_fell_back = L->ep_joined = 0;   /* a new episode */
-        /* the no-face alert is never joined, also when a joined glance warning hands over to it */
-        if (cont_sound == BLE_SOUND_NO_FACE) L->ep_joined = 0;
+        if (!was_on) L->ep_fell_back = 0;   /* a new episode */
         L->ep_nf_quiet = 0;
         L->cont_on = 1;
         L->cont_sound = cont_sound;
@@ -460,9 +484,9 @@ void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted)
     if (muted) {
         if (L->cont_on) end_cont(L, BLE_STOP_MUTED);   /* no ALERT while muted */
         for (int n = 0; n < BLE_LINK_MAX_ONCE; ++n) L->once[n].st = A_FREE;
-        L->ep_fell_back = L->ep_joined = L->ep_nf_quiet = 0;
+        L->ep_fell_back = L->ep_nf_quiet = 0;
     } else if (L->cont_on) {
-        L->ep_fell_back = L->ep_joined = L->ep_nf_quiet = 0;   /* unmute with a sound on: a new alert, normal routing */
+        L->ep_fell_back = L->ep_nf_quiet = 0;   /* unmute with a sound on: a new alert, normal routing */
         if (L->cont_sound == BLE_SOUND_NO_FACE && !phone_live(L, now)) L->ep_nf_quiet = 1;
         else start_cont(L, now);
     }
@@ -472,19 +496,34 @@ void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted)
 
 /* ---- links ----------------------------------------------------------------------------------- */
 
+/* 1: link i beats the candidate best for a STATE rule of pick_primary (the current primary first, else the newer STATE) */
+static int state_beats(const ble_link_t *L, int best, int i)
+{
+    if (best < 0) return 1;
+    if (best == L->primary) return 0;
+    if (i == L->primary) return 1;
+    return (int32_t)(L->links[i].st_rx_ms - L->links[best].st_rx_ms) > 0;
+}
+
+/* The primary link among the connected ones, by the first rule that has a candidate: (1) a STATE under
+ * BLE_STATE_FRESH_MS old with drive_active, (2) one with can_play, in both the current primary if it qualifies, else the
+ * newest STATE; (3) the current primary, while it stays connected; (4) the link heard from last (any valid RX frame).
+ * So a phone in a drive wins, a phone that just said it can play beats one gone quiet in the background, a phone that
+ * just said it cannot play never takes the primary from another, and two quiet phones keep the current one. */
 static void pick_primary(ble_link_t *L, uint32_t now)
 {
-    int best_drive = -1, best_any = -1, cur_ok = 0, cur_drive = 0;
+    int cand[4] = {-1, -1, -1, -1};   /* rules 1-4 */
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
         const link_t *k = &L->links[i];
-        if (!k->used || !k->authorized || !k->synced || !state_fresh(k, now)) continue;
-        const int drive = (k->st_flags & BLE_ST_DRIVE_ACTIVE) != 0;
-        if (i == L->primary) { cur_ok = 1; cur_drive = drive; }
-        if (drive && (best_drive < 0 || (int32_t)(k->st_rx_ms - L->links[best_drive].st_rx_ms) > 0)) best_drive = i;
-        if (best_any < 0 || (int32_t)(k->st_rx_ms - L->links[best_any].st_rx_ms) > 0) best_any = i;
+        if (!connected(k)) continue;
+        const int fresh = state_fresh(k, now);
+        if (fresh && (k->st_flags & BLE_ST_DRIVE_ACTIVE) && state_beats(L, cand[0], i)) cand[0] = i;
+        if (fresh && (k->st_flags & BLE_ST_CAN_PLAY) && state_beats(L, cand[1], i)) cand[1] = i;
+        if (i == L->primary) cand[2] = i;
+        if (cand[3] < 0 || (int32_t)(k->rx_ms - L->links[cand[3]].rx_ms) > 0) cand[3] = i;
     }
-    if (best_drive >= 0) L->primary = (cur_ok && cur_drive) ? L->primary : best_drive;
-    else L->primary = cur_ok ? L->primary : best_any;
+    L->primary = -1;
+    for (int r = 0; r < 4 && L->primary < 0; ++r) L->primary = cand[r];
 }
 
 static void refresh(ble_link_t *L, uint32_t now)
@@ -510,6 +549,7 @@ void ble_link_on_connect(ble_link_t *L, uint32_t now, uint16_t conn)
     k->used = 1;
     k->conn = conn;
     k->connect_ms = now;
+    k->rx_ms = now;
     k->in_window = (uint8_t)ble_link_window_open(L, now);
 }
 
@@ -520,7 +560,7 @@ void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn)
     if (L->claim == i) L->claim = -1;               /* its setup claim ends with it */
     memset(&L->links[i], 0, sizeof L->links[i]);   /* gone: nothing more is queued for it */
     if (L->primary == i) L->primary = -1;
-    refresh(L, now);                                /* its routed alerts fall back (lease) */
+    refresh(L, now);                                /* its routed alerts fall back (cause 3) */
 }
 
 void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int authorized)
@@ -716,6 +756,7 @@ void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *b
         L->st.rx_bad++;
         return;
     }
+    k->rx_ms = now;   /* heard from: the quiet guard and primary rule 4 (a malformed or unauthorized frame never counts) */
     switch (type) {
     case BLE_STATE:
         k->have_state = 1;
@@ -992,7 +1033,7 @@ void ble_link_stats(const ble_link_t *L, uint32_t now, ble_link_stats_t *s)
 {
     *s = L->st;
     s->primary = L->primary;
-    s->lease = lease_holder(L, now) >= 0;
+    s->target = route_target(L, now) >= 0;
     s->gate = L->gate;
     s->window_open = ble_link_window_open(L, now);
     s->window_left_ms = s->window_open ? L->window_len - (uint32_t)(now - L->window_start) : 0;
@@ -1012,7 +1053,7 @@ void ble_link_link_info(const ble_link_t *L, uint32_t now, int i, ble_link_info_
     info->authorized = k->authorized;
     info->synced = k->synced;
     info->primary = L->primary == i;
-    info->lease = lease_holder(L, now) == i;
+    info->target = route_target(L, now) == i;
     info->state_age_ms = k->have_state ? (uint32_t)(now - k->st_rx_ms) : 0xFFFFFFFFu;
     info->state_flags = k->st_flags;
     info->unacked = L->next_seq - (k->have_ack ? k->ack_seq : 0);

@@ -66,7 +66,7 @@ void ble_gatt_wipe_and_open(void);   /* 10 presses: every bond deleted, every ph
 
 /* The "ble" console status: one JSON object (no newline) into buf. */
 void ble_gatt_status_json(char *buf, size_t cap);
-/* A short block for "stats": "state":..,"bonds":..,"links":..,"lease":.. (no braces). */
+/* A short block for "stats": "state":..,"bonds":..,"links":..,"target":.. (no braces). */
 void ble_gatt_stats_json(char *buf, size_t cap);
 
 #ifdef __cplusplus

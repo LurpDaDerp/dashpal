@@ -17,7 +17,7 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py rm dms/trip_0003             # free space (the current trip is protected)
     python tools/dms_device.py stats                        # memory, storage, buzzer pin, mute state
     python tools/dms_device.py beep                         # sound every buzzer rhythm once (KY-012 wiring check)
-    python tools/dms_device.py ble                          # Bluetooth: bonds, phones, lease, link counters
+    python tools/dms_device.py ble                          # Bluetooth: bonds, phones, routing target, link counters
     python tools/dms_device.py ble pair                     # open the pairing window (120 s) for a new phone
     python tools/dms_device.py ble unpair                   # delete every bond (every phone must pair again)
     python tools/dms_device.py ble off                      # Bluetooth off / on (device.ble; after `reboot`)

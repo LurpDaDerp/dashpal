@@ -1,17 +1,18 @@
 """The engine's alert timeline as the phone sees it: the C engine (dms_core) on parity streams, its output through
 alert_sounds (the buzzer and phone sound choice) and ble_link (routing, events), exactly as main.cpp's finish_frame
-wires them, to one phone that holds the audio lease and acknowledges every routed alert.
+wires them, to one connected phone that can play and acknowledges every routed alert.
 
 Checks the engine 3.3 behaviours that reach the link: the distraction warning's 10-s cap (alerts.warning_max_s) stops
 the phone's alert with ALERT_STOP(0) while D4 is still pending; D4 (UNRESPONSIVE detail no_return) reaches the phone as
 an EVENT with detail 1 and a new critical alert; log-only advisories never become an ALERT.  The no-face alert: with no
-speed a silent EVENT 5 (FACE_LOST) and no ALERT; at a known 80 km/h one ALERT sound 6, routed, never joined by the
-buzzer, ended with ALERT_STOP(0) once the face has been back 1 s or 3 s after the speed is lost; a glance warning that
-the buzzer had joined hands over to it with the buzzer silent; a slump escalates to a wake alert, and with the engine's
-speed and phone_live taken from the link (main.cpp), a slump after the phone's STATEs stopped never sounds.
+speed a silent EVENT 5 (FACE_LOST) and no ALERT; at a known 80 km/h one ALERT sound 6, routed, the buzzer silent,
+ended with ALERT_STOP(0) once the face has been back 1 s or 3 s after the speed is lost; a glance warning hands over to
+it with the buzzer silent throughout; a slump escalates to a wake alert that the phone plays (the buzzer silent), and
+with the engine's speed and phone_live taken from the link (main.cpp), a slump after the phone's STATEs stopped never
+sounds.
 
 And the fatigue alerts (FatigueToPhone): a score >= 60 is an audible tier-2 EVENT and the drowsy sound for 3 s on the
-leased phone (buzzer gated) or on the buzzer without a lease; 40-59 is a silent EVENT; the clip flags; the RESUME
+phone (buzzer gated) or on the buzzer when the phone cannot play; 40-59 is a silent EVENT; the clip flags; the RESUME
 replay of the fatigue EVENT with its seq."""
 
 from __future__ import annotations
@@ -52,8 +53,9 @@ class SoundState(ctypes.Structure):   # alert_sounds_t
 
 
 class Run:
-    """One stream through engine -> alert_sounds -> ble_link -> phone 1 (lease renewed every 1 s, every routed ALERT
-    acknowledged as playing ack_ms after it was sent).  flags: the phone's STATE flags (without CAN_PLAY: no lease).
+    """One stream through engine -> alert_sounds -> ble_link -> phone 1 (a STATE every 1 s, every routed ALERT
+    acknowledged as playing ack_ms after it was sent).  flags: the phone's STATE flags (without CAN_PLAY: it cannot play,
+    nothing is routed to it).
     link_ctx: the phone's STATEs carry the stream's speed, the phone stops sending them after states_until_s, and the
     engine's speed and phone_live come from the link (ble_link_context, ble_link_phone_live) as in main.cpp."""
 
@@ -220,8 +222,8 @@ class EngineToPhone(LinkCase):
         return t0, a, stops[0][0], stops[0][1]
 
     def test_no_face_at_known_speed_goes_to_the_phone(self):
-        """face_gone_60_known_80: one audible EVENT 5 and one ALERT sound 6 at 4 s, routed and never joined (the buzzer
-        gated throughout), ALERT_STOP(0) once the face has been back 1 s; no D4, no stand-down."""
+        """face_gone_60_known_80: one audible EVENT 5 and one ALERT sound 6 at 4 s, routed (the buzzer gated
+        throughout), ALERT_STOP(0) once the face has been back 1 s; no D4, no stand-down."""
         for typed in (0, 1):
             with self.subTest(typed=typed):
                 run = Run(self.fw, "face_gone_60_known_80", typed)
@@ -246,15 +248,16 @@ class EngineToPhone(LinkCase):
         self.assertAlmostEqual(t_stop / 1000.0 - (75.0 + 10.0), 3.0, delta=0.15)
         self.assertEqual(run.frames("ALERT_FALLBACK"), [])
 
-    def test_a_joined_glance_warning_hands_over_with_the_buzzer_silent(self):
-        """glance_then_gone: the glance alert is joined by the buzzer after 3 s (cause 4); when the face has been out of
-        view 4 s it is superseded by the no-face alert, gated, with no new join."""
+    def test_glance_then_no_face_with_the_buzzer_silent(self):
+        """glance_then_gone: the glance alert plays on the phone alone (never joined); when the face has been out of view
+        4 s it is superseded by the no-face alert, gated too: the buzzer never sounds."""
         run = Run(self.fw, "glance_then_gone")
         seq = run.alert_frames()
         glance = [f for t, n, f in seq if n == "ALERT" and f["sound"] == GLANCE]
         self.assertTrue(glance)
-        self.assertEqual([f["cause"] for f in run.frames("ALERT_FALLBACK")], [4])
-        self.assertEqual([f["alert_id"] for f in run.frames("ALERT_FALLBACK")], [glance[0]["alert_id"]])
+        self.assertEqual(glance[0]["route"], 1)
+        self.assertEqual(run.frames("ALERT_FALLBACK"), [])
+        self.assertTrue(all(gate == 1 for _, cont, gate in run.buzzer if cont != BUZ_NONE))
         t0, a, _, _ = self.no_face_alert(run)
         g_stops = [(t, f["reason"]) for t, n, f in seq if n == "ALERT_STOP" and f["alert_id"] == glance[0]["alert_id"]]
         self.assertEqual(g_stops, [(t0, 1)])                                           # superseded by the no-face alert
@@ -263,7 +266,7 @@ class EngineToPhone(LinkCase):
 
     def test_slump_escalates_to_a_wake_alert(self):
         """slump_quick_drop: the no-face alert at 4 s, then at 9 s UNRESPONSIVE no_return (EVENT detail 1, audible) and a
-        wake alert, on the buzzer as every critical."""
+        wake alert, routed to the phone like every alert: the buzzer silent while the phone plays it."""
         run = Run(self.fw, "slump_quick_drop")
         t0, a, t_stop, stop = self.no_face_alert(run)
         self.assertEqual(stop["reason"], 1)                                            # superseded by the critical
@@ -272,7 +275,10 @@ class EngineToPhone(LinkCase):
         wake = [(t, f) for t, n, f in run.alert_frames() if n == "ALERT" and f["sound"] == WAKE]
         self.assertEqual(wake[0][0], d4[0]["t_ms"])
         self.assertAlmostEqual((wake[0][0] - t0) / 1000.0, 5.0, delta=0.15)
-        self.assertTrue(all(gate == 0 for ms, cont, gate in run.buzzer if ms >= wake[0][0] and cont != BUZ_NONE))
+        self.assertEqual((wake[0][1]["tier"], wake[0][1]["route"]), (3, 1))
+        self.assertTrue(all(gate == 1 for ms, cont, gate in run.buzzer if ms >= wake[0][0] and cont != BUZ_NONE))
+        self.assertIn(1, [gate for ms, cont, gate in run.buzzer if ms >= wake[0][0] and cont != BUZ_NONE])
+        self.assertEqual(run.frames("ALERT_FALLBACK"), [])
 
     def test_slump_after_the_phone_stopped_never_sounds(self):
         """slump_phone_stopped through the link as main.cpp wires it: the phone's STATEs (80 km/h) stop and a slump
@@ -301,7 +307,7 @@ class FatigueToPhone(LinkCase):
     (the score stays in 40-59) through alert_sounds and the link.
 
     >= 60 (FATIGUE_DROWSY, tier 2): an audible EVENT 6, and the drowsy sound for alerts.warning_beeps_s (3 s) - on the
-    phone while it holds the audio lease (ALERT sound 2 route 1, the buzzer gated), on the buzzer without one.
+    connected phone (ALERT sound 2 route 1, the buzzer gated), on the buzzer when the phone says it cannot play.
     40-59 (FATIGUE_EARLY, tier 1): logged on purpose and silent - an EVENT 8 that is not audible, never an ALERT, never
     the buzzer.  Every EVENT has a seq; a RESUME after a reconnect re-sends it exactly once with that seq (the phone's
     store-once is tested in the app: src/dashcam/__tests__/store.test.ts, __e2e__/events.e2e.ts)."""
@@ -315,12 +321,9 @@ class FatigueToPhone(LinkCase):
         self.assertLess(early[0]["t_ms"], drowsy[0]["t_ms"])
         return drowsy[0]
 
-    def test_drowsy_warning_goes_to_the_leased_phone(self):
-        """The phone confirms ACK_MS after the ALERT.  (The warning lasts warning_beeps_s = 3 s and a confirmed tier-2
-        alert still active 3 s after its confirm brings the buzzer in, ALERT_FALLBACK cause 4: the stop frame must come
-        before confirm + 3 s, i.e. within the acknowledgement's round trip of the 3 s.  At 15 fps here it does; with a
-        frame period longer than the round trip (e.g. 4.4 fps and a 100-ms round trip) the buzzer joins for the rest of
-        that frame, by at most one frame period.)"""
+    def test_drowsy_warning_goes_to_the_phone(self):
+        """The phone confirms ACK_MS after the ALERT and plays the whole 3-s warning; the buzzer stays gated throughout
+        (a confirmed warning is never joined) and no ALERT_FALLBACK goes out."""
         beeps_ms = int(DmsConfig().alerts.warning_beeps_s * 1000)
         for typed in (0, 1):
             with self.subTest(typed=typed):
@@ -342,9 +345,9 @@ class FatigueToPhone(LinkCase):
                 self.assertEqual(off[0] - ev["t_ms"], beeps_ms)
                 self.no_chime_alerts(run)
 
-    def test_drowsy_warning_without_a_lease_plays_on_the_buzzer(self):
+    def test_drowsy_warning_when_the_phone_cannot_play_plays_on_the_buzzer(self):
         beeps_ms = int(DmsConfig().alerts.warning_beeps_s * 1000)
-        run = Run(self.fw, "drowsy_blinking_15fps", typed=1, flags=DRIVE)      # connected, cannot play: no lease
+        run = Run(self.fw, "drowsy_blinking_15fps", typed=1, flags=DRIVE)      # connected, its STATE says it cannot play
         ev = self.drowsy_event(run)
         self.assertEqual(ev["tier_aud"], 0x82)
         self.assertEqual([(f["sound"], f["route"]) for f in run.frames("ALERT")], [(DROWSY, 0)])   # told, not asked to play

@@ -104,16 +104,19 @@ class Simulator(unittest.TestCase):
         self.assertNotIn("PLAY cont 1 0", run(lines + ["T 5749"], "--boot-id", "9e3779b9"))
         self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=1), new)
         self.assertIn("PLAY cont 1 0", new)
-        # acknowledged: silent, then the buzzer joins 3 s after the confirm
+        # acknowledged: the buzzer stays silent while the phone keeps sending (never joined) ...
         ack = "RX 1 " + frame("ALERT_ACK", alert_id=alert["alert_id"], outcome=1)
-        steps = [ack] + [f"T {5000 + 900 * k}" for k in range(1, 4)] + ["RX 1 " + STATE, "T 7999", "T 8000"]
-        new = after(out, lines + steps[:-1], steps[-1:], "--boot-id", "9e3779b9")
-        self.assertNotIn("PLAY cont 1 0", run(lines + steps[:-1], "--boot-id", "9e3779b9"))
-        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=4), new)
+        steps = [ack] + [s for k in range(1, 12) for s in (f"T {5000 + 900 * k}", "RX 1 " + STATE)] + ["T 17900"]   # last STATE 14900
+        held = run(lines + steps, "--boot-id", "9e3779b9")
+        self.assertNotIn("PLAY cont 1 0", held)
+        self.assertNotIn("ALERT_FALLBACK", [n for n, _ in tx(held, 1)])
+        # ... and takes it once the phone has sent nothing for more than 3 s (the quiet guard, cause 3)
+        new = after(held, lines + steps, ["T 17901"], "--boot-id", "9e3779b9")
+        self.assertIn("TX 1 " + frame("ALERT_FALLBACK", alert_id=alert["alert_id"], cause=3), new)
         self.assertIn("PLAY cont 1 0", new)
 
     def test_no_face_alert(self):
-        """SND 6: routed to a live phone with the buzzer silent and never joined; the buzzer plays it only after a
+        """SND 6: routed to a live phone with the buzzer silent; the buzzer plays it only after a
         can't-play fallback (PLAY cont 6 0); a disconnect stops it on both outputs; with no phone it never plays."""
         lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 6 2 0"]
         out = run(lines, "--boot-id", "9e3779b9")
@@ -137,12 +140,27 @@ class Simulator(unittest.TestCase):
         self.assertFalse([l for l in alone if l.startswith(("PLAY", "TX"))])
 
     def test_critical_and_mute(self):
-        lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "SND 3 3 2", "MUTE 1", "MUTE 0", "SNDOFF"]
+        """A critical alert is routed like any other: the buzzer waits up to 400 ms for the phone, then plays it (here no
+        ALERT_ACK); a level step on the buzzer; mute stops it; unmuting starts a new alert, routed again; a phone that
+        acknowledges in time and keeps sending STATE plays it alone."""
+        lines = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "T 399", "T 400", "SND 3 3 2", "MUTE 1",
+                 "MUTE 0", "T 799", "T 800", "SNDOFF"]
         out = run(lines, "--boot-id", "9e3779b9")
         plays = [l for l in out if l.startswith(("PLAY", "STOP"))]
         self.assertEqual(plays, ["PLAY cont 3 0", "PLAY cont 3 2", "STOP", "PLAY cont 3 2", "STOP"])
-        stops = [f["reason"] for n, f in tx(out, 1) if n == "ALERT_STOP"]
-        self.assertEqual(stops, [2, 0])
+        self.assertFalse([l for l in run(lines[:6], "--boot-id", "9e3779b9") if l.startswith("PLAY")])   # waits for the phone
+        self.assertFalse([l for l in run(lines[:10], "--boot-id", "9e3779b9")[len(run(lines[:9], "--boot-id", "9e3779b9")):]
+                          if l.startswith("PLAY")])                               # unmuted: routed again, silent
+        alerts = [f for n, f in tx(out, 1) if n == "ALERT"]
+        self.assertEqual([(f["route"], f["tier"]) for f in alerts[:1]], [(1, 3)])
+        self.assertEqual([f["cause"] for n, f in tx(out, 1) if n == "ALERT_FALLBACK"], [1, 1])   # 400 ms, before and after the mute
+        self.assertEqual([f["reason"] for n, f in tx(out, 1) if n == "ALERT_STOP"], [2, 0])
+        aid = alerts[0]["alert_id"]
+        ok = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "SND 3 3 0", "T 100",
+              "RX 1 " + frame("ALERT_ACK", alert_id=aid, outcome=1)] + [s for k in range(1, 20) for s in (f"T {450 * k}", "RX 1 " + STATE)]
+        played = run(ok, "--boot-id", "9e3779b9")
+        self.assertFalse([l for l in played if l.startswith("PLAY cont")])
+        self.assertEqual([n for n, _ in tx(played, 1) if n == "ALERT_FALLBACK"], [])
 
     def test_one_shot_fallback(self):
         steps = ["T 0", "C 1 1 1", "RX 1 " + HELLO_CMD, "RX 1 " + STATE, "ONCE 5", "T 749"]

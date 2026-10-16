@@ -823,8 +823,8 @@ void ble_gatt_stats_json(char *buf, size_t cap)
         links = conn_count();
         unlock();
     }
-    snprintf(buf, cap, "\"state\":\"%s\",\"bonds\":%d,\"links\":%d,\"lease\":%d,\"window_open\":%d", STATE_TXT[s_state], s_bond_count, links,
-             st.lease, st.window_open);
+    snprintf(buf, cap, "\"state\":\"%s\",\"bonds\":%d,\"links\":%d,\"target\":%d,\"window_open\":%d", STATE_TXT[s_state], s_bond_count, links,
+             st.target, st.window_open);
 }
 
 void ble_gatt_status_json(char *buf, size_t cap)
@@ -844,11 +844,11 @@ void ble_gatt_status_json(char *buf, size_t cap)
 #define OUT(...) do { if (o < cap) o += (size_t)snprintf(buf + o, cap - o, __VA_ARGS__); } while (0)
     OUT("{\"ble\":{\"state\":\"%s\",\"reason\":\"%s\",\"name\":\"%s\",\"addr\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"boot_id\":\"%08x\","
         "\"bonds\":%d,\"window_open\":%d,\"window_left_s\":%u,\"claim\":%d,\"ack_ms\":%u,\"heap_internal_before\":%u,\"heap_internal_after\":%u,"
-        "\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"lease\":%d,\"gate\":%d,\"links\":[",
+        "\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
         (unsigned)s_cfg.boot_id, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000),
         st.claim >= 0 && st.claim < BLE_LINK_MAX_LINKS && li[st.claim].used ? (int)li[st.claim].conn : -1, (unsigned)s_cfg.ack_ms,
-        (unsigned)s_heap_before, (unsigned)s_heap_after, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.lease,
+        (unsigned)s_heap_before, (unsigned)s_heap_after, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);
     int first = 1;
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
@@ -861,9 +861,9 @@ void ble_gatt_status_json(char *buf, size_t cap)
         gconn_t *c = conn_slot(li[i].conn, false);
         if (c) mtu = c->mtu;
         unlock();
-        OUT("%s{\"conn\":%u,\"authorized\":%d,\"synced\":%d,\"primary\":%d,\"lease\":%d,\"state_age_ms\":%d,\"state_flags\":%u,\"unacked\":%u,"
+        OUT("%s{\"conn\":%u,\"authorized\":%d,\"synced\":%d,\"primary\":%d,\"target\":%d,\"state_age_ms\":%d,\"state_flags\":%u,\"unacked\":%u,"
             "\"queued\":%u,\"encrypted\":%d,\"bonded\":%d,\"interval_ms\":%.2f,\"latency\":%u,\"timeout_ms\":%u,\"mtu\":%u}",
-            first ? "" : ",", li[i].conn, li[i].authorized, li[i].synced, li[i].primary, li[i].lease,
+            first ? "" : ",", li[i].conn, li[i].authorized, li[i].synced, li[i].primary, li[i].target,
             li[i].state_age_ms == 0xFFFFFFFFu ? -1 : (int)li[i].state_age_ms, li[i].state_flags, (unsigned)li[i].unacked, (unsigned)li[i].queued,
             have ? d.sec_state.encrypted : 0, have ? d.sec_state.bonded : 0, have ? d.conn_itvl * 1.25 : 0.0, have ? d.conn_latency : 0,
             have ? d.supervision_timeout * 10u : 0u, mtu);
@@ -871,13 +871,13 @@ void ble_gatt_status_json(char *buf, size_t cap)
     }
     OUT("],\"counters\":{\"rx_frames\":%u,\"rx_bad\":%u,\"rx_unauthorized\":%u,\"rx_ack_ignored\":%u,\"cmd_ignored\":%u,\"tx_frames\":%u,"
         "\"tx_retries\":%u,\"tx_dropped\":%u,\"notify_failed\":%u,\"events\":%u,\"event_skips\":%u,\"alerts\":%u,\"alerts_routed\":%u,"
-        "\"alerts_confirmed\":%u,\"fallback_no_ack\":%u,\"fallback_cannot\":%u,\"fallback_lease\":%u,\"buzzer_joined\":%u,\"terminated\":%u,"
+        "\"alerts_confirmed\":%u,\"fallback_no_ack\":%u,\"fallback_cannot\":%u,\"fallback_lost\":%u,\"fallback_quiet\":%u,\"terminated\":%u,"
         "\"bonds_refused\":%u,\"identify_busy\":%u,\"queue_drops\":%u},\"ack_latency\":{\"n\":%u,\"min_ms\":%u,\"max_ms\":%u,\"sum_ms\":%u,\"mean_ms\":%u,"
         "\"late\":%u,\"late_max_ms\":%u,\"no_ack\":%u}}}",
         (unsigned)st.rx_frames, (unsigned)st.rx_bad, (unsigned)st.rx_unauthorized, (unsigned)st.rx_ack_ignored, (unsigned)st.cmd_ignored,
         (unsigned)st.tx_frames, (unsigned)st.tx_retries, (unsigned)st.tx_dropped, (unsigned)s_notify_fail, (unsigned)st.events,
         (unsigned)st.event_skips, (unsigned)st.alerts, (unsigned)st.alerts_routed, (unsigned)st.alerts_confirmed, (unsigned)st.fallbacks[1],
-        (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallbacks[4], (unsigned)st.terminated, (unsigned)st.bonds_refused,
+        (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallback_quiet, (unsigned)st.terminated, (unsigned)st.bonds_refused,
         (unsigned)st.identify_busy, (unsigned)s_queue_drops, (unsigned)st.ack_n, (unsigned)st.ack_min_ms, (unsigned)st.ack_max_ms, (unsigned)st.ack_sum_ms,
         (unsigned)(st.ack_n ? st.ack_sum_ms / st.ack_n : 0u), (unsigned)st.ack_late, (unsigned)st.ack_late_max_ms,
         (unsigned)st.fallbacks[BLE_FB_NO_ACK]);

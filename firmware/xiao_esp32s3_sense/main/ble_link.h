@@ -1,6 +1,6 @@
 /* DashPal BLE link logic (docs/BLE_PROTOCOL.md sections 2, 3 and 5): the phone links and their
- * authorization timers, the pairing window and its setup claim, the primary link and the audio lease, alert routing
- * (the buzzer gate, held one-shots, tier-3 always on the buzzer, the tier-2 join after 3 s, episode
+ * authorization timers, the pairing window and its setup claim, the primary link and the routing target, alert routing
+ * (every tier routed to the connected phone, the buzzer gate, held one-shots, the quiet guard, episode
  * stickiness, buzzer_too), per-alert identity and acknowledgement deadlines, the event ring with
  * hello / RESUME replay, the TX queues (alerts / status / echo before events, kept until NimBLE takes
  * them), STATUS cadence, the engine context (speed, local time) and the clock offset.
@@ -35,10 +35,13 @@ extern "C" {
 #define BLE_CLAIM_MS 180000u          /* the setup claim lasts this long after its holder's last IDENTIFY 0x01 */
 #define BLE_RESUME_WAIT_MS 2000u      /* after a hello, events wait this long for RESUME, then the whole ring goes */
 #define BLE_STATE_FRESH_MS 10000u     /* a STATE younger than this: primary candidate, speed context, periodic STATUS */
-#define BLE_JOIN_MS 3000u             /* a confirmed tier-2 alert still active this long: the buzzer joins */
 #define BLE_ONCE_KEEP_MS 3000u        /* a confirmed one-shot still honours ALERT_ACK(0) this long */
 #define BLE_STATUS_PERIOD_MS 2000u
 #define BLE_STATUS_ALERT_PERIOD_MS 1000u
+#define BLE_STATUS_ROUTED_PERIOD_MS 500u   /* STATUS to a link any alert is routed to, whatever the age of its STATE */
+#define BLE_PHONE_QUIET_MS 3000u      /* a confirmed continuous alert (not sound 6) whose link sent nothing for longer: the buzzer */
+#define BLE_PHONE_QUIET_CRIT_MS 1500u /* ... for a critical (tier 3); the phone sends STATE every 450 ms while it sounds one */
+#define BLE_ACK_CRIT_MS 400u          /* a critical alert's ALERT_ACK deadline: min(ack_ms, this) */
 #define BLE_PAIRED_CHIME_MS 10000u    /* COMMAND 5 plays the paired chime unless it played this recently */
 #define BLE_PING_BURST_MS 2000u       /* TIME_PINGs this close belong to one burst (the best offset wins) */
 #define BLE_ACK_MS_DEFAULT 750u
@@ -47,7 +50,7 @@ extern "C" {
 #define BLE_ACK_LATE_KEEP 4u          /* no-ACK fallbacks remembered to time a late ALERT_ACK (stats only) */
 
 /* ALERT sound codes (the phone's sounds).  6 no face: the driver not visible while the phone reports the car moving;
- * long by nature, so never joined by the buzzer, and with no live phone silent on both outputs. */
+ * silent on both outputs with no live phone, and the quiet guard does not apply to it. */
 enum { BLE_SOUND_NONE = 0, BLE_SOUND_GLANCE = 1, BLE_SOUND_DROWSY = 2, BLE_SOUND_WAKE = 3, BLE_SOUND_PHONE = 4, BLE_SOUND_CHIME = 5,
        BLE_SOUND_NO_FACE = 6 };
 
@@ -69,7 +72,7 @@ enum { BLE_STATE_BOOTING = 0, BLE_STATE_NO_FACE, BLE_STATE_CALIBRATING, BLE_STAT
 #define BLE_ST_SPEED_VALID 0x08
 /* ALERT_STOP reasons, ALERT_FALLBACK causes */
 enum { BLE_STOP_CLEARED = 0, BLE_STOP_SUPERSEDED = 1, BLE_STOP_MUTED = 2 };
-enum { BLE_FB_NO_ACK = 1, BLE_FB_CANNOT = 2, BLE_FB_LEASE = 3, BLE_FB_JOIN = 4 };
+enum { BLE_FB_NO_ACK = 1, BLE_FB_CANNOT = 2, BLE_FB_LOST = 3, BLE_FB_JOIN = 4 /* reserved: never sent */ };
 /* COMMAND ops */
 enum { BLE_OP_IDENTIFY = 1, BLE_OP_RECALIBRATE, BLE_OP_PAIR_WINDOW, BLE_OP_FORGET, BLE_OP_PAIR_CONFIRM, BLE_OP_TEST_SOUND, BLE_OP_HELLO };
 /* EVENT detail codes */
@@ -79,7 +82,7 @@ enum { BLE_DETAIL_NONE = 0, BLE_DETAIL_NO_RETURN = 1, BLE_DETAIL_EYES_CLOSED = 2
 /* What the core asks of the device (the callback's what). */
 typedef enum {
     BLE_DO_GATE = 1,         /* arg 1: the buzzer's continuous sound is routed to the phone (silent), 0: audible */
-    BLE_DO_PLAY_ONCE,        /* arg = the one-shot's buzzer sound: play it on the buzzer now (no lease, or a fallback) */
+    BLE_DO_PLAY_ONCE,        /* arg = the one-shot's buzzer sound: play it on the buzzer now (no routing target, or a fallback) */
     BLE_DO_PAIRED_CHIME,     /* a new bond (or COMMAND 5): the paired chime + LED */
     BLE_DO_IDENTIFY,         /* an accepted IDENTIFY 0x01 or COMMAND 1: the identify melody + LED, ~3 s */
     BLE_DO_TEST_SOUND,       /* COMMAND 6: arg = ALERT sound code 1-5, on the buzzer */
@@ -118,10 +121,10 @@ typedef struct {
 typedef struct {
     uint32_t rx_frames, rx_bad, rx_unauthorized, rx_ack_ignored, cmd_ignored;
     uint32_t tx_frames, tx_retries, tx_dropped, events, event_skips;
-    uint32_t alerts, alerts_routed, alerts_confirmed, fallbacks[5];   /* fallbacks[cause] */
+    uint32_t alerts, alerts_routed, alerts_confirmed, fallbacks[5];   /* fallbacks[cause]; [4] stays 0 (cause 4 is never sent) */
     uint32_t terminated, bonds_refused;
     int primary;               /* link index, -1 none */
-    int lease;                 /* 1: the primary holds a valid lease */
+    int target;                /* 1: an alert would be routed to the primary now */
     int gate;                  /* 1: the continuous sound is on the phone (buzzer silent) */
     int window_open;
     uint32_t window_left_ms;
@@ -135,12 +138,13 @@ typedef struct {
     uint32_t ack_late, ack_late_max_ms;
     uint32_t identify_busy;    /* IDENTIFY writes refused because another link holds the setup claim */
     int claim;                 /* the link index holding a live setup claim, -1 none */
+    uint32_t fallback_quiet;   /* cause-3 fallbacks for a phone that went quiet (counted in fallbacks[3] too) */
 } ble_link_stats_t;
 
 typedef struct {
     int used;
     uint16_t conn;
-    int authorized, synced, primary, lease;
+    int authorized, synced, primary, target;   /* target: this link is the routing target */
     uint32_t state_age_ms;      /* 0xFFFFFFFF: no STATE yet */
     uint8_t state_flags;
     uint32_t unacked;           /* events the phone has not acknowledged (next_seq - its ack_seq) */
@@ -157,8 +161,10 @@ void ble_link_init(ble_link_t *L, const ble_link_config_t *cfg, ble_link_cb_t cb
  * alerts_play_once): the continuous sound's ALERT code (0 none), tier (2-3) and critical level, and the
  * one-shots.  One-shots the buzzer must play now go out through BLE_DO_PLAY_ONCE; the ones held for the
  * phone are not played.  Returns the gate (1 = the continuous sound must stay silent on the buzzer).
+ * Every alert, tier 1 to 3, goes to the routing target (route 1) and the buzzer stays silent while the phone has it
+ * (docs/BLE_PROTOCOL.md section 5, "Alert routing").
  * BLE_SOUND_NO_FACE sounds only while a phone is live (the primary link, its last STATE within its TTL):
- * otherwise no ALERT goes out and the gate holds the buzzer silent; it is never joined by the buzzer. */
+ * otherwise no ALERT goes out and the gate holds the buzzer silent. */
 int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound, uint8_t cont_tier, uint8_t level, const ble_once_t *once,
                       int n_once);
 /* An engine event (seq assigned here); returns its seq. */
@@ -195,8 +201,8 @@ int ble_link_holds_claim(const ble_link_t *L, uint32_t now, uint16_t conn);
 int ble_link_claim_conn(const ble_link_t *L, uint32_t now, uint16_t *conn);
 /* A write to RX: decoded, dispatched; dropped and counted unless conn is authorized. */
 void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *buf, size_t len);
-/* Timers (call at least every 50 ms): window expiry, authorization timeouts, RESUME waits, deadlines,
- * primary / lease, STATUS cadence. */
+/* Timers (call at least every 50 ms): window expiry, authorization timeouts, RESUME waits, deadlines, the quiet
+ * guard, primary / routing target, STATUS cadence. */
 void ble_link_tick(ble_link_t *L, uint32_t now);
 
 /* Pairing window */
