@@ -879,7 +879,7 @@ void ble_gatt_label_json(char *buf, size_t cap)
                            "\"cmd\":\"ble label\"}");
         return;
     }
-    if (ble_label_read(blk) != ESP_OK || !ble_auth_label_parse(blk, S)) snprintf(buf, cap, "{\"error\":\"no pairing code\",\"hint\":\"ble keygen confirm\"}");
+    if (ble_label_read(blk) != ESP_OK || !ble_auth_label_parse(blk, S)) snprintf(buf, cap, "{\"error\":\"no pairing code\",\"hint\":\"ble keygen confirm\",\"cmd\":\"ble label\"}");
     else label_out(S, buf, cap);
     bc_wipe(blk, sizeof blk);
     bc_wipe(S, sizeof S);
