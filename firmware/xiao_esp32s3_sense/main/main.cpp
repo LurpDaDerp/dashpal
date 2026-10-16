@@ -9,9 +9,9 @@
  * (landmark head pose, eyes, mouth, face signature) -> dms_core (road-centre calibration, zones,
  * distraction D1-D4, drowsiness F1-F4, fatigue score, alert tiers) -> KY-012 buzzer + on-board LED /
  * logs and event clips on the on-board flash (no microSD card) / USB-serial JSON and file /
- * settings commands / the Bluetooth link to the RoadWise phone app (ble_gatt.h: the phone plays alerts while
- * it holds the audio lease and acknowledges them, gets every event, and sends GPS speed and local time for
- * the engine's context).  The USB console also carries the human-readable progress log: numbered boot
+ * settings commands / the Bluetooth link to the RoadWise phone app (ble_gatt.h: the link routes every alert to
+ * the connected phone, which acknowledges each one and plays it, the buzzer being the fallback; the phone gets every
+ * event and sends GPS speed and local time for the engine's context).  The USB console also carries the human-readable progress log: numbered boot
  * steps, state changes, a status line every APP_STATUS_LOG_S and stall reports (status_log.h; "log"
  * replays it).  Board setup and wiring: ../README.md. */
 #include <inttypes.h>
@@ -89,9 +89,9 @@ static void log_heap(const char *when)
 }
 
 /* ---------------------------------------------------------------- sounds */
-/* Every buzzer sound change goes through here, so the Bluetooth link sees it first: it may route the
- * continuous sound to the phone (the gate is set before the buzzer hears of a new sound) and hold an
- * advisory for it; an ending sound is cleared on the buzzer first, so opening the gate cannot let the
+/* Every buzzer sound change goes through here, so the Bluetooth link sees it first: it routes every alert to
+ * the connected phone, which acknowledges it (the gate is set before the buzzer hears of a new sound, and a
+ * one-shot advisory is held for the phone); an ending sound is cleared on the buzzer first, so opening the gate cannot let the
  * last of its rhythm sound there; whatever must sound on the buzzer now is queued to it.  route = 0 (HIL / replay
  * frames, monitoring paused): nothing goes to the phone, an alert it showed is stopped, the buzzer
  * plays as before.  phone / tier / level: the phone's sound code, the alert tier and the critical step. */
@@ -606,7 +606,7 @@ static void finish_frame(frame_t *f, finish_state_t *st)
 
     /* No vehicle sensors: the phone's GPS speed and local time over Bluetooth while it sends them
      * (ble_link.h: unknown = NaN, the engine's camera-only policy); never inferred from a face.  phone_live: 1 while
-     * the phone's STATEs are within their lease, else 0 (the no-face rules sound nothing without it).  A HIL
+     * the phone's STATEs are within their TTL, else 0 (the no-face rules sound nothing without it).  A HIL
      * dataset replay runs on unknowns only (it must match its host twin). */
     const bool live_frame = !f->is_hil && f->fb == f->cam;   /* not a HIL / "replay on" frame */
     memset(&ctx, 0, sizeof ctx);
