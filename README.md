@@ -44,7 +44,11 @@ local time come only from a linked phone.
 
 **→ Hardware installation and flashing: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md).**
 Only the Sense board with its camera and USB power/data cable are needed. Models, settings, logs
-and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`.
+and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`;
+it is firmware 3.3 (Bluetooth link v1, with Bluetooth bonding) until 3.4 passes its hardware gate
+([`docs/HARDWARE_VALIDATION.md`](docs/HARDWARE_VALIDATION.md) section 1), and a RoadWise app that
+speaks link v2 cannot connect to it. To run 3.4 now, build and flash it from source (board README
+section 11).
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
 **Frame rate (firmware 3.4): about 20 frames per second with a face tracked, estimated and not

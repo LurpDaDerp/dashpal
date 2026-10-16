@@ -73,6 +73,11 @@ partition (the int8 detector, the compact face, eye and gaze models).  It ends b
 partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
 
+**The images in `../release/` (and the browser installer) are firmware 3.3**, with the Bluetooth link
+v1 and Bluetooth bonding, until 3.4 passes its hardware gate (`docs/HARDWARE_VALIDATION.md`
+section 1); a RoadWise app that speaks link v2 cannot connect to them. To run 3.4, the firmware this
+README describes, build and flash it from source (section 11).
+
 **Option A — browser (Chrome or Edge, no install).**  From this repository's `firmware` folder run
 `python -m http.server 8000`, open <http://localhost:8000/webflash/>, plug the board in, click
 *Install* and pick its port.
@@ -96,7 +101,8 @@ then press **RESET**.  On Windows, if no COM port appears, install Espressif's U
 The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, run `python tools/dms_device.py monitor` (or open the USB console at 115200 baud and
 type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
-`boot complete`) under the firmware banner `dms-core 3.4 (...)`, a
+`boot complete`) under the firmware banner (`dms-core 3.3 (...)` from the release images,
+`dms-core 3.4 (...)` from a build of this source), a
 `{"ready":1,...}` line appears after the buzzer's boot blip, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays every alert sound in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
