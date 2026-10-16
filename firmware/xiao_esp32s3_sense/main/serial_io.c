@@ -108,9 +108,9 @@ static void reader_task(void *arg)
             /* the Bluetooth link (ble_gatt.h): here, so it works while the pipeline is halted */
             const char *arg = line[3] ? line + 4 : "";
             if (!*arg) {
-                char *js = (char *)heap_caps_malloc(2048, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                char *js = (char *)heap_caps_malloc(3072, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);   /* the longest status is about 2.2 KB */
                 if (js) {
-                    ble_gatt_status_json(js, 2048);
+                    ble_gatt_status_json(js, 3072);
                     printf("%s\n", js);
                     heap_caps_free(js);
                 } else {

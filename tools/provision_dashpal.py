@@ -3,7 +3,9 @@
 
 Over the board's USB console (firmware 3.4, Bluetooth running, no phone paired):
 
-  1. `ble`: Bluetooth must be running and no phone paired (a board with phones is never touched);
+  1. `ble`: Bluetooth must be running and no phone paired (a board with phones is never touched); then, before anything
+     is burned, the link domain must be known (the firmware's `link_domain` or --domain, and the two must agree) and a
+     test label must render and decode back to its link (segno, zxing-cpp and Pillow present and working);
   2. `ble keygen confirm` (skipped with --print-only): burns a fresh code from the board's hardware random number generator
      into eFuse BLOCK_USR_DATA once and write-protects it - IRREVERSIBLE; "block not blank" (a board with a code already)
      goes on to step 3;
@@ -26,6 +28,7 @@ Needs pyserial, segno, zxing-cpp and Pillow (pip install pyserial segno zxing-cp
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -169,6 +172,18 @@ def decode_png(img) -> list[str]:
     return [r.text for r in zxingcpp.read_barcodes(img)]
 
 
+def check_rendering(link: str) -> None:
+    """segno, zxing-cpp and Pillow are present and a label for link renders and decodes back to it: before anything burns"""
+    missing = [pip for mod, pip in (("segno", "segno"), ("zxingcpp", "zxing-cpp"), ("PIL", "pillow"))
+               if importlib.util.find_spec(mod) is None]
+    if missing:
+        raise ProvisionError(f"missing {', '.join(missing)} (pip install {' '.join(missing)}): nothing burned")
+    matrix = qr_matrix(link)
+    name, code = "DashPal-0000", "-".join(["0000"] * 7)
+    if decode_png(render_png(matrix, name, code, layout(matrix, name, code))) != [link]:
+        raise ProvisionError("a test label does not decode to its link (check segno, zxing-cpp and Pillow): nothing burned")
+
+
 # ---- the run ----------------------------------------------------------------------------------------
 def provision(transport, out_dir: Path, print_only: bool = False, domain: str | None = None, log=print) -> list[Path]:
     status = reply(transport, "ble", lambda o: "ble" in o)["ble"]
@@ -179,6 +194,13 @@ def provision(transport, out_dir: Path, print_only: bool = False, domain: str | 
     mac = status.get("addr", "").replace(":", "")
     if not re.fullmatch(r"[0-9a-f]{12}", mac):
         raise ProvisionError("the board did not report its Bluetooth address")
+    # everything that can fail without the code is checked before the burn: the link domain and the label rendering
+    fw_domain = status.get("link_domain") or None
+    if domain and fw_domain and domain != fw_domain:
+        raise ProvisionError(f"--domain {domain!r} is not the firmware's {fw_domain!r} (CONFIG_DMS_LINK_DOMAIN): nothing burned")
+    if not (domain or fw_domain):
+        raise ProvisionError("no link domain: this firmware was built without CONFIG_DMS_LINK_DOMAIN; pass --domain (nothing burned)")
+    check_rendering(build_link(domain or fw_domain, mac, "-".join(["0000"] * 7)))
     if not print_only:
         got = reply(transport, "ble keygen confirm", is_label_reply("ble keygen"), timeout=30)
         if got.get("error") == "block not blank":

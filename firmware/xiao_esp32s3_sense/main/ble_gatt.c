@@ -1029,14 +1029,17 @@ void ble_gatt_status_json(char *buf, size_t cap)
         }
         unlock();
     }
+    /* the label link's domain from the build (null: none), so tools/provision_dashpal.py can check it before it burns */
+    char domain[104] = "null";
+    if (CONFIG_DMS_LINK_DOMAIN[0]) snprintf(domain, sizeof domain, "\"%.100s\"", CONFIG_DMS_LINK_DOMAIN);
     size_t o = 0;
 #define OUT(...) do { if (o < cap) o += (size_t)snprintf(buf + o, cap - o, __VA_ARGS__); } while (0)
     OUT("{\"ble\":{\"state\":\"%s\",\"reason\":\"%s\",\"name\":\"%s\",\"addr\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"boot_id\":\"%08x\","
-        "\"keyed\":%d,\"phones\":%d,\"window_open\":%d,\"window_left_s\":%u,\"claim\":%d,\"ack_ms\":%u,\"heap_internal_before\":%u,"
+        "\"keyed\":%d,\"link_domain\":%s,\"phones\":%d,\"window_open\":%d,\"window_left_s\":%u,\"claim\":%d,\"ack_ms\":%u,\"heap_internal_before\":%u,"
         "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
         "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
-        (unsigned)s_cfg.boot_id, keyed, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000),
+        (unsigned)s_cfg.boot_id, keyed, domain, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000),
         st.claim >= 0 && st.claim < BLE_LINK_MAX_LINKS && li[st.claim].used ? (int)li[st.claim].conn : -1, (unsigned)s_cfg.ack_ms,
         (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);

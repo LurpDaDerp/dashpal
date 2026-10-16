@@ -29,11 +29,12 @@ class FakeBoard:
     """the console's answers to ble, ble keygen confirm and ble label, with frame lines before each"""
 
     def __init__(self, phones: int = 0, state: str = "running", keyed: bool = False, fw_domain: str | None = None,
-                 second_code: str | None = None) -> None:
+                 second_code: str | None = None, reports_domain: bool = True) -> None:
         from tests import dp_phone as dp
         self.dp = dp
         self.S = bytes(range(16, 32))
         self.phones, self.state, self.keyed, self.fw_domain, self.second_code = phones, state, keyed, fw_domain, second_code
+        self.reports_domain = reports_domain   # the ble status carries link_domain (False: a build without the field)
         self.sent: list[str] = []
         self.queue: list[str] = []
         self.labels = 0
@@ -62,6 +63,8 @@ class FakeBoard:
         self.queue.append("I (1234) ble: a log line")
         if line == "ble":
             ans = {"ble": {"state": self.state, "phones": self.phones, "keyed": int(self.keyed), "addr": ":".join(MAC[i:i + 2] for i in range(0, 12, 2))}}
+            if self.reports_domain:
+                ans["ble"]["link_domain"] = self.fw_domain
         elif line == "ble keygen confirm":
             if self.keyed:
                 ans = {"error": "block not blank", "cmd": "ble keygen", "write_protected": 1, "block": "a pairing code (see ble label)"}
@@ -142,12 +145,13 @@ class Provision(unittest.TestCase):
     def test_a_decode_mismatch_writes_nothing(self):
         board = FakeBoard()
         real = self.T.decode_png
-        self.T.decode_png = lambda img: ["https://pair.example.com/dashpal#d=000000000000&k=X"]
+        self.T.decode_png = lambda img: real(img) if "k=0000" in real(img)[0] else ["https://pair.example.com/dashpal#d=000000000000&k=X"]
         try:
             tmp, paths, err = self.run_tool(board, domain="pair.example.com")
         finally:
             self.T.decode_png = real
-        self.assertIn("does not decode", str(err))
+        self.assertIn("rendered QR code does not decode", str(err))                   # the board's label, after the test label
+        self.assertIn("ble keygen confirm", board.sent)
         self.assertEqual(list(tmp.iterdir()), [])
 
     def test_a_second_label_that_differs_writes_nothing(self):
@@ -161,12 +165,39 @@ class Provision(unittest.TestCase):
         _, paths, err = self.run_tool(board)
         self.assertIsNone(err)
         board = FakeBoard(fw_domain="pair.example.com")
-        _, _, err = self.run_tool(board, domain="other.example.com")               # a conflict
-        self.assertIn("differ", str(err))
+        _, _, err = self.run_tool(board, domain="other.example.com")               # a conflict: refused before the burn
+        self.assertIn("is not the firmware's", str(err))
+        self.assertEqual(board.sent, ["ble"])
         board = FakeBoard()
-        tmp, _, err = self.run_tool(board)                                          # none anywhere
+        tmp, _, err = self.run_tool(board)                                          # none anywhere: refused before the burn
         self.assertIn("no link domain", str(err))
+        self.assertEqual(board.sent, ["ble"])
         self.assertEqual(list(tmp.iterdir()), [])
+        board = FakeBoard(fw_domain="pair.example.com", reports_domain=False)       # a build whose status has no link_domain
+        _, _, err = self.run_tool(board)
+        self.assertIn("no link domain", str(err))
+        self.assertEqual(board.sent, ["ble"])
+        board = FakeBoard(fw_domain="pair.example.com", reports_domain=False)
+        _, _, err = self.run_tool(board, domain="other.example.com")               # its label still catches a conflict
+        self.assertIn("differ", str(err))
+
+    def test_rendering_is_checked_before_the_burn(self):
+        for broken in ("missing", "decode"):
+            with self.subTest(broken=broken):
+                board = FakeBoard()
+                real_find, real_decode = self.T.importlib.util.find_spec, self.T.decode_png
+                if broken == "missing":
+                    self.T.importlib.util.find_spec = lambda name, *a: None if name == "zxingcpp" else real_find(name, *a)
+                else:
+                    self.T.decode_png = lambda img: []
+                try:
+                    tmp, _, err = self.run_tool(board, domain="pair.example.com")
+                finally:
+                    self.T.importlib.util.find_spec, self.T.decode_png = real_find, real_decode
+                self.assertIn("nothing burned", str(err))
+                self.assertIn("zxing-cpp", str(err))
+                self.assertEqual(board.sent, ["ble"])
+                self.assertEqual(list(tmp.iterdir()), [])
 
     def test_qr_is_at_least_18_mm(self):
         m = self.T.qr_matrix(FakeBoard().link("a-rather-long-pairing-domain.example.com"))

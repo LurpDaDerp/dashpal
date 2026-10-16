@@ -644,7 +644,7 @@ requested. Inside it the alert may change sound, tier or level.
   sequence ends). 5 or more presses within 3 s of the first press = open the pairing window. 10 or
   more presses within 6 s of the first press = forget every phone, disconnect every phone, then open
   the pairing window. 2-4 presses = nothing. Holding 3 s recalibrates (and ends the sequence).
-- Console: `ble` (status JSON: keyed, phones paired, each link's auth state, the auth counters
+- Console: `ble` (status JSON: keyed, `link_domain`, phones paired, each link's auth state, the auth counters
   `auth_ok`, `auth_fail`, `pair_ok`, `seal_fail`, `rx_replay`, `rekey_ok`, `nimble_stack_free` (the
   NimBLE host task's stack high-water mark in bytes, -1 while it is not running); never the code), `ble pair`
   (open the window; beeps), `ble unpair` (forget every phone; beeps), `ble label` (the pairing code,
@@ -654,7 +654,9 @@ requested. Inside it the alert may change sound, tier or level.
   timed X25519 and a timed pairing answer through the worker: `{"ok":true,"x25519_ms":N,"pair_resp_ms":M}`),
   `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`). The console is the board's
   USB-C power port, so `ble pair` and `ble unpair` beep and `ble label` never prints while a phone is
-  paired. `tools/provision_dashpal.py` runs keygen and label and prints the labels.
+  paired. `tools/provision_dashpal.py` runs keygen and label and prints the labels; it reads `ble`'s
+  `link_domain` (the build's CONFIG_DMS_LINK_DOMAIN, null when empty) and checks the domain and its
+  label rendering before keygen.
 - Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500).
 
 ## 9. Host simulator

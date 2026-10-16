@@ -138,6 +138,11 @@ class Glue(unittest.TestCase):
         self.assertLess(st.index("lock();"), read_at)
         self.assertLess(read_at, st.index("unlock();"))                           # read under the lock
         self.assertIn('\\"nimble_stack_free\\":%d', st)
+        self.assertIn('\\"link_domain\\":%s', st)                                  # provision_dashpal.py checks it before the burn
+        self.assertIn('if (CONFIG_DMS_LINK_DOMAIN[0]) snprintf(domain, sizeof domain, "\\"%.100s\\"", CONFIG_DMS_LINK_DOMAIN);', st)
+        ser = read("serial_io.c")
+        self.assertIn("heap_caps_malloc(3072, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);", ser)
+        self.assertIn("ble_gatt_status_json(js, 3072);", ser)
         hv = (ROOT / "docs/HARDWARE_VALIDATION.md").read_text(encoding="utf-8")
         self.assertRegex(hv, r"\| H3 \|[^\n]*`nimble_stack_free` >= 512")
 

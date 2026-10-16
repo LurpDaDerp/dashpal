@@ -62,7 +62,8 @@ Every alert in this checklist is provoked at a desk or in a parked car with the 
 Useful readings, used throughout:
 
 - `python tools/dms_device.py ble`: the Bluetooth status as JSON. `state` (`running`, or `failed`
-  with `reason`), `keyed` (the board has its pairing code), `phones` (paired), `window_open`,
+  with `reason`), `keyed` (the board has its pairing code), `link_domain` (the label link's domain
+  from the build, null when none), `phones` (paired), `window_open`,
   `claim` (the conn holding the setup claim, -1 none), `ack_ms`, `heap_internal_before` /
   `heap_internal_after`, `nimble_stack_free` (the NimBLE host task's stack high-water mark in bytes,
   -1 while it is not running), per link `auth` (`none`, `pair_computing`, `pair_wait_fin`, `session_wait`,
