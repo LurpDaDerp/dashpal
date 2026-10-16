@@ -23,7 +23,8 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   A tier-2 warning that is still active 3 s after the phone confirmed it is joined by the buzzer,
   except the no-face alert (ALERT sound 6), which is never joined.
 - **The no-face alert sounds only through a live phone.** The dashcam raises it only while the phone
-  reports the car moving, and it plays it only while a phone is live (the primary link, its last STATE
+  reports the car moving (STATE `speed_valid` at 10 km/h or more for 3 s with three different readings,
+  or for 6 s, until below 10 km/h for 3 s or no speed for 3 s), and it plays it only while a phone is live (the primary link, its last STATE
   within its TTL). With no phone, or one whose STATEs stopped, it is silent on both outputs; a phone
   that is live but cannot play hands it to the buzzer like any other alert.
   Advisories (tier 1, one-shots) stay phone-only while the phone acknowledges them.

@@ -249,7 +249,8 @@ Android background: a finding for the app (`src/dashcam/link.ts`, `ROW_STATE_FLO
 ### 3b. No-face alert (the phone's speed)
 
 The no-face alert (ALERT sound 6) sounds only while the phone reports the car moving at 10 km/h
-(6 mph) or more during a recorded drive, and only through a live phone: with no phone, or one whose
+(6 mph) or more during a recorded drive (held 3 s with three different readings, or 6 s), and only
+through a live phone: with no phone, or one whose
 STATEs stopped, the dashcam stays silent (`docs/BLE_PROTOCOL.md` §5, `docs/DESIGN.md` §4).  It cannot
 be checked without a moving car.
 
@@ -258,7 +259,8 @@ drive in RoadWise and holding the audio lease; `python tools/dms_device.py ble` 
 on a laptop.
 
 1. The tester faces the camera 5 s or more, then leans out of view (or covers the lens) at 10 km/h
-   or more. Expected: the phone's glance tone about 4 s later with "Driver not visible", then the
+   or more (counted as moving about 3 s after the speed first reaches it). Expected: the phone's glance tone
+   about 4 s later with "Driver not visible", then the
    tone every 5 s; no buzzer; `counters.fallbacks` cause 4 unchanged.
 2. During the absence, wave a hand through the view for a single moment. Expected: no stop, no new
    banner or voice line.
@@ -271,8 +273,8 @@ on a laptop.
    `audible` 0.
 7. Repeat 1 with the phone unable to play (a call in progress). Expected: two short beeps every 5 s
    on the dashcam's buzzer (ALERT_FALLBACK cause 3).
-8. Aim the camera away before the drive and drive at 10 km/h or more. Expected: the alert from
-   about 30 s of driving.
+8. Aim the camera away before the drive and drive at 10 km/h or more, in daylight. Expected: the
+   alert from about 30 s after the car counts as moving.
 9. The tester drops the head forward quickly out of view at speed. Expected: the no-face tone at
    about 4 s, the critical alarm (buzzer and phone) at about 9 s.
 10. On each Android phone used, check that the location reports a speed accuracy (the alert depends
@@ -286,6 +288,28 @@ on a laptop.
     Expected: no critical on the buzzer when the face is back (the pending `UNRESPONSIVE` is dropped
     at 30 s of absence); `LONG_GLANCE` and a `FACE_LOST` with `audible` 0 in `events.jsonl`, no
     `UNRESPONSIVE`.
+13. In daylight at speed, the tester faces the camera 5 s, then covers the lens with a palm for 20 s.
+    Expected: the no-face tone about 4 s after covering, every 5 s, stopping about 1 s after
+    uncovering; in `features.csv` `scene_luma` below 20 on the covered frames (if it stays at 20 or
+    more, the cover counted as an ordinary absence: report the values).
+14. A night drive in a dark cabin, the tester facing forward 5 min. Expected: no tone. Then, with the
+    face tracked, the tester turns to the back seat for 10 s. Expected: the tone about 4 s after the
+    turn. Record `scene_luma` from `features.csv` for frames with and without a face; if the face goes
+    undetected while `scene_luma` is 20 or more, report the values (`quality.blind_luma_lo` is tuned
+    from them).
+15. Stopped at a light (or parked with the drive recording) for 2 min, the tester out of view. Expected:
+    never a tone; `FACE_LOST` with `audible` 0 at most.
+16. At speed, five quick shoulder checks of about 1.5 s with about 0.5 s back facing the road between
+    them. Expected: record whether the tone sounds (with `quality.face_drain_rate` 0 the checks add up and
+    it can sound in the third; a figure for tuning the drain, no expected value).
+17. A second person in the rear seat, visible to the camera. At speed the tester turns fully away for
+    3 s and back. Expected: the status line shows "another face (re-detecting)" while away and the
+    tester's face tracked within 0.5 s of turning back; no `FACE_LOST` for a turn under 4 s.
+18. Drive toward a low sun (backlit). Record the `FACE_LOST` count with the tester facing forward (a
+    figure for later exposure tuning; no expected value).
+19. At night, drive from a continuously lit road onto an unlit one with the tester facing forward.
+    Record whether the tone sounds on the unlit stretch and the `scene_luma` and face luma of the last
+    face frames (a figure for the stated limit; no expected value).
 
 | step | phone | expected | seen (latency, s) | pass |
 |---|---|---|---|---|
@@ -296,11 +320,18 @@ on a laptop.
 | 5 Bluetooth off | | silent within 3 s, buzzer never | | |
 | 6 no phone | | silent, FACE_LOST audible 0 | | |
 | 7 phone cannot play | | buzzer two beeps every 5 s | | |
-| 8 camera aimed away | | alert from ~30 s of driving | | |
+| 8 camera aimed away | | alert from ~30 s after moving | | |
 | 9 quick head drop | | tone ~4 s, critical ~9 s | | |
 | 10 Android speed accuracy | | reported | | |
 | 11 Bluetooth off, then a head drop | | buzzer never, FACE_LOST audible 0, no UNRESPONSIVE | | |
 | 12 glance warning, Bluetooth off, 40 s out of view | | no critical on the return, no UNRESPONSIVE | | |
+| 13 lens covered in daylight | | tone ~4 s, stops ~1 s after uncovering; scene_luma < 20 | | |
+| 14 dark cabin | | no tone facing forward; tone ~4 s after a turn; scene_luma values | | |
+| 15 stopped, out of view | | never a tone | | |
+| 16 five shoulder checks | | record (no expected value) | | |
+| 17 rear passenger visible | | "another face (re-detecting)", driver back within 0.5 s | | |
+| 18 low sun | | FACE_LOST count (no expected value) | | |
+| 19 lit road onto unlit | | record tone and luma (no expected value) | | |
 
 ## 4. Tone distinctiveness
 

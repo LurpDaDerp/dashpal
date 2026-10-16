@@ -334,11 +334,16 @@ is not enough internal RAM to start Bluetooth, the board runs without it and `bl
   covered), once the face has been in view for 5 s or the car has been moving for 30 s
   (`FACE_LOST`, warning, logged once per absence).  It sounds, two short beeps every 5 s for as
   long as the face stays away, only while a live phone recording a drive reports the car moving
-  (a known 10 km/h or more, until below 10 km/h for 3 s or no speed for 3 s): on the phone, or on
-  the buzzer when that phone cannot play it.  With no phone it is logged silent, and it does not
-  start the no-return `UNRESPONSIVE`.  A slump out of view (the face lost right after closed eyes
-  or a head drop) escalates to `UNRESPONSIVE` (detail `no_return`, critical) at 9 s of absence
-  while the car is moving.  While the face is out of view no other advisory or warning sounds
+  (a known 10 km/h or more held 3 s with three different readings, or 6 s, until below 10 km/h for
+  3 s or no speed for 3 s): on the phone, or on the buzzer when that phone cannot play it.  With no
+  phone it is logged silent, and it does not start the no-return `UNRESPONSIVE`.  Only a face facing
+  the road counts as back (a face turned away, slumped or with closed eyes holds the count), and the
+  absence ends after 1 s of it.  In a picture too dark or too bright to judge (the whole frame's mean
+  brightness below 20 or above 235), a face lost without a sign of the driver leaving (a turn, a
+  slump, closed eyes, a covered lens, another face found) holds the count instead of adding to it, so
+  a dark cabin or the sun in the lens does not beep all drive.  A slump out of view (the face lost
+  right after the eyes had been closed 0.3 s, or a head drop) escalates to `UNRESPONSIVE` (detail
+  `no_return`, critical) at 9 s of absence while the car is moving.  While the face is out of view no other advisory or warning sounds
   (each is logged silent); a critical alert already sounding keeps sounding;
 * a distraction warning sounds until the gaze is back on the road, for at most 10 s; no return to
   the road within 5 s of it (`UNRESPONSIVE`, critical; only a return of at least 2 s cancels it);

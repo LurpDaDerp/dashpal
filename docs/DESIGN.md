@@ -90,6 +90,7 @@ all thresholds in a JSON config so you can tune without reflashing").
 | `lower_lid_r`, `lower_lid_l` | lower-lid offset (145 / 374) from the eye-corner midpoint along the eye's normal, eye widths, + = down: looking down drops it, closing the eyes raises it |
 | `closed_p_r`, `closed_p_l` | optional eye-closure probability of an eye model head (closed vs looking down); NaN = absent - the front end always sets NaN, the firmware fills it from the eye model's head after `dms_frontend_process` |
 | `phone_live` | 1 while a linked phone is live (the primary link, its last STATE within its TTL: `ble_link_phone_live`), 0 with none; NaN = no phone link known (the Python reference, a HIL replay): the no-face rules then go by the speed alone |
+| `scene_luma` | the whole frame's mean luma (the ESP32's step-8 statistic) on every frame, with or without a face; set by the caller after the front end, which always leaves it NaN; NaN (the PC monitor, dataset replays, a caller that does not set it) turns the no-face rule's too-dark / too-bright test off |
 
 **Quality states** (`engine.py`): LOST = no face, low detector score or < 50 % of the landmarks in
 frame, or another face (below); TRACKING = face, head within ±40° of the camera (up to 55° on an
@@ -108,6 +109,21 @@ the driver-change comparison runs on it.  At < 2 fps the test is off (a jump can
 movement).  A camera bump moves the face at an unchanged size and is no other face.  On LBW the
 first version (size or head-yaw change) flagged two fast head turns (FACE_LOST nuisance alerts);
 the size-only test flags none.
+
+**Driver-first re-acquisition** (the pipeline, `glue/mp_glue.c` `mp_pick_face`, shared by `pipeline.cc` and
+`hil_host.c`; `tools/hil_twin.py` mirrors the state).  The detector runs only to acquire a face; it used to keep the
+most confident face, so after the driver's track was lost a passenger could be picked and then tracked, and the
+engine called that face "other" (no face) for up to 30 s.  Now, once a face has been tracked, a candidate farther than
+`quality.other_face_box` = 0.15 frame widths from where the pipeline last tracked the face it kept and narrower than
+(1 - `quality.other_face_iod_ratio`) = 0.6 x its width is skipped for `quality.other_face_accept_s` = 30 s; when
+only such faces are found the best one goes to the engine (which calls it another face) but is not tracked, so the
+detector runs again on the next frame (about 10 fps, the no-face rate) and picks the driver as soon as the driver's
+face is found, even when the passenger scores higher.  Both conditions are needed: a camera bump moves the face at
+the same size, a turned head shrinks it in place.  A nearer, larger face is never skipped (the engine's 3-s
+`other_face_closer_s` handles a new driver).  The reference is pipeline-local (core 1) and live only for
+`0 <= t - ref.t <= 30 s` on the frame clock, so the board and the twin pick the same face on the same frame; the
+rule's numbers are set once at boot, before the pipeline task starts.  The bench (`lmcheck`, no frame time) runs
+with the rule off.
 
 **Smoothing and debouncing**: a causal median over ≤ 5 samples within 0.3 s (lag ≤ 150 ms);
 zone hysteresis 2.5° (a zone is entered at its boundary and left only 2.5° outside it; the
@@ -353,38 +369,67 @@ head carries most of a large gaze shift).
   around, slumped, out of the seat, a hand or visor over the lens, the camera knocked or aimed
   wrong.  The user's rule: it sounds only while the phone reports the car moving, and never
   without a phone.
-  - *Moving* is a latch: set by a known speed ≥ `context.stationary_kmh` = 10 km/h (exactly 10
-    counts), cleared by a known stop (`stopped`: < 10 km/h for 3 s), by the speed unknown for
-    `alerts.no_face_unknown_s` = 3 s, by a stream gap or a reset.  An assumed speed never sets it.
-    The holds keep GPS jitter at 10 km/h and single frames without a speed from restarting the
-    alert; after a real stop the alert can play one more burst.
+  - *Moving* is a latch: set once a known speed ≥ `context.stationary_kmh` = 10 km/h (exactly 10
+    counts) has held `alerts.no_face_move_hold_s` = 3 s with `alerts.no_face_move_readings` = 3 different
+    values, or `alerts.no_face_move_hold_max_s` = 6 s whatever the values; cleared by a known stop (`stopped`:
+    < 10 km/h for 3 s), by the speed unknown for `alerts.no_face_unknown_s` = 3 s, by a stream gap or a reset.
+    Every path that clears it, and a speed under 10 km/h or unknown before it is set, resets the start hold.  An
+    assumed speed never sets it.  A GPS spike of one fix reaches the engine for up to about 2.9 s (the phone
+    re-sends a drive row up to 2 s old, the dashcam holds a STATE's speed until the next one) and two fixes for
+    about 4 s, so neither starts it; a real pull-away changes the speed every fix and counts about 3 s after it
+    first reaches 10 km/h, a steady value (a phone reconnecting at a cruise) after 6 s.  The stop holds keep GPS
+    jitter at 10 km/h and single frames without a speed from restarting the alert; after a real stop the alert
+    can play one more burst.
   - *Armed* (kept until the engine resets; FACE_LOST and stream gaps do not clear it): the face
     in view `quality.face_lost_arm_s` = 5 s in a row, or the car moving
     `quality.face_unseen_arm_s` = 30 s in total (a face never seen: the camera aimed wrong).  No
     road centre is needed.
-  - An *absence* starts on the first frame out of view (it counts at most 0.5 s, below) and ends
-    once the face has been back `quality.face_back_s` = 1 s (the first frame back counts at most
-    0.5 s); during an unconfirmed return the absence clock is frozen, so a single in-view frame
-    (flicker, glare, a hand) neither ends it nor stops the sound.
-  - `FACE_LOST` (tier 2) is logged once per absence when the armed absence reaches
+  - *The absence clock* `face_gone_s`: a counted frame out of view adds its `dt`; the first of a run (after a
+    frame in view, a stream gap, a frame that cannot be judged or the stream start) adds at most
+    `timing.single_sample_s` = 0.5 s, so one frame after a gap never proves seconds of absence.  Only a *return
+    frame* counts as back: in view, facing the road (the quality step's camera-relative yaw test, and |yaw| <
+    `quality.lost_turn_yaw_deg` = 35° from the head centre or, before one, from `yaw_ema`), the eyes not closed,
+    and not HEAD_ONLY with the pitch `drowsiness.nod_drop_deg` = 15° or more below the centre or, before one,
+    `pitch_ema` (a slow average updated like `yaw_ema`).  The absence ends after `quality.face_back_s` = 1 s of
+    return frames in a row (the first counts at most 0.5 s); any other frame in view (a profile turned away, a
+    slumped head, closed eyes) holds the clock and breaks a return.  So a single in-view frame (flicker, glare, a
+    hand) neither ends an absence nor stops the sound, a driver in sunglasses facing the road ends one before
+    calibration too, and a driver turned to the back seat in view does not.  Until the clock reaches
+    `face_lost_s`, each return frame can also take off `quality.face_drain_rate` x min(`dt`, 0.5 s) (the clock
+    then grows only while more than r / (1 + r) of the frames are out of view); the rate is 0, off, because any
+    drain delayed the alert for real look-aways on 100-Driver (§8 "No-face false alerts").
+  - *A picture too dark or too bright* (`scene_luma` below `quality.blind_luma_lo` = 20 or above
+    `blind_luma_hi` = 235): a frame with no face found cannot be judged unless the absence is *judged* - a face
+    was found and rejected during it (another face, a low score, out of frame), or the last frame in view, at
+    most `quality.blind_onset_s` = 1 s before, was not facing the road, turning at `lost_turn_speed_dps` = 60°/s
+    or more, dropped, or TRACKING with the eyes closed `quality.slump_closure_s` = 0.3 s, or had the face in view
+    `quality.blind_cover_seen_s` = 2 s in a picture inside the limits (a covered or knocked camera).  A frame that
+    cannot be judged neither adds to the clock nor counts as back; it holds the clock and every absence flag and
+    never ends an absence, so a sounding alert keeps sounding, and a slump before an underpass escalates once
+    the picture can be judged again.  So a cabin too dark for the camera (no illuminator) or the sun in the lens
+    no longer beeps every 5 s for the whole drive, while a turn away, a slump or a covered lens still alerts.  20
+    is `quality.min_brightness`, the floor for reading the eyes; the limits are whole-frame means (a face-region
+    mean would read a turned head's dark hair as dark) and are not yet measured on the board in darkness.
+  - `FACE_LOST` (tier 2) is logged once per absence when the armed clock reaches
     `quality.face_lost_s` = 4 s, audible only while moving; if it was silent and moving starts
-    later in the same absence, one more, audible, is logged.  It sounds in the warm-up and before
-    ready.
-  - The engine's sound `no_face` (`SOUND_NO_FACE` = 4) plays while the armed absence is ≥ 4 s and
+    later in the same absence, one more, audible, is logged (also on a frame that cannot be judged: the events
+    follow the sound).  It sounds in the warm-up and before ready.
+  - The engine's sound `no_face` (`SOUND_NO_FACE` = 4) plays while the armed clock is ≥ 4 s and
     the car is moving: two 200-ms beeps 200 ms apart every 5 s, no time cap.  It stops on the
     first frame the absence has ended or moving has ended; once stopped it starts again no sooner
     than `alerts.no_face_restart_s` = 5 s.  Output priority: critical, no face, warning.
   - No tier-1 or tier-2 alert starts while the face is out of view except FACE_LOST: LONG_GLANCE
     and VATS (also the look-back glance), PHONE_HANDHELD, the fatigue repeats and chimes are logged
     with `audible` 0 and arm nothing.  Tier 3 is never muted by this.
-  - *Slump*: an absence that begins within `quality.lost_turn_window_s` = 0.6 s of a frame with
-    the eyes closed, or with the head pitched `drowsiness.nod_drop_deg` = 15° or more below its
-    resting pose and not turned aside (yaw < `quality.lost_turn_yaw_deg` = 35°), escalates at 9 s
-    of absence (4 + `distraction.unresponsive_s`) while moving to `UNRESPONSIVE` detail
-    `no_return` (critical, audible, a clip), once per absence.  The closure rules need TRACKING
-    frames and 1.5 s with the head going down, so a head that drops out of view quickly gets no
-    MICROSLEEP; this covers it.  Other long absences do not escalate (a knocked camera would
-    otherwise alarm for the rest of the drive).
+  - *Slump*: an absence whose first counted frame comes within `quality.lost_turn_window_s` = 0.6 s of a frame
+    with the eyes closed for `quality.slump_closure_s` = 0.3 s or more (no yaw test: a head that falls sideways
+    is still a slump; a blink during a head turn is not), or with the head pitched `drowsiness.nod_drop_deg` =
+    15° or more below its resting pose and not turned aside (yaw < `quality.lost_turn_yaw_deg` = 35°; both need
+    the head centre), escalates once the clock reaches `quality.slump_escalate_s` = 9 s while moving to
+    `UNRESPONSIVE` detail `no_return` (critical, audible, a clip), once per absence.  The closure rules need
+    TRACKING frames and 1.5 s with the head going down, so a head that drops out of view quickly gets no
+    MICROSLEEP; this covers it.  Other long absences do not escalate (a knocked camera would otherwise alarm for
+    the rest of the drive).
   - *Moving needs a live phone*: with `phone_live` 0 (no phone, a disconnect, or the primary's
     STATEs past their 3-s TTL) moving ends on that frame and cannot start, although the speed
     context keeps the phone's last speed for 10 s (`BLE_STATE_FRESH_MS`, for the other rules).  So
@@ -403,7 +448,7 @@ head carries most of a large gaze shift).
   of a D1 / D2 warning (voiced or quiet) → `UNRESPONSIVE` detail `no_return`
   (critical; `t_start` = the warning).  While the face is out of view D4 holds (it fires on the
   first frame the face is back if the gaze is still off the road); when the no-face sound is wanted
-  (out of view 4 s while moving) the pending D4 and the distraction warning end - the no-face
+  (the armed clock at 4 s while moving) the pending D4 and the distraction warning end - the no-face
   alert takes over.  An absence of `alerts.face_gone_stop_s` = 30 s drops the pending D4,
   whatever the speed meanwhile, so it never fires minutes later on the driver getting back in:
   moving with a live phone the hand-over ends it at 4 s, so a hold that long means the car never
@@ -579,7 +624,7 @@ epoch, nothing but closures before ready, no closure alert before the eye baseli
 calibration edge case of §2 and the guaranteed readiness (looking around or on the phone for the
 first minute, eyes never readable).
 
-**Rule edges** (`tests/test_engine.py`, 102 tests): 3.49 / 3.51 s glances at 100 fps, the 1.5-s
+**Rule edges** (`tests/test_engine.py`, 145 tests): 3.49 / 3.51 s glances at 100 fps, the 1.5-s
 mirror grace (4.99 / 5.01 s), lap 2.79 / 2.81 s, far lateral 2.79 / 2.81 s, shoulder check (with
 and without the grace), city 5.99 / 6.01 s, Low sensitivity cap 3.99 / 4.01 s, blink hold-through,
 50-ms returns, re-arm at 50 %, the 15-s re-alert, VATS (and a quiet VATS that still arms D4),
@@ -595,7 +640,19 @@ moving, jitter at 9 / 11 km/h and single frames without a speed never restarting
 speed stopping it, flicker as one absence, a face never seen armed by 30 s of moving, a glance
 warning handed over, D4 held through a loss and firing on the return, the slump escalation at 9 s
 and none without a speed or for a turn aside, a microsleep's critical kept out of view, fatigue
-repeats and look-back glances silent out of view, shadow mode),
+repeats and look-back glances silent out of view, shadow mode; what counts as an absence: shoulder checks adding up
+with the drain off and not with it on, 60 % random misses, a profile turned away never draining or ending one before
+and after calibration, a profile return holding the alert, glare sweeps, the drain's arithmetic, sunglasses ending
+one never calibrated, closed eyes on return holding until MICROSLEEP, open eyes at the lap ending it, the first
+frame after an 8-s gap at 0.4 fps, D4 inside a flickering absence and handed over in a full one; the slump: a bobbing
+slumped head with closed or unreadable eyes holding and escalating at 9 s, before calibration holding without a
+slump, a blink during a head turn not a slump, 0.3-s closures facing the road or falling sideways, the own key; the
+start hold: one- and two-fix spikes at a stop silent, three readings over 3 s or one value held 6 s or a pull-away
+starting it, 9 / 11 km/h jitter, the zero hold; the picture: no face ever in a dark or saturated picture, a dusk fade,
+a lens covered in a dark cabin silent, a turn or a slump in a dim cabin, a daylight cover, a slump before an
+underpass, streetlights with the driver gone (with and without a cause) and present, a lit road onto an unlit one, a
+sounding alert held through 10 s of dark, a flickering dusk picture, a rejected face judging a dark absence, moving
+off in the dark, an unknown scene_luma),
 critical loudness and clearing, squints, the looking-down gate, the 20-km/h gate, F4, low-rate
 closures, yawn vs talking vs laughing, nods, fatigue, shadow mode, the log-only lines (repeated
 distraction, monitoring limited, early fatigue), tags, recalibration, zone learning within a trip, nothing carried over between
@@ -746,6 +803,49 @@ trained on is in the reported held-out column.  LBW
 holds almost no downward glances (29 of 101,074 calibrated frames below -12°), but already there
 the 2.x engine called eyes closed 3.4x more often at -6…-12° than at level gaze.
 
+**No-face false alerts** (`tools/noface_eval.py`, `artifacts/noface_eval.json`, gate `tests/test_noface_eval.py`).
+The baseline is the engine at `657dbbd` (before these rules), the new one the working tree.  LBW (75 attentive
+drives, every FACE_LOST false, a known 60 km/h and a live phone): audible FACE_LOST 1 ->
+0 (the one was a single frame after a 7.9-s stream gap counted as 4 s).  100-Driver Cam3 (each
+clip after the same driver's C1 frames, 75 s - calibrated - or 10 s - armed but uncalibrated -, a known 60 km/h with
+a live phone, then 2 s of C1): clips with an audible FACE_LOST among the benign classes (every class but C6, C7, C9,
+C10, C12 and C20) and clips with any audible alert (FACE_LOST, LONG_GLANCE, VATS or UNRESPONSIVE) among the
+look-aways:
+
+| run | benign, baseline | benign, new | look-aways alerted, baseline | new |
+|---|---|---|---|---|
+| calibrated | 24 (88.4 s) | 26 (93.9 s) | 229 / 580 | 230 / 580 |
+| uncalibrated | 17 (62.0 s) | 18 (65.9 s) | 66 / 580 | 69 / 580 |
+
+| run | class | clips | alerted, baseline | new | median s to the first, baseline | new |
+|---|---|---|---|---|---|---|
+| calibrated | C6 | 92 | 32 | 32 | 3.4 | 3.4 |
+| calibrated | C7 | 101 | 27 | 27 | 3.33 | 3.33 |
+| calibrated | C9 | 98 | 41 | 41 | 4.4 | 4.4 |
+| calibrated | C10 | 100 | 40 | 40 | 4.4 | 4.4 |
+| calibrated | C12 | 97 | 67 | 67 | 2.8 | 2.8 |
+| calibrated | C20 | 92 | 22 | 23 | 4.67 | 4.67 |
+| uncalibrated | C6 | 92 | 0 | 0 | - | - |
+| uncalibrated | C7 | 101 | 1 | 1 | 6.0 | 6.0 |
+| uncalibrated | C9 | 98 | 37 | 38 | 4.4 | 4.47 |
+| uncalibrated | C10 | 100 | 1 | 1 | 4.27 | 4.27 |
+| uncalibrated | C12 | 97 | 7 | 7 | 5.2 | 5.2 |
+| uncalibrated | C20 | 92 | 20 | 22 | 4.8 | 4.87 |
+
+The benign clips added (C2 sleep, C22 talking to the passenger) are a driver asleep and one turned to the passenger:
+a face turned away no longer counts as back.  Glance warnings ending in D4: 30
+of 266 in both.  Measured and not adopted (the same runs,
+`--set`): `quality.face_lost_s` 5 s cut the benign clips to 15 (calibrated) but alerted 204 of the look-aways
+(C9 looking left 41 -> 28); the drain at rate 2 with 4 s cut them to 20 and alerted 212 (C20 reaching behind
+22 -> 14); both together 10 and 192.  The short clips (median about 5-6 s) censor long absences, but the drain also
+delays a driver who looks away most of the time and back now and then (a C9 driver out of view 85 % of the frames
+builds the clock at about half speed), so the gate (no look-away class below the baseline) keeps both off; a lower
+rate (0.25 to 0.5) still lost C12 / C20 clips.  The board's own detector on HIL (S03, S07, S11, 5,507 frames with a
+face present) gives one LOST frame and no presence between 0.3 and 0.5.  No dataset has the board in darkness
+(100-Driver night is near-infrared) or the whole-frame luma, so the too-dark / too-bright rule, the start hold and
+driver-first re-acquisition are pinned by synthetic parity streams only; `features.csv` logs `scene_luma` to fit
+the limits.
+
 **Python ↔ C parity** (`tests/test_c_core_parity.py`, streams in `tests/parity_streams.py`):
 synthetic streams (168; every rule-edge scenario including the posture / re-anchoring ones and
 the 3.3 speed-context / alert-timing streams, 5 / 2 /
@@ -870,7 +970,18 @@ context) for replay.  The RoadWise phone app's side of the DashPal link lives in
   frames to HEAD_ONLY. Without a linked, recording phone the firmware cannot infer vehicle motion
   or speed; it never infers road curvature (yaw rate stays NaN: no turn / curve extension, no
   lane-change grace).
-* Two faces in view: the detector keeps the most confident face, not necessarily the driver.
+* Two faces in view at acquisition with no driver tracked yet (boot, after a reset or a 30-s absence): the
+  detector keeps the most confident face, not necessarily the driver.  Once the driver has been tracked, a
+  narrower face away from the driver's place is not followed for 30 s (`mp_pick_face`); a passenger face less than
+  40 % narrower than the driver's is followed.
+* No-face, in a picture darker than 20 or brighter than 235 (whole-frame mean): a face lost facing the road,
+  steady and with open eyes is taken for a camera that cannot see, so a lens covered in a cabin already that dark,
+  or a slow turn away (under 60°/s, lost before 35°), sounds nothing; a night drive from a continuously lit road
+  onto an unlit one with the face lost as the light goes is taken for a covered camera and can sound until the face
+  is back.  The limits are defaults, not measured on the board in darkness or glare.
+* No-face: a spike of three or more GPS fixes at 10 km/h or more while stopped can count as moving; a face backlit
+  against bright windows that the detector misses most of the time counts as out of view; before calibration a
+  dropped head is no slump signature (closed eyes are).
 * The on-board store holds about half a dozen event clips and the recent trips' logs; older data
   is deleted automatically, so clips worth keeping must be downloaded (`tools/dms_device.py pull`).
 * The yawn's hand-over-mouth rule is a proxy (head tilt + squint).  On 100-Driver Cam3 clips
