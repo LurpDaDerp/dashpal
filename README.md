@@ -15,10 +15,11 @@ low-speed suppression, no vehicle-turn adjustment and no night weighting
 speed).  Monitoring runs whenever the device is powered, including while parked; a missing face
 does not put the device to sleep.
 
-**Bluetooth: the RoadWise phone app (DashPal link, optional).**  A paired phone that records a drive
-plays the alerts while it confirms each one within 750 ms (otherwise the buzzer plays it; critical
-alerts always sound on the buzzer too), receives every event, and sends its GPS speed (only from a
-fix whose speed accuracy is 2 m/s or better) and local time: the engine then uses the
+**Bluetooth: the RoadWise phone app (DashPal link, optional).**  A paired phone that is connected
+plays every alert, critical ones included, while it confirms each one in time (750 ms, 400 ms for a
+critical alert) and keeps in touch; otherwise, or when it cannot play, the buzzer plays it.  It
+receives every event and sends its local time and, while it records a drive, its GPS speed (only from
+a fix whose speed accuracy is 2 m/s or better): the engine then uses the
 speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h), the speed gates (warnings from
 20 km/h until below 15 km/h for 2 s; critical alerts from 10 km/h, except a microsleep, which
 sounds with the warnings) and the night factor.  The app scores DashPal events only at 10 mph

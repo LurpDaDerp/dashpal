@@ -17,9 +17,10 @@ the end with the clip / trip directory and the console lines.
   `LOG_ONLY`, `dms/alert_manager.py`, C `dms_core_alerts.c`), and `alert_sounds_chimes()` refuses it
   (`main/alert_sounds.c`). PROD_SPEC.md section 4 and Limits say the same. Hearing nothing at 40–59 is
   a pass, not a miss.
-- **Where the sound plays:** with a phone that holds the audio lease (RoadWise in the foreground or
-  recording, sound allowed, not on a call), the phone plays `dp_drowsy` and the buzzer stays silent.
-  Without a lease, the buzzer plays the drowsy staccato (`device.alert_sounds` 1, the default) or the
+- **Where the sound plays:** with a connected phone that can play (sound allowed, not on a call, the
+  media volume at least a quarter, no headphones; RoadWise in front, in the background or the screen
+  locked), the phone plays `dp_drowsy` and the buzzer stays silent. With no phone connected, or one
+  that cannot play, the buzzer plays the drowsy staccato (`device.alert_sounds` 1, the default) or the
   warning double beep (`alert_sounds` 0). With "Also beep on DashPal", both play.
 - **When it may sound:** like every advisory and warning, only while alerts may sound at the current
   speed: always with no speed source (no phone, or a phone with no recording drive / no good GPS
@@ -35,7 +36,7 @@ Run from WSL (`.venv/bin/python -m pytest -q -p no:cacheprovider <files>`):
 
 | claim | test |
 |---|---|
-| 5a: score ≥ 60 → audible tier-2 EVENT, the drowsy sound on the leased phone for 3 s (buzzer gated, ALERT_STOP at 3 s); without a lease, the buzzer plays it | `tests/test_link_engine.py` `FatigueToPhone.test_drowsy_warning_goes_to_the_leased_phone`, `test_drowsy_warning_without_a_lease_plays_on_the_buzzer` |
+| 5a: score ≥ 60 → audible tier-2 EVENT, the drowsy sound on the phone for 3 s (buzzer gated, never joined, ALERT_STOP at 3 s); a phone that cannot play: the buzzer plays it | `tests/test_link_engine.py` `FatigueToPhone.test_drowsy_warning_goes_to_the_phone`, `test_drowsy_warning_when_the_phone_cannot_play_plays_on_the_buzzer` |
 | 5a: 40–59 → silent tier-1 EVENT, never an ALERT or the buzzer | `FatigueToPhone.test_early_fatigue_is_logged_and_silent`; `tests/test_engine.py` `test_drowsy_blinking_reaches_the_drowsy_warning_at_every_frame_rate`; `tests/test_fw_pure.py` (FATIGUE_EARLY never chimes) |
 | 5a: the score and the alerts are the same in Python and C | `tests/test_c_core_parity.py` (fatigue_rise, fatigue_early, drowsy_blinking streams) |
 | 5b: the events.jsonl line (type, tier, audible, clip, t, t_start, value, unix) and the summary.json counts, from the firmware's own `trip_log.c` | `tests/test_fw_trip_log.py` |
@@ -89,13 +90,12 @@ Run each with three set-ups:
 |---|---|---|---|
 | a1 | no phone (Bluetooth off on the phone) | 40–59: `FATIGUE_EARLY` line, `audible` 0, no sound. ≥ 60: `FATIGUE_DROWSY` line, `audible` 1, `clip` 1, the buzzer plays the drowsy staccato for about 3 s, then silence until the 5-min repeat | |
 | a2 | phone connected, RoadWise in the foreground, no drive recording (speed unknown: alerts may sound) | 40–59: nothing on the phone or the buzzer. ≥ 60: the phone plays the DashPal drowsy tone with a banner for about 3 s; the buzzer stays silent. In `python tools/dms_device.py ble`, `alerts_confirmed` went up by one and no `fallback_*` counter moved | |
-| a3 | as a2 during a phone call (the phone cannot play, so it holds no lease) | ≥ 60: the buzzer plays the drowsy sound at once; the phone shows the alert without sound | |
+| a3 | as a2 during a phone call (the phone cannot play) | ≥ 60: the buzzer plays the drowsy sound at once; the phone shows the alert without sound | |
 | a4 | as a2 with "Also beep on DashPal" on | ≥ 60: phone and buzzer both play | |
 | a5 | phone recording a drive, parked with a GPS fix (speed 0 known) | ≥ 60: `FATIGUE_DROWSY` line with `audible` 0, no sound anywhere (below 20 km/h): expected | |
 
-Also listen at the end of each phone-played warning in a2: if the buzzer chirps for a moment as the
-3-s warning ends (the `buzzer_joined` counter of `ble` goes up), note it (PROD_SPEC.md Limits: the
-tier-2 join delay and the fatigue warning both last 3 s).
+Also listen at the end of each phone-played warning in a2: the buzzer must stay silent as the 3-s
+warning ends (the buzzer never joins an alert the phone plays).
 
 ### 5b. Trip log, summary and clip
 

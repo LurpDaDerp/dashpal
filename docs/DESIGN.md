@@ -448,7 +448,7 @@ head carries most of a large gaze shift).
     A critical already sounding keeps the critical rules.
   - On the device the no-face alert sounds only through a live phone link (the primary link, its
     last STATE within its TTL): with no phone, or one whose STATEs stopped, it is silent on both
-    outputs, and it is never joined by the buzzer (`docs/BLE_PROTOCOL.md` §5).  A phone that is
+    outputs (`docs/BLE_PROTOCOL.md` §5).  A phone that is
     live but cannot play hands it to the buzzer.  The engine's `phone_live` input is the same
     test, so the link and the engine agree on when a phone is live.
   - Fast head turns that lose the face are also a look back (D1); `MONITORING_LIMITED` stays the
@@ -580,9 +580,11 @@ an advisory plays once, a warning repeats until it clears, a critical alert esca
 tier 1 is one 150-ms beep, tier 2 a double beep every 1 s, tier 3 fast beeping that steps from 2.5
 to 10 beeps/s every 2 s.  The no-face alert is the same in both modes: two 200-ms beeps 200 ms
 apart every 5 s (a soft A6 / F#6 pair on a passive buzzer) - sparse and calm, since it can last
-minutes; it differs from the tier-2 warning by cadence (5 s against 1 s), beep length and gap.  A linked phone holding the audio
-lease plays the advisories and warnings while it acknowledges each one within `device.ble_ack_ms`
-(750 ms), else the buzzer plays it; critical alerts always sound on the buzzer too
+minutes; it differs from the tier-2 warning by cadence (5 s against 1 s), beep length and gap.  A connected
+phone plays every alert, critical ones included, while it acknowledges each one within
+`device.ble_ack_ms` (750 ms; a critical alert within 400 ms) and keeps sending (a confirmed alert
+whose phone goes quiet for 3 s, 1.5 s for a critical, goes to the buzzer); else the buzzer plays it.
+The buzzer is the fallback, never a second speaker, unless the driver turns on "Also beep on DashPal"
 (`docs/BLE_PROTOCOL.md` §5).  The built-in LED is solid while a tier sounds and for 1.5 s after a
 one-shot. The precise event and tier appear on USB, in the flash logs and on the phone. A
 distraction warning clears when gaze returns to the road and sounds at most
@@ -891,8 +893,9 @@ and only free header pins are accepted. `tests/test_fw_console.py` checks the `d
 / `device.buzzer_active_low` settings through the firmware's own loader; `tests/test_fw_pure.py`
 also maps the engine's events to the typed sounds (no chime for log-only or tier-0 events).
 `tests/test_ble_proto.py` and `tests/test_ble_link.py` run the Bluetooth codec on the golden vectors
-and the link logic (routing, lease, acknowledgements, fallback, `buzzer_too`, authorization timers,
-event replay, the no-face alert: never joined, silent with no live phone, a randomized check that the
+and the link logic (every alert routed to the connected phone, the primary rules, acknowledgements and
+their deadlines, fallback and the quiet guard, `buzzer_too`, authorization timers, the 500-ms STATUS to
+a routed link, event replay, the no-face alert: silent with no live phone, a randomized check that the
 buzzer never plays it without one) in C on the host; `tests/test_link_engine.py` runs the C engine's
 no-face streams through `alert_sounds` and the link, also with the engine's speed and `phone_live`
 taken from the link as `main.cpp` does (the phone's STATEs stop, a slump follows: the buzzer never

@@ -63,8 +63,9 @@ Useful readings, used throughout:
 - `python tools/dms_device.py ble`: the Bluetooth status as JSON. `state` (`running`, or `failed`
   with `reason`), `bonds`, `window_open`, `claim` (the conn holding the setup claim, -1 none), `ack_ms`, `heap_internal_before` / `heap_internal_after`,
   per link `authorized`, `synced`, `encrypted`, `bonded`, `interval_ms`, `latency`, `timeout_ms`,
-  `mtu`, `state_flags`, the `counters` (`alerts_routed`, `alerts_confirmed`, `fallback_no_ack`,
-  `fallback_cannot`, `fallback_lease`, `buzzer_joined`, `terminated`, `bonds_refused`,
+  `mtu`, `state_flags`, `state_age_ms`, the top-level and per-link `target` (an alert would be routed
+  to that phone now), the `counters` (`alerts_routed`, `alerts_confirmed`, `fallback_no_ack`,
+  `fallback_cannot`, `fallback_lost`, `fallback_quiet`, `terminated`, `bonds_refused`,
   `identify_busy`, ...) and `ack_latency`.
 - `python tools/dms_device.py monitor > run.log`: the progress log since power-up, then every
   console line live (frame lines left out). Lines carry the milliseconds since boot:
@@ -202,49 +203,64 @@ alerts), and `late_max_ms` is the longest of them. The values count from boot, s
 run.
 
 1. `python tools/dms_device.py reboot`, wait for the phone to reconnect.
-2. Routing needs the phone to hold the audio lease and the alert to be allowed to sound:
-   - **foreground:** RoadWise open on any screen, no drive, sound on. With no drive the dashcam has
-     no speed, so alerts sound as with no phone.
-   - **background:** indoors (no GPS fix), start a drive in RoadWise (it starts while the phone has
-     no speed reading), then lock the screen. `ble` must show the link's `state_flags` with
-     drive-active (4) set and speed-valid (8) clear: no known speed, alerts may sound.
+2. Every alert goes to the connected phone, with or without a drive, RoadWise in front or not. With
+   no drive the dashcam has no speed, so alerts may sound:
+   - **foreground:** RoadWise open on any screen, no drive, sound on.
+   - **background:** RoadWise in the background (not force-quit), no drive, the screen locked; on
+     Android the silent "DashPal" notification must show. Wait at least 1 minute before the first
+     warning (iOS suspends the app), 5 minutes on Android (Doze).
 3. Sit in front of the dashcam until it is calibrated, then provoke 20 glance warnings: look down at
    your lap until the warning sounds on the phone, then look back at the road. With no known speed
    the look-away budget is 3.5 s and a look at the lap drains it 1.25 times as fast, so the warning
    sounds after about 2.8 s. Leave at least 20 s between them (a glance warning within 15 s of the
-   last one that sounded is logged without sound). In the background rows keep the screen locked and
-   the drive recording for at least 10 minutes, with the 20 warnings spread across it (about one
-   every 30 s): see the lease check below.
+   last one that sounded is logged without sound). In the background rows keep the screen locked for
+   at least 10 minutes, with the 20 warnings spread across it (about one every 30 s).
 4. `python tools/dms_device.py ble`: copy `ack_latency`, `counters.alerts_routed`,
    `counters.alerts_confirmed` and the `fallback_*` counters.
 
-**The audio lease in the background.** The phone holds the lease while its latest STATE has
-`can_play` set and is no older than the STATE's own TTL: the app sends 30 (3000 ms; the dashcam
-clamps the field to 1–5 s), and the lease lapses once `now - last STATE > TTL`
-(`lease_holder` in `main/ble_link.c`). In the foreground the app sends a STATE every second. On
-Android in the background JS timers are paused, so the app sends one STATE per drive row instead
-(skipped only if one went out in the last 300 ms); rows can come up to about 2.5 s apart, so with
-radio delay a STATE can be close to 3 s old when the next one lands. A routed alert whose phone
-loses the lease falls back to the buzzer and counts in `counters.fallback_lease`. That counter moves
-only while an alert is routed (waiting for its ACK or playing on the phone): a lapse with no alert in
-flight leaves it unchanged, which is why the warnings are spread over the whole background run. Between
-warnings, run `python tools/dms_device.py ble` now and then and note the top-level `lease` (must be
-1) and the link's `state_age_ms` (must be at most 3000); copy the largest `state_age_ms` seen.
+**Background routing.** The dashcam routes every alert to the connected primary phone whatever the
+age of its last STATE (`route_target` in `main/ble_link.c`); only a STATE under its TTL (3 s) that
+says the phone cannot play stops it. In the background with no drive the app sends a STATE only when
+its flags change, so a growing `state_age_ms` is expected. The ALERT itself wakes a suspended iPhone;
+on Android the DashPal link service keeps RoadWise from being frozen. While an alert is routed the
+dashcam sends that phone STATUS every 500 ms, which wakes or ticks it for the repeats, and the phone
+sends STATE every second while it plays (every 0.45 s during a critical alert). An alert the phone
+does not answer in time counts in `fallback_no_ack` (`ack_latency.no_ack`); a confirmed alert whose
+phone then sends nothing for more than 3 s (1.5 s for a critical) counts in `fallback_quiet`, and
+`fallback_lost` counts every cause-3 fallback (that one, a primary change, a disconnect, a fresh STATE
+that says it cannot play). Between warnings run `python tools/dms_device.py ble` now and then and note
+the top-level `target` (must be 1). Also time the first audible tone of each warning: film the phone
+with the dashcam's USB log in frame (or log the player's first `playing` status against the ALERT's
+arrival).
 
 Pass: `max_ms` under 750 (the default `ack_ms`), `no_ack` 0 and `late` 0, `alerts_confirmed` equal to
-`alerts_routed` minus the alerts the phone could not play (`fallback_cannot`), and `fallback_lease` 0
-in every row. For the Android background row in particular: `fallback_lease` 0 over a background run
-of at least 10 minutes with the screen locked, every sampled `lease` 1 and `state_age_ms` at most
-3000. A non-zero `fallback_lease` there means the per-row STATE does not keep the lease alive in the
-Android background: a finding for the app (`src/dashcam/link.ts`, `ROW_STATE_FLOOR_MS` and
-`STATE_TTL_DS`).
+`alerts_routed` minus the alerts the phone could not play (`fallback_cannot`), `fallback_lost` 0 and
+`fallback_quiet` 0 in every row, every sampled `target` 1, and the first tone within 750 ms of the
+ALERT in at least 19 of the 20 warnings. A non-zero `no_ack` in a background row means the phone did
+not wake or answer in time (iOS: the ALERT did not wake RoadWise; Android: the DashPal notification
+was missing or RoadWise was frozen): a finding for the app (`src/dashcam/link.ts`, the drive-sense
+DashPal link service).
 
-| phone | app state | run (min) | routed | confirmed | n | min (ms) | mean (ms) | max (ms) | no_ack | late / late_max (ms) | fallback_lease | lease samples (n, all 1?) | max state_age_ms seen | pass |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| iOS | foreground | | | | | | | | | | | | | |
-| iOS | background, locked, drive recording (≥ 10 min) | | | | | | | | | | | | | |
-| Android | foreground | | | | | | | | | | | | | |
-| Android | background, locked, drive recording (≥ 10 min) | | | | | | | | | | | | | |
+| phone | app state | run (min) | routed | confirmed | n | min (ms) | mean (ms) | max (ms) | no_ack | late / late_max (ms) | fallback_lost | fallback_quiet | target samples (n, all 1?) | tone ≤ 750 ms (of 20) | pass |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| iOS | foreground | | | | | | | | | | | | | | |
+| iOS | background, locked, no drive (≥ 10 min) | | | | | | | | | | | | | | |
+| Android | foreground | | | | | | | | | | | | | | |
+| Android | background, locked, no drive (≥ 10 min, Doze) | | | | | | | | | | | | | | |
+
+**Critical alerts on the phone.** In each background row, also provoke 20 critical alerts (close your
+eyes until the wake alarm sounds, at least 20 s apart). Pass: the wake alarm on the phone and the
+buzzer silent, `ack_latency` under 400 ms for at least 19 of 20 (note how often `no_ack` moved: each
+one is the buzzer taking the critical at 400 ms). Then, with a critical sounding on the phone, turn the
+phone's Bluetooth off: the buzzer takes the critical in rhythm within 1.5 s (`fallback_quiet` + 1)
+or at once if the link drops first.
+
+**A phone that cannot play.** With the phone connected and RoadWise in the background, provoke a
+glance warning in each case: a cellular call, a VoIP call, the phone ringing, the alert style set to
+vibration only, the media volume at a step under a quarter (and the next step up, which must play on
+the phone), wired headphones, a USB-C headset and an LE-audio headset (Android 13 or later). Pass:
+the buzzer plays each one at once and the phone vibrates and shows it. With car Bluetooth audio
+(or CarPlay) or a hearing aid as the output, the phone plays it and the buzzer stays silent.
 
 ### 3b. No-face alert (the phone's speed)
 
@@ -255,20 +271,20 @@ STATEs stopped, the dashcam stays silent (`docs/BLE_PROTOCOL.md` §5, `docs/DESI
 be checked without a moving car.
 
 Setup: a car driven by someone else, the dashcam aimed at a passenger tester, the phone recording a
-drive in RoadWise and holding the audio lease; `python tools/dms_device.py ble` and the USB log open
+drive in RoadWise, connected and able to play; `python tools/dms_device.py ble` and the USB log open
 on a laptop.
 
 1. The tester faces the camera 5 s or more, then leans out of view (or covers the lens) at 10 km/h
    or more (counted as moving about 3 s after the speed first reaches it). Expected: the phone's glance tone
    about 4 s later with "Driver not visible", then the
-   tone every 5 s; no buzzer; `counters.fallbacks` cause 4 unchanged.
+   tone every 5 s; no buzzer; no `fallback_*` counter moves.
 2. During the absence, wave a hand through the view for a single moment. Expected: no stop, no new
    banner or voice line.
 3. Slow below 10 km/h. Expected: silent within about 3-4 s of the phone's GPS reading (at most one
    more tone).
 4. With the alert sounding, end the drive in the app. Expected: silent within about 4 s.
-5. With the alert sounding, turn the phone's Bluetooth off. Expected: silent within the STATE lease
-   TTL (3 s), and never a beep on the buzzer, whatever supervision timeout the phone chose.
+5. With the alert sounding, turn the phone's Bluetooth off. Expected: silent within the STATE's TTL
+   (3 s), and never a beep on the buzzer, whatever supervision timeout the phone chose.
 6. Repeat 1 with no phone connected. Expected: never a sound; `FACE_LOST` in `events.jsonl` with
    `audible` 0.
 7. Repeat 1 with the phone unable to play (a call in progress). Expected: two short beeps every 5 s
@@ -276,7 +292,7 @@ on a laptop.
 8. Aim the camera away before the drive and drive at 10 km/h or more, in daylight. Expected: the
    alert from about 30 s after the car counts as moving.
 9. The tester drops the head forward quickly out of view at speed. Expected: the no-face tone at
-   about 4 s, the critical alarm (buzzer and phone) at about 9 s.
+   about 4 s, the critical alarm on the phone at about 9 s (the buzzer silent while the phone plays it).
 10. On each Android phone used, check that the location reports a speed accuracy (the alert depends
     on it: without one the phone never sends a speed); record the phones that do not.
 11. At speed with the face in view, turn the phone's Bluetooth off, and about 2 s later the tester
@@ -340,7 +356,7 @@ on a laptop.
 
 The phone plays four DashPal tones (RoadWise `assets/sounds/`, generated by `scripts/make-tones.js`):
 `dp_glance` (eyes on the road: `LONG_GLANCE`, `VATS`; also the no-face alert, every 5 s with its own
-voice line and never joined by the buzzer), `dp_drowsy` (the fatigue
+voice line), `dp_drowsy` (the fatigue
 warnings), `dp_wake` (critical alerts) and `dp_phone` (`PHONE_PATTERN`, `PHONE_HANDHELD`). Each must
 be recognisable alone, without the others to compare.
 

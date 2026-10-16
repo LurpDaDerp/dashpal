@@ -304,14 +304,16 @@ made it beep can pair (while one phone is setting up, others cannot make it beep
 that pairs closes the window, so one window admits one phone.  Every new pairing plays the paired
 sound, so the owner hears any phone that pairs.  At most 4 phones stay paired (the
 oldest one not connected is dropped for a new one), 2 can be connected at once; `ble unpair`
-or 10 presses of BOOT forget them all.  While a paired phone records a drive with RoadWise and can play sound, it plays
-the dashcam's alerts and the buzzer stays quiet, but only as long as the phone keeps confirming:
-an alert the phone does not confirm within `ble_ack_ms` (750 ms), or a phone that stops checking
-in, goes to the buzzer at once.  Critical alerts (eyes closed, no response) always sound on the
-buzzer too, a warning still on after 3 s of phone playback is joined by the buzzer, and the app's
-"Also beep on DashPal" makes every alert the phone plays sound on the buzzer as well (a warning for
-as long as it lasts; an advisory at once, and never a second time if the phone does not confirm
-it).  Only a phone that is encrypted, bonded and in the bond store gets frames; any other link is
+or 10 presses of BOOT forget them all.  While a paired phone is connected, with or without a drive and
+with RoadWise in front or in the background, it plays every alert, critical ones (eyes closed, no
+response) included, and the buzzer stays quiet, but only as long as the phone keeps confirming: an
+alert the phone does not confirm within `ble_ack_ms` (750 ms; 400 ms for a critical alert), a phone
+that says it cannot play (a call, vibration only, the media volume under a quarter, headphones), or a
+phone that goes quiet for 3 s (1.5 s during a critical alert) hands the alert to the buzzer at once,
+and the buzzer keeps it until that alert episode ends.  The buzzer never joins an alert the phone
+plays; the app's "Also beep on DashPal" makes every alert the phone plays sound on the buzzer as well
+(a warning or critical alert for as long as it lasts; an advisory at once, and never a second time if
+the phone does not confirm it).  Only a phone that is encrypted, bonded and in the bond store gets frames; any other link is
 disconnected 2 s after it connected (30 s while the pairing window is open; the phone setting up
 stays for 3 minutes after the beep).  The phone also gets
 every event (kept for replay after a reconnect), the dashcam's state, and sends its GPS speed and
@@ -545,7 +547,7 @@ buzzer sound once: a wiring check), `log` (replay the progress log since power-u
 on|preview|off [full|half]` (the live camera viewer's stream), `replay on|off` (the stored test
 frame instead of the camera image: the frame rate with a face in view, with nobody in front of the
 camera), `camcheck [frames]` (a camera-frame integrity check on live frames), `bench` (model
-timings, arena placement and landmark hashes), `ble` (Bluetooth status: bonds, connected phones, lease, counters),
+timings, arena placement and landmark hashes), `ble` (Bluetooth status: bonds, connected phones, routing target, counters),
 `ble pair` (open the pairing window, 120 s), `ble unpair` (forget every phone), `ble on|off`
 (`device.ble`, after `reboot`), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
@@ -620,7 +622,7 @@ where it stopped.
 * **No sound** — run `python tools/dms_device.py beep`. `"buzzer_gpio":-1` or the wrong pin:
   `set device.buzzer_gpio <GPIO>` and reboot. Right pin but silent: check the solder joints and
   that `-` goes to GND; `stats` shows `"muted":1` when `mute` / `shadow_mode` is on.  While a
-  linked phone holds the audio lease it plays the warnings and advisories instead (`ble` shows it).
+  linked phone is connected and can play, it plays the alerts instead (`ble` shows `"target":1`).
 * **Buzzer sounds all the time and goes quiet on alerts** — a low-trigger board:
   `set device.buzzer_active_low true`, reboot.
 * **A passive buzzer only clicks or stays silent** — it needs the passive firmware variant:
