@@ -408,12 +408,14 @@ head carries most of a large gaze shift).
     `quality.blind_cover_seen_s` = 2 s in a picture inside the limits (a covered or knocked camera).  A frame that
     cannot be judged neither adds to the clock nor counts as back; it holds the clock and every absence flag and
     never ends an absence, so a sounding alert keeps sounding, and a slump before an underpass escalates once
-    the picture can be judged again.  An absence judged by a turn alone (the last view not facing the road or
-    turning fast, with no dropped head or closure, no cover, and no face found and rejected since) ends after
-    `quality.blind_turn_s` = 15 s in a row of frames with no face in such a picture (any in-view frame, lit
-    frame or rejected face breaks the run): a driver who looked back and faced the road again may not be found
-    again in the dark, and the alert would otherwise sound until the face is.  A slump, a cover and a rejected
-    face are never bounded.  So a cabin too dark for the camera (no illuminator) or the sun in the lens does not
+    the picture can be judged again.  An absence judged by a turn alone (the last view, at most
+    `blind_onset_s` before, not facing the road or turning fast, with no dropped head or closure, and no face
+    found and rejected since) ends after `quality.blind_turn_s` = 15 s in a row of frames with no face in such a
+    picture (any in-view frame, lit frame or rejected face breaks the run): a driver who looked back and faced
+    the road again may not be found again in the dark, and the alert would otherwise sound until the face is.
+    The turn wins over a cover: a last view lit after `blind_cover_seen_s` with a turn on it is bounded, since
+    a palm over the lens shows no turn on the last view.  A slump, a cover with no turn on the last view and a
+    rejected face are never bounded.  So a cabin too dark for the camera (no illuminator) or the sun in the lens does not
     beep every 5 s for the whole drive, while a turn away, a slump or a covered lens still alerts.  20
     is `quality.min_brightness`, the floor for reading the eyes; the limits are whole-frame means (a face-region
     mean would read a turned head's dark hair as dark) and are not yet measured on the board in darkness.
@@ -993,8 +995,10 @@ context) for replay.  The RoadWise phone app's side of the DashPal link lives in
   or a slow turn away (under 60°/s, lost before 35°), sounds nothing; a night drive from a continuously lit road
   onto an unlit one with the face lost as the light goes is taken for a covered camera and can sound until the face
   is back.  A driver who turns, faces the road again and is not found again in the dark hears the alert until the
-  face is found for 1 s or at most 15 s after the loss (`quality.blind_turn_s`); one who stays turned away in the
-  dark longer than that hears it stop.  The limits and the 15 s are defaults, not measured on the board in darkness
+  face is found for 1 s or at most 15 s after the loss (`quality.blind_turn_s`), also when the frames with the
+  face were inside the limits; one who stays turned away in the dark longer than that hears it stop.  A camera
+  knocked onto a picture outside the limits with the head read as turning fast on the last view is taken for a
+  turn and stops after 15 s.  The limits and the 15 s are defaults, not measured on the board in darkness
   or glare.
 * No-face: a spike of three or more GPS fixes at 10 km/h or more while stopped can count as moving; a face backlit
   against bright windows that the detector misses most of the time counts as out of view; before calibration a
