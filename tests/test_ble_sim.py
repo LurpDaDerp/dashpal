@@ -7,8 +7,10 @@ through the sealed link.  Skipped without the cryptography package or the mbedTL
 
 from __future__ import annotations
 
+import re
 import subprocess
 import unittest
+from pathlib import Path
 
 from tests.ble_host_build import build
 from tests.test_ble_proto import ref_decode, ref_encode
@@ -466,6 +468,26 @@ class Routing(Base):
         s.send("C 1")
         self.assertEqual(s.send("AW 1 1002"), ["AW 1 80"])              # malformed: ATT 0x80
         self.assertEqual(s.send("AR 1"), ["AR 1 00"])
+
+
+class Docs(unittest.TestCase):
+    """docs/BLE_PROTOCOL.md: every input line the simulator takes is in section 9's table, and section 4 bounds the phone's
+    retries after a pairing the dashcam failed to compute (PAIRFAIL drives them)"""
+
+    def test_every_input_line_is_documented_and_the_retry_bounded(self):
+        root = Path(__file__).resolve().parents[1]
+        doc = (root / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
+        src = (root / "firmware/host/ble_sim.c").read_text(encoding="utf-8")
+        sim = doc[doc.index("## 9. Host simulator"):]
+        table = sim[sim.index("Input ("):sim.index("Output:")]
+        cmds = re.findall(r'strcmp\(cmd, "([A-Z]+)"\)', src)
+        self.assertIn("PAIRFAIL", cmds)
+        for c in cmds:
+            self.assertRegex(table, rf"\| `{c}[` ]", c)
+        setup = re.sub(r"\s+", " ", doc[doc.index("Setup (a new phone"):doc.index("## 5. Dashcam behaviour")])
+        self.assertIn("R_NOT_NOW to a PAIR_REQ", setup)
+        self.assertIn("At most 2 such retries per setup connection", setup)
+        self.assertIn("A retry never extends the claim", setup)
 
 
 if __name__ == "__main__":

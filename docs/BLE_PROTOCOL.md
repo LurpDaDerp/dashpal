@@ -234,7 +234,8 @@ proof_p = HMAC(k_conf, "DPv2 phone"   || T_pair)[0..16]
 When the dashcam cannot compute its answer itself (its worker is busy, or its own key pair, X25519 or
 HKDF fails on an internal error such as memory), the RESULT is R_NOT_NOW: nothing is counted, the
 connection is not condemned and keeps the claim to its end, so the phone reads INFO again (a new
-`Nc`) and sends a new PAIR_REQ.
+`Nc`) and sends a new PAIR_REQ, at most twice (section 4). The phone cannot tell this R_NOT_NOW from
+check 4's or 5's; INFO tells it whether a new request can pass.
 
 `Nc` here is the one the tag was checked against (the phone's, read before its request). The phone
 checks `proof_d` (a wrong one: it disconnects and stores nothing), then writes **PAIR_FIN** (18 bytes)
@@ -514,8 +515,14 @@ Setup (a new phone, while the window is open; no system pairing dialog): read IN
 open, not busy, `Nc`); PAIR_REQ; read AUTH until it is not pending (every 100 ms, up to 3 s); check
 the proof; PAIR_FIN; read the RESULT; read INFO again (new `Nc`); the session on the same connection;
 COMMAND 7, COMMAND 5, PAIRED. Busy (flags bit 1 or R_BUSY): read INFO again every second for up to
-16 s. Add another phone: the paired phone sends ADD_PHONE with a fresh one-time code and shows it as
-a QR code; the new phone pairs under it.
+16 s. R_NOT_NOW to a PAIR_REQ (its first verdict, or in place of the pending answer): read INFO
+again; when it is keyed and not busy, and the window is open or the phone holds the claim (a request
+of its own was answered pending or PAIR_RESP less than 15 s ago), wait 300 ms and send a new PAIR_REQ
+(a new key pair and `Np`, the same `id_p`, the new `Nc`). At most 2 such retries per setup
+connection; after them, or when INFO does not allow one, the window closed means the phone asks for
+the button, anything else is a failed setup. A retry never extends the claim. Add another phone:
+the paired phone sends ADD_PHONE with a fresh one-time code and shows it as a QR code; the new phone
+pairs under it.
 
 ## 5. Dashcam behaviour (`ble_link.c`)
 
@@ -680,8 +687,8 @@ Without `--boot-id` it draws a random non-zero boot id, like the device at every
 pairing code `S` (absent: unkeyed). `--mac` is the identity address (default `f412fa0c9e01`).
 `--phone id:K_pair` is a pairing stored before boot (repeatable, 4 at most); with none the pairing
 window is open for 10 minutes. `--seed` makes every random value (Nc, Nd, the dashcam's key pairs)
-repeat. The clock starts at 0. A pairing is computed at once (the device's worker), and the
-window's next key pair is computed after every command.
+repeat. The clock starts at 0. A pairing is computed at once inside its `AW` (the device's worker),
+and the window's next key pair is computed after every command.
 
 Input (numbers decimal unless named hex):
 
@@ -702,6 +709,7 @@ Input (numbers decimal unless named hex):
 | `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated and bit 6 live are taken; the others are the link's own) |
 | `MUTE 0\|1` | mute / unmute |
 | `PAIRWIN 0\|1` | open (120 s) / close the pairing window |
+| `PAIRFAIL <n>` | the next `n` pairings (0-255; 0 cancels) fail as the dashcam's own internal error: the PAIR_REQ is accepted and the claim taken, and the AUTH read gives R_NOT_NOW instead of PAIR_RESP |
 | `WIPE` | every phone forgotten and every connection ended ("ble unpair"); answered `PHONES 0` |
 | `PHONES` | answered `PHONES <n> <id hex>...` |
 | `BLOCK <conn> 0\|1` | 1: notifies to that phone fail (as with ENOMEM) until `BLOCK <conn> 0` |
