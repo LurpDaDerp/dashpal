@@ -51,7 +51,7 @@ Run from WSL (`.venv/bin/python -m pytest -q -p no:cacheprovider <files>`):
 
 ### Setup
 
-1. Board: XIAO ESP32S3 Sense with firmware 3.3, KY-012 buzzer wired, USB to a laptop with this
+1. Board: XIAO ESP32S3 Sense with firmware 3.4, KY-012 buzzer wired, USB to a laptop with this
    repository. Check: `python tools/dms_device.py stats` (buzzer pin, storage mounted, not muted) and
    `python tools/dms_device.py beep` (every rhythm plays; note the "drowsy" staccato).
 2. Settings at their defaults for these checks: `python tools/dms_device.py config` shows no

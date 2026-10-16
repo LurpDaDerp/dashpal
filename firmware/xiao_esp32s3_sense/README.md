@@ -20,7 +20,7 @@ the firmware, the models, and a 1.44 MB file system for the settings, the trip l
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
-**Frame rate (firmware 3.3): about 20 fps with a face tracked, estimated, not measured on the
+**Frame rate (firmware 3.4): about 20 fps with a face tracked, estimated, not measured on the
 board** (projected from the last board measurement and host timings of 3.3's crop split, gaze
 cadence and image-statistics loop; [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)).
 The camera's 20.8 fps is the ceiling.
@@ -96,7 +96,7 @@ then press **RESET**.  On Windows, if no COM port appears, install Espressif's U
 The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, run `python tools/dms_device.py monitor` (or open the USB console at 115200 baud and
 type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
-`boot complete`) under the firmware banner `dms-core 3.3 (...)`, a
+`boot complete`) under the firmware banner `dms-core 3.4 (...)`, a
 `{"ready":1,...}` line appears after the buzzer's boot blip, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays every alert sound in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
@@ -110,8 +110,8 @@ flashing, or tick *Erase device* in the browser installer.
 | 8 MB flash | offset | size | contents |
 |---|---|---|---|
 | bootloader + partition table | 0x0 | 36 KB | |
-| nvs, phy_init | 0x9000 | 28 KB | ESP-IDF system data: the Bluetooth bonds and the radio calibration |
-| factory | 0x10000 | 1.5 MB | the application (about 1.13 MiB with Bluetooth) |
+| nvs, phy_init | 0x9000 | 28 KB | ESP-IDF system data: the paired phones' keys and the radio calibration |
+| factory | 0x10000 | 1.5 MB | the application (about 1.17 MiB with Bluetooth) |
 | models | 0x190000 | 5 MB | int8 face detector 0.2 MB, compact int8 face model 0.3 MB, compact int8 eye model 0.09 MB, compact gaze network 0.3 MB, the phone-at-ear model 0.13 MB, the `replay` test frame 0.6 MB (1.42 MB used; the face, eye and gaze models are copied to PSRAM) |
 | storage | 0x690000 | 1.44 MB | LittleFS at `/data`: `config.json`, trip logs, event clips |
 
@@ -129,7 +129,8 @@ The gaze network's 97 KB workspace is in internal RAM (reserved first thing at b
 Bluetooth has started, the model arenas move back to internal RAM where what it took leaves room.
 The merged image ends before the storage partition at 0x690000, so flashing keeps settings and
 logs (hashes in `../release/models_partition.json` and `../release/release_manifest.json`).
-Flashing the merged image (or erasing the flash) clears NVS and with it every Bluetooth pairing.
+Flashing the merged image (or erasing the flash) clears NVS and with it every paired phone; the
+pairing code in eFuse stays.
 
 ## 4. Settings (over USB — no card)
 
@@ -189,8 +190,8 @@ refused. Device settings:
 **Flash the merged image, or all four images of `../release/flash_args.txt`**: the application needs
 the partition table and the models partition of the same release (models at 0x190000); an
 application flashed alone over an older layout does not find its models and halts at boot.
-Settings, logs and clips are kept; flashing the merged image clears every Bluetooth pairing (pair
-the phone again: the board is open for pairing for 10 minutes after the boot).
+Settings, logs and clips are kept; flashing the merged image forgets every paired phone (each sets up
+again; the pairing code is unchanged): the board is open for pairing for 10 minutes after the boot.
 
 `config.json` holds only the settings that differ from the defaults, so the firmware's own defaults
 apply to everything else.  Keys this firmware does not know (`device.gps_baud`,
@@ -239,7 +240,7 @@ are accepted engine settings with no effect on the board.  A customized
 | solid | loading at boot, an active warning/critical alert, or a 1.5-s advisory/system acknowledgement |
 | slow blink, 1 s on / 1 s off | **error**: boot halted, or the camera stopped delivering frames — read the reason with `python tools/dms_device.py log` |
 | a quick flash every 250 ms | the Bluetooth pairing window is open (a new phone can pair) |
-| flicker (10 Hz) | identify: the RoadWise app is asking "is this your DashPal?", or a phone has just paired |
+| flicker (10 Hz) | identify: a paired phone asked the board to show itself, or a phone has just paired |
 
 Booting takes several seconds, and the first frame several more: a LED that stays solid for over a
 minute means a boot step is stuck; the log names it (section 8).
@@ -297,14 +298,26 @@ These updates are logged (`RECENTRED`, `POSTURE_CHANGE`) in `events.jsonl`.
 
 **Bluetooth: the RoadWise app** (`device.ble`, on by default; protocol in `../../docs/BLE_PROTOCOL.md`).
 The board is a Bluetooth LE accessory named `DashPal-XXXX` (the last 4 hex digits of its Bluetooth
-address).  Pairing: with no phone paired it is open for pairing for the first 10 minutes after each
-boot; otherwise press BOOT 5 times (or `ble pair` on the console, or "Add another phone" in the app)
-for 120 s.  During setup the app makes the board play its identify sound, and only the phone that
-made it beep can pair (while one phone is setting up, others cannot make it beep); the first phone
-that pairs closes the window, so one window admits one phone.  Every new pairing plays the paired
-sound, so the owner hears any phone that pairs.  At most 4 phones stay paired (the
-oldest one not connected is dropped for a new one), 2 can be connected at once; `ble unpair`
-or 10 presses of BOOT forget them all.  While a paired phone is connected, with or without a drive and
+address).  **Pairing code:** every board has its own random 128-bit pairing code, burned once into its
+eFuse by `ble keygen confirm` (or `tools/provision_dashpal.py`, which also prints the two labels:
+the QR code and 28 characters, one under the mount and one on the box card); no flash or erase
+removes it, and a board without one cannot pair and works on its own buzzer.  `ble label` prints it
+only while no phone is paired.  **Pairing:** with no phone paired the window is open for the first 10
+minutes after each boot; otherwise press BOOT 5 times (or `ble pair` on the console, which beeps)
+for 120 s, or use "Add another phone" in the app on a paired phone, which also gives the board a
+one-time code for that window that the new phone scans from the first one's screen.  The phone scans
+the label (or the one-time code) and proves the code; the board proves it too, and the two agree a
+key for that phone (X25519); there is no Bluetooth bonding and no system pairing dialog.  The first
+phone that proves the code holds the setup for at most 15 s; the first phone that pairs closes the
+window, so one window admits one phone, and every new pairing plays the paired sound, so the owner
+hears any phone that pairs.  At most 4 phones stay paired (the oldest one not connected is dropped
+for a new one), 2 can be connected at once; `ble unpair` (which beeps) or 10 presses of BOOT forget
+them all.  Every connection proves the phone's key on both sides and every message is encrypted,
+authenticated and numbered (AES-128-GCM, keys new for each connection); a link that has not proven
+it is disconnected 5 s after it connected (10 s once it asked for the proof or just paired, 30 s
+while the pairing window it connected in stays open), 1 s after a wrong code or proof on it.
+`ble selftest` checks the board's cryptography against published values and times one key exchange
+and one pairing answer.  While a paired phone is connected, with or without a drive and
 with RoadWise in front or in the background, it plays every alert, critical ones (eyes closed, no
 response) included, and the buzzer stays quiet, but only as long as the phone keeps confirming: an
 alert the phone does not confirm within `ble_ack_ms` (750 ms; 400 ms for a critical alert), a phone
@@ -314,9 +327,7 @@ phone that goes quiet for 3 s (1.5 s during a critical alert), or a phone whose 
 and the buzzer keeps it until that alert episode ends.  The buzzer never joins an alert the phone
 plays; the app's "Also beep on DashPal" makes every alert the phone plays sound on the buzzer as well
 (a warning or critical alert for as long as it lasts; an advisory at once, and never a second time if
-the phone does not confirm it).  Only a phone that is encrypted, bonded and in the bond store gets frames; any other link is
-disconnected 2 s after it connected (30 s while the pairing window is open; the phone setting up
-stays for 3 minutes after the beep).  The phone also gets
+the phone does not confirm it).  Only a phone that has completed the proof gets frames.  The phone also gets
 every event (kept for replay after a reconnect), the dashcam's state, and sends its GPS speed and
 local time for the engine.  Without a phone, or with Bluetooth off, every alert sounds on the
 buzzer, except that while the driver's face is out of view nothing new sounds (below).  If there
@@ -548,8 +559,10 @@ buzzer sound once: a wiring check), `log` (replay the progress log since power-u
 on|preview|off [full|half]` (the live camera viewer's stream), `replay on|off` (the stored test
 frame instead of the camera image: the frame rate with a face in view, with nobody in front of the
 camera), `camcheck [frames]` (a camera-frame integrity check on live frames), `bench` (model
-timings, arena placement and landmark hashes), `ble` (Bluetooth status: bonds, connected phones, routing target, counters),
-`ble pair` (open the pairing window, 120 s), `ble unpair` (forget every phone), `ble on|off`
+timings, arena placement and landmark hashes), `ble` (Bluetooth status: whether the board has a pairing code, the paired
+phones, connected phones and each one's proof state, routing target, counters; never the code), `ble pair` (open the pairing
+window, 120 s; beeps), `ble unpair` (forget every phone; beeps), `ble label` (the pairing code and its link, only while no
+phone is paired), `ble keygen confirm` (burn a new board's pairing code once), `ble selftest` (the cryptography check), `ble on|off`
 (`device.ble`, after `reboot`), `sleep` (explicit BOOT-wake sleep), `reboot`,
 `help`; and the settings / file commands `tools/dms_device.py` uses: `config`, `set <name> <value>`,
 `unset <name>`, `defaults`, `ls [dir]`, `get <path> <offset> <length>`, `put …`, `rm <path>` (one JSON
@@ -640,9 +653,10 @@ where it stopped.
 * **Too many alerts** — check the mount (≤ 30° off the face), try `set sensitivity low`, tag the false
   ones with the button, and replay the drive with other thresholds (section 7).
 * **The phone does not find or pair with the board** — `ble` shows whether Bluetooth runs (and why
-  not), the bonds and the pairing window.  With a phone already paired, open the window with 5
+  not), whether the board has a pairing code (`keyed`; without one run `ble keygen confirm`), the
+  paired phones and the pairing window.  With a phone already paired, open the window with 5
   presses of BOOT or `ble pair` (5 presses also free the window from another phone stuck setting
-up); 10 presses forget every phone; flashing the merged image clears every pairing.
+  up); 10 presses forget every phone; flashing the merged image forgets every phone (the code stays).
 * **Watchdog resets** — the pipeline runs alone on core 1; do not move it to core 0.
 
 ## 11. Build from source

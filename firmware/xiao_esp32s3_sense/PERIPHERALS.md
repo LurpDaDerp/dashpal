@@ -44,8 +44,8 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) | added (development) |
 | boot | one short blip (60 ms) | monitoring started | |
 | button | two clicks | BOOT press registered (tag / recalibrate) | |
-| identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | the RoadWise app asks "is this your DashPal?" during setup (also when muted) | |
-| paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just bonded: every new pairing is heard (also when muted) | |
+| identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | a paired phone asks the board to show itself (the app's test; also when muted) | |
+| paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just paired: every new pairing is heard (also when muted) | |
 
 **One rhythm per tier** (`device.alert_sounds` 0: `python tools/dms_device.py set device.alert_sounds 0`, then `reboot`):
 

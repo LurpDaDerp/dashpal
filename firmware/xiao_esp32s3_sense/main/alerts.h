@@ -38,8 +38,8 @@ typedef enum {
     SOUND_READY,             /* calibration done, detection ready: pip-pip-beeeep (80/80/80/80/400) */
     SOUND_TEST_TYPES,        /* "beep" with typed sounds: each type in turn (~9 s); plays even when muted */
     /* Bluetooth (alerts_play_system: over everything, also when muted): */
-    SOUND_IDENTIFY,          /* "this is me": 4 sets of 4 quick pips, ~3 s (setup: "Is your DashPal beeping?") */
-    SOUND_PAIRED,            /* a phone has bonded (every new bond; the owner hears any new pairing) */
+    SOUND_IDENTIFY,          /* "this is me": 4 sets of 4 quick pips, ~3 s (COMMAND 1 from a paired phone) */
+    SOUND_PAIRED,            /* a phone has paired (every new pairing; the owner hears any new pairing) */
     SOUND_COUNT
 } sound_t;
 

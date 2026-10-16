@@ -24,7 +24,10 @@ speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h), the speed g
 20 km/h until below 15 km/h for 2 s; critical alerts from 10 km/h, except a microsleep, which
 sounds with the warnings) and the night factor.  The app scores DashPal events only at 10 mph
 (16.09 km/h) or more, so an alarm at 10–16 km/h costs no points.
-Protocol: [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md).
+A phone pairs by scanning the board's own pairing code (a QR label under the mount, burned into
+eFuse once by `ble keygen confirm` or `tools/provision_dashpal.py`); every connection proves the
+pairing on both sides and every message is encrypted and authenticated (AES-128-GCM, X25519 at
+pairing), with no Bluetooth bonding.  Protocol: [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md).
 
 ```
 camera → face + 478 landmarks → gaze network + head / eye / mouth features
@@ -44,7 +47,7 @@ Only the Sense board with its camera and USB power/data cable are needed. Models
 and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`.
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
-**Frame rate (firmware 3.3): about 20 frames per second with a face tracked, estimated and not
+**Frame rate (firmware 3.4): about 20 frames per second with a face tracked, estimated and not
 measured on the board** (projected from the last board measurement and host timings of 3.3's crop
 split, gaze network on every 2nd frame and image-statistics loop; the camera's 20.8 fps is the
 ceiling).  **Measured on the board (firmware 3.2): 16.9–17.9 frames per second** (mean 17.5)

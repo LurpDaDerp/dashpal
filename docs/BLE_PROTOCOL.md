@@ -1,20 +1,26 @@
-# DashPal BLE protocol v1
+# DashPal BLE protocol v2
 
 The Bluetooth Low Energy link between the DashPal dashcam (this repository's firmware, XIAO ESP32S3
 Sense, NimBLE peripheral) and the RoadWise phone app (central). This file is the authoritative
 description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 
 - Golden vectors: `tests/ble_vectors.json`. A byte-identical copy lives in RoadWise at
-  `src/dashcam/__fixtures__/ble_vectors.json`. Both codecs encode and decode every vector.
+  `src/dashcam/__fixtures__/ble_vectors.json`. Both codecs encode and decode every vector; its
+  `v2` section (pairing code, INFO, the handshakes, sealed frames) is reproduced byte for byte by
+  the firmware (mbedTLS) and the app. `tools/make_auth_vectors.py` writes that section. The file
+  is append-only.
 - Firmware codec: `firmware/xiao_esp32s3_sense/main/ble_proto.c` (pure C99).
 - Firmware link logic: `main/ble_link.c` (pure C99: routing, acknowledgements, event ring,
-  pairing window, setup claim, authorization timers). The NimBLE glue is `main/ble_gatt.c`.
+  pairing window, setup claim, authentication deadlines). Authentication: `main/ble_auth.c` (pure
+  C99: the pairing code, the phone records, the AUTH handshakes, sealed frames) over
+  `main/ble_crypto.h` (mbedTLS, `ble_crypto_mbedtls.c`). The NimBLE glue is `main/ble_gatt.c`; the
+  eFuse code is `main/ble_label.c`.
 - Host simulator: `firmware/host/ble_sim.c` (section 9).
 
 ## 1. Why the design looks like this
 
 - **The dashcam sends every alert to its connected phone, and the phone acknowledges each one.**
-  While a phone is connected (authorized and synced), the dashcam routes each new alert, tier 1
+  While a phone is connected (authenticated and synced), the dashcam routes each new alert, tier 1
   to 3, to its primary phone and keeps its buzzer silent while it waits for the phone's answer and
   while the phone plays it.
   The ALERT itself wakes a suspended iOS app; the Android app keeps a foreground service while a
@@ -37,12 +43,17 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 - **Events are delivered at least once.** Every engine event gets a per-boot sequence number. The
   dashcam keeps the last 256 in a ring and replays them after a reconnect. The phone persists an
   event before it acknowledges it and de-duplicates on `(dashcam_id, boot_id, seq)`.
-- **Every frame is 20 bytes or less**, so the protocol works at the default ATT MTU of 23.
-- **Only the phone that made the dashcam beep can pair, and one pairing window admits one phone.**
-  Pairing is "Just Works" (the dashcam has no display or keypad), so the dashcam itself decides who
-  may bond: the link that wrote `IDENTIFY 0x01` holds the setup claim, a new bond is accepted only
-  on that link, and the first accepted bond closes the window. Every accepted bond plays the paired
-  chime, so the owner hears it.
+- **Every frame is 20 bytes or less, and travels sealed.** Once a phone has authenticated, every
+  frame in both directions is encrypted and authenticated with AES-128-GCM under keys new for that
+  connection, and carries a counter, so it can be neither read, changed nor replayed. A sealed frame
+  is at most 40 bytes; pairing and sessions need an ATT MTU of 43 or more.
+- **Only a phone that knows the DashPal's pairing code can pair, and every connection proves both
+  sides.** Each DashPal has a random 128-bit pairing code in its eFuse, printed as a QR code under
+  its mount and on its box card. Pairing proves the code on both sides, bound to a fresh nonce of
+  the dashcam's, and agrees a per-phone key by X25519. Every connection proves that key on both
+  sides with fresh nonces, and a phone may run that proof again on a connection that is already up.
+  There is no Bluetooth bonding. Pairing happens only in the pairing window, one phone per window,
+  and every pairing plays the paired chime.
 
 ## 2. GATT and advertising
 
@@ -53,36 +64,37 @@ Base UUID `d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10`.
 | DashPal service | `0001` | `d5a10001-7b3e-4c8a-9f21-0c6e5a7d2b10` | primary service; advertised while the pairing window is closed | |
 | Pairing service (no characteristics) | `00f0` | `d5a100f0-7b3e-4c8a-9f21-0c6e5a7d2b10` | primary service; advertised instead of `0001` while the window is open | |
 | `INFO` | `0002` | `d5a10002-7b3e-4c8a-9f21-0c6e5a7d2b10` | read | open |
-| `IDENTIFY` | `0003` | `d5a10003-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response | open. From an authorized link: always accepted. From any other link: accepted only while the pairing window is open and no other link holds the setup claim (or while this link holds it); otherwise ATT error `0x80`. A `0x01` write from a link that is not authorized takes (or restarts) the setup claim |
-| `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | encrypted read and notify (an unencrypted access gets Insufficient Encryption, which makes iOS pair); an encrypted read is refused with ATT error `0x80` unless the link is authorized (a new bond accepted on the link holding the setup claim is authorized at once); subscribing needs encryption only, but frames go to authorized links only |
-| `RX` | `0005` | `d5a10005-7b3e-4c8a-9f21-0c6e5a7d2b10` | write + write without response | encrypted write; frames are dropped unless the link is authorized |
+| `IDENTIFY` | `0003` | `d5a10003-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response | always refused with ATT `0x80` (kept so the attribute handles stay stable); an authenticated phone makes the dashcam beep with COMMAND 1 |
+| `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | notify (and a read that returns the empty value); frames go only to an authenticated link, sealed (section 3.3) |
+| `RX` | `0005` | `d5a10005-7b3e-4c8a-9f21-0c6e5a7d2b10` | write + write without response | dropped unless the link is authenticated; a frame that does not open is dropped and counted, and 32 in one session end the link |
+| `AUTH` | `0006` | `d5a10006-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response + read | open; the pairing and session handshakes (section 2.2) |
 
 Both services sit in the attribute table at all times (the table never changes shape between the
 two states). Only the advertised UUID changes. The firmware also serves the Device Information
 Service `0x180A` (manufacturer "DashPal", model "DP-1", firmware revision "dms-core x.y"). It is not
-advertised. The attribute table is stable across firmware versions; if it ever changes, the
-firmware sends Service Changed to bonded peers.
+advertised. `AUTH` is the last characteristic, so no handle of the others moved when it was added.
 
-A `TX` read returns the empty value (it exists so that an iOS read can start pairing during setup).
-
-### INFO (read, 14 bytes)
+### INFO (read, 30 bytes)
 
 | Byte | Field | Meaning |
 |---|---|---|
 | 0 | `ver` | INFO layout version, `1` |
-| 1 | `proto_min` | lowest protocol version the firmware speaks (`1`) |
-| 2 | `proto_max` | highest protocol version the firmware speaks (`1`) |
-| 3 | `fw_major` | firmware version, major (`3` for dms-core 3.3) |
-| 4 | `fw_minor` | firmware version, minor (`3`) |
+| 1 | `proto_min` | lowest link version the firmware speaks (`2`) |
+| 2 | `proto_max` | highest link version the firmware speaks (`2`) |
+| 3 | `fw_major` | firmware version, major (`3` for dms-core 3.4) |
+| 4 | `fw_minor` | firmware version, minor (`4`) |
 | 5-10 | `mac` | the Bluetooth identity address (public), most significant byte first |
-| 11 | `peer_bonded` | 1 if this link's peer is in the bond store |
-| 12 | `bond_count` | bonds stored (0-4) |
-| 13 | `flags` | bit 0: the pairing window is open; bit 1: another link holds the setup claim (a phone is setting this dashcam up) |
+| 11 | `peer_bonded` | always `0` (there is no Bluetooth bonding) |
+| 12 | `bond_count` | phones paired (0-4) |
+| 13 | `flags` | bit 0: the pairing window is open; bit 1: another link holds the setup claim (a phone is setting this dashcam up); bit 2: keyed (the board has a pairing code) |
+| 14-29 | `Nc` | 16 random bytes for the reader's connection: drawn at connect, redrawn every time a PAIR_REQ on that connection reaches its code check (pass or fail), wiped on disconnect |
 
 - `dashcam_id` (the phone's key for this dashcam) is the lowercase hex of `mac`, 12 characters.
 - The advertised name is `DashPal-XXXX`: the last 2 bytes of the same address, uppercase hex.
 - A reader accepts 14 bytes or more (it ignores trailing bytes) with `ver = 1`. Anything shorter, or
-  another `ver`, is rejected.
+  another `ver`, is rejected. `Nc` is read only from 30 bytes or more.
+- `Nc` is public: it makes a captured PAIR_REQ useless anywhere else and blinds the phone's session
+  id. A phone reads INFO again before every SESSION_REQ, so it always uses the current `Nc`.
 
 ### Advertising
 
@@ -95,57 +107,192 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
 
 ### Security
 
-- NimBLE peripheral, at most 2 connections, at most 4 bonds (stored in NVS).
-- LE Secure Connections "Just Works": IO capability NoInputNoOutput, bonding, secure connections, no
-  MITM, legacy pairing off. Key distribution ENC and ID in both directions (the phone's IRK is
-  stored, so its private addresses resolve).
-- A link is **authorized** when it is encrypted, bonded, and its peer identity address is in the
-  bond store. Only authorized links get frames, alerts or commands.
-- **Setup claim.** While the pairing window is open, the first link that is not authorized and
-  writes `IDENTIFY 0x01` holds the setup claim. While another link holds it, `IDENTIFY` from any
-  other link that is not authorized gets ATT `0x80` and makes no sound. Writing `0x01` again
-  restarts the claim. The claim ends when that link disconnects or becomes authorized, when its bond
-  is accepted, 180 s after its last `IDENTIFY 0x01`, or whenever the window is opened or explicitly
-  closed. A window that times out does not end a claim that is already held.
-- **A new bond is accepted only on the link holding the setup claim.** Any other new bond (outside
-  the window, with no identify, or on another link) is deleted and the link disconnected.
-- **The first accepted bond closes the pairing window**, so one window admits one phone.
-- A link that is not authorized is disconnected:
-  - if it holds the setup claim, when the claim expires (180 s after its last `IDENTIFY 0x01`).
-    When the claim ends because the window is opened again or explicitly closed, the link falls
-    under the two rules below, counted from when it connected: after a close it goes at once (if
-    it connected more than 2 s before); after a reopen a link that connected inside the window
-    stays until 30 s after connecting, and while it does it can write `IDENTIFY 0x01` again and
-    take the free claim;
-  - otherwise, if it connected while the window was open, 30 s after connecting (time to
-    identify), as long as the window stays open;
-  - otherwise, 2 s after connecting.
-- Repeat pairing (the phone lost its keys) is allowed only on the link holding the setup claim: the
-  old bond is deleted and the pairing retried. Otherwise the request is ignored, so the phone fails
-  encryption and the app shows "needs pairing again".
-- Bond store full: a pairing request from a link without the setup claim is refused before any key
-  is exchanged. For the claiming link, the oldest bond whose peer is not connected is deleted first.
-- Every accepted bond plays the paired chime and the pairing LED pattern on the dashcam itself, so
-  the owner hears any new pairing.
-- Just Works authenticates neither side: a relay present during the owner's setup is not detected.
-- After encryption the firmware asks for interval 15-30 ms, latency 0, supervision timeout 6 s, and
-  MTU 247. It logs what it actually got (`ble` console command).
+- No Bluetooth pairing or bonding: the NimBLE security manager is off and the link layer is not
+  encrypted. All security is in the AUTH handshakes (section 2.2) and the sealed frames (section 3.3).
+- **Pairing code:** 16 random bytes `S` in eFuse `BLOCK_USR_DATA` bytes 4-19 (bytes 0-3 `DPK1`, 20-23
+  the CRC-32 of bytes 0-19, little-endian), written once on the board by `ble keygen confirm` from
+  its hardware random number generator, then write-protected. A DashPal without a valid block is
+  unkeyed (INFO flags bit 2 = 0) and refuses pairing (`R_UNKEYED`). The code text is the Crockford
+  base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`) of `S` and a check byte, `SHA-256("DashPal code v1" || S)[0]`:
+  136 bits as 28 characters, the last 4 padding bits zero, shown in 7 groups of 4. Typed input is
+  case-insensitive, ignores spaces and `-`, reads `I` and `L` as `1` and `O` as `0`, and refuses `U`.
+  The label link is `https://<LINK_DOMAIN>/dashpal#d=<dashcam_id>&k=<code, 28 characters>` (the
+  parameters in the fragment never reach a web server; `LINK_DOMAIN` is the firmware build's
+  `CONFIG_DMS_LINK_DOMAIN`). `ble label` prints it only while no phone is paired.
+- **One-time code:** an authenticated phone's `ADD_PHONE` opens the window and arms a 16-byte code `S1`
+  for it; a PAIR_REQ may prove `S1` instead of `S`. Its check byte is
+  `SHA-256("DashPal once v1" || S1)[0]`, and the phone draws `S1` again until its two check bytes
+  differ, so a code text is exactly one kind. `S1` lives in RAM and is wiped when the window ends.
+- **AUTH answers:** every well-formed AUTH write is answered with ATT 0, and its verdict is the AUTH read
+  value (a RESULT record `[0xE0][2][code]`, or PAIR_RESP / SESSION_RESP). A malformed write is
+  answered ATT `0x80` and changes nothing. The dashcam never answers 5, 15 or 0x89 on any
+  characteristic (those collide with Android's own statuses).
+- **Authenticated** = the connection completed SESSION_FIN. Only authenticated connections get
+  frames, may be primary, and may send commands. The phone names itself in SESSION_REQ by `bid`, an
+  HMAC under its key over the connection's `Nc`, so its id never travels in clear after the
+  PAIR_REQ that created it.
+- **Setup claim:** taken by a PAIR_REQ whose code tag checks, while the window is open and no other
+  connection holds it. It ends when its connection drops, when its pairing is stored, 15 s after the
+  PAIR_REQ that took it (later requests never extend it), or when the window is opened or explicitly
+  closed (a window timeout does not end it).
+- A new pairing is stored only from the claimant's valid PAIR_FIN, and the first one closes the
+  window. Up to 4 phones are kept (NVS namespace `dp_pair`). A new one replaces `prev_id` only when
+  `prev_proof` proves that record's key; otherwise it is a new phone and replaces the oldest whose
+  phone is not authenticated now. No new pairing may use a stored id.
+- A connection that is not authenticated is disconnected: 1 s after a failed code tag or proof on it;
+  the claim holder when its claim ends; otherwise 30 s after connecting if it connected while the
+  window was open (as long as it stays open); otherwise 5 s after connecting, or 10 s once a
+  SESSION_REQ was accepted on it, and 10 s after a stored pairing. A failure never affects another
+  connection.
+- A PAIR_REQ on an authenticated connection is allowed; a valid one drops that connection's session
+  first, and a failed one only counts toward the connection's 32.
+- Every stored pairing plays `SOUND_PAIRED` and the LED pattern.
+- After the first authentication the firmware asks for interval 15-30 ms, latency 0, supervision
+  timeout 6 s. It logs what it actually got (`ble` console command).
+- Not covered: someone who has read the pairing code and is in range during an open window can pair
+  (the chime, the phone count and the phone's new-phone notice expose it; 10 presses remove every
+  phone); a phone that paired from the label can pair again in a later window; physical access with a
+  computer (reflashing, a flash dump); a device that holds a code it made itself cannot be told from
+  a genuine DashPal; no forward secrecy between sessions of one pairing; denial of service, including
+  ending a live connection by over-the-air injection.
 
 ### Pairing window
 
-- Zero bonds: open for the first 10 minutes after each boot.
+- No phones paired: open for the first 10 minutes after each boot.
 - Otherwise it opens for 120 s on: 5 presses of the BOOT button (section 8), 10 presses (after
-  every bond is deleted), the `ble pair` console command, or COMMAND 3 from an authorized phone
-  ("Add another phone").
-- Opening it (again) ends any setup claim.
-- It closes when the time is up or at the first accepted bond, whichever comes first.
-- While open, the pairing service UUID is advertised. `IDENTIFY` from a link that is not authorized
-  is accepted unless another link holds the setup claim, and one new bond is accepted from the link
-  holding the claim.
+  every phone is forgotten), the `ble pair` console command, COMMAND 3 or ADD_PHONE from an
+  authenticated phone ("Add another phone").
+- Opening it (again) ends any setup claim and wipes any one-time code; ADD_PHONE then arms its own.
+- It closes when the time is up or at the first stored pairing, whichever comes first.
+- While open, the pairing service UUID is advertised, and a PAIR_REQ whose code tag checks takes the
+  claim unless another connection holds it.
+
+### 2.2 AUTH handshakes
+
+All integers little-endian. Labels are ASCII without a terminator. `mac` is the 6 INFO bytes, most
+significant first. Primitives: X25519 (RFC 7748; an all-zero shared secret is refused), SHA-256,
+HMAC-SHA-256, HKDF-SHA-256 (RFC 5869), AES-128-GCM (12-byte nonce, 16-byte tag); every tag and proof
+is compared in constant time. Proofs and tags are HMAC-SHA-256 truncated to 16 bytes.
+
+**AUTH read value** (the record of the connection's last well-formed write, unchanged across reads
+and blob reads until the next one):
+
+| First byte | Record | Size |
+|---|---|---|
+| `0x00` | pending (a pairing is being computed) or no request yet | 1 |
+| `0x90` | PAIR_RESP `[0x90][2][B 32][Nd 16][proof_d 16]` | 66 |
+| `0xA0` | SESSION_RESP `[0xA0][2][Nd 16][proof_d 16]` | 34 |
+| `0xE0` | RESULT `[0xE0][2][code]` | 3 |
+
+**Result codes** (never ATT statuses): `0x00` R_OK; `0x01` R_NOT_NOW (window closed, wrong state, a
+condemned connection); `0x02` R_UNKNOWN_PHONE (no record matches); `0x03` R_BUSY (another connection
+holds the claim); `0x04` R_WRONG_PROOF; `0x05` R_WRONG_CODE (the PAIR_REQ tag matches no armed code);
+`0x06` R_UNKEYED; `0x07` R_ID_IN_USE (`id_p` zero or stored); `0x08` R_STORE_FAILED; `0x09` R_MTU
+(below 43).
+
+#### Pairing
+
+**PAIR_REQ** (98 bytes): `[0x10][0x02][id_p 8][prev_id 8][prev_proof 16][A 32][Np 16][tag 16]`
+
+```
+code       = S (the label code) or S1 (this window's one-time code, when one is armed)
+tag        = HMAC(code, "DPv2 pair-req" || mac || Nc || id_p || prev_id || prev_proof || A || Np)[0..16]
+prev_proof = HMAC(K_pair of prev_id, "DPv2 replace" || mac || Nc || id_p)[0..16]   (all zero for no prev_id)
+Nc         = the connection's current Nc
+```
+
+Checked in order; the first failure decides the RESULT, and only check 1 is answered with an ATT error:
+
+| # | Check | Failure |
+|---|---|---|
+| 1 | length 98, byte 0 = 0x10, byte 1 = 2 | ATT `0x80`; nothing changes |
+| 2 | keyed | R_UNKEYED |
+| 3 | connection MTU >= 43 | R_MTU |
+| 4 | the connection is not condemned and not computing a pairing | R_NOT_NOW |
+| 5 | the window is open, or this connection holds the live claim | R_NOT_NOW |
+| 6 | no other connection holds a live claim | R_BUSY |
+| 7 | `id_p` is not zero and not a stored id | R_ID_IN_USE (`Nc` is kept, so the phone draws a new `id_p` and retries at once) |
+| 8 | `tag` matches under `S1` (when armed) or `S`; `Nc` is redrawn now, pass or fail, after the code and the `Nc` checked are captured | R_WRONG_CODE; a connection not authenticated is condemned (disconnected 1 s later); an authenticated one keeps its session and the failure counts toward its 32 |
+
+A failure at checks 2-7 changes nothing but the connection's AUTH read value. `prev_id` only decides
+replacement: it is honoured only when it is a stored id and `prev_proof` verifies under that record's
+key; otherwise the request is a new phone. On success: an authenticated connection's session is
+dropped first; the connection takes the claim (its end fixed at this request + 15 s; a later request
+from the holder never moves it); the read value is `[0x00]` until the dashcam's answer is ready:
+
+```
+b, B   = the dashcam's key pair for this request (precomputed while the window is open; used once)
+Nd     = 16 random bytes
+Z      = X25519(b, A)                    (all zero: R_WRONG_CODE, condemned)
+T_pair = SHA-256("DPv2 pair" || mac || Nc || id_p || prev_id || prev_proof || A || Np || B || Nd)
+OKM    = HKDF-SHA-256(salt = code, IKM = Z, info = T_pair, L = 64)
+K_pair = OKM[0..32], k_conf = OKM[32..64]
+proof_d = HMAC(k_conf, "DPv2 dashcam" || T_pair)[0..16]
+proof_p = HMAC(k_conf, "DPv2 phone"   || T_pair)[0..16]
+```
+
+`Nc` here is the one the tag was checked against (the phone's, read before its request). The phone
+checks `proof_d` (a wrong one: it disconnects and stores nothing), then writes **PAIR_FIN** (18 bytes)
+`[0x11][0x02][proof_p 16]` and reads the RESULT:
+
+| Case | RESULT |
+|---|---|
+| no answer pending, the claim no longer live, or the connection condemned | R_NOT_NOW |
+| `proof_p` wrong | R_WRONG_PROOF, condemned, nothing stored |
+| right, but the records could not be persisted | R_STORE_FAILED: nothing stored, no chime, the window as it was; the claim runs to its end, so the phone may send a new PAIR_REQ after reading INFO again |
+| right | the record `{id_p, K_pair}` is stored and persisted (a proven `prev_id`'s record removed first; with 4 left, the oldest whose phone is not authenticated now), then the claim is used up, the paired chime plays, the window closes, the one-time code is wiped, the connection has 10 s for its first session: R_OK |
+
+The connection is not authenticated yet: the phone reads INFO again (its `Nc` was redrawn) and runs
+the session on it at once. The dashcam never ends a connection at the moment of a verdict; a
+disconnect before the phone read a verdict is a plain link failure, never a verdict.
+
+#### Session (every connection, and again on one already up)
+
+**SESSION_REQ** (26 bytes): `[0x20][0x02][bid 8][Np 16]`, `bid = HMAC(K_pair, "DPv2 id" || mac || Nc)[0..8]`.
+The dashcam computes `bid` for each record (constant-time compares); the first match names the phone.
+
+| Case | RESULT |
+|---|---|
+| length, type or version wrong | ATT `0x80`; nothing changes |
+| MTU below 43 | R_MTU |
+| a pairing is computing or awaiting its FIN, or the connection is condemned | R_NOT_NOW |
+| no record's `bid` matches | R_UNKNOWN_PHONE |
+| the connection is authenticated and the record is another phone's | R_NOT_NOW |
+| otherwise | SESSION_RESP; a connection not authenticated has until 10 s after connecting; a second SESSION_REQ replaces the pending one |
+
+```
+T_s    = SHA-256("DPv2 session" || mac || id_p || Np || Nd)
+OKM    = HKDF-SHA-256(salt = Np || Nd, IKM = K_pair, info = T_s, L = 48)
+k_dp = OKM[0..16] (dashcam -> phone), k_pd = OKM[16..32] (phone -> dashcam), k_conf = OKM[32..48]
+proof_d = HMAC(k_conf, "DPv2 dashcam" || T_s)[0..16], proof_p = HMAC(k_conf, "DPv2 phone" || T_s)[0..16]
+```
+
+**SESSION_FIN** (18 bytes): `[0x21][0x02][proof_p 16]`, then the phone reads the RESULT:
+
+| Case | RESULT |
+|---|---|
+| no pending session, or the connection condemned | R_NOT_NOW |
+| wrong, connection not authenticated | R_WRONG_PROOF, condemned |
+| wrong, a re-handshake | R_WRONG_PROOF; the pending session is dropped, the current keys stay and the failure counts toward 32 |
+| right, the first session | the keys installed (counters 0): authenticated, may be primary; the same phone authenticated on the other connection is disconnected: R_OK |
+| right, a re-handshake | the new keys and counters replace the old: the connection is not synced until its next COMMAND 7, so an alert routed to it goes to the buzzer: R_OK |
+
+The dashcam switches keys when the FIN verifies; the phone tries the new receive key first and the
+old one for frames sealed before the switch, and seals with the new key only after reading R_OK. An
+iOS state-restoration relaunch with the connection kept simply runs the session again on it.
+
+#### Deadlines of a connection not authenticated
+
+A condemned connection: 1 s after its verdict (meanwhile every AUTH write answers R_NOT_NOW). The
+claim holder: its claim's fixed end. A connection made while the window was open: 30 s after
+connecting while the window stays open. Any other: 5 s after connecting, or 10 s once a SESSION_REQ
+was accepted, and 10 s after a stored pairing.
 
 ## 3. Framing
 
 - Little-endian. Byte 0 = frame type, byte 1 = protocol version `1`. Fields follow in table order.
+  The frame version byte stays 1; the link version (INFO `proto`) is 2: every frame travels sealed
+  (section 3.3).
 - `rsv` bytes are reserved: a sender writes 0 and a receiver ignores them.
 - A sender never sends more than 20 bytes.
 - A receiver **accepts a frame whose length is at least the v1 length for its type and ignores any
@@ -153,7 +300,8 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
   counted, never a crash. A receiver checks, in this order:
   1. length < 2: rejected `short`;
   2. the type is not a known type of this direction (dashcam-to-phone types are `0x01`-`0x08`,
-     phone-to-dashcam types `0x81`-`0x86`): rejected `type`;
+     phone-to-dashcam types `0x81`-`0x86`; ADD_PHONE `0x88` is handled before the codec, section
+     3.2): rejected `type`;
   3. version byte other than 1: rejected `version`;
   4. length < the type's v1 length: rejected `short`.
 - Field validity (for example a COMMAND `op` the firmware does not know) is the receiver's logic,
@@ -268,6 +416,11 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
 | `0x85` | RESUME | `boot_id u32, next_seq u32` | 10 |
 | `0x86` | COMMAND | `op u8, arg u8` | 4 |
 
+- `ADD_PHONE` `0x88`, 18 bytes, `[0x88][1][code 16]`: accepted only sealed from an authenticated
+  phone (the table codec does not list it); opens the pairing window for 120 s and arms this
+  one-time code for it (an all-zero or short code is ignored and the window still opens); the code
+  is wiped when the window ends.
+
 - STATE is the phone's context and its "cannot play" signal. `flags`: bit 0 `can_play`, bit 1
   `buzzer_too` ("Also beep on DashPal"), bit 2 `drive_active`, bit 3 `speed_valid`. `ttl_ds`: how
   long the STATE counts as fresh, in 0.1 s; the phone sends 30 and the dashcam clamps it to 10-50.
@@ -301,47 +454,61 @@ A `TX` read returns the empty value (it exists so that an iOS read can start pai
 
   | op | name | what the dashcam does |
   |---|---|---|
-  | 1 | identify | identify melody + LED pattern, ~3 s |
+  | 1 | identify | identify melody + LED pattern, ~3 s (an authenticated phone's "beep my DashPal") |
   | 2 | recalibrate | restarts the road-centre calibration |
   | 3 | open pairing window | opens the window for 120 s (until one new phone pairs); ends any setup claim |
-  | 4 | forget me | deletes this peer's bond, then disconnects |
-  | 5 | pair confirm | plays the paired chime unless the bond chime played in the last 10 s, then sends PAIRED |
+  | 4 | forget me | deletes this phone's pairing record (persisted), then disconnects |
+  | 5 | pair confirm | plays the paired chime unless a pairing chime played in the last 10 s, then sends PAIRED |
   | 6 | test sound | `arg` = ALERT sound 1-5, played on the buzzer (ignored while an alert sounds) |
   | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0`; an alert routed to this phone falls back to the buzzer first (cause 3) |
 
   Unknown `op` values and COMMAND 6 with `arg` outside 1-5 are ignored and counted.
-- The `IDENTIFY` characteristic takes 1 byte, `0x01` = identify (other values are ignored, but a
-  link that is refused gets ATT `0x80` whatever the value; see section 2).
+
+### 3.3 Sealed frames
+
+Envelope (TX notify and RX write): `[ctr u32 LE][AES-128-GCM ciphertext of the frame][tag 16]`.
+
+| Part | Value |
+|---|---|
+| inner frame | an unchanged frame of section 3, 2-20 bytes, byte 1 = 1 |
+| dashcam -> phone | key `k_dp`, `dir = 0x01` |
+| phone -> dashcam | key `k_pd`, `dir = 0x02` |
+| nonce (12 bytes) | `[dir][0 x 7][ctr u32 LE]` |
+| aad (2 bytes) | `[0x02][dir]` |
+| `ctr` | 0 at each session start, per direction; +1 for every seal, never reused (a notify NimBLE refused or a write that failed included); at 2^32 - 1 the sender ends the connection |
+
+- The dashcam seals just before NimBLE takes the notification (one counter per attempt); a
+  connection that is not authenticated gets nothing.
+- Opening: fewer than 22 bytes, or a tag that does not verify: dropped and counted; 32 such frames,
+  failed re-handshake FINs or failed PAIR_REQ tags in one session end the connection. Then the
+  replay window (after the tag): accepted if `ctr` is above the highest seen, or up to 63 below it
+  and not seen; otherwise dropped and counted, the connection kept.
+- A sealed frame is at most 40 bytes (an ATT MTU of 43). The phone drops TX notifications that arrive
+  before its session.
 
 ## 4. Connection sequence (phone)
 
 1. Connect: iOS pending connect by peripheral identifier; Android `connect(id, {autoconnect: true})`,
    re-issued after every disconnect, or a direct connect after a foreground scan.
-2. Android `requestMTU(247)`; both platforms `retrieveServices`.
-3. **Read INFO** (open). Outside the setup flow: if `peer_bonded = 0`, the phone marks the dashcam
-   "needs pairing again", disconnects, stops reconnecting, and never touches an encrypted attribute
-   (that would raise an OS pairing dialog, possibly while driving).
-4. `startNotification(TX)`, then **COMMAND 7 hello** (always: the CCCDs of bonded peers are restored
-   silently, so the subscription alone does not produce HELLO).
+2. Android `requestMTU(247)`; both platforms `retrieveServices` (no `AUTH`: Android refreshes its
+   cache once; still missing, the attempt fails).
+3. **Read INFO** (`Nc`); SESSION_REQ, SESSION_RESP, SESSION_FIN, RESULT (section 2.2), within 5 s. On
+   R_UNKNOWN_PHONE, or INFO `proto` below 2, the phone shows it needs setting up again but keeps
+   retrying (30 s, then every 60 s); on a wrong dashcam proof or another `mac` it disconnects and
+   sends nothing. A non-zero ATT status on an AUTH write is a transport fault, never a verdict.
+4. `startNotification(TX)`, then sealed **COMMAND 7 hello**.
 5. On HELLO: TIME_PING x3 (100 ms apart); **RESUME after the 3 echoes or 500 ms**, whichever comes
    first; then STATE at least every second while the app is in the foreground, a drive is open, or
    the phone is sounding a DashPal alert (every 450 ms while it sounds a critical one); otherwise
    only when its flags change.
 6. TIME_PING x3 again every 10 minutes.
 
-Setup (a new phone, while the window is open): on Android, if the OS still holds a bond for the
-dashcam (it was reflashed, wiped by 10 presses, or forgot the phone), remove it **before the
-identify**: removing a bond drops the link, and with it the setup claim, so a bond made after it
-would be on a new connection without the claim and would be refused. For any dashcam but the paired
-one, remove it before connecting. For the paired dashcam, whose bond may still work, connect keeping
-it and read INFO: if `peer_bonded = 0`, disconnect, remove it and connect again; otherwise keep it
-(the link encrypts with it, `IDENTIFY` from the authorized link is accepted and `createBond` finds
-the bond already made), so a setup answered No, failed or cancelled leaves a working pairing as it
-was. Then, with INFO read: if `flags` bit 1 is set, another phone is setting the dashcam up: do
-not write `IDENTIFY`. Otherwise `IDENTIFY 0x01`; ask the driver whether the dashcam beeps; bond on
-**the same connection** within 180 s of the identify; then COMMAND 7, COMMAND 5, PAIRED. If the
-connection drops between the identify and the bond, reconnect and write `IDENTIFY 0x01` again
-before bonding.
+Setup (a new phone, while the window is open; no system pairing dialog): read INFO (keyed, window
+open, not busy, `Nc`); PAIR_REQ; read AUTH until it is not pending (every 100 ms, up to 3 s); check
+the proof; PAIR_FIN; read the RESULT; read INFO again (new `Nc`); the session on the same connection;
+COMMAND 7, COMMAND 5, PAIRED. Busy (flags bit 1 or R_BUSY): read INFO again every second for up to
+16 s. Add another phone: the paired phone sends ADD_PHONE with a fresh one-time code and shows it as
+a QR code; the new phone pairs under it.
 
 ## 5. Dashcam behaviour (`ble_link.c`)
 
@@ -365,10 +532,10 @@ before bonding.
 
 ### Primary link, routing target and context
 
-- **Primary link** (at most one) among authorized, synced links, by the first rule that has a
+- **Primary link** (at most one) among authenticated, synced links, by the first rule that has a
   candidate: (1) links whose STATE is under 10 s old and has `drive_active`; (2) links whose STATE
   is under 10 s old and has `can_play`; in both the current primary if it qualifies, else the one
-  whose STATE arrived last; (3) the current primary, for as long as it stays connected, authorized
+  whose STATE arrived last; (3) the current primary, for as long as it stays connected, authenticated
   and synced; (4) the link heard from last (any valid RX frame). STATUS bit 4 tells each link
   whether it is primary. A primary change while an alert is routed hands that alert to the buzzer
   (cause 3). So a phone in a drive wins, a phone that just said it can play beats a primary gone
@@ -381,7 +548,7 @@ before bonding.
   no-face alert and the engine's `phone_live` input).
 - Context for the engine (`ble_link_context`): `speed_kmh` = the primary's last STATE speed if that
   STATE had `speed_valid` and is at most 10 s old; a STATE with `speed_valid = 0` makes it unknown at
-  once; no primary = unknown. `local_min` = the last received value (from any authorized link)
+  once; no primary = unknown. `local_min` = the last received value (from any authenticated link)
   advanced by the elapsed uptime, unknown if never received. `yaw_rate_dps` is always unknown.
 
 ### Alert routing
@@ -468,40 +635,56 @@ requested. Inside it the alert may change sound, tier or level.
 - BOOT button: a press sequence starts at the first press. Presses at most 700 ms apart belong to the
   sequence; it ends 700 ms after the last release. 1 press = tag the last alert (acted on when the
   sequence ends). 5 or more presses within 3 s of the first press = open the pairing window. 10 or
-  more presses within 6 s of the first press = delete every bond, disconnect every phone, then open
+  more presses within 6 s of the first press = forget every phone, disconnect every phone, then open
   the pairing window. 2-4 presses = nothing. Holding 3 s recalibrates (and ends the sequence).
-- Console: `ble` (status JSON), `ble pair` (open the window), `ble unpair` (delete every bond),
-  `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`).
+- Console: `ble` (status JSON: keyed, phones paired, each link's auth state, the auth counters
+  `auth_ok`, `auth_fail`, `pair_ok`, `seal_fail`, `rx_replay`, `rekey_ok`; never the code), `ble pair`
+  (open the window; beeps), `ble unpair` (forget every phone; beeps), `ble label` (the pairing code,
+  the name and the link, only while no phone is paired), `ble keygen confirm` (burns a new board's
+  pairing code into eFuse once, irreversibly, then prints it as `ble label`; refused on a block that
+  is not blank), `ble selftest` (the cryptography against published values and the `v2` vectors, a
+  timed X25519 and a timed pairing answer through the worker: `{"ok":true,"x25519_ms":N,"pair_resp_ms":M}`),
+  `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`). The console is the board's
+  USB-C power port, so `ble pair` and `ble unpair` beep and `ble label` never prints while a phone is
+  paired. `tools/provision_dashpal.py` runs keygen and label and prints the labels.
 - Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500).
 
 ## 9. Host simulator
 
-`firmware/host/ble_sim.c` runs the real `ble_link.c` and `ble_proto.c` on a PC: one command per line
-on stdin, results on stdout. The cross-repository test (RoadWise `npm run e2e:dashpal`) drives it.
+`firmware/host/ble_sim.c` runs the real `ble_link.c`, `ble_auth.c` and `ble_proto.c` (with mbedTLS)
+on a PC: one command per line on stdin, results on stdout. The cross-repository test (RoadWise
+`npm run e2e:dashpal`) drives it.
 
-Build (WSL or any Linux with gcc), from the repository root:
+Build (WSL or any Linux with gcc and the ESP-IDF tree for mbedTLS), from the repository root:
 
 ```
-gcc -O2 -std=c99 -Wall -Wextra -Werror -Ifirmware/xiao_esp32s3_sense/main firmware/host/ble_sim.c \
-    firmware/xiao_esp32s3_sense/main/ble_link.c firmware/xiao_esp32s3_sense/main/ble_proto.c -lm -o firmware/host/build/ble_sim
+firmware/host/build_ble.sh        # prints BUILT when it built; exit 3 missing sources / mbedTLS, 4 compile error
 # or with cmake (the ESP-IDF environment provides it):
 cmake -S firmware/host -B firmware/host/build -DCMAKE_BUILD_TYPE=Release && cmake --build firmware/host/build --target ble_sim
 ```
 
-`tests/test_ble_sim.py` builds it with gcc whenever a source is newer than the binary.
+`tests/test_ble_sim.py` builds it with `build_ble.sh` whenever a source is newer than the binary.
 
-Run: `build/ble_sim [--boot-id HEX] [--ack-ms N] [--bonds N]`. Without `--boot-id` it draws a random
-non-zero boot id, like the device at every boot. `--bonds` is the bond count at boot (default 1;
-0 opens the pairing window for 10 minutes). The clock starts at 0.
+Run: `build/ble_sim [--boot-id HEX] [--ack-ms N] [--label 32HEX] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]`.
+Without `--boot-id` it draws a random non-zero boot id, like the device at every boot. `--label` is the
+pairing code `S` (absent: unkeyed). `--mac` is the identity address (default `f412fa0c9e01`).
+`--phone id:K_pair` is a pairing stored before boot (repeatable, 4 at most); with none the pairing
+window is open for 10 minutes. `--seed` makes every random value (Nc, Nd, the dashcam's key pairs)
+repeat. The clock starts at 0. A pairing is computed at once (the device's worker), and the
+window's next key pair is computed after every command.
 
 Input (numbers decimal unless named hex):
 
 | Line | Meaning |
 |---|---|
 | `T <ms>` | set the clock (dashcam uptime, ms; never goes back) and run the link tick |
-| `C <conn> <bonded 0\|1> <encrypted 0\|1>` | a phone connects; authorized when bonded and encrypted |
+| `C <conn> [mtu]` | a phone connects (ATT MTU, default 247) |
+| `MTU <conn> <mtu>` | the connection's MTU changes |
 | `D <conn>` | the phone disconnects |
-| `RX <conn> <hex>` | a frame written to RX |
+| `INFO <conn>` | an INFO read: answered `INFO <conn> <30-byte hex>` |
+| `AW <conn> <hex>` | an AUTH write: answered `AW <conn> 00` (well-formed) or `AW <conn> 80` (malformed) |
+| `AR <conn>` | an AUTH read: answered `AR <conn> <hex>` (PAIR_RESP, SESSION_RESP, RESULT or `00`) |
+| `RX <conn> <hex>` | a sealed frame written to RX |
 | `EV <ev> <tier> <audible> <detail> <t_ms> <dur_ds> <value_x10>` | an engine event |
 | `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (ALERT sound code 1-4 or 6) |
 | `SNDOFF` | no continuous sound |
@@ -509,8 +692,8 @@ Input (numbers decimal unless named hex):
 | `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated and bit 6 live are taken; the others are the link's own) |
 | `MUTE 0\|1` | mute / unmute |
 | `PAIRWIN 0\|1` | open (120 s) / close the pairing window |
-| `ID <conn> <value>` | an `IDENTIFY` write (value decimal); answered `ID <conn> ok\|busy\|closed` (ok = accepted; busy and closed = ATT `0x80`) |
-| `BOND <conn>` | a pairing completed on that link (accepted only on the link holding the setup claim: the link becomes authorized, the chime plays and the window closes) |
+| `WIPE` | every phone forgotten and every connection ended ("ble unpair"); answered `PHONES 0` |
+| `PHONES` | answered `PHONES <n> <id hex>...` |
 | `BLOCK <conn> 0\|1` | 1: notifies to that phone fail (as with ENOMEM) until `BLOCK <conn> 0` |
 | `CTXQ` | print the engine context |
 | `Q` | quit |
@@ -520,13 +703,15 @@ Output:
 | Line | Meaning |
 |---|---|
 | `BOOT <boot_id hex>` | the first line |
-| `TX <conn> <hex>` | a frame notified to that phone (NimBLE accepted it) |
+| `TX <conn> <sealed hex> <frame hex>` | a frame notified to that phone, sealed (as on the air) and in clear |
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
 | `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify); never a one-shot or the identify sound while the requested continuous sound is tier 3, gated or not |
 | `STOP` | the buzzer's continuous sound is no longer audible |
-| `TERM <conn> auth\|unpair\|forget` | the dashcam disconnects that link: not authorized in time / a new bond without the setup claim (deleted) / COMMAND 4 (bond deleted) |
+| `PAIRED <conn> <id hex>` | a pairing was stored for that phone |
+| `AUTH <conn> up\|rekey\|dropped` | the connection authenticated / re-keyed / lost its session to a PAIR_REQ |
+| `TERM <conn> auth\|seal\|proof\|code\|claim\|forget\|replaced` | the dashcam disconnects that link: not authenticated in time (or no free slot) / 32 bad frames or its counter ran out / a wrong proof (1 s after the verdict) / a wrong code (1 s after) / its claim ended / its phone forgotten / the same phone authenticated on the other link |
+| `DROP <conn> bad\|replay` | an RX write that did not open / a replayed counter (dropped, counted) |
 | `WINDOW 1\|0` | the pairing window opened / closed |
-| `ID <conn> ok\|busy\|closed` | the answer to `ID` (printed after the identify sound's `PLAY once 7`, if any) |
 | `CLAIM <conn>\|-` | the setup claim changed holder / ended (printed after the line that changed it, before its `TX` lines) |
 | `CMD recalibrate <conn>` | COMMAND 2 reached the engine |
 | `CTX <speed_kmh\|nan> <local_min\|nan>` | the answer to `CTXQ` |

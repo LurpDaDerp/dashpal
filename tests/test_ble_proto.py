@@ -283,7 +283,7 @@ class Codec(unittest.TestCase):
         import uuid
         self.lib.ble_uuid128_le.argtypes = [ctypes.c_uint16, ctypes.c_char_p]
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()
-        for short in (0x0001, 0x00F0, 0x0002, 0x0003, 0x0004, 0x0005):
+        for short in (0x0001, 0x00F0, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006):
             with self.subTest(short=hex(short)):
                 text = f"d5a1{short:04x}-7b3e-4c8a-9f21-0c6e5a7d2b10"
                 self.assertIn(text, doc)
