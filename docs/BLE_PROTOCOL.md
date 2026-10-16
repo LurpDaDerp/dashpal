@@ -624,7 +624,8 @@ requested. Inside it the alert may change sound, tier or level.
   (on Android also an LE-audio headset) are connected, whether the app is in front, in the
   background, or woken by the ALERT itself, with or without a drive open. On Android, with the app
   in the background and no drive recording, it can play only while its DashPal link service runs
-  (the service keeps the app running and holds audio focus); otherwise it answers ALERT_ACK(0).
+  (the service keeps the app running, so Android lets it take audio focus); otherwise it answers
+  ALERT_ACK(0).
   After a playback failure it answers ALERT_ACK(0) for 30 s. A critical alert counts as a playback
   failure when the phone's audio session is not active 500 ms after the alert was asked to play, or
   its tone has neither loaded nor started 500 ms after that.
