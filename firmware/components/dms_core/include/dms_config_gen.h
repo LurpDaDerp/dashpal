@@ -392,6 +392,27 @@ typedef struct {
         double feature_rate_hz;
         double fatigue_timeline_s;
     } log;
+    struct {
+        double side_bad_iod;
+        double side_good_iod;
+        double top_bad_iod;
+        double top_good_iod;
+        double bottom_bad_iod;
+        double bottom_good_iod;
+        double iod_bad;
+        double iod_good;
+        double yaw_good_deg;
+        double yaw_bad_deg;
+        double pitch_up_good_deg;
+        double pitch_up_bad_deg;
+        double pitch_down_good_deg;
+        double pitch_down_bad_deg;
+        double roll_good_deg;
+        double roll_bad_deg;
+        double luma_bad;
+        double luma_good;
+        double good_score;
+    } aim;
     int n_zones;
     dms_zone_def_t zones[DMS_MAX_ZONES];
 } dms_config_t;

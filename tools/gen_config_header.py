@@ -209,6 +209,12 @@ def emit_source(cfg: DmsConfig) -> str:
           "    if (!(cfg->quality.blind_turn_s >= cfg->quality.face_lost_s)) return \"quality: need blind_turn_s >= face_lost_s\";",
           "    if (!(cfg->alerts.no_face_move_hold_s >= 0.0 && cfg->alerts.no_face_move_readings >= 1.0 && cfg->alerts.no_face_move_hold_max_s >= cfg->alerts.no_face_move_hold_s))",
           "        return \"alerts: need no_face_move_hold_s >= 0, no_face_move_readings >= 1 and no_face_move_hold_max_s >= no_face_move_hold_s\";",
+          "    if (!(cfg->aim.side_bad_iod < cfg->aim.side_good_iod && cfg->aim.top_bad_iod < cfg->aim.top_good_iod && cfg->aim.bottom_bad_iod < cfg->aim.bottom_good_iod",
+          "          && cfg->aim.iod_bad < cfg->aim.iod_good && cfg->aim.yaw_good_deg < cfg->aim.yaw_bad_deg && cfg->aim.roll_good_deg < cfg->aim.roll_bad_deg",
+          "          && cfg->aim.pitch_down_bad_deg < cfg->aim.pitch_down_good_deg && cfg->aim.pitch_down_good_deg <= cfg->aim.pitch_up_good_deg",
+          "          && cfg->aim.pitch_up_good_deg < cfg->aim.pitch_up_bad_deg && cfg->aim.luma_bad < cfg->aim.luma_good",
+          "          && cfg->aim.good_score > 0.0 && cfg->aim.good_score <= 1.0))",
+          "        return \"aim: need each bad end beyond its good end, pitch_down_good_deg <= pitch_up_good_deg and 0 < good_score <= 1\";",
           "    return 0;", "}", "",
           "const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {"]
     for e in EventType:

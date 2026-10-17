@@ -340,6 +340,25 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->alerts.calib_done_beep = 0.0;
     cfg->log.feature_rate_hz = 5.0;
     cfg->log.fatigue_timeline_s = 60.0;
+    cfg->aim.side_bad_iod = 0.0;
+    cfg->aim.side_good_iod = 0.55;
+    cfg->aim.top_bad_iod = 0.0;
+    cfg->aim.top_good_iod = 0.4;
+    cfg->aim.bottom_bad_iod = -0.2;
+    cfg->aim.bottom_good_iod = 0.1;
+    cfg->aim.iod_bad = 0.072;
+    cfg->aim.iod_good = 0.09;
+    cfg->aim.yaw_good_deg = 30.0;
+    cfg->aim.yaw_bad_deg = 50.0;
+    cfg->aim.pitch_up_good_deg = 20.0;
+    cfg->aim.pitch_up_bad_deg = 30.0;
+    cfg->aim.pitch_down_good_deg = -20.0;
+    cfg->aim.pitch_down_bad_deg = -35.0;
+    cfg->aim.roll_good_deg = 35.0;
+    cfg->aim.roll_bad_deg = 55.0;
+    cfg->aim.luma_bad = 20.0;
+    cfg->aim.luma_good = 30.0;
+    cfg->aim.good_score = 0.9;
     cfg->n_zones = 10;
     strcpy(cfg->zones[0].name, "ROAD_CENTRE");
     cfg->zones[0].category = 0; cfg->zones[0].drain = 0; cfg->zones[0].shape = 1;
@@ -728,8 +747,27 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"alerts.calib_done_beep", offsetof(dms_config_t, alerts.calib_done_beep)},
     {"log.feature_rate_hz", offsetof(dms_config_t, log.feature_rate_hz)},
     {"log.fatigue_timeline_s", offsetof(dms_config_t, log.fatigue_timeline_s)},
+    {"aim.side_bad_iod", offsetof(dms_config_t, aim.side_bad_iod)},
+    {"aim.side_good_iod", offsetof(dms_config_t, aim.side_good_iod)},
+    {"aim.top_bad_iod", offsetof(dms_config_t, aim.top_bad_iod)},
+    {"aim.top_good_iod", offsetof(dms_config_t, aim.top_good_iod)},
+    {"aim.bottom_bad_iod", offsetof(dms_config_t, aim.bottom_bad_iod)},
+    {"aim.bottom_good_iod", offsetof(dms_config_t, aim.bottom_good_iod)},
+    {"aim.iod_bad", offsetof(dms_config_t, aim.iod_bad)},
+    {"aim.iod_good", offsetof(dms_config_t, aim.iod_good)},
+    {"aim.yaw_good_deg", offsetof(dms_config_t, aim.yaw_good_deg)},
+    {"aim.yaw_bad_deg", offsetof(dms_config_t, aim.yaw_bad_deg)},
+    {"aim.pitch_up_good_deg", offsetof(dms_config_t, aim.pitch_up_good_deg)},
+    {"aim.pitch_up_bad_deg", offsetof(dms_config_t, aim.pitch_up_bad_deg)},
+    {"aim.pitch_down_good_deg", offsetof(dms_config_t, aim.pitch_down_good_deg)},
+    {"aim.pitch_down_bad_deg", offsetof(dms_config_t, aim.pitch_down_bad_deg)},
+    {"aim.roll_good_deg", offsetof(dms_config_t, aim.roll_good_deg)},
+    {"aim.roll_bad_deg", offsetof(dms_config_t, aim.roll_bad_deg)},
+    {"aim.luma_bad", offsetof(dms_config_t, aim.luma_bad)},
+    {"aim.luma_good", offsetof(dms_config_t, aim.luma_good)},
+    {"aim.good_score", offsetof(dms_config_t, aim.good_score)},
 };
-const int DMS_CONFIG_KEY_COUNT = 334;
+const int DMS_CONFIG_KEY_COUNT = 353;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -787,6 +825,12 @@ const char *dms_config_validate(const dms_config_t *cfg)
     if (!(cfg->quality.blind_turn_s >= cfg->quality.face_lost_s)) return "quality: need blind_turn_s >= face_lost_s";
     if (!(cfg->alerts.no_face_move_hold_s >= 0.0 && cfg->alerts.no_face_move_readings >= 1.0 && cfg->alerts.no_face_move_hold_max_s >= cfg->alerts.no_face_move_hold_s))
         return "alerts: need no_face_move_hold_s >= 0, no_face_move_readings >= 1 and no_face_move_hold_max_s >= no_face_move_hold_s";
+    if (!(cfg->aim.side_bad_iod < cfg->aim.side_good_iod && cfg->aim.top_bad_iod < cfg->aim.top_good_iod && cfg->aim.bottom_bad_iod < cfg->aim.bottom_good_iod
+          && cfg->aim.iod_bad < cfg->aim.iod_good && cfg->aim.yaw_good_deg < cfg->aim.yaw_bad_deg && cfg->aim.roll_good_deg < cfg->aim.roll_bad_deg
+          && cfg->aim.pitch_down_bad_deg < cfg->aim.pitch_down_good_deg && cfg->aim.pitch_down_good_deg <= cfg->aim.pitch_up_good_deg
+          && cfg->aim.pitch_up_good_deg < cfg->aim.pitch_up_bad_deg && cfg->aim.luma_bad < cfg->aim.luma_good
+          && cfg->aim.good_score > 0.0 && cfg->aim.good_score <= 1.0))
+        return "aim: need each bad end beyond its good end, pitch_down_good_deg <= pitch_up_good_deg and 0 < good_score <= 1";
     return 0;
 }
 

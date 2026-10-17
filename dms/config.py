@@ -557,8 +557,35 @@ class LogConfig:
     fatigue_timeline_s: float = 60.0
 
 
+@dataclass
+class AimConfig:
+    """The setup's aim score (dms/aim.py, dms_aim.c; docs/AIM_LIMITS.md): how well the camera is placed to follow the
+    driver's gaze, the lowest of five linear ramps, each from its bad end (0) to its good end (1).  It feeds only the
+    phone's aiming picture, never the engine."""
+
+    side_bad_iod: float = 0.0              # the landmark box's room to the picture's left / right side, in IODs ...
+    side_good_iod: float = 0.55            # ... (p99 of the box sides' outward movement in real drives)
+    top_bad_iod: float = 0.0               # room above the box, in IODs
+    top_good_iod: float = 0.40
+    bottom_bad_iod: float = -0.20          # room below the box (the chin may sit below the edge), in IODs
+    bottom_good_iod: float = 0.10
+    iod_bad: float = 0.072                 # face size: the outer-eye-corner distance, frame widths (acquisition fails below)
+    iod_good: float = 0.090
+    yaw_good_deg: float = 30.0             # |head yaw| against the camera while the driver looks ahead
+    yaw_bad_deg: float = 50.0
+    pitch_up_good_deg: float = 20.0        # head pitch up (the camera below the eyes); no data beyond +14 deg
+    pitch_up_bad_deg: float = 30.0
+    pitch_down_good_deg: float = -20.0     # head pitch down (the camera above the eyes)
+    pitch_down_bad_deg: float = -35.0
+    roll_good_deg: float = 35.0            # |head roll| (camera roll); no data beyond 35 deg
+    roll_bad_deg: float = 55.0
+    luma_bad: float = 20.0                 # mean face luma 0-255 (quality.min_brightness: HEAD_ONLY below it)
+    luma_good: float = 30.0
+    good_score: float = 0.90               # a good aim from this score (the AIM frame's good flag, hint GOOD)
+
+
 SECTIONS = ("front_end", "vehicle", "quality", "timing", "smoothing", "context", "calibration", "zone_learning",
-            "distraction", "drowsiness", "fatigue", "alerts", "log")
+            "distraction", "drowsiness", "fatigue", "alerts", "log", "aim")
 
 
 @dataclass
@@ -576,6 +603,7 @@ class DmsConfig:
     fatigue: FatigueConfig = field(default_factory=FatigueConfig)
     alerts: AlertConfig = field(default_factory=AlertConfig)
     log: LogConfig = field(default_factory=LogConfig)
+    aim: AimConfig = field(default_factory=AimConfig)
     zones: list[Zone] = field(default_factory=default_zones)
 
     # ------------------------------------------------------------------ validation
@@ -637,6 +665,13 @@ class DmsConfig:
                 and a.no_face_move_hold_max_s >= a.no_face_move_hold_s):
             raise ValueError("alerts: need no_face_move_hold_s >= 0, no_face_move_readings >= 1 and "
                              "no_face_move_hold_max_s >= no_face_move_hold_s")
+        m = self.aim
+        if not (m.side_bad_iod < m.side_good_iod and m.top_bad_iod < m.top_good_iod and m.bottom_bad_iod < m.bottom_good_iod
+                and m.iod_bad < m.iod_good and m.yaw_good_deg < m.yaw_bad_deg and m.roll_good_deg < m.roll_bad_deg
+                and m.pitch_down_bad_deg < m.pitch_down_good_deg <= m.pitch_up_good_deg < m.pitch_up_bad_deg
+                and m.luma_bad < m.luma_good and 0.0 < m.good_score <= 1.0):
+            raise ValueError("aim: need each bad end beyond its good end, pitch_down_good_deg <= pitch_up_good_deg and "
+                             "0 < good_score <= 1")
         return self
 
     # ------------------------------------------------------------------ JSON
