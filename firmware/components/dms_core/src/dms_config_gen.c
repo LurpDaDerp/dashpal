@@ -73,7 +73,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->context.alert_min_speed_kmh = 20.0;
     cfg->context.alert_off_kmh = 15.0;
     cfg->context.alert_off_hold_s = 2.0;
-    cfg->context.critical_min_speed_kmh = 10.0;
+    cfg->context.critical_min_speed_kmh = 0.0;
     cfg->context.highway_speed_kmh = 50.0;
     cfg->context.stationary_kmh = 10.0;
     cfg->context.stop_hold_s = 3.0;

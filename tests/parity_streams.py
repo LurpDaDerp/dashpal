@@ -933,6 +933,16 @@ def build_parked_start(park_s: float = 90.0) -> Stream:
     return _stream(d)
 
 
+def build_parked_start_closure() -> Stream:
+    """A parked start, never driven, at a known 0 km/h: a 4-s eye closure after 30 s. The driver baselines exist
+    (their first estimate is taken at any speed), so the closure sounds as SLEEP from 3 s."""
+    d = Driver(fps=10, speed=0.0, seed=3, noise=0.0, blinks=False)
+    d.road(30.0)
+    d.closure(4.0)
+    d.road(5.0)
+    return _stream(d)
+
+
 def build_critical_no_return() -> Stream:
     """A microsleep, then the eyes open but stay off the road: F3 (no_return_critical)."""
     d = calibrated_driver()
@@ -1947,6 +1957,7 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("stop_during_warning", build_stop_during_warning()),
         ("hysteresis", build_hysteresis()),
         ("parked_start", build_parked_start()),
+        ("parked_start_closure", build_parked_start_closure()),
         ("critical_no_return", build_critical_no_return()),
         ("turn", build_turn()),
         ("look_back", build_look_back()),

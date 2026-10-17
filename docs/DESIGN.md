@@ -39,7 +39,7 @@ and the no-face alert (two beeps every 5 s) only while the phone reports the car
 stands down (logged) after the face has been gone 30 s unless a known speed ≥ 10 km/h was seen meanwhile;
 FATIGUE_EARLY, REPEATED_DISTRACTION and MONITORING_LIMITED are logged, never sounded; the
 detection-ready sound is off by default; with a known speed the advisories and warnings need
-20 km/h (off after 2 s below 15), a known stop (< 10 km/h for 3 s) ends a running distraction
+20 km/h (off after 2 s below 15), critical alerts sound at any speed, a known stop (< 10 km/h for 3 s) ends a running distraction
 warning and a pending D4, and a parked start calibrates on the drive.  On LBW the camera-only
 policy raises 1.06 audible alerts per hour (§8).
 
@@ -608,15 +608,14 @@ gate open (assumed 50 km/h) even when the car is parked.  The phone sends its sp
 recorded drive, from a fix at most 2 s old whose speed accuracy is ≤ 2 m/s; otherwise the speed
 is unknown.  With the phone's speed: Tier 1 / 2 (`alert_ok`) sound from 20 km/h and keep sounding
 until the speed has stayed below `context.alert_off_kmh` = 15 km/h for `context.alert_off_hold_s`
-= 2 s (hysteresis); Tier 3 sounds from 10 km/h (`critical_ok`: at a known stop not even an eye
-closure sounds), except MICROSLEEP, which sounds with the warnings (`alert_ok`: from 20 km/h until
-below 15 km/h for 2 s), so between 10 km/h and that gate an eye closure first sounds at 3 s as
-SLEEP (pinned by `test_closure_at_12_kmh_sounds_sleep_not_microsleep`, and in the C engine
+= 2 s (hysteresis); Tier 3 sounds at any speed (`context.critical_min_speed_kmh` = 0), except
+MICROSLEEP, which sounds with the warnings (`alert_ok`: from 20 km/h until below 15 km/h for 2 s),
+so below that gate an eye closure first sounds at 3 s as SLEEP (pinned by `test_closure_at_12_kmh_sounds_sleep_not_microsleep`, and in the C engine
 by the parity stream `closure(3.5, 0.02, 12.0)`); a known speed < 10 km/h for
 `context.stop_hold_s` = 3 s (`stopped`; an unknown speed never counts) ends a running distraction
 warning and a pending D4.  The firmware holds the last speed 10 s after the link drops, then NaN.
 The RoadWise app scores DashPal events only at 10 mph (16.09 km/h) or more, and only those with
-the EVENT `audible` bit, so an alarm at 10-16 km/h costs no points and an event the speed gates
+the EVENT `audible` bit, so an alarm below 16 km/h costs no points and an event the speed gates
 kept silent is never scored.  The bit ignores `mute` and `shadow_mode`, so an alert they kept
 silent is still scored.
 `shadow_mode` computes and logs detections while keeping the buzzer silent; `mute` /
@@ -642,9 +641,9 @@ and without the grace), city 5.99 / 6.01 s, Low sensitivity cap 3.99 / 4.01 s, b
 phone pattern, D4 at 5 s, D4 through 1.5-s returns (three 4-s looks at 100 km/h), the 10-s warning
 cap, warning stop, turn extension, look back, warm-up, microsleep 0.99 / 1.01 s, sleep and
 unresponsive, F3 `no_return_critical`, the speed context (alert hysteresis, the known stop,
-a parked look at known 0 silent and audible camera-only, a link drop at a stop then the
+a parked look at known 0 sounding only the criticals and everything camera-only, a link drop at a stop then the
 camera-only fallback, a stop during a warning, the critical stand-down at known 0 and camera only,
-none at known 80 even when the speed becomes unknown, the parked start), the no-face rule (silent
+none at known 80 even when the speed becomes unknown, the parked start and a closure in it sounding SLEEP), the no-face rule (silent
 with no speed or parked, the sound at a known 60-80 km/h until the face has been back 1 s, a 2-s dip
 under 10 km/h kept and a 6-s one stopping it at 3 s with the 5-s restart quiet, exactly 10 km/h
 moving, jitter at 9 / 11 km/h and single frames without a speed never restarting it, 3 s without a

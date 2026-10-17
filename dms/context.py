@@ -1,6 +1,6 @@
 """Vehicle context (spec "Vehicle context" and "Context adjustments").
 
-Speed gates every audible rule and sets the look-away budget; yaw rate marks straight driving
+Speed gates every non-critical audible rule and sets the look-away budget; yaw rate marks straight driving
 (when the calibration may learn), junction turns and curves (the forward road is extended toward
 the turn) and lane-change pulses (shoulder-check grace).  Every input is optional: an unknown
 speed is replaced by ``vehicle.assumed_speed_kmh`` (camera-only deployments keep
@@ -25,7 +25,7 @@ class ContextState:
     speed_known: bool = False
     yaw_rate_dps: float = math.nan  # + = turning left (counter-clockwise seen from above); NaN unknown
     alert_ok: bool = False          # >= alert_min_speed_kmh (off below alert_off_kmh for alert_off_hold_s): Tier 1 / 2 may sound
-    critical_ok: bool = False       # >= critical_min_speed_kmh: Tier 3 may sound
+    critical_ok: bool = False       # >= critical_min_speed_kmh (0: always): Tier 3 may sound
     highway: bool = False           # >= highway_speed_kmh
     stationary: bool = True         # < stationary_kmh
     stopped: bool = False           # a known speed < stationary_kmh for stop_hold_s

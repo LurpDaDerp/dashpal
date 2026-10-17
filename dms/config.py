@@ -211,10 +211,10 @@ class SmoothingConfig:
 class ContextConfig:
     """Vehicle context (spec "Vehicle context" and "Context adjustments")."""
 
-    alert_min_speed_kmh: float = 20.0      # nothing audible below (anti-annoyance 4): Tier 1 / 2 may sound from here ...
+    alert_min_speed_kmh: float = 20.0      # advisories / warnings (Tier 1 / 2, MICROSLEEP, the no-face alert) sound from here ...
     alert_off_kmh: float = 15.0            # ... and keep sounding until the speed has stayed below this ...
     alert_off_hold_s: float = 2.0          # ... this long (hysteresis: no flicker around 20 km/h)
-    critical_min_speed_kmh: float = 10.0   # ... except Tier 3 above this
+    critical_min_speed_kmh: float = 0.0    # SLEEP and UNRESPONSIVE sound from this speed (0: at any speed, a known stop included)
     highway_speed_kmh: float = 50.0        # the highway budget from here, the city budget below
     stationary_kmh: float = 10.0           # distraction logging only below
     stop_hold_s: float = 3.0               # a KNOWN speed below stationary_kmh this long: a running distraction warning and a

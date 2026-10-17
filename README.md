@@ -21,9 +21,9 @@ critical alert) and keeps in touch; otherwise, or when it cannot play, the buzze
 receives every event and sends its local time and, while it records a drive, its GPS speed (only from
 a fix whose speed accuracy is 2 m/s or better): the engine then uses the
 speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h), the speed gates (warnings from
-20 km/h until below 15 km/h for 2 s; critical alerts from 10 km/h, except a microsleep, which
-sounds with the warnings) and the night factor.  The app scores DashPal events only at 10 mph
-(16.09 km/h) or more, so an alarm at 10–16 km/h costs no points.
+20 km/h until below 15 km/h for 2 s; critical alerts at any speed, stopped included, except a
+microsleep, which sounds with the warnings) and the night factor.  The app scores DashPal events
+only at 10 mph (16.09 km/h) or more, so an alarm below 16 km/h, at a stop included, costs no points.
 A phone pairs by scanning the board's own pairing code (a QR label under the mount, burned into
 eFuse once by `ble keygen confirm` or `tools/provision_dashpal.py`); every connection proves the
 pairing on both sides and every message is encrypted and authenticated (AES-128-GCM, X25519 at

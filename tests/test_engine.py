@@ -391,7 +391,7 @@ class TestDrowsiness(unittest.TestCase):
 
     def test_closure_at_12_kmh_sounds_sleep_not_microsleep(self):
         """At a known 12 km/h a microsleep is silent (it needs `alert_ok`: from 20 km/h) but a sleep
-        sounds (`critical_ok`: from 10 km/h). The app scores DashPal events only at 10 mph
+        sounds (`critical_ok`: at any speed). The app scores DashPal events only at 10 mph
         (16.09 km/h) or more, so this alarm costs no points."""
         _, outs = self._closure(3.5, speed=12.0)
         m, s = events(outs, "MICROSLEEP"), events(outs, "SLEEP")
@@ -1523,15 +1523,25 @@ class TestVehicleContext(unittest.TestCase):
         vc = VehicleContext(cfg)
         self.assertFalse(any(vc.update(0.1 * k, 0.1, nan, nan, nan).stopped for k in range(100)))
 
-    def test_parked_look_at_known_0_is_silent(self):
-        """At a known stop: a 10-s look at the phone and a 7-s eye closure are logged, nothing sounds (the closure
-        rules need critical_ok, 10 km/h); camera only (speed unknown) the same stop sounds."""
+    def test_parked_look_at_known_0_sounds_only_the_criticals(self):
+        """At a known stop a 10-s look at the phone is logged; the 7-s eye closure sounds from 3 s as SLEEP
+        (critical alerts sound at any speed); camera only, everything sounds."""
         core, outs = run(ps.build_parked_look(0.0).frames)
         late = [e for e in events(outs) if e.t > 80.0]
         self.assertTrue(any(e.type.value == "LONG_GLANCE" for e in late))
-        self.assertTrue(any(e.type.value == "UNRESPONSIVE" and e.detail == "eyes_closed" for e in late))
-        self.assertEqual([e for e in late if e.audible], [])
-        self.assertTrue(all(o.sound == SOUND_NONE and not o.chime for o in outs))
+        for e in late:
+            if e.type.value in ("LONG_GLANCE", "VATS", "GLANCE", "MICROSLEEP", "FATIGUE_DROWSY"):
+                self.assertFalse(e.audible, e)
+        sleep = [e for e in late if e.type.value == "SLEEP"]
+        unresp = [e for e in late if e.type.value == "UNRESPONSIVE" and e.detail == "eyes_closed"]
+        self.assertEqual(len(sleep), 1)
+        self.assertTrue(sleep[0].audible)
+        self.assertEqual(len(unresp), 1)
+        self.assertTrue(unresp[0].audible)
+        self.assertLess(sleep[0].t, unresp[0].t)
+        self.assertTrue(any(o.sound == SOUND_CRITICAL for o in outs))
+        self.assertFalse(any(o.sound == SOUND_WARNING or o.chime for o in outs))
+        self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t < sleep[0].t - 1e-6))
         core, outs = run(ps.build_parked_look(math.nan).frames)
         audible = {e.type.value for e in events(outs, audible=True)}
         self.assertTrue({"LONG_GLANCE", "UNRESPONSIVE", "MICROSLEEP"} <= audible)
@@ -1610,6 +1620,19 @@ class TestVehicleContext(unittest.TestCase):
         self.assertNotEqual(cal[0].detail, "head")
         self.assertNotEqual(cal[0].detail, "tentative")
         self.assertGreaterEqual(cal[0].t - 90.0, 20.0)          # min_collect_s of moving samples
+
+
+    def test_parked_start_closure_sounds_sleep(self):
+        """Never driven, at a known 0 km/h: a 4-s eye closure is a silent MICROSLEEP, then an audible SLEEP (the
+        baselines' first estimate is taken at any speed, and critical alerts sound at any speed)."""
+        core, outs = run(ps.build_parked_start_closure().frames)
+        m, s = events(outs, "MICROSLEEP"), events(outs, "SLEEP")
+        self.assertEqual(len(m), 1)
+        self.assertFalse(m[0].audible)
+        self.assertEqual(len(s), 1)
+        self.assertTrue(s[0].audible)
+        self.assertFalse(outs[-1].ready)
+        self.assertTrue(math.isfinite(core.calibration.state.ear_open))
 
 
 class TestZoneLearning(unittest.TestCase):
