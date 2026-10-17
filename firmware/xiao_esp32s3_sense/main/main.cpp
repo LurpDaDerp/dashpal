@@ -69,7 +69,7 @@ static const char *TAG = "dms";
 #define BUZZER_FW_TXT "active"
 #define BUZZER_BANNER "KY-012 buzzer"
 #endif
-#define FIRMWARE_VERSION "dms-core 3.4 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0 every 2nd frame, compact detector, crop split across both cores; " BUZZER_BANNER ", Bluetooth link to the RoadWise app, on-board flash, USB viewer, HIL replay)"
+#define FIRMWARE_VERSION "dms-core 3.5 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0 every 2nd frame, compact detector, crop split across both cores; " BUZZER_BANNER ", Bluetooth link to the RoadWise app, on-board flash, USB viewer, HIL replay)"
 
 EXT_RAM_BSS_ATTR static app_settings_t s_settings;
 static dms_core_t *s_core = nullptr;
@@ -656,6 +656,12 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         const double fps10 = isfinite(out.fps) ? out.fps * 10.0 : 0.0;
         ble_gatt_set_device(st, (uint8_t)((out.calibrated ? BLE_SF_CALIBRATED : 0) | (live ? BLE_SF_LIVE : 0)),
                             (uint8_t)fmax(0.0, fmin(255.0, fps10 + 0.5)), (int8_t)fmaxf(-128.0f, fminf(127.0f, power_temperature_c())));
+    }
+    {   /* a tracked face's time: the boot pairing window closes once a driver has been watched for 5 minutes (ble_link.h) */
+        static double face_prev_t = -1.0;
+        const double dt = face_prev_t >= 0.0 ? t - face_prev_t : 0.0;
+        face_prev_t = t;
+        if (monitoring && r->face && out.quality != DMS_Q_LOST && dt > 0.0 && dt < 1.0) ble_gatt_note_face((uint32_t)(dt * 1000.0 + 0.5));
     }
 
     /* the PC viewer's stream: this frame and what the pipeline saw in it (skipped while the

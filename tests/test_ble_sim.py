@@ -199,7 +199,7 @@ class Boot(Base):
         s.send("C 1")
         i = s.info(1)
         self.assertEqual((i["proto_min"], i["proto_max"], i["fw"], i["mac"], i["peer_bonded"], i["bond_count"], i["flags"]),
-                         (3, 3, (3, 4), MAC, 0, 1, 0x00))
+                         (3, 3, (3, 5), MAC, 0, 1, 0x00))
         self.assertEqual(self.sim().info(1)["flags"], 0x01)            # no phone: the window open
 
 

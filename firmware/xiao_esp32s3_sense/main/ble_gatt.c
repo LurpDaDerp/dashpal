@@ -2,12 +2,12 @@
  *
  * Who runs what:
  *   - NimBLE host task (core 0, internal stack): GAP / GATT callbacks.  They update the pure cores (ble_link.c, ble_auth.c)
- *     under s_lock - short, non-blocking calls; a stored pairing writes NVS - so a verdict is the AUTH read value before
+ *     under s_lock - short, non-blocking calls; a committed setup writes NVS - so a verdict is the AUTH read value before
  *     the next ATT request of the same link is served, and they "kick" the ble_link task.  There is no Bluetooth pairing
  *     or bonding (CONFIG_BT_NIMBLE_SECURITY_ENABLE off): all security is the AUTH handshakes and the sealed frames.
  *   - ble_link task (core 0, internal stack, APP_BLE_TASK_PRIORITY): ticks the core (<= 50 ms), seals and notifies its
  *     frames (one mbuf built per attempt: ble_gatts_notify_custom consumes it even on failure; one counter per attempt),
- *     advertising, disconnects, forgetting phones, connection parameters, the LED override.
+ *     advertising (the service ble_link_adv_uuid names), disconnects, forgetting phones, connection parameters, the LED override.
  *   - ble_auth worker (core 0, PSRAM stack, APP_BLE_AUTH_PRIORITY): a pairing's X25519 and key derivation, outside the
  *     lock, and the window's next key pair.
  *   - everyone else (back end, pipeline, alerts task, console): ble_gatt_* wrappers, the cores under s_lock; never NimBLE.
@@ -24,7 +24,6 @@
 #include "app_config.h"
 #include "ble_auth.h"
 #include "ble_crypto.h"
-#include "ble_label.h"
 #include "ble_selftest.h"
 #include "esp_bt.h"
 #include "esp_heap_caps.h"
@@ -53,17 +52,17 @@ static const char *TAG = "ble";
 #define PAIR_NVS_NS "dp_pair"           /* the paired phones' records (ble_auth_serialize) */
 #define PAIR_NVS_KEY "phones"
 #define OLD_BOND_NVS_NS "nimble_bond"   /* NimBLE's bond store of firmware that bonded: erased with every phone */
-#ifndef CONFIG_DMS_LINK_DOMAIN
-#define CONFIG_DMS_LINK_DOMAIN ""
-#endif
 #define SELFTEST_CONN 0xFFFFu           /* a job no link owns: ble selftest times the worker with it */
 
 /* ---- state ------------------------------------------------------------------------------------- */
 
 enum { ST_OFF = 0, ST_PREPARED, ST_STARTING, ST_RUNNING, ST_FAILED, ST_STOPPED };
 static const char *const STATE_TXT[] = {"off", "prepared", "starting", "running", "failed", "stopped"};
-static const char *const TERM_TXT[] = {"not authenticated in time", "too many bad frames", "wrong proof", "wrong pairing code",
-                                       "setup claim ended", "forgotten", "the same phone connected again"};
+static const char *const TERM_TXT[] = {"not authenticated in time", "too many bad frames", "wrong proof", "refused key",
+                                       "setup claim ended or setup undone", "forgotten", "the same phone connected again"};
+static const char *const SRC_TXT[] = {"none", "boot", "button", "console", "command"};
+static const char *const UNDO_TXT[] = {"-", "cancelled", "its phone away 60 s", "10 minutes passed", "the window opened or closed",
+                                       "every phone forgotten"};
 
 static ble_link_t *s_L;
 static ble_auth_t *s_A;
@@ -81,8 +80,9 @@ static uint8_t s_own_addr_type;
 static uint8_t s_addr_msb[6];
 static char s_name[16] = "DashPal";
 static uint16_t s_tx_handle;
+static uint16_t s_view_handle;      /* the aiming stream's VIEW characteristic (declared; this build sends nothing on it) */
 static volatile int64_t s_identify_until_us, s_paired_until_us, s_fast_adv_until_us, s_job_done_us;
-static volatile int s_bond_count;   /* phones paired (ble_auth_count) */
+static volatile int s_bond_count;   /* phones paired and stored (ble_auth_count) */
 static uint16_t s_adv_itvl, s_adv_uuid;
 static uint32_t s_notify_fail, s_queue_drops;
 static size_t s_heap_before, s_heap_after;
@@ -103,15 +103,18 @@ typedef struct {
     uint16_t conn;
 } msg_t;
 
-enum { CHR_INFO = 1, CHR_IDENTIFY, CHR_TX, CHR_RX, CHR_AUTH };
+enum { CHR_INFO = 1, CHR_IDENTIFY, CHR_TX, CHR_RX, CHR_AUTH, CHR_VIEW };
 
 static const ble_uuid128_t UUID_SVC = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_SVC));
 static const ble_uuid128_t UUID_PAIRING = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_PAIRING));
+static const ble_uuid128_t UUID_PAIRING_SETUP = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_PAIRING_SETUP));
+static const ble_uuid128_t UUID_PAIRING_OPEN = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_PAIRING_OPEN));
 static const ble_uuid128_t UUID_INFO = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_INFO));
 static const ble_uuid128_t UUID_IDENTIFY = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_IDENTIFY));
 static const ble_uuid128_t UUID_TX = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_TX));
 static const ble_uuid128_t UUID_RX = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_RX));
 static const ble_uuid128_t UUID_AUTH = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_AUTH));
+static const ble_uuid128_t UUID_VIEW = BLE_UUID128_INIT(BLE_DASHPAL_UUID_BYTES(BLE_UUID_VIEW));
 
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 static void lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -163,6 +166,10 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         s_window_open = arg != 0;
         post(M_ADV, 0, 0);
         break;
+    case BLE_DO_UNDO:   /* the setup hold undone: the provisional phone forgotten, the window as the link core left it */
+        ESP_LOGW(TAG, "setup undone (%s)", arg > 0 && arg < (int)(sizeof UNDO_TXT / sizeof UNDO_TXT[0]) ? UNDO_TXT[arg] : "?");
+        post(M_ADV, 0, 0);
+        break;
     }
 }
 
@@ -186,7 +193,7 @@ static int save_records(void *user, const uint8_t *blob, size_t n)
     return e == ESP_OK ? 0 : -1;
 }
 
-/* Hand a job to the worker (s_lock held): the job, with its secrets (the code, a precomputed private key), goes into
+/* Hand a job to the worker (s_lock held): the job, with its secret (a precomputed private key), goes into
  * the one slot, which the worker copies out and wipes under the lock; the queue carries only a token, so no secret
  * stays in its storage.  -1 while the slot is taken (the worker has not picked up the last job yet). */
 static int put_job(const ble_auth_job_t *job)
@@ -214,7 +221,12 @@ static void on_auth(void *user, int what, uint16_t conn, const uint8_t *id)
     (void)user;
     (void)id;
     if (what == BLE_AUTH_EV_UP) post(M_CONN_PARAMS, conn, 0);   /* the first session: interval 15-30 ms */
-    if (what == BLE_AUTH_EV_PAIRED) s_bond_count = ble_auth_count(s_A);
+    if (what == BLE_AUTH_EV_PAIRED) ESP_LOGI(TAG, "conn %u: a phone paired, held until its setup finishes", conn);
+    if (what == BLE_AUTH_EV_COMMITTED) {
+        s_bond_count = ble_auth_count(s_A);
+        ESP_LOGI(TAG, "conn %u: its setup finished, the phone stored (%d paired)", conn, s_bond_count);
+    }
+    post(M_ADV, 0, 0);   /* the advertised state may have changed */
     kick();
 }
 
@@ -245,22 +257,23 @@ static int conn_count(void)
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 
-/* 20 ms (32 units) for 30 s after boot / a disconnect and while the window is open; 152.5 ms (244)
- * otherwise; 1022.5 ms (1636) while one phone is connected; none at 2 */
+/* The service ble_link_adv_uuid names (0001 closed, 00f0 open with no phone paired, 00f1 being set up, 00f2 open with phones
+ * paired); 20 ms (32 units) for 30 s after boot / a disconnect and while the window is open or a setup claim or hold is
+ * live; 152.5 ms (244) otherwise; 1022.5 ms (1636) while one phone is connected; none at 2 */
 static void adv_update(void)
 {
     if (!s_synced || s_stopping) return;
     lock();
     const int n = conn_count();
-    const bool window = ble_link_window_open(s_L, now_ms());
+    const uint16_t uuid = ble_link_adv_uuid(s_L, now_ms());
     unlock();
     if (n >= BLE_LINK_MAX_LINKS) {
         if (ble_gap_adv_active()) ble_gap_adv_stop();
         s_adv_itvl = 0;
         return;
     }
-    const uint16_t itvl = (window || esp_timer_get_time() < s_fast_adv_until_us) ? 32 : n ? 1636 : 244;
-    const uint16_t uuid = window ? BLE_UUID_PAIRING : BLE_UUID_SVC;
+    const bool pairing = uuid != BLE_UUID_SVC;
+    const uint16_t itvl = (pairing || esp_timer_get_time() < s_fast_adv_until_us) ? 32 : n ? 1636 : 244;
     if (ble_gap_adv_active()) {
         if (itvl == s_adv_itvl && uuid == s_adv_uuid) return;
         ble_gap_adv_stop();
@@ -268,7 +281,8 @@ static void adv_update(void)
     struct ble_hs_adv_fields f;
     memset(&f, 0, sizeof f);
     f.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    f.uuids128 = window ? &UUID_PAIRING : &UUID_SVC;
+    f.uuids128 = uuid == BLE_UUID_PAIRING_SETUP ? &UUID_PAIRING_SETUP : uuid == BLE_UUID_PAIRING_OPEN ? &UUID_PAIRING_OPEN
+                 : uuid == BLE_UUID_PAIRING      ? &UUID_PAIRING : &UUID_SVC;
     f.num_uuids128 = 1;
     f.uuids128_is_complete = 1;
     int rc = ble_gap_adv_set_fields(&f);
@@ -290,8 +304,10 @@ static void adv_update(void)
         return;
     }
     if (uuid != s_adv_uuid || !s_adv_itvl)
-        ESP_LOGI(TAG, "advertising %s as %s every %.1f ms", window ? "the PAIRING service (window open)" : "the DashPal service", s_name,
-                 itvl * 0.625);
+        ESP_LOGI(TAG, "advertising %04x (%s) as %s every %.1f ms", uuid,
+                 uuid == BLE_UUID_PAIRING_SETUP ? "being set up" : uuid == BLE_UUID_PAIRING_OPEN ? "pairing open, phones paired"
+                 : uuid == BLE_UUID_PAIRING      ? "pairing open, no phone paired" : "pairing closed",
+                 s_name, itvl * 0.625);
     s_adv_itvl = itvl;
     s_adv_uuid = uuid;
 }
@@ -356,7 +372,7 @@ static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
         if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_UNLIKELY;
         uint8_t out[BLE_INFO_LEN_V2];
         lock();
-        ble_auth_info(s_A, now_ms(), conn, out);   /* proto 2, the phone count, flags (window, another link's claim, keyed), Nc */
+        ble_auth_info(s_A, now_ms(), conn, out);   /* proto 3, the phone count, flags (window, another link's claim or hold), Nc */
         unlock();
         return os_mbuf_append(ctxt->om, out, sizeof out) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     }
@@ -392,7 +408,7 @@ static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
             return rc;
         }
         if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_UNLIKELY;
-        uint8_t buf[BLE_AUTH_PAIR_REQ_LEN];
+        uint8_t buf[BLE_AUTH_PAIR_OPEN_LEN];
         const uint16_t n = OS_MBUF_PKTLEN(ctxt->om);
         if (n > sizeof buf) return 0x80;   /* longer than any AUTH write: malformed */
         if (os_mbuf_copydata(ctxt->om, 0, n, buf) != 0) return BLE_ATT_ERR_UNLIKELY;
@@ -422,14 +438,26 @@ static const struct ble_gatt_svc_def SVCS[] = {
              .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY},
             {.uuid = &UUID_RX.u, .access_cb = chr_access, .arg = (void *)(intptr_t)CHR_RX,
              .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP},
-            {.uuid = &UUID_AUTH.u, .access_cb = chr_access, .arg = (void *)(intptr_t)CHR_AUTH,   /* appended last: no handle moves */
+            {.uuid = &UUID_AUTH.u, .access_cb = chr_access, .arg = (void *)(intptr_t)CHR_AUTH,   /* appended: no handle moves */
              .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ},
+            {.uuid = &UUID_VIEW.u, .access_cb = chr_access, .arg = (void *)(intptr_t)CHR_VIEW, .val_handle = &s_view_handle,
+             .flags = BLE_GATT_CHR_F_NOTIFY},   /* the aiming stream, appended last after AUTH */
             {0},
         },
     },
     {
-        .type = BLE_GATT_SVC_TYPE_PRIMARY,   /* the pairing service: no characteristics, only advertised */
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,   /* the pairing services: no characteristics, only advertised */
         .uuid = &UUID_PAIRING.u,
+        .characteristics = NULL,
+    },
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &UUID_PAIRING_SETUP.u,
+        .characteristics = NULL,
+    },
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &UUID_PAIRING_OPEN.u,
         .characteristics = NULL,
     },
     {0},
@@ -576,14 +604,14 @@ static void handle(const msg_t *m)
         unlock();
         ESP_LOGW(TAG, "conn %u: its phone forgotten (%d paired)", m->conn, s_bond_count);
         break;
-    case M_OPEN_WINDOW:
+    case M_OPEN_WINDOW:   /* arg: the source (5 or 10 presses: button; "ble pair" / "ble unpair": console) */
         lock();
-        ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS);
+        ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS, m->arg);
         unlock();
         break;
     case M_UNPAIR_ALL: {
         lock();
-        ble_auth_forget_all(s_A, now_ms());   /* every record (persisted empty), every link ended */
+        ble_auth_forget_all(s_A, now_ms());   /* every record and a setup's provisional phone (persisted empty), every link ended */
         s_bond_count = 0;
         uint16_t conns[sizeof s_conns / sizeof s_conns[0]];
         int n = 0;
@@ -624,7 +652,7 @@ static void handle(const msg_t *m)
     }
 }
 
-/* LED: identify (3 s) / a new pairing (1.5 s) flicker, the pairing window's flash while it is open */
+/* LED: identify (3 s) / a new pairing (1.5 s) flicker, the pairing window's flash while it is open (a setup hold keeps it) */
 static void led_update(void)
 {
     static led_mode_t shown = LED_MODE_COUNT;
@@ -701,20 +729,7 @@ int ble_gatt_prepare(const ble_gatt_config_t *cfg)
     ac.fw_minor = BLE_FW_MINOR;
     esp_read_mac(ac.mac, ESP_MAC_BT);   /* NimBLE's address replaces it at sync */
     ble_auth_init(s_A, &ac, s_L);
-    /* the pairing code (eFuse) and the paired phones (NVS) */
-    uint8_t blk[32], S[16];
-    if (ble_label_read(blk) == ESP_OK) {
-        if (ble_auth_label_parse(blk, S)) {
-            ble_auth_set_code(s_A, S);
-        } else {
-            uint8_t any = 0;
-            for (size_t i = 0; i < 24; ++i) any |= blk[i];
-            ESP_LOGW(TAG, "%s: pairing is refused (ble keygen confirm gives a new board its code)",
-                     any ? "the pairing code block is damaged" : "no pairing code yet");
-        }
-    }
-    bc_wipe(blk, sizeof blk);
-    bc_wipe(S, sizeof S);
+    /* the paired phones (NVS) */
     nvs_handle_t h;
     if (nvs_open(PAIR_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         uint8_t blob[BLE_AUTH_BLOB_MAX];
@@ -785,7 +800,7 @@ int ble_gatt_start(size_t internal_budget, size_t internal_floor)
     s_worker_ok = true;
     if (xTaskCreatePinnedToCoreWithCaps(worker_task, "ble_auth", APP_BLE_AUTH_STACK, NULL, APP_BLE_AUTH_PRIORITY, &s_worker, APP_PERIPH_CORE,
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
-        s_worker_ok = false;   /* Bluetooth runs; a PAIR_REQ is answered R_NOT_NOW */
+        s_worker_ok = false;   /* Bluetooth runs; a PAIR_OPEN is answered R_NOT_NOW */
         ESP_LOGE(TAG, "the pairing worker was not created: pairing is refused");
     }
     lock();
@@ -793,15 +808,14 @@ int ble_gatt_start(size_t internal_budget, size_t internal_floor)
     ble_link_set_bonds(s_L, now_ms(), (uint8_t)phones);
     if (phones == 0) {   /* out of the box: pairing open for the first 10 minutes after boot */
         const uint32_t up = now_ms();
-        if (up < BLE_WINDOW_BOOT_MS) ble_link_open_window(s_L, up, BLE_WINDOW_BOOT_MS - up);
+        if (up < BLE_WINDOW_BOOT_MS) ble_link_open_window(s_L, up, BLE_WINDOW_BOOT_MS - up, BLE_WSRC_BOOT);
     }
-    const int keyed = ble_auth_keyed(s_A);
     unlock();
     s_fast_adv_until_us = esp_timer_get_time() + 30000000;
     nimble_port_freertos_init(host_task);
     s_state = ST_RUNNING;
-    ESP_LOGI(TAG, "Bluetooth started: %d phone(s) paired, %s, internal RAM %u -> %u B free", phones,
-             keyed ? "pairing code present" : "NO pairing code (ble keygen confirm)", (unsigned)s_heap_before, (unsigned)s_heap_after);
+    ESP_LOGI(TAG, "Bluetooth started: %d phone(s) paired%s, internal RAM %u -> %u B free", phones,
+             phones ? "" : ", pairing open for a new phone", (unsigned)s_heap_before, (unsigned)s_heap_after);
     return 0;
 }
 
@@ -872,109 +886,37 @@ int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms)
 
 void ble_gatt_open_window(void)
 {
-    if (s_state == ST_RUNNING) post(M_OPEN_WINDOW, 0, 0);
+    if (s_state == ST_RUNNING) post(M_OPEN_WINDOW, 0, BLE_WSRC_BUTTON);
+}
+
+void ble_gatt_console_pair(void)
+{
+    if (s_state == ST_RUNNING) post(M_OPEN_WINDOW, 0, BLE_WSRC_CONSOLE);
 }
 
 void ble_gatt_unpair_all(void)
 {
-    if (s_state == ST_RUNNING) post(M_UNPAIR_ALL, 0, 0);
+    if (s_state != ST_RUNNING) return;
+    post(M_UNPAIR_ALL, 0, 0);
+    post(M_OPEN_WINDOW, 0, BLE_WSRC_CONSOLE);   /* pairable again for 2 minutes */
 }
 
 void ble_gatt_wipe_and_open(void)
 {
     if (s_state != ST_RUNNING) return;
-    post(M_UNPAIR_ALL, 0, 0);    /* every phone forgotten and disconnected ... */
-    post(M_OPEN_WINDOW, 0, 0);   /* ... then the pairing window, in this order (one queue, one task) */
+    post(M_UNPAIR_ALL, 0, 0);                  /* every phone forgotten and disconnected ... */
+    post(M_OPEN_WINDOW, 0, BLE_WSRC_BUTTON);   /* ... then the pairing window, in this order (one queue, one task) */
 }
 
-/* ---- the console's pairing-code commands ---------------------------------------------------------- */
-
-/* {"name":..,"code":..,"link":..} for the code S (the caller checked the gate) */
-static void label_out(const uint8_t S[16], char *buf, size_t cap)
+void ble_gatt_note_face(uint32_t ms)
 {
-    char code[BLE_AUTH_CODE_TEXT_LEN], link[160];
-    ble_auth_code_text(S, BLE_AUTH_KIND_LABEL, 1, code);
-    const char *domain = CONFIG_DMS_LINK_DOMAIN;
-    if (domain[0] && ble_auth_link_text(domain, s_addr_msb, S, BLE_AUTH_KIND_LABEL, link, sizeof link) > 0)
-        snprintf(buf, cap, "{\"name\":\"%s\",\"code\":\"%s\",\"link\":\"%s\"}", s_name, code, link);
-    else
-        snprintf(buf, cap, "{\"name\":\"%s\",\"code\":\"%s\",\"link\":null,\"hint\":\"no link domain in this build (CONFIG_DMS_LINK_DOMAIN)\"}",
-                 s_name, code);
-    bc_wipe(code, sizeof code);
-    bc_wipe(link, sizeof link);
-}
-
-void ble_gatt_label_json(char *buf, size_t cap)
-{
-    uint8_t blk[32], S[16];
-    if (s_state != ST_RUNNING || !s_synced) {
-        snprintf(buf, cap, "{\"error\":\"bluetooth must be on\",\"cmd\":\"ble label\"}");
-        return;
-    }
+    if (!s_L || !ms) return;
     lock();
-    const int phones = ble_auth_count(s_A);
+    ble_link_note_face(s_L, now_ms(), ms);
     unlock();
-    if (phones) {   /* the code is printed only while no phone is paired: reading it means wiping the owner's phones */
-        snprintf(buf, cap, "{\"error\":\"phones are paired: press the button 10 times (forgets every phone) or use Add another phone\","
-                           "\"cmd\":\"ble label\"}");
-        return;
-    }
-    if (ble_label_read(blk) != ESP_OK || !ble_auth_label_parse(blk, S)) snprintf(buf, cap, "{\"error\":\"no pairing code\",\"hint\":\"ble keygen confirm\",\"cmd\":\"ble label\"}");
-    else label_out(S, buf, cap);
-    bc_wipe(blk, sizeof blk);
-    bc_wipe(S, sizeof S);
 }
 
-void ble_gatt_keygen_json(int confirm, char *buf, size_t cap)
-{
-    if (!confirm) {
-        snprintf(buf, cap, "{\"error\":\"usage: ble keygen confirm (burns this board's pairing code into eFuse once; it can never be changed)\","
-                           "\"cmd\":\"ble keygen\"}");
-        return;
-    }
-    if (s_state != ST_RUNNING || !s_synced) {   /* esp_fill_random is true random only with the radio on */
-        snprintf(buf, cap, "{\"error\":\"bluetooth must be on\",\"cmd\":\"ble keygen\"}");
-        return;
-    }
-    uint8_t blk[32], S[16], back[32];
-    if (ble_label_read(blk) != ESP_OK) {
-        snprintf(buf, cap, "{\"error\":\"burn failed: cannot read the block\",\"cmd\":\"ble keygen\"}");
-        return;
-    }
-    uint8_t any = 0;
-    for (size_t i = 0; i < sizeof blk; ++i) any |= blk[i];
-    if (any || ble_label_write_protected()) {   /* a board with a code already, or a used block: never written twice */
-        char raw[65];
-        const int has_code = ble_auth_label_parse(blk, S);
-        for (int i = 0; i < 32; ++i) snprintf(raw + 2 * i, 3, "%02x", has_code ? 0 : blk[i]);
-        snprintf(buf, cap, "{\"error\":\"block not blank\",\"cmd\":\"ble keygen\",\"write_protected\":%d,\"block\":\"%s\"}",
-                 ble_label_write_protected(), has_code ? "a pairing code (see ble label)" : raw);
-        bc_wipe(blk, sizeof blk);
-        bc_wipe(S, sizeof S);
-        return;
-    }
-    do {   /* a code whose text is only a label code (its two check bytes differ) */
-        esp_fill_random(S, sizeof S);
-    } while (ble_auth_check_byte(S, BLE_AUTH_KIND_LABEL) == ble_auth_check_byte(S, BLE_AUTH_KIND_ONCE) || !(S[0] | S[1] | S[2] | S[3]));
-    ble_auth_label_build(S, blk);
-    const esp_err_t e = ble_label_burn(blk);
-    if (e != ESP_OK) {
-        snprintf(buf, cap, "{\"error\":\"burn failed: %s\",\"cmd\":\"ble keygen\"}", esp_err_to_name(e));
-    } else if (ble_label_read(back) != ESP_OK || memcmp(back, blk, 24) != 0 || !ble_auth_label_parse(back, S)) {
-        snprintf(buf, cap, "{\"error\":\"burn did not verify\",\"cmd\":\"ble keygen\"}");   /* stays unkeyed */
-    } else {
-        lock();
-        ble_auth_set_code(s_A, S);   /* keyed now, no reboot needed */
-        const int phones = ble_auth_count(s_A);
-        unlock();
-        ESP_LOGW(TAG, "pairing code burned into eFuse");
-        if (phones) snprintf(buf, cap, "{\"ok\":\"ble keygen\",\"note\":\"phones are paired: the code is not printed\"}");
-        else label_out(S, buf, cap);
-    }
-    bc_wipe(blk, sizeof blk);
-    bc_wipe(back, sizeof back);
-    bc_wipe(S, sizeof S);
-}
+/* ---- the console's self-test ----------------------------------------------------------------------- */
 
 void ble_gatt_selftest_json(char *buf, size_t cap)
 {
@@ -995,7 +937,7 @@ void ble_gatt_selftest_json(char *buf, size_t cap)
         return;
     }
     /* one pairing answer through the worker (a job no link owns: computed, timed, discarded), with a precomputed key pair as
-     * a PAIR_REQ in an open window has it */
+     * a PAIR_OPEN in an open window has it */
     int pr_ms = -1;
     if (s_state == ST_RUNNING && s_worker_ok) {
         ble_auth_job_t job;
@@ -1003,8 +945,7 @@ void ble_gatt_selftest_json(char *buf, size_t cap)
         job.conn = SELFTEST_CONN;
         memcpy(job.mac, s_addr_msb, 6);
         esp_fill_random(job.nc, sizeof job.nc);
-        esp_fill_random(job.code, sizeof job.code);
-        job.req[0] = BLE_AUTH_PAIR_REQ;
+        job.req[0] = BLE_AUTH_PAIR_OPEN;
         job.req[1] = BLE_AUTH_VERSION;
         memcpy(job.req + 34, pub, 32);   /* a valid phone key */
         if (ble_auth_make_pair(s_A, job.b, job.B) == 0) job.have_pair = 1;
@@ -1054,14 +995,18 @@ void ble_gatt_status_json(char *buf, size_t cap)
     memset(&as, 0, sizeof as);
     memset(li, 0, sizeof li);
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) auth_st[i] = -1;
-    int keyed = 0;
+    ble_link_hold_info_t hold;
+    memset(&hold, 0, sizeof hold);
+    hold.conn = -1;
+    unsigned adv = BLE_UUID_SVC;
     int host_free = -1;   /* the NimBLE host task's stack high-water mark in bytes; -1 while it is not running */
     const uint32_t now = now_ms();
     if (s_L) {
         lock();
         ble_link_stats(s_L, now, &st);
         ble_auth_stats(s_A, &as);
-        keyed = ble_auth_keyed(s_A);
+        ble_link_hold_info(s_L, now, &hold);
+        adv = ble_link_adv_uuid(s_L, now);
         if (s_host) host_free = (int)uxTaskGetStackHighWaterMark(s_host);
         for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
             ble_link_link_info(s_L, now, i, &li[i]);
@@ -1069,18 +1014,18 @@ void ble_gatt_status_json(char *buf, size_t cap)
         }
         unlock();
     }
-    /* the label link's domain from the build (null: none), so tools/provision_dashpal.py can check it before it burns */
-    char domain[104] = "null";
-    if (CONFIG_DMS_LINK_DOMAIN[0]) snprintf(domain, sizeof domain, "\"%.100s\"", CONFIG_DMS_LINK_DOMAIN);
+    const int src = hold.src >= 0 && hold.src <= BLE_WSRC_COMMAND ? hold.src : 0;
     size_t o = 0;
 #define OUT(...) do { if (o < cap) o += (size_t)snprintf(buf + o, cap - o, __VA_ARGS__); } while (0)
     OUT("{\"ble\":{\"state\":\"%s\",\"reason\":\"%s\",\"name\":\"%s\",\"addr\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"boot_id\":\"%08x\","
-        "\"keyed\":%d,\"link_domain\":%s,\"phones\":%d,\"window_open\":%d,\"window_left_s\":%u,\"claim\":%d,\"ack_ms\":%u,\"heap_internal_before\":%u,"
+        "\"phones\":%d,\"window_open\":%d,\"window_left_s\":%u,\"adv\":\"%04x\",\"claim\":%d,"
+        "\"hold\":{\"live\":%d,\"link\":%d,\"src\":\"%s\",\"left_s\":%u},\"ack_ms\":%u,\"heap_internal_before\":%u,"
         "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
         "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
-        (unsigned)s_cfg.boot_id, keyed, domain, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000),
-        st.claim >= 0 && st.claim < BLE_LINK_MAX_LINKS && li[st.claim].used ? (int)li[st.claim].conn : -1, (unsigned)s_cfg.ack_ms,
+        (unsigned)s_cfg.boot_id, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000), adv,
+        st.claim >= 0 && st.claim < BLE_LINK_MAX_LINKS && li[st.claim].used ? (int)li[st.claim].conn : -1, hold.live, hold.conn,
+        SRC_TXT[src], (unsigned)(hold.left_ms / 1000), (unsigned)s_cfg.ack_ms,
         (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);
     int first = 1;
@@ -1100,13 +1045,14 @@ void ble_gatt_status_json(char *buf, size_t cap)
     OUT("],\"counters\":{\"rx_frames\":%u,\"rx_bad\":%u,\"rx_unauthorized\":%u,\"rx_ack_ignored\":%u,\"cmd_ignored\":%u,\"tx_frames\":%u,"
         "\"tx_retries\":%u,\"tx_dropped\":%u,\"notify_failed\":%u,\"events\":%u,\"event_skips\":%u,\"alerts\":%u,\"alerts_routed\":%u,"
         "\"alerts_confirmed\":%u,\"fallback_no_ack\":%u,\"fallback_cannot\":%u,\"fallback_lost\":%u,\"fallback_quiet\":%u,\"terminated\":%u,"
-        "\"setup_busy\":%u,\"queue_drops\":%u,\"auth_ok\":%u,\"auth_fail\":%u,\"pair_ok\":%u,\"seal_fail\":%u,\"rx_replay\":%u,\"rekey_ok\":%u},"
+        "\"setup_busy\":%u,\"hold_commit\":%u,\"hold_undo\":%u,\"queue_drops\":%u,\"auth_ok\":%u,\"auth_fail\":%u,\"pair_ok\":%u,\"seal_fail\":%u,"
+        "\"rx_replay\":%u,\"rekey_ok\":%u},"
         "\"ack_latency\":{\"n\":%u,\"min_ms\":%u,\"max_ms\":%u,\"sum_ms\":%u,\"mean_ms\":%u,\"late\":%u,\"late_max_ms\":%u,\"no_ack\":%u}}}",
         (unsigned)st.rx_frames, (unsigned)st.rx_bad, (unsigned)st.rx_unauthorized, (unsigned)st.rx_ack_ignored, (unsigned)st.cmd_ignored,
         (unsigned)st.tx_frames, (unsigned)st.tx_retries, (unsigned)st.tx_dropped, (unsigned)s_notify_fail, (unsigned)st.events,
         (unsigned)st.event_skips, (unsigned)st.alerts, (unsigned)st.alerts_routed, (unsigned)st.alerts_confirmed, (unsigned)st.fallbacks[1],
         (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallback_quiet, (unsigned)st.terminated, (unsigned)st.claim_busy,
-        (unsigned)s_queue_drops, (unsigned)as.auth_ok, (unsigned)as.auth_fail, (unsigned)as.pair_ok, (unsigned)as.seal_fail,
+        (unsigned)st.hold_commit, (unsigned)st.hold_undo, (unsigned)s_queue_drops, (unsigned)as.auth_ok, (unsigned)as.auth_fail, (unsigned)as.pair_ok, (unsigned)as.seal_fail,
         (unsigned)as.rx_replay, (unsigned)as.rekey_ok, (unsigned)st.ack_n, (unsigned)st.ack_min_ms, (unsigned)st.ack_max_ms,
         (unsigned)st.ack_sum_ms, (unsigned)(st.ack_n ? st.ack_sum_ms / st.ack_n : 0u), (unsigned)st.ack_late, (unsigned)st.ack_late_max_ms,
         (unsigned)st.fallbacks[BLE_FB_NO_ACK]);

@@ -1,10 +1,12 @@
-"""The NimBLE glue of the link v2 (firmware/xiao_esp32s3_sense/main/ble_gatt.c, ble_label.c, serial_io.c, docs/BLE_PROTOCOL.md
+"""The NimBLE glue of the link v3 (firmware/xiao_esp32s3_sense/main/ble_gatt.c, serial_io.c, main.cpp, docs/BLE_PROTOCOL.md
 sections 2.2 and 8).  NimBLE does not run on the host, so these read the source: no Bluetooth pairing or bonding is left
-(no bond store, no security manager, no encrypted-attribute flags, the security manager off in sdkconfig.defaults); every
-RX write is opened by ble_auth before the link core sees it and every notification is sealed just before NimBLE takes it;
-the AUTH characteristic goes to ble_auth; IDENTIFY is refused; no access callback answers 5, 15 or 0x89; the pairing
-worker runs with its own priority on a PSRAM stack; the eFuse burn is one guarded batch; "ble label" prints the code only
-while no phone is paired; "ble pair" and "ble unpair" beep; the 10-press wipe reaches ble_auth_forget_all.  The cores behind
+(no bond store, no security manager, no encrypted-attribute flags, the security manager off in sdkconfig.defaults); the
+GATT table keeps every handle (AUTH, then VIEW appended; the pairing services 00f1 and 00f2 after 00f0); advertising
+names the service ble_link_adv_uuid gives; every RX write is opened by ble_auth before the link core sees it and every
+notification is sealed just before NimBLE takes it; the AUTH characteristic goes to ble_auth; IDENTIFY is refused; no
+access callback answers 5, 15 or 0x89; the pairing worker runs with its own priority on a PSRAM stack; no pairing code,
+label, eFuse burn or link domain is left; the window's sources come from the button and the console; "ble pair" and
+"ble unpair" beep; the 10-press wipe reaches ble_auth_forget_all; the back end feeds the tracked face.  The cores behind
 these calls are tested in tests/test_ble_auth.py and tests/test_ble_link.py; the self-test's known answers run on the host
 here."""
 
@@ -57,11 +59,33 @@ class NoBluetoothBonding(unittest.TestCase):
         src = read("ble_gatt.c")
         table = src[src.index("static const struct ble_gatt_svc_def SVCS[]"):src.index("static void on_sync(")]
         order = [m.group(1) for m in re.finditer(r"\.uuid = &UUID_(\w+)\.u, \.access_cb", table)]
-        self.assertEqual(order, ["INFO", "IDENTIFY", "TX", "RX", "AUTH"])            # AUTH appended: no handle moves
+        self.assertEqual(order, ["INFO", "IDENTIFY", "TX", "RX", "AUTH", "VIEW"])    # AUTH, then VIEW appended: no handle moves
         self.assertIn(".arg = (void *)(intptr_t)CHR_AUTH,", table)
         self.assertRegex(table, r"CHR_AUTH,[^}]*\.flags = BLE_GATT_CHR_F_WRITE \| BLE_GATT_CHR_F_READ\}")
+        self.assertRegex(table, r"CHR_VIEW, \.val_handle = &s_view_handle,\s*\.flags = BLE_GATT_CHR_F_NOTIFY\}")   # notify only
+        svcs = re.findall(r"\.uuid = &UUID_(\w+)\.u,\s*\.characteristics", table)
+        self.assertEqual(svcs, ["SVC", "PAIRING", "PAIRING_SETUP", "PAIRING_OPEN"])   # the pairing services appended after 00f0
         proto = read("ble_proto.h")
         self.assertRegex(proto, r"#define BLE_UUID_AUTH 0x0006\b")
+        self.assertRegex(proto, r"#define BLE_UUID_VIEW 0x0007\b")
+        self.assertRegex(proto, r"#define BLE_UUID_PAIRING_SETUP 0x00f1\b")
+        self.assertRegex(proto, r"#define BLE_UUID_PAIRING_OPEN 0x00f2\b")
+
+    def test_advertising_follows_the_link_core(self):
+        adv = function_body(read("ble_gatt.c"), "static void adv_update(")
+        self.assertIn("const uint16_t uuid = ble_link_adv_uuid(s_L, now_ms());", adv)
+        self.assertNotIn("ble_link_window_open", adv)
+        for u in ("UUID_PAIRING_SETUP", "UUID_PAIRING_OPEN", "UUID_PAIRING", "UUID_SVC"):
+            self.assertIn(f"&{u}", adv)
+
+    def test_no_pairing_code_left(self):
+        """no label, eFuse burn, keygen or link domain anywhere in main/ (the link has no shared secret)"""
+        for f in sorted(MAIN_DIR.glob("*.[ch]*")):
+            with self.subTest(f=f.name):
+                self.assertNotRegex(f.read_text(encoding="utf-8"), r"ble_label|keygen|link_domain|CONFIG_DMS_LINK_DOMAIN|ble_auth_set_code")
+        self.assertFalse((MAIN_DIR / "ble_label.c").exists())
+        self.assertNotIn("DMS_LINK_DOMAIN", (MAIN_DIR / "Kconfig.projbuild").read_text(encoding="utf-8"))
+        self.assertNotIn("ble_label.c", (MAIN_DIR / "CMakeLists.txt").read_text(encoding="utf-8"))
 
 
 class Glue(unittest.TestCase):
@@ -152,18 +176,18 @@ class Glue(unittest.TestCase):
         self.assertLess(st.index("lock();"), read_at)
         self.assertLess(read_at, st.index("unlock();"))                           # read under the lock
         self.assertIn('\\"nimble_stack_free\\":%d', st)
-        self.assertIn('\\"link_domain\\":%s', st)                                  # provision_dashpal.py checks it before the burn
-        self.assertIn('if (CONFIG_DMS_LINK_DOMAIN[0]) snprintf(domain, sizeof domain, "\\"%.100s\\"", CONFIG_DMS_LINK_DOMAIN);', st)
+        self.assertIn('\\"hold\\":{\\"live\\":%d,\\"link\\":%d,\\"src\\":\\"%s\\",\\"left_s\\":%u}', st)   # the setup hold
+        self.assertIn('\\"adv\\":\\"%04x\\"', st)
+        self.assertIn('\\"hold_commit\\":%u,\\"hold_undo\\":%u', st)
+        self.assertNotIn("keyed", st)
         ser = read("serial_io.c")
         self.assertIn("heap_caps_malloc(3072, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);", ser)
         self.assertIn("ble_gatt_status_json(js, 3072);", ser)
         hv = (ROOT / "docs/HARDWARE_VALIDATION.md").read_text(encoding="utf-8")
         self.assertRegex(hv, r"\| H3 \|[^\n]*`nimble_stack_free` >= 512")
 
-    def test_records_and_code_at_prepare(self):
+    def test_records_at_prepare(self):
         prep = function_body(self.src, "int ble_gatt_prepare(")
-        self.assertIn("ble_auth_label_parse(blk, S)", prep)
-        self.assertIn("ble_auth_set_code(s_A, S);", prep)
         self.assertIn("nvs_get_blob(h, PAIR_NVS_KEY, blob, &n)", prep)
         self.assertIn("ble_auth_load(s_A, blob, n)", prep)
         self.assertIn('#define PAIR_NVS_NS "dp_pair"', self.src)
@@ -179,40 +203,18 @@ class Glue(unittest.TestCase):
 
 
 class Console(unittest.TestCase):
-    def test_label_is_gated_on_no_phone(self):
-        src = read("ble_gatt.c")
-        body = function_body(src, "void ble_gatt_label_json(")
-        gate = body.index("if (phones) {")
-        self.assertLess(body.index("const int phones = ble_auth_count(s_A);"), gate)
-        self.assertLess(gate, body.index("label_out(S, buf, cap)"))
-        self.assertIn("phones are paired: press the button 10 times", body)
-        keygen = function_body(src, "void ble_gatt_keygen_json(")
-        self.assertLess(keygen.index("if (!confirm)"), keygen.index("ble_label_burn(blk)"))
-        self.assertLess(keygen.index("if (any || ble_label_write_protected())"), keygen.index("ble_label_burn(blk)"))
-        self.assertLess(keygen.index("bluetooth must be on"), keygen.index("esp_fill_random(S, sizeof S)"))
-        self.assertIn("if (phones) snprintf(buf, cap, \"{\\\"ok\\\":\\\"ble keygen\\\",\\\"note\\\":\\\"phones are paired: the code is not printed\\\"}\");",
-                      keygen)
-        self.assertNotIn("%s\\\",\\\"code", function_body(src, "void ble_gatt_status_json("))   # the status never shows the code
-
-    def test_efuse_burn_is_one_guarded_batch(self):
-        lab = read("ble_label.c")
-        body = function_body(lab, "esp_err_t ble_label_burn(")
-        order = [body.index(s) for s in ("esp_efuse_batch_write_begin()", "esp_efuse_write_field_blob(ESP_EFUSE_USER_DATA, blk, 192)",
-                                          "esp_efuse_set_write_protect(EFUSE_BLK3)", "esp_efuse_batch_write_commit()")]
-        self.assertEqual(order, sorted(order))
-        self.assertIn("esp_efuse_batch_write_cancel();", body)
-        self.assertIn("esp_efuse_read_field_bit(ESP_EFUSE_WR_DIS_BLOCK_USR_DATA)", lab)
-
     def test_serial_commands(self):
         ser = read("serial_io.c")
-        self.assertIn('\\"ble [pair|unpair|on|off|label|keygen confirm|selftest]\\"', ser)
+        self.assertIn('\\"ble [pair|unpair|on|off|selftest]\\"', ser)
         pair = ser[ser.index('!strcmp(arg, "pair")'):ser.index('!strcmp(arg, "unpair")')]
-        self.assertLess(pair.index("alerts_play_system(SOUND_SYSTEM);"), pair.index("ble_gatt_open_window();"))
-        unpair = ser[ser.index('!strcmp(arg, "unpair")'):ser.index('!strcmp(arg, "label")')]
+        self.assertLess(pair.index("alerts_play_system(SOUND_SYSTEM);"), pair.index("ble_gatt_console_pair();"))   # source console
+        unpair = ser[ser.index('!strcmp(arg, "unpair")'):ser.index('!strcmp(arg, "selftest")')]
         self.assertLess(unpair.index("alerts_play_system(SOUND_SYSTEM);"), unpair.index("ble_gatt_unpair_all();"))
-        self.assertIn("ble_gatt_label_json(js, sizeof js);", ser)
-        self.assertIn('ble_gatt_keygen_json(!strcmp(arg, "keygen confirm"), js, sizeof js);', ser)
         self.assertIn("ble_gatt_selftest_json(js, sizeof js);", ser)
+        src = read("ble_gatt.c")
+        self.assertIn("post(M_OPEN_WINDOW, 0, BLE_WSRC_BUTTON);", function_body(src, "void ble_gatt_open_window("))   # 5 presses
+        self.assertIn("post(M_OPEN_WINDOW, 0, BLE_WSRC_CONSOLE);", function_body(src, "void ble_gatt_console_pair("))
+        self.assertRegex(function_body(src, "void ble_gatt_unpair_all("), r"post\(M_UNPAIR_ALL, 0, 0\);\s*post\(M_OPEN_WINDOW, 0, BLE_WSRC_CONSOLE\);")
 
     def test_no_text_speaks_of_bluetooth_bonds(self):
         """the link has no OS bond: nothing tells a driver to forget DashPal in the phone's Bluetooth settings"""
@@ -225,7 +227,7 @@ class Console(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotRegex(text, r"(?i)\bbonds?\b|\bbonded\b|Bluetooth settings")
         self.assertIn("every phone forgotten: each phone must set up again in the RoadWise app", texts["tools/dms_device.py"])
-        self.assertIn('"ble [pair|unpair|on|off|label|keygen confirm|selftest]"', texts["serial_io.h"])
+        self.assertIn('"ble [pair|unpair|on|off|selftest]"', texts["serial_io.h"])
 
     def test_the_readmes_name_the_release_images_version(self):
         """while firmware/release/ holds an older build than the source, both READMEs say which and that link v2 cannot use it"""
@@ -241,9 +243,14 @@ class Console(unittest.TestCase):
                 self.assertIn(f"firmware {rel_v}", text)
                 self.assertIn("speaks link v2 cannot connect", text)
 
-    def test_version_is_3_4(self):
-        self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 4\b")
-        self.assertIn('#define FIRMWARE_VERSION "dms-core 3.4 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
+    def test_version_is_3_5(self):
+        self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 5\b")
+        self.assertIn('#define FIRMWARE_VERSION "dms-core 3.5 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
+
+    def test_the_back_end_feeds_the_tracked_face(self):
+        main = read("main.cpp")
+        self.assertRegex(main, r"if \(monitoring && r->face && out\.quality != DMS_Q_LOST && dt > 0\.0 && dt < 1\.0\) ble_gatt_note_face\(")
+        self.assertIn("ble_link_note_face(s_L, now_ms(), ms);", function_body(read("ble_gatt.c"), "void ble_gatt_note_face("))
 
 
 class RecoveryGesture(unittest.TestCase):
@@ -257,13 +264,13 @@ class RecoveryGesture(unittest.TestCase):
         self.assertIn("alerts_set_wipe_hook(ble_gatt_wipe_and_open);", main)
         src = read("ble_gatt.c")
         body = function_body(src, "void ble_gatt_wipe_and_open(")
-        self.assertRegex(body, r"if \(s_state != ST_RUNNING\) return;\s*post\(M_UNPAIR_ALL, 0, 0\);\s*post\(M_OPEN_WINDOW, 0, 0\);")
+        self.assertRegex(body, r"if \(s_state != ST_RUNNING\) return;\s*post\(M_UNPAIR_ALL, 0, 0\);\s*post\(M_OPEN_WINDOW, 0, BLE_WSRC_BUTTON\);")
         handle = function_body(src, "static void handle(")
         unpair = case_body(handle, "case M_UNPAIR_ALL:")
         self.assertLess(unpair.index("ble_auth_forget_all(s_A, now_ms());"), unpair.index("ble_gap_terminate("))
         self.assertIn("erase_ns(PAIR_NVS_NS);", unpair)
         self.assertIn("erase_ns(OLD_BOND_NVS_NS);", unpair)
-        self.assertIn("ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS);", case_body(handle, "case M_OPEN_WINDOW:"))
+        self.assertIn("ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS, m->arg);", case_body(handle, "case M_OPEN_WINDOW:"))
         self.assertIn("ble_auth_forget(s_A, now_ms(), m->conn);", case_body(handle, "case M_FORGET:"))
 
 
