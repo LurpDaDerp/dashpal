@@ -150,7 +150,23 @@ Phone A is paired unless a row says otherwise; B and C are not. nRF Connect on C
 
 Pass: every row as expected, and no phone is stored unless its setup finished.
 
-### 1d. Recovery gesture: forget every phone
+### 1d. The aiming picture
+
+Phone A sets the board up (10 presses first) and stays on the aiming screen unless a row says
+otherwise. `ble` shows the stream in `view` (`on`, `link`, `unacked`, `left_s` and the counters).
+
+| # | check | how | pass |
+|---|---|---|---|
+| H13 | the picture | Start on each of the four phones; move the board by hand | the first picture within 1.5 s of Start; 3 pictures a second or more on both iPhones and 2 or more on both Androids (`view` `images` over a minute); the border's colour follows a move of the board within 0.3 s; the LED blinks dash-dot the whole time and stops with the picture; the board's own frame rate drops by 2 fps or less while it streams |
+| H14 | the aim limits on real mounts | 3 drivers x 4 mounts (centre, 25 deg to the side, 35 deg to the side, low on the dash); aim each until the border shows Good position or as near as it gets, then drive 5 minutes with the phone recording | where the border was good, TRACKING in 95 % or more of the face frames; where it stayed orange-red, under 80 %. A good mount under 95 % blocks release until the `aim.*` limits move (docs/AIM_LIMITS.md) |
+| H14a | the sides of the hint | mount the board about 40 deg to the driver's right, look ahead; then 40 deg to the left; then at the top of the windshield | the hint reads "DashPal is too far to your right" / "... to your left" / "DashPal is mounted too high"; if right and left are swapped, the sign in `dms_aim.c` is wrong (fix before release). With `APP_CAM_VFLIP` 1, a face at the picture's top edge as the phone shows it reads the top hint |
+| H14b | the edges | with the USB viewer before setup, place the face at each edge of the picture and note where tracking and the gaze break; then aim with the phone at the same spots | the border turns orange-red before tracking breaks at every edge, the corners included (the renders behind the limits have no lens distortion) |
+| H15 | the refusals | a phone rolling at 6 km/h; a drive started on a second connected phone; a second phone added with "Add another phone"; 10 minutes of aiming after a power-on; `stream on` on the console during aiming | the picture stops within 1 s ("Stop the car to aim DashPal."); it stops when the drive starts; the added phone is never shown it (reason not_allowed); after 10 minutes it is refused until 5 presses; `stream on` is refused while the picture runs |
+| H3a | memory while aiming | 3 aiming sessions of 5 minutes, `ble` and `stats` before and after each | no PSRAM loss across the sessions; internal RAM above `APP_BLE_INTERNAL_FLOOR`; `nimble_stack_free` >= 512 |
+
+Pass: every row as expected; nothing of the picture in `log`, the trip folders or the clips.
+
+### 1e. Recovery gesture: forget every phone
 
 With A and B paired and A connected:
 
@@ -171,7 +187,7 @@ With A and B paired and A connected:
 | A sets up again | | |
 | 1 press, 5 presses, 3-s hold never forget | | |
 
-### 1e. Background reconnect (H7)
+### 1f. Background reconnect (H7)
 
 iOS app suspended and the dashcam power-cycled; Android in the background during a drive; an iOS
 state-restoration relaunch: authenticated and routing within 5 s of the dashcam advertising, and the

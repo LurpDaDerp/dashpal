@@ -59,6 +59,13 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   on both sides with fresh nonces, and a phone may run that proof again on a connection that is
   already up. There is no Bluetooth bonding. Pairing happens only in the pairing window, one phone
   per window, and every pairing plays the paired chime.
+- **The camera picture leaves the dashcam in one case: the setup's aiming picture.** Only to the
+  phone holding the setup hold, and never while a connected phone reports the car moving or a drive,
+  the dashcam sends a small grey picture (160 x 120 JPEG, at most 4 a second) sealed in a direction
+  of its own, with an aim score, so the driver can aim it and see that it is theirs (section 3.5).
+  It is never stored, it stops when setup ends, a window "Add another phone" opened never gets it, it
+  is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it goes out. A
+  phone cannot open it at any later time without a new setup, which needs the button.
 
 ## 2. GATT and advertising
 

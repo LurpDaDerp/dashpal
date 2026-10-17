@@ -246,6 +246,7 @@ are accepted engine settings with no effect on the board.  A customized
 | slow blink, 1 s on / 1 s off | **error**: boot halted, or the camera stopped delivering frames — read the reason with `python tools/dms_device.py log` |
 | a quick flash every 250 ms | the Bluetooth pairing window is open (a new phone can pair) |
 | flicker (10 Hz) | identify: a paired phone asked the board to show itself, or a phone has just paired |
+| dash-dot every second (on 0.6 s, off 0.15 s, on 0.1 s, off 0.15 s) | the camera picture is going to the phone setting the board up (aiming); it overrides every other pattern while it lasts |
 
 Booting takes several seconds, and the first frame several more: a LED that stays solid for over a
 minute means a boot step is stuck; the log names it (section 8).
@@ -339,7 +340,12 @@ plays; the app's "Also beep on DashPal" makes every alert the phone plays sound 
 (a warning or critical alert for as long as it lasts; an advisory at once, and never a second time if
 the phone does not confirm it).  Only a phone that has completed the proof gets frames.  The phone also gets
 every event (kept for replay after a reconnect), the dashcam's state, and sends its GPS speed and
-local time for the engine.  Without a phone, or with Bluetooth off, every alert sounds on the
+local time for the engine.  While a phone sets the board up, and only then, it shows the driver a
+small grey live picture from the camera (160 x 120, up to 4 a second, encrypted, never stored) with a
+frame whose colour says how well the board can follow the driver's eyes from where it sits, to aim
+the mount; the LED blinks dash-dot meanwhile, a phone reporting the car moving or a drive stops it,
+and it runs at most 10 minutes per power-on (5 presses give it again).  The engine keeps running.
+Without a phone, or with Bluetooth off, every alert sounds on the
 buzzer, except that while the driver's face is out of view nothing new sounds (below).  If there
 is not enough internal RAM to start Bluetooth, the board runs without it and `ble` says why.
 
