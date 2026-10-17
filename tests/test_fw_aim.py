@@ -142,6 +142,18 @@ class Frame(unittest.TestCase):
         pipe = body(main, "static void pipeline_task(")
         self.assertEqual(pipe.count("ble_gatt_view_device("), 4)
 
+    def test_edge_hints_name_the_sent_picture(self):
+        # the sensor flips the frame (APP_CAM_VFLIP) before the pipeline takes its landmarks, and that same buffer is the
+        # picture sent: the score's edges are already the picture's, so no build swaps top and bottom
+        self.assertIn("s->set_vflip(s, APP_CAM_VFLIP);", read("camera_xiao.c"))
+        aim = body(read("main.cpp"), "static void aim_frame(")
+        self.assertIn("a.hint = (uint8_t)res.hint;", aim)
+        self.assertNotIn("APP_CAM_VFLIP", read("main.cpp"))
+        self.assertNotRegex(aim, r"DMS_AIM_EDGE_(TOP|BOTTOM)")
+        doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
+        sec = doc[doc.index("### 3.5 The aiming stream"):doc.index("## 4. Connection sequence")]
+        self.assertNotIn("swapped", sec)
+
     def test_the_usb_viewer_and_the_picture_never_at_once(self):
         stream = read("stream.c")
         cmd = body(stream, "void stream_command(")

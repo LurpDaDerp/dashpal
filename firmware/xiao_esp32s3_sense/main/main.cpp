@@ -610,17 +610,12 @@ static void aim_frame(const frame_t *f, const dms_input_t *in, const dms_config_
     ai.mirrored = cfg->vehicle.camera_mirrored != 0.0;
     dms_aim_result_t res;
     dms_aim_score(&ai, cfg, &res);
-    int hint = res.hint;
-#if APP_CAM_VFLIP
-    if (hint == DMS_AIM_EDGE_TOP) hint = DMS_AIM_EDGE_BOTTOM;        /* the picture as sent is upside down: top is bottom */
-    else if (hint == DMS_AIM_EDGE_BOTTOM) hint = DMS_AIM_EDGE_TOP;
-#endif
     const bool face = res.hint != DMS_AIM_NO_FACE;
     const auto deg = [](double v) { return (int8_t)(isfinite(v) ? fmax(-127.0, fmin(127.0, round(v))) : 0.0); };
     ble_view_aim_t a;
     a.seq = (uint8_t)(f->index & 0xffu);
     a.score = (uint8_t)fmax(0.0, fmin(100.0, round(100.0 * res.score)));
-    a.hint = (uint8_t)hint;
+    a.hint = (uint8_t)res.hint;   /* its edges are the sent picture's: the sensor applies APP_CAM_VFLIP to this very frame */
     a.flags = (uint8_t)((face ? BLE_AIM_F_FACE : 0) | (res.fully_in_frame ? BLE_AIM_F_IN_FRAME : 0) |
                         (face && res.score >= cfg->aim.good_score ? BLE_AIM_F_GOOD : 0));
     a.iod = (uint8_t)(face && isfinite(ai.iod) ? fmax(0.0, fmin(255.0, round(500.0 * ai.iod))) : 0.0);

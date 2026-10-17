@@ -635,8 +635,8 @@ a running stream, in this order:
   the chin, 0.20 below it), the face's size (an IOD of 0.090 frame widths, falling to 0 at 0.072), the
   head yaw (30 deg, 0 at 50) times its pitch (-20 to +20 deg, 0 at -35 and +30), its roll (35 deg, 0 at
   55) and the face's luma (30, 0 at 20). It is 0 with no face. `hint`: 0 good, 1 no face, 2 / 3 / 4 / 5
-  the face near the image's left / right / top / bottom edge (as the dashcam sends the image; top and
-  bottom swapped when the sensor flips it vertically), 6 too close, 7 too far, 8 / 9 the camera too far
+  the face near the image's left / right / top / bottom edge (as the dashcam sends the image: the
+  landmarks come from the very frame it sends, flipped by the sensor or not), 6 too close, 7 too far, 8 / 9 the camera too far
   to the driver's right / left, 10 the camera too high, 11 too low, 12 tilted, 13 too dark. The score
   never feeds the engine, which keeps running while the stream is on.
 - Nothing of the picture is stored: the image buffer is zeroed at every stop, and pictures and scores
