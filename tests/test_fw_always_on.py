@@ -135,9 +135,10 @@ class SourceChecks(unittest.TestCase):
     def test_the_frame_loop_never_waits_on_a_phone_a_link_or_a_drive(self):
         for cond in conditions(self.pipeline):
             self.assertIsNone(LINK_WORDS.search(cond), f"pipeline_task condition mentions the link: {cond!r}")
-        # the only Bluetooth call is the STATUS the phone sees while a pause lasts; nothing is read back from it
+        # the only Bluetooth calls are the STATUS the phone sees while a pause lasts and the aiming picture's camera gate
+        # (no frames reach the engine: no picture); nothing is read back from them
         calls = set(re.findall(r"\b(ble_\w+)\s*\(", self.pipeline))
-        self.assertEqual(calls, {"ble_state_paused"})
+        self.assertEqual(calls, {"ble_state_paused", "ble_gatt_view_device"})
         process = self.pipeline.index("pipeline_process(f->fb")
         for g in guards(self.pipeline, process):
             self.assertIsNone(LINK_WORDS.search(g), f"pipeline_process guarded by {g!r}")
@@ -184,16 +185,19 @@ class SourceChecks(unittest.TestCase):
         # no early exit anywhere: every frame reaches the trip log, the clip requests and the summary
         self.assertEqual(EXITS.findall(blank_strings(self.finish)), [])
         # the only conditions that name the phone or a link, and what each governs: the tracked face's time for the boot
-        # pairing window, the phone's event, and the per-frame JSON line for a USB host
+        # pairing window, the setup's aiming picture (after the engine step: it reads the frame's result, never feeds it),
+        # the phone's event, and the per-frame JSON line for a USB host
         linked = [(c, governed(self.finish, m.start()))
                   for m in re.finditer(r"\b(?:if|while|for|switch)\s*\(", blank_strings(self.finish))
                   for c in [balanced(self.finish, m.end() - 1)] if LINK_WORDS.search(c)]
         self.assertEqual([c for c, _ in linked],
-                         ["monitoring && r->face && out.quality != DMS_Q_LOST && dt > 0.0 && dt < 1.0", "monitoring",
-                          "dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())"])
+                         ["monitoring && r->face && out.quality != DMS_Q_LOST && dt > 0.0 && dt < 1.0", "monitoring && ble_gatt_view_on()",
+                          "monitoring", "dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())"])
         self.assertEqual(linked[0][1], "ble_gatt_note_face((uint32_t)(dt * 1000.0 + 0.5));")
-        self.assertEqual(linked[1][1], "ble_event(e);")
-        self.assertEqual(set(re.findall(r"\b(\w+)\s*\(", linked[2][1])), {"power_temperature_c", "serial_io_print_frame"})
+        self.assertEqual(linked[1][1], "aim_frame(f, &in, cfg);")
+        self.assertLess(self.finish.index("dms_core_step(s_core, &in, &out);"), self.finish.index("aim_frame(f, &in, cfg);"))
+        self.assertEqual(linked[2][1], "ble_event(e);")
+        self.assertEqual(set(re.findall(r"\b(\w+)\s*\(", linked[3][1])), {"power_temperature_c", "serial_io_print_frame"})
         # the four writes, statement for statement
         for stmt in ("if (!f->is_hil) trip_log_event(e, event_unix(e));",
                      "if (!f->is_hil) trip_log_frame(&in);",
@@ -205,9 +209,10 @@ class SourceChecks(unittest.TestCase):
         self.assertIn("const bool monitoring = live_frame && !camcheck_active();", self.finish)
         uses = [self.finish[self.finish.rfind("\n", 0, m.start()) + 1:self.finish.find("\n", m.start())].strip()
                 for m in re.finditer(r"\bmonitoring\b", self.finish)]
-        self.assertEqual(len(uses), 6, uses)
+        self.assertEqual(len(uses), 8, uses)
         for line in uses[1:]:
-            self.assertRegex(line, r"app_sound_set\(|ble_live_update\(|BLE_STATE_PAUSED|ble_gatt_note_face\(|ble_event\(")
+            self.assertRegex(line, r"app_sound_set\(|ble_live_update\(|BLE_STATE_PAUSED|ble_gatt_note_face\(|ble_event\(|ble_gatt_view_device\(|"
+                                   r"aim_frame\(")
 
     def test_the_vehicle_context_is_optional_input(self):
         # finish_frame starts from unknowns and only asks the link to fill them

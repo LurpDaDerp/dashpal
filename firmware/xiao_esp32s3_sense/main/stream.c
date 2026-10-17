@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "ble_gatt.h"
 #include "esp_attr.h"
 #include "camera_xiao.h"
 #include "driver/usb_serial_jtag.h"
@@ -351,7 +352,9 @@ void stream_command(const char *args)
             return;
         }
     }
-    const char *err = want != STREAM_OFF ? start_task() : NULL;
+    /* the phone's aiming picture and the viewer never run at once: whichever started first keeps the camera picture */
+    const char *err = want != STREAM_OFF && ble_gatt_view_on() ? "the phone's aiming picture is on (setup)"
+                      : want != STREAM_OFF ? start_task() : NULL;
     if (err) {
         printf("{\"error\":\"stream: %s\"}\n", err);
         return;

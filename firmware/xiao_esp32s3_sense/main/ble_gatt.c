@@ -6,7 +6,9 @@
  *     the next ATT request of the same link is served, and they "kick" the ble_link task.  There is no Bluetooth pairing
  *     or bonding (CONFIG_BT_NIMBLE_SECURITY_ENABLE off): all security is the AUTH handshakes and the sealed frames.
  *   - ble_link task (core 0, internal stack, APP_BLE_TASK_PRIORITY): ticks the core (<= 50 ms), seals and notifies its
- *     frames (one mbuf built per attempt: ble_gatts_notify_custom consumes it even on failure; one counter per attempt),
+ *     frames (one mbuf built per attempt: ble_gatts_notify_custom consumes it even on failure; one counter per attempt), then
+ *     the aiming picture's VIEW records (after every TX frame, while NimBLE keeps BLE_VIEW_MSYS_FREE_MIN mbufs free, at most
+ *     BLE_VIEW_BURST a round),
  *     advertising (the service ble_link_adv_uuid names), disconnects, forgetting phones, connection parameters, the LED override.
  *   - ble_auth worker (core 0, PSRAM stack, APP_BLE_AUTH_PRIORITY): a pairing's X25519 and key derivation, outside the
  *     lock, and the window's next key pair.
@@ -43,6 +45,7 @@
 #include "nvs.h"
 #include "sdkconfig.h"
 #include "serial_io.h"
+#include "view_jpeg.h"
 #include "services/dis/ble_svc_dis.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -80,7 +83,10 @@ static uint8_t s_own_addr_type;
 static uint8_t s_addr_msb[6];
 static char s_name[16] = "DashPal";
 static uint16_t s_tx_handle;
-static uint16_t s_view_handle;      /* the aiming stream's VIEW characteristic (declared; this build sends nothing on it) */
+static uint16_t s_view_handle;      /* the aiming stream's VIEW characteristic */
+static volatile bool s_view_on;     /* the aiming stream is on (the LED's dash-dot) */
+static uint8_t *s_view_img;         /* its image buffer (PSRAM; the view core zeroes it at every stop) */
+static uint32_t s_view_notify_fail;
 static volatile int64_t s_identify_until_us, s_paired_until_us, s_fast_adv_until_us, s_job_done_us;
 static volatile int s_bond_count;   /* phones paired and stored (ble_auth_count) */
 static uint16_t s_adv_itvl, s_adv_uuid;
@@ -96,7 +102,7 @@ typedef struct {
 } gconn_t;
 static gconn_t s_conns[BLE_LINK_MAX_LINKS + 1];
 
-enum { M_KICK = 1, M_ADV, M_TERMINATE, M_FORGET, M_OPEN_WINDOW, M_UNPAIR_ALL, M_CONN_PARAMS, M_STOP };
+enum { M_KICK = 1, M_ADV, M_TERMINATE, M_FORGET, M_OPEN_WINDOW, M_UNPAIR_ALL, M_CONN_PARAMS, M_STOP, M_VIEW_ON, M_VIEW_OFF };
 typedef struct {
     uint8_t type;
     uint8_t arg;
@@ -170,7 +176,11 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         ESP_LOGW(TAG, "setup undone (%s)", arg > 0 && arg < (int)(sizeof UNDO_TXT / sizeof UNDO_TXT[0]) ? UNDO_TXT[arg] : "?");
         post(M_ADV, 0, 0);
         break;
-    case BLE_DO_VIEW: break;   /* the aiming stream: this build gives the link core no view buffer, so it never starts */
+    case BLE_DO_VIEW:   /* the aiming stream started / stopped: the LED, the link's data length, the encoder's wipe */
+        s_view_on = arg != 0;
+        post(arg ? M_VIEW_ON : M_VIEW_OFF, conn, 0);
+        kick();
+        break;
     }
 }
 
@@ -326,6 +336,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             lock();
             conn_slot(conn, true);
             ble_link_on_connect(s_L, now_ms(), conn);
+            ble_link_set_mtu(s_L, now_ms(), conn, ble_att_mtu(conn));
             ble_auth_on_connect(s_A, now_ms(), conn);   /* this link's Nc */
             unlock();
             ESP_LOGI(TAG, "phone connected (conn %u)", conn);
@@ -349,6 +360,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     }
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "conn %u MTU %u", event->mtu.conn_handle, event->mtu.value);
+        lock();
+        ble_link_set_mtu(s_L, now_ms(), event->mtu.conn_handle, event->mtu.value);   /* the aiming picture's record size */
+        unlock();
+        kick();
         return 0;
     case BLE_GAP_EVENT_CONN_UPDATE:
         if (ble_gap_conn_find(event->conn_update.conn_handle, &d) == 0)
@@ -579,6 +594,39 @@ static void drain_tx(void)
     kick();   /* more to send: come back right away */
 }
 
+/* The aiming picture's VIEW records, after every TX frame waiting for their phone: sealed in direction 3 just before the
+ * notify (one counter per attempt), while NimBLE keeps BLE_VIEW_MSYS_FREE_MIN mbufs free, at most BLE_VIEW_BURST a round */
+static void drain_view(void)
+{
+    static uint8_t rec[BLE_VIEW_REC_MAX], wire[BLE_VIEW_REC_MAX + 20];   /* this task only */
+    for (int n = 0; n < BLE_VIEW_BURST; ++n) {
+        uint16_t conn = 0;
+        int len = 0, sealed = -1;
+        lock();
+        const uint32_t now = now_ms();
+        ble_view_t *V = ble_link_view(s_L);
+        const int vc = ble_view_conn(V);
+        if (vc >= 0 && ble_link_tx_pending(s_L, (uint16_t)vc) == 0) len = ble_view_next(V, now, rec, sizeof rec, &conn);
+        if (len > 0) sealed = ble_auth_seal_view(s_A, now, conn, rec, (size_t)len, wire, sizeof wire);
+        unlock();
+        bc_wipe(rec, sizeof rec);   /* the picture's bytes in clear: never kept */
+        if (len <= 0 || sealed < 0) return;   /* nothing, or the link not up (the core stops the stream) */
+        int rc = BLE_HS_ENOMEM;
+        if (os_msys_num_free() >= BLE_VIEW_MSYS_FREE_MIN) {
+            struct os_mbuf *om = ble_hs_mbuf_from_flat(wire, (uint16_t)sealed);
+            if (om) rc = ble_gatts_notify_custom(conn, s_view_handle, om);   /* consumes om, also on failure */
+        }
+        lock();
+        ble_view_sent(ble_link_view(s_L), now_ms(), rc == 0);   /* refused: offered again under the next counter */
+        unlock();
+        if (rc) {
+            s_view_notify_fail++;
+            return;   /* retried on NOTIFY_TX or the next tick */
+        }
+    }
+    kick();
+}
+
 static void erase_ns(const char *ns)
 {
     nvs_handle_t h;
@@ -633,6 +681,16 @@ static void handle(const msg_t *m)
         if (rc) ESP_LOGW(TAG, "conn %u: parameter request failed (rc %d)", m->conn, rc);
         break;
     }
+    case M_VIEW_ON: {
+        ESP_LOGI(TAG, "conn %u: the aiming picture is on (setup)", m->conn);
+        const int rc = ble_gap_set_data_len(m->conn, 251, 2120);   /* the longest LL packets, once per stream */
+        if (rc) ESP_LOGW(TAG, "conn %u: data length request failed (rc %d)", m->conn, rc);
+        break;
+    }
+    case M_VIEW_OFF:
+        view_jpeg_wipe();   /* the encoder's buffers zeroed (the view core zeroed its image already) */
+        ESP_LOGI(TAG, "conn %u: the aiming picture stopped", m->conn);
+        break;
     case M_STOP: {
         s_stopping = true;
         if (ble_gap_adv_active()) ble_gap_adv_stop();
@@ -653,14 +711,16 @@ static void handle(const msg_t *m)
     }
 }
 
-/* LED: identify (3 s) / a new pairing (1.5 s) flicker, the pairing window's flash while it is open (a setup hold keeps it) */
+/* LED: the aiming picture's dash-dot while it goes to the phone (first: no other pattern hides it), identify (3 s) / a new
+ * pairing (1.5 s) flicker, the pairing window's flash while it is open (a setup hold keeps it) */
 static void led_update(void)
 {
     static led_mode_t shown = LED_MODE_COUNT;
     const int64_t now = esp_timer_get_time();
     led_mode_t want = LED_MODE_COUNT;
     int64_t until = 0;
-    if (now < s_identify_until_us) { want = LED_IDENTIFY; until = s_identify_until_us; }
+    if (s_view_on) { want = LED_AIMING; until = now + 300000; }   /* renewed every tick */
+    else if (now < s_identify_until_us) { want = LED_IDENTIFY; until = s_identify_until_us; }
     else if (now < s_paired_until_us) { want = LED_IDENTIFY; until = s_paired_until_us; }
     else if (s_window_open) { want = LED_PAIRING; until = now + 300000; }   /* renewed every tick: lapses if this task stalls */
     if (want != LED_MODE_COUNT || shown != LED_MODE_COUNT) alerts_set_led_override(want, until);
@@ -684,6 +744,7 @@ static void link_task(void *arg)
         ble_link_tick(s_L, now_ms());
         unlock();
         drain_tx();
+        drain_view();   /* TX frames first, always */
         if (s_window_open != prev_window) {
             prev_window = s_window_open;
             ESP_LOGI(TAG, "pairing window %s", prev_window ? "OPEN: a new phone can pair now" : "closed");
@@ -706,6 +767,7 @@ int ble_gatt_prepare(const ble_gatt_config_t *cfg)
     s_jobq = xQueueCreate(1, sizeof(uint8_t));
     s_slot = (ble_auth_job_t *)heap_caps_calloc(1, sizeof *s_slot, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_stopped_sem = xSemaphoreCreateBinary();
+    s_view_img = (uint8_t *)heap_caps_calloc(1, BLE_VIEW_MAX_JPEG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);   /* the aiming picture */
     if (!s_L || !s_A || !s_lock || !s_q || !s_jobq || !s_slot || !s_stopped_sem) {
         snprintf(s_reason, sizeof s_reason, "out of memory for the link state");
         s_state = ST_FAILED;
@@ -720,6 +782,8 @@ int ble_gatt_prepare(const ble_gatt_config_t *cfg)
     /* phones are counted for the window at ble_gatt_start; until then it stays closed */
     const ble_link_config_t lc = {cfg->boot_id, cfg->ack_ms, 1};
     ble_link_init(s_L, &lc, on_do, NULL, now_ms());
+    ble_link_set_view_buffer(s_L, s_view_img, s_view_img ? BLE_VIEW_MAX_JPEG : 0);   /* none: the stream refuses (memory) */
+    ble_link_view_device(s_L, now_ms(), 1, 0, 0);   /* the encoder is set up at ble_gatt_start */
     ble_auth_config_t ac;
     memset(&ac, 0, sizeof ac);
     ac.rand = rand_fill;
@@ -804,7 +868,9 @@ int ble_gatt_start(size_t internal_budget, size_t internal_floor)
         s_worker_ok = false;   /* Bluetooth runs; a PAIR_OPEN is answered R_NOT_NOW */
         ESP_LOGE(TAG, "the pairing worker was not created: pairing is refused");
     }
+    const int view_ok = view_jpeg_init() == 0;   /* the aiming picture's encoder (PSRAM) */
     lock();
+    ble_link_view_device(s_L, now_ms(), 1, 0, view_ok);
     const int phones = ble_auth_count(s_A);
     ble_link_set_bonds(s_L, now_ms(), (uint8_t)phones);
     if (phones == 0) {   /* out of the box: pairing open for the first 10 minutes after boot */
@@ -917,6 +983,53 @@ void ble_gatt_note_face(uint32_t ms)
     unlock();
 }
 
+/* ---- the aiming picture (the back end, the encoder) ------------------------------------------------ */
+
+bool ble_gatt_view_on(void) { return s_view_on; }
+
+void ble_gatt_view_device(int camera_ok, int usb_busy)
+{
+    if (!s_L) return;
+    static int shown_cam = -1, shown_usb = -1;
+    if (camera_ok == shown_cam && usb_busy == shown_usb) return;   /* only a change takes the lock */
+    shown_cam = camera_ok;
+    shown_usb = usb_busy;
+    lock();
+    ble_link_view_device(s_L, now_ms(), camera_ok, usb_busy, view_jpeg_ready());
+    unlock();
+    kick();
+}
+
+void ble_gatt_aim_put(const ble_view_aim_t *a)
+{
+    if (!s_L || !s_view_on) return;
+    lock();
+    ble_link_view_aim(s_L, now_ms(), a);
+    unlock();
+    kick();
+}
+
+void ble_gatt_view_offer(const uint8_t *rgb565_be, int w, int h)
+{
+    if (!s_L || !s_view_on) return;
+    lock();
+    const uint32_t token = ble_view_begin_frame(ble_link_view(s_L), now_ms());
+    unlock();
+    if (!token || view_jpeg_offer(rgb565_be, w, h, token)) return;
+    lock();
+    ble_view_put_image(ble_link_view(s_L), now_ms(), token, NULL, 0);   /* the encoder was busy: given back */
+    unlock();
+}
+
+void ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len)
+{
+    if (!s_L) return;
+    lock();
+    ble_view_put_image(ble_link_view(s_L), now_ms(), token, jpeg, len);   /* copied into the view core's buffer */
+    unlock();
+    kick();
+}
+
 /* ---- the console's self-test ----------------------------------------------------------------------- */
 
 void ble_gatt_selftest_json(char *buf, size_t cap)
@@ -986,6 +1099,13 @@ void ble_gatt_stats_json(char *buf, size_t cap)
              st.target, st.window_open);
 }
 
+static uint32_t refused_total(const ble_view_stats_t *v)
+{
+    uint32_t n = 0;
+    for (int i = 0; i < BLE_VIEW_R_COUNT; ++i) n += v->refused[i];
+    return n;
+}
+
 void ble_gatt_status_json(char *buf, size_t cap)
 {
     ble_link_stats_t st;
@@ -999,6 +1119,11 @@ void ble_gatt_status_json(char *buf, size_t cap)
     ble_link_hold_info_t hold;
     memset(&hold, 0, sizeof hold);
     hold.conn = -1;
+    ble_view_info_t view;
+    ble_view_stats_t vst;
+    memset(&view, 0, sizeof view);
+    memset(&vst, 0, sizeof vst);
+    view.conn = -1;
     unsigned adv = BLE_UUID_SVC;
     int host_free = -1;   /* the NimBLE host task's stack high-water mark in bytes; -1 while it is not running */
     const uint32_t now = now_ms();
@@ -1007,6 +1132,8 @@ void ble_gatt_status_json(char *buf, size_t cap)
         ble_link_stats(s_L, now, &st);
         ble_auth_stats(s_A, &as);
         ble_link_hold_info(s_L, now, &hold);
+        ble_link_view_info(s_L, now, &view);
+        vst = ble_link_view(s_L)->st;
         adv = ble_link_adv_uuid(s_L, now);
         if (s_host) host_free = (int)uxTaskGetStackHighWaterMark(s_host);
         for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
@@ -1020,13 +1147,17 @@ void ble_gatt_status_json(char *buf, size_t cap)
 #define OUT(...) do { if (o < cap) o += (size_t)snprintf(buf + o, cap - o, __VA_ARGS__); } while (0)
     OUT("{\"ble\":{\"state\":\"%s\",\"reason\":\"%s\",\"name\":\"%s\",\"addr\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"boot_id\":\"%08x\","
         "\"phones\":%d,\"window_open\":%d,\"window_left_s\":%u,\"adv\":\"%04x\",\"claim\":%d,"
-        "\"hold\":{\"live\":%d,\"link\":%d,\"src\":\"%s\",\"left_s\":%u},\"ack_ms\":%u,\"heap_internal_before\":%u,"
+        "\"hold\":{\"live\":%d,\"link\":%d,\"src\":\"%s\",\"left_s\":%u},"
+        "\"view\":{\"on\":%d,\"link\":%d,\"unacked\":%u,\"left_s\":%u,\"used_s\":%u,\"starts\":%u,\"refused\":%u,\"images\":%u,"
+        "\"records\":%u,\"kb\":%u,\"lost\":%u,\"dropped\":%u,\"notify_failed\":%u},\"ack_ms\":%u,\"heap_internal_before\":%u,"
         "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
         "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
         (unsigned)s_cfg.boot_id, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000), adv,
         st.claim >= 0 && st.claim < BLE_LINK_MAX_LINKS && li[st.claim].used ? (int)li[st.claim].conn : -1, hold.live, hold.conn,
-        SRC_TXT[src], (unsigned)(hold.left_ms / 1000), (unsigned)s_cfg.ack_ms,
+        SRC_TXT[src], (unsigned)(hold.left_ms / 1000), view.on, view.conn, view.unacked, (unsigned)view.left_s,
+        (unsigned)(view.used_ms / 1000), (unsigned)vst.starts, (unsigned)refused_total(&vst), (unsigned)vst.images, (unsigned)vst.records,
+        (unsigned)(vst.bytes / 1024), (unsigned)vst.lost, (unsigned)vst.dropped, (unsigned)s_view_notify_fail, (unsigned)s_cfg.ack_ms,
         (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);
     int first = 1;

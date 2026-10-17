@@ -75,7 +75,7 @@ Base UUID `d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10`.
 | `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | notify (and a read that returns the empty value); frames go only to an authenticated link, sealed (section 3.3) |
 | `RX` | `0005` | `d5a10005-7b3e-4c8a-9f21-0c6e5a7d2b10` | write + write without response | dropped unless the link is authenticated; a frame that does not open is dropped and counted, and 32 in one session end the link |
 | `AUTH` | `0006` | `d5a10006-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response + read | open; the pairing and session handshakes (section 2.2) |
-| `VIEW` | `0007` | `d5a10007-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify | the setup's aiming stream, sealed in direction 3 (section 3.3), only to the setup hold's connection; this firmware build sends no notification on it |
+| `VIEW` | `0007` | `d5a10007-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify | the setup's aiming picture, sealed in direction 3 (section 3.3), only to the setup hold's connection while its stream is on (sections 3.4 and 3.5) |
 
 Every service sits in the attribute table at all times (the table never changes shape between the
 states). Only the advertised UUID changes. The firmware also serves the Device Information
@@ -804,7 +804,9 @@ requested. Inside it the alert may change sound, tier or level.
   the pairing window. 2-4 presses = nothing. Holding 3 s recalibrates (and ends the sequence).
 - Console: `ble` (status JSON: phones paired, the window and its time left, the advertised service
   `adv`, the setup claim, the setup hold `hold` (`live`, `link`, `src`, `left_s`), each link's auth
-  state, the counters with `setup_busy`, `hold_commit`, `hold_undo`, `auth_ok`, `auth_fail`, `pair_ok`,
+  state, the aiming picture `view` (`on`, `link`, `unacked`, `left_s`, `used_s` and its counters: starts,
+  refusals, images, records, KB, lost, dropped, failed notifies; never a picture or a score), the
+  counters with `setup_busy`, `hold_commit`, `hold_undo`, `auth_ok`, `auth_fail`, `pair_ok`,
   `seal_fail`, `rx_replay`, `rekey_ok`, and `nimble_stack_free` (the NimBLE host task's stack
   high-water mark in bytes, -1 while it is not running)), `ble pair` (open the window, source
   console; beeps), `ble unpair` (forget every phone, then open the window for 120 s; beeps),
@@ -812,7 +814,12 @@ requested. Inside it the alert may change sound, tier or level.
   and a timed pairing answer through the worker: `{"ok":true,"x25519_ms":N,"pair_resp_ms":M}`),
   `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`). The console is the board's
   USB-C power port, so `ble pair` and `ble unpair` beep.
-- Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500).
+- Status LED: while the aiming picture goes to a phone it blinks dash-dot (on 600 ms, off 150, on 100, off
+  150, every second), before every other pattern, identify and pairing included. `stream on` and
+  `stream preview` are refused while the aiming picture is on, and the picture is refused (busy) while
+  either runs.
+- Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500); the aim score's limits
+  are the `aim.*` settings.
 
 ## 9. Host simulator
 

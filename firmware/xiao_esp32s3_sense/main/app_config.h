@@ -177,6 +177,10 @@
  * core 0's idle time and never slows the pipeline; at most APP_STREAM_MAX_FPS frames a second */
 #define APP_STREAM_CORE 0
 #define APP_STREAM_TASK_PRIORITY 1
+/* the setup's aiming picture encoder (view_jpeg.c): a 160 x 120 grey JPEG at most 4 times a second, ~10-20 ms each, in core
+ * 0's idle time like the viewer stream */
+#define APP_VIEW_CORE 0
+#define APP_VIEW_TASK_PRIORITY 1
 
 /* --- memory --- */
 /* TFLM arenas are measured on the device (tflm_models.cc): a probe arena of at most this size, then

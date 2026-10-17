@@ -134,6 +134,7 @@ static bool led_pattern(led_mode_t m, int64_t now_ms)
     case LED_ERROR: return (now_ms % 2000) < 1000;
     case LED_IDENTIFY: return (now_ms % 100) < 50;
     case LED_PAIRING: return (now_ms % 250) < 50;
+    case LED_AIMING: { int64_t t = now_ms % 1000; return t < 600 || (t >= 750 && t < 850); }
     default: return false;
     }
 }

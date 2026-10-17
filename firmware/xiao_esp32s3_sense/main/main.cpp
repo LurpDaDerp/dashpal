@@ -33,6 +33,7 @@
 #include "camcheck.h"
 #include "camera_xiao.h"
 #include "clips.h"
+#include "dms_aim.h"
 #include "dms_core.h"
 #include "dms_frontend.h"
 #include "driver/usb_serial_jtag.h"
@@ -336,7 +337,8 @@ static const char *const LED_TXT[LED_MODE_COUNT] = {
     "solid = booting", "fast blink = no face", "double blink = calibrating (look at the road ahead)",
     "short blink every 2 s = monitoring", "long on / short off = monitoring limited (eyes not readable)",
     "triple blink = overheated, paused", "solid = alert", "off = sleep", "slow blink = error (see the log)",
-    "flicker = identify (Bluetooth)", "quick flash every 250 ms = Bluetooth pairing window open"};
+    "flicker = identify (Bluetooth)", "quick flash every 250 ms = Bluetooth pairing window open",
+    "dash-dot every 1 s = camera picture going to the phone (aiming)"};
 
 static const char *quality_txt(int q) { return QUALITY_TXT[(q >= 0 && q < 3) ? q : 2]; }
 
@@ -584,6 +586,50 @@ static void face_box(const float *lm, int *x0, int *y0, int *x1, int *y1)
     *y0 = (int)(miny * APP_FRAME_H); *y1 = (int)(maxy * APP_FRAME_H);
 }
 
+/* The setup's aiming picture (ble_view.h, docs/BLE_PROTOCOL.md section 3.5), while a phone's setup streams it: this frame's
+ * aim score (dms_aim.h, the aim.* settings) for the AIM frame and, when the stream wants a picture, the frame for its
+ * encoder.  The score never feeds the engine, which runs on as always; no value of it is logged. */
+static void aim_frame(const frame_t *f, const dms_input_t *in, const dms_config_t *cfg)
+{
+    const pipeline_result_t *r = &f->res;
+    dms_aim_input_t ai;
+    memset(&ai, 0, sizeof ai);
+    ai.face = r->face && !r->kept_other;   /* a face with landmarks, and the driver's (not another face the pipeline kept) */
+    double box[4];
+    dms_aim_box(ai.face ? r->landmarks : nullptr, APP_FRAME_W, APP_FRAME_H, box);
+    ai.x0 = box[0];
+    ai.x1 = box[1];
+    ai.y0 = box[2];
+    ai.y1 = box[3];
+    ai.aspect = (double)APP_FRAME_H / (double)APP_FRAME_W;
+    ai.iod = in->iod;
+    ai.yaw = in->head_yaw;
+    ai.pitch = in->head_pitch;
+    ai.roll = in->head_roll;
+    ai.luma = r->face ? (double)f->luma : NAN;
+    ai.mirrored = cfg->vehicle.camera_mirrored != 0.0;
+    dms_aim_result_t res;
+    dms_aim_score(&ai, cfg, &res);
+    int hint = res.hint;
+#if APP_CAM_VFLIP
+    if (hint == DMS_AIM_EDGE_TOP) hint = DMS_AIM_EDGE_BOTTOM;        /* the picture as sent is upside down: top is bottom */
+    else if (hint == DMS_AIM_EDGE_BOTTOM) hint = DMS_AIM_EDGE_TOP;
+#endif
+    const bool face = res.hint != DMS_AIM_NO_FACE;
+    const auto deg = [](double v) { return (int8_t)(isfinite(v) ? fmax(-127.0, fmin(127.0, round(v))) : 0.0); };
+    ble_view_aim_t a;
+    a.seq = (uint8_t)(f->index & 0xffu);
+    a.score = (uint8_t)fmax(0.0, fmin(100.0, round(100.0 * res.score)));
+    a.hint = (uint8_t)hint;
+    a.flags = (uint8_t)((face ? BLE_AIM_F_FACE : 0) | (res.fully_in_frame ? BLE_AIM_F_IN_FRAME : 0) |
+                        (face && res.score >= cfg->aim.good_score ? BLE_AIM_F_GOOD : 0));
+    a.iod = (uint8_t)(face && isfinite(ai.iod) ? fmax(0.0, fmin(255.0, round(500.0 * ai.iod))) : 0.0);
+    a.yaw = face ? deg(ai.yaw) : 0;
+    a.pitch = face ? deg(ai.pitch) : 0;
+    ble_gatt_aim_put(&a);
+    ble_gatt_view_offer((const uint8_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H);   /* downscaled now, when a picture is wanted */
+}
+
 /* Frame f's second stage (the back end, core 0): its gaze, the front end and the engine, the
  * buzzer / LED, the viewer stream, logs and events.  The frame buffer is returned by the caller. */
 static void finish_frame(frame_t *f, finish_state_t *st)
@@ -663,6 +709,9 @@ static void finish_frame(frame_t *f, finish_state_t *st)
         face_prev_t = t;
         if (monitoring && r->face && out.quality != DMS_Q_LOST && dt > 0.0 && dt < 1.0) ble_gatt_note_face((uint32_t)(dt * 1000.0 + 0.5));
     }
+    /* the setup's aiming picture: only from live camera frames the engine monitors, never beside the USB viewer */
+    ble_gatt_view_device(monitoring ? 1 : 0, stream_mode() != STREAM_OFF);
+    if (monitoring && ble_gatt_view_on()) aim_frame(f, &in, cfg);
 
     /* the PC viewer's stream: this frame and what the pipeline saw in it (skipped while the
      * previous frame is still going out) */
@@ -904,6 +953,7 @@ static void pipeline_task(void *arg)
                 alerts_set_led(LED_ERROR);
                 s_fin.prev_led = LED_ERROR;
                 ble_state_paused(BLE_STATE_CAMERA_ERROR);
+                ble_gatt_view_device(0, stream_mode() != STREAM_OFF);   /* no camera: no aiming picture */
             }
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
@@ -965,6 +1015,7 @@ static void pipeline_task(void *arg)
             backend_wait_idle();
             app_sound_off();
             ble_state_paused(BLE_STATE_PAUSED);
+            ble_gatt_view_device(0, stream_mode() != STREAM_OFF);   /* paused: no aiming picture */
             alerts_set_led(LED_OVERHEAT);
             s_fin.prev_led = LED_OVERHEAT;
             status_log_frame_done(frame_index++);
@@ -988,6 +1039,7 @@ static void pipeline_task(void *arg)
             backend_wait_idle();
             app_sound_off();
             ble_state_paused(BLE_STATE_PAUSED);
+            ble_gatt_view_device(0, 1);   /* the USB viewer has the camera */
             stream_offer(cam, nullptr);   /* copies the frame */
             camera_xiao_release(cam);
             xSemaphoreGive(s_free_slots);
@@ -1017,6 +1069,7 @@ static void pipeline_task(void *arg)
             s_bench_pending = false;
             app_sound_off();
             ble_state_paused(BLE_STATE_PAUSED);
+            ble_gatt_view_device(0, stream_mode() != STREAM_OFF);   /* the bench has the camera */
             status_log_stage("bench");
             run_bench();
             pipeline_reset();

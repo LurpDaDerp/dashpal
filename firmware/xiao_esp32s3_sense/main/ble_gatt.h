@@ -63,6 +63,19 @@ int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms);
 /* The engine tracked a face for ms more (the back end, per live frame): a boot window closes after 5 minutes of it */
 void ble_gatt_note_face(uint32_t ms);
 
+/* --- the setup's aiming picture (ble_view.h, docs/BLE_PROTOCOL.md section 3.5) --- */
+/* true while a phone's setup streams it (the back end then scores every frame and offers pictures) */
+bool ble_gatt_view_on(void);
+/* The device's gates (the back end every frame, the pipeline task when frames stop reaching the engine): the camera
+ * delivering frames to the engine, the USB viewer on (the encoder's readiness is added here) */
+void ble_gatt_view_device(int camera_ok, int usb_busy);
+/* This frame's aim result (sent at most every 200 ms, at once when the face comes or goes) */
+void ble_gatt_aim_put(const ble_view_aim_t *a);
+/* This frame (big-endian RGB565, w x h), when the stream wants a picture: downscaled for the encoder (non-blocking) */
+void ble_gatt_view_offer(const uint8_t *rgb565_be, int w, int h);
+/* The encoder's JPEG for token (NULL / 0: dropped) */
+void ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len);
+
 /* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
 void ble_gatt_open_window(void);     /* 5 presses: 120 s, source button (a setup in progress is undone) */
 void ble_gatt_console_pair(void);    /* "ble pair": 120 s, source console */
