@@ -107,7 +107,7 @@ def lib():
             "ble_auth_forget": ([P, U32, U16], ctypes.c_int), "ble_auth_forget_all": ([P, U32], None),
             "ble_auth_stats": ([P, ctypes.POINTER(AuthStats)], None), "ble_auth_link_state": ([P, U16], ctypes.c_int),
             "ble_auth_debug_set_tx_ctr": ([P, U16, U32], None),
-            "ble_auth_prev_proof": ([B, B, B, B, B], None),
+            "ble_auth_prev_proof": ([B, B, B, B, B, B, B, B], None),
             "ble_auth_pair_keys": ([B, B, B, B, B, B, B, B, B, B, B, B], ctypes.c_int), "ble_auth_bid": ([B, B, B, B], None),
             "ble_auth_session_keys": ([B, B, B, B, B, B, B, B, B, B, B], None),
             "ble_auth_seal_raw": ([B, U8, U32, B, S_, B], ctypes.c_int),
@@ -413,10 +413,13 @@ class Derivations(Base):
             ref = dp.open_keys(MAC, nc, req, B, nd, dp.x25519(b, req[34:66]))
             self.assertEqual([o.raw for o in outs], [dp.x25519(b, req[34:66]), ref["T_pair"], ref["K_pair"], ref["k_conf"],
                                                      ref["proof_d"], ref["proof_p"]])
-            k_pair, id_p = rng(32), rng(8)
+            k_pair, id_p, prev_id = rng(32), rng(8), rng(8)
             pp, bd = buf(16), buf(8)
-            L.ble_auth_prev_proof(k_pair, MAC, nc, id_p, pp)
-            self.assertEqual(pp.raw, dp.replace_proof(k_pair, MAC, nc, id_p))
+            L.ble_auth_prev_proof(k_pair, MAC, nc, id_p, prev_id, req[34:66], req[66:82], pp)
+            self.assertEqual(pp.raw, dp.replace_proof(k_pair, MAC, nc, id_p, prev_id, req[34:66], req[66:82]))
+            other = buf(16)
+            L.ble_auth_prev_proof(k_pair, MAC, nc, id_p, prev_id, dp.x25519_public(rng(32)), req[66:82], other)
+            self.assertNotEqual(other.raw, pp.raw)                                   # another A: another proof
             L.ble_auth_bid(k_pair, MAC, nc, bd)
             self.assertEqual(bd.raw, dp.bid(k_pair, MAC, nc))
             so = [buf(32), buf(16), buf(16), buf(16), buf(16), buf(16)]
@@ -618,6 +621,32 @@ class PairOpen(Base):
         self.assertIsNotNone(fin)                                       # confirmed over the Nc read before the request
         self.assertEqual(cam.write(1, fin), 0)
         self.assertEqual(cam.verdict(1), "R_OK")
+
+    def test_a_prev_proof_is_spent_with_its_nc(self):
+        """an accepted request consumes the link's Nc, so the same PAIR_OPEN again (a replay) is answered over the new Nc:
+        unproven, a new phone; and the request's own keys (over its Nc) cannot confirm the answer"""
+        cam, phones = paired_cam(1)
+        cam.open_window()
+        cam.connect(1)
+        owner, new_id = phones[0], Rng(80)(8)
+        nc = cam.info(1)["nc"]
+        p = owner.pair_open(MAC, nc, prev=(owner.id_p, owner.k_pair), id_p=new_id)
+        self.assertEqual(cam.write(1, p.req), 0)
+        self.assertEqual(cam.read(1)[0], dp.REC_PAIR_RESP)
+        nc2 = cam.info(1)["nc"]
+        self.assertEqual(cam.write(1, p.req), 0)                        # the same bytes again
+        resp = cam.read(1)
+        self.assertEqual(resp[0], dp.REC_PAIR_RESP)
+        self.assertIsNone(dp.Phone(Rng(81)).open_fin(p, resp))          # not over the request's Nc
+        ph = dp.Phone(Rng(81), id_p=new_id)
+        fin = ph.open_fin(dp.Pairing(p.req, p.a, b"", MAC, nc2, new_id), resp)
+        self.assertIsNotNone(fin)                                       # (only whoever holds a can go on: over nc2)
+        self.assertEqual(cam.write(1, fin), 0)
+        self.assertEqual(cam.verdict(1), "R_OK")
+        self.assertEqual(session(cam, 1, ph), "R_OK")
+        cam.rx(1, ph.sealer.seal(HELLO))
+        cam.rx(1, ph.sealer.seal(DONE))
+        self.assertEqual(cam.ids(), [owner.id_p, new_id])               # unproven over nc2: a new phone, the owner's record stays
 
 
 class Claim(Base):
@@ -1366,19 +1395,26 @@ class Vectors(Base):
         self.assertEqual([o.raw.hex() for o in outs], [p["Z"], p["T_pair"], p["K_pair"], p["k_conf"], p["proof_d"], p["proof_p"]])
         pp = buf(16)
         r = p["replace"]
-        L.ble_auth_prev_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), h(r["id_p"]), pp)
+        ro = h(r["pair_open"])
+        L.ble_auth_prev_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), ro[2:10], ro[10:18], ro[34:66], ro[66:82], pp)
         self.assertEqual(pp.raw.hex(), r["prev_proof"])
+        for v in r["relay"]:                                               # the owner's proof behind another A or Np: not that request's
+            rr = h(v["pair_open"])
+            self.assertEqual(rr[18:34].hex(), r["prev_proof"])
+            L.ble_auth_prev_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), rr[2:10], rr[10:18], rr[34:66], rr[66:82], pp)
+            self.assertNotEqual(pp.raw.hex(), r["prev_proof"])
         bad = h(p["bad_key"]["pair_open"])
         self.assertEqual(L.ble_auth_pair_keys(h(p["mac"]), h(p["nc"]), bad, h(p["b"]), h(p["B"]), h(p["nd"]), *outs), -1)
 
-    def pair_flow(self, cam: Cam, conn: int, req: bytes, nc: bytes) -> tuple[bytes, str]:
-        """the request on conn (whose Nc is nc), the dashcam's key pair and Nd from the vectors: the PAIR_RESP and the verdict"""
+    def pair_flow(self, cam: Cam, conn: int, req: bytes, nc: bytes, a: bytes | None = None) -> tuple[bytes, str]:
+        """the request on conn (whose Nc is nc), the dashcam's key pair and Nd from the vectors: the PAIR_RESP and the verdict
+        (a: the phone's private key when it is not the vectors')"""
         p = V3["pair"]
         cam.script = [bytes(16), h(p["b"]), h(p["nd"])]               # the redrawn Nc, b, Nd
         self.assertEqual(cam.write(conn, req), 0)
         resp = cam.read(conn)
         ph = dp.Phone(Rng(1), id_p=req[2:10])
-        fin = ph.open_fin(dp.Pairing(req, h(p["a"]), b"", h(p["mac"]), nc, req[2:10]), resp)
+        fin = ph.open_fin(dp.Pairing(req, a or h(p["a"]), b"", h(p["mac"]), nc, req[2:10]), resp)
         if fin is None:
             return resp, "no_fin"
         cam.write(conn, fin)
@@ -1414,6 +1450,24 @@ class Vectors(Base):
         cam.rx(1, ph.sealer.seal(HELLO))
         cam.rx(1, ph.sealer.seal(DONE))
         self.assertEqual([i.hex() for i in cam.ids()], [r["id_p"]])    # the proven earlier record replaced at the commit
+
+    def test_relay_vectors_through_the_state_machine(self):
+        """the owner's prev_proof behind the relay's own key pair (and Np): it pairs, as a new phone; prev_id's record stays"""
+        p, r = V3["pair"], V3["pair"]["replace"]
+        for v in r["relay"]:
+            with self.subTest(desc=v["desc"]):
+                cam = Cam(records=[(h(r["prev_id"]), h(r["prev_K_pair"]))])
+                cam.open_window()
+                cam.script = [h(p["nc"])]
+                cam.connect(1)
+                _, verdict = self.pair_flow(cam, 1, h(v["pair_open"]), h(p["nc"]), a=h(v["a"]))
+                self.assertEqual(verdict, "R_OK")
+                ph = dp.Phone(Rng(1), id_p=h(r["id_p"]))
+                ph.k_pair = dp.open_keys(h(p["mac"]), h(p["nc"]), h(v["pair_open"]), h(p["B"]), h(p["nd"]), dp.x25519(h(v["a"]), h(p["B"])))["K_pair"]
+                self.assertEqual(session(cam, 1, ph), "R_OK")
+                cam.rx(1, ph.sealer.seal(HELLO))
+                cam.rx(1, ph.sealer.seal(DONE))
+                self.assertEqual([i.hex() for i in cam.ids()], [r["prev_id"], r["id_p"]])
 
     def session_cam(self, sec: dict, nc_key: str = "nc") -> Cam:
         cam = Cam(records=[(h(sec["id_p"]), h(sec["K_pair"]))])
@@ -1515,8 +1569,13 @@ class V3Phone(unittest.TestCase):
         bad[-1] ^= 1                                                   # a changed answer fails the key confirmation
         self.assertIsNone(dp.Phone(Rng(1)).open_fin(dp.Pairing(req, h(p["a"]), b"", h(p["mac"]), h(p["nc"]), h(p["id_p"])), bytes(bad)))
         r = p["replace"]
-        self.assertEqual(dp.replace_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), h(r["id_p"])).hex(), r["prev_proof"])
+        self.assertEqual(dp.replace_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), h(r["id_p"]), h(r["prev_id"]), h(p["A"]), h(p["np"])).hex(),
+                         r["prev_proof"])
         self.assertEqual(h(r["pair_open"])[10:18].hex(), r["prev_id"])
+        for v in r["relay"]:                                           # the owner's proof carried over to the relay's own A (and Np)
+            rr = h(v["pair_open"])
+            self.assertEqual((rr[18:34].hex(), rr[34:66].hex(), dp.x25519_public(h(v["a"])).hex()), (r["prev_proof"], v["A"], v["A"]))
+            self.assertNotEqual(dp.replace_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), rr[2:10], rr[10:18], rr[34:66], rr[66:82]), rr[18:34])
         with self.assertRaises(ValueError):
             dp.x25519(h(p["b"]), h(p["bad_key"]["A"]))
         s = V3["session_after_pair"]

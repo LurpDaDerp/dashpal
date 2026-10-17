@@ -103,9 +103,10 @@ def frame_v3(name: str, **fields) -> bytes:
     return bytes([t, 1]) + b"".join(struct.pack("<" + _FMT[k], fields[f]) for f, k in spec)
 
 
-def replace_proof(k_pair_prev: bytes, mac: bytes, nc: bytes, id_p: bytes) -> bytes:
-    """prev_proof of a PAIR_OPEN: HMAC(K_pair of prev_id, "DPv3 replace" || mac || Nc || id_p)[0..16]"""
-    return mac16(k_pair_prev, b"DPv3 replace", mac, nc, id_p)
+def replace_proof(k_pair_prev: bytes, mac: bytes, nc: bytes, id_p: bytes, prev_id: bytes, A: bytes, np: bytes) -> bytes:
+    """prev_proof of a PAIR_OPEN: HMAC(K_pair of prev_id, "DPv3 replace" || mac || Nc || id_p || prev_id || A || Np)[0..16], the rest
+    of the request in its order, so the proof is good for that one request only (a relay cannot carry it to its own key pair)"""
+    return mac16(k_pair_prev, b"DPv3 replace", mac, nc, id_p, prev_id, A, np)
 
 
 def open_keys(mac: bytes, nc: bytes, open_: bytes, B: bytes, nd: bytes, z: bytes) -> dict:
@@ -256,10 +257,11 @@ class Phone:
         a = a or self.rand(32)
         np = np or self.rand(16)
         id_p = id_p or self.id_p
+        A = x25519_public(a)
         prev_id, pp = bytes(8), bytes(16)
         if prev:
-            prev_id, pp = prev[0], replace_proof(prev[1], mac, nc, id_p)
-        req = bytes([PAIR_OPEN, VERSION]) + id_p + prev_id + pp + x25519_public(a) + np
+            prev_id, pp = prev[0], replace_proof(prev[1], mac, nc, id_p, prev[0], A, np)
+        req = bytes([PAIR_OPEN, VERSION]) + id_p + prev_id + pp + A + np
         return Pairing(req, a, b"", mac, nc, id_p)
 
     def open_fin(self, p: Pairing, resp: bytes) -> bytes | None:

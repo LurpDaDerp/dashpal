@@ -184,13 +184,17 @@ static void hmac16(const uint8_t *key, size_t key_len, const cat_t *c, uint8_t o
     bc_wipe(h, sizeof h);
 }
 
-void ble_auth_prev_proof(const uint8_t k_pair[32], const uint8_t mac[6], const uint8_t nc[16], const uint8_t id_p[8], uint8_t out[16])
+void ble_auth_prev_proof(const uint8_t k_pair[32], const uint8_t mac[6], const uint8_t nc[16], const uint8_t id_p[8], const uint8_t prev_id[8],
+                         const uint8_t A[32], const uint8_t np[16], uint8_t out[16])
 {
     cat_t c = {{0}, 0};
     cat_str(&c, "DPv3 replace");
     cat(&c, mac, 6);
     cat(&c, nc, 16);
-    cat(&c, id_p, 8);
+    cat(&c, id_p, 8);     /* the rest of the PAIR_OPEN in its order: the proof fits no other request */
+    cat(&c, prev_id, 8);
+    cat(&c, A, 32);
+    cat(&c, np, 16);
     hmac16(k_pair, 32, &c, out);
 }
 
@@ -452,12 +456,13 @@ static void pair_open(ble_auth_t *A, uint32_t now, alink_t *k, uint16_t mtu, con
     memset(&job, 0, sizeof job);
     memcpy(job.nc, k->nc, 16);
     rnd(A, k->nc, sizeof k->nc);
-    /* prev_id is honoured only for a committed record with a proof of its key over this Nc; otherwise this is a new phone */
+    /* prev_id is honoured only for a committed record with a proof of its key over this Nc and this very request (its id_p,
+     * prev_id, A and Np: a relay's own key behind a phone's proof is unproven); otherwise this is a new phone */
     uint8_t prev_ok = 0;
     const int pr = all_zero(prev, 8) ? -1 : find_rec(A, prev);
     if (pr >= 0) {
         uint8_t want[16];
-        ble_auth_prev_proof(A->rec[pr].k, A->cfg.mac, job.nc, id_p, want);
+        ble_auth_prev_proof(A->rec[pr].k, A->cfg.mac, job.nc, id_p, prev, req + 34, req + 66, want);
         prev_ok = (uint8_t)bc_ct_eq(want, prev_proof, 16);
         bc_wipe(want, sizeof want);
     }

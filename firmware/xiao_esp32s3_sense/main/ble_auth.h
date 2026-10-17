@@ -141,8 +141,10 @@ const char *ble_auth_state_name(int state);
 void ble_auth_debug_set_tx_ctr(ble_auth_t *A, uint16_t conn, uint32_t ctr);
 
 /* --- the derivations (pure; ble_auth.c's own and the vectors') --- */
-/* prev_proof = HMAC(k_pair, "DPv3 replace" || mac || nc || id_p)[0..16] */
-void ble_auth_prev_proof(const uint8_t k_pair[32], const uint8_t mac[6], const uint8_t nc[16], const uint8_t id_p[8], uint8_t out[16]);
+/* prev_proof = HMAC(k_pair, "DPv3 replace" || mac || nc || id_p || prev_id || A || np)[0..16]: the rest of the PAIR_OPEN in its order,
+ * so the proof is good for that one request only (a relay cannot carry it over to its own key pair or Np) */
+void ble_auth_prev_proof(const uint8_t k_pair[32], const uint8_t mac[6], const uint8_t nc[16], const uint8_t id_p[8], const uint8_t prev_id[8],
+                         const uint8_t A[32], const uint8_t np[16], uint8_t out[16]);
 /* the dashcam's side of a pairing, with its key pair (b, B = X25519(b, 9)) over the PAIR_OPEN req: Z = X25519(b, A),
  * T_pair = SHA-256("DPv3 pair" || mac || nc || req[2..82] || B || nd), K_pair || k_conf = HKDF(nc || nd, Z, T_pair, 64),
  * proof_d, proof_p.  0, -1 (the phone's key refused: an all-zero Z) or -2 (an internal error) */

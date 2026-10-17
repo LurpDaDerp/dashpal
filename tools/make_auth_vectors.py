@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Write the link v3 section of the shared Bluetooth vectors (tests/ble_vectors.json, docs/BLE_PROTOCOL.md sections 2.2, 3.3
 and 3.4): the advertised pairing services, INFO, a one-tap pairing (PAIR_OPEN, Z, T_pair, K_pair, k_conf, PAIR_RESP,
-PAIR_FIN; a replacement proven by the earlier key; a refused low-order key), the session that follows it, the result codes
-v3 adds, the setup and aiming frames (AIM, VIEW_STATE, SETUP_RESULT, COMMAND 8-11) with their refusals, and the aiming
-stream (an image as VIEW records at three MTUs, sealed in direction 3, and the refusals).  Every value comes from fixed
-inputs through tests/dp_phone.py (the cryptography package), so the file is reproducible byte for byte; the firmware
-(mbedTLS) and RoadWise (noble) must reproduce every byte.
+PAIR_FIN; a replacement proven by the earlier key, and a relay's requests behind that proof; a refused low-order key), the
+session that follows it, the result codes v3 adds, the setup and aiming frames (AIM, VIEW_STATE, SETUP_RESULT, COMMAND
+8-11) with their refusals, and the aiming stream (an image as VIEW records at three MTUs, sealed in direction 3, and the
+refusals).  Every value comes from fixed inputs through tests/dp_phone.py (the cryptography package), so the file is
+reproducible byte for byte; the firmware (mbedTLS) and RoadWise (noble) must reproduce every byte.
 
 The vector file is append-only: the section is added as the LAST top-level key "v3" and nothing before it changes.  The
 link v2 section "v2" is frozen: it describes link v2 only, and its canonical SHA-256 (json.dumps with sorted keys, no
-spaces, UTF-8) is pinned here.
+spaces, UTF-8) is pinned here.  (v3 was regenerated once, before any link v3 firmware or app had shipped, when prev_proof
+was bound to the whole PAIR_OPEN; only its pair.replace vectors and the notes changed.)
 
     python tools/make_auth_vectors.py           # append "v3" (refuses if it is there and differs)
     python tools/make_auth_vectors.py --check   # exit 1 unless the file holds exactly this section and the pinned v2
@@ -41,6 +42,8 @@ NP2 = bytes(range(0xB0, 0xC0))
 ND2 = bytes(range(0xC0, 0xD0))
 ID_P = bytes.fromhex("0102030405060708")
 ID_NEW = bytes.fromhex("1112131415161718")
+RELAY_PRIV = bytes(range(0xD0, 0xF0))   # a device relaying the DashPal at setup time: its own key pair
+NP3 = bytes(range(0xF0, 0x100))         # and its own Np
 LOW_ORDER = bytes.fromhex("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800")   # a point of order 8
 BASE_UUID = "d5a1{:04x}-7b3e-4c8a-9f21-0c6e5a7d2b10"
 
@@ -95,7 +98,18 @@ def build() -> dict:
     base = pairing(NC)
     k_pair = bytes.fromhex(base["K_pair"])
     rep = pairing(NC, prev=(ID_P, k_pair), id_p=ID_NEW)
-    assert rep["pair_open"][36:68] == dp.replace_proof(k_pair, MAC, NC, ID_NEW).hex()
+    assert rep["pair_open"][36:68] == dp.replace_proof(k_pair, MAC, NC, ID_NEW, ID_P, dp.x25519_public(A_PRIV), NP).hex()
+    # the owner's request as a relay saw it, with the relay's own key pair (and Np) behind the owner's prev_proof: the proof binds
+    # A and Np, so it is not the proof of that request and the dashcam takes the relay as a new phone (prev_id's record stays)
+    captured = bytes.fromhex(rep["pair_open"])
+    relay = []
+    for desc, np2 in (("the relay's own key pair behind the owner's prev_proof, the owner's Np", NP),
+                      ("the relay's own key pair and its own Np behind the owner's prev_proof", NP3)):
+        req = captured[:34] + dp.x25519_public(RELAY_PRIV) + np2
+        assert req[18:34] == captured[18:34]
+        assert dp.replace_proof(k_pair, MAC, NC, ID_NEW, ID_P, req[34:66], req[66:82]) != req[18:34]
+        relay.append({"desc": desc, "a": RELAY_PRIV.hex(), "A": dp.x25519_public(RELAY_PRIV).hex(), "np": np2.hex(), "pair_open": req.hex(),
+                      "expect": "a new phone: the record of prev_id stays"})
     bad = bytearray(bytes.fromhex(base["pair_open"]))
     bad[34:66] = LOW_ORDER
     try:
@@ -105,7 +119,7 @@ def build() -> dict:
         pass
     pair = {**base,
             "replace": {"prev_id": ID_P.hex(), "prev_K_pair": k_pair.hex(), "id_p": ID_NEW.hex(), "prev_proof": rep["pair_open"][36:68],
-                        "pair_open": rep["pair_open"], "expect": "replaces at commit"},
+                        "pair_open": rep["pair_open"], "expect": "replaces at commit", "relay": relay},
             "bad_key": {"A": LOW_ORDER.hex(), "pair_open": bytes(bad).hex(), "expect": "R_BAD_KEY"}}
 
     # the session on the next connection (its own Nc), under the new pairing's key
@@ -186,6 +200,7 @@ def build() -> dict:
             "v2.session, v2.sealed, v2.sealed_invalid, v2.x25519 apply unchanged to v3; v2.result's codes 0-4 and 7-9 too.",
             "v2.code, v2.link, v2.pair, v2.add_phone and v2.info describe link v2 only; v2 is frozen (sha256 pinned).",
             "schema/valid/invalid follow the top-level notes; a v3 codec knows the top-level schema plus this one.",
+            "pair.replace: prev_proof = HMAC(prev_K_pair, 'DPv3 replace' || mac || nc || id_p || prev_id || A || np)[0..16]; its relay entries carry that proof behind another A (and np): unproven, a new phone.",
             "view: VIEW notifications, dir 3 under k_dp of session_after_pair.",
         ],
         "link_version": 3,
