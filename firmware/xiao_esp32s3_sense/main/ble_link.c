@@ -11,7 +11,7 @@
 /* ALERT frame byte offsets (ble_proto.c layout: [type][ver][alert_id u16][sound][tier][level][mode][route]...) */
 #define ALERT_ROUTE_BYTE 8
 
-enum { Q_OTHER = 0, Q_STATUS, Q_HELLO, Q_ALERT };
+enum { Q_OTHER = 0, Q_STATUS, Q_HELLO, Q_ALERT, Q_AIM };   /* the kinds but Q_OTHER: one waiting at a time, replaced in place */
 
 typedef struct {
     uint8_t len, kind, route, pad;
@@ -43,7 +43,7 @@ typedef struct {
     uint8_t condemned, cond_reason, auth_ext;   /* a terminating verdict (BLE_TERM_*) at condemned_at; a deadline extension */
     uint8_t ending, end_reason;                 /* ble_link_end_after: ended at end_at (nothing routed, no commands meanwhile) */
     uint32_t end_at;
-    uint16_t conn;
+    uint16_t conn, mtu;
     uint32_t connect_ms, hello_ms;
     uint32_t condemned_at, auth_ext_ms;         /* auth_ext_ms: not disconnected before it (ble_link_note_auth) */
     uint32_t rx_ms;             /* the last valid RX frame of any type (its connect before the first): the quiet guard, primary rule 4 */
@@ -95,6 +95,7 @@ struct ble_link {
     int64_t epoch_off;
     uint32_t token_seq;
     ble_link_stats_t st;
+    ble_view_t view;            /* the aiming stream */
     /* the last no-ACK fallbacks, to time an ALERT_ACK that comes after the deadline (stats only) */
     struct { uint16_t id; int8_t link; uint8_t used; uint32_t start_ms; } late[BLE_ACK_LATE_KEEP];
     uint8_t late_next;
@@ -214,7 +215,8 @@ static void enqueue(ble_link_t *L, int i, int kind, const uint8_t *buf, int len,
 static void send_frame(ble_link_t *L, int i, int type, const int64_t *v)
 {
     uint8_t buf[BLE_FRAME_MAX];
-    enqueue(L, i, type == BLE_STATUS ? Q_STATUS : type == BLE_HELLO ? Q_HELLO : Q_OTHER, buf, ble_pack(type, v, buf), 0, 0);
+    const int kind = type == BLE_STATUS ? Q_STATUS : type == BLE_HELLO ? Q_HELLO : type == BLE_AIM ? Q_AIM : Q_OTHER;
+    enqueue(L, i, kind, buf, ble_pack(type, v, buf), 0, 0);
 }
 
 static void send_all(ble_link_t *L, int type, const int64_t *v)
@@ -518,6 +520,101 @@ void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted)
     status_check(L, now);
 }
 
+/* ---- the aiming stream (ble_view.c) ---------------------------------------------------------- */
+
+/* the gates' inputs for link i */
+static void view_gates(const ble_link_t *L, uint32_t now, int i, ble_view_gates_t *g)
+{
+    memset(g, 0, sizeof *g);
+    const link_t *k = &L->links[i];
+    g->hold_live = L->hold;
+    g->hold_link = L->hold && L->hold_link == i;
+    g->hold_command = L->hold_src == BLE_WSRC_COMMAND;
+    if (L->hold) {
+        const uint32_t used = now - L->hold_started;
+        g->hold_left_ms = used < BLE_HOLD_MAX_MS ? BLE_HOLD_MAX_MS - used : 0;
+    }
+    g->mtu = k->mtu;
+    g->own_fresh = k->have_state && !elapsed(now, k->st_rx_ms, BLE_VIEW_STATE_FRESH_MS);
+    for (int j = 0; j < BLE_LINK_MAX_LINKS; ++j) {   /* any authenticated link's fresh STATE */
+        const link_t *o = &L->links[j];
+        if (!o->used || !o->authorized || !o->have_state || elapsed(now, o->st_rx_ms, BLE_VIEW_STATE_FRESH_MS)) continue;
+        if (o->st_flags & BLE_ST_DRIVE_ACTIVE) g->drive = 1;
+        if ((o->st_flags & BLE_ST_SPEED_VALID) && o->st_speed_cms >= BLE_AIM_MOVING_CMS) g->moving = 1;
+    }
+    g->budget_gen = L->budget_gen;
+}
+
+static void view_state(ble_link_t *L, uint32_t now, int i, int on, int reason)
+{
+    ble_view_gates_t g;
+    view_gates(L, now, i, &g);
+    const uint32_t left = ble_view_left_s(&L->view, now, &g);
+    const int64_t v[] = {on, reason, left > 65535u ? 65535u : left};
+    send_frame(L, i, BLE_VIEW_STATE, v);
+}
+
+/* stop the stream (no-op when off); tell its link why when it can still hear it */
+static void view_stop(ble_link_t *L, uint32_t now, int reason, int tell)
+{
+    if (!ble_view_on(&L->view)) return;
+    const uint16_t conn = (uint16_t)ble_view_conn(&L->view);
+    ble_view_stop(&L->view, now, reason);
+    emit(L, BLE_DO_VIEW, conn, 0);
+    const int i = find_link(L, conn);
+    if (tell && i >= 0) view_state(L, now, i, 0, reason);
+}
+
+/* the stream's gates and its AIM, after anything that may change them */
+static void view_check(ble_link_t *L, uint32_t now)
+{
+    if (!ble_view_on(&L->view)) return;
+    const int i = find_link(L, (uint16_t)ble_view_conn(&L->view));
+    if (i < 0 || !L->links[i].authorized || L->links[i].term_sent) {   /* its link is gone: nobody to tell */
+        view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 0);
+        return;
+    }
+    ble_view_gates_t g;
+    view_gates(L, now, i, &g);
+    const int r = ble_view_tick(&L->view, now, &g);
+    if (r != BLE_VIEW_R_OK) {
+        view_stop(L, now, r, 1);
+        return;
+    }
+    ble_view_aim_t a;
+    if (ble_view_aim_due(&L->view, now, &a)) {
+        const int64_t v[] = {a.seq, a.score, a.hint, a.flags, a.iod, a.yaw, a.pitch};
+        send_frame(L, i, BLE_AIM, v);
+    }
+}
+
+/* COMMAND 10: arg 1 start, 0 stop, 2 query; every one answered VIEW_STATE */
+static void view_command(ble_link_t *L, uint32_t now, int i, int arg)
+{
+    const uint16_t conn = L->links[i].conn;
+    ble_view_gates_t g;
+    view_gates(L, now, i, &g);
+    switch (arg) {
+    case BLE_VIEW_STOP:
+        if (ble_view_conn(&L->view) == (int)conn) view_stop(L, now, BLE_VIEW_R_OK, 0);
+        view_state(L, now, i, 0, BLE_VIEW_R_OK);
+        break;
+    case BLE_VIEW_START: {
+        const int was = ble_view_on(&L->view);
+        const int r = ble_view_start(&L->view, now, conn, &g);
+        if (r == BLE_VIEW_R_OK && !was) emit(L, BLE_DO_VIEW, conn, 1);
+        view_state(L, now, i, r == BLE_VIEW_R_OK, r);
+        break;
+    }
+    case BLE_VIEW_QUERY: {
+        const int r = ble_view_reason(&L->view, now, conn, &g);
+        view_state(L, now, i, r == BLE_VIEW_R_OK, r);
+        break;
+    }
+    default: L->st.cmd_ignored++; break;
+    }
+}
+
 /* ---- links ----------------------------------------------------------------------------------- */
 
 /* 1: link i beats the candidate best for a STATE rule of pick_primary (the current primary first, else the newer STATE) */
@@ -574,6 +671,7 @@ void ble_link_on_connect(ble_link_t *L, uint32_t now, uint16_t conn)
     k->conn = conn;
     k->connect_ms = now;
     k->rx_ms = now;
+    k->mtu = 23;
     k->in_window = (uint8_t)ble_link_window_open(L, now);
 }
 
@@ -582,6 +680,7 @@ void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn)
     const int i = find_link(L, conn);
     if (i < 0) return;
     if (L->claim == i) L->claim = -1;               /* its setup claim ends with it */
+    if (ble_view_conn(&L->view) == (int)conn) view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 0);   /* its stream with it */
     if (L->hold && L->hold_link == i) {             /* the hold's phone is away: undone unless it is back within the grace */
         L->hold_link = -1;
         L->hold_away_since = now;
@@ -598,6 +697,7 @@ void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int author
     link_t *k = &L->links[i];
     k->authorized = (uint8_t)(authorized != 0);
     if (!k->authorized) {
+        if (ble_view_conn(&L->view) == (int)conn) view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 0);
         k->synced = 0;
         k->q_n = 0;
         k->ev_active = k->wait_resume = 0;
@@ -614,6 +714,7 @@ void ble_link_on_rekey(ble_link_t *L, uint32_t now, uint16_t conn)
     const int i = find_link(L, conn);
     if (i < 0) return;
     link_t *k = &L->links[i];
+    if (ble_view_conn(&L->view) == (int)conn) view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 0);   /* the phone starts it again */
     k->synced = 0;   /* nothing is queued or routed to it until its next COMMAND 7 */
     k->q_n = 0;
     k->ev_active = k->wait_resume = 0;
@@ -684,6 +785,7 @@ void ble_link_end_after(ble_link_t *L, uint32_t now, uint16_t conn, uint32_t ms,
         k->end_reason = (uint8_t)reason;
     }
     k->ending = 1;
+    if (ble_view_conn(&L->view) == (int)conn) view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 1);
     if (L->primary == i) L->primary = -1;
     refresh(L, now);   /* nothing is routed to it any more: its alerts go to the buzzer (cause 3) */
 }
@@ -757,6 +859,7 @@ void ble_link_terminate(ble_link_t *L, uint32_t now, uint16_t conn, int reason)
     const int i = find_link(L, conn);
     if (i < 0 || L->links[i].term_sent) return;
     link_t *k = &L->links[i];
+    if (ble_view_conn(&L->view) == (int)conn) view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 0);
     if (k->authorized) {   /* the dashcam ends it: nothing more goes to it, its alerts go to the buzzer now */
         k->authorized = k->synced = 0;
         k->q_n = 0;
@@ -883,6 +986,7 @@ static void setup_done(ble_link_t *L, uint32_t now, int i)
         L->hold = 0;
         L->hold_link = -1;
         L->st.hold_commit++;
+        view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 1);   /* the picture ends with the setup */
         ble_link_close_window(L, now);   /* one window admits one phone */
     }
     setup_result(L, i, BLE_OP_SETUP_DONE, code);
@@ -931,8 +1035,11 @@ static void command(ble_link_t *L, uint32_t now, int i, int op, int arg)
         else L->st.cmd_ignored++;
         break;
     case BLE_OP_HELLO: hello(L, now, i); break;
-    case BLE_OP_AIM:         /* the aiming stream: not served by this build */
+    case BLE_OP_AIM: view_command(L, now, i, arg); break;
     case BLE_OP_VIEW_ACK:
+        if (ble_view_conn(&L->view) == (int)conn) ble_view_ack(&L->view, now, (uint8_t)arg);
+        else L->st.cmd_ignored++;
+        break;
     default: L->st.cmd_ignored++; break;
     }
 }
@@ -970,6 +1077,7 @@ void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *b
             if (seq_lt(k->ack_seq, (uint32_t)v[BF_STATE_ACK_SEQ])) k->ack_seq = (uint32_t)v[BF_STATE_ACK_SEQ];
         }
         refresh(L, now);
+        view_check(L, now);   /* a phone reporting the car moving or a drive stops the picture at once */
         break;
     case BLE_ACK:
         if ((uint32_t)v[BF_ACK_BOOT_ID] == L->boot_id) {
@@ -1027,6 +1135,7 @@ void ble_link_undo(ble_link_t *L, uint32_t now, int cause)
     if (!L->hold) return;
     const int hl = L->hold_link;
     const uint8_t src = L->hold_src;
+    view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 1);   /* the picture ends with the setup (before the link's end) */
     L->hold = 0;
     L->hold_link = -1;
     L->st.hold_undo++;
@@ -1076,6 +1185,7 @@ void ble_link_tick(ble_link_t *L, uint32_t now)
     if (L->hold && L->hold_link < 0 && elapsed(now, L->hold_away_since, BLE_HOLD_GRACE_MS)) {
         ble_link_undo(L, now, BLE_UNDO_EXPIRED);
     } else if (L->hold && elapsed(now, L->hold_started, BLE_HOLD_MAX_MS)) {
+        view_stop(L, now, BLE_VIEW_R_HOLD_ENDED, 1);   /* VIEW_STATE(0, hold_ended) before the SETUP_RESULT */
         if (L->hold_link >= 0) setup_result(L, L->hold_link, BLE_OP_SETUP_CANCEL, BLE_AUTH_R_EXPIRED);
         ble_link_undo(L, now, BLE_UNDO_MAX);
     }
@@ -1110,6 +1220,7 @@ void ble_link_tick(ble_link_t *L, uint32_t now)
         }
     }
     refresh(L, now);
+    view_check(L, now);
 }
 
 /* ---- TX -------------------------------------------------------------------------------------- */
@@ -1245,6 +1356,7 @@ void ble_link_init(ble_link_t *L, const ble_link_config_t *cfg, ble_link_cb_t cb
     L->cont.link = -1;
     L->claim = -1;
     L->hold_link = -1;
+    ble_view_init(&L->view, NULL, 0);
     if (cfg->bond_count == 0) ble_link_open_window(L, now, BLE_WINDOW_BOOT_MS, BLE_WSRC_BOOT);
 }
 
@@ -1276,6 +1388,61 @@ void ble_link_context(const ble_link_t *L, uint32_t now, double *speed_kmh, doub
 }
 
 int ble_link_phone_live(const ble_link_t *L, uint32_t now) { return phone_live(L, now); }
+
+void ble_link_set_mtu(ble_link_t *L, uint32_t now, uint16_t conn, uint16_t mtu)
+{
+    const int i = find_link(L, conn);
+    if (i < 0) return;
+    L->links[i].mtu = mtu;
+    ble_view_set_mtu(&L->view, conn, mtu);
+    view_check(L, now);   /* an MTU below BLE_VIEW_MIN_MTU stops the picture */
+}
+
+void ble_link_set_view_buffer(ble_link_t *L, uint8_t *buf, size_t cap)
+{
+    const ble_view_t old = L->view;
+    ble_view_init(&L->view, buf, cap);
+    ble_view_set_device(&L->view, old.device_camera, old.device_usb, old.device_memory);
+}
+
+void ble_link_view_device(ble_link_t *L, uint32_t now, int camera_ok, int usb_busy, int memory_ok)
+{
+    ble_view_set_device(&L->view, camera_ok, usb_busy, memory_ok);
+    view_check(L, now);
+}
+
+void ble_link_view_aim(ble_link_t *L, uint32_t now, const ble_view_aim_t *a)
+{
+    if (ble_view_put_aim(&L->view, now, a)) view_check(L, now);   /* the face came or went: at once */
+}
+
+ble_view_t *ble_link_view(ble_link_t *L) { return &L->view; }
+
+void ble_link_view_info(ble_link_t *L, uint32_t now, ble_view_info_t *info)
+{
+    ble_view_gates_t g;
+    const int i = ble_view_on(&L->view) ? find_link(L, (uint16_t)ble_view_conn(&L->view)) : -1;
+    if (i >= 0) {
+        view_gates(L, now, i, &g);
+    } else {
+        memset(&g, 0, sizeof g);
+        g.budget_gen = L->budget_gen;
+        g.hold_live = L->hold;
+        if (L->hold) {
+            const uint32_t used = now - L->hold_started;
+            g.hold_left_ms = used < BLE_HOLD_MAX_MS ? BLE_HOLD_MAX_MS - used : 0;
+        }
+    }
+    ble_view_info(&L->view, now, &g, info);
+}
+
+uint32_t ble_link_tx_pending(const ble_link_t *L, uint16_t conn)
+{
+    const int i = find_link(L, conn);
+    if (i < 0) return 0;
+    const link_t *k = &L->links[i];
+    return k->q_n + (k->ev_active && seq_lt(k->ev_next, L->next_seq) ? L->next_seq - k->ev_next : 0);
+}
 
 int ble_link_epoch_ms(const ble_link_t *L, uint32_t uptime_ms, int64_t *epoch_ms)
 {

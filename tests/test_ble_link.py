@@ -22,7 +22,7 @@ from tests.test_ble_proto import build_ble_lib, ref_decode, ref_encode
 U8, U16, U32, I16 = ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_int16
 
 DO = {1: "GATE", 2: "PLAY_ONCE", 3: "PAIRED_CHIME", 4: "IDENTIFY", 5: "TEST_SOUND", 6: "RECALIBRATE", 7: "FORGET", 8: "TERMINATE",
-      10: "WINDOW", 11: "UNDO"}
+      10: "WINDOW", 11: "UNDO", 12: "VIEW"}
 GLANCE, DROWSY, WAKE, PHONE, CHIME, NO_FACE = 1, 2, 3, 4, 5, 6
 CAN_PLAY, BUZZER_TOO, DRIVE, SPEED_VALID = 1, 2, 4, 8
 OK, CLOSED, BUSY, SPENT = 0, 1, 2, 3                           # ble_link_claim_check / ble_link_take_claim
@@ -876,9 +876,10 @@ class SetupHold(unittest.TestCase):
         self.assertEqual((d.hold().live, d.hook_calls), (1, []))
         d.rx(1, "COMMAND", op=3, arg=0)                                      # the phone being set up adds nobody
         self.assertEqual((d.hold().live, d.stats().cmd_ignored), (1, 1))
-        d.rx(1, "COMMAND", op=10, arg=1)                                     # the aiming stream: not served by this build
-        d.rx(1, "COMMAND", op=11, arg=3)
-        self.assertEqual(d.stats().cmd_ignored, 3)
+        d.rx(1, "COMMAND", op=10, arg=1)                                     # the aiming stream: answered (tests/test_ble_view.py)
+        self.assertEqual([(f["on"], f["reason"]) for f in d.frames(1, "VIEW_STATE")], [(0, 10)])   # MTU 23: refused
+        d.rx(1, "COMMAND", op=11, arg=3)                                     # no stream: ignored and counted
+        self.assertEqual(d.stats().cmd_ignored, 2)
 
     def test_cancel_reopens_and_ends_the_link_a_second_later(self):     # item 7 (the link side)
         d = Dashcam(bonds=1, hooks=True)

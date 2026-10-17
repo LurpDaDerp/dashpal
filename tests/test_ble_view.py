@@ -1,0 +1,625 @@
+"""The setup's aiming stream (firmware/xiao_esp32s3_sense/main/ble_view.c through ble_link.c; docs/BLE_PROTOCOL.md sections
+3.4 and 3.5) on the host: every gate and their order, the query that never starts, the moving and drive refusals from any
+link, the aiming budget across holds (given again only by a button or console window, never by an undo), the image credits
+and pacing, the records for each MTU byte for byte against the shared vectors, the keepalive, the AIM pacing, the stop at
+the hold's commit, undo and expiry, and the wipe of the image buffer at every stop."""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import random
+import unittest
+from pathlib import Path
+
+from tests import dp_phone as dp
+from tests.test_ble_link import (CAN_PLAY, DRIVE, R_EXPIRED, R_OK, SPEED_VALID, U8, U16, U32, WSRC_BUTTON, WSRC_COMMAND,
+                                 WSRC_CONSOLE, Dashcam, lib)
+
+ROOT = Path(__file__).resolve().parents[1]
+V3 = json.loads((ROOT / "tests/ble_vectors.json").read_text())["v3"]
+
+OK, NOT_ALLOWED, MOVING, R_DRIVE, BUDGET, BUSY, CAMERA, MEMORY, NO_STATE, HOLD_ENDED, MTU = range(11)
+START, STOP, QUERY = 1, 0, 2
+BUDGET_MS, FRESH_MS = 600_000, 3000
+MAX_JPEG = 6144
+I8 = ctypes.c_int8
+
+
+class Aim(ctypes.Structure):
+    _fields_ = [("seq", U8), ("score", U8), ("hint", U8), ("flags", U8), ("iod", U8), ("yaw", I8), ("pitch", I8)]
+
+
+class ViewInfo(ctypes.Structure):
+    _fields_ = [("on", ctypes.c_int), ("conn", ctypes.c_int), ("unacked", ctypes.c_uint), ("used_ms", U32), ("left_s", U32)]
+
+
+_BOUND = False
+
+
+def vlib():
+    global _BOUND
+    L = lib()
+    if not _BOUND:
+        P = ctypes.c_void_p
+        L.ble_link_set_mtu.argtypes = [P, U32, U16, U16]
+        L.ble_link_set_view_buffer.argtypes = [P, P, ctypes.c_size_t]
+        L.ble_link_view_device.argtypes = [P, U32, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        L.ble_link_view_aim.argtypes = [P, U32, ctypes.POINTER(Aim)]
+        L.ble_link_view.argtypes = [P]
+        L.ble_link_view.restype = P
+        L.ble_link_view_info.argtypes = [P, U32, ctypes.POINTER(ViewInfo)]
+        L.ble_link_tx_pending.argtypes = [P, U16]
+        L.ble_link_tx_pending.restype = U32
+        L.ble_view_wants_frame.argtypes = [P, U32]
+        L.ble_view_wants_frame.restype = ctypes.c_int
+        L.ble_view_begin_frame.argtypes = [P, U32]
+        L.ble_view_begin_frame.restype = U32
+        L.ble_view_put_image.argtypes = [P, U32, U32, ctypes.c_char_p, ctypes.c_size_t]
+        L.ble_view_put_image.restype = ctypes.c_int
+        L.ble_view_next.argtypes = [P, U32, P, ctypes.c_size_t, ctypes.POINTER(U16)]
+        L.ble_view_next.restype = ctypes.c_int
+        L.ble_view_sent.argtypes = [P, U32, ctypes.c_int]
+        L.ble_view_on.argtypes = [P]
+        L.ble_view_on.restype = ctypes.c_int
+        L.ble_view_quality.argtypes = [ctypes.c_int, ctypes.c_size_t, ctypes.c_int]
+        L.ble_view_quality.restype = ctypes.c_int
+        L.ble_view_downscale.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int, P]
+        L.ble_view_downscale.restype = ctypes.c_int
+        _BOUND = True
+    return L
+
+
+class Cam(Dashcam):
+    """The link core with a view buffer, a phone 1 under the setup hold (MTU 247, its STATE fresh) and helpers that play
+    the device's encoder and the NimBLE VIEW notifications."""
+
+    def __init__(self, src: int = WSRC_BUTTON, buffer: bool = True, bonds: int = 1, mtu: int = 247, state: bool = True):
+        super().__init__(bonds=bonds, hooks=True)
+        vlib()
+        self.buf = ctypes.create_string_buffer(MAX_JPEG)
+        if buffer:
+            self.L.ble_link_set_view_buffer(self.mem, self.buf, MAX_JPEG)
+        self.V = self.L.ble_link_view(self.mem)
+        self.records: list[tuple[int, int, bytes]] = []        # (t, conn, record)
+        self.vblock = False
+        self.at(1000)
+        self.open_window(src)
+        self.held(1)
+        self.mtu(1, mtu)
+        if state:
+            self.state(1, flags=0)
+
+    def mtu(self, conn: int, mtu: int) -> None:
+        self.L.ble_link_set_mtu(self.mem, self.t, conn, mtu)
+        self.flush()
+
+    def aim(self, arg: int, conn: int = 1) -> None:
+        self.rx(conn, "COMMAND", op=10, arg=arg)
+
+    def vack(self, frame: int, conn: int = 1) -> None:
+        self.rx(conn, "COMMAND", op=11, arg=frame)
+
+    def views(self, conn: int = 1) -> list[tuple[int, int, int]]:
+        return [(f["on"], f["reason"], f["left_s"]) for f in self.frames(conn, "VIEW_STATE")]
+
+    def last_view(self, conn: int = 1) -> tuple[int, int]:
+        return self.views(conn)[-1][:2]
+
+    def on(self) -> bool:
+        return bool(self.L.ble_view_on(self.V))
+
+    def info(self) -> ViewInfo:   # type: ignore[override]
+        i = ViewInfo()
+        self.L.ble_link_view_info(self.mem, self.t, ctypes.byref(i))
+        return i
+
+    def device(self, camera: int = 1, usb: int = 0, memory: int = 1) -> None:   # type: ignore[override]
+        self.L.ble_link_view_device(self.mem, self.t, camera, usb, memory)
+        self.flush()
+
+    def offer(self, n: int = 3000) -> int:
+        """The back end offers a frame: when one is wanted the encoder hands back a stand-in JPEG of n bytes"""
+        tok = self.L.ble_view_begin_frame(self.V, self.t)
+        if not tok:
+            return 0
+        jpeg = dp.jpeg_gen(n, 1)
+        return self.L.ble_view_put_image(self.V, self.t, tok, jpeg, len(jpeg))
+
+    def drain(self, limit: int = 10_000) -> list[bytes]:
+        """NimBLE takes every VIEW record (none while vblock)"""
+        out = []
+        rec = ctypes.create_string_buffer(512)
+        conn = U16()
+        for _ in range(limit):
+            n = self.L.ble_view_next(self.V, self.t, rec, 512, ctypes.byref(conn))
+            if n <= 0:
+                break
+            ok = not self.vblock
+            self.L.ble_view_sent(self.V, self.t, int(ok))
+            if not ok:
+                break
+            r = rec.raw[:n]
+            out.append(r)
+            self.records.append((self.t, conn.value, r))
+        return out
+
+    def keep(self, t: int, conn: int = 1, flags: int = 0, speed: int = 0, step: int = 50) -> None:
+        """tick to t, the phone sending STATE every 900 ms"""
+        self.run_to(t, step=step, phones=((conn, 900, {"flags": flags, "speed": speed}),))
+
+
+def setup_frames(c: Cam, mark: int) -> list[str]:
+    return [n for n, f in c.since(mark, 1) if n in ("VIEW_STATE", "SETUP_RESULT")]
+
+
+def started(**kw) -> Cam:
+    c = Cam(**kw)
+    c.aim(START)
+    assert c.last_view() == (1, OK), c.views()
+    return c
+
+
+class Gates(unittest.TestCase):
+    def test_start_answers_and_lights(self):
+        c = started()
+        self.assertTrue(c.on())
+        self.assertEqual(c.did("VIEW"), [("VIEW", 1, 1)])
+        left = c.views()[-1][2]
+        self.assertEqual(left, 600)                                          # min(budget 600 s, hold 600 s), whole seconds
+        c.aim(START)                                                          # still on: answered on again, nothing new
+        self.assertEqual((c.last_view(), len(c.did("VIEW"))), ((1, OK), 1))
+        c.aim(STOP)
+        self.assertEqual((c.last_view(), c.on()), ((0, OK), False))
+        self.assertEqual(c.did("VIEW")[-1], ("VIEW", 1, 0))
+        c.aim(STOP)                                                           # every COMMAND 10 is answered
+        self.assertEqual(len(c.views()), 4)
+        c.aim(7)                                                              # unknown arg: ignored and counted
+        self.assertEqual((len(c.views()), c.stats().cmd_ignored), (4, 1))
+
+    def test_query_never_starts(self):
+        c = Cam()
+        c.aim(QUERY)
+        self.assertEqual((c.last_view(), c.on(), c.did("VIEW")), ((1, OK), False, []))
+        c.mtu(1, 99)
+        c.aim(QUERY)
+        self.assertEqual((c.last_view(), c.on()), ((0, MTU), False))
+
+    def test_every_gate_refuses_with_its_reason(self):
+        cases = []
+        c = Cam()                                                            # a committed phone on another link
+        c.connect(2, resume=0)
+        c.mtu(2, 247)
+        c.state(2, flags=0)
+        c.aim(START, conn=2)
+        cases.append((c.last_view(2), (0, NOT_ALLOWED)))
+        c = Cam(src=WSRC_COMMAND)                                            # "Add another phone": never the picture
+        c.aim(START)
+        cases.append((c.last_view(), (0, NOT_ALLOWED)))
+        c = Cam(mtu=99)
+        c.aim(START)
+        cases.append((c.last_view(), (0, MTU)))
+        c = Cam(mtu=100)
+        c.aim(START)
+        cases.append((c.last_view(), (1, OK)))
+        c = Cam(state=False)
+        c.aim(START)
+        cases.append((c.last_view(), (0, NO_STATE)))
+        c = Cam()
+        c.at(c.t + FRESH_MS)                                                 # its STATE is 3 s old
+        c.aim(START)
+        cases.append((c.last_view(), (0, NO_STATE)))
+        c = Cam()
+        c.state(1, flags=DRIVE)
+        c.aim(START)
+        cases.append((c.last_view(), (0, R_DRIVE)))
+        c = Cam()
+        c.state(1, flags=SPEED_VALID, speed=139)
+        c.aim(START)
+        cases.append((c.last_view(), (0, MOVING)))
+        c = Cam()
+        c.device(usb=1)
+        c.aim(START)
+        cases.append((c.last_view(), (0, BUSY)))
+        c = Cam()
+        c.device(camera=0)
+        c.aim(START)
+        cases.append((c.last_view(), (0, CAMERA)))
+        c = Cam()
+        c.device(memory=0)
+        c.aim(START)
+        cases.append((c.last_view(), (0, MEMORY)))
+        c = Cam(buffer=False)
+        c.aim(START)
+        cases.append((c.last_view(), (0, MEMORY)))
+        for got, want in cases:
+            self.assertEqual(got, want)
+
+    def test_gate_order(self):
+        """not_allowed, hold_ended, mtu, no_state, drive, moving, budget, busy, camera, memory: the first failing one"""
+        c = Cam(mtu=50, state=False)
+        c.aim(START)
+        self.assertEqual(c.last_view(), (0, MTU))                            # mtu before no_state
+        c = Cam()
+        c.connect(2, resume=0)
+        c.state(2, flags=DRIVE | SPEED_VALID, speed=500)
+        c.at(c.t + FRESH_MS)                                                 # own STATE stale: no_state before drive
+        c.state(2, flags=DRIVE | SPEED_VALID, speed=500)
+        c.aim(START)
+        self.assertEqual(c.last_view(), (0, NO_STATE))
+        c.state(1, flags=0)
+        c.aim(START)
+        self.assertEqual(c.last_view(), (0, R_DRIVE))                        # drive before moving
+        c.state(2, flags=SPEED_VALID, speed=500)
+        c.device(camera=0, usb=1, memory=0)
+        c.aim(START)
+        self.assertEqual(c.last_view(), (0, MOVING))                         # moving before busy
+        c.state(2, flags=0)
+        c.aim(START)
+        self.assertEqual(c.last_view(), (0, BUSY))
+        c.device(camera=0, usb=0, memory=0)
+        c.aim(START)
+        self.assertEqual(c.last_view(), (0, CAMERA))
+        self.assertEqual(c.stats().cmd_ignored, 0)
+
+    def test_moving_from_any_link_stops_at_once(self):                     # item 19
+        for flags, speed, stops in ((SPEED_VALID, 139, True), (SPEED_VALID, 138, False), (0, 5000, False)):
+            c = started()
+            c.connect(2, resume=0)
+            c.state(2, flags=flags, speed=speed)
+            self.assertEqual(c.on(), not stops, (flags, speed))
+            if stops:
+                self.assertEqual(c.last_view(), (0, MOVING))
+                self.assertEqual(c.did("VIEW")[-1], ("VIEW", 1, 0))
+        c = started()                                                        # a stale STATE does not count
+        c.connect(2, resume=0)
+        c.state(2, flags=SPEED_VALID, speed=900)
+        self.assertFalse(c.on())
+        c = started()
+        c.connect(2, resume=0)
+        c.at(c.t + 10)
+        c.L.ble_link_on_security(c.mem, c.t, 2, 0)                           # not authenticated: its STATE is not read
+        c.L.ble_link_on_security(c.mem, c.t, 2, 1)
+        c.keep(c.t + 2000)
+        self.assertTrue(c.on())
+
+    def test_drive_from_any_link_stops_it(self):                           # item 20
+        c = started()
+        c.connect(2, resume=0)
+        c.state(2, flags=CAN_PLAY | DRIVE)
+        self.assertEqual((c.on(), c.last_view()), (False, (0, R_DRIVE)))
+        c = started()
+        c.state(1, flags=DRIVE)
+        self.assertEqual(c.last_view(), (0, R_DRIVE))
+
+    def test_keepalive(self):                                              # item 24
+        c = started()
+        c.at(c.t + FRESH_MS - 1)
+        self.assertTrue(c.on())
+        c.at(c.t + 1)
+        self.assertEqual((c.on(), c.last_view()), (False, (0, NO_STATE)))
+
+    def test_mtu_drop_and_camera_stop_it(self):
+        c = started()
+        c.mtu(1, 90)
+        self.assertEqual(c.last_view(), (0, MTU))
+        c = started()
+        c.device(camera=0)
+        self.assertEqual(c.last_view(), (0, CAMERA))
+        c = started()
+        c.device(usb=1)
+        self.assertEqual(c.last_view(), (0, BUSY))
+
+
+class HoldEnds(unittest.TestCase):
+    def test_commit_stops_it_first(self):
+        c = started()
+        m = c.mark()
+        c.rx(1, "COMMAND", op=8, arg=0)
+        self.assertEqual(setup_frames(c, m), ["VIEW_STATE", "SETUP_RESULT"])
+        self.assertEqual((c.last_view(), c.on()), ((0, HOLD_ENDED), False))
+        c.aim(START)                                                          # committed: no more pictures
+        self.assertEqual(c.last_view(), (0, NOT_ALLOWED))
+
+    def test_cancel_stops_it(self):
+        c = started()
+        m = c.mark()
+        c.rx(1, "COMMAND", op=9, arg=0)
+        self.assertEqual(setup_frames(c, m), ["SETUP_RESULT", "VIEW_STATE"])
+        self.assertEqual((c.last_view(), c.on()), ((0, HOLD_ENDED), False))
+
+    def test_expiry_tells_the_view_before_the_result(self):
+        c = started()
+        c.keep(1000 + 600_000 - 100)
+        self.assertTrue(c.on())
+        m = c.mark()
+        c.keep(1000 + 600_000 + 100)
+        self.assertEqual(setup_frames(c, m), ["VIEW_STATE", "SETUP_RESULT"])
+        self.assertEqual(c.last_view(), (0, HOLD_ENDED))
+        self.assertEqual(c.results(1)[-1][:2], (9, R_EXPIRED))
+
+    def test_link_gone_stops_it_silently(self):
+        for how in ("disconnect", "drop", "rekey"):
+            c = started()
+            m = c.mark()
+            if how == "disconnect":
+                c.disconnect(1)
+            elif how == "drop":
+                c.L.ble_link_drop_session(c.mem, c.t, 1)
+            else:
+                c.L.ble_link_on_rekey(c.mem, c.t, 1)
+            c.flush()
+            self.assertFalse(c.on(), how)
+            self.assertEqual([n for n, f in c.since(m) if n == "VIEW_STATE"], [], how)
+            self.assertEqual(c.did("VIEW")[-1], ("VIEW", 1, 0), how)
+
+    def test_window_opening_undoes_and_stops(self):
+        c = started()
+        c.open_window(WSRC_BUTTON)                                           # 5 presses during the setup
+        self.assertEqual((c.on(), c.last_view()), (False, (0, HOLD_ENDED)))
+
+
+class Budget(unittest.TestCase):                                         # item 21
+    def test_budget_across_holds_and_its_reset(self):
+        c = started()
+        c.keep(c.t + 300_000)
+        self.assertTrue(c.on())
+        self.assertEqual(c.info().used_ms // 1000, 300)
+        c.aim(QUERY)
+        self.assertLessEqual(c.views()[-1][2], 300)                           # left_s counts down
+        c.rx(1, "COMMAND", op=9, arg=0)                                      # cancel: the window reopens, same budget
+        c.keep(c.t + 1100)
+        self.assertFalse(c.on())
+        c.disconnect(1)
+        c.held(3)                                                            # another hold, a new phone
+        c.mtu(3, 247)
+        c.state(3, flags=0)
+        c.aim(START, conn=3)
+        self.assertEqual(c.last_view(3)[0], 1)
+        self.assertLessEqual(c.views(3)[-1][2], 300)
+        c.keep(c.t + 300_000, conn=3)
+        self.assertEqual((c.on(), c.last_view(3)), (False, (0, BUDGET)))
+        c.aim(START, conn=3)
+        self.assertEqual(c.last_view(3), (0, BUDGET))
+        self.assertEqual(c.views(3)[-1][2], 0)
+        # a console window ("ble pair") gives it again (and undoes this hold); the next setup may aim again
+        c.open_window(WSRC_CONSOLE)
+        c.keep(c.t + 1100, conn=3)
+        c.disconnect(3)
+        c.held(4)
+        c.mtu(4, 247)
+        c.state(4, flags=0)
+        c.aim(START, conn=4)
+        self.assertEqual(c.last_view(4), (1, OK))
+
+    def test_an_undo_never_gives_it_back(self):
+        c = started()
+        c.keep(c.t + 550_000)
+        c.rx(1, "COMMAND", op=9, arg=0)
+        c.keep(c.t + 1100)
+        c.disconnect(1)
+        c.held(3)
+        c.mtu(3, 247)
+        c.state(3, flags=0)
+        c.aim(START, conn=3)
+        self.assertEqual(c.views(3)[-1][:2], (1, OK))
+        self.assertLessEqual(c.views(3)[-1][2], 50)
+
+    def test_left_s_is_the_hold_when_shorter(self):
+        c = Cam()
+        c.keep(c.t + 500_000)                                                 # the hold has 100 s left
+        c.aim(START)
+        self.assertEqual(c.views()[-1][:2], (1, OK))
+        self.assertIn(c.views()[-1][2], (99, 100))
+
+
+class Images(unittest.TestCase):
+    def test_credits_and_pacing(self):                                     # item 22
+        c = started()
+        self.assertEqual(c.offer(), 1)
+        self.assertEqual(c.offer(), 0)                                        # one waiting: no other
+        c.drain()
+        self.assertEqual(c.offer(), 0)                                        # 250 ms since the last capture
+        c.at(c.t + 249)
+        self.assertEqual(c.offer(), 0)
+        c.at(c.t + 1)
+        self.assertEqual(c.offer(), 2)
+        c.drain()
+        c.at(c.t + 250)
+        self.assertEqual(c.offer(), 0)                                        # 2 unacknowledged: no third
+        self.assertEqual(c.info().unacked, 2)
+        c.vack(1)
+        self.assertEqual(c.offer(), 3)
+        c.drain()
+        t2 = c.t - 250                                                        # frame 2's last record went out then
+        c.at(c.t + 250)
+        self.assertEqual(c.offer(), 0)
+        c.at(t2 + 1499)
+        self.assertEqual(c.offer(), 0)
+        c.at(t2 + 1500)                                                       # frame 2 lost after 1.5 s: its credit frees
+        self.assertEqual(c.offer(), 4)
+        self.assertEqual(c.info().unacked, 1)                                 # an image takes its credit at its first record
+        c.drain()
+        c.vack(99)                                                            # unknown: ignored
+        self.assertEqual(c.info().unacked, 2)
+
+    def test_records_match_the_vectors(self):                              # item 23
+        for v in V3["view"]["chunks"]:
+            c = Cam(mtu=v["mtu"])
+            c.aim(START)
+            jpeg = bytes.fromhex(v["jpeg"])
+            want = [bytes.fromhex(r) for r in v["records"]]
+            frame = 0
+            while frame != v["frame"]:                                       # number the stream up to the vector's frame
+                tok = c.L.ble_view_begin_frame(c.V, c.t)
+                self.assertTrue(tok)
+                img = jpeg if frame + 1 == v["frame"] else dp.jpeg_gen(100, 1)
+                frame = c.L.ble_view_put_image(c.V, c.t, tok, img, len(img))
+                got = c.drain()
+                c.vack(frame)
+                c.keep(c.t + 250)
+            self.assertEqual(got, want, v["desc"])
+            self.assertEqual(len(want[0]) - 8, v["data_max"])
+
+    def test_reassembly_and_wrap(self):
+        c = started(mtu=185)
+        asm = dp.ViewAssembler()
+        seen = []
+        for k in range(300):
+            n = 1 + (k * 37) % MAX_JPEG
+            tok = c.L.ble_view_begin_frame(c.V, c.t)
+            jpeg = dp.jpeg_gen(n, k % 255 + 1)
+            fr = c.L.ble_view_put_image(c.V, c.t, tok, jpeg, len(jpeg))
+            seen.append(fr)
+            for r in c.drain():
+                asm.put(r)
+            self.assertEqual(asm.images[-1], (fr, jpeg))                     # reassembled byte for byte
+            self.assertTrue(all(len(r) <= 185 - 23 for _, _, r in c.records[-50:]))
+            c.vack(fr)
+            c.keep(c.t + 250)
+        self.assertEqual(seen[:3], [1, 2, 3])
+        self.assertEqual(seen[254:257], [255, 1, 2])                          # 255 wraps to 1, never 0
+
+    def test_refused_notify_offers_the_same_record(self):
+        c = started()
+        c.offer(1000)
+        rec = ctypes.create_string_buffer(512)
+        conn = U16()
+        n1 = c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(conn))
+        r1 = rec.raw[:n1]
+        c.L.ble_view_sent(c.V, c.t, 0)
+        n2 = c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(conn))
+        self.assertEqual(rec.raw[:n2], r1)
+        self.assertEqual(conn.value, 1)
+        self.assertEqual(c.L.ble_view_next(c.V, c.t, rec, 50, ctypes.byref(conn)), 0)   # no room: nothing
+
+    def test_acked_mid_image_sends_no_more_of_it(self):
+        c = started(mtu=100)
+        c.offer(3000)
+        rec = ctypes.create_string_buffer(512)
+        conn = U16()
+        c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(conn))
+        c.L.ble_view_sent(c.V, c.t, 1)
+        c.vack(1)                                                             # the phone gave it up
+        self.assertEqual(c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(conn)), 0)
+        self.assertEqual(c.info().unacked, 0)
+
+    def test_encoder_results_from_another_stream_are_ignored(self):
+        c = started()
+        tok = c.L.ble_view_begin_frame(c.V, c.t)
+        c.aim(STOP)
+        c.aim(START)
+        jpeg = dp.jpeg_gen(500, 1)
+        self.assertEqual(c.L.ble_view_put_image(c.V, c.t, tok, jpeg, len(jpeg)), 0)
+        self.assertEqual(c.L.ble_view_put_image(c.V, c.t, 0, jpeg, len(jpeg)), 0)
+        tok = c.L.ble_view_begin_frame(c.V, c.t)
+        self.assertEqual(c.L.ble_view_put_image(c.V, c.t, tok, bytes(MAX_JPEG + 1), MAX_JPEG + 1), 0)   # too long: dropped
+        c.at(c.t + 250)
+        tok = c.L.ble_view_begin_frame(c.V, c.t)
+        self.assertEqual(c.L.ble_view_put_image(c.V, c.t, tok, None, 0), 0)                              # the encoder dropped it
+        c.at(c.t + 250)
+        tok = c.L.ble_view_begin_frame(c.V, c.t)
+        self.assertTrue(tok)
+        c.at(c.t + 1000)                                                      # never handed back: given up
+        c.state(1, flags=0)
+        self.assertTrue(c.L.ble_view_wants_frame(c.V, c.t))
+
+    def test_tx_frames_go_first(self):
+        c = started()
+        c.refuse.add(1)
+        c.aim(QUERY)                                                          # a VIEW_STATE waits for the phone
+        self.assertGreater(c.L.ble_link_tx_pending(c.mem, 1), 0)
+        c.refuse.clear()
+        c.flush()
+        self.assertEqual(c.L.ble_link_tx_pending(c.mem, 1), 0)
+
+    def test_stop_wipes_the_buffer(self):                                  # item 26
+        for stop in ("command", "commit", "moving", "disconnect"):
+            c = started()
+            c.offer(MAX_JPEG)
+            self.assertNotEqual(c.buf.raw, bytes(MAX_JPEG))
+            if stop == "command":
+                c.aim(STOP)
+            elif stop == "commit":
+                c.rx(1, "COMMAND", op=8, arg=0)
+            elif stop == "moving":
+                c.state(1, flags=SPEED_VALID, speed=200)
+            else:
+                c.disconnect(1)
+            self.assertFalse(c.on(), stop)
+            self.assertEqual(c.buf.raw, bytes(MAX_JPEG), stop)
+            rec = ctypes.create_string_buffer(512)
+            self.assertEqual(c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(U16())), 0, stop)
+            self.assertFalse(c.L.ble_view_wants_frame(c.V, c.t), stop)
+
+
+class AimFrames(unittest.TestCase):                                      # item 25
+    def put(self, c: Cam, flags: int = 1, score: int = 95, seq: int = 0) -> None:
+        a = Aim(seq, score, 0, flags, 52, 3, -4)
+        c.L.ble_link_view_aim(c.mem, c.t, ctypes.byref(a))
+        c.flush()
+
+    def test_period_face_change_and_only_while_on(self):
+        c = Cam()
+        self.put(c)
+        self.assertEqual(c.frames(1, "AIM"), [])                             # off: none
+        c.aim(START)
+        self.put(c, seq=1)
+        aims = c.frames(1, "AIM")
+        self.assertEqual([(f["seq"], f["score"], f["flags"], f["iod"], f["yaw"], f["pitch"]) for f in aims], [(1, 95, 1, 52, 3, -4)])
+        for k in range(2, 12):                                               # a result every 50 ms: an AIM every 200 ms
+            c.at(c.t + 50)
+            self.put(c, seq=k)
+        times = [f["_t"] - aims[0]["_t"] for f in c.frames(1, "AIM")]
+        self.assertEqual(times, [0, 200, 400])
+        self.put(c, flags=0, score=0, seq=12)                                # the face went: at once
+        self.assertEqual(c.frames(1, "AIM")[-1]["flags"], 0)
+        self.assertEqual(c.frames(1, "AIM")[-1]["_t"], c.t)
+        n = len(c.frames(1, "AIM"))
+        c.at(c.t + 1000)                                                      # no new result: no AIM
+        self.assertEqual(len(c.frames(1, "AIM")), n)
+        c.aim(STOP)
+        self.put(c, seq=13)
+        c.at(c.t + 500)
+        self.assertEqual(len(c.frames(1, "AIM")), n)
+
+    def test_only_the_newest_waits(self):
+        c = started()
+        c.refuse.add(1)
+        for k in range(5):
+            self.put(c, seq=k, flags=k & 1)                                   # face toggles: each due at once
+        c.refuse.clear()
+        c.flush()
+        self.assertEqual([f["seq"] for f in c.frames(1, "AIM")], [4])
+
+
+class Pure(unittest.TestCase):
+    def test_quality(self):
+        q = vlib().ble_view_quality
+        self.assertEqual(q(40, 3000, 0), 40)
+        self.assertEqual(q(40, 3073, 0), 32)
+        self.assertEqual(q(40, 1842, 0), 44)
+        self.assertEqual(q(40, 1843, 0), 40)
+        self.assertEqual(q(40, 6145, 0), 25)
+        self.assertEqual(q(40, 100, 1), 25)
+        self.assertEqual(q(16, 7000, 0), 15)
+        self.assertEqual(q(58, 100, 0), 60)
+
+    def test_downscale(self):
+        rng = random.Random(7)
+        for w, h, f in ((640, 480, 4), (320, 240, 2)):
+            raw = bytes(rng.randrange(256) for _ in range(w * h * 2))
+            out = ctypes.create_string_buffer(160 * 120)
+            self.assertEqual(vlib().ble_view_downscale(raw, w, h, out), 0)
+
+            def luma(i):
+                hb, lb = raw[2 * i], raw[2 * i + 1]
+                return (77 * (hb & 0xF8) + 150 * (((hb & 7) << 5) | ((lb & 0xE0) >> 3)) + 29 * ((lb & 0x1F) << 3)) >> 8
+            for oy, ox in ((0, 0), (59, 80), (119, 159), (rng.randrange(120), rng.randrange(160))):
+                s = sum(luma((oy * f + dy) * w + ox * f + dx) for dy in range(f) for dx in range(f))
+                self.assertEqual(out.raw[oy * 160 + ox], (s + f * f // 2) // (f * f))
+        self.assertEqual(vlib().ble_view_downscale(bytes(8), 2, 2, ctypes.create_string_buffer(4)), -1)
+
+
+if __name__ == "__main__":
+    unittest.main()

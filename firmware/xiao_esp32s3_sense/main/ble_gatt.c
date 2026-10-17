@@ -170,6 +170,7 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         ESP_LOGW(TAG, "setup undone (%s)", arg > 0 && arg < (int)(sizeof UNDO_TXT / sizeof UNDO_TXT[0]) ? UNDO_TXT[arg] : "?");
         post(M_ADV, 0, 0);
         break;
+    case BLE_DO_VIEW: break;   /* the aiming stream: this build gives the link core no view buffer, so it never starts */
     }
 }
 

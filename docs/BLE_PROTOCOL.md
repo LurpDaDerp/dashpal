@@ -468,7 +468,16 @@ Type `0x09` is never used.
 - SETUP_RESULT answers COMMAND 8 and 9 (section 2, Setup hold): `op` 8 commit or 9 cancel, `code` a
   result code (section 2.2), `bond_count` the phones stored after it. The dashcam also sends
   SETUP_RESULT(9, R_EXPIRED) unasked to the setup hold's connection when the hold's 10 minutes run out.
-- AIM and VIEW_STATE carry the setup's aiming stream; this firmware build does not send them.
+- AIM and VIEW_STATE carry the setup's aiming stream (section 3.5), only to the connection that streams or asks.
+  AIM: `seq` the camera frame counter mod 256; `score` round(100 x the aim score), 0-100 (a receiver
+  clamps anything above 100 to 100); `hint` what limits the score (section 3.5; a receiver shows
+  generic text for a value it does not know); `flags` bit 0 a face, bit 1 the face fully in the frame,
+  bit 2 a good aim (`score` at or above `aim.good_score`), bits 3-7 0; `iod` round(500 x the
+  outer-eye-corner distance in frame widths), saturating at 255; `yaw`, `pitch` the head pose against
+  the camera in degrees, rounded and clamped to +-127, 0 with no face.
+  VIEW_STATE: `on` 1 on (or still on, or for a query: would start), 0 stopped or refused; `reason`
+  the gate (section 3.5); `left_s` the whole seconds the stream may still run, the smaller of the
+  aiming budget left and the setup hold left.
 
 ### 3.2 Phone to dashcam (RX write)
 
@@ -525,8 +534,8 @@ Type `0x09` is never used.
   | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0`; an alert routed to this phone falls back to the buzzer first (cause 3) |
   | 8 | setup done | commits the setup hold (section 2, Setup hold): SETUP_RESULT(8, ...) |
   | 9 | setup cancel | undoes the setup hold: SETUP_RESULT(9, R_OK, phones), then the connection ends 1 s later |
-  | 10 | aim | the aiming stream (`arg` 0 stop, 1 start, 2 query); ignored and counted by this firmware build |
-  | 11 | view ack | the aiming stream's image acknowledgement (`arg` the image number); ignored and counted by this firmware build |
+  | 10 | aim | the aiming stream (section 3.5): `arg` 1 start, 0 stop, 2 query (answers whether it would start, never starts); each answered VIEW_STATE; another `arg` is ignored and counted |
+  | 11 | view ack | the aiming stream's image acknowledgement (`arg` the image number, section 3.4); ignored and counted with no stream on that connection |
 
   Unknown `op` values and COMMAND 6 with `arg` outside 1-5 are ignored and counted.
 
@@ -556,8 +565,8 @@ Envelope (TX notify and RX write): `[ctr u32 LE][AES-128-GCM ciphertext of the f
 ### 3.4 VIEW records
 
 The `VIEW` characteristic carries the setup's aiming picture as JPEG images cut into records, one
-record per notification, each sealed in direction 3 (section 3.3). This firmware build sends none;
-the layout below is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors.json`).
+record per notification, each sealed in direction 3 (section 3.3), while the stream of section 3.5
+is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors.json`).
 
 - Record: `[kind 0x01][ver 1][frame u8][rsv 0][total u16][offset u16][data]`, an 8-byte header and
   then the image bytes from `offset`.
@@ -572,6 +581,59 @@ the layout below is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors.
   or differs from its image's gives that image up; a new image while 2 are open gives up the older.
   An image completes when every byte of `[0, total)` has arrived. A completed or given-up image is
   acknowledged once with COMMAND 11 (`arg` = `frame`).
+
+### 3.5 The aiming stream
+
+The setup's aiming picture (`main/ble_view.c` through `ble_link.c`) is the one way the camera picture
+leaves the dashcam besides the USB viewer. Only the connection holding the setup hold can open it, with
+COMMAND 10 `arg` 1, and only while no connected phone reports the car moving or a drive.
+
+Gates, checked on every COMMAND 10, every link tick (50 ms), every STATE and every change of the
+device's inputs; the first that fails is the VIEW_STATE `reason`, a refusal (`on` 0) or the stop of
+a running stream, in this order:
+
+| reason | name | refused or stopped when |
+|---|---|---|
+| 1 | not_allowed | the connection is not the setup hold's, or the hold was taken in a window that COMMAND 3 ("Add another phone") opened |
+| 9 | hold_ended | the setup hold ended (committed, undone or expired) while the stream ran |
+| 10 | mtu | the connection's ATT MTU is below 100 |
+| 8 | no_state | the connection's own last STATE is 3 s old or older (the phone sends one every 900 ms during setup: the keepalive) |
+| 3 | drive | any authenticated connection's STATE younger than 3 s has `drive_active` |
+| 2 | moving | any such STATE has `speed_valid` with `speed_cms` 139 (5 km/h) or more |
+| 4 | budget | 10 minutes of aiming were used since boot, the last 5 or 10 presses of BOOT, or the last `ble pair` (a setup undone never gives time back) |
+| 5 | busy | another connection streams, or the USB viewer (`stream on` / `stream preview`) is on |
+| 6 | camera | the camera is not delivering frames to the engine (monitoring paused, HIL, bench, camcheck, `replay`, overheat, a camera error) |
+| 7 | memory | the image buffer or the encoder could not be set up |
+| 0 | ok | on; or stopped by COMMAND 10 `arg` 0 |
+
+- Every COMMAND 10 is answered with VIEW_STATE. `arg` 1 on a stream already on for that connection
+  answers `on` 1 again. A stop for a gate sends VIEW_STATE(0, reason). The stream stops with
+  VIEW_STATE(0, 9) when the setup commits (before its SETUP_RESULT), is cancelled (after its
+  SETUP_RESULT) or runs out (before its SETUP_RESULT(9, R_EXPIRED)), and silently when its connection
+  disconnects, loses its session, re-keys or is ended by the dashcam.
+- Pictures: a 160 x 120 grey JPEG (a 4 x 4 box mean of the VGA frame), its quality adapted toward
+  3 KB, at most 6144 bytes. A new picture is taken only when fewer than 2 are unacknowledged (an image
+  takes its credit at its first record), none is waiting to be sent, and 250 ms have passed since the
+  last one (at most 4 a second). An image counts as lost, and frees its credit, 1.5 s after its last
+  record went out without COMMAND 11. COMMAND 11 for an image still being sent stops its remaining
+  records. `frame` runs 1-255 per stream and wraps to 1.
+- Records go out only after every TX frame waiting for that connection, while NimBLE keeps at least
+  10 buffers free, at most 6 per link-task round. A refused notification is offered again, sealed with
+  the next VIEW counter.
+- AIM goes to the streaming connection at most every 200 ms with the newest result, at once when the
+  face comes or goes, and only for a result newer than the last one sent; only the newest waits.
+- The aim score (`dms/aim.py`, `dms_aim.c`, `aim.*` settings, `docs/AIM_LIMITS.md`) is the lowest of
+  five ramps: the room between the face's 478-landmark box and the picture's sides (0.55 IOD at the
+  sides, 0.40 at the top, the chin up to 0.10 below the bottom, each falling to 0 at the edge or, for
+  the chin, 0.20 below it), the face's size (an IOD of 0.090 frame widths, falling to 0 at 0.072), the
+  head yaw (30 deg, 0 at 50) times its pitch (-20 to +20 deg, 0 at -35 and +30), its roll (35 deg, 0 at
+  55) and the face's luma (30, 0 at 20). It is 0 with no face. `hint`: 0 good, 1 no face, 2 / 3 / 4 / 5
+  the face near the image's left / right / top / bottom edge (as the dashcam sends the image; top and
+  bottom swapped when the sensor flips it vertically), 6 too close, 7 too far, 8 / 9 the camera too far
+  to the driver's right / left, 10 the camera too high, 11 too low, 12 tilted, 13 too dark. The score
+  never feeds the engine, which keeps running while the stream is on.
+- Nothing of the picture is stored: the image buffer is zeroed at every stop, and pictures and scores
+  never reach a log, the SD card or any other connection. The status LED shows the stream (section 8).
 
 ## 4. Connection sequence (phone)
 

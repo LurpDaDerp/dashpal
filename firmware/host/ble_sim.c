@@ -89,6 +89,7 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         hex_out(hold_id, 8);
         printf(" %s\n", arg >= BLE_UNDO_CANCEL && arg <= BLE_UNDO_WIPE ? UNDO_TXT[arg] : "-");
         break;
+    case BLE_DO_VIEW: break;   /* the aiming stream: the simulator gives the link core no view buffer */
     }
 }
 

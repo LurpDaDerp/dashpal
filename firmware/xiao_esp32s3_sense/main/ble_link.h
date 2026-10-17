@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #include "ble_proto.h"
+#include "ble_view.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -120,6 +121,7 @@ typedef enum {
     BLE_DO_TERMINATE,        /* conn: disconnect it; arg = BLE_TERM_* */
     BLE_DO_WINDOW = 10,      /* arg 1: the pairing window opened, 0: it closed (advertising, LED) */
     BLE_DO_UNDO = 11,        /* the setup hold was undone (conn: its link, 0 when away); arg = BLE_UNDO_* */
+    BLE_DO_VIEW = 12,        /* arg 1: the aiming stream started on conn (the LED), 0: it stopped (wipe the encoder's buffers) */
 } ble_do_t;
 
 typedef void (*ble_link_cb_t)(void *user, ble_do_t what, uint16_t conn, int arg);
@@ -302,6 +304,28 @@ void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms, int src);
 void ble_link_close_window(ble_link_t *L, uint32_t now);
 int ble_link_window_open(const ble_link_t *L, uint32_t now);
 int ble_link_window_src(const ble_link_t *L);
+
+/* --- the aiming stream (ble_view.h, docs/BLE_PROTOCOL.md section 3.5) ---
+ * COMMAND 10 from a link asks: arg 1 start, 0 stop, 2 query, each answered VIEW_STATE (on, reason, left_s); COMMAND 11
+ * acknowledges an image.  The core checks the gates on every request, every tick and every STATE, stops the stream with
+ * VIEW_STATE(0, reason) when one fails (silently when its link is gone or loses its session), and when the setup hold
+ * commits or is undone (reason hold_ended, before the SETUP_RESULT of an expiry), and sends the newest AIM to the
+ * streaming link.  BLE_DO_VIEW tells the device when the stream starts and stops. */
+/* The link's ATT MTU (the view's mtu gate and record size); a link starts at 23 */
+void ble_link_set_mtu(ble_link_t *L, uint32_t now, uint16_t conn, uint16_t mtu);
+/* The image buffer (caller memory, PSRAM on the device, at least BLE_VIEW_MAX_JPEG bytes; NULL: the stream refuses with
+ * reason memory) */
+void ble_link_set_view_buffer(ble_link_t *L, uint8_t *buf, size_t cap);
+/* The device's gates: the camera delivering frames to the engine, the USB viewer on, the encoder set up */
+void ble_link_view_device(ble_link_t *L, uint32_t now, int camera_ok, int usb_busy, int memory_ok);
+/* The newest aim result (the back end, every frame while the stream is on): an AIM goes out at once when the face came
+ * or went, else on the tick at most every BLE_AIM_PERIOD_MS */
+void ble_link_view_aim(ble_link_t *L, uint32_t now, const ble_view_aim_t *a);
+/* The stream's image path (ble_view_wants_frame, _begin_frame, _put_image, _next, _sent), under the same lock */
+ble_view_t *ble_link_view(ble_link_t *L);
+void ble_link_view_info(ble_link_t *L, uint32_t now, ble_view_info_t *info);
+/* frames (events included) waiting for conn: the VIEW records wait while any does */
+uint32_t ble_link_tx_pending(const ble_link_t *L, uint16_t conn);
 
 /* --- TX: the next frame to notify, highest priority first; it stays queued until ble_link_tx_done(ok) --- */
 typedef struct {

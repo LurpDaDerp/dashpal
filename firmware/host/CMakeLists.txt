@@ -40,9 +40,9 @@ set_source_files_properties(${FW_MAIN}/egaze.c ${FW_MAIN}/glue/det_compact.c PRO
 target_compile_options(hil_host PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(hil_host PUBLIC m)
 
-# The DashPal BLE link (docs/BLE_PROTOCOL.md): the protocol codec and the link logic, pure C99, for
-# tests/test_ble_proto.py and tests/test_ble_link.py (which also build it with plain cc).
-add_library(ble_host SHARED ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c)
+# The DashPal BLE link (docs/BLE_PROTOCOL.md): the protocol codec, the link logic and the aiming stream, pure C99, for
+# tests/test_ble_proto.py, tests/test_ble_link.py and tests/test_ble_view.py (which also build it with plain cc).
+add_library(ble_host SHARED ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c ${FW_MAIN}/ble_view.c)
 target_include_directories(ble_host PUBLIC ${FW_MAIN})
 target_compile_options(ble_host PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
 target_link_libraries(ble_host PUBLIC m)
@@ -71,7 +71,7 @@ if(EXISTS ${BLE_MBEDTLS_DIR}/CMakeLists.txt)
     target_compile_options(ble_crypto PRIVATE ${BLE_STRICT})
     target_link_libraries(ble_crypto PRIVATE mbedcrypto)
     # the link core (codec, link logic, authentication, cryptography) for tests/test_ble_auth.py ...
-    set(BLE_AUTH_SOURCES ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c ${FW_MAIN}/ble_auth.c ${FW_MAIN}/ble_selftest.c ${FW_MAIN}/ble_crypto_mbedtls.c)
+    set(BLE_AUTH_SOURCES ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c ${FW_MAIN}/ble_view.c ${FW_MAIN}/ble_auth.c ${FW_MAIN}/ble_selftest.c ${FW_MAIN}/ble_crypto_mbedtls.c)
     add_library(ble_auth SHARED ${BLE_AUTH_SOURCES})
     target_include_directories(ble_auth PUBLIC ${FW_MAIN})
     target_compile_options(ble_auth PRIVATE ${BLE_STRICT})

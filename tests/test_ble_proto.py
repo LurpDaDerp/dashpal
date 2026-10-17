@@ -26,8 +26,8 @@ V3 = VECTORS["v3"]
 SCHEMA = {**VECTORS["schema"], **V3["schema"]}            # a v3 codec knows the top-level schema plus v3's
 VALID = VECTORS["valid"] + V3["valid"]
 INVALID = VECTORS["invalid"] + V3["invalid"]
-LIB_SOURCES = [MAIN / "ble_proto.c", MAIN / "ble_link.c"]
-LIB_HEADERS = [MAIN / "ble_proto.h", MAIN / "ble_link.h"]
+LIB_SOURCES = [MAIN / "ble_proto.c", MAIN / "ble_link.c", MAIN / "ble_view.c"]
+LIB_HEADERS = [MAIN / "ble_proto.h", MAIN / "ble_link.h", MAIN / "ble_view.h"]
 CFLAGS = ["-O2", "-std=c99", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-Wconversion", "-Wno-sign-conversion"]
 
 E_OK, E_SHORT, E_TYPE, E_VERSION = 0, -1, -2, -3
@@ -47,7 +47,7 @@ def _stale(target: Path, deps: list[Path]) -> bool:
 
 
 def build_ble_lib() -> Path:
-    """libble_host.so: ble_proto.c + ble_link.c (both pure C99)."""
+    """libble_host.so: ble_proto.c + ble_link.c + ble_view.c (all pure C99)."""
     lib = BUILD / "libble_host.so"
     sources = [s for s in LIB_SOURCES if s.is_file()]
     if _stale(lib, sources + [h for h in LIB_HEADERS if h.is_file()] + [Path(__file__)]):
