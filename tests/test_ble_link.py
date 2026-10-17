@@ -1073,6 +1073,17 @@ class SetupHold(unittest.TestCase):
         e.rx(1, "COMMAND", op=9, arg=0)
         self.assertTrue(math.isnan(e.context()[0]))                          # undone: unknown again
 
+    def test_the_protocol_doc_says_a_strangers_hold_is_a_known_stop(self):
+        """Pairing needs no secret, so whoever pairs gets this known stop; section 2's Not covered says so."""
+        import re
+        from tests.test_ble_proto import ROOT
+        doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
+        start = doc.index("- Not covered: with no shared secret")
+        flat = re.sub(r"\s+", " ", doc[start:doc.index("\n### Pairing window", start)])
+        self.assertIn("take the car as stopped", flat)
+        self.assertIn("40 minutes in all", flat)
+        self.assertIn("`SLEEP` and `UNRESPONSIVE` still sound", flat)
+
 
 # ===================================================================================================
 class SyncAndEvents(unittest.TestCase):

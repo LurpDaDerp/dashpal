@@ -180,10 +180,15 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   while the window is open can pair (with no phone paired, that is the first minutes after every
   power-on, until the boot window closes), and a device that relays the real DashPal during setup can
   stand in the middle unseen; the chime, the LED, the phone count and the phones' new-phone notice
-  show a pairing, and 10 presses forget every phone. Also not covered: physical access with a
-  computer (reflashing, a flash dump), forward secrecy between sessions of one pairing, and denial
-  of service (including ending a live connection by over-the-air injection, or holding the setup
-  hold; 5 presses undo a hold).
+  show a pairing, and 10 presses forget every phone. Whoever pairs can also make the engine take the
+  car as stopped while it drives, which holds its other warnings and its calibration's learning
+  (`SLEEP` and `UNRESPONSIVE` still sound): a setup hold is a known stop unless a phone reports a
+  speed (section 5), each hold lasts up to 10 minutes and a hold that runs out or is cancelled
+  reopens the window up to 3 times, so with no phone paired that is up to 4 holds, 40 minutes in
+  all, after a power-on; and a phone whose setup committed can report a stop in its STATEs. Also
+  not covered: physical access with a computer (reflashing, a flash dump), forward secrecy between
+  sessions of one pairing, and denial of service (including ending a live connection by
+  over-the-air injection, or holding the setup hold; 5 presses undo a hold).
 
 ### Pairing window
 
