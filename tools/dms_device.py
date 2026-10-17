@@ -19,7 +19,7 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py beep                         # sound every buzzer rhythm once (KY-012 wiring check)
     python tools/dms_device.py ble                          # Bluetooth: state, phones, routing target, link counters
     python tools/dms_device.py ble pair                     # open the pairing window (120 s) for a new phone
-    python tools/dms_device.py ble unpair                   # forget every phone (each must set up again)
+    python tools/dms_device.py ble unpair                   # forget every phone (each must set up again), then pairing opens
     python tools/dms_device.py ble off                      # Bluetooth off / on (device.ble; after `reboot`)
     python tools/dms_device.py monitor                      # print the live per-frame / event lines
     python tools/dms_device.py view                         # live camera window: the gaze demo's driver screen
@@ -651,7 +651,7 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.action == "pair":
                     print(f"pairing window open for {r['window_s']} s: set up the DashPal in the RoadWise app now")
                 else:
-                    print("every phone forgotten: each phone must set up again in the RoadWise app")
+                    print(f"every phone forgotten: each phone must set up again in the RoadWise app (pairing open for {r.get('window_s', 120)} s)")
         elif args.cmd == "reboot":
             dev.reboot()
             print("rebooting")
