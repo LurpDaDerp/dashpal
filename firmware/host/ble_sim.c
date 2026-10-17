@@ -8,7 +8,8 @@
  * buzzer is replaced by PLAY / STOP lines: what it audibly plays.  The AUTH characteristic is AW (write) / AR (read), INFO
  * is INFO; every TX frame is printed sealed and in clear, every RX frame must be sealed.  A pairing computes at once (the
  * device's worker, run inside the write; PAIRFAIL makes the next ones fail as the dashcam's own internal error), and the
- * window's key pair is precomputed after every command that leaves one wanted. */
+ * window's key pair is precomputed after every command that leaves one wanted.  The button's gestures are PRESS5 / PRESS10,
+ * the engine's tracked face FACE; the setup hold and the advertised service are printed as they change (HOLD, ADV). */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>
@@ -34,6 +35,9 @@ static int cont_code, cont_tier, cont_level;   /* what the engine requests */
 static int audible_code = -1, audible_level = -1;
 static unsigned blocked;                        /* bit per conn handle (< 32): notifies fail */
 static int claim_shown = -1;                    /* the conn holding the setup claim as last reported, -1 none */
+static int hold_shown = -1;                     /* the setup hold's conn as last reported, -1 none (or away) */
+static int hold_live_shown;
+static unsigned adv_shown;                      /* the advertised service as last reported */
 static uint16_t mtu_of[MAX_CONN];
 static int forget_conn = -1;                    /* COMMAND 4 seen: ble_auth_forget after the command (the device's link task) */
 static int pair_fail;                           /* PAIRFAIL: this many more pairings fail as the dashcam's own */
@@ -41,6 +45,7 @@ static uint64_t rng_state;
 
 static const char *const TERM_TXT[] = {"auth", "seal", "proof", "key", "claim", "forget", "replaced"};
 static const char *const UNDO_TXT[] = {"-", "cancel", "expired", "max", "window", "wipe"};
+static const char *const SRC_TXT[] = {"none", "boot", "button", "console", "command"};
 static uint8_t hold_id[8];                      /* the provisional phone, from its PAIRED line */
 
 /* the requested continuous sound is critical (tier 3), gated or not: alerts.c sounds no one-shot and no identify sound
@@ -148,6 +153,26 @@ static void report_claim(void)
     claim_shown = holder;
 }
 
+/* HOLD <conn> when a setup hold starts or its phone comes back on a link, HOLD - when it ends (not while it is away) */
+static void report_hold(void)
+{
+    ble_link_hold_info_t h;
+    ble_link_hold_info(L, now_ms, &h);
+    if (h.live && h.conn >= 0 && (!hold_live_shown || h.conn != hold_shown)) printf("HOLD %d\n", h.conn);
+    else if (!h.live && hold_live_shown) printf("HOLD -\n");
+    hold_live_shown = h.live;
+    if (h.conn >= 0 || !h.live) hold_shown = h.live ? h.conn : -1;
+}
+
+/* ADV <suffix> when the advertised service changes (0001 closed, 00f0 new, 00f1 setup, 00f2 open) */
+static void report_adv(void)
+{
+    const unsigned u = ble_link_adv_uuid(L, now_ms);
+    if (u == adv_shown) return;
+    printf("ADV %04x\n", u);
+    adv_shown = u;
+}
+
 /* the device's deferred work: a forget (the link task), the window's next key pair (the worker) */
 static void deferred(void)
 {
@@ -169,6 +194,8 @@ static void flush_tx(void)
     unsigned skip = 0;
     deferred();
     report_claim();
+    report_hold();
+    report_adv();
     while (ble_link_tx_next(L, now_ms, skip, &tx)) {
         uint8_t wire[BLE_SEALED_MAX];
         const int n = ble_auth_seal(A, now_ms, tx.conn, tx.buf, tx.len, wire, sizeof wire);
@@ -308,6 +335,20 @@ static int handle(char *line)
     } else if (!strcmp(cmd, "WIPE")) {   /* 10 presses' first half / "ble unpair": every phone forgotten, every link ended */
         ble_auth_forget_all(A, now_ms);
         printf("PHONES 0\n");
+    } else if (!strcmp(cmd, "PRESS5")) {   /* the button 5 times: the window for 120 s (a setup in progress undone) */
+        ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON);
+    } else if (!strcmp(cmd, "PRESS10")) {   /* 10 times within 6 s: every phone forgotten, then the window */
+        ble_auth_forget_all(A, now_ms);
+        ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON);
+    } else if (!strcmp(cmd, "FACE")) {
+        if (sscanf(line, "FACE %ld", &a) != 1 || a < 0 || a > 3600000) { printf("ERR face\n"); return 0; }
+        ble_link_note_face(L, now_ms, (uint32_t)a);
+    } else if (!strcmp(cmd, "HOLDQ")) {
+        ble_link_hold_info_t h;
+        ble_link_hold_info(L, now_ms, &h);
+        if (!h.live) printf("HOLD - none 0\n");
+        else if (h.conn < 0) printf("HOLD - %s %u\n", SRC_TXT[h.src >= 0 && h.src <= BLE_WSRC_COMMAND ? h.src : 0], (unsigned)(h.left_ms / 1000u));
+        else printf("HOLD %d %s %u\n", h.conn, SRC_TXT[h.src >= 0 && h.src <= BLE_WSRC_COMMAND ? h.src : 0], (unsigned)(h.left_ms / 1000u));
     } else if (!strcmp(cmd, "PHONES")) {
         printf("PHONES %d", ble_auth_count(A));
         for (int i = 0; i < ble_auth_count(A); ++i) {

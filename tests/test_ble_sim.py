@@ -186,13 +186,13 @@ class Base(unittest.TestCase):
 class Boot(Base):
     def test_boot_line_window_and_seed(self):
         s = self.sim()
-        self.assertEqual(s.boot, ["BOOT 9e3779b9", "WINDOW 1"])       # no phone paired: the window is open from boot
+        self.assertEqual(s.boot, ["BOOT 9e3779b9", "WINDOW 1", "ADV 00f0"])   # no phone paired: the window is open from boot
         a, b = self.sim(seed="5"), self.sim(seed="5")
         self.assertEqual(a.info(1)["nc"], b.info(1)["nc"])              # (no link: zeros) ...
         a.send("C 1")
         b.send("C 1")
         self.assertEqual(a.info(1)["nc"], b.info(1)["nc"])              # ... --seed makes the nonces repeat
-        self.assertEqual(self.sim(phones=[phone(1)]).boot, ["BOOT 9e3779b9"])   # a phone paired: closed
+        self.assertEqual(self.sim(phones=[phone(1)]).boot, ["BOOT 9e3779b9", "ADV 0001"])   # a phone paired: closed
 
     def test_info(self):
         s = self.sim(phones=[phone(1)])
@@ -254,7 +254,7 @@ class Pairing(Base):
         s.send("T 0", "C 1")
         req = bytearray(phone(3, paired=False).pair_open(MAC, s.info(1)["nc"]).req)
         req[34:66] = LOW_ORDER
-        self.assertEqual(s.send(f"AW 1 {bytes(req).hex()}"), ["AW 1 00", "CLAIM 1"])
+        self.assertEqual(s.send(f"AW 1 {bytes(req).hex()}"), ["AW 1 00", "CLAIM 1", "ADV 00f1"])
         self.assertEqual(s.send("AR 1"), ["AR 1 e0020a"])
         self.assertEqual(s.send("T 999"), [])
         self.assertEqual(s.send("T 1000"), ["TERM 1 key"])
@@ -272,7 +272,7 @@ class Pairing(Base):
         self.assertEqual(s.pair(1, phone(7, False))[0], "R_BUSY")
         self.assertEqual(s.info(1)["flags"] & 0x02, 0x02)
         self.assertEqual(s.send("T 15999"), [])
-        self.assertEqual(s.send("T 16000"), ["TERM 2 claim", "CLAIM -"])   # 15 s after the request that took it
+        self.assertEqual(s.send("T 16000"), ["TERM 2 claim", "CLAIM -", "ADV 00f0"])   # 15 s after the request that took it
 
     def test_a_failure_of_its_own_keeps_the_claim_for_a_new_request(self):
         s = self.sim()
@@ -298,7 +298,7 @@ class Pairing(Base):
         s.send("T 0", "C 1", "PAIRFAIL 1")
         self.assertEqual(s.pair(1, phone(18, paired=False))[0], "R_NOT_NOW")
         self.assertEqual(s.send("T 14999"), [])
-        self.assertEqual(s.send("T 15000"), ["TERM 1 claim", "CLAIM -"])   # the claim still ends 15 s after its request
+        self.assertEqual(s.send("T 15000"), ["TERM 1 claim", "CLAIM -", "ADV 00f0"])   # the claim still ends 15 s after its request
 
     def test_add_another_phone(self):
         a = phone(10)
@@ -337,6 +337,95 @@ class Pairing(Base):
         s.send("D 2", "C 2")
         self.assertEqual(s.session(2, b)[0], "R_UNKNOWN_PHONE")
         self.assertEqual(s.send("AR 2"), ["AR 2 e00202"])
+
+
+class SetupHold(Base):
+    """the setup hold through the line protocol: HOLD and ADV as they change, HOLDQ, the commit, the busy second phone, the
+    grace, the 10 minutes, the button's gestures and the boot window's face close"""
+
+    def held(self, s: Sim, c: int, ph) -> list[str]:
+        return s.setup(c, ph, commit=False)
+
+    def test_pair_hold_commit(self):
+        s = self.sim()
+        s.send("T 1000", "C 1")
+        a = phone(40, False)
+        nc = s.info(1)["nc"]
+        p = a.pair_open(MAC, nc)
+        st, out = s.aw(1, p.req)
+        self.assertEqual(out, ["AW 1 00", "CLAIM 1", "ADV 00f1"])        # a claim: being set up
+        st, out = s.aw(1, a.open_fin(p, s.ar(1)))
+        self.assertEqual(out, ["PLAY once 6", f"PAIRED 1 {a.id_p.hex()}", "AW 1 00", "CLAIM -", "HOLD 1"])
+        self.assertEqual([x for x in s.send("HOLDQ") if x.startswith("HOLD")], ["HOLD 1 boot 600"])
+        self.assertEqual(s.session(1, a)[0], "R_OK")
+        s.rx(1, HELLO_CMD)
+        s.send("C 2")
+        self.assertEqual(s.pair(2, phone(41, False))[0], "R_BUSY")      # nobody else while it is held
+        self.assertEqual(s.info(2)["flags"], 0x03)
+        out = s.send("T 300000") + s.rx(1, DONE)
+        self.assertEqual([x for x in out if not x.startswith(("TX", "TERM"))], [f"COMMIT 1 {a.id_p.hex()}", "WINDOW 0", "HOLD -", "ADV 0001"])
+        self.assertEqual([f for n, f in s.tx(out, 1) if n == "SETUP_RESULT"], [{"op": 8, "code": 0, "bond_count": 1}])
+        self.assertEqual([x for x in s.send("HOLDQ") if x.startswith("HOLD")], ["HOLD - none 0"])
+
+    def test_away_back_and_the_ten_minutes(self):
+        s = self.sim()
+        s.send("T 1000", "C 1")
+        a = phone(42, False)
+        self.held(s, 1, a)
+        self.assertEqual(s.send("D 1", "T 60999"), [])                 # away, within the grace
+        self.assertEqual([x for x in s.send("HOLDQ") if x.startswith("HOLD")], ["HOLD - boot 540"])
+        s.send("C 2")
+        v, out = s.session(2, a)
+        self.assertEqual(v, "R_OK")
+        self.assertIn("HOLD 2", out)                                    # back on another link
+        s.rx(2, HELLO_CMD)
+        self.assertEqual(s.send("T 600999"), [])
+        out = s.send("T 601000")                                        # 10 minutes from the pairing
+        self.assertEqual([f for n, f in s.tx(out, 2) if n == "SETUP_RESULT"], [{"op": 9, "code": 11, "bond_count": 0}])
+        self.assertIn(f"UNDO {a.id_p.hex()} max", out)
+        self.assertIn("HOLD -", out)
+        self.assertEqual(s.send("T 602000"), ["TERM 2 claim"])
+
+    def test_grace_expiry_and_a_cancel(self):
+        s = self.sim()
+        s.send("T 1000", "C 1")
+        a = phone(43, False)
+        self.held(s, 1, a)
+        s.send("D 1")
+        self.assertEqual(s.send("T 61000"), [f"UNDO {a.id_p.hex()} expired", "HOLD -", "ADV 00f0"])   # pairable again
+        s.send("C 1")
+        b = phone(44, False)
+        self.held(s, 1, b)
+        out = s.rx(1, CANCEL)
+        self.assertEqual([x for x in out if not x.startswith("TX")], [f"UNDO {b.id_p.hex()} cancel", "HOLD -", "ADV 00f0"])
+        self.assertEqual([f for n, f in s.tx(out, 1) if n == "SETUP_RESULT"], [{"op": 9, "code": 0, "bond_count": 0}])
+
+    def test_the_button(self):
+        a = phone(45)
+        s = self.sim(phones=[a])
+        s.send("T 1000")
+        self.assertEqual(s.send("PRESS5"), ["WINDOW 1", "ADV 00f2"])
+        s.send("C 1")
+        b = phone(46, False)
+        self.held(s, 1, b)
+        out = [x for x in s.send("PRESS5") if not x.startswith("TX")]  # 5 presses during the setup: undone, open again
+        self.assertEqual(out, [f"UNDO {b.id_p.hex()} window", "HOLD -", "ADV 00f2"])
+        self.assertEqual(s.send("T 2000", "T 3000")[:1], ["TERM 1 claim"])
+        s.send("D 1")
+        s.up(2, a)
+        out = s.send("PRESS10")                                         # every phone forgotten, then the window
+        self.assertIn("TERM 2 forget", out)
+        self.assertEqual(out[-1], "ADV 00f0")
+        self.assertEqual(s.send("PHONES"), ["PHONES 0"])
+
+    def test_the_boot_window_closes_after_five_minutes_of_a_face(self):
+        s = self.sim()
+        self.assertEqual(s.send("FACE 299999"), [])
+        self.assertEqual(s.send("FACE 1"), ["WINDOW 0", "ADV 0001"])
+        s2 = self.sim()
+        s2.send("C 1")
+        self.held(s2, 1, phone(47, False))
+        self.assertEqual([x for x in s2.send("FACE 400000") if x.startswith("WINDOW")], [])   # not while it is being set up
 
 
 class Sessions(Base):
@@ -479,10 +568,11 @@ class Routing(Base):
     def test_bad_input(self):
         s = self.sim()
         out = s.send("T 10", "T 5", "RX 1 zz", "RX 1 abc", "SND 9 2 0", "FOO", "EV 1", "AW 1 zz", "C 99", "C 1 22", "MTU 1", "INFO x", "AR", "PAIRFAIL",
-                     "PAIRFAIL -1", "PAIRFAIL 256")
+                     "PAIRFAIL -1", "PAIRFAIL 256", "FACE", "FACE -1")
         self.assertEqual([x for x in out if x.startswith("ERR")],
                          ["ERR time", "ERR rx", "ERR rx", "ERR sound", "ERR unknown command", "ERR event", "ERR aw", "ERR connect",
-                          "ERR connect", "ERR mtu", "ERR info", "ERR ar", "ERR pairfail", "ERR pairfail", "ERR pairfail"])
+                          "ERR connect", "ERR mtu", "ERR info", "ERR ar", "ERR pairfail", "ERR pairfail", "ERR pairfail", "ERR face",
+                          "ERR face"])
         s.send("C 1")
         self.assertEqual(s.send("AW 1 1002"), ["AW 1 80"])              # malformed: ATT 0x80
         self.assertEqual(s.send("AR 1"), ["AR 1 00"])
@@ -498,10 +588,13 @@ class Docs(unittest.TestCase):
         src = (root / "firmware/host/ble_sim.c").read_text(encoding="utf-8")
         sim = doc[doc.index("## 9. Host simulator"):]
         table = sim[sim.index("Input ("):sim.index("Output:")]
-        cmds = re.findall(r'strcmp\(cmd, "([A-Z]+)"\)', src)
-        self.assertIn("PAIRFAIL", cmds)
+        cmds = re.findall(r'strcmp\(cmd, "([A-Z0-9]+)"\)', src)
+        self.assertTrue({"PAIRFAIL", "PRESS5", "PRESS10", "FACE", "HOLDQ"} <= set(cmds))
         for c in cmds:
             self.assertRegex(table, rf"\| `{c}[` ]", c)
+        outputs = sim[sim.index("Output:"):]
+        for o in set(re.findall(r'printf\("([A-Z]+)[ \\]', src)):         # every line the simulator prints is in a table
+            self.assertRegex(table + outputs, rf"`{o}[` ]", o)
         setup = re.sub(r"\s+", " ", doc[doc.index("Setup (a new phone"):doc.index("## 5. Dashcam behaviour")])
         self.assertIn("R_NOT_NOW to a PAIR_REQ", setup)
         self.assertIn("At most 2 such retries per setup connection", setup)

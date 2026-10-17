@@ -47,7 +47,7 @@ target_include_directories(ble_host PUBLIC ${FW_MAIN})
 target_compile_options(ble_host PRIVATE -O2 -Wall -Wextra -Werror -Wshadow -Wconversion -Wno-sign-conversion)
 target_link_libraries(ble_host PUBLIC m)
 
-# The link v2 (its cryptography over mbedTLS from the ESP-IDF tree, $IDF_PATH else ~/esp/esp-idf, with its upstream default
+# The link (its cryptography over mbedTLS from the ESP-IDF tree, $IDF_PATH else ~/esp/esp-idf, with its upstream default
 # configuration; ble_auth; the simulator): tests/test_ble_crypto.py, test_ble_auth.py and test_ble_sim.py build the same
 # with firmware/host/build_ble.sh.  Without the tree these targets are skipped.
 if(DEFINED ENV{IDF_PATH})
@@ -70,7 +70,7 @@ if(EXISTS ${BLE_MBEDTLS_DIR}/CMakeLists.txt)
     target_include_directories(ble_crypto PUBLIC ${FW_MAIN})
     target_compile_options(ble_crypto PRIVATE ${BLE_STRICT})
     target_link_libraries(ble_crypto PRIVATE mbedcrypto)
-    # the link v2 core (codec, link logic, authentication, cryptography) for tests/test_ble_auth.py ...
+    # the link core (codec, link logic, authentication, cryptography) for tests/test_ble_auth.py ...
     set(BLE_AUTH_SOURCES ${FW_MAIN}/ble_proto.c ${FW_MAIN}/ble_link.c ${FW_MAIN}/ble_auth.c ${FW_MAIN}/ble_selftest.c ${FW_MAIN}/ble_crypto_mbedtls.c)
     add_library(ble_auth SHARED ${BLE_AUTH_SOURCES})
     target_include_directories(ble_auth PUBLIC ${FW_MAIN})

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host build of the DashPal Bluetooth link v2 (docs/BLE_PROTOCOL.md section 9), for tests/test_ble_*.py.
+# Host build of the DashPal Bluetooth link (link v3, docs/BLE_PROTOCOL.md section 9), for tests/test_ble_*.py.
 # Run from anywhere; everything lands in firmware/host/build/:
 #
 #   mbedtls/libmbedcrypto.a  mbedTLS from the ESP-IDF tree (${IDF_PATH:-$HOME/esp/esp-idf}/components/mbedtls/mbedtls),

@@ -692,9 +692,9 @@ cmake -S firmware/host -B firmware/host/build -DCMAKE_BUILD_TYPE=Release && cmak
 
 `tests/test_ble_sim.py` builds it with `build_ble.sh` whenever a source is newer than the binary.
 
-Run: `build/ble_sim [--boot-id HEX] [--ack-ms N] [--label 32HEX] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]`.
-Without `--boot-id` it draws a random non-zero boot id, like the device at every boot. `--label` is the
-pairing code `S` (absent: unkeyed). `--mac` is the identity address (default `f412fa0c9e01`).
+Run: `build/ble_sim [--boot-id HEX] [--ack-ms N] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]`.
+Without `--boot-id` it draws a random non-zero boot id, like the device at every boot. `--mac` is the
+identity address (default `f412fa0c9e01`).
 `--phone id:K_pair` is a pairing stored before boot (repeatable, 4 at most); with none the pairing
 window is open for 10 minutes. `--seed` makes every random value (Nc, Nd, the dashcam's key pairs)
 repeat. The clock starts at 0. A pairing is computed at once inside its `AW` (the device's worker),
@@ -718,9 +718,13 @@ Input (numbers decimal unless named hex):
 | `ONCE <sound_code>` | an advisory one-shot (ALERT sound code 4 or 5) |
 | `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated and bit 6 live are taken; the others are the link's own) |
 | `MUTE 0\|1` | mute / unmute |
-| `PAIRWIN 0\|1` | open (120 s) / close the pairing window |
-| `PAIRFAIL <n>` | the next `n` pairings (0-255; 0 cancels) fail as the dashcam's own internal error: the PAIR_REQ is accepted and the claim taken, and the AUTH read gives R_NOT_NOW instead of PAIR_RESP |
+| `PAIRWIN 0\|1` | open (120 s, source console, as `ble pair`) / close the pairing window |
+| `PAIRFAIL <n>` | the next `n` pairings (0-255; 0 cancels) fail as the dashcam's own internal error: the PAIR_OPEN is accepted and the claim taken, and the AUTH read gives R_NOT_NOW instead of PAIR_RESP |
 | `WIPE` | every phone forgotten and every connection ended ("ble unpair"); answered `PHONES 0` |
+| `PRESS5` | the button pressed 5 times: the pairing window for 120 s, source button (a setup in progress is undone) |
+| `PRESS10` | the button pressed 10 times within 6 s: every phone forgotten and every connection ended, then the window for 120 s, source button |
+| `FACE <ms>` | the engine tracked a face for `ms` more (a boot window with no setup closes once that adds up to 5 minutes) |
+| `HOLDQ` | answered `HOLD <conn>\|- <source> <left_s>`: the setup hold's link (`-` while its phone is away), the window source it was taken in (`boot`, `button`, `console`, `command`) and the seconds left of its 10 minutes; `HOLD - none 0` with no hold |
 | `PHONES` | answered `PHONES <n> <id hex>...` |
 | `BLOCK <conn> 0\|1` | 1: notifies to that phone fail (as with ENOMEM) until `BLOCK <conn> 0` |
 | `CTXQ` | print the engine context |
@@ -735,12 +739,16 @@ Output:
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
 | `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify); never a one-shot or the identify sound while the requested continuous sound is tier 3, gated or not |
 | `STOP` | the buzzer's continuous sound is no longer audible |
-| `PAIRED <conn> <id hex>` | a pairing was stored for that phone |
-| `AUTH <conn> up\|rekey\|dropped` | the connection authenticated / re-keyed / lost its session to a PAIR_REQ |
-| `TERM <conn> auth\|seal\|proof\|code\|claim\|forget\|replaced` | the dashcam disconnects that link: not authenticated in time (or no free slot) / 32 bad frames or its counter ran out / a wrong proof (1 s after the verdict) / a wrong code (1 s after) / its claim ended / its phone forgotten / the same phone authenticated on the other link |
+| `PAIRED <conn> <id hex>` | that phone paired (PAIR_FIN verified): held provisionally under the setup hold |
+| `COMMIT <conn> <id hex>` | the provisional phone was committed (COMMAND 8) and stored |
+| `UNDO <id hex> cancel\|expired\|max\|window\|wipe` | the setup hold was undone and its phone forgotten: COMMAND 9 or 4 from its link / its phone away 60 s / 10 minutes / the window opened or closed / every phone forgotten |
+| `HOLD <conn>` / `HOLD -` | a setup hold started (or its phone came back) on that link / ended |
+| `ADV <suffix>` | the advertised service changed: `0001` closed, `00f0` open with no phone paired, `00f1` being set up, `00f2` open with phones paired (also once at boot) |
+| `AUTH <conn> up\|rekey\|dropped` | the connection authenticated / re-keyed / lost its session to a PAIR_OPEN |
+| `TERM <conn> auth\|seal\|proof\|key\|claim\|forget\|replaced` | the dashcam disconnects that link: not authenticated in time (or no free slot) / 32 bad frames or its counter ran out / a wrong proof (1 s after the verdict) / a refused key (1 s after) / its claim ended or its setup hold was undone (1 s after) / its phone forgotten / the same phone authenticated on the other link |
 | `DROP <conn> bad\|replay` | an RX write that did not open / a replayed counter (dropped, counted) |
 | `WINDOW 1\|0` | the pairing window opened / closed |
-| `CLAIM <conn>\|-` | the setup claim changed holder / ended (printed after the line that changed it, before its `TX` lines) |
+| `CLAIM <conn>\|-` | the setup claim changed holder / ended (printed after the line that changed it, before its `TX` lines; `HOLD` and `ADV` follow in that order) |
 | `CMD recalibrate <conn>` | COMMAND 2 reached the engine |
 | `CTX <speed_kmh\|nan> <local_min\|nan>` | the answer to `CTXQ` |
 | `ERR <msg>` | a malformed input line |
