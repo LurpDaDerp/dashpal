@@ -139,7 +139,8 @@ def view_records(jpeg: bytes, frame: int, mtu: int) -> list[bytes]:
 
 class ViewAssembler:
     """the phone's reassembly (docs/BLE_PROTOCOL.md section 3.4): up to 2 frames open, chunks in offset order; a complete
-    or given-up frame is acknowledged once; a frame number among the last 128 completed is ignored"""
+    or given-up frame is acknowledged once; a frame number among the last 128 completed is ignored; start() before
+    asking for a stream that is not on (each stream numbers its frames from 1 again)"""
 
     def __init__(self) -> None:
         self.slots: dict[int, dict] = {}
@@ -147,6 +148,11 @@ class ViewAssembler:
         self.acks: list[int] = []
         self.images: list[tuple[int, bytes]] = []
         self.seq = 0
+
+    def start(self) -> None:
+        """a new stream: the completed frames forgotten, the open images dropped unacknowledged"""
+        self.slots.clear()
+        self.done.clear()
 
     def _give_up(self, f: int) -> None:
         self.slots.pop(f, None)

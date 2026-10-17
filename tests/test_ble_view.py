@@ -483,6 +483,38 @@ class Images(unittest.TestCase):
         self.assertEqual(seen[:3], [1, 2, 3])
         self.assertEqual(seen[254:257], [255, 1, 2])                          # 255 wraps to 1, never 0
 
+    def test_a_restarted_stream_numbers_from_1_and_the_phone_forgets(self):
+        c = started()
+        asm = dp.ViewAssembler()
+        for _ in range(3):
+            fr = c.offer(500)
+            for r in c.drain():
+                asm.put(r)
+            c.vack(fr)
+            c.keep(c.t + 250)
+        self.assertEqual([f for f, _ in asm.images], [1, 2, 3])
+        c.aim(STOP)
+        self.assertEqual(c.last_view(), (0, 0))
+        stale = dp.ViewAssembler()                                            # a phone that kept its completed frames
+        stale.done[:] = asm.done
+        asm.start()                                                           # section 3.4: before asking for a new stream
+        c.aim(START)
+        self.assertEqual(c.last_view(), (1, 0))
+        fr = c.offer(700)
+        self.assertEqual(fr, 1)                                               # every stream numbers its images from 1
+        recs = c.drain()
+        for r in recs:
+            asm.put(r)
+            stale.put(r)
+        self.assertEqual(asm.images[-1], (1, dp.jpeg_gen(700, 1)))
+        self.assertEqual(asm.acks[-1], 1)
+        self.assertEqual((stale.images, stale.acks), ([], []))               # ignored: never acknowledged, no picture
+        from tests.test_ble_proto import ROOT
+        doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
+        sec = " ".join(doc[doc.index("### 3.4 VIEW records"):doc.index("### 3.5 The aiming stream")].split())
+        self.assertIn("each time it asks for a start (COMMAND 10 `arg` 1) while its stream is not on, the phone forgets the "
+                      "frames it completed and drops its open images unacknowledged", sec)
+
     def test_refused_notify_offers_the_same_record(self):
         c = started()
         c.offer(1000)

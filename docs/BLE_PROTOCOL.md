@@ -596,6 +596,10 @@ is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors
   or differs from its image's gives that image up; a new image while 2 are open gives up the older.
   An image completes when every byte of `[0, total)` has arrived. A completed or given-up image is
   acknowledged once with COMMAND 11 (`arg` = `frame`).
+- Every stream numbers its images from 1 again (section 3.5), so at each new session, and each time
+  it asks for a start (COMMAND 10 `arg` 1) while its stream is not on, the phone forgets the frames it
+  completed and drops its open images unacknowledged. A phone that kept them would ignore the new
+  stream's first images, leave them unacknowledged and get no picture until each had been lost.
 
 ### 3.5 The aiming stream
 
