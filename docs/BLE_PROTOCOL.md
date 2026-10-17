@@ -193,7 +193,8 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   knows the car's speed only from phones, and a phone alone on the link can leave it out. A
   phone paired alone can also forget itself (COMMAND 4) and pair again at the next power-on. A
   device that relays the real DashPal during setup can
-  stand in the middle unseen; the chime, the LED, the phone count and the phones' new-phone notice
+  stand in the middle unseen (it can pair as a new phone, never take a stored phone's place:
+  `prev_proof`, section 2.2); the chime, the LED, the phone count and the phones' new-phone notice
   show a pairing, and 10 presses forget every phone. Whoever pairs can also make the engine take the
   car as stopped while it drives, which holds its other warnings and its calibration's learning
   (`SLEEP` and `UNRESPONSIVE` still sound): a setup hold is a known stop unless a phone reports a
@@ -253,9 +254,15 @@ SETUP_RESULT only). `0x05` and `0x06` are reserved and never sent.
 **PAIR_OPEN** (82 bytes): `[0x12][0x02][id_p 8][prev_id 8][prev_proof 16][A 32][Np 16]`
 
 ```
-prev_proof = HMAC(K_pair of prev_id, "DPv3 replace" || mac || Nc || id_p)[0..16]   (all zero for no prev_id)
+prev_proof = HMAC(K_pair of prev_id, "DPv3 replace" || mac || Nc || id_p || prev_id || A || Np)[0..16]   (all zero for no prev_id)
 Nc         = the connection's current Nc
 ```
+
+`prev_proof` covers the rest of the request in its order, so it proves that one request only: a device
+relaying the DashPal at setup time (section 2, Not covered) that puts its own key pair or `Np` behind a
+phone's proof is unproven and pairs as a new phone, and the phone's record stays. An accepted request
+consumes the connection's `Nc` (below), so a proof is never good twice, on that connection or any
+other; a request refused at checks 2-6 keeps `Nc`, but its proof fits no other `id_p`, `A` or `Np`.
 
 Link v2's PAIR_REQ (`0x10`, 98 bytes) is not a known type: ATT `0x80`, nothing changes.
 
@@ -273,8 +280,8 @@ Checked in order; the first failure decides the RESULT, and only check 1 is answ
 A failure at checks 2-6 changes nothing but the connection's AUTH read value. On passing, the `Nc`
 the request was made over is captured for its answer and the connection's `Nc` is redrawn, so a
 request is answered over one `Nc` only. `prev_id` only decides replacement: it is honoured only when
-it is a stored id and `prev_proof` verifies under that record's key over the captured `Nc`; otherwise
-the request is a new phone. Then an authenticated connection's session is dropped first; the
+it is a stored id and `prev_proof` verifies under that record's key over the captured `Nc` and the
+request's `id_p`, `prev_id`, `A` and `Np`; otherwise the request is a new phone. Then an authenticated connection's session is dropped first; the
 connection takes the claim (its end fixed at this request + 15 s, a later request from the holder
 never moves it; it keeps the window's source); the read value is `[0x00]` until the dashcam's answer
 is ready:
