@@ -65,7 +65,9 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   of its own, with an aim score, so the driver can aim it and see that it is theirs (section 3.5).
   It is never stored, it stops when setup ends, a window "Add another phone" opened never gets it, it
   is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it goes out. A
-  phone cannot open it at any later time without a new setup, which needs the button.
+  phone cannot open it at any later time without a new setup, and a new setup needs the pairing
+  window: the button, the console, or, with no phone paired, the first minutes after every power-on
+  (section 2, Not covered).
 
 ## 2. GATT and advertising
 
@@ -185,7 +187,11 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   timeout 6 s. It logs what it actually got (`ble` console command).
 - Not covered: with no shared secret, pairing is unauthenticated Diffie-Hellman. Someone in range
   while the window is open can pair (with no phone paired, that is the first minutes after every
-  power-on, until the boot window closes), and a device that relays the real DashPal during setup can
+  power-on, until the boot window closes) and, under that pairing's setup hold, watch the aiming
+  picture (section 3.5) for up to 10 minutes per power-on, also while the car drives: the dashcam
+  knows the car's speed only from phones, and a phone alone on the link can leave it out. A
+  phone paired alone can also forget itself (COMMAND 4) and pair again at the next power-on. A
+  device that relays the real DashPal during setup can
   stand in the middle unseen; the chime, the LED, the phone count and the phones' new-phone notice
   show a pairing, and 10 presses forget every phone. Whoever pairs can also make the engine take the
   car as stopped while it drives, which holds its other warnings and its calibration's learning

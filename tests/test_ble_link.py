@@ -1085,6 +1085,20 @@ class SetupHold(unittest.TestCase):
         self.assertIn("40 minutes in all", flat)
         self.assertIn("`SLEEP` and `UNRESPONSIVE` still sound", flat)
 
+    def test_the_protocol_doc_says_a_stranger_can_watch_the_aiming_picture(self):
+        """The boot window needs no button, so a stranger who pairs in it gets the aiming picture's 10 minutes; section 2's
+        Not covered says so and section 1 never claims a later stream needs the button."""
+        import re
+        from tests.test_ble_proto import ROOT
+        doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
+        start = doc.index("- Not covered: with no shared secret")
+        flat = re.sub(r"\s+", " ", doc[start:doc.index("\n### Pairing window", start)])
+        self.assertIn("watch the aiming picture (section 3.5) for up to 10 minutes per power-on, also while the car drives", flat)
+        self.assertIn("forget itself (COMMAND 4) and pair again at the next power-on", flat)
+        sec1 = re.sub(r"\s+", " ", doc[:doc.index("## 2. GATT and advertising")])
+        self.assertNotIn("which needs the button", sec1)
+        self.assertIn("with no phone paired, the first minutes after every power-on (section 2, Not covered)", sec1)
+
 
 # ===================================================================================================
 class SyncAndEvents(unittest.TestCase):
