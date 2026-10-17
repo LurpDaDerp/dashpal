@@ -631,9 +631,10 @@ class DmsCore:
         if self.nf_moving:
             self.moving_s += dt
         moving = self.nf_moving
+        nf_sound = moving and ctx.alert_ok     # the no-face sound (and FACE_LOST's audible flag) also needs the warnings' gate
 
         # --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked, covered
-        # or aimed wrong).  It sounds only while moving (the phone's speed).
+        # or aimed wrong).  It sounds only while moving (the phone's speed) at the warnings' speed gate (alert_ok).
         # The absence clock face_gone_s: a counted frame out of view adds its dt (the first of a run at most
         # timing.single_sample_s - a slow device cannot time a gap from one frame - also after a stream gap or a frame
         # that cannot be judged).  While it is under quality.face_drain_below_s (1 s) and face_lost_s, each return frame
@@ -715,10 +716,10 @@ class DmsCore:
             # FACE_LOST and the slump escalation go by the clock as it stands (held on a frame that cannot be judged),
             # so the logged events follow the sound when the car starts moving in a picture too dark to judge
             if self.face_lost_armed and self.face_gone_s >= q.face_lost_s and (
-                    not self.face_lost_logged or (moving and not self.face_lost_logged_audible)):
+                    not self.face_lost_logged or (nf_sound and not self.face_lost_logged_audible)):
                 self.face_lost_logged = True
-                self.face_lost_logged_audible = self.face_lost_logged_audible or moving
-                events.append(Event(EventType.FACE_LOST, t, t - self.face_gone_s, value=self.face_gone_s, audible=moving))
+                self.face_lost_logged_audible = self.face_lost_logged_audible or nf_sound
+                events.append(Event(EventType.FACE_LOST, t, t - self.face_gone_s, value=self.face_gone_s, audible=nf_sound))
             if (self.slump and moving and self.face_lost_armed and not self.slump_logged
                     and self.face_gone_s >= q.slump_escalate_s):
                 # a slump out of view at speed: the no-response critical, as D4 after a warning would give
@@ -740,7 +741,7 @@ class DmsCore:
         eyes_open = quality != LOST and not eye.closed
         extra, ao = self.alerts.update(t, dt, events, AlertView(forward_ok, eyes_open, warmup, ready,
                                                                 0.0 if self.absent_moving else self.absent_s,
-                                                                in_view=quality != LOST, no_face=no_face, nf_moving=moving,
+                                                                in_view=quality != LOST, no_face=no_face, nf_moving=nf_sound,
                                                                 absent_s=self.absent_s), ctx)
         events.extend(extra)
         out.sound, out.chime, out.critical_level = ao.sound, ao.chime, ao.critical_level

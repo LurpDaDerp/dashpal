@@ -10,6 +10,7 @@ streams (random glances, closures, face losses, speed changes, NaN inputs, times
 
 from __future__ import annotations
 
+import copy
 import math
 import random
 from dataclasses import dataclass, field
@@ -988,25 +989,59 @@ def build_no_face_parked_then_drives() -> Stream:
 
 
 def build_no_face_speed_drop() -> Stream:
-    """An absence at 60 km/h: a 2-s dip to 5 km/h (no stop), 60 again, a 6-s dip to 5 km/h (a stop after 3 s), 60
-    again, then exactly 10.0 km/h (moving)."""
+    """An absence at 60 km/h: a 1.5-s dip to 5 km/h (the warnings' gate holds), 60 again, a 6-s dip to 5 km/h (the
+    gate closes after 2 s), 60 again, then 14.9 km/h (below the gate's 15 km/h)."""
     d = calibrated_driver(fps=10)
     d.lost(8.0, speed=60.0)
-    d.lost(2.0, speed=5.0)
+    d.lost(1.5, speed=5.0)
     d.lost(6.0, speed=60.0)
     d.lost(6.0, speed=5.0)
     d.lost(8.0, speed=60.0)
-    d.lost(6.0, speed=10.0)
+    d.lost(6.0, speed=14.9)
     d.road(4.0, speed=60.0)
     return _stream(d)
 
 
 def build_no_face_flap() -> Stream:
-    """An absence of 30 s with the speed alternating 11 / 9 km/h every second (GPS jitter at the threshold)."""
+    """An absence of 30 s with the speed alternating 11 / 9 km/h every second (GPS jitter at the moving latch's
+    threshold, below the warnings' gate), then the face back at 11 km/h."""
     d = calibrated_driver(fps=10)
     for k in range(30):
         d.lost(1.0, speed=11.0 if k % 2 == 0 else 9.0)
-    d.road(3.0)
+    d.road(3.0, speed=11.0)
+    return _stream(d)
+
+
+def build_no_face_flap_alert_gate() -> Stream:
+    """An absence of 30 s with the speed alternating 16 / 14 km/h every second (jitter at the warnings' gate's 15
+    km/h: below it never lasts 2 s), then the face back at 16 km/h."""
+    d = calibrated_driver(fps=10)
+    for k in range(30):
+        d.lost(1.0, speed=16.0 if k % 2 == 0 else 14.0)
+    d.road(3.0, speed=16.0)
+    return _stream(d)
+
+
+def build_no_face_slow_then_faster() -> Stream:
+    """Calibrated at 60 km/h, then 10 s facing the road at 12 km/h; the face out of view 10 s at 12 km/h (moving,
+    below the warnings' gate), then 10 s at 25 km/h; then the road at 25."""
+    d = calibrated_driver(fps=10)
+    d.road(10.0, speed=12.0)
+    d.lost(10.0, speed=12.0)
+    d.lost(10.0, speed=25.0)
+    d.road(5.0, speed=25.0)
+    return _stream(d)
+
+
+def build_no_face_rise_to_20() -> Stream:
+    """Calibrated at 60 km/h, then 10 s facing the road at a known 0; the face out of view 6 s at 0, 8 s at 19.9 km/h
+    and 4 s at exactly 20.0; then the road at 20."""
+    d = calibrated_driver(fps=10)
+    d.road(10.0, speed=0.0)
+    d.lost(6.0, speed=0.0)
+    d.lost(8.0, speed=19.9)
+    d.lost(4.0, speed=20.0)
+    d.road(3.0, speed=20.0)
     return _stream(d)
 
 
@@ -1190,16 +1225,29 @@ def _seconds(d: Driver, seconds: float) -> int:
     return int(round(seconds * d.fps))
 
 
-def uncalibrated_driver(fps: float = 10.0, speed: float = 15.0, seed: int = 91, **kw) -> Driver:
-    """A driver who is never calibrated (15 km/h: the calibration learns from 20 km/h, the no-face rule's "moving"
-    from 10): 10 s facing the road arms the no-face rule and starts "moving" (one speed value: 6 s)."""
+def uncalibrated_driver(fps: float = 10.0, speed: float = 30.0, seed: int = 91, **kw) -> Driver:
+    """A driver who is never calibrated (its stream runs with uncal_cfg: calibration.min_speed_kmh 1000): 10 s facing
+    the road at 30 km/h arms the no-face rule and starts "moving" (one speed value: 6 s; the moving latch from 10 km/h
+    and its sound from 20)."""
     d = Driver(fps=fps, speed=speed, seed=seed, noise=0.0, blinks=False, **kw)
     d.road(10.0)
     return d
 
 
+def uncal_cfg(cfg: DmsConfig | None = None) -> DmsConfig:
+    """A copy of cfg (or the defaults) whose calibration never learns: calibration.min_speed_kmh 1000."""
+    out = copy.deepcopy(cfg) if cfg is not None else DmsConfig()
+    out.calibration.min_speed_kmh = 1000.0
+    return out
+
+
 def _driver(calibrated: bool, speed: float = 80.0, fps: float = 10.0) -> Driver:
     return calibrated_driver(fps=fps, speed=speed) if calibrated else uncalibrated_driver(fps=fps)
+
+
+def _driver_cfg(calibrated: bool, cfg: DmsConfig | None = None) -> DmsConfig | None:
+    """The config a _driver(calibrated) stream runs with: cfg, or uncal_cfg(cfg) for the never-calibrated driver."""
+    return cfg if calibrated else uncal_cfg(cfg)
 
 
 def _profile(d: Driver, seconds: float, **kw) -> None:
@@ -1233,7 +1281,7 @@ def build_no_face_intermittent(p_lost: float = 0.6, seed: int = 5, cfg: DmsConfi
 
 def build_no_face_profile_intermittent(calibrated: bool = True, cfg: DmsConfig | None = None, seed: int = 7) -> Stream:
     """For 30 s the face is missed on a random 60 % of the frames and in view on the others only as a profile turned
-    away (calibrated at 80 km/h, or never calibrated at 15 km/h), then the road."""
+    away (calibrated at 80 km/h, or never calibrated at 30 km/h), then the road."""
     d = _driver(calibrated)
     rng = random.Random(seed)
     for _ in range(_seconds(d, 30.0)):
@@ -1242,7 +1290,7 @@ def build_no_face_profile_intermittent(calibrated: bool = True, cfg: DmsConfig |
         else:
             _profile(d, 0.1)
     d.road(5.0)
-    return _stream(d, cfg)
+    return _stream(d, _driver_cfg(calibrated, cfg))
 
 
 def build_no_face_profile_return(calibrated: bool = True) -> Stream:
@@ -1251,7 +1299,7 @@ def build_no_face_profile_return(calibrated: bool = True) -> Stream:
     d.lost(8.0)
     _profile(d, 5.0)
     d.road(5.0)
-    return _stream(d)
+    return _stream(d, _driver_cfg(calibrated))
 
 
 def build_no_face_glare_sweeps(cfg: DmsConfig | None = None) -> Stream:
@@ -1306,7 +1354,7 @@ def build_sunglasses_return(calibrated: bool = False) -> Stream:
     for x in d.frames[n0:]:
         if x.face:
             x.vis_r = x.vis_l = 0.0
-    return _stream(d)
+    return _stream(d, _driver_cfg(calibrated))
 
 
 def build_return_eyes_closed_after_alert() -> Stream:
@@ -1338,7 +1386,7 @@ def _head_drop(d: Driver, depth: float = 25.0, frames: int = 3, **kw) -> None:
 def build_slump_bobbing(eyes: str = "closed", calibrated: bool = True) -> Stream:
     """The head drops 25 degrees in 0.3 s and the face leaves the view; then 8 times: 2.3 s out of view and 0.7 s back
     in view slumped (pitched 30 degrees down) with the eyes closed (``eyes`` "closed") or unreadable ("unreadable");
-    then the road.  Calibrated at 80 km/h, or never calibrated at 15 km/h."""
+    then the road.  Calibrated at 80 km/h, or never calibrated at 30 km/h."""
     d = _driver(calibrated)
     _head_drop(d)
     bobs = []
@@ -1352,7 +1400,7 @@ def build_slump_bobbing(eyes: str = "closed", calibrated: bool = True) -> Stream
         for a, b in bobs:
             for x in d.frames[a:b]:
                 x.vis_r = x.vis_l = 0.0
-    return _stream(d)
+    return _stream(d, _driver_cfg(calibrated))
 
 
 def build_blink_turn_gone() -> Stream:
@@ -2001,6 +2049,9 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("no_face_parked_then_drives", build_no_face_parked_then_drives()),
         ("no_face_speed_drop", build_no_face_speed_drop()),
         ("no_face_flap", build_no_face_flap()),
+        ("no_face_flap_alert_gate", build_no_face_flap_alert_gate()),
+        ("no_face_slow_then_faster", build_no_face_slow_then_faster()),
+        ("no_face_rise_to_20", build_no_face_rise_to_20()),
         ("no_face_speed_valid_blips", build_no_face_speed_valid_blips()),
         ("no_face_flicker", build_no_face_flicker()),
         ("no_face_unseen", build_no_face_unseen()),
@@ -2044,11 +2095,13 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("blink_turn_gone", build_blink_turn_gone()),
         ("slump_long_closure", build_slump_long_closure()),
         ("slump_sideways", build_slump_sideways()),
-        ("stopped_spike_1x1s", build_stopped_spike([(12.0, 1.0)])),
-        ("stopped_spike_1x2.9s", build_stopped_spike([(12.0, 2.9)])),
-        ("stopped_spike_2x", build_stopped_spike([(12.0, 1.0), (14.0, 1.7)])),
-        ("stopped_spike_3x", build_stopped_spike([(12.0, 1.0), (14.0, 1.0), (16.0, 1.5)])),
-        ("stopped_spike_held_7s", build_stopped_spike([(12.0, 7.0)])),
+        ("stopped_spike_1x1s", build_stopped_spike([(22.0, 1.0)])),
+        ("stopped_spike_1x2.9s", build_stopped_spike([(22.0, 2.9)])),
+        ("stopped_spike_2x", build_stopped_spike([(22.0, 1.0), (24.0, 1.7)])),
+        ("stopped_spike_3x", build_stopped_spike([(22.0, 1.0), (24.0, 1.0), (26.0, 1.5)])),
+        ("stopped_spike_held_7s", build_stopped_spike([(22.0, 7.0)])),
+        ("stopped_moving_slow_3x", build_stopped_spike([(12.0, 1.0), (14.0, 1.0), (16.0, 1.5)])),
+        ("stopped_moving_slow_held_7s", build_stopped_spike([(12.0, 7.0)])),
         ("stopped_pull_away", build_stopped_spike([(10.0, 1.0), (12.0, 1.0), (15.0, 1.0), (18.0, 1.0), (21.0, 4.0)])),
         ("move_hold_flap", build_move_hold_flap()),
         ("nf_dark_unseen", build_no_face_dark_unseen(10.0)),

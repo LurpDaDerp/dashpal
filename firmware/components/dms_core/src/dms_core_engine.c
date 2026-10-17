@@ -712,9 +712,10 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     c->move_last_kmh = x->speed_kmh;
     if (c->nf_moving) c->moving_s += dt;
     const int moving = c->nf_moving;
+    const int nf_sound = moving && ctx->alert_ok;   /* the no-face sound also needs the warnings' speed gate */
 
     /* --- no face: the driver's face out of view (turned around, slumped, left the seat, the camera knocked, covered
-     * or aimed wrong).  It sounds only while moving (the phone's speed).
+     * or aimed wrong).  It sounds only while moving (the phone's speed) at the warnings' speed gate (alert_ok).
      * The absence clock face_gone_s: a counted frame out of view adds its dt (the first of a run at most
      * timing.single_sample_s - a slow device cannot time a gap from one frame - also after a stream gap or a frame
      * that cannot be judged).  While it is under quality.face_drain_below_s (1 s) and face_lost_s, each return frame
@@ -800,10 +801,10 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
         /* FACE_LOST and the slump escalation go by the clock as it stands (held on a frame that cannot be judged),
          * so the logged events follow the sound when the car starts moving in a picture too dark to judge */
         if (c->face_lost_armed && c->face_gone_s >= cfg->quality.face_lost_s &&
-            (!c->face_lost_logged || (moving && !c->face_lost_logged_audible))) {
+            (!c->face_lost_logged || (nf_sound && !c->face_lost_logged_audible))) {
             c->face_lost_logged = 1;
-            c->face_lost_logged_audible = c->face_lost_logged_audible || moving;
-            dms_ev_push(ev, DMS_EV_FACE_LOST, t, t - c->face_gone_s, c->face_gone_s, "", moving, 0);
+            c->face_lost_logged_audible = c->face_lost_logged_audible || nf_sound;
+            dms_ev_push(ev, DMS_EV_FACE_LOST, t, t - c->face_gone_s, c->face_gone_s, "", nf_sound, 0);
         }
         if (c->slump && moving && c->face_lost_armed && !c->slump_logged && c->face_gone_s >= cfg->quality.slump_escalate_s) {
             /* a slump out of view at speed: the no-response critical, as D4 after a warning would give */
@@ -826,7 +827,7 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     int eyes_open = quality != DMS_Q_LOST && !eye_closed;
     dms_alert_out_t ao;
     dms_alerts_update(&c->al, cfg, t, dt, ev, forward_ok, eyes_open, warmup, ready, c->absent_moving ? 0.0 : c->absent_s,
-                      quality != DMS_Q_LOST, no_face, moving, c->absent_s, ctx, &ao);
+                      quality != DMS_Q_LOST, no_face, nf_sound, c->absent_s, ctx, &ao);
     out->sound = ao.sound;
     out->chime = ao.chime;
     out->critical_level = ao.critical_level;

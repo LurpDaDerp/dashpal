@@ -725,31 +725,70 @@ class TestNoFace(unittest.TestCase):
         self.assertTrue(all(o.sound == SOUND_NONE for o in outs if o.t < f[1].t))
 
     def test_speed_drop(self):
-        """A 2-s dip under 10 km/h keeps the sound; a 6-s dip stops it 3 s in, and it starts again once a steady 60
-        (one value) has held 6 s after the dip (the start hold, past the 5-s restart quiet); exactly 10.0 km/h is
-        moving."""
+        """A 1.5-s dip to 5 km/h keeps the sound (the warnings' gate closes only after 2 s below 15 km/h); a 6-s dip
+        stops it 2 s in (the gate, before the moving latch's 3-s stop), and it starts again once a steady 60 (one
+        value) has held 6 s after the dip (the latch's start hold, past the 5-s restart quiet); 14.9 km/h stops it 2 s
+        in."""
         _, outs = run(ps.build_no_face_speed_drop().frames)
         f = events(outs, "FACE_LOST")
         self.assertEqual(len(f), 1)
         self.assertTrue(f[0].audible)
+        self.assertAlmostEqual(f[0].t, 78.9, delta=0.15)
         t0 = 75.0
         starts, stops = self.starts(outs), self.stops(outs)
         self.assertEqual(len(starts), 2)
         self.assertEqual(len(stops), 2)
-        dip = t0 + 8 + 2 + 6                       # the 6-s dip begins
-        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < dip + 2.9))
-        self.assertAlmostEqual(stops[0] - dip, 3.0, delta=0.15)
+        dip = t0 + 8 + 1.5 + 6                     # the 6-s dip begins
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if f[0].t <= o.t < dip + 1.85))
+        self.assertAlmostEqual(stops[0] - dip, 2.0, delta=0.15)
         self.assertGreaterEqual(starts[1] - stops[0], 5.0 - 1e-6)
         self.assertAlmostEqual(starts[1] - (dip + 6.0), 6.0, delta=0.15)
-        exact = t0 + 8 + 2 + 6 + 6 + 8              # 10.0 km/h from here
-        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if starts[1] <= o.t < exact + 6.0))
-        self.assertAlmostEqual(stops[1] - (exact + 6.0), 1.0, delta=0.15)   # the face back for 1 s
+        slow = t0 + 8 + 1.5 + 6 + 6 + 8             # 14.9 km/h from here
+        self.assertTrue(all(o.sound == SOUND_NO_FACE for o in outs if starts[1] <= o.t < slow + 1.85))
+        self.assertAlmostEqual(stops[1] - slow, 2.0, delta=0.15)
 
-    def test_speed_jitter_at_the_threshold(self):
+    def test_speed_jitter_at_the_moving_threshold(self):
+        """The speed alternating 11 / 9 km/h through a 30-s absence: below the warnings' gate, so FACE_LOST is silent
+        and nothing sounds."""
         _, outs = run(ps.build_no_face_flap().frames)
-        self.assertEqual(len(self.starts(outs)), 1)
+        self.assertEqual([e.audible for e in events(outs, "FACE_LOST")], [False])
+        self.assertTrue(all(o.sound != SOUND_NO_FACE for o in outs))
+
+    def test_speed_jitter_at_the_alert_gate(self):
+        """The speed alternating 16 / 14 km/h through a 30-s absence: below 15 km/h never lasts 2 s, so the alert
+        sounds from FACE_LOST until 1 s after the face is back."""
+        _, outs = run(ps.build_no_face_flap_alert_gate().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual([e.audible for e in f], [True])
+        self.assertAlmostEqual(f[0].t, 78.9, delta=0.15)
+        self.assertEqual(self.starts(outs), [f[0].t])
         self.assertEqual(len(self.stops(outs)), 1)
         self.assertAlmostEqual(self.stops(outs)[0] - (75.0 + 30.0), 1.0, delta=0.15)
+
+    def test_no_face_waits_for_20_kmh(self):
+        """Moving at 12 km/h (the latch on, below the warnings' gate): FACE_LOST silent; at 25 km/h a second, audible
+        FACE_LOST on the first frame and the sound from it until 1 s after the face is back."""
+        _, outs = run(ps.build_no_face_slow_then_faster().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual([e.audible for e in f], [False, True])
+        self.assertAlmostEqual(f[0].t, 88.9, delta=0.15)
+        self.assertAlmostEqual(f[1].t, 95.0, delta=1e-6)
+        self.assertEqual(self.starts(outs), [f[1].t])
+        self.assertEqual(len(self.stops(outs)), 1)
+        self.assertAlmostEqual(self.stops(outs)[0] - (75.0 + 10.0 + 20.0), 1.0, delta=0.15)
+        self.assertTrue(all(o.sound != SOUND_NO_FACE for o in outs if o.t < f[1].t))
+
+    def test_no_face_from_a_stop_starts_at_20_kmh(self):
+        """From a known stop the speed rises to 19.9 km/h (the latch on after its 6-s hold) and then to exactly 20.0:
+        the alert starts on the first 20.0 frame."""
+        _, outs = run(ps.build_no_face_rise_to_20().frames)
+        f = events(outs, "FACE_LOST")
+        self.assertEqual([e.audible for e in f], [False, True])
+        at20 = 75.0 + 10.0 + 6.0 + 8.0
+        self.assertAlmostEqual(f[1].t, at20, delta=1e-6)
+        self.assertEqual(self.starts(outs), [f[1].t])
+        self.assertAlmostEqual(self.stops(outs)[0] - (at20 + 4.0), 1.0, delta=0.15)
+        self.assertTrue(all(o.sound != SOUND_NO_FACE for o in outs if o.t < at20))
 
     def test_single_frames_without_a_speed(self):
         """Single frames without a speed while moving keep the sound; 4 s without one stop it 3 s in; a steady 60
@@ -995,7 +1034,7 @@ class TestNoFaceAbsence(unittest.TestCase):
                 prev = x.t
             for cfg in (None, ps.drain_cfg()):
                 with self.subTest(calibrated=calibrated, drain=cfg is not None):
-                    _, outs = run(s.frames, cfg)
+                    _, outs = run(s.frames, ps._driver_cfg(calibrated, cfg))
                     inview = [o for o in outs if o.t >= t0 and o.quality != "LOST" and o.t < want]
                     self.assertTrue(inview and all(o.quality == "HEAD_ONLY" for o in inview))
                     self.assertEqual(outs[-1].ready, calibrated)
@@ -1010,7 +1049,7 @@ class TestNoFaceAbsence(unittest.TestCase):
         for calibrated in (True, False):
             with self.subTest(calibrated=calibrated):
                 s = ps.build_no_face_profile_return(calibrated)
-                _, outs = run(s.frames)
+                _, outs = run(s.frames, s.cfg)
                 back = max(x.t for x in s.frames if not x.face) + 0.1
                 f = events(outs, "FACE_LOST")
                 self.assertEqual(len(f), 1)
@@ -1090,7 +1129,7 @@ class TestNoFaceAbsence(unittest.TestCase):
         for calibrated in (False, True):
             with self.subTest(calibrated=calibrated):
                 s = ps.build_sunglasses_return(calibrated)
-                _, outs = run(s.frames)
+                _, outs = run(s.frames, s.cfg)
                 self.assertTrue(all(o.quality in ("HEAD_ONLY", "LOST") for o in outs if o.t > (75.0 if calibrated else 10.0)))
                 back = max(x.t for x in s.frames if not x.face) + 0.1
                 f = events(outs, "FACE_LOST")
@@ -1183,7 +1222,7 @@ class TestNoFaceSlump(unittest.TestCase):
         for eyes in ("closed", "unreadable"):
             with self.subTest(eyes=eyes):
                 s = ps.build_slump_bobbing(eyes, False)
-                _, outs = run(s.frames)
+                _, outs = run(s.frames, s.cfg)
                 self.assertFalse(outs[-1].ready)
                 f = events(outs, "FACE_LOST")
                 self.assertEqual(len(f), 1)
@@ -1235,12 +1274,13 @@ class TestNoFaceSlump(unittest.TestCase):
 
 class TestNoFaceMoving(unittest.TestCase):
     """ "Moving" for the no-face rule starts once a known 10 km/h or more has held 3 s with three different readings,
-    or 6 s whatever the readings; a GPS spike of one or two fixes while stopped never starts it."""
+    or 6 s whatever the readings; a GPS spike of one or two fixes while stopped never starts it; and its sound needs
+    20 km/h (alert_ok)."""
 
     SPIKE_AT = 75.0 + 10.0 + 6.0          # the speed segments start here (6 s into the stopped absence)
 
     def test_spikes_of_one_or_two_fixes_stay_silent(self):
-        for segs in ([(12.0, 1.0)], [(12.0, 2.9)], [(12.0, 1.0), (14.0, 1.7)]):
+        for segs in ([(22.0, 1.0)], [(22.0, 2.9)], [(22.0, 1.0), (24.0, 1.7)]):
             with self.subTest(segs=segs):
                 _, outs = run(ps.build_stopped_spike(segs).frames)
                 f = events(outs, "FACE_LOST")
@@ -1248,8 +1288,8 @@ class TestNoFaceMoving(unittest.TestCase):
                 self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
 
     def test_three_readings_over_3_s_or_one_held_6_s_start_it(self):
-        for segs, after in (([(12.0, 1.0), (14.0, 1.0), (16.0, 1.5)], 3.0), ([(12.0, 7.0)], 6.0),
-                            ([(10.0, 1.0), (12.0, 1.0), (15.0, 1.0), (18.0, 1.0), (21.0, 4.0)], 3.0)):
+        for segs, after in (([(22.0, 1.0), (24.0, 1.0), (26.0, 1.5)], 3.0), ([(22.0, 7.0)], 6.0),
+                            ([(10.0, 1.0), (12.0, 1.0), (15.0, 1.0), (18.0, 1.0), (21.0, 4.0)], 4.0)):
             with self.subTest(segs=segs):
                 _, outs = run(ps.build_stopped_spike(segs).frames)
                 f = events(outs, "FACE_LOST")
@@ -1257,17 +1297,25 @@ class TestNoFaceMoving(unittest.TestCase):
                 self.assertAlmostEqual(f[1].t - self.SPIKE_AT, after, delta=1e-6)
                 self.assertEqual(TestNoFace.starts(outs), [f[1].t])
 
+    def test_moving_below_20_kmh_stays_silent(self):
+        """Three readings over 3 s, or one held 7 s, at 12-16 km/h: moving, but below the warnings' gate."""
+        for segs in ([(12.0, 1.0), (14.0, 1.0), (16.0, 1.5)], [(12.0, 7.0)]):
+            with self.subTest(segs=segs):
+                _, outs = run(ps.build_stopped_spike(segs).frames)
+                self.assertEqual([e.audible for e in events(outs, "FACE_LOST")], [False])
+                self.assertTrue(all(o.sound != SOUND_NO_FACE for o in outs))
+
     def test_jitter_around_10_kmh_never_starts_it(self):
         _, outs = run(ps.build_move_hold_flap().frames)
         self.assertEqual([e.audible for e in events(outs, "FACE_LOST")], [False])
         self.assertTrue(all(o.sound == SOUND_NONE for o in outs))
 
     def test_a_zero_hold_with_one_reading_starts_on_the_first_frame(self):
-        """no_face_move_hold_s 0 and no_face_move_readings 1: the first known 10 km/h starts it."""
+        """no_face_move_hold_s 0 and no_face_move_readings 1: the first known 20 km/h starts it."""
         cfg = DmsConfig()
         cfg.alerts.no_face_move_hold_s = 0.0
         cfg.alerts.no_face_move_readings = 1.0
-        _, outs = run(ps.build_stopped_spike([(12.0, 1.0)]).frames, cfg)
+        _, outs = run(ps.build_stopped_spike([(22.0, 1.0)]).frames, cfg)
         f = events(outs, "FACE_LOST")
         self.assertEqual([e.audible for e in f], [False, True])
         self.assertAlmostEqual(f[1].t, self.SPIKE_AT, delta=1e-9)

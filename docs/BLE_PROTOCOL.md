@@ -39,7 +39,8 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   deadline and quiet time above.
 - **The no-face alert sounds only through a live phone.** The dashcam raises it only while the phone
   reports the car moving (STATE `speed_valid` at 10 km/h or more for 3 s with three different readings,
-  or for 6 s, until below 10 km/h for 3 s or no speed for 3 s), and it plays it only while a phone is live (the primary link, its last STATE
+  or for 6 s, until below 10 km/h for 3 s or no speed for 3 s) at 20 km/h or more (until below 15 km/h
+  for 2 s), and it plays it only while a phone is live (the primary link, its last STATE
   within its TTL). With no phone, or one whose STATEs stopped, it is silent on both outputs; a phone
   that is live but cannot play hands it to the buzzer like any other alert.
   Advisories (tier 1, one-shots) stay phone-only while the phone acknowledges them.
@@ -453,7 +454,7 @@ Type `0x09` is never used.
   | 3 | wake | a critical alert (SOUND_CRITICAL, SOUND_DROWSY_CRITICAL) |
   | 4 | phone | phone use (SOUND_UNSAFE, SOUND_UNSAFE_ONCE, or a chime caused by PHONE_PATTERN / PHONE_HANDHELD) |
   | 5 | chime | any other audible advisory one-shot |
-  | 6 | no_face | the no-face alert: the driver's face out of view while the phone reports the car moving (FACE_LOST; buzzer SOUND_NO_FACE, two beeps every 5 s). Continuous, tier 2, silent on both outputs while no phone is live |
+  | 6 | no_face | the no-face alert: the driver's face out of view while the phone reports the car moving at 20 km/h or more (FACE_LOST; buzzer SOUND_NO_FACE, two beeps every 5 s). Continuous, tier 2, silent on both outputs while no phone is live |
 
   A phone treats a `sound` it does not know as the chime (level 1, every 2.5 s). An app that
   predates sound 6 therefore plays the no-face alert as a continuous chime and, because it is

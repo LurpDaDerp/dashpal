@@ -133,7 +133,8 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
         for (int i = 0; i < n; ++i)
             if (ev->ev[i].tier == tier) voice(a, cfg, &ev->ev[i], t, warmup, ready, in_view, out);
 
-    /* the hand-over: when the no-face sound is wanted, it replaces a pending D4 and the distraction warning */
+    /* the hand-over: when the no-face sound is wanted (moving, at the warnings' speed gate), it replaces a pending D4
+     * and the distraction warning */
     if (no_face && nf_moving) {
         a->distraction_warning = 0;
         a->d4_deadline = NAN;
@@ -204,8 +205,8 @@ void dms_alerts_update(dms_alerts_t *a, const dms_config_t *cfg, double t, doubl
                        ctx->alert_ok, 0, warmup, ready, in_view, out);
     }
 
-    /* the no-face sound: wanted while the face is out of view and the car moving; once stopped, quiet for
-     * no_face_restart_s (a sound already on is never held on by this) */
+    /* the no-face sound: wanted while the face is out of view and the car moving at the warnings' speed gate; once
+     * stopped, quiet for no_face_restart_s (a sound already on is never held on by this) */
     int want = no_face && nf_moving;
     if (want && !a->nf_on && t < a->nf_quiet_until) want = 0;
     if (a->nf_on && !want) a->nf_quiet_until = t + A_.no_face_restart_s;

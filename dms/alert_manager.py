@@ -19,7 +19,7 @@ Three Tier-2 distraction warnings in 10 min give one Tier-1 line instead of loud
 No face (the engine's no-face rule): the no-face sound (SOUND_NO_FACE, two beeps every 5 s) plays while
 the armed absence clock is at 4 s (the face counted out of view, see DmsCore) and the car is "moving" by the
 phone's speed (a known 10 km/h or more held 3 s with three readings or 6 s, ended by a known stop or 3 s without a
-speed); once stopped it starts again no sooner than
+speed) at the warnings' speed gate (alert_ok: from 20 km/h, off below 15 km/h for 2 s); once stopped it starts again no sooner than
 ``alerts.no_face_restart_s``.  No tier-1 or tier-2 alert starts while the face is out of view except the
 no-face alert (FACE_LOST): the others are logged with ``audible`` off; tier 3 is never muted by this.
 While the face is out of view D4 holds (it fires on the face's return if the gaze is still off the
@@ -61,7 +61,7 @@ class AlertView:
     in_view: bool = True      # the driver's face in view on this frame (quality != LOST)
     no_face: bool = False     # the armed no-face rule: the absence clock >= quality.face_lost_s (held through an
                               # unconfirmed return and through frames too dark or too bright to judge)
-    nf_moving: bool = False   # "moving" for the no-face rule (the phone's known speed; see DmsCore)
+    nf_moving: bool = False   # "moving" for the no-face rule (the phone's known speed; see DmsCore) and at the warnings' speed gate
     absent_s: float = 0.0     # the face gone this long, whatever the speed meanwhile (0: face in view)
 
 
@@ -238,8 +238,8 @@ class AlertManager:
             extra.append(e)
             self._voice(e, t, ctx, view, out)
 
-        # the no-face sound: wanted while the face is out of view and the car moving; once stopped, quiet for
-        # no_face_restart_s (a sound already on is never held on by this)
+        # the no-face sound: wanted while the face is out of view and the car moving at the warnings' speed gate; once
+        # stopped, quiet for no_face_restart_s (a sound already on is never held on by this)
         want = view.no_face and view.nf_moving
         if want and not self.nf_on and t < self.nf_quiet_until:
             want = False

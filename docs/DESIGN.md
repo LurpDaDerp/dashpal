@@ -35,11 +35,11 @@ source reports, 6 s at 20-50 km/h; mirror / cluster grace 1.5 s; far lateral 1.2
 shoulder grace; a LONG_GLANCE within 15 s of the last one that sounded (and a VATS within 30 s of
 it) is logged without sound but still arms D4; a distraction warning sounds at most 10 s; D4 5 s
 after the warning, cancelled only by a return of ≥ 2 s; FACE_LOST at 4 s of the face out of view,
-and the no-face alert (two beeps every 5 s) only while the phone reports the car moving; a critical
+and the no-face alert (two beeps every 5 s) only while the phone reports the car moving at 20 km/h or more; a critical
 stands down (logged) after the face has been gone 30 s unless a known speed ≥ 10 km/h was seen meanwhile;
 FATIGUE_EARLY, REPEATED_DISTRACTION and MONITORING_LIMITED are logged, never sounded; the
 detection-ready sound is off by default; with a known speed the advisories and warnings need
-20 km/h (off after 2 s below 15), critical alerts sound at any speed, a known stop (< 10 km/h for 3 s) ends a running distraction
+20 km/h (off after 2 s below 15), the no-face alert also needs 20 km/h, critical alerts sound at any speed, a known stop (< 10 km/h for 3 s) ends a running distraction
 warning and a pending D4, and a parked start calibrates on the drive.  On LBW the camera-only
 policy raises 1.06 audible alerts per hour (§8).
 
@@ -379,7 +379,8 @@ head carries most of a large gaze shift).
     about 4 s, so neither starts it; a real pull-away changes the speed every fix and counts about 3 s after it
     first reaches 10 km/h, a steady value (a phone reconnecting at a cruise) after 6 s.  The stop holds keep GPS
     jitter at 10 km/h and single frames without a speed from restarting the alert; after a real stop the alert
-    can play one more burst.
+    can play one more burst.  The sound and FACE_LOST's `audible` also need `alert_ok` (20 km/h, off below 15 km/h
+    for 2 s), so the alert stays silent while the car moves slowly; the slump escalation needs only the latch.
   - *Armed* (kept until the engine resets; FACE_LOST and stream gaps do not clear it): the face
     in view `quality.face_lost_arm_s` = 5 s in a row, or the car moving
     `quality.face_unseen_arm_s` = 30 s in total (a face never seen: the camera aimed wrong).  No
@@ -644,9 +645,10 @@ unresponsive, F3 `no_return_critical`, the speed context (alert hysteresis, the 
 a parked look at known 0 sounding only the criticals and everything camera-only, a link drop at a stop then the
 camera-only fallback, a stop during a warning, the critical stand-down at known 0 and camera only,
 none at known 80 even when the speed becomes unknown, the parked start and a closure in it sounding SLEEP), the no-face rule (silent
-with no speed or parked, the sound at a known 60-80 km/h until the face has been back 1 s, a 2-s dip
-under 10 km/h kept and a 6-s one stopping it at 3 s with the 5-s restart quiet, exactly 10 km/h
-moving, jitter at 9 / 11 km/h and single frames without a speed never restarting it, 3 s without a
+with no speed or parked, the sound at a known 60-80 km/h until the face has been back 1 s, a 1.5-s dip
+kept and a 6-s one stopping it at 2 s with the 5-s restart quiet, 14.9 km/h stopping it, silent below
+20 km/h while moving, exactly 20 km/h sounding, jitter at 14 / 16 km/h kept and at 9 / 11 km/h silent,
+single frames without a speed never restarting it, 3 s without a
 speed stopping it, flicker as one absence, a face never seen armed by 30 s of moving, a glance
 warning handed over, D4 held through a loss and firing on the return, the slump escalation at 9 s
 and none without a speed or for a turn aside, a microsleep's critical kept out of view, fatigue
