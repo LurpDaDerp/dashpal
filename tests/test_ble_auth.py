@@ -1190,8 +1190,11 @@ class Vectors(Base):
         tool = Path(__file__).resolve().parents[1] / "tools/make_auth_vectors.py"
         r = subprocess.run([sys.executable, str(tool), "--check"], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        top = list(json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8")))
-        self.assertEqual(top[-1], "v2")                                 # appended last: the file is append-only
+        data = json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(data)[-2:], ["v2", "v3"])                 # v3 appended last: the file is append-only
+        import hashlib
+        canon = json.dumps(data["v2"], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.assertEqual(hashlib.sha256(canon).hexdigest(), "59fa278ea76d21e008062f6fe819fa40c5a8c7f7a57ad0e9079e730744873d52")   # v2 frozen
 
     def test_code_and_link(self):
         L = lib()
@@ -1371,6 +1374,60 @@ class Vectors(Base):
                 got = cam.rx(1, h(v["wire"]))
                 outcome = "bad" if got == E_BAD else "replay" if got == E_REPLAY else "ok" if got > 0 else str(got)
                 self.assertEqual(outcome, v["expect"])
+
+
+V3 = json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8")).get("v3")
+
+
+class V3Phone(unittest.TestCase):
+    """the v3 section from the phone's side (tests/dp_phone.py alone): the pairing's key confirmation, the replacement proof,
+    the session that follows, the VIEW records reassembled and opened in direction 3"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if dp is None or V3 is None:
+            raise unittest.SkipTest("no cryptography package or no v3 section")
+
+    def test_pairing_and_session(self):
+        p = V3["pair"]
+        ph = dp.Phone(Rng(1), id_p=h(p["id_p"]))
+        req = h(p["pair_open"])
+        self.assertEqual((len(req), req[0], req[1], req[34:66].hex()), (82, 0x12, 2, p["A"]))
+        fin = ph.open_fin(dp.Pairing(req, h(p["a"]), b"", h(p["mac"]), h(p["nc"]), h(p["id_p"])), h(p["pair_resp"]))
+        self.assertEqual((fin.hex(), ph.k_pair.hex()), (p["pair_fin"], p["K_pair"]))
+        bad = bytearray(h(p["pair_resp"]))
+        bad[-1] ^= 1                                                   # a changed answer fails the key confirmation
+        self.assertIsNone(dp.Phone(Rng(1)).open_fin(dp.Pairing(req, h(p["a"]), b"", h(p["mac"]), h(p["nc"]), h(p["id_p"])), bytes(bad)))
+        r = p["replace"]
+        self.assertEqual(dp.replace_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), h(r["id_p"])).hex(), r["prev_proof"])
+        self.assertEqual(h(r["pair_open"])[10:18].hex(), r["prev_id"])
+        with self.assertRaises(ValueError):
+            dp.x25519(h(p["b"]), h(p["bad_key"]["A"]))
+        s = V3["session_after_pair"]
+        self.assertEqual(s["K_pair"], p["K_pair"])
+        k = dp.session_keys(h(s["K_pair"]), h(s["mac"]), h(s["id_p"]), h(s["np"]), h(s["nd"]))
+        self.assertEqual((k["k_dp"].hex(), k["k_pd"].hex()), (s["k_dp"], s["k_pd"]))
+        self.assertEqual(dp.bid(h(s["K_pair"]), h(s["mac"]), h(s["nc"])).hex(), s["bid"])
+
+    def test_view(self):
+        k_dp = h(V3["session_after_pair"]["k_dp"])
+        for c in V3["view"]["chunks"]:
+            with self.subTest(c["desc"]):
+                a = dp.ViewAssembler()
+                for r in c["records"]:
+                    self.assertLessEqual(len(h(r)) + 23, c["mtu"])
+                    a.put(h(r))
+                self.assertEqual(a.images, [(c["frame"], h(c["jpeg"]))])
+                self.assertEqual(h(c["jpeg"]), dp.jpeg_gen(c["jpeg_len"], c["frame"]))
+        s = dp.Sealer(k_dp, bytes(16))
+        for v in V3["view"]["sealed"]:
+            self.assertEqual(s.open_view(h(v["wire"])), h(v["record"]))
+            self.assertEqual(dp.seal(k_dp, 3, v["ctr"], h(v["record"])).hex(), v["wire"])
+        for v in V3["view"]["sealed_invalid"]:
+            s = dp.Sealer(k_dp, bytes(16))
+            for c in v.get("accepted", []):
+                self.assertTrue(s.view_win.accept(c))
+            self.assertEqual(s.open_view(h(v["wire"])) if v["expect"] != "ok" else "ok", v["expect"])
 
 
 class Property(Base):
