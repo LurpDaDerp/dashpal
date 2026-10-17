@@ -307,9 +307,9 @@ already passed when the window closes ends the connection at the link's next tic
   trailing bytes** (it does not enforce the 20-byte maximum). Everything else is dropped and
   counted, never a crash. A receiver checks, in this order:
   1. length < 2: rejected `short`;
-  2. the type is not a known type of this direction (dashcam-to-phone types are `0x01`-`0x08`,
-     phone-to-dashcam types `0x81`-`0x86`; ADD_PHONE `0x88` is handled before the codec, section
-     3.2): rejected `type`;
+  2. the type is not a known type of this direction (dashcam-to-phone types are `0x01`-`0x08` and
+     `0x0a`-`0x0c`, phone-to-dashcam types `0x81`-`0x86`; ADD_PHONE `0x88` is handled before the
+     codec, section 3.2): rejected `type`;
   3. version byte other than 1: rejected `version`;
   4. length < the type's v1 length: rejected `short`.
 - Field validity (for example a COMMAND `op` the firmware does not know) is the receiver's logic,
@@ -327,6 +327,11 @@ already passed when the window closes ends the connection at the link's next tic
 | `0x06` | ALERT_FALLBACK | `alert_id u16, cause u8` | 5 |
 | `0x07` | TIME_ECHO | `req_id u16, uptime_ms u32` | 8 |
 | `0x08` | PAIRED | `bond_count u8` | 3 |
+| `0x0a` | AIM | `seq u8, score u8, hint u8, flags u8, iod u8, yaw i8, pitch i8` | 9 |
+| `0x0b` | VIEW_STATE | `on u8, reason u8, left_s u16` | 6 |
+| `0x0c` | SETUP_RESULT | `op u8, code u8, bond_count u8` | 5 |
+
+Type `0x09` is never used.
 
 - `boot_id`: a random non-zero u32 drawn at every boot (hardware RNG). Never a counter: a merged-image
   flash erases NVS. The phone only compares it for equality.

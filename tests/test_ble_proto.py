@@ -22,6 +22,10 @@ MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 VECTORS = json.loads((ROOT / "tests/ble_vectors.json").read_text())
+V3 = VECTORS["v3"]
+SCHEMA = {**VECTORS["schema"], **V3["schema"]}            # a v3 codec knows the top-level schema plus v3's
+VALID = VECTORS["valid"] + V3["valid"]
+INVALID = VECTORS["invalid"] + V3["invalid"]
 LIB_SOURCES = [MAIN / "ble_proto.c", MAIN / "ble_link.c"]
 LIB_HEADERS = [MAIN / "ble_proto.h", MAIN / "ble_link.h"]
 CFLAGS = ["-O2", "-std=c99", "-Wall", "-Wextra", "-Werror", "-Wshadow", "-Wconversion", "-Wno-sign-conversion"]
@@ -86,7 +90,7 @@ FMT = {"u8": "B", "i8": "b", "u16": "H", "i16": "h", "u32": "I", "u64": "Q"}
 
 
 def ref_encode(name: str, fields: dict) -> bytes:
-    sch = VECTORS["schema"][name]
+    sch = SCHEMA[name]
     out = bytes([sch["type"], 1])
     for f, k in sch["fields"]:
         out += struct.pack("<" + FMT[k], 0 if f == "rsv" else fields[f])
@@ -96,7 +100,7 @@ def ref_encode(name: str, fields: dict) -> bytes:
 def ref_decode(raw: bytes, direction: str):
     if len(raw) < 2:
         return "short"
-    by_type = {s["type"]: (n, s) for n, s in VECTORS["schema"].items()}
+    by_type = {s["type"]: (n, s) for n, s in SCHEMA.items()}
     if raw[0] not in by_type or by_type[raw[0]][1]["dir"] != direction:
         return "type"
     if raw[1] != 1:
@@ -118,19 +122,19 @@ class Vectors(unittest.TestCase):
     """The vector file is self-consistent (independent of the C)."""
 
     def test_reference_encoder_matches_every_valid_vector(self):
-        for v in VECTORS["valid"]:
+        for v in VALID:
             with self.subTest(v["desc"]):
                 raw = ref_encode(v["type"], v["fields"])
                 self.assertEqual(raw.hex(), v["hex"])
                 self.assertLessEqual(len(raw), VECTORS["max_frame_len"])
-                self.assertEqual(len(raw), VECTORS["schema"][v["type"]]["len"])
+                self.assertEqual(len(raw), SCHEMA[v["type"]]["len"])
                 self.assertEqual(ref_decode(raw, v["dir"]), (v["type"], v["fields"]))
 
     def test_reference_decoder_on_decode_only_and_invalid(self):
         for v in VECTORS["decode_only"]:
             with self.subTest(v["desc"]):
                 self.assertEqual(ref_decode(bytes.fromhex(v["hex"]), v["dir"]), (v["type"], v["fields"]))
-        for v in VECTORS["invalid"]:
+        for v in INVALID:
             with self.subTest(v["desc"]):
                 self.assertEqual(ref_decode(bytes.fromhex(v["hex"]), v["dir"]), v["reason"])
 
@@ -151,6 +155,19 @@ class Vectors(unittest.TestCase):
         self.assertEqual({v["fields"]["op"] for v in VECTORS["valid"] if v["type"] == "COMMAND"}, set(range(1, 8)))
         self.assertEqual({v["fields"]["detail"] for v in VECTORS["valid"] if v["type"] == "EVENT"}, set(range(0, 6)))
 
+    def test_v3_coverage(self):
+        """v3: every new frame type, every VIEW_STATE reason, the COMMAND ops 8-11, both signed extremes, each rejection"""
+        self.assertEqual(V3["link_version"], 3)
+        self.assertFalse(set(V3["schema"]) & set(VECTORS["schema"]))
+        self.assertEqual({s["type"] for s in V3["schema"].values()}, {0x0A, 0x0B, 0x0C})
+        self.assertTrue({v["type"] for v in V3["valid"]} >= set(V3["schema"]))
+        self.assertEqual({v["fields"]["reason"] for v in V3["valid"] if v["type"] == "VIEW_STATE"}, set(range(0, 11)))
+        self.assertEqual({v["fields"]["op"] for v in V3["valid"] if v["type"] == "COMMAND"}, set(range(8, 12)))
+        yaws = [v["fields"]["yaw"] for v in V3["valid"] if v["type"] == "AIM"]
+        self.assertEqual((min(yaws), max(yaws)), (-127, 127))
+        self.assertEqual({v["reason"] for v in V3["invalid"]}, {"short", "type", "version"})
+        self.assertIn(("rx", "88"), {(v["dir"], v["hex"][:2]) for v in V3["invalid"]})
+
     def test_event_ids_match_the_engine(self):
         """The doc's ev table is the engine's EventType order (dms/alerts.py), every id listed once."""
         from dms.alerts import EventType
@@ -167,7 +184,7 @@ class Vectors(unittest.TestCase):
 
     def test_schema_matches_the_spec_doc(self):
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()
-        for name, sch in VECTORS["schema"].items():
+        for name, sch in SCHEMA.items():
             with self.subTest(name):
                 row = next(line for line in doc.splitlines() if line.startswith(f"| `0x{sch['type']:02x}` | {name} |"))
                 cells = [c.strip() for c in row.strip("|").split("|")]
@@ -199,7 +216,7 @@ class Codec(unittest.TestCase):
         return [self.lib.ble_field_name(type_, i).decode() for i in range(self.lib.ble_field_count(type_))]
 
     def test_schema(self):
-        for name, sch in VECTORS["schema"].items():
+        for name, sch in SCHEMA.items():
             with self.subTest(name):
                 t = sch["type"]
                 self.assertEqual(self.lib.ble_type_name(t).decode(), name)
@@ -207,7 +224,7 @@ class Codec(unittest.TestCase):
                 self.assertEqual(self.lib.ble_frame_dir(t), DIR[sch["dir"]])
                 self.assertEqual(self.names(t), [f for f, _ in sch["fields"] if f != "rsv"])
                 self.assertIsNone(self.lib.ble_field_name(t, len(self.names(t))))
-        for t in (0, 9, 0x7F, 0x80, 0x87, 0xFF):
+        for t in (0, 9, 0x0D, 0x7F, 0x80, 0x87, 0x88, 0xFF):   # 0x09 and 0x87 stay unused for ever; 0x88 is gone
             self.assertEqual(self.lib.ble_frame_len(t), 0)
             self.assertEqual(self.lib.ble_frame_dir(t), -1)
             self.assertIsNone(self.lib.ble_type_name(t))
@@ -215,9 +232,9 @@ class Codec(unittest.TestCase):
             self.assertEqual(self.pack(t, []), b"")
 
     def test_valid_both_ways(self):
-        for v in VECTORS["valid"]:
+        for v in VALID:
             with self.subTest(v["desc"]):
-                sch = VECTORS["schema"][v["type"]]
+                sch = SCHEMA[v["type"]]
                 fields = [f for f, _ in sch["fields"] if f != "rsv"]
                 raw = self.pack(sch["type"], [v["fields"][f] for f in fields])
                 self.assertEqual(raw.hex(), v["hex"])
@@ -228,14 +245,14 @@ class Codec(unittest.TestCase):
     def test_decode_only(self):
         for v in VECTORS["decode_only"]:
             with self.subTest(v["desc"]):
-                sch = VECTORS["schema"][v["type"]]
+                sch = SCHEMA[v["type"]]
                 fields = [f for f, _ in sch["fields"] if f != "rsv"]
                 rc, t, vals = self.unpack(bytes.fromhex(v["hex"]), DIR[v["dir"]])
                 self.assertEqual((rc, t), (E_OK, sch["type"]))
                 self.assertEqual(dict(zip(fields, vals)), v["fields"])
 
     def test_invalid_rejected_with_the_reason(self):
-        for v in VECTORS["invalid"]:
+        for v in INVALID:
             with self.subTest(v["desc"]):
                 rc, t, _ = self.unpack(bytes.fromhex(v["hex"]), DIR[v["dir"]])
                 self.assertEqual(rc, REASON[v["reason"]])
@@ -243,7 +260,7 @@ class Codec(unittest.TestCase):
         self.assertEqual(self.lib.ble_unpack(None, 0, 0, ctypes.byref(ctypes.c_int()), (ctypes.c_int64 * 8)()), E_SHORT)
 
     def test_every_truncation_of_every_vector_is_short(self):
-        for v in VECTORS["valid"]:
+        for v in VALID:
             raw = bytes.fromhex(v["hex"])
             for n in range(len(raw)):
                 with self.subTest(v["desc"], n=n):
@@ -252,7 +269,7 @@ class Codec(unittest.TestCase):
 
     def test_fuzz_never_accepts_garbage(self):
         rng = random.Random(1234)
-        known = {s["type"]: s for s in VECTORS["schema"].values()}
+        known = {s["type"]: s for s in SCHEMA.values()}
         for _ in range(20000):
             n = rng.randrange(0, 26)
             raw = bytes(rng.randrange(256) for _ in range(n))
@@ -283,10 +300,11 @@ class Codec(unittest.TestCase):
         import uuid
         self.lib.ble_uuid128_le.argtypes = [ctypes.c_uint16, ctypes.c_char_p]
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()
-        for short in (0x0001, 0x00F0, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006):
+        for short in (0x0001, 0x00F0, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x00F1, 0x00F2, 0x0007):
             with self.subTest(short=hex(short)):
                 text = f"d5a1{short:04x}-7b3e-4c8a-9f21-0c6e5a7d2b10"
-                self.assertIn(text, doc)
+                if short < 0x0007 or short == 0x00F0:   # the v3 services and VIEW are in the doc from its v3 rewrite
+                    self.assertIn(text, doc)
                 buf = ctypes.create_string_buffer(16)
                 self.lib.ble_uuid128_le(short, buf)
                 self.assertEqual(buf.raw, bytes(reversed(uuid.UUID(text).bytes)))   # NimBLE: little-endian

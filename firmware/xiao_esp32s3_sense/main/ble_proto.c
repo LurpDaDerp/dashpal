@@ -30,6 +30,9 @@ static const field_t F_ALERT_STOP[] = {{"alert_id", F_U16}, {"reason", F_U8}};
 static const field_t F_ALERT_FALLBACK[] = {{"alert_id", F_U16}, {"cause", F_U8}};
 static const field_t F_TIME_ECHO[] = {{"req_id", F_U16}, {"uptime_ms", F_U32}};
 static const field_t F_PAIRED[] = {{"bond_count", F_U8}};
+static const field_t F_AIM[] = {{"seq", F_U8}, {"score", F_U8}, {"hint", F_U8}, {"flags", F_U8}, {"iod", F_U8}, {"yaw", F_I8}, {"pitch", F_I8}};
+static const field_t F_VIEW_STATE[] = {{"on", F_U8}, {"reason", F_U8}, {"left_s", F_U16}};
+static const field_t F_SETUP_RESULT[] = {{"op", F_U8}, {"code", F_U8}, {"bond_count", F_U8}};
 static const field_t F_STATE[] = {{"flags", F_U8}, {"ttl_ds", F_U8}, {"speed_cms", F_U16}, {"local_min", F_U16}, {"boot_id", F_U32},
                                   {"ack_seq", F_U32}};
 static const field_t F_ACK[] = {{"boot_id", F_U32}, {"ack_seq", F_U32}};
@@ -47,6 +50,9 @@ static const frame_t FRAMES[] = {
     {BLE_ALERT_FALLBACK, "ALERT_FALLBACK", F_ALERT_FALLBACK, N(F_ALERT_FALLBACK)},
     {BLE_TIME_ECHO, "TIME_ECHO", F_TIME_ECHO, N(F_TIME_ECHO)},
     {BLE_PAIRED, "PAIRED", F_PAIRED, N(F_PAIRED)},
+    {BLE_AIM, "AIM", F_AIM, N(F_AIM)},
+    {BLE_VIEW_STATE, "VIEW_STATE", F_VIEW_STATE, N(F_VIEW_STATE)},
+    {BLE_SETUP_RESULT, "SETUP_RESULT", F_SETUP_RESULT, N(F_SETUP_RESULT)},
     {BLE_STATE, "STATE", F_STATE, N(F_STATE)},
     {BLE_ACK, "ACK", F_ACK, N(F_ACK)},
     {BLE_ALERT_ACK, "ALERT_ACK", F_ALERT_ACK, N(F_ALERT_ACK)},

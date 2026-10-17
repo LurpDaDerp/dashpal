@@ -35,9 +35,11 @@ extern "C" {
 
 /* AUTH (docs/BLE_PROTOCOL.md section 2.2).  Writes: [type][2][...]; the read value is one record. */
 #define BLE_AUTH_VERSION 2
-enum { BLE_AUTH_PAIR_REQ = 0x10, BLE_AUTH_PAIR_FIN = 0x11, BLE_AUTH_SESSION_REQ = 0x20, BLE_AUTH_SESSION_FIN = 0x21 };
+enum { BLE_AUTH_PAIR_REQ = 0x10, BLE_AUTH_PAIR_FIN = 0x11, BLE_AUTH_PAIR_OPEN = 0x12, BLE_AUTH_SESSION_REQ = 0x20,
+       BLE_AUTH_SESSION_FIN = 0x21 };
 enum { BLE_AUTH_REC_PENDING = 0x00, BLE_AUTH_REC_PAIR_RESP = 0x90, BLE_AUTH_REC_SESSION_RESP = 0xA0, BLE_AUTH_REC_RESULT = 0xE0 };
 #define BLE_AUTH_PAIR_REQ_LEN 98
+#define BLE_AUTH_PAIR_OPEN_LEN 82
 #define BLE_AUTH_PAIR_FIN_LEN 18
 #define BLE_AUTH_SESSION_REQ_LEN 26
 #define BLE_AUTH_SESSION_FIN_LEN 18
@@ -56,17 +58,22 @@ enum {
     BLE_AUTH_R_ID_IN_USE = 0x07,      /* id_p zero or already stored */
     BLE_AUTH_R_STORE_FAILED = 0x08,   /* the records could not be persisted */
     BLE_AUTH_R_MTU = 0x09,            /* link MTU below BLE_SEAL_MIN_MTU */
+    BLE_AUTH_R_BAD_KEY = 0x0A,        /* PAIR_OPEN: the phone's key refused (a low-order point, an all-zero shared secret) */
+    BLE_AUTH_R_EXPIRED = 0x0B,        /* SETUP_RESULT: the setup hold ran out with the phone connected */
 };
 
 /* GATT UUIDs: d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10 (docs/BLE_PROTOCOL.md section 2).  The 16 bytes in
  * the little-endian order NimBLE's BLE_UUID128_INIT takes (the big-endian text reversed), xxxx = hi lo. */
 #define BLE_UUID_SVC 0x0001        /* the DashPal service: advertised while the pairing window is closed */
-#define BLE_UUID_PAIRING 0x00f0    /* the pairing service (no characteristics): advertised while it is open */
+#define BLE_UUID_PAIRING 0x00f0    /* pairing service "new" (no characteristics): window open, no phone paired, nobody setting up */
+#define BLE_UUID_PAIRING_SETUP 0x00f1   /* pairing service "setup": a setup claim or setup hold is live */
+#define BLE_UUID_PAIRING_OPEN 0x00f2    /* pairing service "open": window open, phones paired, nobody setting up */
 #define BLE_UUID_INFO 0x0002
 #define BLE_UUID_IDENTIFY 0x0003
 #define BLE_UUID_TX 0x0004
 #define BLE_UUID_RX 0x0005
-#define BLE_UUID_AUTH 0x0006       /* the pairing and session handshakes (link v2) */
+#define BLE_UUID_AUTH 0x0006       /* the pairing and session handshakes */
+#define BLE_UUID_VIEW 0x0007       /* the aiming stream (notify only), the last characteristic */
 #define BLE_DASHPAL_UUID_BYTES(short_id)                                                                       \
     0x10, 0x2b, 0x7d, 0x5a, 0x6e, 0x0c, 0x21, 0x9f, 0x8a, 0x4c, 0x3e, 0x7b, (uint8_t)((short_id) & 0xff), \
         (uint8_t)((short_id) >> 8), 0xa1, 0xd5
@@ -83,6 +90,10 @@ enum {
     BLE_ALERT_FALLBACK = 0x06,
     BLE_TIME_ECHO = 0x07,
     BLE_PAIRED = 0x08,
+    /* 0x09 stays unused */
+    BLE_AIM = 0x0A,
+    BLE_VIEW_STATE = 0x0B,
+    BLE_SETUP_RESULT = 0x0C,
     BLE_STATE = 0x81,
     BLE_ACK = 0x82,
     BLE_ALERT_ACK = 0x83,
@@ -100,6 +111,9 @@ enum { BF_STOP_ALERT_ID, BF_STOP_REASON };
 enum { BF_FALLBACK_ALERT_ID, BF_FALLBACK_CAUSE };
 enum { BF_ECHO_REQ_ID, BF_ECHO_UPTIME_MS };
 enum { BF_PAIRED_BOND_COUNT };
+enum { BF_AIM_SEQ, BF_AIM_SCORE, BF_AIM_HINT, BF_AIM_FLAGS, BF_AIM_IOD, BF_AIM_YAW, BF_AIM_PITCH };
+enum { BF_VIEW_STATE_ON, BF_VIEW_STATE_REASON, BF_VIEW_STATE_LEFT_S };
+enum { BF_SETUP_RESULT_OP, BF_SETUP_RESULT_CODE, BF_SETUP_RESULT_BOND_COUNT };
 enum { BF_STATE_FLAGS, BF_STATE_TTL_DS, BF_STATE_SPEED_CMS, BF_STATE_LOCAL_MIN, BF_STATE_BOOT_ID, BF_STATE_ACK_SEQ };
 enum { BF_ACK_BOOT_ID, BF_ACK_ACK_SEQ };
 enum { BF_ALERT_ACK_ID, BF_ALERT_ACK_OUTCOME };
