@@ -232,7 +232,7 @@ void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn);
  * authorized 1: its first session completed (SESSION_FIN verified): it may be primary, get frames and send commands; a
  * setup claim it held is used up.  authorized 0: its session is gone: no frames, nothing routed to it, its queue cleared. */
 void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int authorized);
-/* PAIR_REQ on an authenticated link: the session is dropped first (authorized 0) and the link is a setup link again */
+/* PAIR_OPEN on an authenticated link: the session is dropped first (authorized 0) and the link is a setup link again */
 void ble_link_drop_session(ble_link_t *L, uint32_t now, uint16_t conn);
 /* A re-handshake completed on an authenticated link: not synced until its next COMMAND 7 (its queue is cleared, alerts
  * routed to it fall back with cause 3) */

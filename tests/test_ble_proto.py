@@ -303,8 +303,7 @@ class Codec(unittest.TestCase):
         for short in (0x0001, 0x00F0, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x00F1, 0x00F2, 0x0007):
             with self.subTest(short=hex(short)):
                 text = f"d5a1{short:04x}-7b3e-4c8a-9f21-0c6e5a7d2b10"
-                if short < 0x0007 or short == 0x00F0:   # the v3 services and VIEW are in the doc from its v3 rewrite
-                    self.assertIn(text, doc)
+                self.assertIn(text, doc)
                 buf = ctypes.create_string_buffer(16)
                 self.lib.ble_uuid128_le(short, buf)
                 self.assertEqual(buf.raw, bytes(reversed(uuid.UUID(text).bytes)))   # NimBLE: little-endian

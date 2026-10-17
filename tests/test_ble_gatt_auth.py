@@ -230,7 +230,7 @@ class Console(unittest.TestCase):
         self.assertIn('"ble [pair|unpair|on|off|selftest]"', texts["serial_io.h"])
 
     def test_the_readmes_name_the_release_images_version(self):
-        """while firmware/release/ holds an older build than the source, both READMEs say which and that link v2 cannot use it"""
+        """while firmware/release/ holds an older build than the source, both READMEs say which and that a link v3 app cannot use it"""
         rel = set(re.findall(rb"dms-core (3\.\d+)", (ROOT / "firmware/release/dms_xiao_esp32s3_sense.bin").read_bytes()))
         self.assertEqual(len(rel), 1)
         rel_v = rel.pop().decode()
@@ -241,7 +241,7 @@ class Console(unittest.TestCase):
             with self.subTest(doc=doc):
                 text = re.sub(r"\s+", " ", (ROOT / doc).read_text(encoding="utf-8"))
                 self.assertIn(f"firmware {rel_v}", text)
-                self.assertIn("speaks link v2 cannot connect", text)
+                self.assertIn("speaks link v3 cannot connect", text)
 
     def test_version_is_3_5(self):
         self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 5\b")

@@ -596,7 +596,7 @@ class Docs(unittest.TestCase):
         for o in set(re.findall(r'printf\("([A-Z]+)[ \\]', src)):         # every line the simulator prints is in a table
             self.assertRegex(table + outputs, rf"`{o}[` ]", o)
         setup = re.sub(r"\s+", " ", doc[doc.index("Setup (a new phone"):doc.index("## 5. Dashcam behaviour")])
-        self.assertIn("R_NOT_NOW to a PAIR_REQ", setup)
+        self.assertIn("R_NOT_NOW to a PAIR_OPEN", setup)
         self.assertIn("At most 2 such retries per setup connection", setup)
         self.assertIn("A retry never extends the claim", setup)
 

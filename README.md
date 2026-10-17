@@ -24,10 +24,11 @@ speed-dependent budgets (3.5 s at ≥ 50 km/h, 6 s at 20–50 km/h), the speed g
 20 km/h until below 15 km/h for 2 s; critical alerts at any speed, stopped included, except a
 microsleep, which sounds with the warnings) and the night factor.  The app scores DashPal events
 only at 10 mph (16.09 km/h) or more, so an alarm below 16 km/h, at a stop included, costs no points.
-A phone pairs by scanning the board's own pairing code (a QR label under the mount, burned into
-eFuse once by `ble keygen confirm` or `tools/provision_dashpal.py`); every connection proves the
-pairing on both sides and every message is encrypted and authenticated (AES-128-GCM, X25519 at
-pairing), with no Bluetooth bonding.  Protocol: [`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md).
+A phone pairs with one tap while the board's pairing window is open (X25519 with key confirmation,
+no code); the board keeps the new phone only in memory until the app's setup finishes, and a cancelled
+setup leaves it pairable again.  Every connection proves the pairing on both sides and every message
+is encrypted and authenticated (AES-128-GCM), with no Bluetooth bonding.  Protocol:
+[`docs/BLE_PROTOCOL.md`](docs/BLE_PROTOCOL.md).
 
 ```
 camera → face + 478 landmarks → gaze network + head / eye / mouth features
@@ -45,13 +46,13 @@ local time come only from a linked phone.
 **→ Hardware installation and flashing: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md).**
 Only the Sense board with its camera and USB power/data cable are needed. Models, settings, logs
 and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`;
-it is firmware 3.3 (Bluetooth link v1, with Bluetooth bonding) until 3.4 passes its hardware gate
+it is firmware 3.3 (Bluetooth link v1, with Bluetooth bonding) until 3.5 passes its hardware gate
 ([`docs/HARDWARE_VALIDATION.md`](docs/HARDWARE_VALIDATION.md) section 1), and a RoadWise app that
-speaks link v2 cannot connect to it. To run 3.4 now, build and flash it from source (board README
+speaks link v3 cannot connect to it. To run 3.5 now, build and flash it from source (board README
 section 11).
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
-**Frame rate (firmware 3.4): about 20 frames per second with a face tracked, estimated and not
+**Frame rate (firmware 3.5): about 20 frames per second with a face tracked, estimated and not
 measured on the board** (projected from the last board measurement and host timings of 3.3's crop
 split, gaze network on every 2nd frame and image-statistics loop; the camera's 20.8 fps is the
 ceiling).  **Measured on the board (firmware 3.2): 16.9–17.9 frames per second** (mean 17.5)
