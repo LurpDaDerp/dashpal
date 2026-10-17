@@ -865,6 +865,11 @@ Input (numbers decimal unless named hex):
 | `HOLDQ` | answered `HOLD <conn>\|- <source> <left_s>`: the setup hold's link (`-` while its phone is away), the window source it was taken in (`boot`, `button`, `console`, `command`) and the seconds left of its 10 minutes; `HOLD - none 0` with no hold |
 | `PHONES` | answered `PHONES <n> <id hex>...` |
 | `BLOCK <conn> 0\|1` | 1: notifies to that phone fail (as with ENOMEM) until `BLOCK <conn> 0` |
+| `AIMF <score> <hint> <flags> <iod> <yaw> <pitch>` | the engine's aim result for the next frame (the AIM frame's fields, section 3.1; `seq` is the simulator's frame counter): sent to the streaming phone at once when the face came or went, else on the next `T` 200 ms after the last AIM |
+| `VIEWF <len>` | the back end offers a frame (4-8192): when the stream wants one, the encoder hands back the stand-in JPEG of `len` bytes (`ff d8`, then `(i*31 + frame*7) & 0xff` for `i = 2 .. len-3`, then `ff d9`, `frame` the number the image gets); over 6144 bytes it is dropped; nothing when no image is wanted |
+| `CAM 0\|1` | the camera stops / starts delivering frames to the engine (gate camera) |
+| `VIEWQ` | answered `VIEWS <on> <conn\|-> <unacked> <images> <left_s>`: the aiming stream on, its phone, images not yet acknowledged, images sent, `left_s` as VIEW_STATE has it |
+| `VIEWBLOCK <conn> 0\|1` | 1: `VIEW` notifies to that phone fail (as with ENOMEM; TX unaffected) until `VIEWBLOCK <conn> 0`; a refused record is offered again with the next VIEW counter |
 | `CTXQ` | print the engine context |
 | `Q` | quit |
 
@@ -874,6 +879,9 @@ Output:
 |---|---|
 | `BOOT <boot_id hex>` | the first line |
 | `TX <conn> <sealed hex> <frame hex>` | a frame notified to that phone, sealed (as on the air) and in clear |
+| `VX <conn> <sealed hex> <record hex>` | a `VIEW` notification to that phone (section 3.4), sealed in direction 3 and in clear; printed after the input line's `TX` lines, once no TX frame waits for that phone |
+| `VIEW <conn> on` / `VIEW <conn> off <reason>` | the aiming stream started / stopped (`reason` as VIEW_STATE's, section 3.5; also when its phone is gone) |
+| `LED aim 1\|0` | the status LED's aiming pattern (dash-dot) on / off, with the stream |
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
 | `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify); never a one-shot or the identify sound while the requested continuous sound is tier 3, gated or not |
 | `STOP` | the buzzer's continuous sound is no longer audible |

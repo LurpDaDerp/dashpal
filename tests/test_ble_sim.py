@@ -578,6 +578,125 @@ class Routing(Base):
         self.assertEqual(s.send("AR 1"), ["AR 1 00"])
 
 
+SETUP_STATE = frame("STATE", flags=0, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=0, ack_seq=0)
+AIM_ON, AIM_OFF, AIM_QUERY = (frame("COMMAND", op=10, arg=a) for a in (1, 0, 2))
+V3 = __import__("json").loads((Path(__file__).resolve().parents[1] / "tests/ble_vectors.json").read_text())["v3"]
+
+
+def vack(fr: int) -> bytes:
+    return frame("COMMAND", op=11, arg=fr)
+
+
+class Aiming(Base):
+    """the setup's aiming stream through the line protocol: VIEW / LED aim as it starts and stops, VX records reassembled
+    byte for byte against v3.view.chunks and opened in direction 3, the 2 credits from VIEWQ, AIMF to AIM, the refusals
+    (moving, a drive, Add another phone's window, the camera), VIEWBLOCK and the stop at the commit"""
+
+    def held(self, mtu: int = 247, seed: int = 60, src: str | None = None):
+        s = self.sim()
+        s.send("T 1000")
+        if src:
+            s.send(src)
+        s.send(f"C 1 {mtu}")
+        ph = phone(seed, False)
+        s.setup(1, ph, commit=False)
+        s.rx(1, SETUP_STATE)
+        return s, ph
+
+    def records(self, s: Sim, out: list[str], ph, c: int = 1) -> list[bytes]:
+        recs = []
+        for ln in out:
+            parts = ln.split()
+            if parts[0] == "VX" and int(parts[1]) == c:
+                wire, rec = bytes.fromhex(parts[2]), bytes.fromhex(parts[3])
+                self.assertEqual(ph.sealer.open_view(wire), rec)                 # sealed in direction 3, its own window
+                recs.append(rec)
+        return recs
+
+    def views(self, s: Sim, out: list[str], c: int = 1) -> list[tuple[int, int]]:
+        return [(f["on"], f["reason"]) for n, f in s.tx(out, c) if n == "VIEW_STATE"]
+
+    def test_start_records_and_the_vectors(self):
+        for v in V3["view"]["chunks"]:
+            s, ph = self.held(mtu=v["mtu"])
+            out = s.rx(1, AIM_ON)
+            self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 on", "LED aim 1"])
+            self.assertEqual(self.views(s, out), [(1, 0)])
+            t = 1000
+            for fr in range(1, v["frame"]):                                     # number the stream up to the vector's frame
+                t += 250
+                s.send(f"T {t}", "VIEWF 40")
+                s.rx(1, vack(fr))
+                if fr % 8 == 0:
+                    s.rx(1, SETUP_STATE)                                         # the keepalive
+            t += 250
+            out = s.send(f"T {t}", f"VIEWF {v['jpeg_len']}")
+            recs = self.records(s, out, ph)
+            self.assertEqual(recs, [bytes.fromhex(r) for r in v["records"]], v["desc"])
+            asm = dp.ViewAssembler()
+            for r in recs:
+                asm.put(r)
+            self.assertEqual(asm.images, [(v["frame"], dp.jpeg_gen(v["jpeg_len"], v["frame"]))])
+
+    def test_credits_aim_and_block(self):
+        s, ph = self.held()
+        s.rx(1, AIM_ON)
+        out = s.send("VIEWF 2900", "T 1250", "VIEWF 2900", "T 1500", "VIEWF 2900")
+        self.assertEqual(len(self.records(s, out, ph)), 2 * len(dp.view_records(dp.jpeg_gen(2900, 1), 1, 247)))
+        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 1 1 2 2 599"])   # 2 credits: no third
+        s.rx(1, vack(1))
+        out = s.send("T 1750", "VIEWF 100")
+        self.assertEqual([r[2] for r in self.records(s, out, ph)], [3])
+        out = s.send("AIMF 93 0 7 52 -5 3")
+        aims = [f for n, f in s.tx(out, 1) if n == "AIM"]
+        self.assertEqual([(f["score"], f["hint"], f["flags"], f["iod"], f["yaw"], f["pitch"]) for f in aims], [(93, 0, 7, 52, -5, 3)])
+        self.assertEqual(s.send("AIMF 93 0 7 52 -5 300"), ["ERR aimf"])
+        s.rx(1, vack(2))
+        s.rx(1, vack(3))
+        out = s.send("VIEWBLOCK 1 1", "T 2000", "VIEWF 1000")
+        self.assertEqual(self.records(s, out, ph), [])                          # VIEW refused: nothing printed ...
+        out = s.send("VIEWBLOCK 1 0", "T 2010")
+        recs = self.records(s, out, ph)                                          # ... and offered again, newly sealed
+        self.assertEqual(recs, dp.view_records(dp.jpeg_gen(1000, 4), 4, 247))
+
+    def test_refusals_and_stops(self):
+        s, ph = self.held()
+        s.rx(1, AIM_ON)
+        moving = frame("STATE", flags=0x08, ttl_ds=30, speed_cms=139, local_min=0xFFFF, boot_id=0, ack_seq=0)
+        out = s.rx(1, moving)
+        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 off 2", "LED aim 0"])
+        self.assertEqual(self.views(s, out), [(0, 2)])
+        out = s.rx(1, frame("STATE", flags=0x04, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=0, ack_seq=0)) + s.rx(1, AIM_ON)
+        self.assertEqual(self.views(s, out), [(0, 3)])                          # a drive open
+        s.rx(1, SETUP_STATE)
+        out = s.send("CAM 0") + s.rx(1, AIM_ON)
+        self.assertEqual(self.views(s, out), [(0, 6)])
+        out = s.send("CAM 1") + s.rx(1, AIM_QUERY)
+        self.assertEqual(self.views(s, out), [(1, 0)])
+        out = s.rx(1, AIM_ON) + s.send("T 4100")                                 # no STATE for 3 s: the keepalive
+        self.assertIn("VIEW 1 off 8", out)
+        s.rx(1, SETUP_STATE)
+        s.rx(1, AIM_ON)
+        out = s.rx(1, DONE)                                                      # the commit ends the picture first
+        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 off 9", "LED aim 0"])
+        self.assertEqual([n for n, f in s.tx(out, 1) if n in ("VIEW_STATE", "SETUP_RESULT")], ["VIEW_STATE", "SETUP_RESULT"])
+        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 0 - 0 0 0"])
+
+    def test_add_another_phone_never_streams(self):
+        s = self.sim()
+        a = phone(61, False)
+        s.send("T 1000", "C 1")
+        s.setup(1, a)                                                            # the first phone, committed
+        s.rx(1, frame("COMMAND", op=3, arg=0))                                   # Add another phone
+        s.send("C 2")
+        b = phone(62, False)
+        s.setup(2, b, commit=False)
+        s.rx(2, SETUP_STATE)
+        out = s.rx(2, AIM_ON)
+        self.assertEqual(self.views(s, out, 2), [(0, 1)])
+        self.assertFalse([x for x in out if x.startswith("VIEW ")])
+
+
 class Docs(unittest.TestCase):
     """docs/BLE_PROTOCOL.md: every input line the simulator takes is in section 9's table, and section 4 bounds the phone's
     retries after a pairing the dashcam failed to compute (PAIRFAIL drives them)"""
@@ -589,7 +708,7 @@ class Docs(unittest.TestCase):
         sim = doc[doc.index("## 9. Host simulator"):]
         table = sim[sim.index("Input ("):sim.index("Output:")]
         cmds = re.findall(r'strcmp\(cmd, "([A-Z0-9]+)"\)', src)
-        self.assertTrue({"PAIRFAIL", "PRESS5", "PRESS10", "FACE", "HOLDQ"} <= set(cmds))
+        self.assertTrue({"PAIRFAIL", "PRESS5", "PRESS10", "FACE", "HOLDQ", "AIMF", "VIEWF", "CAM", "VIEWQ", "VIEWBLOCK"} <= set(cmds))
         for c in cmds:
             self.assertRegex(table, rf"\| `{c}[` ]", c)
         outputs = sim[sim.index("Output:"):]

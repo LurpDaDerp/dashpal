@@ -98,6 +98,7 @@ typedef struct {
 
 typedef struct {
     uint8_t on, frame, encoding, img_ready, img_started, aim_new, aim_sent, last_face, have_capture;
+    uint8_t last_stop;      /* the reason of the last stop (BLE_VIEW_R_*) */
     uint16_t conn, mtu;
     uint32_t acct_ms, used_ms, gen, last_capture_ms, encode_ms, last_aim_ms, token, enc_token;
     uint8_t *img;           /* the caller's image buffer (PSRAM on the device), at least BLE_VIEW_MAX_JPEG bytes */

@@ -117,6 +117,7 @@ int ble_view_stop(ble_view_t *V, uint32_t now, int reason)
     if (V->img) memset(V->img, 0, V->img_cap);   /* nothing of the picture stays */
     V->st.stops++;
     if (reason >= 0 && reason < BLE_VIEW_R_COUNT) V->st.ended[reason]++;
+    V->last_stop = (uint8_t)(reason >= 0 && reason < BLE_VIEW_R_COUNT ? reason : BLE_VIEW_R_OK);
     return 1;
 }
 

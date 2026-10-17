@@ -9,7 +9,9 @@
  * is INFO; every TX frame is printed sealed and in clear, every RX frame must be sealed.  A pairing computes at once (the
  * device's worker, run inside the write; PAIRFAIL makes the next ones fail as the dashcam's own internal error), and the
  * window's key pair is precomputed after every command that leaves one wanted.  The button's gestures are PRESS5 / PRESS10,
- * the engine's tracked face FACE; the setup hold and the advertised service are printed as they change (HOLD, ADV). */
+ * the engine's tracked face FACE; the setup hold and the advertised service are printed as they change (HOLD, ADV).  The
+ * aiming stream gets the engine's aim results from AIMF and the encoder's images from VIEWF (the stand-in JPEG); its VIEW
+ * notifications print as VX after every TX frame waiting for that phone, its start and stop as VIEW and LED aim. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>
@@ -47,6 +49,9 @@ static const char *const TERM_TXT[] = {"auth", "seal", "proof", "key", "claim", 
 static const char *const UNDO_TXT[] = {"-", "cancel", "expired", "max", "window", "wipe"};
 static const char *const SRC_TXT[] = {"none", "boot", "button", "console", "command"};
 static uint8_t hold_id[8];                      /* the provisional phone, from its PAIRED line */
+static uint8_t view_buf[BLE_VIEW_MAX_JPEG];     /* the aiming stream's image buffer (PSRAM on the device) */
+static unsigned view_blocked;                   /* bit per conn handle (< 32): VIEW notifies fail */
+static unsigned aim_seq;                        /* the camera frame counter the AIM frames carry */
 
 /* the requested continuous sound is critical (tier 3), gated or not: alerts.c sounds no one-shot and no identify sound
  * on the buzzer then (alerts_play_once drops the one-shot, the identify system sound is skipped) */
@@ -89,7 +94,10 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         hex_out(hold_id, 8);
         printf(" %s\n", arg >= BLE_UNDO_CANCEL && arg <= BLE_UNDO_WIPE ? UNDO_TXT[arg] : "-");
         break;
-    case BLE_DO_VIEW: break;   /* the aiming stream: the simulator gives the link core no view buffer */
+    case BLE_DO_VIEW:   /* the aiming stream started / stopped: the status LED's dash-dot follows it */
+        if (arg) printf("VIEW %u on\nLED aim 1\n", (unsigned)conn);
+        else printf("VIEW %u off %u\nLED aim 0\n", (unsigned)conn, (unsigned)ble_link_view(L)->last_stop);
+        break;
     }
 }
 
@@ -189,6 +197,29 @@ static void deferred(void)
     }
 }
 
+/* the aiming stream's records, after every TX frame waiting for their phone (all of them; the device: 6 a round) */
+static void flush_view(void)
+{
+    ble_view_t *V = ble_link_view(L);
+    for (;;) {
+        uint8_t rec[BLE_VIEW_REC_MAX], wire[BLE_VIEW_REC_MAX + 20];
+        uint16_t conn = 0;
+        const int vc = ble_view_conn(V);
+        if (vc < 0 || ble_link_tx_pending(L, (uint16_t)vc)) return;
+        const int n = ble_view_next(V, now_ms, rec, sizeof rec, &conn);
+        if (n <= 0) return;
+        const int m = ble_auth_seal_view(A, now_ms, conn, rec, (size_t)n, wire, sizeof wire);
+        const int ok = m > 0 && !(conn < 32 && (view_blocked >> conn & 1u));
+        ble_view_sent(V, now_ms, ok);
+        if (!ok) return;   /* offered again later, sealed with the next counter */
+        printf("VX %u ", (unsigned)conn);
+        hex_out(wire, (size_t)m);
+        printf(" ");
+        hex_out(rec, (size_t)n);
+        printf("\n");
+    }
+}
+
 static void flush_tx(void)
 {
     ble_tx_t tx;
@@ -216,6 +247,7 @@ static void flush_tx(void)
         hex_out(tx.buf, tx.len);
         printf("\n");
     }
+    flush_view();
     report_buzzer();
 }
 
@@ -255,10 +287,12 @@ static int handle(char *line)
         if (k < 1 || !conn_ok(a) || (k == 2 && (b < 23 || b > 517))) { printf("ERR connect\n"); return 0; }
         mtu_of[a] = (uint16_t)(k == 2 ? b : 247);
         ble_link_on_connect(L, now_ms, (uint16_t)a);
+        ble_link_set_mtu(L, now_ms, (uint16_t)a, mtu_of[a]);
         ble_auth_on_connect(A, now_ms, (uint16_t)a);
     } else if (!strcmp(cmd, "MTU")) {
         if (sscanf(line, "MTU %ld %ld", &a, &b) != 2 || !conn_ok(a) || b < 23 || b > 517) { printf("ERR mtu\n"); return 0; }
         mtu_of[a] = (uint16_t)b;
+        ble_link_set_mtu(L, now_ms, (uint16_t)a, mtu_of[a]);
     } else if (!strcmp(cmd, "D")) {
         if (sscanf(line, "D %ld", &a) != 1 || !conn_ok(a)) { printf("ERR disconnect\n"); return 0; }
         ble_auth_on_disconnect(A, (uint16_t)a);
@@ -363,6 +397,41 @@ static int handle(char *line)
         if (sscanf(line, "BLOCK %ld %ld", &a, &b) != 2 || a < 0 || a > 31) { printf("ERR block\n"); return 0; }
         if (b) blocked |= 1u << a;
         else blocked &= ~(1u << a);
+    } else if (!strcmp(cmd, "AIMF")) {   /* the engine's aim result for the next frame (the AIM frame's fields) */
+        if (sscanf(line, "AIMF %ld %ld %ld %ld %ld %ld", &a, &b, &c, &d, &e, &f) != 6 || a < 0 || a > 255 || b < 0 || b > 255 ||
+            c < 0 || c > 255 || d < 0 || d > 255 || e < -128 || e > 127 || f < -128 || f > 127) {
+            printf("ERR aimf\n");
+            return 0;
+        }
+        const ble_view_aim_t r = {(uint8_t)(aim_seq++ & 0xffu), (uint8_t)a, (uint8_t)b, (uint8_t)c, (uint8_t)d, (int8_t)e, (int8_t)f};
+        ble_link_view_aim(L, now_ms, &r);
+    } else if (!strcmp(cmd, "VIEWF")) {   /* the back end offers a frame: when one is wanted, the encoder's JPEG of len bytes */
+        if (sscanf(line, "VIEWF %ld", &a) != 1 || a < 4 || a > 8192) { printf("ERR viewf\n"); return 0; }
+        ble_view_t *V = ble_link_view(L);
+        const uint32_t tok = ble_view_begin_frame(V, now_ms);
+        if (tok) {
+            static uint8_t jpeg[8192];
+            const unsigned fr = V->frame == 255 ? 1u : V->frame + 1u;   /* the number this image gets */
+            jpeg[0] = 0xff;
+            jpeg[1] = 0xd8;
+            for (long i = 2; i < a - 2; ++i) jpeg[i] = (uint8_t)(((unsigned long)i * 31u + fr * 7u) & 0xffu);
+            jpeg[a - 2] = 0xff;
+            jpeg[a - 1] = 0xd9;
+            ble_view_put_image(V, now_ms, tok, jpeg, (size_t)a);   /* over 6144 bytes: dropped, as the encoder's overflow */
+        }
+    } else if (!strcmp(cmd, "CAM")) {   /* the camera delivering frames to the engine (gate camera) */
+        if (sscanf(line, "CAM %ld", &a) != 1) { printf("ERR cam\n"); return 0; }
+        ble_link_view_device(L, now_ms, a != 0, 0, 1);
+    } else if (!strcmp(cmd, "VIEWQ")) {
+        ble_view_info_t vi;
+        ble_link_view_info(L, now_ms, &vi);
+        printf("VIEWS %d ", vi.on);
+        if (vi.conn < 0) printf("- "); else printf("%d ", vi.conn);
+        printf("%u %u %u\n", vi.unacked, (unsigned)ble_link_view(L)->st.images, (unsigned)vi.left_s);
+    } else if (!strcmp(cmd, "VIEWBLOCK")) {
+        if (sscanf(line, "VIEWBLOCK %ld %ld", &a, &b) != 2 || a < 0 || a > 31) { printf("ERR viewblock\n"); return 0; }
+        if (b) view_blocked |= 1u << a;
+        else view_blocked &= ~(1u << a);
     } else if (!strcmp(cmd, "CTXQ")) {
         double sp, lm;
         ble_link_context(L, now_ms, &sp, &lm);
@@ -427,6 +496,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     printf("BOOT %08x\n", (unsigned)cfg.boot_id);
     ble_link_init(L, &cfg, on_do, NULL, 0);
+    ble_link_set_view_buffer(L, view_buf, sizeof view_buf);
     ac.rand = rand_fill;
     ac.notify = on_auth;
     ac.post_job = post_job;
