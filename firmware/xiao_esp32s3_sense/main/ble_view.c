@@ -1,6 +1,7 @@
 /* The setup's aiming stream (ble_view.h, docs/BLE_PROTOCOL.md sections 3.4 and 3.5).  Pure C99. */
 #include "ble_view.h"
 
+#include <math.h>
 #include <string.h>
 
 static int elapsed(uint32_t now, uint32_t t, uint32_t ms) { return (uint32_t)(now - t) >= ms; }
@@ -286,6 +287,18 @@ int ble_view_quality(int q, size_t len, int overflow)
     else if (len > BLE_VIEW_JPEG_TARGET) q -= 8;
     else if (len < BLE_VIEW_JPEG_TARGET * 6u / 10u) q += 4;
     return q < BLE_VIEW_Q_MIN ? BLE_VIEW_Q_MIN : q > BLE_VIEW_Q_MAX ? BLE_VIEW_Q_MAX : q;
+}
+
+uint8_t ble_view_score_byte(double score, double good_score)
+{
+    double p = score > 0.0 ? floor(100.0 * score) : 0.0;   /* NaN: 0 */
+    const double g = ceil(100.0 * good_score - 1e-9);      /* the lowest byte that reads good */
+    if (score >= good_score) {
+        if (p < g) p = g;
+    } else if (p >= g) {
+        p = g - 1.0;
+    }
+    return (uint8_t)(p < 0.0 ? 0.0 : p > 100.0 ? 100.0 : p);
 }
 
 int ble_view_downscale(const uint8_t *rgb565_be, int w, int h, uint8_t *gray)

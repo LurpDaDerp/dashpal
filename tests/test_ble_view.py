@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import random
 import unittest
 from pathlib import Path
@@ -66,6 +67,8 @@ def vlib():
         L.ble_view_quality.restype = ctypes.c_int
         L.ble_view_downscale.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int, P]
         L.ble_view_downscale.restype = ctypes.c_int
+        L.ble_view_score_byte.argtypes = [ctypes.c_double, ctypes.c_double]
+        L.ble_view_score_byte.restype = ctypes.c_uint8
         _BOUND = True
     return L
 
@@ -604,6 +607,25 @@ class Pure(unittest.TestCase):
         self.assertEqual(q(40, 100, 1), 25)
         self.assertEqual(q(16, 7000, 0), 15)
         self.assertEqual(q(58, 100, 0), 60)
+
+    def test_score_byte_agrees_with_the_good_flag(self):
+        b = vlib().ble_view_score_byte
+        self.assertEqual(b(0.896, 0.90), 89)                                  # not good: below 90, never rounded up to it
+        self.assertEqual(b(0.8999999, 0.90), 89)
+        self.assertEqual(b(0.90, 0.90), 90)
+        self.assertEqual(b(0.934, 0.90), 93)
+        self.assertEqual(b(1.0, 0.90), 100)
+        self.assertEqual(b(0.0, 0.90), 0)
+        self.assertEqual(b(float("nan"), 0.90), 0)
+        self.assertEqual(b(1.5, 0.90), 100)
+        rng = random.Random(11)
+        for g in (0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.99):
+            good_byte = math.ceil(round(100 * g, 6))
+            near = [g, math.nextafter(g, 0.0), math.nextafter(g, 1.0), g - 0.004, g + 0.004]
+            for s in near + [rng.random() for _ in range(2000)]:
+                byte = b(s, g)
+                self.assertEqual(byte >= good_byte, s >= g, (s, g, byte))
+                self.assertLessEqual(abs(byte - 100 * s), 1.0)
 
     def test_downscale(self):
         rng = random.Random(7)

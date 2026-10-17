@@ -476,10 +476,12 @@ Type `0x09` is never used.
   result code (section 2.2), `bond_count` the phones stored after it. The dashcam also sends
   SETUP_RESULT(9, R_EXPIRED) unasked to the setup hold's connection when the hold's 10 minutes run out.
 - AIM and VIEW_STATE carry the setup's aiming stream (section 3.5), only to the connection that streams or asks.
-  AIM: `seq` the camera frame counter mod 256; `score` round(100 x the aim score), 0-100 (a receiver
-  clamps anything above 100 to 100); `hint` what limits the score (section 3.5; a receiver shows
-  generic text for a value it does not know); `flags` bit 0 a face, bit 1 the face fully in the frame,
-  bit 2 a good aim (`score` at or above `aim.good_score`), bits 3-7 0; `iod` round(500 x the
+  AIM: `seq` the camera frame counter mod 256; `score` floor(100 x the aim score), 0-100, never
+  rounded up to the good mark: it is ceil(100 x `aim.good_score`) (90) or more exactly when bit 2 is
+  set and `hint` is 0 (a receiver clamps anything above 100 to 100); `hint` what limits the score
+  (section 3.5; a receiver shows generic text for a value it does not know); `flags` bit 0 a face,
+  bit 1 the face fully in the frame, bit 2 a good aim (the aim score at or above `aim.good_score`),
+  bits 3-7 0; `iod` round(500 x the
   outer-eye-corner distance in frame widths), saturating at 255; `yaw`, `pitch` the head pose against
   the camera in degrees, rounded and clamped to +-127, 0 with no face.
   VIEW_STATE: `on` 1 on (or still on, or for a query: would start), 0 stopped or refused; `reason`

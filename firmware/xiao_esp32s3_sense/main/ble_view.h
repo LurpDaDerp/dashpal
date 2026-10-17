@@ -162,6 +162,9 @@ int ble_view_quality(int q, size_t len, int overflow);
 /* Box-mean grey downscale of a big-endian RGB565 frame (w x h, w = 4 x 160 or 2 x 160, h = w * 3 / 4) into
  * BLE_VIEW_W x BLE_VIEW_H bytes of luma ((77 r + 150 g + 29 b) >> 8, as image_quality.c); 0, or -1 for another size */
 int ble_view_downscale(const uint8_t *rgb565_be, int w, int h, uint8_t *gray);
+/* The AIM frame's score byte for an aim score (0-1; NaN 0): floor(100 x score), 0-100, held on the good flag's side of
+ * ceil(100 x good_score), so the byte is at or above it exactly when score >= good_score (the flag and the GOOD hint) */
+uint8_t ble_view_score_byte(double score, double good_score);
 
 #ifdef __cplusplus
 }

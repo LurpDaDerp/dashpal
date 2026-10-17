@@ -614,7 +614,7 @@ static void aim_frame(const frame_t *f, const dms_input_t *in, const dms_config_
     const auto deg = [](double v) { return (int8_t)(isfinite(v) ? fmax(-127.0, fmin(127.0, round(v))) : 0.0); };
     ble_view_aim_t a;
     a.seq = (uint8_t)(f->index & 0xffu);
-    a.score = (uint8_t)fmax(0.0, fmin(100.0, round(100.0 * res.score)));
+    a.score = ble_view_score_byte(res.score, cfg->aim.good_score);   /* at or above the good byte exactly with the flag */
     a.hint = (uint8_t)res.hint;   /* its edges are the sent picture's: the sensor applies APP_CAM_VFLIP to this very frame */
     a.flags = (uint8_t)((face ? BLE_AIM_F_FACE : 0) | (res.fully_in_frame ? BLE_AIM_F_IN_FRAME : 0) |
                         (face && res.score >= cfg->aim.good_score ? BLE_AIM_F_GOOD : 0));

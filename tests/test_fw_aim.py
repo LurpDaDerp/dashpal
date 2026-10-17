@@ -148,6 +148,7 @@ class Frame(unittest.TestCase):
         self.assertIn("s->set_vflip(s, APP_CAM_VFLIP);", read("camera_xiao.c"))
         aim = body(read("main.cpp"), "static void aim_frame(")
         self.assertIn("a.hint = (uint8_t)res.hint;", aim)
+        self.assertIn("a.score = ble_view_score_byte(res.score, cfg->aim.good_score);", aim)   # the byte agrees with the flag
         self.assertNotIn("APP_CAM_VFLIP", read("main.cpp"))
         self.assertNotRegex(aim, r"DMS_AIM_EDGE_(TOP|BOTTOM)")
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
