@@ -1,11 +1,12 @@
-"""The link v2 authentication core (firmware/xiao_esp32s3_sense/main/ble_auth.c with ble_link.c, docs/BLE_PROTOCOL.md sections
-2.2 and 3.3) on the host through ctypes, driven by the independent Python phone of tests/dp_phone.py: the eFuse label block,
-the code text and link, every derivation against the reference, the records blob, INFO, the PAIR_REQ checks in their order
-(a malformed write changes nothing; checks 2-7 change only the read value; check 8 redraws Nc pass or fail), the claim's
-fixed 15 s, PAIR_FIN and storing (eviction, a proven prev_id, an unproven one, R_STORE_FAILED), the one-time code, sessions
-and re-handshakes, a PAIR_REQ on an authenticated link, sealed frames (counters, replay window, 32 bad seals), the
-deadlines, the worker's generation check and precomputed pairs, forgetting, and a randomized property run.  Skipped without
-the cryptography package or the mbedTLS tree."""
+"""The link v3 authentication core (firmware/xiao_esp32s3_sense/main/ble_auth.c with ble_link.c, docs/BLE_PROTOCOL.md sections
+2.2 and 3.3) on the host through ctypes, driven by the independent Python phone of tests/dp_phone.py: every derivation against
+the reference, the records blob, INFO, the PAIR_OPEN checks in their order (a malformed write changes nothing; checks 2-6
+change only the read value; an accepted request redraws Nc), the claim's fixed 15 s and its 4 requests, PAIR_FIN holding the
+phone provisionally (nothing persisted), sessions under the provisional record, the commit (eviction, a proven prev_id, an
+unproven one, R_STORE_FAILED) and the undo (cancel, its reopen, the link ended 1 s later), sessions and re-handshakes, a
+PAIR_OPEN on an authenticated link, sealed frames (counters, replay window, 32 bad seals) and VIEW records in direction 3,
+the deadlines, the worker's generation check and precomputed pairs, forgetting, the shared v3 vectors, and a randomized
+property run.  Skipped without the cryptography package or the mbedTLS tree."""
 
 from __future__ import annotations
 
@@ -31,14 +32,19 @@ NOTIFY = ctypes.CFUNCTYPE(None, P, ctypes.c_int, U16, ctypes.POINTER(U8))
 LINKCB = ctypes.CFUNCTYPE(None, P, ctypes.c_int, U16, ctypes.c_int)
 
 MAC = bytes.fromhex("f412fa0c9e01")
-S = bytes(range(16))
-R = dict(dp.R) if dp else {}
-TERM = {0: "auth", 1: "seal", 2: "proof", 3: "code", 4: "claim", 5: "forget", 6: "replaced"}
+R = dict(dp.R3) if dp else {}
+R_NAME = dict(dp.R3_NAME) if dp else {}
+TERM = {0: "auth", 1: "seal", 2: "proof", 3: "key", 4: "claim", 5: "forget", 6: "replaced"}
 ST = ["none", "pair_computing", "pair_wait_fin", "session_wait", "up", "up_rekey"]
 E_BAD, E_REPLAY, E_NOT_UP, E_SPENT = -1, -2, -3, -4
-EV = {1: "up", 2: "rekey", 3: "dropped", 4: "paired"}
-DO_TERMINATE, DO_PAIRED_CHIME, DO_WINDOW = 8, 3, 10
+EV = {1: "up", 2: "rekey", 3: "dropped", 4: "paired", 5: "committed"}
+DO_FORGET, DO_TERMINATE, DO_PAIRED_CHIME, DO_WINDOW, DO_UNDO = 7, 8, 3, 10, 11
+WSRC_BOOT, WSRC_BUTTON, WSRC_CONSOLE, WSRC_COMMAND = 1, 2, 3, 4
+UNDO = {1: "cancel", 2: "expired", 3: "max", 4: "window", 5: "wipe"}
 HELLO = bytes.fromhex("86010700")
+DONE = bytes.fromhex("86010800")
+CANCEL = bytes.fromhex("86010900")
+STATE = bytes.fromhex("81010c1e00000000b979379e00000000")   # drive_active | speed_valid, 0 cm/s
 
 
 class LinkConfig(ctypes.Structure):
@@ -51,7 +57,7 @@ class AuthConfig(ctypes.Structure):
 
 
 class Job(ctypes.Structure):
-    _fields_ = [("conn", U16), ("gen", U32), ("mac", U8 * 6), ("nc", U8 * 16), ("code", U8 * 16), ("req", U8 * 98), ("have_pair", U8),
+    _fields_ = [("conn", U16), ("gen", U32), ("mac", U8 * 6), ("nc", U8 * 16), ("req", U8 * 82), ("have_pair", U8),
                 ("b", U8 * 32), ("B", U8 * 32), ("ok", ctypes.c_int8), ("nd", U8 * 16), ("proof_d", U8 * 16), ("proof_p", U8 * 16),
                 ("k_pair", U8 * 32)]
 
@@ -62,6 +68,10 @@ class AuthStats(ctypes.Structure):
 
 class Tx(ctypes.Structure):
     _fields_ = [("conn", U16), ("len", U8), ("buf", U8 * 20), ("token", U32), ("is_event", U8), ("slot", U8)]
+
+
+class HoldInfo(ctypes.Structure):
+    _fields_ = [("live", ctypes.c_int), ("conn", ctypes.c_int), ("src", ctypes.c_int), ("left_ms", U32)]
 
 
 _LIB = None
@@ -76,29 +86,29 @@ def lib():
             "ble_link_sizeof": ([], S_), "ble_auth_sizeof": ([], S_),
             "ble_link_init": ([P, ctypes.POINTER(LinkConfig), LINKCB, P, U32], None),
             "ble_link_on_connect": ([P, U32, U16], None), "ble_link_on_disconnect": ([P, U32, U16], None),
-            "ble_link_tick": ([P, U32], None), "ble_link_open_window": ([P, U32, U32], None), "ble_link_close_window": ([P, U32], None),
-            "ble_link_window_open": ([P, U32], ctypes.c_int), "ble_link_authorized": ([P, U16], ctypes.c_int),
+            "ble_link_tick": ([P, U32], None), "ble_link_open_window": ([P, U32, U32, ctypes.c_int], None),
+            "ble_link_close_window": ([P, U32], None), "ble_link_window_open": ([P, U32], ctypes.c_int),
+            "ble_link_window_src": ([P], ctypes.c_int), "ble_link_authorized": ([P, U16], ctypes.c_int),
             "ble_link_on_rx": ([P, U32, U16, B, S_], None), "ble_link_tx_next": ([P, U32, ctypes.c_uint, ctypes.POINTER(Tx)], ctypes.c_int),
             "ble_link_tx_done": ([P, U32, ctypes.POINTER(Tx), ctypes.c_int], None),
             "ble_link_claim_conn": ([P, U32, ctypes.POINTER(U16)], ctypes.c_int), "ble_link_holds_claim": ([P, U32, U16], ctypes.c_int),
-            "ble_link_once_code": ([P, U32, B], ctypes.c_int),
-            "ble_auth_init": ([P, ctypes.POINTER(AuthConfig), P], None), "ble_auth_set_code": ([P, B], None),
-            "ble_auth_keyed": ([P], ctypes.c_int), "ble_auth_label_parse": ([B, B], ctypes.c_int), "ble_auth_label_build": ([B, B], None),
+            "ble_link_hold_info": ([P, U32, ctypes.POINTER(HoldInfo)], None), "ble_link_adv_uuid": ([P, U32], U16),
+            "ble_link_context": ([P, U32, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double)], None),
+            "ble_auth_init": ([P, ctypes.POINTER(AuthConfig), P], None),
             "ble_auth_load": ([P, B, S_], ctypes.c_int), "ble_auth_serialize": ([P, B, S_], S_), "ble_auth_count": ([P], ctypes.c_int),
-            "ble_auth_record_id": ([P, ctypes.c_int, B], ctypes.c_int),
+            "ble_auth_record_id": ([P, ctypes.c_int, B], ctypes.c_int), "ble_auth_provisional": ([P, B], ctypes.c_int),
             "ble_auth_on_connect": ([P, U32, U16], None), "ble_auth_on_disconnect": ([P, U16], None),
             "ble_auth_info": ([P, U32, U16, B], None), "ble_auth_write": ([P, U32, U16, U16, B, S_], ctypes.c_int),
             "ble_auth_read": ([P, U16, B, S_], S_), "ble_auth_compute": ([P, P], None), "ble_auth_install": ([P, U32, P], None),
             "ble_auth_wants_pair": ([P, U32], ctypes.c_int), "ble_auth_make_pair": ([P, B, B], ctypes.c_int),
             "ble_auth_give_pair": ([P, B, B], None),
             "ble_auth_seal": ([P, U32, U16, B, S_, B, S_], ctypes.c_int), "ble_auth_open": ([P, U32, U16, B, S_, B, S_], ctypes.c_int),
+            "ble_auth_seal_view": ([P, U32, U16, B, S_, B, S_], ctypes.c_int),
             "ble_auth_forget": ([P, U32, U16], ctypes.c_int), "ble_auth_forget_all": ([P, U32], None),
             "ble_auth_stats": ([P, ctypes.POINTER(AuthStats)], None), "ble_auth_link_state": ([P, U16], ctypes.c_int),
             "ble_auth_debug_set_tx_ctr": ([P, U16, U32], None),
-            "ble_auth_check_byte": ([B, ctypes.c_int], U8), "ble_auth_code_text": ([B, ctypes.c_int, ctypes.c_int, B], None),
-            "ble_auth_code_parse": ([B, B], ctypes.c_int), "ble_auth_link_text": ([B, B, B, ctypes.c_int, B, S_], ctypes.c_int),
-            "ble_auth_pair_tag": ([B, B, B, B, B], None), "ble_auth_prev_proof": ([B, B, B, B, B], None),
-            "ble_auth_pair_keys": ([B, B, B, B, B, B, B, B, B, B, B, B, B], ctypes.c_int), "ble_auth_bid": ([B, B, B, B], None),
+            "ble_auth_prev_proof": ([B, B, B, B, B], None),
+            "ble_auth_pair_keys": ([B, B, B, B, B, B, B, B, B, B, B, B], ctypes.c_int), "ble_auth_bid": ([B, B, B, B], None),
             "ble_auth_session_keys": ([B, B, B, B, B, B, B, B, B, B, B], None),
             "ble_auth_seal_raw": ([B, U8, U32, B, S_, B], ctypes.c_int),
             "ble_auth_open_raw": ([B, U8, B, S_, B, ctypes.POINTER(U32)], ctypes.c_int),
@@ -126,8 +136,7 @@ class Rng:
 class Cam:
     """ble_link + ble_auth with a fake NimBLE: links are connected by hand, TX frames are sealed and recorded."""
 
-    def __init__(self, records: list[tuple[bytes, bytes]] = (), keyed: bool = True, code: bytes = S, seed: int = 7, worker: bool = False,
-                 t: int = 0) -> None:
+    def __init__(self, records: list[tuple[bytes, bytes]] = (), seed: int = 7, worker: bool = False, t: int = 0) -> None:
         self.L = lib()
         self.t = t
         self.rng = Rng(seed)
@@ -163,10 +172,8 @@ class Cam:
         self._rand, self._save, self._post, self._notify = RAND(rand), SAVE(save), POST(post), NOTIFY(notify)
         cfg = LinkConfig(0x9E3779B9, 750, len(records))
         self.L.ble_link_init(self.link, ctypes.byref(cfg), self._lcb, None, t)
-        acfg = AuthConfig(self._rand, None, self._save, self._post if worker else POST(), self._notify, None, (U8 * 6)(*MAC), 3, 4)
+        acfg = AuthConfig(self._rand, None, self._save, self._post if worker else POST(), self._notify, None, (U8 * 6)(*MAC), 3, 5)
         self.L.ble_auth_init(self.auth, ctypes.byref(acfg), self.link)
-        if keyed:
-            self.L.ble_auth_set_code(self.auth, code)
         if records:
             self.L.ble_auth_load(self.auth, *(lambda b: (b, len(b)))(blob_of(records)))
 
@@ -204,7 +211,7 @@ class Cam:
     def verdict(self, conn: int) -> str:
         r = self.read(conn)
         assert r[0] == dp.REC_RESULT and len(r) == 3, r.hex()
-        return dp.R_NAME[r[2]]
+        return R_NAME[r[2]]
 
     def state(self, conn: int) -> str:
         s = self.L.ble_auth_link_state(self.auth, conn)
@@ -235,19 +242,30 @@ class Cam:
     def terms(self, conn: int | None = None) -> list[tuple[int, str]]:
         return [(c, TERM[a]) for w, c, a in self.calls if w == DO_TERMINATE and (conn is None or c == conn)]
 
+    def undos(self) -> list[str]:
+        return [UNDO[a] for w, _, a in self.calls if w == DO_UNDO]
+
     def chimes(self) -> int:
         return sum(1 for w, _, _ in self.calls if w == DO_PAIRED_CHIME)
 
     def window(self) -> bool:
         return bool(self.L.ble_link_window_open(self.link, self.t))
 
-    def open_window(self) -> None:
-        self.L.ble_link_open_window(self.link, self.t, 120_000)
+    def open_window(self, src: int = WSRC_BUTTON) -> None:
+        self.L.ble_link_open_window(self.link, self.t, 120_000, src)
         self.flush()
 
     def claim(self) -> int | None:
         c = U16()
         return c.value if self.L.ble_link_claim_conn(self.link, self.t, ctypes.byref(c)) else None
+
+    def hold(self) -> HoldInfo:
+        h = HoldInfo()
+        self.L.ble_link_hold_info(self.link, self.t, ctypes.byref(h))
+        return h
+
+    def adv(self) -> str:
+        return f"{self.L.ble_link_adv_uuid(self.link, self.t):04x}"
 
     def count(self) -> int:
         return self.L.ble_auth_count(self.auth)
@@ -260,6 +278,10 @@ class Cam:
             out.append(b.raw)
         return out
 
+    def prov(self) -> bytes | None:
+        b = buf(8)
+        return b.raw if self.L.ble_auth_provisional(self.auth, b) else None
+
     def stats(self) -> AuthStats:
         s = AuthStats()
         self.L.ble_auth_stats(self.auth, ctypes.byref(s))
@@ -268,11 +290,21 @@ class Cam:
     def authorized(self, conn: int) -> bool:
         return bool(self.L.ble_link_authorized(self.link, conn))
 
+    def results(self, conn: int) -> list[tuple[int, int, int]]:
+        """the SETUP_RESULT frames sent to conn: (op, code, bond_count)"""
+        return [(p[2], p[3], p[4]) for c, _, p in self.tx if c == conn and p[0] == 0x0C]
+
+    def speed(self) -> float:
+        sp, lm = ctypes.c_double(), ctypes.c_double()
+        self.L.ble_link_context(self.link, self.t, ctypes.byref(sp), ctypes.byref(lm))
+        return sp.value
+
     def snapshot(self, conn: int) -> tuple:
         """everything a malformed write must not change"""
         blob = buf(200)
         n = self.L.ble_auth_serialize(self.auth, blob, 200)
-        return (self.read(conn), self.info(conn)["nc"], self.state(conn), self.claim(), blob.raw[:n], self.window(), len(self.calls))
+        return (self.read(conn), self.info(conn)["nc"], self.state(conn), self.claim(), blob.raw[:n], self.window(), len(self.calls),
+                self.prov())
 
 
 def blob_of(records: list[tuple[bytes, bytes]]) -> bytes:
@@ -286,15 +318,15 @@ def blob_of(records: list[tuple[bytes, bytes]]) -> bytes:
 
 
 # --- the phone's steps -------------------------------------------------------------------------------------
-def pair(cam: Cam, conn: int, phone, code: bytes = S, prev=None, fin: bool = True, **kw) -> str:
-    """PAIR_REQ, the answer, PAIR_FIN: the final verdict ('R_OK' ...) or the PAIR_REQ verdict when it did not answer"""
+def pair(cam: Cam, conn: int, phone, prev=None, fin: bool = True, mtu: int = 247, **kw) -> str:
+    """PAIR_OPEN, the answer, PAIR_FIN: the final verdict ('R_OK' ...) or the PAIR_OPEN verdict when it did not answer"""
     nc = cam.info(conn)["nc"]
-    p = phone.pair_req(code, MAC, nc, prev=prev, **kw)
-    assert cam.write(conn, p.req) == 0
+    p = phone.pair_open(MAC, nc, prev=prev, **kw)
+    assert cam.write(conn, p.req, mtu=mtu) == 0
     resp = cam.read(conn)
     if resp[0] != dp.REC_PAIR_RESP:
-        return dp.R_NAME[resp[2]] if resp[0] == dp.REC_RESULT else "pending"
-    f = phone.pair_fin(p, resp)
+        return R_NAME[resp[2]] if resp[0] == dp.REC_RESULT else "pending"
+    f = phone.open_fin(p, resp)
     if f is None:
         return "bad_proof"
     if not fin:
@@ -309,7 +341,7 @@ def session(cam: Cam, conn: int, phone, finish: bool = True) -> str:
     assert cam.write(conn, req) == 0
     resp = cam.read(conn)
     if resp[0] == dp.REC_RESULT:
-        return dp.R_NAME[resp[2]]
+        return R_NAME[resp[2]]
     got = phone.session_fin(MAC, np, resp)
     assert got is not None, "the dashcam's session proof"
     fin, keys = got
@@ -321,6 +353,22 @@ def session(cam: Cam, conn: int, phone, finish: bool = True) -> str:
     if v == "R_OK":
         phone.up(keys)
     return v
+
+
+def setup(cam: Cam, conn: int, phone, commit: bool = True, **kw) -> str:
+    """a whole setup on conn (connected already): pair, session, hello, then COMMAND 8 (commit) - the commit's code name, or
+    the first step's verdict that failed"""
+    v = pair(cam, conn, phone, **kw)
+    if v != "R_OK":
+        return v
+    v = session(cam, conn, phone)
+    if v != "R_OK":
+        return v
+    cam.rx(conn, phone.sealer.seal(HELLO))
+    if not commit:
+        return "held"
+    cam.rx(conn, phone.sealer.seal(DONE))
+    return R_NAME[cam.results(conn)[-1][1]]
 
 
 def paired_cam(n: int = 1, **kw) -> tuple[Cam, list]:
@@ -350,110 +398,48 @@ class Base(unittest.TestCase):
 
 
 # =========================================================================================================
-class Label(Base):
-    def test_efuse_block(self):
-        L = lib()
-        blk = dp.label_block(S)
-        out = buf(16)
-        self.assertEqual(L.ble_auth_label_parse(blk, out), 1)
-        self.assertEqual(out.raw, S)
-        self.assertEqual(L.ble_auth_label_parse(blk + b"\xff" * 8, out), 1)            # bytes 24-31 are not part of it
-        self.assertEqual(L.ble_auth_label_parse(bytes(24), out), 0)                    # blank: unkeyed
-        bad = bytearray(blk)
-        bad[22] ^= 1
-        self.assertEqual(L.ble_auth_label_parse(bytes(bad), out), 0)                   # CRC
-        self.assertEqual(L.ble_auth_label_parse(b"DPK2" + blk[4:], out), 0)            # magic
-        self.assertEqual(L.ble_auth_label_parse(dp.label_block(bytes(16)), out), 0)    # an all-zero code is no code
-        built = buf(24)
-        L.ble_auth_label_build(S, built)
-        self.assertEqual(built.raw, blk)
-
-    def test_code_text_parse_and_link(self):
-        L = lib()
-        rng = Rng(3)
-        for i in range(300):
-            s = rng(16)
-            for kind, k in ((dp.LABEL, 0), (dp.ONCE, 1)):
-                text = buf(35)
-                L.ble_auth_code_text(s, k, 1, text)
-                self.assertEqual(text.value.decode(), dp.code_text(s, kind))
-                L.ble_auth_code_text(s, k, 0, text)
-                self.assertEqual(text.value.decode(), dp.code_text(s, kind, dashes=False))
-                self.assertEqual(L.ble_auth_check_byte(s, k), dp.check_byte(s, kind))
-                if dp.check_byte(s, dp.LABEL) != dp.check_byte(s, dp.ONCE):
-                    out = buf(16)
-                    self.assertEqual(L.ble_auth_code_parse(dp.code_text(s, kind).encode(), out), k)
-                    self.assertEqual(out.raw, s)
-        link = buf(128)
-        n = L.ble_auth_link_text(b"pair.example.com", MAC, S, 0, link, 128)
-        self.assertEqual(link.value.decode(), dp.link_text("pair.example.com", MAC, S))
-        self.assertEqual(n, len(link.value))
-        self.assertEqual(L.ble_auth_link_text(b"pair.example.com", MAC, S, 0, link, n), -1)   # no room for the NUL
-
-    def test_parse_aliases_and_refusals(self):
-        L = lib()
-        text = dp.code_text(S)
-        out = buf(16)
-        for alias in (text.lower(), text.replace("-", " "), text.replace("-", ""), text.replace("1", "I").replace("0", "O"),
-                      text.replace("1", "l")):
-            with self.subTest(alias=alias):
-                self.assertEqual(L.ble_auth_code_parse(alias.encode(), out), 0)
-                self.assertEqual(out.raw, S)
-        plain = text.replace("-", "")
-        last = dp.CROCKFORD[(dp.CROCKFORD.index(plain[-1]) ^ 1)]
-        for bad in (plain[:-1], plain + "0", plain[:5] + "U" + plain[6:], plain[:-1] + last, "#" + plain[1:],
-                    dp.code_text(bytes([1]) + S[1:])[:-1] + plain[-1]):
-            with self.subTest(bad=bad):
-                self.assertEqual(L.ble_auth_code_parse(bad.encode(), out), -1)
-                self.assertIsNone(dp.code_parse(bad))
-
-
 class Derivations(Base):
     def test_against_the_reference(self):
         L = lib()
         rng = Rng(5)
         for _ in range(50):
-            code, nc, nd, np = rng(16), rng(16), rng(16), rng(16)
+            nc, nd, np = rng(16), rng(16), rng(16)
             ph = dp.Phone(rng)
-            req = ph.pair_req(code, MAC, nc).req
-            tag = buf(16)
-            L.ble_auth_pair_tag(code, MAC, nc, req, tag)
-            self.assertEqual(tag.raw, req[82:])
+            req = ph.pair_open(MAC, nc).req
             b = rng(32)
             B = dp.x25519_public(b)
             outs = [buf(32), buf(32), buf(32), buf(32), buf(16), buf(16)]
-            self.assertEqual(L.ble_auth_pair_keys(code, MAC, nc, req, b, B, nd, *outs), 0)
-            ref = dp.pair_keys(code, MAC, nc, req, B, nd, dp.x25519(b, req[34:66]))
+            self.assertEqual(L.ble_auth_pair_keys(MAC, nc, req, b, B, nd, *outs), 0)
+            ref = dp.open_keys(MAC, nc, req, B, nd, dp.x25519(b, req[34:66]))
             self.assertEqual([o.raw for o in outs], [dp.x25519(b, req[34:66]), ref["T_pair"], ref["K_pair"], ref["k_conf"],
                                                      ref["proof_d"], ref["proof_p"]])
             k_pair, id_p = rng(32), rng(8)
             pp, bd = buf(16), buf(8)
             L.ble_auth_prev_proof(k_pair, MAC, nc, id_p, pp)
-            self.assertEqual(pp.raw, dp.prev_proof(k_pair, MAC, nc, id_p))
+            self.assertEqual(pp.raw, dp.replace_proof(k_pair, MAC, nc, id_p))
             L.ble_auth_bid(k_pair, MAC, nc, bd)
             self.assertEqual(bd.raw, dp.bid(k_pair, MAC, nc))
             so = [buf(32), buf(16), buf(16), buf(16), buf(16), buf(16)]
             L.ble_auth_session_keys(k_pair, MAC, id_p, np, nd, *so)
             sref = dp.session_keys(k_pair, MAC, id_p, np, nd)
             self.assertEqual([o.raw for o in so], [sref[k] for k in ("T_s", "k_dp", "k_pd", "k_conf", "proof_d", "proof_p")])
-            for d in (1, 2):
-                frame, ctr = rng(rng.r.randrange(2, 21)), rng.r.randrange(0, 2 ** 32 - 1)
-                w = buf(48)
+            for d in (1, 2, 3):
+                frame, ctr = rng(rng.r.randrange(2, 21 if d < 3 else 488)), rng.r.randrange(0, 2 ** 32 - 1)
+                w = buf(520)
                 n = L.ble_auth_seal_raw(sref["k_dp"], d, ctr, frame, len(frame), w)
                 self.assertEqual(w.raw[:n], dp.seal(sref["k_dp"], d, ctr, frame))
-                o, c = buf(48), U32()
+                o, c = buf(520), U32()
                 self.assertEqual(L.ble_auth_open_raw(sref["k_dp"], d, w.raw[:n], n, o, ctypes.byref(c)), len(frame))
                 self.assertEqual((o.raw[:len(frame)], c.value), (frame, ctr))
-                self.assertEqual(L.ble_auth_open_raw(sref["k_dp"], 3 - d, w.raw[:n], n, o, ctypes.byref(c)), -1)   # the other direction
+                self.assertEqual(L.ble_auth_open_raw(sref["k_dp"], 1 + d % 3, w.raw[:n], n, o, ctypes.byref(c)), -1)   # another direction
 
     def test_a_low_order_phone_key_is_refused(self):
         L = lib()
-        ph = dp.Phone(Rng(1))
-        req = bytearray(ph.pair_req(S, MAC, bytes(16)).req)
+        req = bytearray(dp.Phone(Rng(1)).pair_open(MAC, bytes(16)).req)
         req[34:66] = bytes(32)
         b = bytes(range(32))
         outs = [buf(32), buf(32), buf(32), buf(32), buf(16), buf(16)]
-        self.assertEqual(L.ble_auth_pair_keys(S, MAC, bytes(16), bytes(req), b, dp.x25519_public(b), bytes(16), *outs), -1)
+        self.assertEqual(L.ble_auth_pair_keys(MAC, bytes(16), bytes(req), b, dp.x25519_public(b), bytes(16), *outs), -1)
 
 
 class Records(Base):
@@ -484,18 +470,28 @@ class Info(Base):
         cam.connect(2)
         a, b = cam.info(1), cam.info(2)
         self.assertEqual((a["ver"], a["proto_min"], a["proto_max"], a["fw"], a["mac"], a["peer_bonded"], a["bond_count"]),
-                         (1, 2, 2, (3, 4), MAC, 0, 0))
-        self.assertEqual(a["flags"], 0x05)               # window open, keyed
+                         (1, 3, 3, (3, 5), MAC, 0, 0))
+        self.assertEqual(a["flags"], 0x01)               # window open; bit 2 is gone
         self.assertNotEqual(a["nc"], b["nc"])            # one Nc per link
-        self.assertEqual(cam.info(1)["nc"], a["nc"])      # stable until a tag check
-        self.assertEqual(Cam(keyed=False).info(9)["flags"], 0x01)
+        self.assertEqual(cam.info(1)["nc"], a["nc"])      # stable until a request is accepted
         self.assertEqual(cam.info(9)["nc"], bytes(16))    # not a link
         cam2, _ = paired_cam(1)
         cam2.connect(1)
-        self.assertEqual((cam2.info(1)["flags"], cam2.info(1)["bond_count"]), (0x04, 1))   # keyed, window closed
+        self.assertEqual((cam2.info(1)["flags"], cam2.info(1)["bond_count"]), (0x00, 1))   # window closed
+
+    def test_info_during_a_hold(self):
+        cam, phones = paired_cam(1)
+        cam.open_window()
+        cam.connect(1)
+        cam.connect(2)
+        self.assertEqual(pair(cam, 1, dp.Phone(Rng(3))), "R_OK")
+        self.assertEqual((cam.info(2)["flags"], cam.info(2)["bond_count"]), (0x03, 2))   # 1 phone + the provisional one, busy
+        self.assertEqual(cam.info(1)["flags"], 0x01)                                      # the holder is not told busy
+        cam.at(cam.t + 150_000)                                                           # past the window's own time
+        self.assertEqual(cam.info(2)["flags"] & 0x01, 0x01)                               # the hold keeps it open
 
 
-class PairReq(Base):
+class PairOpen(Base):
     def setUp(self):
         self.cam = Cam()
         self.cam.connect(1)
@@ -503,54 +499,53 @@ class PairReq(Base):
 
     def test_a_malformed_write_is_0x80_and_changes_nothing(self):
         cam = self.cam
-        req = self.phone.pair_req(S, MAC, cam.info(1)["nc"]).req
+        req = self.phone.pair_open(MAC, cam.info(1)["nc"]).req
         before = cam.snapshot(1)
-        for bad in (req[:-1], req + b"\x00", bytes([0x10, 1]) + req[2:], bytes([0x12, 2]) + req[2:], b"", b"\x10", bytes([0x11, 2]) + bytes(15),
-                    bytes([0x20, 2]) + bytes(25), bytes([0x21, 2]) + bytes(17), bytes([0x90, 2]) + bytes(64)):
-            with self.subTest(bad=bad[:3].hex()):
+        v2 = bytes([0x10, 2]) + req[2:] + bytes(16)                   # link v2's PAIR_REQ (98 bytes): unknown
+        for bad in (req[:-1], req + b"\x00", bytes([0x12, 1]) + req[2:], bytes([0x10, 2]) + req[2:], v2, b"", b"\x12",
+                    bytes([0x11, 2]) + bytes(15), bytes([0x20, 2]) + bytes(25), bytes([0x21, 2]) + bytes(17), bytes([0x90, 2]) + bytes(64)):
+            with self.subTest(bad=bad[:3].hex(), n=len(bad)):
                 self.assertEqual(cam.write(1, bad), 0x80)
                 self.assertEqual(cam.snapshot(1), before)
 
-    def test_checks_2_to_7_change_only_the_read_value(self):
+    def test_checks_2_to_6_change_only_the_read_value(self):
         cases = []
-        cam = Cam(keyed=False)
-        cam.connect(1)
-        cases.append((cam, "R_UNKEYED", 247))
         cam = Cam()
         cam.connect(1)
-        cases.append((cam, "R_MTU", 42))
+        cases.append((cam, "R_MTU", 42, None))
         cam = Cam()
         cam.connect(1)
         cam.L.ble_link_close_window(cam.link, 0)
-        cases.append((cam, "R_NOT_NOW", 247))            # window closed
-        for cam, want, mtu in cases:
+        cases.append((cam, "R_NOT_NOW", 247, None))             # window closed
+        cam, phones = paired_cam(1)
+        cam.open_window()
+        cam.connect(1)
+        cases.append((cam, "R_ID_IN_USE", 247, phones[0].id_p))  # a stored id
+        cam = Cam()
+        cam.connect(1)
+        cases.append((cam, "R_ID_IN_USE", 247, bytes(8)))        # a zero id
+        for cam, want, mtu, id_p in cases:
             with self.subTest(want=want):
                 nc = cam.info(1)["nc"]
                 before = cam.snapshot(1)
-                self.assertEqual(cam.write(1, self.phone.pair_req(S, MAC, nc).req, mtu=mtu), 0)
+                self.assertEqual(cam.write(1, self.phone.pair_open(MAC, nc, id_p=id_p).req, mtu=mtu), 0)
                 self.assertEqual(cam.verdict(1), want)
                 after = cam.snapshot(1)
                 self.assertEqual(after[1:], before[1:])   # no Nc redraw, no claim, no record, window, no side effect
                 self.assertEqual(cam.terms(), [])
 
     def test_check_order(self):
-        """unkeyed beats a low MTU; the MTU beats a closed window; a closed window beats busy; busy beats a stored id"""
-        cam = Cam(keyed=False)
-        cam.connect(1)
-        cam.write(1, self.phone.pair_req(S, MAC, cam.info(1)["nc"]).req, mtu=23)
-        self.assertEqual(cam.verdict(1), "R_UNKEYED")
+        """the MTU beats a closed window; a closed window beats busy; busy beats a stored id"""
         cam = Cam()
         cam.connect(1)
         cam.L.ble_link_close_window(cam.link, 0)
-        cam.write(1, self.phone.pair_req(S, MAC, cam.info(1)["nc"]).req, mtu=23)
+        cam.write(1, self.phone.pair_open(MAC, cam.info(1)["nc"]).req, mtu=23)
         self.assertEqual(cam.verdict(1), "R_MTU")
-        # busy (check 6) before the id check (7), and a closed window (5) before busy
         cam, phones = paired_cam(1)
         cam.open_window()
         cam.connect(1)
         cam.connect(2)
-        other = dp.Phone(Rng(5))
-        self.assertEqual(pair(cam, 1, other, fin=False), "resp")       # 1 holds the claim
+        self.assertEqual(pair(cam, 1, dp.Phone(Rng(5)), fin=False), "resp")       # 1 holds the claim
         self.assertEqual(pair(cam, 2, dp.Phone(Rng(6)), id_p=phones[0].id_p), "R_BUSY")
         self.assertEqual(cam.L.ble_link_holds_claim(cam.link, cam.t, 1), 1)
         cam.at(125_000)                                                # the window timed out; 1's claim long gone
@@ -560,6 +555,18 @@ class PairReq(Base):
         cam.connect(3)
         self.assertEqual(pair(cam, 3, dp.Phone(Rng(7))), "R_NOT_NOW")
 
+    def test_no_secret_any_request_in_the_window_is_answered_and_nc_redrawn(self):
+        cam = self.cam
+        cam.connect(2)
+        for c in (1, 2):
+            nc = cam.info(c)["nc"]
+            p = dp.Phone(Rng(c)).pair_open(MAC, nc)
+            if c == 2:
+                cam.disconnect(1)                                     # (the first one's claim ends with its link)
+            self.assertEqual(cam.write(c, p.req), 0)
+            self.assertEqual(cam.read(c)[0], dp.REC_PAIR_RESP)
+            self.assertNotEqual(cam.info(c)["nc"], nc)                # redrawn: answered over one Nc only
+
     def test_id_in_use_keeps_nc(self):
         cam, phones = paired_cam(1)
         cam.open_window()
@@ -567,56 +574,48 @@ class PairReq(Base):
         nc = cam.info(1)["nc"]
         for id_p in (phones[0].id_p, bytes(8)):
             with self.subTest(id_p=id_p.hex()):
-                self.assertEqual(cam.write(1, dp.Phone(Rng(2)).pair_req(S, MAC, nc, id_p=id_p).req), 0)
+                self.assertEqual(cam.write(1, dp.Phone(Rng(2)).pair_open(MAC, nc, id_p=id_p).req), 0)
                 self.assertEqual(cam.verdict(1), "R_ID_IN_USE")
                 self.assertEqual(cam.info(1)["nc"], nc)                 # so the phone retries at once with a new id
                 self.assertIsNone(cam.claim())
         self.assertEqual(pair(cam, 1, dp.Phone(Rng(3))), "R_OK")         # same Nc, new id: accepted
 
-    def test_wrong_code_condemns_redraws_and_never_locks_out_another_link(self):
+    def test_an_undone_provisional_id_is_free_again(self):
         cam = self.cam
+        a = dp.Phone(Rng(4))
+        self.assertEqual(pair(cam, 1, a), "R_OK")
+        cam.disconnect(1)
+        cam.at(cam.t + 61_000)                                          # undone (away 60 s): the window reopens
         cam.connect(2)
-        nc = cam.info(1)["nc"]
-        self.assertEqual(cam.write(1, self.phone.pair_req(bytes(16), MAC, nc).req), 0)
-        self.assertEqual(cam.verdict(1), "R_WRONG_CODE")
-        self.assertNotEqual(cam.info(1)["nc"], nc)                      # redrawn on a failed tag too
+        self.assertEqual(pair(cam, 2, dp.Phone(Rng(5)), id_p=a.id_p), "R_OK")   # free again once it was undone
+
+    def test_a_refused_key_condemns(self):
+        cam = self.cam
+        req = bytearray(self.phone.pair_open(MAC, cam.info(1)["nc"]).req)
+        req[34:66] = bytes.fromhex(V3["pair"]["bad_key"]["A"])
+        self.assertEqual(cam.write(1, bytes(req)), 0)
+        self.assertEqual(cam.verdict(1), "R_BAD_KEY")
         self.assertEqual(cam.stats().auth_fail, 1)
-        self.assertIsNone(cam.claim())
-        cam.at(10)
-        self.assertEqual(pair(cam, 2, dp.Phone(Rng(4))), "R_OK")         # 10 ms later, another link pairs
-        # the condemned link: every write answers R_NOT_NOW, the read keeps serving, and it ends 1 s after the verdict
-        cam.at(900)
-        self.assertEqual(cam.terms(1), [])
-        self.assertEqual(cam.write(1, self.phone.pair_req(S, MAC, cam.info(1)["nc"]).req), 0)
-        self.assertEqual(cam.verdict(1), "R_NOT_NOW")
         cam.at(999)
         self.assertEqual(cam.terms(1), [])
         cam.at(1000)
-        self.assertEqual(cam.terms(1), [(1, "code")])
-        cam.at(5000)
-        self.assertEqual(cam.terms(1), [(1, "code")])                  # once
+        self.assertEqual(cam.terms(1), [(1, "key")])
 
-    def test_a_captured_request_is_useless_elsewhere_and_later(self):
+    def test_four_requests_per_claim(self):
         cam = self.cam
-        cam.connect(2)
-        req = self.phone.pair_req(S, MAC, cam.info(1)["nc"]).req
-        self.assertEqual(cam.write(2, req), 0)                          # on another link (its own Nc)
-        self.assertEqual(cam.verdict(2), "R_WRONG_CODE")
-        self.assertEqual(cam.write(1, req), 0)                          # the right link: accepted once ...
-        self.assertEqual(cam.read(1)[0], dp.REC_PAIR_RESP)
-        cam.disconnect(1)
-        cam.connect(1)
-        self.assertEqual(cam.write(1, req), 0)                          # ... and on a later connection, refused
-        self.assertEqual(cam.verdict(1), "R_WRONG_CODE")
+        for _ in range(4):
+            self.assertEqual(pair(cam, 1, self.phone, fin=False), "resp")
+        self.assertEqual(pair(cam, 1, self.phone, fin=False), "R_NOT_NOW")   # the 5th on one claim
+        self.assertEqual(cam.claim(), 1)
 
     def test_the_captured_nc_completes_the_pairing(self):
         cam = self.cam
         nc = cam.info(1)["nc"]
-        p = self.phone.pair_req(S, MAC, nc)
+        p = self.phone.pair_open(MAC, nc)
         cam.write(1, p.req)
         self.assertNotEqual(cam.info(1)["nc"], nc)
-        fin = self.phone.pair_fin(p, cam.read(1))
-        self.assertIsNotNone(fin)                                       # proven over the Nc read before the request
+        fin = self.phone.open_fin(p, cam.read(1))
+        self.assertIsNotNone(fin)                                       # confirmed over the Nc read before the request
         self.assertEqual(cam.write(1, fin), 0)
         self.assertEqual(cam.verdict(1), "R_OK")
 
@@ -647,14 +646,14 @@ class Claim(Base):
         cam.at(BOOT := 600_000 - 5000)
         cam.connect(1)
         a = dp.Phone(Rng(1))
-        nc = cam.info(1)["nc"]
-        p = a.pair_req(S, MAC, nc)
+        p = a.pair_open(MAC, cam.info(1)["nc"])
         cam.write(1, p.req)
         cam.at(BOOT + 6000)                                             # the 10-minute window timed out
         self.assertFalse(cam.window())
         self.assertEqual(cam.claim(), 1)
-        cam.write(1, a.pair_fin(p, cam.read(1)))
-        self.assertEqual(cam.verdict(1), "R_OK")                        # stored within the claim
+        cam.write(1, a.open_fin(p, cam.read(1)))
+        self.assertEqual(cam.verdict(1), "R_OK")                        # paired within the claim
+        self.assertTrue(cam.window())                                   # the hold keeps the window open
         cam2 = Cam()
         cam2.connect(1)
         self.assertEqual(pair(cam2, 1, a, fin=False), "resp")
@@ -666,62 +665,50 @@ class Claim(Base):
         cam = Cam()
         cam.connect(1)
         a = dp.Phone(Rng(1))
-        p = a.pair_req(S, MAC, cam.info(1)["nc"])
+        p = a.pair_open(MAC, cam.info(1)["nc"])
         cam.write(1, p.req)
-        fin = a.pair_fin(p, cam.read(1))
+        fin = a.open_fin(p, cam.read(1))
         cam.open_window()                                              # the 5 presses during the claim
         cam.write(1, fin)
         self.assertEqual(cam.verdict(1), "R_NOT_NOW")
-        self.assertEqual(cam.count(), 0)
+        self.assertIsNone(cam.prov())
 
 
 class PairFin(Base):
-    def test_right_fin_stores_chimes_and_closes(self):
+    def test_right_fin_holds_the_phone_provisionally(self):
         cam = Cam()
         cam.at(500)
         cam.connect(1)
         a = dp.Phone(Rng(1))
         self.assertEqual(pair(cam, 1, a), "R_OK")
-        self.assertEqual((cam.count(), cam.ids()), (1, [a.id_p]))
-        self.assertEqual(len(cam.saves), 1)
+        self.assertEqual((cam.count(), cam.prov()), (0, a.id_p))       # held, not stored
+        self.assertEqual(cam.saves, [])                                 # nothing persisted
         self.assertEqual(cam.chimes(), 1)
-        self.assertFalse(cam.window())
+        self.assertTrue(cam.window())                                   # the hold keeps the window open
         self.assertIsNone(cam.claim())
+        self.assertEqual((cam.hold().live, cam.hold().conn, cam.hold().src), (1, 1, WSRC_BOOT))
+        self.assertEqual(cam.adv(), "00f1")
         self.assertFalse(cam.authorized(1))                             # not yet: its session comes next
         self.assertEqual(cam.events, [("paired", 1, a.id_p)])
         self.assertEqual(cam.stats().pair_ok, 1)
-        self.assertEqual(cam.info(1)["bond_count"], 1)
-        cam.at(10_499)                                                  # the deadline: FIN + 10 s
+        self.assertEqual(cam.info(1)["bond_count"], 1)                  # the provisional phone counts in INFO
+        cam.at(30_499)                                                  # the hold keeps the window open: 30 s from connecting
         self.assertEqual(cam.terms(1), [])
-        cam.at(10_500)
+        cam.at(30_500)
         self.assertEqual(cam.terms(1), [(1, "auth")])
 
     def test_wrong_fin_condemns(self):
         cam = Cam()
         cam.connect(1)
         a = dp.Phone(Rng(1))
-        p = a.pair_req(S, MAC, cam.info(1)["nc"])
+        p = a.pair_open(MAC, cam.info(1)["nc"])
         cam.write(1, p.req)
-        a.pair_fin(p, cam.read(1))
+        a.open_fin(p, cam.read(1))
         cam.write(1, bytes([0x11, 2]) + bytes(16))
         self.assertEqual(cam.verdict(1), "R_WRONG_PROOF")
-        self.assertEqual(cam.count(), 0)
+        self.assertIsNone(cam.prov())
         cam.at(1000)
         self.assertEqual(cam.terms(1), [(1, "proof")])
-
-    def test_store_failure_keeps_everything(self):
-        cam, phones = paired_cam(1)
-        cam.open_window()
-        cam.save_fail = True
-        cam.connect(1)
-        self.assertEqual(pair(cam, 1, dp.Phone(Rng(1))), "R_STORE_FAILED")
-        self.assertEqual(cam.ids(), [phones[0].id_p])
-        self.assertEqual(cam.chimes(), 0)
-        self.assertTrue(cam.window())
-        self.assertEqual(cam.state(1), "none")
-        self.assertEqual(cam.claim(), 1)                                # the claim runs to its fixed end
-        cam.save_fail = False
-        self.assertEqual(pair(cam, 1, dp.Phone(Rng(2))), "R_OK")        # a new request on a fresh Nc
 
     def test_fin_without_a_pairing_is_not_now(self):
         cam = Cam()
@@ -730,23 +717,71 @@ class PairFin(Base):
         self.assertEqual(cam.verdict(1), "R_NOT_NOW")
         self.assertEqual(cam.terms(), [])
 
+    def test_a_session_under_the_provisional_record(self):
+        cam, phones = paired_cam(1)
+        cam.open_window()
+        cam.connect(1)
+        a = dp.Phone(Rng(2))
+        self.assertEqual(pair(cam, 1, a), "R_OK")
+        self.assertEqual(session(cam, 1, a), "R_OK")
+        self.assertTrue(cam.authorized(1))
+        self.assertEqual(cam.events[-1], ("up", 1, a.id_p))
+        cam.connect(2)
+        self.assertEqual(session(cam, 2, phones[0]), "R_OK")            # a committed phone as before
+        self.assertEqual(cam.ids(), [phones[0].id_p])
 
-class Store(Base):
+
+class Commit(Base):
+    def test_commit_stores_closes_and_answers(self):
+        cam = Cam()
+        cam.connect(1)
+        a = dp.Phone(Rng(1))
+        self.assertEqual(setup(cam, 1, a), "R_OK")
+        self.assertEqual((cam.ids(), cam.prov()), ([a.id_p], None))
+        self.assertEqual(len(cam.saves), 1)
+        self.assertFalse(cam.window())
+        self.assertEqual(cam.hold().live, 0)
+        self.assertEqual(cam.results(1), [(8, 0, 1)])
+        self.assertIn(("committed", 1, a.id_p), cam.events)
+        self.assertEqual(cam.adv(), "0001")
+        cam.rx(1, a.sealer.seal(DONE))                                  # again (the answer was lost): R_OK, nothing changes
+        self.assertEqual((cam.results(1)[-1], len(cam.saves)), ((8, 0, 1), 1))
+        cam.rx(1, a.sealer.seal(CANCEL))                                # a cancel after the commit: not now
+        self.assertEqual(cam.results(1)[-1], (9, 1, 1))
+        self.assertEqual(cam.ids(), [a.id_p])
+
+    def test_store_failure_keeps_the_hold_and_a_second_commit_succeeds(self):
+        cam, phones = paired_cam(1)
+        cam.open_window()
+        cam.connect(1)
+        a = dp.Phone(Rng(1))
+        cam.save_fail = True
+        self.assertEqual(setup(cam, 1, a), "R_STORE_FAILED")
+        self.assertEqual((cam.ids(), cam.prov()), ([phones[0].id_p], a.id_p))
+        self.assertEqual(cam.hold().live, 1)
+        self.assertTrue(cam.window())
+        cam.save_fail = False
+        cam.rx(1, a.sealer.seal(DONE))
+        self.assertEqual(cam.results(1)[-1], (8, 0, 2))
+        self.assertEqual(cam.ids(), [phones[0].id_p, a.id_p])
+
     def test_store_full_replaces_the_oldest_not_authenticated(self):
         cam, phones = paired_cam(4)
         up(cam, 1, phones[0])                                           # phone 0 (the oldest) is authenticated now
         cam.open_window()
         cam.connect(2)
         new = dp.Phone(Rng(50))
-        self.assertEqual(pair(cam, 2, new), "R_OK")
+        self.assertEqual(setup(cam, 2, new), "R_OK")
         self.assertEqual(cam.ids(), [phones[0].id_p, phones[2].id_p, phones[3].id_p, new.id_p])   # phone 1 went
 
-    def test_a_proven_prev_id_replaces_its_record(self):
+    def test_a_proven_prev_id_replaces_its_record_at_the_commit(self):
         cam, phones = paired_cam(2)
         cam.open_window()
         cam.connect(1)
         again = dp.Phone(Rng(60))
-        self.assertEqual(pair(cam, 1, again, prev=(phones[1].id_p, phones[1].k_pair)), "R_OK")
+        self.assertEqual(setup(cam, 1, again, prev=(phones[1].id_p, phones[1].k_pair), commit=False), "held")
+        self.assertEqual(cam.ids(), [phones[0].id_p, phones[1].id_p])    # the old pairing stays until the commit
+        cam.rx(1, again.sealer.seal(DONE))
         self.assertEqual(cam.ids(), [phones[0].id_p, again.id_p])        # the count is unchanged
 
     def test_an_unproven_prev_id_is_a_new_phone(self):
@@ -754,73 +789,114 @@ class Store(Base):
         cam.open_window()
         cam.connect(1)
         thief = dp.Phone(Rng(61))
-        self.assertEqual(pair(cam, 1, thief, prev=(phones[0].id_p, bytes(32))), "R_OK")   # a random key: no proof
+        self.assertEqual(setup(cam, 1, thief, prev=(phones[0].id_p, bytes(32))), "R_OK")   # a random key: no proof
         self.assertEqual(cam.ids(), [phones[0].id_p, thief.id_p])       # the owner's record stays, the count rises
-        self.assertEqual(cam.chimes(), 1)
         cam.open_window()
         cam.connect(2)
         cam.disconnect(1)
         self.assertEqual(pair(cam, 2, dp.Phone(Rng(62)), id_p=phones[0].id_p), "R_ID_IN_USE")   # never under the owner's id
-        self.assertEqual(pair(cam, 2, dp.Phone(Rng(63)), prev=(phones[0].id_p, phones[0].k_pair), id_p=phones[0].id_p), "R_ID_IN_USE")
 
-
-class OnceCode(Base):
-    def test_add_phone_arms_a_one_time_code_for_the_window(self):
+    def test_a_committed_phone_answers_ok_and_another_phones_hold_stays(self):
         cam, phones = paired_cam(1)
-        up(cam, 1, phones[0])
-        s1 = dp.draw_once(Rng(70))
-        self.assertFalse(cam.window())
-        cam.rx(1, phones[0].sealer.seal(dp.add_phone(s1)))
+        up(cam, 2, phones[0])
+        cam.open_window()
+        cam.connect(1)
+        a = dp.Phone(Rng(3))
+        self.assertEqual(setup(cam, 1, a, commit=False), "held")
+        cam.rx(2, phones[0].sealer.seal(DONE))
+        self.assertEqual(cam.results(2), [(8, 0, 1)])                   # already committed: R_OK, nothing changes
+        cam.rx(2, phones[0].sealer.seal(CANCEL))
+        self.assertEqual(cam.results(2)[-1], (9, 1, 1))                 # not its hold: not now
+        self.assertEqual((cam.hold().live, cam.prov()), (1, a.id_p))
+
+
+class Undo(Base):
+    def test_cancel_forgets_reopens_and_ends_the_link(self):
+        cam, phones = paired_cam(1)
+        cam.at(1000)
+        cam.open_window(WSRC_BUTTON)
+        cam.connect(1)
+        a = dp.Phone(Rng(4))
+        self.assertEqual(setup(cam, 1, a, commit=False), "held")
+        cam.at(100_000)
+        cam.rx(1, a.sealer.seal(CANCEL))
+        self.assertEqual(cam.results(1), [(9, 0, 1)])                   # answered before it ends
+        self.assertEqual((cam.prov(), cam.ids(), cam.saves), (None, [phones[0].id_p], []))
+        self.assertEqual(cam.undos(), ["cancel"])
         self.assertTrue(cam.window())
-        o = buf(16)
-        self.assertEqual(cam.L.ble_link_once_code(cam.link, cam.t, o), 1)
-        self.assertEqual(o.raw, s1)
-        cam.connect(2)
-        b = dp.Phone(Rng(71))
-        self.assertEqual(pair(cam, 2, b, code=s1), "R_OK")
-        self.assertEqual(cam.L.ble_link_once_code(cam.link, cam.t, o), 0)   # wiped with the window
+        self.assertEqual(cam.L.ble_link_window_src(cam.link), WSRC_BUTTON)   # the hold's source
+        self.assertEqual(cam.adv(), "00f2")                             # open again, phones paired
+        cam.at(100_999)
+        self.assertEqual(cam.terms(1), [])
+        cam.at(101_000)
+        self.assertEqual(cam.terms(1), [(1, "claim")])
+        cam.disconnect(1)
+        cam.at(219_999)
+        self.assertTrue(cam.window())                                    # at least 120 s from the cancel
+        cam.at(220_000)
         self.assertFalse(cam.window())
+        cam.connect(1)
+        self.assertEqual(session(cam, 1, a), "R_UNKNOWN_PHONE")          # forgotten on the dashcam
 
-    def test_the_label_code_works_in_that_window_too_and_s1_ends_with_it(self):
-        cam, phones = paired_cam(1)
-        up(cam, 1, phones[0])
-        s1 = dp.draw_once(Rng(72))
-        cam.rx(1, phones[0].sealer.seal(dp.add_phone(s1)))
-        cam.connect(2)
-        self.assertEqual(pair(cam, 2, dp.Phone(Rng(73)), code=S), "R_OK")
-        cam.open_window()                                              # a later window: S1 is gone
-        cam.disconnect(2)
-        cam.connect(2)
-        self.assertEqual(pair(cam, 2, dp.Phone(Rng(74)), code=s1), "R_WRONG_CODE")
+    def test_command_4_from_the_holds_link_counts_as_cancel(self):
+        cam = Cam()
+        cam.connect(1)
+        a = dp.Phone(Rng(4))
+        setup(cam, 1, a, commit=False)
+        cam.rx(1, a.sealer.seal(bytes.fromhex("86010400")))
+        self.assertEqual((cam.results(1), cam.undos()), ([(9, 0, 0)], ["cancel"]))
+        self.assertNotIn((DO_FORGET, 1, 0), cam.calls)
 
-    def test_every_close_path_wipes_it(self):
-        o = buf(16)
-        for how in ("timeout", "reopen", "close", "wipe"):
-            with self.subTest(how=how):
-                cam, phones = paired_cam(1)
-                up(cam, 1, phones[0])
-                cam.rx(1, phones[0].sealer.seal(dp.add_phone(dp.draw_once(Rng(75)))))
-                self.assertEqual(cam.L.ble_link_once_code(cam.link, cam.t, o), 1)
-                if how == "timeout":
-                    cam.at(cam.t + 120_000)
-                elif how == "reopen":
-                    cam.open_window()
-                elif how == "close":
-                    cam.L.ble_link_close_window(cam.link, cam.t)
-                else:
-                    cam.L.ble_auth_forget_all(cam.auth, cam.t)
-                    cam.open_window()                                   # 10 presses: wipe, then the window
-                self.assertEqual(cam.L.ble_link_once_code(cam.link, cam.t, o), 0)
-
-    def test_from_an_unauthenticated_link_or_with_a_zero_code(self):
-        cam, phones = paired_cam(1)
+    def test_away_60s_or_10_minutes_undo(self):
+        cam = Cam()
+        cam.connect(1)
+        a = dp.Phone(Rng(4))
+        setup(cam, 1, a, commit=False)
+        cam.disconnect(1)
+        cam.at(59_999)
+        self.assertEqual(cam.hold().live, 1)
         cam.connect(2)
-        self.assertEqual(cam.rx(2, dp.add_phone(dp.draw_once(Rng(76)))), E_NOT_UP)   # never opened: not up
-        self.assertFalse(cam.window())
-        up(cam, 1, phones[0])
-        cam.rx(1, phones[0].sealer.seal(dp.add_phone(bytes(16))))     # an all-zero code: ignored, the window opens
-        self.assertTrue(cam.window())
-        self.assertEqual(cam.L.ble_link_once_code(cam.link, cam.t, buf(16)), 0)
+        self.assertEqual(session(cam, 2, a), "R_OK")                     # back within the grace: the hold's link again
+        cam.rx(2, a.sealer.seal(HELLO))
+        self.assertEqual(cam.hold().conn, 2)
+        cam.at(599_999)
+        self.assertEqual(cam.hold().live, 1)
+        cam.at(600_000)                                                  # 10 minutes from the pairing, connected: told first
+        self.assertEqual(cam.results(2)[-1], (9, 11, 0))
+        self.assertEqual(cam.undos(), ["max"])
+        cam.at(601_000)
+        self.assertEqual(cam.terms(2), [(2, "claim")])
+        cam2 = Cam()
+        cam2.connect(1)
+        setup(cam2, 1, dp.Phone(Rng(5)), commit=False)
+        cam2.disconnect(1)
+        cam2.at(60_000)
+        self.assertEqual(cam2.undos(), ["expired"])
+        self.assertTrue(cam2.window())
+
+    def test_five_presses_and_a_wipe(self):
+        cam = Cam()
+        cam.connect(1)
+        a = dp.Phone(Rng(4))
+        setup(cam, 1, a, commit=False)
+        cam.open_window(WSRC_BUTTON)
+        self.assertEqual((cam.undos(), cam.prov()), (["window"], None))
+        self.assertEqual(cam.L.ble_link_window_src(cam.link), WSRC_BUTTON)
+        cam.connect(2)
+        setup(cam, 2, dp.Phone(Rng(5)), commit=False)
+        cam.L.ble_auth_forget_all(cam.auth, cam.t)                       # 10 presses' first half
+        self.assertEqual((cam.undos(), cam.prov(), cam.count()), (["window", "wipe"], None, 0))
+        self.assertIn((2, "forget"), cam.terms())
+
+    def test_setting_up_takes_the_car_as_stopped(self):
+        cam = Cam()
+        cam.connect(1)
+        a = dp.Phone(Rng(4))
+        self.assertNotEqual(cam.speed(), cam.speed())                   # NaN: unknown
+        setup(cam, 1, a, commit=False)
+        self.assertEqual(cam.speed(), 0.0)                               # a known stop while the hold lasts
+        cam.rx(1, a.sealer.seal(DONE))
+        self.assertNotEqual(cam.speed(), cam.speed())                    # unknown again
 
 
 class Session(Base):
@@ -924,25 +1000,24 @@ class Rehandshake(Base):
         up(cam, 1, phones[0])
         self.assertEqual(session(cam, 1, phones[1]), "R_NOT_NOW")
 
-    def test_pair_req_on_an_authenticated_link(self):
+    def test_pair_open_on_an_authenticated_link(self):
+        """an iPhone setting up again over the link it kept: the session is dropped first, then it pairs and commits"""
         cam, phones = paired_cam(1)
         up(cam, 1, phones[0])
         cam.open_window()
-        old = phones[0].sealer
-        # a junk PAIR_REQ (a wrong tag): the link and its keys stay, it counts
-        cam.write(1, dp.Phone(Rng(90)).pair_req(bytes(16), MAC, cam.info(1)["nc"]).req)
-        self.assertEqual(cam.verdict(1), "R_WRONG_CODE")
-        self.assertTrue(cam.authorized(1))
-        self.assertGreater(cam.rx(1, old.seal(HELLO)), 0)
-        cam.at(cam.t + 2000)
-        self.assertEqual(cam.terms(), [])
-        # a valid one (an iPhone re-pairing over the link it kept): the session is dropped first, then it pairs
         again = dp.Phone(Rng(91))
-        self.assertEqual(pair(cam, 1, again, prev=(phones[0].id_p, phones[0].k_pair)), "R_OK")
+        self.assertEqual(setup(cam, 1, again, prev=(phones[0].id_p, phones[0].k_pair)), "R_OK")
         self.assertIn(("dropped", 1, None), cam.events)
-        self.assertFalse(cam.authorized(1))
         self.assertEqual(cam.ids(), [again.id_p])
-        self.assertEqual(session(cam, 1, again), "R_OK")
+
+    def test_busy_on_an_authenticated_link_keeps_its_session(self):
+        cam, phones = paired_cam(1)
+        up(cam, 1, phones[0])
+        cam.open_window()
+        cam.connect(2)
+        self.assertEqual(pair(cam, 2, dp.Phone(Rng(92))), "R_OK")         # another phone holds the hold
+        self.assertEqual(pair(cam, 1, dp.Phone(Rng(93))), "R_BUSY")
+        self.assertTrue(cam.authorized(1))
 
 
 class Sealing(Base):
@@ -981,6 +1056,25 @@ class Sealing(Base):
         self.assertEqual(cam.L.ble_auth_seal(cam.auth, cam.t, 1, HELLO, 4, out, 48), E_SPENT)
         self.assertEqual(cam.terms(1), [(1, "seal")])
 
+    def test_view_records_have_their_own_direction_and_counter(self):
+        cam, phones = paired_cam(1)
+        up(cam, 1, phones[0])
+        s = phones[0].sealer
+        tx_before = [w for c, w, p in cam.tx if c == 1]
+        recs = dp.view_records(dp.jpeg_gen(1000, 1), 1, 247)
+        out = buf(520)
+        for i, r in enumerate(recs):
+            n = cam.L.ble_auth_seal_view(cam.auth, cam.t, 1, r, len(r), out, 520)
+            self.assertEqual(n, len(r) + 20)
+            self.assertEqual(int.from_bytes(out.raw[:4], "little"), i)   # 0, 1, 2 ... whatever TX used
+            self.assertEqual(s.open_view(out.raw[:n]), r)
+            self.assertEqual(s.open(out.raw[:n]), "bad")                  # not a TX frame
+        self.assertEqual(cam.L.ble_auth_seal_view(cam.auth, cam.t, 1, bytes(489), 489, out, 520), E_NOT_UP)   # too long
+        self.assertEqual(cam.L.ble_auth_seal_view(cam.auth, cam.t, 1, bytes(100), 100, out, 100), E_NOT_UP)   # no room
+        cam.flush()
+        self.assertEqual([w for c, w, p in cam.tx if c == 1], tx_before)  # the TX counter did not move
+        self.assertEqual(cam.L.ble_auth_seal_view(cam.auth, cam.t, 2, recs[0], len(recs[0]), out, 520), E_NOT_UP)   # no link
+
     def test_nothing_before_a_session(self):
         cam, phones = paired_cam(1)
         cam.connect(1)
@@ -995,6 +1089,7 @@ class Sealing(Base):
         s = phones[0].sealer
         self.assertEqual(cam.rx(1, dp.seal(s.k_dp, 2, 50, HELLO)), E_BAD)   # the dashcam's own key
         self.assertEqual(cam.rx(1, dp.seal(s.k_pd, 1, 50, HELLO)), E_BAD)   # the wrong direction byte
+        self.assertEqual(cam.rx(1, dp.seal(s.k_pd, 3, 51, HELLO)), E_BAD)   # the VIEW direction byte
 
 
 class Deadlines(Base):
@@ -1025,20 +1120,17 @@ class Deadlines(Base):
         cam.at(35_000)                                                 # the window closed: back to 5 s from connecting
         self.assertEqual(cam.terms(2), [(2, "auth")])
 
-    def test_another_phone_pairing_ends_the_30s_of_a_link_in_the_window(self):
+    def test_another_phones_commit_ends_the_30s_of_a_link_in_the_window(self):
         cam = Cam()
         cam.connect(2)                                                 # phone B, inside the window
         cam.connect(1)
         cam.at(8000)
         self.assertEqual(cam.terms(), [])
-        self.assertEqual(pair(cam, 1, dp.Phone(Rng(1))), "R_OK")      # phone A pairs: the window closes
+        a = dp.Phone(Rng(1))
+        self.assertEqual(setup(cam, 1, a), "R_OK")                     # phone A sets up: the window closes at its commit
         self.assertFalse(cam.window())
         cam.at(8000)
         self.assertEqual(cam.terms(), [(2, "auth")])                   # B is past connect + 5 s: cut now, not at 30 s
-        cam.at(17_999)
-        self.assertEqual(cam.terms(1), [])                             # A: 10 s from its pairing
-        cam.at(18_000)
-        self.assertEqual(cam.terms(1), [(1, "auth")])
 
 
 class Worker(Base):
@@ -1046,7 +1138,7 @@ class Worker(Base):
         cam = Cam(worker=True)
         cam.connect(1)
         a = dp.Phone(Rng(1))
-        p = a.pair_req(S, MAC, cam.info(1)["nc"])
+        p = a.pair_open(MAC, cam.info(1)["nc"])
         cam.write(1, p.req)
         self.assertEqual(cam.read(1), b"\x00")                         # pending while the worker computes
         self.assertEqual(cam.state(1), "pair_computing")
@@ -1064,55 +1156,55 @@ class Worker(Base):
         cam = Cam(worker=True)
         cam.connect(1)
         a = dp.Phone(Rng(1))
-        p1 = a.pair_req(S, MAC, cam.info(1)["nc"])
+        p1 = a.pair_open(MAC, cam.info(1)["nc"])
         cam.write(1, p1.req)
         j1 = cam.jobs[-1]
         cam.L.ble_auth_compute(cam.auth, ctypes.byref(j1))
         cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(j1))      # PAIR_RESP ready; the phone missed it
-        p2 = a.pair_req(S, MAC, cam.info(1)["nc"])
+        p2 = a.pair_open(MAC, cam.info(1)["nc"])
         cam.write(1, p2.req)
         j2 = cam.jobs[-1]
         cam.L.ble_auth_compute(cam.auth, ctypes.byref(j2))
         cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(j2))
-        fin = a.pair_fin(p2, cam.read(1))
+        fin = a.open_fin(p2, cam.read(1))
         self.assertIsNotNone(fin)
         cam.write(1, fin)
         self.assertEqual(cam.verdict(1), "R_OK")
 
-    def test_our_own_failure_is_not_a_wrong_code(self):
+    def test_our_own_failure_is_not_now(self):
         cam = Cam(worker=True)
         cam.connect(1)
         a = dp.Phone(Rng(1))
-        cam.write(1, a.pair_req(S, MAC, cam.info(1)["nc"]).req)
+        cam.write(1, a.pair_open(MAC, cam.info(1)["nc"]).req)
         job = cam.jobs[-1]
         job.ok = -2                                                     # the dashcam's X25519 or HKDF failed (an mbedTLS error)
         cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(job))
-        self.assertEqual(cam.verdict(1), "R_NOT_NOW")                  # not R_WRONG_CODE: the phone's code was right
+        self.assertEqual(cam.verdict(1), "R_NOT_NOW")
         self.assertEqual((cam.stats().auth_fail, cam.state(1), cam.claim()), (0, "none", 1))
         cam.at(cam.t + 2000)
         self.assertEqual(cam.terms(1), [])                             # not condemned
-        p = a.pair_req(S, MAC, cam.info(1)["nc"])                      # it asks again within its claim
+        p = a.pair_open(MAC, cam.info(1)["nc"])                        # it asks again within its claim
         cam.write(1, p.req)
         j = cam.jobs[-1]
         cam.L.ble_auth_compute(cam.auth, ctypes.byref(j))
         self.assertEqual(j.ok, 1)
         cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(j))
-        cam.write(1, a.pair_fin(p, cam.read(1)))
+        cam.write(1, a.open_fin(p, cam.read(1)))
         self.assertEqual(cam.verdict(1), "R_OK")
 
-    def test_a_refused_phone_key_is_a_wrong_code(self):
+    def test_a_refused_phone_key_is_bad_key(self):
         cam = Cam(worker=True)
         cam.connect(1)
         a = dp.Phone(Rng(1))
-        cam.write(1, a.pair_req(S, MAC, cam.info(1)["nc"]).req)
+        cam.write(1, a.pair_open(MAC, cam.info(1)["nc"]).req)
         job = cam.jobs[-1]
         job.req[34:66] = (U8 * 32)()                                   # an all-zero phone key: a low-order point
         cam.L.ble_auth_compute(cam.auth, ctypes.byref(job))
         self.assertEqual(job.ok, -1)
         cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(job))
-        self.assertEqual((cam.verdict(1), cam.stats().auth_fail), ("R_WRONG_CODE", 1))
+        self.assertEqual((cam.verdict(1), cam.stats().auth_fail), ("R_BAD_KEY", 1))
         cam.at(cam.t + 1000)
-        self.assertEqual(cam.terms(1), [(1, "code")])
+        self.assertEqual(cam.terms(1), [(1, "key")])
 
     def test_a_precomputed_pair_is_used_once(self):
         cam = Cam(worker=True)
@@ -1124,22 +1216,27 @@ class Worker(Base):
         cam.connect(1)
         cam.connect(2)
         a = dp.Phone(Rng(1))
-        cam.write(1, a.pair_req(S, MAC, cam.info(1)["nc"]).req)
+        cam.write(1, a.pair_open(MAC, cam.info(1)["nc"]).req)
         self.assertEqual((cam.jobs[-1].have_pair, bytes(cam.jobs[-1].B)), (1, B.raw))
         self.assertEqual(cam.L.ble_auth_wants_pair(cam.auth, cam.t), 1)   # a new one is wanted
         cam.write(1, bytes([0x11, 2]) + bytes(16))                      # (not now: still computing)
-        # the next request in the same burst (here: the holder's again after its answer) computes its own pair
         j = cam.jobs[-1]
         cam.L.ble_auth_compute(cam.auth, ctypes.byref(j))
         cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(j))
         resp1 = cam.read(1)
         self.assertEqual(resp1[2:34], B.raw)
-        cam.write(1, a.pair_req(S, MAC, cam.info(1)["nc"]).req)
+        cam.write(1, a.pair_open(MAC, cam.info(1)["nc"]).req)
         self.assertEqual(cam.jobs[-1].have_pair, 0)
         j = cam.jobs[-1]
         cam.L.ble_auth_compute(cam.auth, ctypes.byref(j))
         cam.L.ble_auth_install(cam.auth, cam.t, ctypes.byref(j))
         self.assertNotEqual(cam.read(1)[2:34], B.raw)                  # two requests, two distinct pairs
+
+    def test_no_pair_wanted_during_a_hold(self):
+        cam = Cam()
+        cam.connect(1)
+        self.assertEqual(pair(cam, 1, dp.Phone(Rng(1))), "R_OK")
+        self.assertEqual(cam.L.ble_auth_wants_pair(cam.auth, cam.t), 0)   # nobody else can pair now
 
 
 class Forget(Base):
@@ -1161,79 +1258,65 @@ class Forget(Base):
         cam.connect(3)
         self.assertEqual(session(cam, 3, phones[0]), "R_UNKNOWN_PHONE")
 
+    def test_forget_all_wipes_the_provisional_phone(self):
+        cam = Cam()
+        cam.connect(1)
+        a = dp.Phone(Rng(1))
+        setup(cam, 1, a, commit=False)
+        cam.L.ble_auth_forget_all(cam.auth, cam.t)
+        self.assertEqual((cam.prov(), cam.hold().live), (None, 0))
+        cam.disconnect(1)
+        cam.connect(1)
+        self.assertEqual(session(cam, 1, a), "R_UNKNOWN_PHONE")
+
     def test_command_4_asks_for_the_forget(self):
         cam, phones = paired_cam(1)
         up(cam, 1, phones[0])
         cam.rx(1, phones[0].sealer.seal(bytes.fromhex("86010400")))
-        self.assertIn((7, 1, 0), cam.calls)                             # BLE_DO_FORGET: the glue calls ble_auth_forget
+        self.assertIn((DO_FORGET, 1, 0), cam.calls)                    # BLE_DO_FORGET: the glue calls ble_auth_forget
 
 
-V2 = json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8")).get("v2")
+VECTORS = json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8"))
+V2, V3 = VECTORS.get("v2"), VECTORS.get("v3")
 h = bytes.fromhex
 
 
 class Vectors(Base):
-    """every byte of the shared v2 vectors (tools/make_auth_vectors.py, the cryptography package) through the C (mbedTLS)"""
+    """every byte of the shared v3 vectors (tools/make_auth_vectors.py, the cryptography package) through the C (mbedTLS), and
+    v2's sections that apply unchanged (x25519, session, sealed)"""
 
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
-        if V2 is None:
-            raise unittest.SkipTest("tests/ble_vectors.json has no v2 section")
+        if V3 is None:
+            raise unittest.SkipTest("tests/ble_vectors.json has no v3 section")
         L = lib()
         L.bc_x25519_public.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
         L.bc_x25519.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
 
     def test_the_generator_reproduces_the_section(self):
+        import hashlib
         import subprocess
         import sys
         tool = Path(__file__).resolve().parents[1] / "tools/make_auth_vectors.py"
         r = subprocess.run([sys.executable, str(tool), "--check"], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        data = json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8"))
-        self.assertEqual(list(data)[-2:], ["v2", "v3"])                 # v3 appended last: the file is append-only
-        import hashlib
-        canon = json.dumps(data["v2"], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.assertEqual(list(VECTORS)[-2:], ["v2", "v3"])              # v3 appended last: the file is append-only
+        canon = json.dumps(V2, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.assertEqual(hashlib.sha256(canon).hexdigest(), "59fa278ea76d21e008062f6fe819fa40c5a8c7f7a57ad0e9079e730744873d52")   # v2 frozen
 
-    def test_code_and_link(self):
-        L = lib()
-        for kind, k in (("label", 0), ("once", 1)):
-            c = V2["code"][kind]
-            out = buf(35)
-            L.ble_auth_code_text(h(c["S"]), k, 1, out)
-            self.assertEqual(out.value.decode(), c["text"])
-            self.assertEqual(L.ble_auth_check_byte(h(c["S"]), k), c["check"])
-            got = buf(16)
-            self.assertEqual(L.ble_auth_code_parse(c["text"].encode(), got), k)
-            self.assertEqual(got.raw, h(c["S"]))
-        for alias in V2["code"]["aliases"]:
-            got = buf(16)
-            self.assertEqual(L.ble_auth_code_parse(alias.encode(), got), 0, alias)
-            self.assertEqual(got.raw, h(V2["code"]["label"]["S"]))
-        for bad in V2["code"]["invalid"]:
-            self.assertEqual(L.ble_auth_code_parse(bad["text"].encode(), buf(16)), -1, bad)
-        for v in V2["link"]["valid"][:2]:
-            out = buf(128)
-            L.ble_auth_link_text(V2["link"]["domain"].encode(), h(v["d"]), h(v["S"]), 0 if v["kind"] == "label" else 1, out, 128)
-            self.assertEqual(out.value.decode(), v["url"])
-
     def test_info(self):
-        for v in V2["info"]["valid"]:
+        for v in V3["info"]["valid"]:
             f = v["fields"]
             raw = bytes([f["ver"], f["proto_min"], f["proto_max"], f["fw_major"], f["fw_minor"]]) + h(f["mac"]) + \
                 bytes([f["peer_bonded"], f["bond_count"], f["flags"]]) + h(f["nc"])
             self.assertEqual(raw.hex(), v["hex"])
-        cam = Cam()                                                     # keyed, window open, no phone
-        cam.script = [h(V2["info"]["valid"][0]["fields"]["nc"])]
+        cam = Cam()                                                     # window open, no phone
+        cam.script = [h(V3["info"]["valid"][0]["fields"]["nc"])]
         cam.connect(1)
         out = buf(30)
         cam.L.ble_auth_info(cam.auth, cam.t, 1, out)
-        self.assertEqual(out.raw.hex(), V2["info"]["valid"][0]["hex"])
-        cam = Cam(keyed=False, records=[(bytes(range(1, 9)), bytes(32))])   # unkeyed, window closed (one record here)
-        cam.L.ble_auth_info(cam.auth, cam.t, 9, out)                    # not a link: Nc zero
-        want = h(V2["info"]["valid"][2]["hex"])
-        self.assertEqual(out.raw[:12] + out.raw[13:], want[:12] + want[13:])
+        self.assertEqual(out.raw.hex(), V3["info"]["valid"][0]["hex"])
 
     def test_x25519(self):
         L, x = lib(), V2["x25519"]
@@ -1245,111 +1328,92 @@ class Vectors(Base):
         self.assertEqual(out.raw.hex(), x["shared"])
 
     def test_pair_derivations(self):
-        L, p = lib(), V2["pair"]
-        req = h(p["pair_req"])
+        L, p = lib(), V3["pair"]
+        req = h(p["pair_open"])
         self.assertEqual(req[34:66].hex(), p["A"])
-        tag = buf(16)
-        L.ble_auth_pair_tag(h(p["S"]), h(p["mac"]), h(p["nc"]), req, tag)
-        self.assertEqual(tag.raw, req[82:])
         outs = [buf(32), buf(32), buf(32), buf(32), buf(16), buf(16)]
-        self.assertEqual(L.ble_auth_pair_keys(h(p["S"]), h(p["mac"]), h(p["nc"]), req, h(p["b"]), h(p["B"]), h(p["nd"]), *outs), 0)
+        self.assertEqual(L.ble_auth_pair_keys(h(p["mac"]), h(p["nc"]), req, h(p["b"]), h(p["B"]), h(p["nd"]), *outs), 0)
         self.assertEqual([o.raw.hex() for o in outs], [p["Z"], p["T_pair"], p["K_pair"], p["k_conf"], p["proof_d"], p["proof_p"]])
         pp = buf(16)
-        pv = p["prev_proven"]
-        L.ble_auth_prev_proof(h(pv["prev_k_pair"]), h(p["mac"]), h(p["nc"]), h(pv["id_p"]), pp)
-        self.assertEqual(pp.raw.hex(), pv["prev_proof"])
+        r = p["replace"]
+        L.ble_auth_prev_proof(h(r["prev_K_pair"]), h(p["mac"]), h(p["nc"]), h(r["id_p"]), pp)
+        self.assertEqual(pp.raw.hex(), r["prev_proof"])
+        bad = h(p["bad_key"]["pair_open"])
+        self.assertEqual(L.ble_auth_pair_keys(h(p["mac"]), h(p["nc"]), bad, h(p["b"]), h(p["B"]), h(p["nd"]), *outs), -1)
 
-    def pair_flow(self, cam: Cam, conn: int, req: bytes, nc: bytes, code: bytes) -> tuple[bytes, str]:
+    def pair_flow(self, cam: Cam, conn: int, req: bytes, nc: bytes) -> tuple[bytes, str]:
         """the request on conn (whose Nc is nc), the dashcam's key pair and Nd from the vectors: the PAIR_RESP and the verdict"""
-        p = V2["pair"]
+        p = V3["pair"]
         cam.script = [bytes(16), h(p["b"]), h(p["nd"])]               # the redrawn Nc, b, Nd
         self.assertEqual(cam.write(conn, req), 0)
         resp = cam.read(conn)
         ph = dp.Phone(Rng(1), id_p=req[2:10])
-        fin = ph.pair_fin(dp.Pairing(req, h(p["a"]), code, h(p["mac"]), nc, req[2:10]), resp)
+        fin = ph.open_fin(dp.Pairing(req, h(p["a"]), b"", h(p["mac"]), nc, req[2:10]), resp)
         if fin is None:
             return resp, "no_fin"
         cam.write(conn, fin)
         return resp, cam.verdict(conn)
 
     def test_pair_through_the_state_machine(self):
-        p = V2["pair"]
+        p = V3["pair"]
         cam = Cam()
         cam.script = [h(p["nc"])]
         cam.connect(1)
-        resp, v = self.pair_flow(cam, 1, h(p["pair_req"]), h(p["nc"]), h(p["S"]))
-        self.assertEqual(resp.hex(), p["pair_resp"])
-        self.assertEqual(v, "R_OK")
-        blob = buf(200)
-        n = cam.L.ble_auth_serialize(cam.auth, blob, 200)
-        self.assertEqual(n, 54)                                         # 6 + 44 + the CRC
-        self.assertEqual(blob.raw[6:6 + 40], h(p["id_p"]) + h(p["K_pair"]))
-        cam = Cam()                                                     # the same phone's request made over another Nc
-        cam.script = [h(p["other_nc"]["against_nc"])]
-        cam.connect(1)
-        cam.write(1, h(p["other_nc"]["pair_req"]))
-        self.assertEqual(cam.verdict(1), p["other_nc"]["expect"])
-
-    def test_prev_id_proven_and_unproven(self):
-        p = V2["pair"]
-        cases = (("prev_proven", [p["prev_proven"]["id_p"]]), ("prev_unproven", [p["id_p"], h(p["prev_unproven"]["pair_req"])[2:10].hex()]))
-        for case, want in cases:
-            with self.subTest(case=case):
-                cam = Cam(records=[(h(p["id_p"]), h(p["K_pair"]))])
-                cam.open_window()
-                cam.script = [h(p["nc"])]
-                cam.connect(1)
-                _, v = self.pair_flow(cam, 1, h(p[case]["pair_req"]), h(p["nc"]), h(p["S"]))
-                self.assertEqual(v, "R_OK")
-                self.assertEqual([i.hex() for i in cam.ids()], want)
-
-    def test_pair_under_the_one_time_code(self):
-        p, o = V2["pair"], V2["pair"]["under_once"]
-        cam, phones = paired_cam(1)
-        up(cam, 2, phones[0])
-        cam.rx(2, phones[0].sealer.seal(h(V2["add_phone"]["hex"])))
+        resp, v = self.pair_flow(cam, 1, h(p["pair_open"]), h(p["nc"]))
+        self.assertEqual((resp.hex(), v), (p["pair_resp"], "R_OK"))
+        self.assertEqual(cam.prov().hex(), p["id_p"])
+        cam = Cam()
         cam.script = [h(p["nc"])]
         cam.connect(1)
-        resp, v = self.pair_flow(cam, 1, h(o["pair_req"]), h(p["nc"]), h(o["S1"]))
-        self.assertEqual(resp.hex(), o["pair_resp"])
-        self.assertEqual(v, "R_OK")
+        cam.script = [bytes(16), h(p["b"]), h(p["nd"])]
+        cam.write(1, h(p["bad_key"]["pair_open"]))
+        self.assertEqual(cam.verdict(1), p["bad_key"]["expect"])
 
-    def session_cam(self) -> Cam:
-        s = V2["session"]
-        cam = Cam(records=[(h(s["id_p"]), h(s["K_pair"]))])
-        cam.script = [h(s["nc"])]
+    def test_replace_through_the_state_machine(self):
+        p, r = V3["pair"], V3["pair"]["replace"]
+        cam = Cam(records=[(h(r["prev_id"]), h(r["prev_K_pair"]))])
+        cam.open_window()
+        cam.script = [h(p["nc"])]
         cam.connect(1)
-        cam.script = [h(s["nd"])]
-        self.assertEqual(cam.write(1, h(s["session_req"])), 0)
-        self.assertEqual(cam.read(1).hex(), s["session_resp"])
-        cam.write(1, h(s["session_fin"]))
+        _, v = self.pair_flow(cam, 1, h(r["pair_open"]), h(p["nc"]))
+        self.assertEqual(v, "R_OK")
+        ph = dp.Phone(Rng(1), id_p=h(r["id_p"]))
+        ph.k_pair = bytes.fromhex(dp.open_keys(h(p["mac"]), h(p["nc"]), h(r["pair_open"]), h(p["B"]), h(p["nd"]),
+                                               dp.x25519(h(p["a"]), h(p["B"])))["K_pair"].hex())
+        self.assertEqual(session(cam, 1, ph), "R_OK")
+        cam.rx(1, ph.sealer.seal(HELLO))
+        cam.rx(1, ph.sealer.seal(DONE))
+        self.assertEqual([i.hex() for i in cam.ids()], [r["id_p"]])    # the proven earlier record replaced at the commit
+
+    def session_cam(self, sec: dict, nc_key: str = "nc") -> Cam:
+        cam = Cam(records=[(h(sec["id_p"]), h(sec["K_pair"]))])
+        cam.script = [h(sec[nc_key])]
+        cam.connect(1)
+        cam.script = [h(sec["nd"])]
+        self.assertEqual(cam.write(1, h(sec["session_req"])), 0)
+        self.assertEqual(cam.read(1).hex(), sec["session_resp"])
+        cam.write(1, h(sec["session_fin"]))
         self.assertEqual(cam.verdict(1), "R_OK")
         return cam
 
-    def test_session(self):
-        L, s = lib(), V2["session"]
-        bid = buf(8)
-        L.ble_auth_bid(h(s["K_pair"]), h(s["mac"]), h(s["nc"]), bid)
-        self.assertEqual(bid.raw.hex(), s["bid"])
-        L.ble_auth_bid(h(s["K_pair"]), h(s["mac"]), h(s["bid_other_nc"]["nc"]), bid)
-        self.assertEqual(bid.raw.hex(), s["bid_other_nc"]["bid"])
-        outs = [buf(32), buf(16), buf(16), buf(16), buf(16), buf(16)]
-        L.ble_auth_session_keys(h(s["K_pair"]), h(s["mac"]), h(s["id_p"]), h(s["np"]), h(s["nd"]), *outs)
-        self.assertEqual([o.raw.hex() for o in outs[:4]], [s["T_s"], s["k_dp"], s["k_pd"], s["k_conf"]])
-        self.assertEqual("a002" + s["nd"] + outs[4].raw.hex(), s["session_resp"])
-        self.assertEqual("2102" + outs[5].raw.hex(), s["session_fin"])
-        self.assertTrue(self.session_cam().authorized(1))
+    def test_sessions(self):
+        L = lib()
+        for sec in (V2["session"], V3["session_after_pair"]):
+            bid = buf(8)
+            L.ble_auth_bid(h(sec["K_pair"]), h(sec["mac"]), h(sec["nc"]), bid)
+            self.assertEqual(bid.raw.hex(), sec["bid"])
+            outs = [buf(32), buf(16), buf(16), buf(16), buf(16), buf(16)]
+            L.ble_auth_session_keys(h(sec["K_pair"]), h(sec["mac"]), h(sec["id_p"]), h(sec["np"]), h(sec["nd"]), *outs)
+            self.assertEqual([o.raw.hex() for o in outs[:4]], [sec["T_s"], sec["k_dp"], sec["k_pd"], sec["k_conf"]])
+            self.assertEqual("a002" + sec["nd"] + outs[4].raw.hex(), sec["session_resp"])
+            self.assertEqual("2102" + outs[5].raw.hex(), sec["session_fin"])
+            self.assertTrue(self.session_cam(sec).authorized(1))
 
-    def test_results_and_add_phone(self):
-        for r in V2["result"]:
+    def test_results(self):
+        for r in V2["result"] + V3["results"]:
             self.assertEqual(r["hex"], "e002" + format(r["code"], "02x"))
-        want = {r["name"]: r["hex"] for r in V2["result"]}
-        cam = Cam(keyed=False)
-        cam.connect(1)
-        cam.write(1, dp.Phone(Rng(1)).pair_req(S, MAC, cam.info(1)["nc"]).req)
-        self.assertEqual(cam.read(1).hex(), want["R_UNKEYED"])
-        self.assertEqual(self.session_cam().read(1).hex(), want["R_OK"])
-        self.assertEqual(V2["add_phone"]["hex"], "8801" + V2["add_phone"]["S1"])
+        self.assertEqual({r["name"]: r["code"] for r in V3["results"]}, {"R_BAD_KEY": 10, "R_EXPIRED": 11})
+        self.assertEqual(self.session_cam(V2["session"]).read(1).hex(), "e00200")
 
     def test_sealed(self):
         L, s = lib(), V2["session"]
@@ -1368,15 +1432,37 @@ class Vectors(Base):
         s = V2["session"]
         for v in V2["sealed_invalid"]:
             with self.subTest(v["desc"]):
-                cam = self.session_cam()
+                cam = self.session_cam(s)
                 for c in v.get("accepted", []):
                     self.assertGreater(cam.rx(1, dp.seal(h(s["k_pd"]), 2, c, bytes.fromhex("86010700"))), 0)
                 got = cam.rx(1, h(v["wire"]))
                 outcome = "bad" if got == E_BAD else "replay" if got == E_REPLAY else "ok" if got > 0 else str(got)
                 self.assertEqual(outcome, v["expect"])
 
-
-V3 = json.loads((Path(__file__).resolve().parent / "ble_vectors.json").read_text(encoding="utf-8")).get("v3")
+    def test_view_sealed(self):
+        L = lib()
+        k_dp = h(V3["session_after_pair"]["k_dp"])
+        for v in V3["view"]["sealed"]:
+            with self.subTest(v["desc"]):
+                rec = h(v["record"])
+                out = buf(520)
+                n = L.ble_auth_seal_raw(k_dp, 3, v["ctr"], rec, len(rec), out)
+                self.assertEqual(out.raw[:n].hex(), v["wire"])
+                o, c = buf(520), U32()
+                self.assertEqual(L.ble_auth_open_raw(k_dp, 3, h(v["wire"]), n, o, ctypes.byref(c)), len(rec))
+                self.assertEqual((o.raw[:len(rec)], c.value), (rec, v["ctr"]))
+        for v in V3["view"]["sealed_invalid"]:
+            with self.subTest(v["desc"]):
+                w = h(v["wire"])
+                got = L.ble_auth_open_raw(k_dp, 3, w, len(w), buf(520), ctypes.byref(U32()))
+                self.assertEqual(got < 0, v["expect"] == "bad")
+        # the dashcam's own VIEW seal: counters 0, 1 after the session of the vectors, the records of chunks[0]
+        cam = self.session_cam(V3["session_after_pair"])
+        for v in V3["view"]["sealed"][:2]:
+            out = buf(520)
+            rec = h(v["record"])
+            n = cam.L.ble_auth_seal_view(cam.auth, cam.t, 1, rec, len(rec), out, 520)
+            self.assertEqual(out.raw[:n].hex(), v["wire"])
 
 
 class V3Phone(unittest.TestCase):
@@ -1432,18 +1518,15 @@ class V3Phone(unittest.TestCase):
 
 class Property(Base):
     def test_randomized(self):
-        """5000 steps of connects, disconnects, AUTH writes (valid and junk), reads, sealed RX (valid, junk, replayed), window
-        changes and time, against the invariants of docs/BLE_PROTOCOL.md section 2.2."""
+        """5000 steps of connects, disconnects, AUTH writes (valid and junk), reads, sealed RX (valid, junk, replayed, setup
+        done and cancel), window changes and time, against the invariants of docs/BLE_PROTOCOL.md section 2.2."""
         rng = random.Random(2024)
         cam, owners = paired_cam(2)
         known = {p.id_p: p for p in owners}
         phones: dict[int, object] = {}
         captured: list[tuple[int, bytes]] = []
-        seen_wire: list[tuple[int, bytes]] = []
         claim_start: dict[int, int] = {}
-        window_closed_at = None
-        prev_count, prev_ids = cam.count(), set(cam.ids())
-        stored_in_window = 0
+        committed_in_window = 0
         for step in range(5000):
             op = rng.random()
             conns = [c for c in (1, 2) if cam.state(c) != "-"]
@@ -1451,16 +1534,16 @@ class Property(Base):
                 c = rng.choice([1, 2])
                 if cam.state(c) == "-":
                     cam.connect(c)
-                    phones[c] = rng.choice(owners + [dp.Phone(Rng(rng.randrange(1 << 30)))])
+                    phones[c] = rng.choice(owners + list(known.values())[-2:] + [dp.Phone(Rng(rng.randrange(1 << 30)))])
             elif op < 0.12 and conns:
                 c = rng.choice(conns)
                 cam.disconnect(c)
                 claim_start.pop(c, None)
             elif op < 0.17:
-                cam.at(cam.t + rng.choice([10, 300, 1000, 4000, 16000]))
+                cam.at(cam.t + rng.choice([10, 300, 1000, 4000, 16000, 61000]))
             elif op < 0.19:
-                cam.open_window()
-                stored_in_window = 0
+                cam.open_window(rng.choice([WSRC_BUTTON, WSRC_CONSOLE]))
+                committed_in_window = 0
             elif op < 0.20:
                 cam.L.ble_link_close_window(cam.link, cam.t)
             elif conns:
@@ -1469,29 +1552,31 @@ class Property(Base):
                 kind = rng.random()
                 before = cam.snapshot(c)
                 if kind < 0.15:                                      # junk
-                    junk = bytes([rng.choice([0x10, 0x11, 0x20, 0x21, 0x33]), rng.choice([1, 2, 3])]) + rng.randbytes(rng.randrange(0, 100))
+                    junk = bytes([rng.choice([0x10, 0x11, 0x12, 0x20, 0x21, 0x33]), rng.choice([1, 2, 3])]) + rng.randbytes(rng.randrange(0, 100))
                     st = cam.write(c, junk)
                     self.assertIn(st, (0, 0x80))
                     if st == 0x80:
                         self.assertEqual(cam.snapshot(c), before)
                 elif kind < 0.35:
-                    code = rng.choice([S, S, bytes(16)])
                     claim_was = cam.claim()
-                    v = pair(cam, c, ph, code=code)
+                    v = pair(cam, c, ph)
                     if cam.claim() == c and claim_was != c:
                         claim_start[c] = cam.t
                     if v == "R_OK":
-                        stored_in_window += 1
-                        self.assertLessEqual(stored_in_window, 1, "one pairing per window opening")
-                        self.assertEqual(code, S)
                         known[ph.id_p] = ph
-                elif kind < 0.6:
+                        self.assertEqual(cam.prov(), ph.id_p)
+                elif kind < 0.55:
                     if getattr(ph, "k_pair", None) is not None:
                         session(cam, c, ph)
-                elif kind < 0.8 and getattr(ph, "sealer", None) is not None and cam.authorized(c):
-                    w = ph.sealer.seal(bytes.fromhex("81010d1e00000000b979379e00000000"))
+                elif kind < 0.75 and getattr(ph, "sealer", None) is not None and cam.authorized(c):
+                    frame = rng.choice([bytes.fromhex("81010d1e00000000b979379e00000000"), HELLO, DONE, CANCEL])
+                    w = ph.sealer.seal(frame)
                     captured.append((c, w))
+                    n_before = cam.count()
                     cam.rx(c, w)
+                    if cam.count() > n_before:                       # a commit (a new phone stored)
+                        committed_in_window += 1
+                        self.assertLessEqual(committed_in_window, 1, "one commit per window opening")
                 elif captured:
                     c2, w = rng.choice(captured)
                     if c2 in conns:
@@ -1501,13 +1586,17 @@ class Property(Base):
             ids = set(cam.ids())
             self.assertLessEqual(len(ids), 4)
             self.assertTrue(ids <= set(known), "a record only from a valid FIN")
+            self.assertEqual(cam.prov() is not None, bool(cam.hold().live), "a provisional phone exactly while a hold lasts")
+            if cam.hold().live:
+                self.assertTrue(cam.window())
+                self.assertIsNone(cam.claim())
+                self.assertEqual(cam.adv(), "00f1")
             for c in (1, 2):
                 if cam.authorized(c):
                     self.assertIn(cam.state(c), ("up", "up_rekey"))
-            h = cam.claim()
-            if h is not None and h in claim_start:
-                self.assertLess(cam.t - claim_start[h], 15_000)
-            prev_count, prev_ids = len(ids), ids
+            hc = cam.claim()
+            if hc is not None and hc in claim_start:
+                self.assertLess(cam.t - claim_start[hc], 15_000)
         self.assertGreater(cam.stats().pair_ok + cam.stats().auth_ok, 0)
 
 

@@ -277,16 +277,17 @@ class SelfTest(unittest.TestCase):
         self.assertIsNone(lib.ble_selftest_vectors())
 
     def test_strings_are_the_vectors(self):
-        v = json.loads((ROOT / "tests/ble_vectors.json").read_text(encoding="utf-8"))["v2"]
+        vec = json.loads((ROOT / "tests/ble_vectors.json").read_text(encoding="utf-8"))
+        v2, v3 = vec["v2"], vec["v3"]
         src = (MAIN_DIR / "ble_selftest.c").read_text(encoding="utf-8")
         consts = {}
-        for m in re.finditer(r'#define (V2_\w+)\s+\\?\s*((?:"[^"]*"\s*\\?\s*)+)', src):
+        for m in re.finditer(r'#define (V[23]_\w+)\s+\\?\s*((?:"[^"]*"\s*\\?\s*)+)', src):
             consts[m.group(1)] = "".join(re.findall(r'"([^"]*)"', m.group(2)))
-        p, s = v["pair"], v["session"]
-        want = {"V2_S": p["S"], "V2_MAC": p["mac"], "V2_NC": p["nc"], "V2_PAIR_REQ": p["pair_req"], "V2_B_PRIV": p["b"], "V2_B_PUB": p["B"],
-                "V2_ND": p["nd"], "V2_K_PAIR": p["K_pair"], "V2_PROOF_D": p["proof_d"], "V2_ID_P": s["id_p"], "V2_NP": s["np"],
-                "V2_K_DP": s["k_dp"], "V2_K_PD": s["k_pd"], "V2_SEALED_PLAIN": v["sealed"][0]["plain"], "V2_SEALED_WIRE": v["sealed"][0]["wire"],
-                "V2_CODE_TEXT": v["code"]["label"]["text"]}
+        p, s = v3["pair"], v3["session_after_pair"]
+        want = {"V3_MAC": p["mac"], "V3_NC": p["nc"], "V3_PAIR_OPEN": p["pair_open"], "V3_B_PRIV": p["b"], "V3_B_PUB": p["B"],
+                "V3_ND": p["nd"], "V3_K_PAIR": p["K_pair"], "V3_PROOF_D": p["proof_d"], "V3_PROOF_P": p["proof_p"], "V3_ID_P": s["id_p"],
+                "V3_S_NP": s["np"], "V3_S_ND": s["nd"], "V3_K_DP": s["k_dp"], "V3_K_PD": s["k_pd"], "V2_K_DP": v2["session"]["k_dp"],
+                "V2_SEALED_PLAIN": v2["sealed"][0]["plain"], "V2_SEALED_WIRE": v2["sealed"][0]["wire"]}
         self.assertEqual(consts, want)
 
 

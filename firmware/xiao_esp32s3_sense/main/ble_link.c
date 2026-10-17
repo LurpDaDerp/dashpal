@@ -41,6 +41,8 @@ typedef struct {
 typedef struct {
     uint8_t used, authorized, synced, ev_active, wait_resume, in_window, term_sent;
     uint8_t condemned, cond_reason, auth_ext;   /* a terminating verdict (BLE_TERM_*) at condemned_at; a deadline extension */
+    uint8_t ending, end_reason;                 /* ble_link_end_after: ended at end_at (nothing routed, no commands meanwhile) */
+    uint32_t end_at;
     uint16_t conn;
     uint32_t connect_ms, hello_ms;
     uint32_t condemned_at, auth_ext_ms;         /* auth_ext_ms: not disconnected before it (ble_link_note_auth) */
@@ -60,12 +62,18 @@ struct ble_link {
     void *user;
     uint32_t boot_id, ack_ms;
     uint8_t bond_count;
-    uint8_t window;
+    uint8_t window, window_src, win_shown;      /* win_shown: the window state BLE_DO_WINDOW last reported */
     uint32_t window_start, window_len;
-    int8_t claim;               /* the setup claim: the link index holding it (-1 none), and its fixed end */
+    uint8_t undo_reopens;       /* reopens after an undo since the window was last opened */
+    int8_t claim;               /* the setup claim: the link index holding it (-1 none), its fixed end, its source, its requests */
+    uint8_t claim_src, claim_n;
     uint32_t claim_end;
-    uint8_t once_armed;         /* ADD_PHONE's one-time code for the open window */
-    uint8_t once_code[16];
+    uint8_t hold, hold_src;     /* the setup hold: its link (-1 while its phone is away), since when, away since when */
+    int8_t hold_link;
+    uint32_t hold_started, hold_away_since;
+    uint32_t boot_face_ms;      /* face tracked while a boot window was open with no claim or hold */
+    uint32_t budget_gen;
+    ble_link_hold_hooks_t hooks;
     uint8_t dev_state, dev_flags, fps_x10, muted;
     int8_t temp_c;
     link_t links[BLE_LINK_MAX_LINKS];
@@ -117,19 +125,15 @@ static uint32_t ttl_ms(const link_t *k)
 
 static int state_fresh(const link_t *k, uint32_t now) { return k->have_state && !elapsed(now, k->st_rx_ms, BLE_STATE_FRESH_MS); }
 
-int ble_link_window_open(const ble_link_t *L, uint32_t now) { return L->window && !elapsed(now, L->window_start, L->window_len); }
+/* the window's own time runs (a setup hold keeps the window open whatever its time) */
+static int window_timed_open(const ble_link_t *L, uint32_t now) { return L->window && !elapsed(now, L->window_start, L->window_len); }
+
+int ble_link_window_open(const ble_link_t *L, uint32_t now) { return L->hold || window_timed_open(L, now); }
 
 /* a setup claim is live while its link is connected and its fixed end has not come */
 static int claim_live(const ble_link_t *L, uint32_t now)
 {
     return L->claim >= 0 && L->links[(int)L->claim].used && (int32_t)(L->claim_end - now) > 0;
-}
-
-static void wipe_once(ble_link_t *L)
-{
-    volatile uint8_t *p = L->once_code;
-    for (size_t i = 0; i < sizeof L->once_code; ++i) p[i] = 0;
-    L->once_armed = 0;
 }
 
 static void terminate_link(ble_link_t *L, int i, int reason)
@@ -141,8 +145,8 @@ static void terminate_link(ble_link_t *L, int i, int reason)
     emit(L, BLE_DO_TERMINATE, k->conn, reason);
 }
 
-/* a connected link: authorized and synced (a hello or RESUME on this connection) */
-static int connected(const link_t *k) { return k->used && k->authorized && k->synced; }
+/* a connected link: authorized and synced (a hello or RESUME on this connection), and not being ended */
+static int connected(const link_t *k) { return k->used && k->authorized && k->synced && !k->ending; }
 
 /* the routing target: the primary, unless its STATE is within its TTL and lacks can_play (the phone said it cannot play
  * now), or -1.  A primary with no STATE yet, or an older one, is the target: the ALERT wakes it and its ALERT_ACK decides. */
@@ -578,6 +582,10 @@ void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn)
     const int i = find_link(L, conn);
     if (i < 0) return;
     if (L->claim == i) L->claim = -1;               /* its setup claim ends with it */
+    if (L->hold && L->hold_link == i) {             /* the hold's phone is away: undone unless it is back within the grace */
+        L->hold_link = -1;
+        L->hold_away_since = now;
+    }
     memset(&L->links[i], 0, sizeof L->links[i]);   /* gone: nothing more is queued for it */
     if (L->primary == i) L->primary = -1;
     refresh(L, now);                                /* its routed alerts fall back (cause 3) */
@@ -612,27 +620,91 @@ void ble_link_on_rekey(ble_link_t *L, uint32_t now, uint16_t conn)
     refresh(L, now);  /* its routed alerts fall back (cause 3) */
 }
 
-int ble_link_on_bonded(ble_link_t *L, uint32_t now, uint16_t conn)
+static void window_sync(ble_link_t *L, uint32_t now);
+
+int ble_link_on_paired(ble_link_t *L, uint32_t now, uint16_t conn)
 {
     const int i = find_link(L, conn);
-    if (i < 0 || !claim_live(L, now) || L->claim != i) return 0;
-    L->claim = -1;                    /* used up */
+    if (i < 0 || !claim_live(L, now) || L->claim != i || L->hold) return 0;
+    L->claim = -1;                    /* the claim becomes the setup hold */
+    L->hold = 1;
+    L->hold_link = (int8_t)i;
+    L->hold_src = L->claim_src;
+    L->hold_started = now;
     L->chimed = 1;
     L->last_chime_ms = now;
     emit(L, BLE_DO_PAIRED_CHIME, conn, 0);
-    ble_link_close_window(L, now);    /* one window admits one phone; the one-time code goes with it */
     ble_link_note_auth(L, now, conn, BLE_AUTH_NOTE_PAIRED);   /* 10 s from now for its first session */
+    window_sync(L, now);              /* the hold keeps the window open, also past its time */
+    status_check(L, now);
     return 1;
 }
+
+void ble_link_hold_rejoin(ble_link_t *L, uint32_t now, uint16_t conn)
+{
+    (void)now;
+    const int i = find_link(L, conn);
+    if (i >= 0 && L->hold) L->hold_link = (int8_t)i;
+}
+
+int ble_link_hold_live(const ble_link_t *L) { return L->hold; }
+
+void ble_link_hold_info(const ble_link_t *L, uint32_t now, ble_link_hold_info_t *h)
+{
+    memset(h, 0, sizeof *h);
+    h->conn = -1;
+    if (!L->hold) return;
+    h->live = 1;
+    if (L->hold_link >= 0) h->conn = L->links[(int)L->hold_link].conn;
+    h->src = L->hold_src;
+    const uint32_t used = now - L->hold_started;
+    h->left_ms = used < BLE_HOLD_MAX_MS ? BLE_HOLD_MAX_MS - used : 0;
+}
+
+int ble_link_busy_for(const ble_link_t *L, uint32_t now, uint16_t conn)
+{
+    if (claim_live(L, now) && L->links[(int)L->claim].conn != conn) return 1;
+    return L->hold && (L->hold_link < 0 || L->links[(int)L->hold_link].conn != conn);
+}
+
+uint16_t ble_link_adv_uuid(const ble_link_t *L, uint32_t now)
+{
+    if (L->hold || claim_live(L, now)) return BLE_UUID_PAIRING_SETUP;
+    if (ble_link_window_open(L, now)) return L->bond_count ? BLE_UUID_PAIRING_OPEN : BLE_UUID_PAIRING;
+    return BLE_UUID_SVC;
+}
+
+void ble_link_end_after(ble_link_t *L, uint32_t now, uint16_t conn, uint32_t ms, int reason)
+{
+    const int i = find_link(L, conn);
+    if (i < 0 || L->links[i].term_sent) return;
+    link_t *k = &L->links[i];
+    if (!k->ending || (int32_t)(now + ms - k->end_at) < 0) {
+        k->end_at = now + ms;
+        k->end_reason = (uint8_t)reason;
+    }
+    k->ending = 1;
+    if (L->primary == i) L->primary = -1;
+    refresh(L, now);   /* nothing is routed to it any more: its alerts go to the buzzer (cause 3) */
+}
+
+void ble_link_note_face(ble_link_t *L, uint32_t now, uint32_t ms)
+{
+    if (!ms || L->hold || claim_live(L, now) || L->window_src != BLE_WSRC_BOOT || !window_timed_open(L, now)) return;
+    L->boot_face_ms = L->boot_face_ms + ms < L->boot_face_ms ? 0xFFFFFFFFu : L->boot_face_ms + ms;
+    if (L->boot_face_ms >= BLE_WINDOW_FACE_CLOSE_MS) ble_link_close_window(L, now);   /* a driver is using it: no stranger now */
+}
+
+uint32_t ble_link_budget_gen(const ble_link_t *L) { return L->budget_gen; }
 
 int ble_link_claim_check(ble_link_t *L, uint32_t now, uint16_t conn)
 {
     const int i = find_link(L, conn);
     if (i < 0 || L->links[i].term_sent) return BLE_ID_CLOSED;   /* not in the table, or being disconnected */
     const int holder = claim_live(L, now) ? L->claim : -1;
-    if (holder == i) return BLE_ID_OK;
+    if (holder == i) return L->claim_n >= BLE_PAIR_PER_CLAIM ? BLE_ID_SPENT : BLE_ID_OK;
     if (!ble_link_window_open(L, now)) return BLE_ID_CLOSED;
-    if (holder >= 0) {                                          /* another phone is setting the dashcam up */
+    if (holder >= 0 || L->hold) {                               /* another phone is setting the dashcam up */
         L->st.claim_busy++;
         return BLE_ID_BUSY;
     }
@@ -646,7 +718,10 @@ int ble_link_take_claim(ble_link_t *L, uint32_t now, uint16_t conn)
     if (rc == BLE_ID_OK && L->claim != i) {   /* taken now: its end is fixed (a holder taking it again keeps it) */
         L->claim = (int8_t)i;
         L->claim_end = now + BLE_CLAIM_MS;
+        L->claim_src = L->window_src;
+        L->claim_n = 0;
     }
+    if (rc == BLE_ID_OK) L->claim_n++;
     return rc;
 }
 
@@ -690,13 +765,6 @@ void ble_link_terminate(ble_link_t *L, uint32_t now, uint16_t conn, int reason)
     if (L->claim == i) L->claim = -1;
     terminate_link(L, i, reason);
     refresh(L, now);
-}
-
-int ble_link_once_code(const ble_link_t *L, uint32_t now, uint8_t out[16])
-{
-    if (!L->once_armed || !ble_link_window_open(L, now)) return 0;
-    memcpy(out, L->once_code, sizeof L->once_code);
-    return 1;
 }
 
 int ble_link_holds_claim(const ble_link_t *L, uint32_t now, uint16_t conn)
@@ -796,14 +864,58 @@ static void alert_ack(ble_link_t *L, uint32_t now, int i, uint16_t id, int outco
     update_gate(L);
 }
 
+static void setup_result(ble_link_t *L, int i, int op, int code)
+{
+    const int64_t v[] = {op, code, L->bond_count};
+    send_frame(L, i, BLE_SETUP_RESULT, v);
+}
+
+/* COMMAND 8 (setup done): from the hold's link, commit it (the window closes); from any other authenticated link it is
+ * already committed (an answer lost): R_OK and nothing changes */
+static void setup_done(ble_link_t *L, uint32_t now, int i)
+{
+    if (!L->hold || L->hold_link != i) {
+        setup_result(L, i, BLE_OP_SETUP_DONE, BLE_AUTH_R_OK);
+        return;
+    }
+    const int code = L->hooks.commit ? L->hooks.commit(L->hooks.user, now, L->links[i].conn) : BLE_AUTH_R_OK;
+    if (code == BLE_AUTH_R_OK) {
+        L->hold = 0;
+        L->hold_link = -1;
+        L->st.hold_commit++;
+        ble_link_close_window(L, now);   /* one window admits one phone */
+    }
+    setup_result(L, i, BLE_OP_SETUP_DONE, code);
+}
+
+/* COMMAND 9 (setup cancel), and COMMAND 4 from the hold's link: SETUP_RESULT first, then the undo (the link ends 1 s later) */
+static void setup_cancel(ble_link_t *L, uint32_t now, int i)
+{
+    if (!L->hold || L->hold_link != i) {
+        setup_result(L, i, BLE_OP_SETUP_CANCEL, BLE_AUTH_R_NOT_NOW);
+        return;
+    }
+    setup_result(L, i, BLE_OP_SETUP_CANCEL, BLE_AUTH_R_OK);
+    ble_link_undo(L, now, BLE_UNDO_CANCEL);
+}
+
 static void command(ble_link_t *L, uint32_t now, int i, int op, int arg)
 {
     const uint16_t conn = L->links[i].conn;
+    const int holds = L->hold && L->hold_link == i;
     switch (op) {
     case BLE_OP_IDENTIFY: emit(L, BLE_DO_IDENTIFY, conn, 0); break;   /* authorized: the sound */
     case BLE_OP_RECALIBRATE: emit(L, BLE_DO_RECALIBRATE, conn, 0); break;
-    case BLE_OP_PAIR_WINDOW: ble_link_open_window(L, now, BLE_WINDOW_MS); break;
-    case BLE_OP_FORGET: emit(L, BLE_DO_FORGET, conn, 0); break;
+    case BLE_OP_PAIR_WINDOW:                                           /* Add another phone: no aiming in this window */
+        if (holds) L->st.cmd_ignored++;                                /* (a phone still being set up adds nobody) */
+        else ble_link_open_window(L, now, BLE_WINDOW_MS, BLE_WSRC_COMMAND);
+        break;
+    case BLE_OP_FORGET:
+        if (holds) setup_cancel(L, now, i);
+        else emit(L, BLE_DO_FORGET, conn, 0);
+        break;
+    case BLE_OP_SETUP_DONE: setup_done(L, now, i); break;
+    case BLE_OP_SETUP_CANCEL: setup_cancel(L, now, i); break;
     case BLE_OP_PAIR_CONFIRM: {
         if (!L->chimed || elapsed(now, L->last_chime_ms, BLE_PAIRED_CHIME_MS)) {
             L->chimed = 1;
@@ -819,6 +931,8 @@ static void command(ble_link_t *L, uint32_t now, int i, int op, int arg)
         else L->st.cmd_ignored++;
         break;
     case BLE_OP_HELLO: hello(L, now, i); break;
+    case BLE_OP_AIM:         /* the aiming stream: not served by this build */
+    case BLE_OP_VIEW_ACK:
     default: L->st.cmd_ignored++; break;
     }
 }
@@ -827,27 +941,11 @@ void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *b
 {
     L->st.rx_frames++;
     const int i = find_link(L, conn);
-    if (i < 0 || !L->links[i].authorized) {
+    if (i < 0 || !L->links[i].authorized || L->links[i].ending) {
         L->st.rx_unauthorized++;
         return;
     }
     link_t *k = &L->links[i];
-    if (len >= 2 && buf[0] == BLE_RX_ADD_PHONE) {   /* Add another phone: the window, and its one-time code */
-        if (buf[1] != BLE_PROTO_VERSION) {
-            L->st.rx_bad++;
-            return;
-        }
-        k->rx_ms = now;
-        ble_link_open_window(L, now, BLE_WINDOW_MS);   /* (wipes any code armed before) */
-        uint8_t any = 0;
-        for (size_t n = 2; n < BLE_ADD_PHONE_LEN && n < len; ++n) any = (uint8_t)(any | buf[n]);
-        if (len >= BLE_ADD_PHONE_LEN && any) {
-            memcpy(L->once_code, buf + 2, sizeof L->once_code);
-            L->once_armed = 1;
-        }
-        refresh(L, now);
-        return;
-    }
     int type;
     int64_t v[BLE_MAX_FIELDS];
     if (ble_unpack(buf, len, BLE_DIR_RX, &type, v) != BLE_OK) {
@@ -901,40 +999,87 @@ void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *b
 
 /* ---- pairing window -------------------------------------------------------------------------- */
 
-void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms)
+/* BLE_DO_WINDOW on every change of the window's state (its time, a hold, an open or a close) */
+static void window_sync(ble_link_t *L, uint32_t now)
 {
-    const int was = ble_link_window_open(L, now);
+    const int open = ble_link_window_open(L, now);
+    if (open == L->win_shown) return;
+    L->win_shown = (uint8_t)open;
+    emit(L, BLE_DO_WINDOW, 0, open);
+}
+
+/* after a cancel or an expiry: the window until the later of its own end and now + BLE_WINDOW_MS, with the hold's source,
+ * at most BLE_UNDO_REOPEN_MAX times per opening (then it keeps its own end, closed if that has passed) */
+static void reopen(ble_link_t *L, uint32_t now, uint8_t src)
+{
+    if (L->undo_reopens >= BLE_UNDO_REOPEN_MAX) return;
+    L->undo_reopens++;
+    if (!window_timed_open(L, now) || (int32_t)(now + BLE_WINDOW_MS - (L->window_start + L->window_len)) > 0) {
+        L->window = 1;
+        L->window_start = now;
+        L->window_len = BLE_WINDOW_MS;
+    }
+    L->window_src = src;
+}
+
+void ble_link_undo(ble_link_t *L, uint32_t now, int cause)
+{
+    if (!L->hold) return;
+    const int hl = L->hold_link;
+    const uint8_t src = L->hold_src;
+    L->hold = 0;
+    L->hold_link = -1;
+    L->st.hold_undo++;
+    if (L->hooks.undo) L->hooks.undo(L->hooks.user, now, cause);   /* the provisional phone is forgotten */
+    emit(L, BLE_DO_UNDO, hl >= 0 ? L->links[hl].conn : 0, cause);
+    if (cause == BLE_UNDO_CANCEL || cause == BLE_UNDO_EXPIRED || cause == BLE_UNDO_MAX) reopen(L, now, src);
+    if (hl >= 0 && cause != BLE_UNDO_WIPE) ble_link_end_after(L, now, L->links[hl].conn, BLE_END_AFTER_MS, BLE_TERM_CLAIM);
+    window_sync(L, now);
+    status_check(L, now);
+}
+
+void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms, int src)
+{
+    ble_link_undo(L, now, BLE_UNDO_WINDOW);   /* opening ends a setup in progress (the owner's 5 presses break a stuck one) */
+    const int was = window_timed_open(L, now);
     const uint32_t left = was ? L->window_len - (uint32_t)(now - L->window_start) : 0;
-    L->claim = -1;   /* (re)opening ends any setup claim: the owner's 5 presses always break a stuck one */
-    wipe_once(L);    /* ... and any one-time code (ADD_PHONE arms its own after this) */
+    L->claim = -1;                            /* ... and any setup claim */
     if (!was || ms > left) {
         L->window = 1;
         L->window_start = now;
         L->window_len = ms;
     }
-    if (!was) emit(L, BLE_DO_WINDOW, 0, 1);
+    L->window_src = (uint8_t)src;
+    L->undo_reopens = 0;
+    if (src == BLE_WSRC_BUTTON || src == BLE_WSRC_CONSOLE) L->budget_gen++;
+    window_sync(L, now);
     status_check(L, now);
 }
 
 void ble_link_close_window(ble_link_t *L, uint32_t now)
 {
-    const int was = ble_link_window_open(L, now);
+    ble_link_undo(L, now, BLE_UNDO_WINDOW);
     L->window = 0;
     L->claim = -1;   /* an explicit close ends the setup claim too (a timeout does not: ble_link_tick) */
-    wipe_once(L);
-    if (was) emit(L, BLE_DO_WINDOW, 0, 0);
+    window_sync(L, now);
     status_check(L, now);
 }
+
+int ble_link_window_src(const ble_link_t *L) { return L->window_src; }
 
 /* ---- timers ---------------------------------------------------------------------------------- */
 
 void ble_link_tick(ble_link_t *L, uint32_t now)
 {
-    if (L->window && !ble_link_window_open(L, now)) {
-        L->window = 0;
-        wipe_once(L);
-        emit(L, BLE_DO_WINDOW, 0, 0);
+    if (L->window && !window_timed_open(L, now)) L->window = 0;
+    /* the setup hold: its phone away for the grace, or its whole time used (the phone, if connected, is told first) */
+    if (L->hold && L->hold_link < 0 && elapsed(now, L->hold_away_since, BLE_HOLD_GRACE_MS)) {
+        ble_link_undo(L, now, BLE_UNDO_EXPIRED);
+    } else if (L->hold && elapsed(now, L->hold_started, BLE_HOLD_MAX_MS)) {
+        if (L->hold_link >= 0) setup_result(L, L->hold_link, BLE_OP_SETUP_CANCEL, BLE_AUTH_R_EXPIRED);
+        ble_link_undo(L, now, BLE_UNDO_MAX);
     }
+    window_sync(L, now);
     /* a setup claim at its fixed end: dropped, and its link (still not authenticated) with it */
     if (L->claim >= 0 && !claim_live(L, now)) {
         const int c = L->claim;
@@ -945,20 +1090,17 @@ void ble_link_tick(ble_link_t *L, uint32_t now)
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
         link_t *k = &L->links[i];
         if (!k->used) continue;
+        if (k->ending && !k->term_sent && (int32_t)(now - k->end_at) >= 0) terminate_link(L, i, k->end_reason);
         /* not authenticated (docs/BLE_PROTOCOL.md section 2.2, deadlines): a condemned link 1 s after its verdict; the
-         * claim holder at its claim's end (above); a link that connected inside a still-open window 30 s after connecting;
-         * any other 5 s after connecting, or later once note_auth extended it */
+         * claim holder at its claim's end (above); a link that connected inside a still-open window (a setup hold keeps it
+         * open) 30 s after connecting; any other 5 s after connecting; either later once note_auth extended it */
         if (!k->authorized && !k->term_sent) {
             if (k->condemned) {
                 if (elapsed(now, k->condemned_at, BLE_CONDEMN_MS)) terminate_link(L, i, k->cond_reason);
             } else if (L->claim != i) {
-                if (k->in_window && window) {
-                    if (elapsed(now, k->connect_ms, BLE_AUTH_PAIRING_MS)) terminate_link(L, i, BLE_TERM_AUTH);
-                } else {
-                    uint32_t until = k->connect_ms + BLE_AUTH_MS;
-                    if (k->auth_ext && (int32_t)(k->auth_ext_ms - until) > 0) until = k->auth_ext_ms;
-                    if ((int32_t)(now - until) >= 0) terminate_link(L, i, BLE_TERM_AUTH);
-                }
+                uint32_t until = k->connect_ms + (k->in_window && window ? BLE_AUTH_PAIRING_MS : BLE_AUTH_MS);
+                if (k->auth_ext && (int32_t)(k->auth_ext_ms - until) > 0) until = k->auth_ext_ms;
+                if ((int32_t)(now - until) >= 0) terminate_link(L, i, BLE_TERM_AUTH);
             }
         }
         if (k->synced && k->wait_resume && elapsed(now, k->hello_ms, BLE_RESUME_WAIT_MS)) {   /* no RESUME: the whole ring */
@@ -1102,7 +1244,14 @@ void ble_link_init(ble_link_t *L, const ble_link_config_t *cfg, ble_link_cb_t cb
     L->primary = -1;
     L->cont.link = -1;
     L->claim = -1;
-    if (cfg->bond_count == 0) ble_link_open_window(L, now, BLE_WINDOW_BOOT_MS);
+    L->hold_link = -1;
+    if (cfg->bond_count == 0) ble_link_open_window(L, now, BLE_WINDOW_BOOT_MS, BLE_WSRC_BOOT);
+}
+
+void ble_link_set_hold_hooks(ble_link_t *L, const ble_link_hold_hooks_t *hooks)
+{
+    if (hooks) L->hooks = *hooks;
+    else memset(&L->hooks, 0, sizeof L->hooks);
 }
 
 int ble_link_gate(const ble_link_t *L) { return L->gate; }
@@ -1121,6 +1270,7 @@ void ble_link_context(const ble_link_t *L, uint32_t now, double *speed_kmh, doub
         const link_t *k = &L->links[L->primary];
         if (k->used && state_fresh(k, now) && (k->st_flags & BLE_ST_SPEED_VALID)) *speed_kmh = k->st_speed_cms * 0.036;
     }
+    if (isnan(*speed_kmh) && L->hold) *speed_kmh = 0.0;   /* setting up: the car is taken as stopped unless a phone says otherwise */
     *local_min = NAN;
     if (L->have_lm) *local_min = fmod(L->lm + (double)(uint32_t)(now - L->lm_rx_ms) / 60000.0, 1440.0);
 }
@@ -1141,7 +1291,7 @@ void ble_link_stats(const ble_link_t *L, uint32_t now, ble_link_stats_t *s)
     s->target = route_target(L, now) >= 0;
     s->gate = L->gate;
     s->window_open = ble_link_window_open(L, now);
-    s->window_left_ms = s->window_open ? L->window_len - (uint32_t)(now - L->window_start) : 0;
+    s->window_left_ms = window_timed_open(L, now) ? L->window_len - (uint32_t)(now - L->window_start) : 0;
     s->next_seq = L->next_seq;
     s->oldest_seq = oldest_seq(L);
     s->time_synced = L->time_synced;

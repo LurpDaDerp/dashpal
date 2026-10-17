@@ -2,7 +2,7 @@
  * mbedTLS) behind a line protocol on stdin / stdout, for the cross-repository test (RoadWise npm run e2e:dashpal) and by
  * hand.  The protocol is documented in docs/BLE_PROTOCOL.md section 9.  Build: firmware/host/build_ble.sh.
  *
- *   build/ble_sim [--boot-id HEX] [--ack-ms N] [--label 32HEX] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]
+ *   build/ble_sim [--boot-id HEX] [--ack-ms N] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]
  *
  * NimBLE is replaced by "every notify succeeds" (BLOCK <conn> 1 makes a phone's notifies fail, as with ENOMEM).  The
  * buzzer is replaced by PLAY / STOP lines: what it audibly plays.  The AUTH characteristic is AW (write) / AR (read), INFO
@@ -39,7 +39,9 @@ static int forget_conn = -1;                    /* COMMAND 4 seen: ble_auth_forg
 static int pair_fail;                           /* PAIRFAIL: this many more pairings fail as the dashcam's own */
 static uint64_t rng_state;
 
-static const char *const TERM_TXT[] = {"auth", "seal", "proof", "code", "claim", "forget", "replaced"};
+static const char *const TERM_TXT[] = {"auth", "seal", "proof", "key", "claim", "forget", "replaced"};
+static const char *const UNDO_TXT[] = {"-", "cancel", "expired", "max", "window", "wipe"};
+static uint8_t hold_id[8];                      /* the provisional phone, from its PAIRED line */
 
 /* the requested continuous sound is critical (tier 3), gated or not: alerts.c sounds no one-shot and no identify sound
  * on the buzzer then (alerts_play_once drops the one-shot, the identify system sound is skipped) */
@@ -77,6 +79,11 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
     case BLE_DO_FORGET: forget_conn = conn; break;
     case BLE_DO_TERMINATE: printf("TERM %u %s\n", (unsigned)conn, arg >= 0 && arg <= BLE_TERM_REPLACED ? TERM_TXT[arg] : "auth"); break;
     case BLE_DO_WINDOW: printf("WINDOW %d\n", arg); break;
+    case BLE_DO_UNDO:
+        printf("UNDO ");
+        hex_out(hold_id, 8);
+        printf(" %s\n", arg >= BLE_UNDO_CANCEL && arg <= BLE_UNDO_WIPE ? UNDO_TXT[arg] : "-");
+        break;
     }
 }
 
@@ -87,8 +94,14 @@ static void on_auth(void *user, int what, uint16_t conn, const uint8_t *id)
     case BLE_AUTH_EV_UP: printf("AUTH %u up\n", (unsigned)conn); break;
     case BLE_AUTH_EV_REKEY: printf("AUTH %u rekey\n", (unsigned)conn); break;
     case BLE_AUTH_EV_DROPPED: printf("AUTH %u dropped\n", (unsigned)conn); break;
-    case BLE_AUTH_EV_PAIRED:
+    case BLE_AUTH_EV_PAIRED:   /* provisional: under the setup hold until COMMIT or UNDO */
+        memcpy(hold_id, id, 8);
         printf("PAIRED %u ", (unsigned)conn);
+        hex_out(id, 8);
+        printf("\n");
+        break;
+    case BLE_AUTH_EV_COMMITTED:
+        printf("COMMIT %u ", (unsigned)conn);
         hex_out(id, 8);
         printf("\n");
         break;
@@ -96,7 +109,7 @@ static void on_auth(void *user, int what, uint16_t conn, const uint8_t *id)
     }
 }
 
-/* the device's worker, run at once inside the PAIR_REQ write: the pairing's X25519 and key derivation, then its install.
+/* the device's worker, run at once inside the PAIR_OPEN write: the pairing's X25519 and key derivation, then its install.
  * While PAIRFAIL's count lasts, a computation that succeeded is reported as our own failure (as an mbedTLS allocation
  * failure would be), so the phone is answered R_NOT_NOW and keeps the claim. */
 static int post_job(void *user, const ble_auth_job_t *job)
@@ -287,7 +300,7 @@ static int handle(char *line)
         ble_link_set_muted(L, now_ms, muted);
     } else if (!strcmp(cmd, "PAIRWIN")) {
         if (sscanf(line, "PAIRWIN %ld", &a) != 1) { printf("ERR pairwin\n"); return 0; }
-        if (a) ble_link_open_window(L, now_ms, BLE_WINDOW_MS);
+        if (a) ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_CONSOLE);
         else ble_link_close_window(L, now_ms);
     } else if (!strcmp(cmd, "PAIRFAIL")) {
         if (sscanf(line, "PAIRFAIL %ld", &a) != 1 || a < 0 || a > 255) { printf("ERR pairfail\n"); return 0; }
@@ -335,16 +348,13 @@ int main(int argc, char **argv)
     memset(&ac, 0, sizeof ac);
     static const uint8_t DEFAULT_MAC[6] = {0xf4, 0x12, 0xfa, 0x0c, 0x9e, 0x01};
     memcpy(ac.mac, DEFAULT_MAC, 6);
-    uint8_t label[16], blob[BLE_AUTH_BLOB_MAX];
-    int have_boot = 0, have_label = 0, have_seed = 0, n_phones = 0;
+    uint8_t blob[BLE_AUTH_BLOB_MAX];
+    int have_boot = 0, have_seed = 0, n_phones = 0;
     size_t blob_n = 6;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--boot-id")) { cfg.boot_id = (uint32_t)strtoul(argv[i + 1], NULL, 16); have_boot = 1; }
         else if (!strcmp(argv[i], "--ack-ms")) cfg.ack_ms = (uint32_t)strtoul(argv[i + 1], NULL, 10);
-        else if (!strcmp(argv[i], "--label")) {
-            if (hexarg(argv[i + 1], label, 16)) { fprintf(stderr, "--label: 32 hex digits\n"); return 2; }
-            have_label = 1;
-        } else if (!strcmp(argv[i], "--mac")) {
+        else if (!strcmp(argv[i], "--mac")) {
             if (hexarg(argv[i + 1], ac.mac, 6)) { fprintf(stderr, "--mac: 12 hex digits\n"); return 2; }
         } else if (!strcmp(argv[i], "--seed")) {
             rng_state = strtoull(argv[i + 1], NULL, 16);
@@ -381,8 +391,6 @@ int main(int argc, char **argv)
     ac.fw_major = BLE_FW_MAJOR;
     ac.fw_minor = BLE_FW_MINOR;
     ble_auth_init(A, &ac, L);
-    if (have_label) ble_auth_set_code(A, label);
-    bc_wipe(label, sizeof label);
     if (n_phones) {
         blob[0] = BLE_AUTH_RECORD_VERSION;
         blob[1] = (uint8_t)n_phones;

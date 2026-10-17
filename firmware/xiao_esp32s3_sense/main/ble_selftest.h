@@ -1,6 +1,6 @@
 /* "ble selftest"'s known-answer part (docs/BLE_PROTOCOL.md section 8): the link's cryptography against published test
- * values (RFC 7748, RFC 4231, RFC 5869, the McGrew-Viega GCM case 4) and the shared v2 vectors (tests/ble_vectors.json
- * "v2": the pairing's keys and proof, the session keys, a sealed frame, the code text), compiled in.  Pure C99: the host
+ * values (RFC 7748, RFC 4231, RFC 5869, the McGrew-Viega GCM case 4) and the shared vectors (tests/ble_vectors.json "v3":
+ * the pairing's keys and proofs, the session keys after it; "v2": a sealed frame), compiled in.  Pure C99: the host
  * tests run the same function (tests/test_ble_auth.py), the device adds the timings (ble_gatt_selftest_json). */
 #ifndef BLE_SELFTEST_H
 #define BLE_SELFTEST_H

@@ -1,4 +1,4 @@
-/* DashPal BLE protocol v1 codec (docs/BLE_PROTOCOL.md section 3): the frames on the TX (dashcam ->
+/* DashPal BLE frame codec (docs/BLE_PROTOCOL.md section 3; frame version 1): the frames on the TX (dashcam ->
  * phone) and RX (phone -> dashcam) characteristics and the INFO value.  Pure C99, no ESP-IDF:
  * tests/test_ble_proto.py runs it on the host against tests/ble_vectors.json.
  *
@@ -21,24 +21,18 @@ extern "C" {
 #define BLE_INFO_LEN 14          /* the INFO layout's first 14 bytes (ble_info_pack) */
 #define BLE_INFO_VERSION 1
 
-/* The link v2 (docs/BLE_PROTOCOL.md sections 2.2 and 3.3): pairing and sessions on the AUTH characteristic, every frame
+/* The link v3 (docs/BLE_PROTOCOL.md sections 2.2 and 3.3): pairing and sessions on the AUTH characteristic, every frame
  * sealed.  INFO proto_min = proto_max = BLE_LINK_VERSION; the frames inside the seal keep version 1. */
-#define BLE_LINK_VERSION 2
+#define BLE_LINK_VERSION 3
 #define BLE_INFO_LEN_V2 30       /* INFO: the 14 bytes + Nc (16), the reader's link nonce */
 #define BLE_SEALED_MIN 22        /* [ctr u32][ciphertext of a frame of 2 or more bytes][tag 16] */
 #define BLE_SEALED_MAX 40        /* a sealed 20-byte frame */
 #define BLE_SEAL_MIN_MTU 43      /* a 40-byte notification needs an ATT MTU of 43 */
-/* ADD_PHONE (phone -> dashcam, only sealed from an authenticated link): [0x88][1][code 16] opens the pairing window for
- * 120 s and arms the one-time code for it.  Handled by ble_link_on_rx before the table codec (which does not know it). */
-#define BLE_RX_ADD_PHONE 0x88
-#define BLE_ADD_PHONE_LEN 18
 
 /* AUTH (docs/BLE_PROTOCOL.md section 2.2).  Writes: [type][2][...]; the read value is one record. */
 #define BLE_AUTH_VERSION 2
-enum { BLE_AUTH_PAIR_REQ = 0x10, BLE_AUTH_PAIR_FIN = 0x11, BLE_AUTH_PAIR_OPEN = 0x12, BLE_AUTH_SESSION_REQ = 0x20,
-       BLE_AUTH_SESSION_FIN = 0x21 };
+enum { BLE_AUTH_PAIR_FIN = 0x11, BLE_AUTH_PAIR_OPEN = 0x12, BLE_AUTH_SESSION_REQ = 0x20, BLE_AUTH_SESSION_FIN = 0x21 };
 enum { BLE_AUTH_REC_PENDING = 0x00, BLE_AUTH_REC_PAIR_RESP = 0x90, BLE_AUTH_REC_SESSION_RESP = 0xA0, BLE_AUTH_REC_RESULT = 0xE0 };
-#define BLE_AUTH_PAIR_REQ_LEN 98
 #define BLE_AUTH_PAIR_OPEN_LEN 82
 #define BLE_AUTH_PAIR_FIN_LEN 18
 #define BLE_AUTH_SESSION_REQ_LEN 26
@@ -51,12 +45,11 @@ enum {
     BLE_AUTH_R_OK = 0x00,
     BLE_AUTH_R_NOT_NOW = 0x01,        /* not allowed now: window closed, wrong state, a condemned link */
     BLE_AUTH_R_UNKNOWN_PHONE = 0x02,  /* no record matches */
-    BLE_AUTH_R_BUSY = 0x03,           /* another link holds the setup claim */
+    BLE_AUTH_R_BUSY = 0x03,           /* another link holds the setup claim or the setup hold */
     BLE_AUTH_R_WRONG_PROOF = 0x04,    /* SESSION_FIN or PAIR_FIN proof wrong */
-    BLE_AUTH_R_WRONG_CODE = 0x05,     /* the PAIR_REQ tag matches no armed code */
-    BLE_AUTH_R_UNKEYED = 0x06,        /* the board has no pairing code */
-    BLE_AUTH_R_ID_IN_USE = 0x07,      /* id_p zero or already stored */
-    BLE_AUTH_R_STORE_FAILED = 0x08,   /* the records could not be persisted */
+    /* 0x05 and 0x06 are reserved (link v2's) and never sent */
+    BLE_AUTH_R_ID_IN_USE = 0x07,      /* id_p zero or already stored (or the provisional phone's) */
+    BLE_AUTH_R_STORE_FAILED = 0x08,   /* the commit could not be persisted */
     BLE_AUTH_R_MTU = 0x09,            /* link MTU below BLE_SEAL_MIN_MTU */
     BLE_AUTH_R_BAD_KEY = 0x0A,        /* PAIR_OPEN: the phone's key refused (a low-order point, an all-zero shared secret) */
     BLE_AUTH_R_EXPIRED = 0x0B,        /* SETUP_RESULT: the setup hold ran out with the phone connected */
@@ -154,10 +147,9 @@ typedef struct {
 } ble_info_t;
 
 #define BLE_INFO_FLAG_PAIRING_OPEN 0x01
-#define BLE_INFO_FLAG_SETUP_BUSY 0x02    /* another link (not the reader's) holds the setup claim */
-#define BLE_INFO_FLAG_KEYED 0x04         /* the board has a pairing code (eFuse) */
+#define BLE_INFO_FLAG_SETUP_BUSY 0x02    /* another link (not the reader's) holds the setup claim or the setup hold */
 
-/* the first 14 bytes of INFO (the link v2 appends its 16-byte Nc: ble_auth_info) */
+/* the first 14 bytes of INFO (the link appends its 16-byte Nc: ble_auth_info) */
 void ble_info_pack(const ble_info_t *info, uint8_t out[BLE_INFO_LEN]);
 /* BLE_OK, BLE_E_SHORT (fewer than 14 bytes) or BLE_E_VERSION (ver != 1); trailing bytes ignored */
 int ble_info_unpack(const uint8_t *buf, size_t len, ble_info_t *info);

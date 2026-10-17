@@ -1,10 +1,11 @@
-/* DashPal link v2 authentication (ble_auth.h, docs/BLE_PROTOCOL.md sections 2.2 and 3.3).  Pure C99. */
+/* DashPal link v3 authentication (ble_auth.h, docs/BLE_PROTOCOL.md sections 2.2 and 3.3).  Pure C99. */
 #include "ble_auth.h"
 
 #include <string.h>
 
 #define DIR_DP 0x01   /* dashcam -> phone */
 #define DIR_PD 0x02   /* phone -> dashcam */
+#define DIR_VIEW BLE_AUTH_DIR_VIEW
 
 typedef struct {
     uint8_t id[8], k[32];
@@ -23,21 +24,24 @@ typedef struct {
     uint8_t p_kpair[32], p_proof_p[16];
     /* the current session */
     uint8_t s_id[8], k_dp[16], k_pd[16];
-    uint32_t tx_ctr;
+    uint32_t tx_ctr, view_ctr;
     uint8_t rx_have;
     uint32_t rx_hi;
     uint64_t rx_map;                   /* bit d: counter rx_hi - d seen */
     uint32_t seal_fail_session;
-    /* the pending session (SESSION_REQ accepted, FIN awaited) */
+    /* the pending session (SESSION_REQ accepted, FIN awaited); q_prov: under the provisional record */
     uint8_t q_id[8], q_dp[16], q_pd[16], q_proof_p[16];
+    uint8_t q_prov;
 } alink_t;
 
 struct ble_auth {
     ble_auth_config_t cfg;
     ble_link_t *L;
-    uint8_t keyed;
-    uint8_t S[16];
     rec_t rec[BLE_AUTH_MAX_PHONES];
+    /* the provisional phone of a setup hold (RAM only): its record, and the committed record it replaces once committed */
+    rec_t prov;
+    uint8_t prov_live, prov_prev_ok;
+    uint8_t prov_prev[8];
     uint8_t n;
     uint32_t counter;                  /* the last record's order */
     alink_t links[BLE_LINK_MAX_LINKS];
@@ -130,6 +134,7 @@ static void wipe_pending(alink_t *k)
     bc_wipe(k->q_dp, sizeof k->q_dp);
     bc_wipe(k->q_pd, sizeof k->q_pd);
     bc_wipe(k->q_proof_p, sizeof k->q_proof_p);
+    k->q_prov = 0;
 }
 
 static void wipe_session(alink_t *k)
@@ -139,6 +144,7 @@ static void wipe_session(alink_t *k)
     bc_wipe(k->k_pd, sizeof k->k_pd);
     k->keys = 0;
     k->tx_ctr = 0;
+    k->view_ctr = 0;
     k->rx_have = 0;
     k->rx_hi = 0;
     k->rx_map = 0;
@@ -162,130 +168,10 @@ static void remove_rec(ble_auth_t *A, int i)
     bc_wipe(&A->rec[A->n], sizeof A->rec[A->n]);
 }
 
-/* one more bad seal, failed re-handshake FIN or failed PAIR_REQ tag on an up link: the 32nd ends it */
+/* one more bad seal or failed re-handshake FIN on an up link: the 32nd ends it */
 static void count_seal_fail(ble_auth_t *A, uint32_t now, alink_t *k)
 {
     if (++k->seal_fail_session >= BLE_AUTH_SEAL_FAIL_MAX) ble_link_terminate(A->L, now, k->conn, BLE_TERM_SEAL);
-}
-
-/* ---- the code, its text and its link ---------------------------------------------------------------- */
-
-static const char CROCKFORD[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
-uint8_t ble_auth_check_byte(const uint8_t S[16], int kind)
-{
-    cat_t c = {{0}, 0};
-    cat_str(&c, kind == BLE_AUTH_KIND_ONCE ? "DashPal once v1" : "DashPal code v1");
-    cat(&c, S, 16);
-    uint8_t h[32];
-    bc_sha256(c.b, c.n, h);
-    const uint8_t v = h[0];
-    bc_wipe(&c, sizeof c);
-    bc_wipe(h, sizeof h);
-    return v;
-}
-
-void ble_auth_code_text(const uint8_t S[16], int kind, int dashes, char out[BLE_AUTH_CODE_TEXT_LEN])
-{
-    uint8_t raw[17];
-    memcpy(raw, S, 16);
-    raw[16] = ble_auth_check_byte(S, kind);
-    uint32_t acc = 0;
-    int bits = 0, o = 0, chars = 0;
-    for (int i = 0; i < 17; ++i) {
-        acc = (acc << 8) | raw[i];
-        bits += 8;
-        while (bits >= 5) {
-            if (dashes && chars && chars % 4 == 0) out[o++] = '-';
-            out[o++] = CROCKFORD[(acc >> (bits - 5)) & 31u];
-            chars++;
-            bits -= 5;
-            acc &= (1u << bits) - 1u;
-        }
-    }
-    if (dashes && chars % 4 == 0) out[o++] = '-';
-    out[o++] = CROCKFORD[(acc << (5 - bits)) & 31u];   /* the last bit and 4 zero padding bits: 28 characters */
-    out[o] = 0;
-    bc_wipe(raw, sizeof raw);
-}
-
-int ble_auth_code_parse(const char *text, uint8_t S[16])
-{
-    uint8_t sym[28];
-    int n = 0;
-    for (const char *p = text; p && *p; ++p) {
-        char ch = *p;
-        if (ch == ' ' || ch == '-') continue;
-        if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-        if (ch == 'I' || ch == 'L') ch = '1';
-        if (ch == 'O') ch = '0';
-        const char *f = ch ? strchr(CROCKFORD, ch) : NULL;
-        if (!f || n >= 28) return -1;   /* U and anything else; more than 28 */
-        sym[n++] = (uint8_t)(f - CROCKFORD);
-    }
-    if (n != 28) return -1;
-    uint8_t raw[17];
-    uint32_t acc = 0;
-    int bits = 0, o = 0;
-    for (int i = 0; i < 28; ++i) {
-        acc = (acc << 5) | sym[i];
-        bits += 5;
-        if (bits >= 8 && o < 17) {
-            raw[o++] = (uint8_t)(acc >> (bits - 8));
-            bits -= 8;
-            acc &= (1u << bits) - 1u;
-        }
-    }
-    if (o != 17 || acc != 0) return -1;   /* the 4 padding bits must be zero */
-    const uint8_t c = raw[16];
-    int kind = -1;
-    if (c == ble_auth_check_byte(raw, BLE_AUTH_KIND_LABEL)) kind = BLE_AUTH_KIND_LABEL;
-    else if (c == ble_auth_check_byte(raw, BLE_AUTH_KIND_ONCE)) kind = BLE_AUTH_KIND_ONCE;
-    if (kind >= 0) memcpy(S, raw, 16);
-    bc_wipe(raw, sizeof raw);
-    return kind;
-}
-
-int ble_auth_link_text(const char *domain, const uint8_t mac[6], const uint8_t S[16], int kind, char *out, size_t cap)
-{
-    char code[BLE_AUTH_CODE_TEXT_LEN];
-    ble_auth_code_text(S, kind, 0, code);
-    static const char HEX[] = "0123456789abcdef";
-    const size_t dl = strlen(domain);
-    const size_t need = 8 + dl + 11 + 12 + 3 + 28;   /* "https://" domain "/dashpal#d=" mac "&k=" code */
-    if (cap < need + 1) {
-        bc_wipe(code, sizeof code);
-        return -1;
-    }
-    size_t o = 0;
-    memcpy(out + o, "https://", 8), o += 8;
-    memcpy(out + o, domain, dl), o += dl;
-    memcpy(out + o, "/dashpal#d=", 11), o += 11;
-    for (int i = 0; i < 6; ++i) {
-        out[o++] = HEX[mac[i] >> 4];
-        out[o++] = HEX[mac[i] & 15];
-    }
-    memcpy(out + o, "&k=", 3), o += 3;
-    memcpy(out + o, code, 28), o += 28;
-    out[o] = 0;
-    bc_wipe(code, sizeof code);
-    return (int)o;
-}
-
-int ble_auth_label_parse(const uint8_t blk[BLE_AUTH_LABEL_LEN], uint8_t S[16])
-{
-    if (memcmp(blk, "DPK1", 4) != 0) return 0;
-    if (bc_crc32(blk, 20) != get_u32(blk + 20)) return 0;
-    if (all_zero(blk + 4, 16)) return 0;
-    memcpy(S, blk + 4, 16);
-    return 1;
-}
-
-void ble_auth_label_build(const uint8_t S[16], uint8_t blk[BLE_AUTH_LABEL_LEN])
-{
-    memcpy(blk, "DPK1", 4);
-    memcpy(blk + 4, S, 16);
-    put_u32(blk + 20, bc_crc32(blk, 20));
 }
 
 /* ---- the derivations ------------------------------------------------------------------------------- */
@@ -298,59 +184,54 @@ static void hmac16(const uint8_t *key, size_t key_len, const cat_t *c, uint8_t o
     bc_wipe(h, sizeof h);
 }
 
-void ble_auth_pair_tag(const uint8_t code[16], const uint8_t mac[6], const uint8_t nc[16], const uint8_t *req, uint8_t tag[16])
-{
-    cat_t c = {{0}, 0};
-    cat_str(&c, "DPv2 pair-req");
-    cat(&c, mac, 6);
-    cat(&c, nc, 16);
-    cat(&c, req + 2, 80);   /* id_p, prev_id, prev_proof, A, Np */
-    hmac16(code, 16, &c, tag);
-}
-
 void ble_auth_prev_proof(const uint8_t k_pair[32], const uint8_t mac[6], const uint8_t nc[16], const uint8_t id_p[8], uint8_t out[16])
 {
     cat_t c = {{0}, 0};
-    cat_str(&c, "DPv2 replace");
+    cat_str(&c, "DPv3 replace");
     cat(&c, mac, 6);
     cat(&c, nc, 16);
     cat(&c, id_p, 8);
     hmac16(k_pair, 32, &c, out);
 }
 
-static void proofs(const uint8_t *k_conf, size_t kn, const uint8_t t[32], uint8_t proof_d[16], uint8_t proof_p[16])
+/* the key-confirmation proofs over t under k_conf: "DPv2 ..." for sessions, "DPv3 ..." for pairing */
+static void proofs(const char *v, const uint8_t *k_conf, size_t kn, const uint8_t t[32], uint8_t proof_d[16], uint8_t proof_p[16])
 {
     cat_t c = {{0}, 0};
-    cat_str(&c, "DPv2 dashcam");
+    cat_str(&c, v);
+    cat_str(&c, " dashcam");
     cat(&c, t, 32);
     hmac16(k_conf, kn, &c, proof_d);
     c.n = 0;
-    cat_str(&c, "DPv2 phone");
+    cat_str(&c, v);
+    cat_str(&c, " phone");
     cat(&c, t, 32);
     hmac16(k_conf, kn, &c, proof_p);
 }
 
-int ble_auth_pair_keys(const uint8_t code[16], const uint8_t mac[6], const uint8_t nc[16], const uint8_t *req, const uint8_t b[32],
-                       const uint8_t B[32], const uint8_t nd[16], uint8_t Z[32], uint8_t t_pair[32], uint8_t k_pair[32], uint8_t k_conf[32],
-                       uint8_t proof_d[16], uint8_t proof_p[16])
+int ble_auth_pair_keys(const uint8_t mac[6], const uint8_t nc[16], const uint8_t *req, const uint8_t b[32], const uint8_t B[32],
+                       const uint8_t nd[16], uint8_t Z[32], uint8_t t_pair[32], uint8_t k_pair[32], uint8_t k_conf[32], uint8_t proof_d[16],
+                       uint8_t proof_p[16])
 {
     const int zr = bc_x25519(Z, b, req + 34);
     if (zr) return zr == -1 ? -1 : -2;   /* -1: the phone's key refused (an all-zero Z); -2: our own failure */
     cat_t c = {{0}, 0};
-    cat_str(&c, "DPv2 pair");
+    cat_str(&c, "DPv3 pair");
     cat(&c, mac, 6);
     cat(&c, nc, 16);
-    cat(&c, req + 2, 80);
+    cat(&c, req + 2, 80);                /* id_p, prev_id, prev_proof, A, Np */
     cat(&c, B, 32);
     cat(&c, nd, 16);
     bc_sha256(c.b, c.n, t_pair);
-    uint8_t okm[64];
-    const int rc = bc_hkdf_sha256(code, 16, Z, 32, t_pair, 32, okm, sizeof okm);
+    uint8_t okm[64], salt[32];
+    memcpy(salt, nc, 16);
+    memcpy(salt + 16, nd, 16);
+    const int rc = bc_hkdf_sha256(salt, sizeof salt, Z, 32, t_pair, 32, okm, sizeof okm);
     memcpy(k_pair, okm, 32);
     memcpy(k_conf, okm + 32, 32);
     bc_wipe(okm, sizeof okm);
     if (rc) return -2;
-    proofs(k_conf, 32, t_pair, proof_d, proof_p);
+    proofs("DPv3", k_conf, 32, t_pair, proof_d, proof_p);
     return 0;
 }
 
@@ -384,7 +265,7 @@ void ble_auth_session_keys(const uint8_t k_pair[32], const uint8_t mac[6], const
     memcpy(k_pd, okm + 16, 16);
     memcpy(k_conf, okm + 32, 16);
     bc_wipe(okm, sizeof okm);
-    proofs(k_conf, 16, t_s, proof_d, proof_p);
+    proofs("DPv2", k_conf, 16, t_s, proof_d, proof_p);
 }
 
 static void nonce_of(uint8_t dir, uint32_t ctr, uint8_t nonce[12])
@@ -420,24 +301,35 @@ int ble_auth_open_raw(const uint8_t key[16], uint8_t dir, const uint8_t *buf, si
 
 size_t ble_auth_sizeof(void) { return sizeof(ble_auth_t); }
 
+static int commit_hook(void *user, uint32_t now, uint16_t conn);
+static void undo_hook(void *user, uint32_t now, int cause);
+
 void ble_auth_init(ble_auth_t *A, const ble_auth_config_t *cfg, ble_link_t *L)
 {
     memset(A, 0, sizeof *A);
     A->cfg = *cfg;
     A->L = L;
+    const ble_link_hold_hooks_t hooks = {commit_hook, undo_hook, A};
+    ble_link_set_hold_hooks(L, &hooks);
 }
 
 void ble_auth_set_mac(ble_auth_t *A, const uint8_t mac[6]) { memcpy(A->cfg.mac, mac, 6); }
 
-void ble_auth_set_code(ble_auth_t *A, const uint8_t *S)
+int ble_auth_count(const ble_auth_t *A) { return A->n; }
+
+int ble_auth_provisional(const ble_auth_t *A, uint8_t id[8])
 {
-    bc_wipe(A->S, sizeof A->S);
-    A->keyed = S && !all_zero(S, 16);
-    if (A->keyed) memcpy(A->S, S, 16);
+    if (!A->prov_live) return 0;
+    memcpy(id, A->prov.id, 8);
+    return 1;
 }
 
-int ble_auth_keyed(const ble_auth_t *A) { return A->keyed; }
-int ble_auth_count(const ble_auth_t *A) { return A->n; }
+static void wipe_prov(ble_auth_t *A)
+{
+    bc_wipe(&A->prov, sizeof A->prov);
+    bc_wipe(A->prov_prev, sizeof A->prov_prev);
+    A->prov_live = A->prov_prev_ok = 0;
+}
 
 int ble_auth_record_id(const ble_auth_t *A, int i, uint8_t id[8])
 {
@@ -519,11 +411,9 @@ void ble_auth_info(const ble_auth_t *A, uint32_t now, uint16_t conn, uint8_t out
     info.fw_minor = A->cfg.fw_minor;
     memcpy(info.mac, A->cfg.mac, 6);
     info.peer_bonded = 0;
-    info.bond_count = A->n;
-    uint16_t holder = 0;
-    const int busy = ble_link_claim_conn(A->L, now, &holder) && holder != conn;   /* another phone is setting up */
-    info.flags = (uint8_t)((ble_link_window_open(A->L, now) ? BLE_INFO_FLAG_PAIRING_OPEN : 0) | (busy ? BLE_INFO_FLAG_SETUP_BUSY : 0) |
-                           (A->keyed ? BLE_INFO_FLAG_KEYED : 0));
+    info.bond_count = (uint8_t)(A->n + A->prov_live);
+    const int busy = ble_link_busy_for(A->L, now, conn);   /* another phone is setting up */
+    info.flags = (uint8_t)((ble_link_window_open(A->L, now) ? BLE_INFO_FLAG_PAIRING_OPEN : 0) | (busy ? BLE_INFO_FLAG_SETUP_BUSY : 0));
     ble_info_pack(&info, out);
     const alink_t *k = cfind(A, conn);
     if (k) memcpy(out + BLE_INFO_LEN, k->nc, 16);
@@ -545,43 +435,24 @@ size_t ble_auth_read(const ble_auth_t *A, uint16_t conn, uint8_t *out, size_t ca
 
 /* ---- pairing ---------------------------------------------------------------------------------------- */
 
-static void pair_req(ble_auth_t *A, uint32_t now, alink_t *k, uint16_t mtu, const uint8_t *req)
+static int known_id(const ble_auth_t *A, const uint8_t id[8]) { return find_rec(A, id) >= 0 || (A->prov_live && !memcmp(A->prov.id, id, 8)); }
+
+static void pair_open(ble_auth_t *A, uint32_t now, alink_t *k, uint16_t mtu, const uint8_t *req)
 {
-    const uint8_t *id_p = req + 2, *prev = req + 10, *prev_proof = req + 18, *tag = req + 82;
-    if (!A->keyed) { result(k, BLE_AUTH_R_UNKEYED); return; }                                       /* check 2 */
-    if (mtu < BLE_SEAL_MIN_MTU) { result(k, BLE_AUTH_R_MTU); return; }                              /* check 3 */
-    if (ble_link_condemned(A->L, k->conn) || k->state == BLE_AUTH_ST_PAIR_COMPUTING)          /* check 4 */
+    const uint8_t *id_p = req + 2, *prev = req + 10, *prev_proof = req + 18;
+    if (mtu < BLE_SEAL_MIN_MTU) { result(k, BLE_AUTH_R_MTU); return; }                              /* check 2 */
+    if (ble_link_condemned(A->L, k->conn) || k->state == BLE_AUTH_ST_PAIR_COMPUTING)          /* check 3 */
         { result(k, BLE_AUTH_R_NOT_NOW); return; }
     const int claim = ble_link_claim_check(A->L, now, k->conn);
-    if (claim == BLE_ID_CLOSED) { result(k, BLE_AUTH_R_NOT_NOW); return; }                          /* check 5 */
-    if (claim == BLE_ID_BUSY) { result(k, BLE_AUTH_R_BUSY); return; }                               /* check 6 */
-    if (all_zero(id_p, 8) || find_rec(A, id_p) >= 0) { result(k, BLE_AUTH_R_ID_IN_USE); return; }   /* check 7: Nc kept */
-    /* check 8: the tag under the window's one-time code or the label code, over this link's Nc - captured, then redrawn
-     * whatever the outcome, so a request can be checked once only */
+    if (claim == BLE_ID_SPENT || claim == BLE_ID_CLOSED) { result(k, BLE_AUTH_R_NOT_NOW); return; } /* checks 3 (per claim), 4 */
+    if (claim == BLE_ID_BUSY) { result(k, BLE_AUTH_R_BUSY); return; }                               /* check 5 */
+    if (all_zero(id_p, 8) || known_id(A, id_p)) { result(k, BLE_AUTH_R_ID_IN_USE); return; }        /* check 6: Nc kept */
+    /* the request's Nc: captured for the job, then redrawn, so a request is answered over one Nc only */
     ble_auth_job_t job;
     memset(&job, 0, sizeof job);
     memcpy(job.nc, k->nc, 16);
     rnd(A, k->nc, sizeof k->nc);
-    uint8_t once[16], t1[16], t0[16];
-    const int have_once = ble_link_once_code(A->L, now, once);
-    if (!have_once) memset(once, 0, sizeof once);
-    ble_auth_pair_tag(once, A->cfg.mac, job.nc, req, t1);
-    ble_auth_pair_tag(A->S, A->cfg.mac, job.nc, req, t0);
-    const int ok1 = have_once && bc_ct_eq(t1, tag, 16), ok0 = bc_ct_eq(t0, tag, 16);
-    if (ok1) memcpy(job.code, once, 16);
-    else if (ok0) memcpy(job.code, A->S, 16);
-    bc_wipe(once, sizeof once);
-    bc_wipe(t1, sizeof t1);
-    bc_wipe(t0, sizeof t0);
-    if (!ok1 && !ok0) {
-        A->st.auth_fail++;
-        result(k, BLE_AUTH_R_WRONG_CODE);
-        if (k->keys) count_seal_fail(A, now, k);                          /* an up link keeps its session; it counts */
-        else ble_link_condemn(A->L, now, k->conn, BLE_TERM_CODE);
-        bc_wipe(&job, sizeof job);
-        return;
-    }
-    /* prev_id is honoured only with a proof of that record's key over this Nc; otherwise this is a new phone */
+    /* prev_id is honoured only for a committed record with a proof of its key over this Nc; otherwise this is a new phone */
     uint8_t prev_ok = 0;
     const int pr = all_zero(prev, 8) ? -1 : find_rec(A, prev);
     if (pr >= 0) {
@@ -590,7 +461,7 @@ static void pair_req(ble_auth_t *A, uint32_t now, alink_t *k, uint16_t mtu, cons
         prev_ok = (uint8_t)bc_ct_eq(want, prev_proof, 16);
         bc_wipe(want, sizeof want);
     }
-    if (k->keys) {   /* a PAIR_REQ on an authenticated link: its session goes first */
+    if (k->keys) {   /* a PAIR_OPEN on an authenticated link: its session goes first */
         wipe_session(k);
         wipe_pending(k);
         k->state = BLE_AUTH_ST_NONE;
@@ -610,7 +481,7 @@ static void pair_req(ble_auth_t *A, uint32_t now, alink_t *k, uint16_t mtu, cons
     job.conn = k->conn;
     job.gen = k->gen;
     memcpy(job.mac, A->cfg.mac, 6);
-    memcpy(job.req, req, BLE_AUTH_PAIR_REQ_LEN);
+    memcpy(job.req, req, BLE_AUTH_PAIR_OPEN_LEN);
     if (A->pre_ready) {   /* the window's precomputed key pair, used once */
         memcpy(job.b, A->pre_b, 32);
         memcpy(job.B, A->pre_B, 32);
@@ -639,13 +510,12 @@ void ble_auth_compute(const ble_auth_t *A, ble_auth_job_t *job)
     if (!job->have_pair && bc_x25519_keypair(A->cfg.rand, A->cfg.rand_user, job->b, job->B) != 0) goto done;
     rnd(A, job->nd, sizeof job->nd);
     {
-        const int rc = ble_auth_pair_keys(job->code, job->mac, job->nc, job->req, job->b, job->B, job->nd, Z, t, job->k_pair, kc,
-                                          job->proof_d, job->proof_p);
+        const int rc = ble_auth_pair_keys(job->mac, job->nc, job->req, job->b, job->B, job->nd, Z, t, job->k_pair, kc, job->proof_d,
+                                          job->proof_p);
         job->ok = (int8_t)(rc == 0 ? 1 : rc == -1 ? -1 : -2);
     }
 done:
     bc_wipe(job->b, sizeof job->b);
-    bc_wipe(job->code, sizeof job->code);
     bc_wipe(Z, sizeof Z);
     bc_wipe(t, sizeof t);
     bc_wipe(kc, sizeof kc);
@@ -659,8 +529,8 @@ void ble_auth_install(ble_auth_t *A, uint32_t now, ble_auth_job_t *job)
             A->st.auth_fail++;
             k->state = BLE_AUTH_ST_NONE;
             wipe_pairing(k);
-            result(k, BLE_AUTH_R_WRONG_CODE);
-            ble_link_condemn(A->L, now, k->conn, BLE_TERM_CODE);
+            result(k, BLE_AUTH_R_BAD_KEY);
+            ble_link_condemn(A->L, now, k->conn, BLE_TERM_KEY);
         } else if (job->ok != 1) {   /* our own computation failed: says nothing of the phone; it may ask again in its claim */
             k->state = BLE_AUTH_ST_NONE;
             wipe_pairing(k);
@@ -680,7 +550,10 @@ void ble_auth_install(ble_auth_t *A, uint32_t now, ble_auth_job_t *job)
     bc_wipe(job, sizeof *job);
 }
 
-int ble_auth_wants_pair(const ble_auth_t *A, uint32_t now) { return A->keyed && !A->pre_ready && ble_link_window_open(A->L, now); }
+int ble_auth_wants_pair(const ble_auth_t *A, uint32_t now)
+{
+    return !A->pre_ready && ble_link_window_open(A->L, now) && !ble_link_hold_live(A->L);
+}
 
 int ble_auth_make_pair(const ble_auth_t *A, uint8_t b[32], uint8_t B[32]) { return bc_x25519_keypair(A->cfg.rand, A->cfg.rand_user, b, B); }
 
@@ -704,14 +577,34 @@ static void pair_fin(ble_auth_t *A, uint32_t now, alink_t *k, const uint8_t *fin
         ble_link_condemn(A->L, now, k->conn, BLE_TERM_PROOF);
         return;
     }
-    /* store: the proven prev_id's record goes; with 4 left the oldest whose phone is not authenticated now goes; then the
-     * new one.  Persisted before the verdict, and undone if that fails. */
+    if (!ble_link_on_paired(A->L, now, k->conn)) { result(k, BLE_AUTH_R_NOT_NOW); return; }   /* claim -> hold, chime, 10 s */
+    /* the new phone is held provisionally, in RAM, under the setup hold; it is stored only when its setup commits */
+    wipe_prov(A);
+    memcpy(A->prov.id, k->p_id, 8);
+    memcpy(A->prov.k, k->p_kpair, 32);
+    if (k->p_prev_ok) memcpy(A->prov_prev, k->p_prev, 8);
+    A->prov_prev_ok = k->p_prev_ok;
+    A->prov_live = 1;
+    A->st.pair_ok++;
+    notify(A, BLE_AUTH_EV_PAIRED, k->conn, k->p_id);
+    k->state = BLE_AUTH_ST_NONE;
+    wipe_pairing(k);
+    result(k, BLE_AUTH_R_OK);
+}
+
+/* COMMAND 8 from the hold's link (ble_link): the proven prev_id's record goes; with 4 left the oldest whose phone is not
+ * authenticated now goes; then the provisional one is stored and persisted, or everything is put back (R_STORE_FAILED: the
+ * hold stays, the phone may send COMMAND 8 again). */
+static int commit_hook(void *user, uint32_t now, uint16_t conn)
+{
+    ble_auth_t *A = (ble_auth_t *)user;
+    if (!A->prov_live) return BLE_AUTH_R_NOT_NOW;
     rec_t saved[BLE_AUTH_MAX_PHONES];
     const uint8_t saved_n = A->n;
     const uint32_t saved_counter = A->counter;
     memcpy(saved, A->rec, sizeof saved);
-    if (k->p_prev_ok) {
-        const int r = find_rec(A, k->p_prev);
+    if (A->prov_prev_ok) {
+        const int r = find_rec(A, A->prov_prev);
         if (r >= 0) remove_rec(A, r);
     }
     if (A->n >= BLE_AUTH_MAX_PHONES) {
@@ -727,29 +620,34 @@ static void pair_fin(ble_auth_t *A, uint32_t now, alink_t *k, const uint8_t *fin
     int stored = A->n < BLE_AUTH_MAX_PHONES;
     if (stored) {
         rec_t *r = &A->rec[A->n++];
-        memcpy(r->id, k->p_id, 8);
-        memcpy(r->k, k->p_kpair, 32);
+        memcpy(r->id, A->prov.id, 8);
+        memcpy(r->k, A->prov.k, 32);
         r->order = ++A->counter;
         stored = save(A) == 0;
     }
-    if (!stored) {   /* nothing stored, no chime, the window as it was; the claim runs to its end */
+    if (!stored) {
         memcpy(A->rec, saved, sizeof saved);
         A->n = saved_n;
         A->counter = saved_counter;
         bc_wipe(saved, sizeof saved);
-        k->state = BLE_AUTH_ST_NONE;
-        wipe_pairing(k);
-        result(k, BLE_AUTH_R_STORE_FAILED);
-        return;
+        return BLE_AUTH_R_STORE_FAILED;
     }
     bc_wipe(saved, sizeof saved);
+    uint8_t id[8];
+    memcpy(id, A->prov.id, 8);
+    wipe_prov(A);
     ble_link_set_bonds(A->L, now, A->n);
-    ble_link_on_bonded(A->L, now, k->conn);   /* claim used up, chime, window closed, one-time code wiped, 10 s for its session */
-    A->st.pair_ok++;
-    notify(A, BLE_AUTH_EV_PAIRED, k->conn, k->p_id);
-    k->state = BLE_AUTH_ST_NONE;
-    wipe_pairing(k);
-    result(k, BLE_AUTH_R_OK);
+    notify(A, BLE_AUTH_EV_COMMITTED, conn, id);
+    return BLE_AUTH_R_OK;
+}
+
+/* the setup hold was undone (ble_link): the provisional phone is forgotten; its link, if up, keeps its session keys until it
+ * ends so its last SETUP_RESULT can be sealed */
+static void undo_hook(void *user, uint32_t now, int cause)
+{
+    (void)now;
+    (void)cause;
+    wipe_prov((ble_auth_t *)user);
 }
 
 /* ---- sessions --------------------------------------------------------------------------------------- */
@@ -761,19 +659,22 @@ static void session_req(ble_auth_t *A, uint32_t now, alink_t *k, uint16_t mtu, c
     if (k->state == BLE_AUTH_ST_PAIR_COMPUTING || k->state == BLE_AUTH_ST_PAIR_WAIT_FIN || ble_link_condemned(A->L, k->conn))
         { result(k, BLE_AUTH_R_NOT_NOW); return; }
     int match = -1;
-    for (int i = 0; i < A->n; ++i) {   /* every record, constant time each */
+    for (int i = 0; i <= A->n; ++i) {   /* every record and the provisional one (index n), constant time each */
+        const rec_t *c = i < A->n ? &A->rec[i] : A->prov_live ? &A->prov : NULL;
+        if (!c) continue;
         uint8_t b[8];
-        ble_auth_bid(A->rec[i].k, A->cfg.mac, k->nc, b);
+        ble_auth_bid(c->k, A->cfg.mac, k->nc, b);
         if (bc_ct_eq(b, bid, 8) && match < 0) match = i;
     }
     if (match < 0) { result(k, BLE_AUTH_R_UNKNOWN_PHONE); return; }
-    const rec_t *r = &A->rec[match];
+    const rec_t *r = match < A->n ? &A->rec[match] : &A->prov;
     if (k->keys && memcmp(r->id, k->s_id, 8) != 0) { result(k, BLE_AUTH_R_NOT_NOW); return; }   /* another phone's record */
     uint8_t nd[16], t[32], kc[16], pd[16];
     rnd(A, nd, sizeof nd);
     wipe_pending(k);
     ble_auth_session_keys(r->k, A->cfg.mac, r->id, np, nd, t, k->q_dp, k->q_pd, kc, pd, k->q_proof_p);
     memcpy(k->q_id, r->id, 8);
+    k->q_prov = (uint8_t)(match == A->n);
     k->state = k->keys ? BLE_AUTH_ST_UP_REKEY : BLE_AUTH_ST_SESSION_WAIT;
     k->rd[0] = BLE_AUTH_REC_SESSION_RESP;
     k->rd[1] = BLE_AUTH_VERSION;
@@ -802,6 +703,7 @@ static void session_fin(ble_auth_t *A, uint32_t now, alink_t *k, const uint8_t *
         }
         return;
     }
+    const int prov = k->q_prov && A->prov_live && !memcmp(k->q_id, A->prov.id, 8);
     wipe_session(k);   /* the old keys and counters, on a re-handshake */
     memcpy(k->s_id, k->q_id, 8);
     memcpy(k->k_dp, k->q_dp, 16);
@@ -818,6 +720,7 @@ static void session_fin(ble_auth_t *A, uint32_t now, alink_t *k, const uint8_t *
     }
     A->st.auth_ok++;
     ble_link_on_security(A->L, now, k->conn, 1);
+    if (prov) ble_link_hold_rejoin(A->L, now, k->conn);   /* the phone being set up (back after a reconnect) */
     for (int j = 0; j < BLE_LINK_MAX_LINKS; ++j) {   /* the same phone on the other link (a reconnect race): that one ends */
         alink_t *o = &A->links[j];
         if (o != k && o->used && o->keys && !memcmp(o->s_id, k->s_id, 8)) ble_link_terminate(A->L, now, o->conn, BLE_TERM_REPLACED);
@@ -830,7 +733,7 @@ int ble_auth_write(ble_auth_t *A, uint32_t now, uint16_t conn, uint16_t mtu, con
     if (!buf || len < 2 || buf[1] != BLE_AUTH_VERSION) return 0x80;
     size_t want;
     switch (buf[0]) {
-    case BLE_AUTH_PAIR_REQ: want = BLE_AUTH_PAIR_REQ_LEN; break;
+    case BLE_AUTH_PAIR_OPEN: want = BLE_AUTH_PAIR_OPEN_LEN; break;
     case BLE_AUTH_PAIR_FIN: want = BLE_AUTH_PAIR_FIN_LEN; break;
     case BLE_AUTH_SESSION_REQ: want = BLE_AUTH_SESSION_REQ_LEN; break;
     case BLE_AUTH_SESSION_FIN: want = BLE_AUTH_SESSION_FIN_LEN; break;
@@ -840,7 +743,7 @@ int ble_auth_write(ble_auth_t *A, uint32_t now, uint16_t conn, uint16_t mtu, con
     alink_t *k = find(A, conn);
     if (!k) return 0;   /* not a link we hold (being disconnected): nothing to answer into */
     switch (buf[0]) {
-    case BLE_AUTH_PAIR_REQ: pair_req(A, now, k, mtu, buf); break;
+    case BLE_AUTH_PAIR_OPEN: pair_open(A, now, k, mtu, buf); break;
     case BLE_AUTH_PAIR_FIN: pair_fin(A, now, k, buf); break;
     case BLE_AUTH_SESSION_REQ: session_req(A, now, k, mtu, buf); break;
     default: session_fin(A, now, k, buf); break;
@@ -860,6 +763,19 @@ int ble_auth_seal(ble_auth_t *A, uint32_t now, uint16_t conn, const uint8_t *in,
     }
     const uint32_t ctr = k->tx_ctr++;   /* one counter per seal, never reused */
     const int len = ble_auth_seal_raw(k->k_dp, DIR_DP, ctr, in, n, out);
+    return len > 0 ? len : BLE_AUTH_E_NOT_UP;
+}
+
+int ble_auth_seal_view(ble_auth_t *A, uint32_t now, uint16_t conn, const uint8_t *in, size_t n, uint8_t *out, size_t cap)
+{
+    alink_t *k = find(A, conn);
+    if (!k || !k->keys || n < 1 || n > BLE_AUTH_VIEW_MAX || cap < n + 20) return BLE_AUTH_E_NOT_UP;
+    if (k->view_ctr == 0xFFFFFFFFu) {
+        ble_link_terminate(A->L, now, conn, BLE_TERM_SEAL);
+        return BLE_AUTH_E_SPENT;
+    }
+    const uint32_t ctr = k->view_ctr++;   /* its own counter: a refused notify is resealed with the next one */
+    const int len = ble_auth_seal_raw(k->k_dp, DIR_VIEW, ctr, in, n, out);
     return len > 0 ? len : BLE_AUTH_E_NOT_UP;
 }
 
@@ -918,6 +834,8 @@ void ble_auth_forget_all(ble_auth_t *A, uint32_t now)
     A->counter = 0;
     save(A);
     ble_link_set_bonds(A->L, now, 0);
+    ble_link_undo(A->L, now, BLE_UNDO_WIPE);   /* the provisional phone goes too (undo_hook) */
+    wipe_prov(A);
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i)
         if (A->links[i].used) ble_link_terminate(A->L, now, A->links[i].conn, BLE_TERM_FORGET);
 }

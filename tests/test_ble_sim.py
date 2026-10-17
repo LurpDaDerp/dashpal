@@ -1,7 +1,8 @@
 """The BLE link simulator (firmware/host/ble_sim.c, docs/BLE_PROTOCOL.md section 9): the line protocol the cross-repository
 test drives, end to end on the real ble_link.c / ble_auth.c / ble_proto.c with mbedTLS, against the independent Python
-phone of tests/dp_phone.py: pairing over AW / AR (a wrong code, a captured request, the one-time code, a PAIR_REQ on an
-authenticated link), sessions and a re-handshake, every TX frame sealed (the phone opens it to the printed plain frame),
+phone of tests/dp_phone.py: one-tap pairing over AW / AR (a refused key, the setup hold, its commit and cancel, Add another
+phone, a PAIR_OPEN on an authenticated link), sessions and a re-handshake, every TX frame sealed (the phone opens it to the
+printed plain frame),
 RX frames sealed (tampered ones dropped, the 32nd ends the link), forgetting, and the alert routing, events and context
 through the sealed link.  Skipped without the cryptography package or the mbedTLS tree."""
 
@@ -21,8 +22,8 @@ except ImportError:   # pragma: no cover
     dp = None
 
 BOOT = 0x9E3779B9
-LABEL = bytes(range(16))
 MAC = bytes.fromhex("f412fa0c9e01")
+LOW_ORDER = bytes.fromhex("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800")
 
 
 def frame(name: str, **fields) -> bytes:
@@ -31,6 +32,8 @@ def frame(name: str, **fields) -> bytes:
 
 STATE = frame("STATE", flags=0x05, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
 HELLO_CMD = frame("COMMAND", op=7, arg=0)
+DONE = frame("COMMAND", op=8, arg=0)
+CANCEL = frame("COMMAND", op=9, arg=0)
 
 
 class Rng:
@@ -45,10 +48,8 @@ class Rng:
 class Sim:
     """A running simulator: send() writes lines and returns what they printed (up to the CTXQ sentinel's answer)."""
 
-    def __init__(self, *args: str, label: bytes | None = LABEL, phones=(), seed: str = "1", boot: str = "9e3779b9") -> None:
+    def __init__(self, *args: str, phones=(), seed: str = "1", boot: str = "9e3779b9") -> None:
         argv = [str(build("ble_sim")), "--boot-id", boot, "--seed", seed]
-        if label is not None:
-            argv += ["--label", label.hex()]
         for p in phones:
             argv += ["--phone", f"{p.id_p.hex()}:{p.k_pair.hex()}"]
         self.p = subprocess.Popen(argv + list(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
@@ -96,18 +97,27 @@ class Sim:
         (ln,) = [x for x in self.send(f"AR {c}") if x.startswith(f"AR {c} ")]
         return bytes.fromhex(ln.split()[2])
 
-    def pair(self, c: int, phone, code: bytes = LABEL, prev=None) -> tuple[str, list[str]]:
+    def pair(self, c: int, phone, prev=None) -> tuple[str, list[str]]:
         nc = self.info(c)["nc"]
-        p = phone.pair_req(code, MAC, nc, prev=prev)
+        p = phone.pair_open(MAC, nc, prev=prev)
         st, out = self.aw(c, p.req)
         assert st == 0
         resp = self.ar(c)
         if resp[0] == dp.REC_RESULT:
-            return dp.R_NAME[resp[2]], out
-        fin = phone.pair_fin(p, resp)
+            return dp.R3_NAME[resp[2]], out
+        fin = phone.open_fin(p, resp)
         assert fin is not None
         st, out2 = self.aw(c, fin)
-        return dp.R_NAME[self.ar(c)[2]], out + out2
+        return dp.R3_NAME[self.ar(c)[2]], out + out2
+
+    def setup(self, c: int, phone, commit: bool = True, prev=None) -> list[str]:
+        """a whole setup on conn c (connected already): pair, session, hello, COMMAND 8 unless commit is False"""
+        v, out = self.pair(c, phone, prev=prev)
+        assert v == "R_OK", v
+        v, out2 = self.session(c, phone)
+        assert v == "R_OK", v
+        out3 = self.rx(c, HELLO_CMD)
+        return out + out2 + out3 + (self.rx(c, DONE) if commit else [])
 
     def session(self, c: int, phone) -> tuple[str, list[str]]:
         nc = self.info(c)["nc"]
@@ -115,10 +125,10 @@ class Sim:
         self.aw(c, req)
         resp = self.ar(c)
         if resp[0] == dp.REC_RESULT:
-            return dp.R_NAME[resp[2]], []
+            return dp.R3_NAME[resp[2]], []
         fin, keys = phone.session_fin(MAC, np, resp)
         st, out = self.aw(c, fin)
-        v = dp.R_NAME[self.ar(c)[2]]
+        v = dp.R3_NAME[self.ar(c)[2]]
         if v == "R_OK":
             phone.up(keys)
             self.phone_of[c] = phone
@@ -188,8 +198,9 @@ class Boot(Base):
         s = self.sim(phones=[phone(1)])
         s.send("C 1")
         i = s.info(1)
-        self.assertEqual((i["proto_min"], i["proto_max"], i["mac"], i["peer_bonded"], i["bond_count"], i["flags"]), (2, 2, MAC, 0, 1, 0x04))
-        self.assertEqual(self.sim(label=None).info(1)["flags"], 0x01)  # unkeyed, window open
+        self.assertEqual((i["proto_min"], i["proto_max"], i["fw"], i["mac"], i["peer_bonded"], i["bond_count"], i["flags"]),
+                         (3, 3, (3, 4), MAC, 0, 1, 0x00))
+        self.assertEqual(self.sim().info(1)["flags"], 0x01)            # no phone: the window open
 
 
 class Pairing(Base):
@@ -200,51 +211,62 @@ class Pairing(Base):
         nc = s.info(1)["nc"]
         v, out = s.pair(1, ph)
         self.assertEqual(v, "R_OK")
-        self.assertNotEqual(s.info(1)["nc"], nc)                        # redrawn at the tag check, and still paired
+        self.assertNotEqual(s.info(1)["nc"], nc)                        # redrawn at the request, and still paired
         self.assertIn("CLAIM 1", out)
-        i = out.index("PLAY once 6")
-        self.assertEqual(out[i + 1:i + 2], ["WINDOW 0"])
+        self.assertIn("PLAY once 6", out)                               # the paired chime at the pairing
+        self.assertNotIn("WINDOW 0", out)                               # held: the window stays open
         self.assertIn(f"PAIRED 1 {ph.id_p.hex()}", out)
-        self.assertEqual(s.lines.count("PLAY once 6"), 1)
-        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {ph.id_p.hex()}"])
+        self.assertEqual(s.send("PHONES"), ["PHONES 0"])                # provisional: not stored yet
+        self.assertEqual(s.info(2)["bond_count"], 1)                    # ... but counted in INFO
         v, out = s.session(1, ph)
         self.assertEqual(v, "R_OK")
         self.assertIn("AUTH 1 up", out)
         out = s.rx(1, HELLO_CMD) + s.rx(1, frame("COMMAND", op=5, arg=0))
         names = [n for n, _ in s.tx(out, 1)]
         self.assertEqual(names[:2], ["HELLO", "STATUS"])
-        self.assertEqual([f for n, f in s.tx(out, 1) if n == "PAIRED"][0]["bond_count"], 1)
+        self.assertEqual([f for n, f in s.tx(out, 1) if n == "PAIRED"][0]["bond_count"], 0)
         self.assertEqual(s.lines.count("PLAY once 6"), 1)               # COMMAND 5 right after: no second chime
+        out = s.rx(1, DONE)                                             # setup done
+        self.assertIn(f"COMMIT 1 {ph.id_p.hex()}", out)
+        self.assertIn("WINDOW 0", out)
+        self.assertEqual([f for n, f in s.tx(out, 1) if n == "SETUP_RESULT"], [{"op": 8, "code": 0, "bond_count": 1}])
+        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {ph.id_p.hex()}"])
         self.assertFalse([x for x in s.send("T 40000") if x.startswith("TERM")])
 
-    def test_wrong_code_condemns_for_one_second(self):
+    def test_cancel_undoes_on_both_sides(self):
+        s = self.sim()
+        s.send("T 1000", "C 1")
+        ph = phone(3, paired=False)
+        s.setup(1, ph, commit=False)
+        s.send("T 5000")
+        out = s.rx(1, CANCEL)
+        self.assertEqual([f for n, f in s.tx(out, 1) if n == "SETUP_RESULT"], [{"op": 9, "code": 0, "bond_count": 0}])
+        self.assertIn(f"UNDO {ph.id_p.hex()} cancel", out)
+        self.assertEqual(s.send("T 5999"), [])
+        self.assertEqual(s.send("T 6000"), ["TERM 1 claim"])            # its link ends 1 s later
+        s.send("D 1", "C 2")
+        self.assertEqual(s.info(2)["flags"] & 0x01, 0x01)               # pairable again
+        self.assertEqual(s.session(2, ph)[0], "R_UNKNOWN_PHONE")        # forgotten on the dashcam
+        self.assertEqual(s.pair(2, phone(4, paired=False))[0], "R_OK")
+
+    def test_a_refused_key_condemns_for_one_second(self):
         s = self.sim()
         s.send("T 0", "C 1")
-        p = phone(3, paired=False).pair_req(bytes(16), MAC, s.info(1)["nc"])
-        self.assertEqual(s.send(f"AW 1 {p.req.hex()}"), ["AW 1 00"])
-        self.assertEqual(s.send("AR 1"), ["AR 1 e00205"])
+        req = bytearray(phone(3, paired=False).pair_open(MAC, s.info(1)["nc"]).req)
+        req[34:66] = LOW_ORDER
+        self.assertEqual(s.send(f"AW 1 {bytes(req).hex()}"), ["AW 1 00", "CLAIM 1"])
+        self.assertEqual(s.send("AR 1"), ["AR 1 e0020a"])
         self.assertEqual(s.send("T 999"), [])
-        self.assertEqual(s.send("T 1000"), ["TERM 1 code"])
+        self.assertEqual(s.send("T 1000"), ["TERM 1 key"])
 
-    def test_a_captured_request_is_refused_on_a_new_connection(self):
-        s = self.sim()
-        s.send("C 1")
-        p = phone(4, paired=False).pair_req(LABEL, MAC, s.info(1)["nc"])
-        s.send("D 1", "C 2")
-        s.send(f"AW 2 {p.req.hex()}")
-        self.assertEqual(s.send("AR 2"), ["AR 2 e00205"])
-
-    def test_unkeyed_mtu_busy_and_claim_expiry(self):
-        s = self.sim(label=None)
-        s.send("C 1")
-        self.assertEqual(s.pair(1, phone(5, False))[0], "R_UNKEYED")
+    def test_mtu_busy_and_claim_expiry(self):
         s = self.sim()
         s.send("C 1 23")
         self.assertEqual(s.pair(1, phone(5, False))[0], "R_MTU")
         s.send("MTU 1 185")
         s.send("T 1000", "C 2")
         a = phone(6, False)
-        p = a.pair_req(LABEL, MAC, s.info(2)["nc"])
+        p = a.pair_open(MAC, s.info(2)["nc"])
         st, out = s.aw(2, p.req)
         self.assertIn("CLAIM 2", out)
         self.assertEqual(s.pair(1, phone(7, False))[0], "R_BUSY")
@@ -258,14 +280,13 @@ class Pairing(Base):
         ph = phone(15, paired=False)
         self.assertEqual(s.send("PAIRFAIL 1"), [])
         v, out = s.pair(1, ph)
-        self.assertEqual(v, "R_NOT_NOW")                                # the dashcam's own failure, not a wrong code
+        self.assertEqual(v, "R_NOT_NOW")                                # the dashcam's own failure
         self.assertIn("CLAIM 1", out)
         self.assertEqual(s.send("T 2500"), [])                          # not condemned: no TERM 1 s later
         self.assertEqual(s.info(1)["flags"] & 0x03, 0x01)               # the window open; the holder is not told busy
         v, out = s.pair(1, ph)                                          # a new request (new key, the new Nc) in the claim
         self.assertEqual(v, "R_OK")
         self.assertIn(f"PAIRED 1 {ph.id_p.hex()}", out)
-        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {ph.id_p.hex()}"])
         s = self.sim()
         s.send("T 0", "C 1", "PAIRFAIL 2")
         ph = phone(16, paired=False)
@@ -279,32 +300,29 @@ class Pairing(Base):
         self.assertEqual(s.send("T 14999"), [])
         self.assertEqual(s.send("T 15000"), ["TERM 1 claim", "CLAIM -"])   # the claim still ends 15 s after its request
 
-    def test_add_phone_one_time_code(self):
+    def test_add_another_phone(self):
         a = phone(10)
         s = self.sim(phones=[a])
         s.up(1, a)
-        s1 = dp.draw_once(Rng(11))
-        self.assertIn("WINDOW 1", s.rx(1, dp.add_phone(s1)))
+        self.assertIn("WINDOW 1", s.rx(1, frame("COMMAND", op=3, arg=0)))
         b = phone(12, False)
         s.send("C 2")
-        v, out = s.pair(2, b, code=s1)
-        self.assertEqual(v, "R_OK")
+        out = s.setup(2, b)
         self.assertIn(f"PAIRED 2 {b.id_p.hex()}", out)
+        self.assertIn(f"COMMIT 2 {b.id_p.hex()}", out)
         self.assertIn("WINDOW 0", out)
-        s.send("PAIRWIN 1", "D 2", "C 2")                               # a later window: that code is gone
-        self.assertEqual(s.pair(2, phone(13, False), code=s1)[0], "R_WRONG_CODE")
+        self.assertEqual(s.send("PHONES"), [f"PHONES 2 {a.id_p.hex()} {b.id_p.hex()}"])
 
-    def test_pair_req_on_an_authenticated_link(self):
+    def test_pair_open_on_an_authenticated_link(self):
         a = phone(14)
         s = self.sim(phones=[a])
         s.up(1, a)
         s.send("PAIRWIN 1")
         again = phone(15, False)
-        v, out = s.pair(1, again, prev=(a.id_p, a.k_pair))
-        self.assertEqual(v, "R_OK")
+        out = s.setup(1, again, prev=(a.id_p, a.k_pair))
         self.assertIn("AUTH 1 dropped", out)
         self.assertIn(f"PAIRED 1 {again.id_p.hex()}", out)
-        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {again.id_p.hex()}"])   # replaced: the count is unchanged
+        self.assertEqual(s.send("PHONES"), [f"PHONES 1 {again.id_p.hex()}"])   # replaced at the commit: the count is unchanged
 
     def test_wipe_and_forget(self):
         a, b = phone(16), phone(17)
