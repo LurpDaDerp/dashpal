@@ -247,6 +247,11 @@ class Console(unittest.TestCase):
         self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 5\b")
         self.assertIn('#define FIRMWARE_VERSION "dms-core 3.5 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
 
+    def test_the_fatigue_procedure_names_this_version(self):
+        src_v = re.search(r'#define FIRMWARE_VERSION "dms-core (3\.\d+) \(', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8")).group(1)
+        text = re.sub(r"\s+", " ", (ROOT / "docs/FATIGUE_VERIFICATION.md").read_text(encoding="utf-8"))
+        self.assertIn(f"Board: XIAO ESP32S3 Sense with firmware {src_v},", text)
+
     def test_the_back_end_feeds_the_tracked_face(self):
         main = read("main.cpp")
         self.assertRegex(main, r"if \(monitoring && r->face && out\.quality != DMS_Q_LOST && dt > 0\.0 && dt < 1\.0\) ble_gatt_note_face\(")
