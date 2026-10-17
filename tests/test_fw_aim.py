@@ -67,11 +67,37 @@ class Memory(unittest.TestCase):
         wipe = body(enc, "static void wipe_now(")
         self.assertIn("memset(s_gray, 0, GRAY_BYTES);", wipe)
         self.assertIn("memset(s_sink, 0, SINK_BYTES);", wipe)
-        self.assertIn("s_wipe_pending = true;", body(enc, "void view_jpeg_wipe("))     # busy encoder: it wipes when done
-        self.assertIn("if (s_wipe_pending) wipe_now();", body(enc, "static void encoder_task("))
+        self.assertIn("if (busy) s_wipe_pending = true;", body(enc, "void view_jpeg_wipe("))   # busy encoder: it wipes when done
+        view_put = body(read("ble_gatt.c"), "int ble_gatt_view_put(")
+        self.assertIn("const int frame = ble_view_put_image(", view_put)
+        self.assertIn("return frame;", view_put)
         view = read("ble_view.c")
         self.assertIn("if (V->img) memset(V->img, 0, V->img_cap);", body(view, "int ble_view_stop("))
         self.assertIn("bc_wipe(rec, sizeof rec);", body(gatt, "static void drain_view("))
+
+    def test_a_stop_in_any_gap_still_wipes(self):
+        # an image the link did not take (its stream stopped after the token, even before the downscale) is zeroed
+        enc = read("view_jpeg.c")
+        task = body(enc, "static void encoder_task(")
+        self.assertIn("const int frame = ble_gatt_view_put(token,", task)
+        self.assertIn("encoder_release(frame == 0, frame == 0 && !ble_gatt_view_on());", task)
+        self.assertNotIn("s_busy", task)
+        # the buffers' owner flag and the pending stop change together under one lock: none is missed at the release
+        crit = r"taskENTER_CRITICAL\(&s_mux\);(.*?)taskEXIT_CRITICAL\(&s_mux\);"
+        rel = body(enc, "static void encoder_release(")
+        self.assertIn("if (zero) wipe_now();", rel)
+        self.assertRegex(rel, re.compile(crit, re.S))
+        self.assertIn("if (!pending) s_busy = false;", re.search(crit, rel, re.S).group(1))
+        offer = body(enc, "bool view_jpeg_offer(")
+        claim = re.search(crit, offer, re.S)
+        self.assertIn("s_busy = true;", claim.group(1))
+        self.assertLess(claim.end(), offer.index("ble_view_downscale("))       # claimed before the frame is touched
+        wipe = body(enc, "void view_jpeg_wipe(")
+        self.assertIn("else s_busy = true;", re.search(crit, wipe, re.S).group(1))
+        self.assertLess(re.search(crit, wipe, re.S).end(), wipe.index("wipe_now();"))
+        outside = re.sub(crit, " ", enc, flags=re.S)
+        self.assertEqual(re.findall(r"s_wipe_pending = \w+;", outside), [])
+        self.assertEqual(re.findall(r"s_busy = true;", outside), [])
 
     def test_nothing_of_the_picture_is_logged_or_stored(self):
         view = read("ble_view.c")

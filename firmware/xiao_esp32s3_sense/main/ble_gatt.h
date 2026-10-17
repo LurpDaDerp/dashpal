@@ -73,8 +73,9 @@ void ble_gatt_view_device(int camera_ok, int usb_busy);
 void ble_gatt_aim_put(const ble_view_aim_t *a);
 /* This frame (big-endian RGB565, w x h), when the stream wants a picture: downscaled for the encoder (non-blocking) */
 void ble_gatt_view_offer(const uint8_t *rgb565_be, int w, int h);
-/* The encoder's JPEG for token (NULL / 0: dropped) */
-void ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len);
+/* The encoder's JPEG for token (NULL / 0: dropped): its frame number once the link took it, 0 when it did not (dropped, or
+ * the stream that asked for it has stopped: the encoder then zeroes its buffers) */
+int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len);
 
 /* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
 void ble_gatt_open_window(void);     /* 5 presses: 120 s, source button (a setup in progress is undone) */

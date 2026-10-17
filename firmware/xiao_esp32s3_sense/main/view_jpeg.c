@@ -21,6 +21,9 @@ static const char *TAG = "view";
 
 static uint8_t *s_gray, *s_sink;               /* PSRAM only */
 static TaskHandle_t s_task;
+/* s_busy: someone owns both buffers (an offer downscaling, the encoder, a wipe); s_wipe_pending: a stop came while the encoder
+ * owned them.  Both change only under s_mux, so a stop is never missed between the encoder's last look and its release. */
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool s_busy, s_wipe_pending;
 static volatile uint32_t s_token;
 static int s_q = BLE_VIEW_Q0;
@@ -48,8 +51,24 @@ static void wipe_now(void)
 {
     memset(s_gray, 0, GRAY_BYTES);
     memset(s_sink, 0, SINK_BYTES);
-    s_q = BLE_VIEW_Q0;
-    s_wipe_pending = false;
+}
+
+/* The encoder is done with an image: zero the buffers when the link did not take it (dropped, or its stream stopped while
+ * it was offered or encoded, a stop that may have wiped before this image was even downscaled) or a stop is pending, and
+ * release them.  A stop that comes while they are zeroed is caught by the release's look under s_mux. */
+static void encoder_release(bool zero, bool stopped)
+{
+    for (;;) {
+        if (zero) wipe_now();
+        if (stopped) s_q = BLE_VIEW_Q0;
+        taskENTER_CRITICAL(&s_mux);
+        const bool pending = s_wipe_pending;
+        s_wipe_pending = false;
+        if (!pending) s_busy = false;
+        taskEXIT_CRITICAL(&s_mux);
+        if (!pending) return;
+        zero = stopped = true;
+    }
 }
 
 static void encoder_task(void *arg)
@@ -63,16 +82,15 @@ static void encoder_task(void *arg)
         const bool ok = fmt2jpg_cb(s_gray, GRAY_BYTES, BLE_VIEW_W, BLE_VIEW_H, PIXFORMAT_GRAYSCALE, (uint8_t)s_q, sink_cb, &sink);
         s_encode_us += esp_timer_get_time() - t0;
         const bool good = ok && !sink.overflow && sink.len > 0 && sink.len <= BLE_VIEW_MAX_JPEG;
-        ble_gatt_view_put(token, good ? s_sink : NULL, good ? sink.len : 0);
-        if (good) {
+        const int frame = ble_gatt_view_put(token, good ? s_sink : NULL, good ? sink.len : 0);
+        if (frame) {
             s_images++;
             s_bytes += (uint32_t)sink.len;
         } else {
             s_dropped++;
         }
         s_q = ble_view_quality(s_q, sink.len, !ok || sink.overflow);
-        if (s_wipe_pending) wipe_now();   /* the stream stopped while this image was being encoded */
-        s_busy = false;
+        encoder_release(frame == 0, frame == 0 && !ble_gatt_view_on());
     }
 }
 
@@ -99,9 +117,16 @@ bool view_jpeg_ready(void) { return s_task != NULL; }
 
 bool view_jpeg_offer(const uint8_t *rgb565_be, int w, int h, uint32_t token)
 {
-    if (!s_task || s_busy || !token) return false;
-    if (ble_view_downscale(rgb565_be, w, h, s_gray) != 0) return false;
-    s_busy = true;
+    if (!s_task || !token) return false;
+    taskENTER_CRITICAL(&s_mux);
+    const bool busy = s_busy;
+    s_busy = true;   /* the buffers are this offer's, then the encoder's */
+    taskEXIT_CRITICAL(&s_mux);
+    if (busy) return false;
+    if (ble_view_downscale(rgb565_be, w, h, s_gray) != 0) {
+        encoder_release(false, false);
+        return false;
+    }
     s_token = token;
     xTaskNotifyGive(s_task);
     return true;
@@ -111,8 +136,16 @@ void view_jpeg_wipe(void)
 {
     if (!s_gray || !s_sink) return;
     for (int i = 0; i < 10 && s_busy; ++i) vTaskDelay(pdMS_TO_TICKS(10));
-    if (s_busy) s_wipe_pending = true;   /* the encoder zeroes them when it finishes */
-    else wipe_now();
+    taskENTER_CRITICAL(&s_mux);
+    const bool busy = s_busy;
+    if (busy) s_wipe_pending = true;   /* the encoder (or the offer) zeroes them when it releases them */
+    else s_busy = true;                /* no offer downscales into them while they are zeroed here */
+    taskEXIT_CRITICAL(&s_mux);
+    if (!busy) {
+        wipe_now();
+        s_q = BLE_VIEW_Q0;
+        s_busy = false;
+    }
     if (s_images || s_dropped)
         ESP_LOGI(TAG, "aiming picture stopped: %u images, %u KB, %u dropped, %.1f ms a picture to encode", (unsigned)s_images,
                  (unsigned)(s_bytes / 1024u), (unsigned)s_dropped,

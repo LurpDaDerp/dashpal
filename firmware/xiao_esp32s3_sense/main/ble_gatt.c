@@ -1021,13 +1021,14 @@ void ble_gatt_view_offer(const uint8_t *rgb565_be, int w, int h)
     unlock();
 }
 
-void ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len)
+int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len)
 {
-    if (!s_L) return;
+    if (!s_L) return 0;
     lock();
-    ble_view_put_image(ble_link_view(s_L), now_ms(), token, jpeg, len);   /* copied into the view core's buffer */
+    const int frame = ble_view_put_image(ble_link_view(s_L), now_ms(), token, jpeg, len);   /* copied into the view core's buffer */
     unlock();
     kick();
+    return frame;
 }
 
 /* ---- the console's self-test ----------------------------------------------------------------------- */

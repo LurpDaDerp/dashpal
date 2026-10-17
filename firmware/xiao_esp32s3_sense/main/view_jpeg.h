@@ -1,7 +1,8 @@
 /* The setup's aiming picture encoder (docs/BLE_PROTOCOL.md section 3.5): a camera frame offered by the back end becomes a
  * 160 x 120 grey box-mean downscale in PSRAM, which a low-priority task on core 0 encodes into a grey JPEG (esp32-camera's
  * fmt2jpg_cb, its buffers in PSRAM) and hands to the Bluetooth link (ble_gatt_view_put).  Its quality adapts toward 3 KB.
- * Nothing is stored or logged: both buffers are zeroed when the stream stops (view_jpeg_wipe). */
+ * Nothing is stored or logged: both buffers are zeroed when the stream stops (view_jpeg_wipe) and after every image the link
+ * did not take (dropped, or offered by a stream that stopped meanwhile). */
 #ifndef VIEW_JPEG_H
 #define VIEW_JPEG_H
 
