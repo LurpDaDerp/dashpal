@@ -324,6 +324,32 @@ class Pairing(Base):
         self.assertIn(f"PAIRED 1 {again.id_p.hex()}", out)
         self.assertEqual(s.send("PHONES"), [f"PHONES 1 {again.id_p.hex()}"])   # replaced at the commit: the count is unchanged
 
+    def test_a_relay_with_its_own_key_behind_the_owners_prev_proof_is_a_new_phone(self):
+        """the owner's PAIR_OPEN seen in flight over the real Nc, its A swapped for the relay's own key pair: it pairs as a new
+        phone (prev_proof binds A and Np), so the owner's record stays and the count rises"""
+        a = phone(18)
+        s = self.sim(phones=[a])
+        s.send("PAIRWIN 1", "C 1")
+        nc = s.info(1)["nc"]
+        new_id = Rng(19)(8)
+        captured = a.pair_open(MAC, nc, prev=(a.id_p, a.k_pair), id_p=new_id).req
+        rng = Rng(20)
+        a2 = rng(32)
+        relay = dp.Phone(rng, id_p=new_id)
+        p = dp.Pairing(captured[:34] + dp.x25519_public(a2) + captured[66:], a2, b"", MAC, nc, new_id)
+        st, _ = s.aw(1, p.req)
+        self.assertEqual(st, 0)
+        fin = relay.open_fin(p, s.ar(1))
+        self.assertIsNotNone(fin)
+        s.aw(1, fin)
+        self.assertEqual(dp.R3_NAME[s.ar(1)[2]], "R_OK")
+        v, _ = s.session(1, relay)
+        self.assertEqual(v, "R_OK")
+        s.rx(1, HELLO_CMD)
+        out = s.rx(1, DONE)
+        self.assertIn(f"COMMIT 1 {new_id.hex()}", out)
+        self.assertEqual(s.send("PHONES"), [f"PHONES 2 {a.id_p.hex()} {new_id.hex()}"])   # the owner's record stays
+
     def test_wipe_and_forget(self):
         a, b = phone(16), phone(17)
         s = self.sim(phones=[a, b])

@@ -796,6 +796,36 @@ class Commit(Base):
         cam.disconnect(1)
         self.assertEqual(pair(cam, 2, dp.Phone(Rng(62)), id_p=phones[0].id_p), "R_ID_IN_USE")   # never under the owner's id
 
+    def test_a_relay_with_its_own_key_behind_the_owners_prev_proof_is_a_new_phone(self):
+        """a device relaying the real DashPal at setup time shows the owner the real Nc and sees the owner's PAIR_OPEN: with its
+        own key pair (and Np) behind the owner's prev_proof it pairs, as anyone in range may, but as a new phone: the proof
+        binds A and Np, so the owner's record is never replaced by a key the owner does not hold"""
+        for swap in ("A", "A and Np"):
+            with self.subTest(swap=swap):
+                cam, phones = paired_cam(1)
+                cam.open_window()
+                cam.connect(1)
+                owner, new_id = phones[0], Rng(70)(8)
+                nc = cam.info(1)["nc"]
+                captured = owner.pair_open(MAC, nc, prev=(owner.id_p, owner.k_pair), id_p=new_id).req   # seen in flight, never delivered
+                rng = Rng(71)
+                a = rng(32)
+                req = captured[:34] + dp.x25519_public(a) + (rng(16) if "Np" in swap else captured[66:])
+                self.assertEqual(req[18:34], captured[18:34])                                           # the owner's prev_proof, reused
+                relay = dp.Phone(rng, id_p=new_id)
+                p = dp.Pairing(req, a, b"", MAC, nc, new_id)
+                self.assertEqual(cam.write(1, p.req), 0)
+                fin = relay.open_fin(p, cam.read(1))
+                self.assertIsNotNone(fin)
+                self.assertEqual(cam.write(1, fin), 0)
+                self.assertEqual(cam.verdict(1), "R_OK")
+                self.assertEqual(session(cam, 1, relay), "R_OK")
+                cam.rx(1, relay.sealer.seal(HELLO))
+                cam.rx(1, relay.sealer.seal(DONE))
+                self.assertEqual(R_NAME[cam.results(1)[-1][1]], "R_OK")
+                self.assertEqual(cam.ids(), [owner.id_p, new_id])                  # a new phone: the owner's record stays ...
+                up(cam, 2, owner)                                                  # ... and still works
+
     def test_a_committed_phone_answers_ok_and_another_phones_hold_stays(self):
         cam, phones = paired_cam(1)
         up(cam, 2, phones[0])
