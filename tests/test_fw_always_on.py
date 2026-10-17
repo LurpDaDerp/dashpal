@@ -183,15 +183,17 @@ class SourceChecks(unittest.TestCase):
     def test_finish_frame_runs_to_the_end_and_no_link_condition_reaches_the_logs(self):
         # no early exit anywhere: every frame reaches the trip log, the clip requests and the summary
         self.assertEqual(EXITS.findall(blank_strings(self.finish)), [])
-        # the only conditions that name the phone or a link, and what each governs: the phone's event,
-        # and the per-frame JSON line for a USB host
+        # the only conditions that name the phone or a link, and what each governs: the tracked face's time for the boot
+        # pairing window, the phone's event, and the per-frame JSON line for a USB host
         linked = [(c, governed(self.finish, m.start()))
                   for m in re.finditer(r"\b(?:if|while|for|switch)\s*\(", blank_strings(self.finish))
                   for c in [balanced(self.finish, m.end() - 1)] if LINK_WORDS.search(c)]
         self.assertEqual([c for c, _ in linked],
-                         ["monitoring", "dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())"])
-        self.assertEqual(linked[0][1], "ble_event(e);")
-        self.assertEqual(set(re.findall(r"\b(\w+)\s*\(", linked[1][1])), {"power_temperature_c", "serial_io_print_frame"})
+                         ["monitoring && r->face && out.quality != DMS_Q_LOST && dt > 0.0 && dt < 1.0", "monitoring",
+                          "dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())"])
+        self.assertEqual(linked[0][1], "ble_gatt_note_face((uint32_t)(dt * 1000.0 + 0.5));")
+        self.assertEqual(linked[1][1], "ble_event(e);")
+        self.assertEqual(set(re.findall(r"\b(\w+)\s*\(", linked[2][1])), {"power_temperature_c", "serial_io_print_frame"})
         # the four writes, statement for statement
         for stmt in ("if (!f->is_hil) trip_log_event(e, event_unix(e));",
                      "if (!f->is_hil) trip_log_frame(&in);",
@@ -203,9 +205,9 @@ class SourceChecks(unittest.TestCase):
         self.assertIn("const bool monitoring = live_frame && !camcheck_active();", self.finish)
         uses = [self.finish[self.finish.rfind("\n", 0, m.start()) + 1:self.finish.find("\n", m.start())].strip()
                 for m in re.finditer(r"\bmonitoring\b", self.finish)]
-        self.assertEqual(len(uses), 5, uses)
+        self.assertEqual(len(uses), 6, uses)
         for line in uses[1:]:
-            self.assertRegex(line, r"app_sound_set\(|ble_live_update\(|BLE_STATE_PAUSED|ble_event\(")
+            self.assertRegex(line, r"app_sound_set\(|ble_live_update\(|BLE_STATE_PAUSED|ble_gatt_note_face\(|ble_event\(")
 
     def test_the_vehicle_context_is_optional_input(self):
         # finish_frame starts from unknowns and only asks the link to fill them
