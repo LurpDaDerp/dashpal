@@ -548,6 +548,26 @@ Envelope (TX notify and RX write): `[ctr u32 LE][AES-128-GCM ciphertext of the f
 - A sealed frame is at most 40 bytes (an ATT MTU of 43). The phone drops TX notifications that arrive
   before its session.
 
+### 3.4 VIEW records
+
+The `VIEW` characteristic carries the setup's aiming picture as JPEG images cut into records, one
+record per notification, each sealed in direction 3 (section 3.3). This firmware build sends none;
+the layout below is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors.json`).
+
+- Record: `[kind 0x01][ver 1][frame u8][rsv 0][total u16][offset u16][data]`, an 8-byte header and
+  then the image bytes from `offset`.
+- `frame` numbers the images of a stream 1-255, then wraps from 255 to 1 (never 0). `total` is the
+  image's length, 1-6144 bytes. An image's records go in offset order, back to back.
+- `data` is as long as the MTU allows: `min(total - offset, MTU - 3 - 20 - 8)` (ATT, the counter and
+  tag, the header), so MTU 247: 216, MTU 185: 154, MTU 100: 69 bytes a record.
+- The phone opens a `VIEW` notification under the session's receive key in direction 3 with a replay
+  window of its own (section 3.3), and reassembles with at most 2 images open: a record with another
+  `kind` or `ver`, or `frame` 0, or a frame among the last 128 it completed, is ignored; a record
+  whose `offset` is not where its image stands, that runs past `total`, whose `total` is above 6144
+  or differs from its image's gives that image up; a new image while 2 are open gives up the older.
+  An image completes when every byte of `[0, total)` has arrived. A completed or given-up image is
+  acknowledged once with COMMAND 11 (`arg` = `frame`).
+
 ## 4. Connection sequence (phone)
 
 1. Connect: iOS pending connect by peripheral identifier; Android `connect(id, {autoconnect: true})`,

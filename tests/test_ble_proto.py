@@ -331,5 +331,42 @@ class Codec(unittest.TestCase):
                 self.assertEqual(self.lib.ble_info_unpack(raw, len(raw), ctypes.byref(Info())), REASON[v["reason"]])
 
 
+class DocSections(unittest.TestCase):
+    """The protocol authority doc has every section the code and the docs cite, and section 3.4 states the VIEW record
+    layout the v3 vectors pin."""
+
+    DOC = ROOT / "docs/BLE_PROTOCOL.md"
+    CITING = ["tests/*.py", "tools/*.py", "firmware/xiao_esp32s3_sense/main/*.[ch]", "firmware/xiao_esp32s3_sense/main/*.cpp",
+              "firmware/host/*.c", "firmware/host/*.sh", "docs/*.md", "README.md", "firmware/xiao_esp32s3_sense/README.md"]
+
+    def headings(self) -> set[str]:
+        import re
+        return set(re.findall(r"^#{2,3} (\d+(?:\.\d+)?)\.? ", self.DOC.read_text(encoding="utf-8"), re.M))
+
+    def test_every_cited_section_exists(self):
+        import re
+        have = self.headings()
+        cite = re.compile(r"BLE_PROTOCOL(?:\.md)?`? sections? (\d+(?:\.\d+)?(?:(?:,| and|, and) \d+(?:\.\d+)?)*)")
+        for pattern in self.CITING:
+            for path in sorted(ROOT.glob(pattern)):
+                text = re.sub(r"\s*\n\s*(?:#|\*|//|\"\"\")?\s*", " ", path.read_text(encoding="utf-8", errors="replace"))
+                for m in cite.finditer(text):
+                    for sec in re.findall(r"\d+(?:\.\d+)?", m.group(1)):
+                        with self.subTest(file=str(path.relative_to(ROOT)), section=sec):
+                            self.assertIn(sec, have)
+
+    def test_section_3_4_states_the_view_record(self):
+        import re
+        doc = self.DOC.read_text(encoding="utf-8")
+        sec = doc[doc.index("### 3.4 "):doc.index("\n## 4.")]
+        flat = re.sub(r"\s+", " ", sec)
+        self.assertIn("`[kind 0x01][ver 1][frame u8][rsv 0][total u16][offset u16][data]`", flat)
+        for c in V3["view"]["chunks"]:
+            with self.subTest(mtu=c["mtu"]):
+                self.assertEqual(len(bytes.fromhex(c["records"][0])) - 8, c["data_max"])   # the 8-byte header
+                self.assertIn(f"MTU {c['mtu']}: {c['data_max']}", flat)
+        self.assertIn("6144", flat)
+
+
 if __name__ == "__main__":
     unittest.main()
