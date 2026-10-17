@@ -84,6 +84,53 @@ class TestCalibration(unittest.TestCase):
             self.assertLess(math.hypot(outs[-1].centre_yaw - 11.0, outs[-1].centre_pitch + 8.0), 1.5, fps)
             self.assertEqual(events(outs, audible=True), [], fps)
 
+    def test_posture_change_learns_only_at_speed(self):
+        """The same seat move at a known stop counts only once it has held posture_persist_s after the car drives
+        on (the stop resets the change's clock); at 60 km/h or with no speed it counts as usual."""
+        persist = DmsConfig().calibration.posture_persist_s
+        for speed in (0.0, 60.0, math.nan):
+            with self.subTest(speed=speed):
+                _, outs = run(ps.build_posture_shift_at_stop(speed).frames)
+                p = events(outs, "POSTURE_CHANGE")
+                self.assertEqual(len(p), 1)
+                if speed == 0.0:
+                    self.assertGreaterEqual(p[0].t, 211.0 + persist)
+                    self.assertLess(p[0].t, 211.0 + persist + 3.0)
+                else:
+                    self.assertAlmostEqual(p[0].t, 196.3, delta=0.5)
+
+    def test_baselines_learn_only_while_moving_with_a_known_speed(self):
+        """120 s of half-closed eyes after calibrating at 60 km/h: at a known 0 or 15 km/h the eye baselines take no
+        sample (the ring and the open-eye EAR stay); at 60 km/h or with no speed the open-eye EAR follows them."""
+        for speed in (0.0, 15.0, 60.0, math.nan):
+            with self.subTest(speed=speed):
+                s = ps.build_squint_at_speed(speed)
+                core = DmsCore(s.cfg)
+                hold_t0 = 75.0
+                ring0 = ear10 = None
+                for x in s.frames:
+                    if ring0 is None and x.t >= hold_t0 - 1e-9:
+                        ring0 = list(core.calibration.ear_ring)
+                        ear0 = core.calibration.state.ear_open
+                    if ear10 is None and x.t >= hold_t0 + 10.0 - 1e-9:
+                        ear10 = core.calibration.state.ear_open
+                    core.step(x)
+                ear = core.calibration.state.ear_open
+                self.assertTrue(math.isfinite(ear0))
+                if speed in (0.0, 15.0):
+                    self.assertEqual(core.calibration.ear_ring, ring0)
+                    self.assertAlmostEqual(ear, ear10, delta=1e-9)
+                else:
+                    self.assertLess(ear, 0.95 * ear0)
+
+    def test_baselines_get_a_first_estimate_at_any_speed(self):
+        """A parked driver who never drives (a known 0) gets an open-eye EAR within 15 s: the first estimate is taken
+        at any speed, so the eye-closure rules work from a parked start."""
+        d = Driver(fps=10, speed=0.0, seed=3, noise=0.0, blinks=False)
+        d.road(15.0)
+        core, _ = run(d.frames)
+        self.assertTrue(math.isfinite(core.calibration.state.ear_open))
+
     def test_large_posture_change_reopens_stage1(self):
         core, outs = run(ps.build_posture_large().frames)   # the forward gaze read moves 12 deg (> the road radius)
         rec = reanchors(outs)
@@ -1692,6 +1739,20 @@ class TestZoneLearning(unittest.TestCase):
         z = core.zones.zones[core.zones.index_of("DRIVER_MIRROR")]
         self.assertEqual(z.shape, "ellipse")
         self.assertLess(math.hypot(z.yaw_c + 40.0, z.pitch_c + 2.0), 1.5)
+
+    def test_zone_learning_ignores_fixations_at_a_stop(self):
+        """10 driver-mirror glances after calibrating at 60 km/h: none is stored as a fixation at a known stop, all
+        10 at 60 km/h or with no speed."""
+        for speed, grown in ((0.0, 0), (60.0, 10), (math.nan, 10)):
+            with self.subTest(speed=speed):
+                s = ps.build_mirror_glances_at_speed(speed)
+                core = DmsCore(s.cfg)
+                n0 = None
+                for x in s.frames:
+                    if n0 is None and x.t >= 75.0 - 1e-9:
+                        n0 = len(core.learner.fixations)
+                    core.step(x)
+                self.assertEqual(len(core.learner.fixations) - n0, grown)
 
     def test_nothing_carries_over_between_trips(self):
         core = DmsCore()

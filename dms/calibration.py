@@ -28,7 +28,8 @@ Staying calibrated (the calibration never stops):
   or 6 % of the frame width) restarts the re-anchor window on post-change samples only (so the new
   posture is anchored after 45 s instead of waiting for the window to turn over; for 3 min a
   shift larger than the road radius then re-opens Stage 1 from the new mode) and re-learns the
-  eye / mouth baselines;
+  eye / mouth baselines; with a known speed the head is sampled for this only at >= 20 km/h
+  (calib_ok), so a change must hold 10 s at that speed;
 * a camera bump (the face jumps in the image at an unchanged size and head pose - a camera
   rotation only translates the face's image) restarts the re-anchor window, widens the on-road
   zones and re-locks the centre on the post-bump samples at any distance; a big jump of the
@@ -38,7 +39,10 @@ Staying calibrated (the calibration never stops):
 
 Everything the rules compare against the driver lives here too: the open-eye EAR (90th
 percentile), the neutral mouth openness and width (medians), the resting head pose and the
-face-shape signature.  The C twin is ``dms_calibration.c``; operation order matters for the
+face-shape signature.  With a known speed the eye / mouth baselines take samples only at >= 20 km/h
+(calib_ok) once the open-eye EAR has a first estimate (until then at any speed, so the eye-closure
+rules work from a parked start), so stops and the start and end of a trip never shape them; with no
+speed they learn at any speed.  The C twin is ``dms_calibration.c``; operation order matters for the
 parity test (sums are sequential in sample order; only the histogram smoothing is vectorised,
 tap by tap, in the order the C loop uses).
 """
@@ -352,7 +356,8 @@ class Calibration:
     def _update_baselines(self, f: CalibFrame) -> None:
         c = self.cfg.calibration
         s = self.state
-        if f.tracking and f.frontal and f.gaze_valid and (not math.isfinite(self.base_t) or f.t - self.base_t >= self.cfg.drowsiness.ear_open_sample_s):
+        learn = f.calib_ok or not f.speed_known or not math.isfinite(s.ear_open)   # bootstrap: the first estimate at any speed
+        if learn and f.tracking and f.frontal and f.gaze_valid and (not math.isfinite(self.base_t) or f.t - self.base_t >= self.cfg.drowsiness.ear_open_sample_s):
             on_road = True
             if s.has_centre and math.isfinite(f.gaze_yaw):
                 dy, dp = f.gaze_yaw - s.yaw, f.gaze_pitch - s.pitch
@@ -722,6 +727,9 @@ class Calibration:
 
         c = self.cfg.calibration
         s = self.state
+        if not (f.calib_ok or not f.speed_known):
+            self.posture_since = math.nan      # a posture change must hold posture_persist_s at speed
+            return []
         if not (f.tracking and f.gaze_valid and math.isfinite(f.gaze_yaw) and math.isfinite(f.iod) and math.isfinite(f.box_x)):
             return []
         dy, dp = f.gaze_yaw - s.yaw, f.gaze_pitch - s.pitch

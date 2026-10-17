@@ -1,6 +1,7 @@
 """Zone learning (spec "Zone learning"): DBSCAN on off-road fixations.
 
-A fixation is gaze held within 2 deg of its running centre for >= 200 ms outside the road centre.
+A fixation is gaze held within 2 deg of its running centre for >= 200 ms outside the road centre,
+at 20 km/h or more with a known speed (at any speed without one; the engine gates the frames).
 Fixations (driver-relative yaw / pitch, duration, start time) are kept for the trip (400 at
 most; nothing is stored across trips - every drive calibrates afresh).  A DBSCAN cluster whose
 fixations recur over >= 5 minutes, whose glances are brief (median < 1 s) and whose centre lies

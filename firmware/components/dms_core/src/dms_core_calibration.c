@@ -8,7 +8,9 @@
  * (gliding, re-locking a wrong centre, re-locking after a camera bump), posture changes, the camera
  * bump (an image step at an unchanged face size and pose), the driver change after a stop or a new
  * face, the driver baselines (open-eye EAR, lower lid, neutral mouth, resting head pose) and the
- * face-shape signature ring.  Every drive starts fresh: there are no stored profiles.
+ * face-shape signature ring.  With a known speed the posture reference and the eye / mouth baselines (once
+ * the open-eye EAR has a first estimate) learn only at >= 20 km/h (calib_ok), like Stage 1; with no speed
+ * at any speed.  Every drive starts fresh: there are no stored profiles.
  *
  * histogram_mode keeps numpy's arithmetic: the separable Gaussian is accumulated tap by tap in
  * the order k = -r..r into a zeroed accumulator, skipping taps outside the sub-grid, and the
@@ -336,7 +338,9 @@ static double ring_percentile(dms_calib_t *c, const dms_ring_t *r, const double 
 
 static void update_baselines(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f)
 {
-    if (f->tracking && f->frontal && f->gaze_valid &&
+    /* with a known speed only at >= 20 km/h (calib_ok); the first estimate at any speed (bootstrap) */
+    const int learn = f->calib_ok || !f->speed_known || !isfinite(c->ear_open);
+    if (learn && f->tracking && f->frontal && f->gaze_valid &&
         (!isfinite(c->base_t) || f->t - c->base_t >= cfg->drowsiness.ear_open_sample_s)) {
         int on_road = 1;
         if (c->has_centre && isfinite(f->gaze_yaw)) {
@@ -667,6 +671,10 @@ static double pose_median(dms_calib_t *c, int k, double lo)
 
 static void posture(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev)
 {
+    if (!(f->calib_ok || !f->speed_known)) {
+        c->posture_since = NAN;   /* a posture change must hold posture_persist_s at speed */
+        return;
+    }
     if (!(f->tracking && f->gaze_valid && isfinite(f->gaze_yaw) && isfinite(f->iod) && isfinite(f->box_x))) return;
     double dy = f->gaze_yaw - c->yaw, dp = f->gaze_pitch - c->pitch;
     if (dy * dy + dp * dp > c->radius * c->radius) return;   /* looking away: not the driving posture */

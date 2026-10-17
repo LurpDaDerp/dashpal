@@ -404,7 +404,8 @@ the budget is 3.5 s at 50 km/h or more and 6 s at 20–50 km/h; advisories and w
 20 km/h and keep sounding until the speed has stayed below 15 km/h for 2 s, and so do `MICROSLEEP` and the
 no-face alert;
 `SLEEP` and `UNRESPONSIVE` sound at any speed, stopped included; a known speed below 10 km/h for 3 s ends a running distraction warning and a pending
-`UNRESPONSIVE`; the calibration learns at 20 km/h or more.  The phone's local time turns on the
+`UNRESPONSIVE`; the calibration, the driver baselines (after their first estimate), the posture reference
+and zone learning learn at 20 km/h or more.  The phone's local time turns on the
 fatigue night factor (x1.15 between 00:00 and 06:00).  Face loss keeps monitoring active and can
 produce `MONITORING_LIMITED`; it never triggers sleep.
 

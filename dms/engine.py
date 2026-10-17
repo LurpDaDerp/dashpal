@@ -746,9 +746,9 @@ class DmsCore:
         events.extend(extra)
         out.sound, out.chime, out.critical_level = ao.sound, ao.chime, ao.critical_level
 
-        # --- zone learning (fresh tracked gaze only)
+        # --- zone learning (fresh tracked gaze only; with a known speed only at >= 20 km/h, calib_ok)
         if calibrated and cfg.zone_learning.enabled:
-            if mode == VALID and fresh:
+            if mode == VALID and fresh and (ctx.calib_ok or not ctx.speed_known):
                 self.learner.observe(t, dt, ry, rp, zone == self.road_centre)
             else:
                 self.learner.observe(t, dt, None, None, False)

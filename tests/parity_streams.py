@@ -130,6 +130,45 @@ def build_posture_shift(fps: float = 10.0, seed: int = 17) -> Stream:
     return _stream(d)
 
 
+def build_posture_shift_at_stop(speed: float = 0.0) -> Stream:
+    """The posture shift of build_posture_shift (t = 181 s) at ``speed`` (a known 0, 60 or NaN) for 31 s, then 60 km/h
+    for 30 s: with a known speed under 20 km/h the posture reference takes no samples, so the change counts only
+    once it has held posture_persist_s at speed."""
+
+    d = Driver(fps=10, seed=17)
+    d.road(180)
+    d.road(1, speed=speed)
+    d.shift_posture(3.0, -2.0, box=(0.06, 0.035), iod_ratio=1 / 1.12, head=(2.0, -3.0))
+    d.road(30, speed=speed)
+    d.road(30, speed=60.0)
+    return _stream(d)
+
+
+def baselines_cfg() -> DmsConfig:
+    """drowsiness.ear_open_window 30: the open-eye EAR follows the last 30 samples (a short window, a large effect)."""
+    cfg = DmsConfig()
+    cfg.drowsiness.ear_open_window = 30
+    return cfg
+
+
+def build_squint_at_speed(speed: float = 0.0) -> Stream:
+    """Calibrated at 60 km/h, then 120 s of half-closed eyes (openness 0.6) facing the road at ``speed``: the driver
+    baselines learn it only at 20 km/h or more, or with no speed."""
+    d = calibrated_driver(fps=10)
+    d.hold(120.0, openness=0.6, speed=speed)
+    return _stream(d, baselines_cfg())
+
+
+def build_mirror_glances_at_speed(speed: float = 0.0) -> Stream:
+    """Calibrated at 60 km/h, then 10 driver-mirror glances (-40, -5) of 0.6 s, 2 s apart, at ``speed``: zone
+    learning stores their fixations only at 20 km/h or more, or with no speed."""
+    d = calibrated_driver(fps=10)
+    for _ in range(10):
+        d.glance(-40.0, -5.0, 0.6, speed=speed)
+        d.road(2.0, speed=speed)
+    return _stream(d)
+
+
 def build_posture_large(seed: int = 18) -> Stream:
     """A posture change that moves the forward gaze read farther than the road radius (12 deg):
     Stage 1 re-opens from the new mode.  (The face moves the other way than a camera rotation would
@@ -2006,6 +2045,16 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("hysteresis", build_hysteresis()),
         ("parked_start", build_parked_start()),
         ("parked_start_closure", build_parked_start_closure()),
+        ("posture_shift_at_stop_0", build_posture_shift_at_stop(0.0)),
+        ("posture_shift_at_stop_60", build_posture_shift_at_stop(60.0)),
+        ("posture_shift_at_stop_nan", build_posture_shift_at_stop(math.nan)),
+        ("squint_at_0", build_squint_at_speed(0.0)),
+        ("squint_at_15", build_squint_at_speed(15.0)),
+        ("squint_at_60", build_squint_at_speed(60.0)),
+        ("squint_at_nan", build_squint_at_speed(math.nan)),
+        ("mirror_glances_at_0", build_mirror_glances_at_speed(0.0)),
+        ("mirror_glances_at_60", build_mirror_glances_at_speed(60.0)),
+        ("mirror_glances_at_nan", build_mirror_glances_at_speed(math.nan)),
         ("critical_no_return", build_critical_no_return()),
         ("turn", build_turn()),
         ("look_back", build_look_back()),

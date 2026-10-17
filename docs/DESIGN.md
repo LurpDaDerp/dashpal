@@ -40,7 +40,9 @@ stands down (logged) after the face has been gone 30 s unless a known speed ≥ 
 FATIGUE_EARLY, REPEATED_DISTRACTION and MONITORING_LIMITED are logged, never sounded; the
 detection-ready sound is off by default; with a known speed the advisories and warnings need
 20 km/h (off after 2 s below 15), the no-face alert also needs 20 km/h, critical alerts sound at any speed, a known stop (< 10 km/h for 3 s) ends a running distraction
-warning and a pending D4, and a parked start calibrates on the drive.  On LBW the camera-only
+warning and a pending D4, a parked start calibrates on the drive, and the calibration, the driver
+baselines (after their first estimate), the posture reference and zone learning learn only at
+20 km/h or more.  On LBW the camera-only
 policy raises 1.06 audible alerts per hour (§8).
 
 Live firmware and `DriverMonitor.process` provide camera features; the firmware adds the phone's
@@ -162,6 +164,14 @@ known speed the clock below starts at the face's first frame on which the calibr
 (`calib_ok`: ≥ 20 km/h, steady yaw), not at its first frame - a driver who sat 90 s at a known
 0 km/h is calibrated on the drive (a Stage-1 pass ≥ 20 s after driving off), not locked on the
 head pose at the first moving frame.  Without a speed the clock starts at the face's first frame.
+With a known speed the other learners take the same gate (`calib_ok or not speed_known`), so a stop,
+a crawling queue and the start and end of a trip never shape the calibration: the driver baselines
+(open-eye EAR, neutral mouth, lower lid) sample only on `calib_ok` frames once the open-eye EAR has a
+first estimate (until then at any speed, so SLEEP works from a parked start; a driver change clears it
+and bootstraps again, a posture change empties the rings but keeps it), the posture reference takes no
+head samples and its change clock resets below 20 km/h (a change counts once it has held 10 s at
+speed), and zone learning ends a running fixation and stores none.  Camera-bump and driver-change
+detection and the face-shape signature run at any speed.
 Stage 1 passes — and `CALIBRATED` (the "detection ready" event; the firmware's sound on it is off
 by default, `alerts.calib_done_beep`) fires — on the first of:
 
@@ -670,7 +680,9 @@ critical loudness and clearing, squints, the looking-down gate, the 20-km/h gate
 closures, yawn vs talking vs laughing, nods, fatigue, shadow mode, the log-only lines (repeated
 distraction, monitoring limited, early fatigue), tags, recalibration, zone learning within a trip, nothing carried over between
 trips, JSON config, RHD, camera bump vs head turn, driver change, EMA then re-anchoring, a posture
-change at 10 and 1 fps, a posture change beyond the road radius, glances inside the road radius.
+change at 10 and 1 fps, a posture change beyond the road radius, glances inside the road radius,
+a posture change, half-closed eyes and mirror glances at a known stop learned by none of the learners
+(and by all of them at 60 km/h or with no speed), the baselines' first estimate at a parked start.
 
 **Look Both Ways** (`tools/lbw_replay_eval.py`, `artifacts/lbw_replay_eval.json`; 75 sessions,
 28 drivers, 7.55 h, 5 Hz, the network's single-pass gaze — what the ESP32 computes).  Every

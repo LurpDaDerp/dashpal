@@ -832,9 +832,9 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     out->chime = ao.chime;
     out->critical_level = ao.critical_level;
 
-    /* --- zone learning (fresh tracked gaze only) */
+    /* --- zone learning (fresh tracked gaze only; with a known speed only at >= 20 km/h, calib_ok) */
     if (calibrated && cfg->zone_learning.enabled != 0.0) {
-        if (mode == DMS_G_VALID && fresh)
+        if (mode == DMS_G_VALID && fresh && (ctx->calib_ok || !ctx->speed_known))
             dms_learner_observe(&c->lrn, cfg, t, dt, 1, ry, rp, zone == c->road_centre);
         else
             dms_learner_observe(&c->lrn, cfg, t, dt, 0, 0.0, 0.0, 0);
