@@ -242,6 +242,41 @@ class CParity(unittest.TestCase):
         self.assertTrue(all(math.isnan(v) for v in box4))
 
 
+class SweepCells(unittest.TestCase):
+    """tests/data/aim_cells.json (tools/aim_eval.py cells; docs/AIM_LIMITS.md): the measured placements scored at their
+    resting pose with the default limits"""
+
+    def test_sweep_cells(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+        import aim_eval
+        cells = aim_eval.load_cells()
+        scored = [(c, aim_eval.score_cell(c).score) for c in cells]
+        self.assertGreaterEqual(len(cells), 300)
+        unreliable = [s for c, s in scored if c["class"] == "unreliable"]
+        self.assertTrue(unreliable)
+        self.assertLess(max(unreliable), 0.60)                                      # no unreliable placement looks good
+
+        def core(c) -> bool:
+            r = c["rest"]
+            if c["set"] == 0:                                                       # the camera's angle, 650 mm, centred
+                return abs(c["az"]) <= 30 and -20 <= c["el"] <= 10
+            if c["set"] in (2, 4):                                                  # distance, centred
+                return 300 <= c["dist"] <= 725
+            if c["set"] == 6:                                                       # roll
+                return abs(c["roll_place"]) <= 35
+            if c["set"] in (8, 9, 10, 11) and r["face"] and r["iod"]:               # edges: every margin at its good end
+                i = r["iod"]
+                return (r["x0"] / i >= 0.55 and (1 - r["x1"]) / i >= 0.55 and r["y0"] / i >= 0.40
+                        and (r["aspect"] - r["y1"]) / i >= 0.10)
+            return False
+        cores = [(c, s) for c, s in scored if core(c)]
+        self.assertGreaterEqual(len(cores), 60)
+        for c, s in cores:
+            self.assertGreaterEqual(s, 0.90, (c["set_name"], c["az"], c["el"], c["dist"], c["offx"], c["offy"]))
+        reliable = [s for c, s in scored if c["class"] == "reliable"]
+        self.assertGreaterEqual(np.mean(np.array(reliable) >= 0.90), 0.70)
+
+
 class Config(unittest.TestCase):
     def test_config_keys(self):
         """Every aim.* key exists in both engines with the same default and is settable at run time."""
