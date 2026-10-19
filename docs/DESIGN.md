@@ -483,7 +483,7 @@ head carries most of a large gaze shift).
 * Logged only: glances > 2 s (per zone), eyes-off-road and non-driving shares, mirror checks per
   minute, percent road centre + gaze SD (`GAZE_CONCENTRATION`), no scanning for 15 s.
 
-**Low frame rates** (an addition for slow cameras; the board runs at ~17-20 fps).  An off-road sample
+**Low frame rates** (an addition for slow cameras; the board runs at ~18-22 fps).  An off-road sample
 that follows an on-road or unknown one counts at most 0.5 s: one frame at 0.15 fps cannot prove a
 7-s glance (without this a single frame catching a 0.5-s mirror check would empty the buffer).
 Consecutive off-road samples count the whole interval.  At ≥ 2 fps nothing changes.

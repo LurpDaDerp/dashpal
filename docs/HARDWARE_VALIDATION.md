@@ -490,8 +490,9 @@ to its slower JPEG encoder.
 
 ## 6. Frame rate with Bluetooth on and off
 
-The current figure, about 20 fps with a face tracked, is a projection. The status line every 10 s
-reads `status: up T s | N frames, F fps over 10 s | ...`.
+Measured so far (firmware 3.5, 2026-10-18; the rows filled in below): 20.7–21.8 fps with a face
+tracked (`replay on`, Bluetooth advertising, no phone), 18.1–18.5 fps with an empty view. The
+status line every 10 s reads `status: up T s | N frames, F fps over 10 s | ...`.
 
 1. For a repeatable face, send `replay on` (section 0: a serial terminal): the pipeline then
    processes the stored test frame instead of the camera image. Send `replay off` after the case.
@@ -507,7 +508,8 @@ reads `status: up T s | N frames, F fps over 10 s | ...`.
 | case | face source | fps (6 windows: min / mean / max) | core 1 frame period (ms) | core 0 back end (ms) | arenas internal | notes |
 |---|---|---|---|---|---|---|
 | Bluetooth off | replay | | | | | |
-| Bluetooth on, advertising | replay | | | | | |
+| Bluetooth on, advertising | replay | 20.72 / 21.32 / 21.82 | 46.3–47.4 | 33.2–33.7 | eye; gaze working memory after Bluetooth | 2026-10-18, 12 min (71 windows); logs written, buzzer off (`device.buzzer_gpio` -1) |
+| Bluetooth on, advertising | empty view (detector on every frame) | 18.12 / 18.35 / 18.47 | 54.1–54.2 | 17.8–17.9 | as above | 2026-10-18, 45 s |
 | Bluetooth on, phone, drive recording | replay | | | | | |
 | Bluetooth off | live face | | | | | |
 | Bluetooth on, phone, drive recording | live face | | | | | |

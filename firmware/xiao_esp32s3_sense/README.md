@@ -20,18 +20,14 @@ the firmware, the models, and a 1.44 MB file system for the settings, the trip l
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
-**Frame rate (firmware 3.5): about 20 fps with a face tracked, estimated, not measured on the
-board** (projected from the last board measurement and host timings of 3.3's crop split, gaze
-cadence and image-statistics loop; [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)).
-The camera's 20.8 fps is the ceiling.
-
-**Frame rate (firmware 3.2, measured on the board, section 9):** 16.9–17.9 fps with a face
-tracked (every model on: the round-3 face and eye models with the eye-state head, the egaze gaze
-ensemble R3, the phone-at-ear model; 17.2–17.7 with the round-2 gaze model C3 and the previous
-landmark models, kept in `models/*_c3.*` / `models/*_lmold.tflite` for rollback),
-16.1–17.9 fps while the USB viewer streams (`--half`; the viewer then gets core 0's little idle
-time, a frame every ~10 s — `view --preview` stays fast); 9.6–13 fps while no face is
-in view (the compact detector looks for one on every frame).  Firmware 2.x ran 0.07–0.1 fps.
+**Frame rate (firmware 3.5, measured on the board, section 9):** 20.7–21.8 fps with a face
+tracked (mean 21.3; every model on: the round-3 face and eye models with the eye-state head, the
+egaze gaze ensemble R3 on every 2nd frame, the phone-at-ear model; Bluetooth on, every log written);
+18.1–18.5 fps while no face is in view (the compact detector looks for one on every frame).  The
+OV3660 runs at 22.2 fps; each flash erase drops the frame or two it interrupts, which the spare
+frames make up for, except in a 10-s window with dozens of erases (an event clip being saved, the
+low-space cleanup) ([`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)).  Firmware 2.x
+ran 0.07–0.1 fps.
 
 ---
 
@@ -468,8 +464,8 @@ I (…) dms:         face yes, tracked (presence 1.00) | TRACKING (face and eyes
 The `window averages` line splits each core's frame time: core 1 runs the camera, the face and
 eye models; core 0 the image statistics, the gaze network (every `gaze_every_n`-th frame), the
 phone model, the engine and the outputs for the previous frame, plus the helper's left eye and the
-lower half of the face crop (`crop rows on core 0` in the first line).  The slower of the two sets
-the frame period; the camera delivers a frame every 48 ms (20.8 fps).
+lower 36 of the face crop's 96 rows (`crop rows on core 0` in the first line).  The slower of the two sets
+the frame period; the camera delivers a frame every 45 ms (22.2 fps).
 
 * every boot step is numbered with its time; a failed step **halts** with `HALTED at boot step n/10
   (...): reason`, repeated every 10 s, and the slow-blink LED;
@@ -606,20 +602,22 @@ phone has sent the time, else -1.
 Measured on the board (`replay on`: the stored test frame of a driver at the mount's size in place
 of the camera image; details in [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)):
 
-| condition (firmware 3.2, status-line 10-s windows) | fps |
+| condition (firmware 3.5, status-line 10-s windows, Bluetooth advertising, logs written) | fps |
 |---|---|
-| face tracked, every model on (round-3 landmark models + gaze ensemble R3; 3.5 min, 20 windows) | 16.9–17.9 (mean 17.5; with C3 17.2–17.7, with F2 17.4–18.0) |
-| face tracked, USB viewer streaming 320 × 240 (`view --half`; R3 leaves core 0 no idle time for the viewer's encode: a frame every ~10 s, C3 ~1.9 fps) | 16.1–17.9 |
-| no face in view: the compact detector (57 ms) on every frame | 13 on an empty scene; 9.6–12 when a face-like object makes the detector fire (the face model then runs and rejects it) |
-| `camcheck 300 0x82` with a face tracked (R3): 300 of 300 live frames bit-exact (3.2 with F2: 650 of 650) | ~13 while it compares |
+| face tracked, every model on (round-3 landmark models + gaze ensemble R3 on every 2nd frame; 12 min, 71 windows) | 20.7–21.8 (mean 21.3) |
+| no face in view: the compact detector on every frame | 18.1–18.5 |
+| `camcheck 400` with a face tracked: 400 of 400 live frames bit-exact | ~15 while it compares |
 
 The camera captures continuously into an internal-RAM ring copied to PSRAM by the GDMA, so live
-frames stay intact while both cores run their models (`docs/COMPACT_PIPELINE.md`).
+frames stay intact while both cores run their models (`docs/COMPACT_PIPELINE.md`).  A flash erase
+(35–65 ms with the flash cache off, a few every 10 s while the logs are written) stops both cores
+and drops the frame or two it interrupts; the camera's 22.2 fps make up for them.
 
-A lost track (the head turned away, a hand over the face) costs one detector frame, ~0.1 s, to
-find the face again.  The flash's free-space walk (seconds on a full flash, with the flash cache
-off) runs once after boot - when it makes room for the trip's feature log - and then only when
-the writes could have used the remaining space, at most every 15 min.  Everything is timed in
+A lost track (the head turned away, a hand over the face) costs one detector frame, ~55 ms, to
+find the face again.  The flash's free-space walk (reading the whole file system on a full flash,
+through the flash's memory mapping) runs once after boot - when it makes room for the trip's
+feature log - and then only when the writes could have used the remaining space, at most every
+15 min.  Everything is timed in
 seconds, so the frame rate changes what can be seen, not correctness.  From the scenario battery (`python tools/scenario_battery.py`):
 
 | frame rate | catches |

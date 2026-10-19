@@ -52,12 +52,11 @@ speaks link v3 cannot connect to it. To run 3.5 now, build and flash it from sou
 section 11).
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
-**Frame rate (firmware 3.5): about 20 frames per second with a face tracked, estimated and not
-measured on the board** (projected from the last board measurement and host timings of 3.3's crop
-split, gaze network on every 2nd frame and image-statistics loop; the camera's 20.8 fps is the
-ceiling).  **Measured on the board (firmware 3.2): 16.9–17.9 frames per second** (mean 17.5)
-with a face tracked and every model running (16.1–17.9 while the USB viewer streams, which then
-updates only every ~10 s; firmware 2.x ran 0.07–0.1).  **Gaze accuracy: 5.11° mean angular error**
+**Frame rate (firmware 3.5, measured on the board): 20.7–21.8 frames per second** (mean 21.3)
+with a face tracked, every model running, Bluetooth on and every log written, in each 10-s window of
+a 12-minute run (the camera runs at 22.2 fps; a window in which an event clip is saved to the flash
+can fall below 20); 18.1–18.5 with no face in view (the detector on every frame); firmware 2.x ran
+0.07–0.1 ([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)).  **Gaze accuracy: 5.11° mean angular error**
 on every tracked frame of the 7 held-out Look Both Ways drivers (the 3.0 gaze network: 5.96° on the
 standard 600-frame protocol), with the int8 two-member gaze ensemble R3 and the round-3 face / eye
 models, which hold up when the camera is mounted off-axis: 8.94° mean over a synthetic grid of
