@@ -76,11 +76,11 @@ static void eye_task(void *arg)
     }
 }
 
-/* The crop (mp_crop_compact), its rows shared with the helper on the other core: core 1 the upper part,
- * the helper the rest (split on the space-to-depth grid).  helper_ms: the helper's time on it. */
-static int crop_shared(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, float *helper_ms)
+/* The crop (mp_crop_compact), its rows shared with the helper on the other core: core 1 the upper
+ * core1_pct %, the helper the rest (split on the space-to-depth grid).  helper_ms: the helper's time on it. */
+static int crop_shared(const mp_image_t *img, const mp_rect_t *r, int out_w, int out_h, int s2d, int8_t *out, int core1_pct, float *helper_ms)
 {
-    const int split = s_eye_task && APP_CROP_ON_BOTH_CORES ? (out_h / s2d * APP_CROP_CORE1_ROWS_PCT / 100) * s2d : out_h;
+    const int split = s_eye_task && APP_CROP_ON_BOTH_CORES ? (out_h / s2d * core1_pct / 100) * s2d : out_h;
     if (split >= out_h || split <= 0) return mp_crop_compact(img, r, out_w, out_h, s2d, out);
     helper_job_t *j = &s_eye_job;
     j->kind = JOB_CROP_ROWS;
@@ -158,7 +158,7 @@ static int run_detector(const mp_image_t *img, int ref_live, mp_roi_t *roi, int 
         /* the compact detector: the letterbox through the compact crop (space-to-depth 4, the
          * sampling it was trained on), int8 outputs decoded by det_compact.c */
         const mp_rect_t lb = {(float)pad.cx, (float)pad.cy, (float)pad.w, (float)pad.h, 0.0f, 0};
-        crop_shared(img, &lb, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, 4, tflm_detector_input(), &times->crop_core0_ms);
+        crop_shared(img, &lb, MP_DETECTOR_SIZE, MP_DETECTOR_SIZE, 4, tflm_detector_input(), APP_DET_CROP_CORE1_ROWS_PCT, &times->crop_core0_ms);
         times->crop_ms += ms_since(t0);
         t0 = esp_timer_get_time();
         detc_outputs_t outs;
@@ -202,7 +202,7 @@ static int run_landmarks(const mp_image_t *img, const mp_roi_t *roi, float *land
     const mp_rect_t fr = {(float)roi->cx, (float)roi->cy, (float)roi->w, (float)roi->h, (float)roi->rotation, 0};
     int64_t t0 = esp_timer_get_time();
     const int fs = tflm_face_size();
-    if (crop_shared(img, &fr, fs, fs, tflm_face_s2d(), tflm_face_input(), &times->crop_core0_ms) != 0) return -1;
+    if (crop_shared(img, &fr, fs, fs, tflm_face_s2d(), tflm_face_input(), APP_CROP_CORE1_ROWS_PCT, &times->crop_core0_ms) != 0) return -1;
     times->crop_ms += ms_since(t0);
     t0 = esp_timer_get_time();
     EXT_RAM_BSS_ATTR static float raw[MP_NUM_LANDMARKS * 3];

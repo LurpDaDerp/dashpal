@@ -74,9 +74,13 @@
 /* the same helper task on core 0 also crops the lower rows of the face crop (and of the detector's
  * letterbox) while core 1 crops the upper ones: the two halves are the whole crop bit for bit
  * (mp_crop_compact_rows, tests/test_compact_crop.py), and core 1's share of the crop - on the
- * landmark loop every frame waits for - drops to ~APP_CROP_CORE1_ROWS_PCT %.  0: core 1 crops alone. */
+ * landmark loop every frame waits for - drops to ~APP_CROP_CORE1_ROWS_PCT %.  0: core 1 crops alone.
+ * The face crop's split leans on core 1: while a face is tracked core 0 carries the back end and the
+ * left eye, and core 1 would otherwise wait for the helper's (slower, preempted) share.  The
+ * letterbox (no face: core 0 mostly idle, core 1 runs the detector) is halved. */
 #define APP_CROP_ON_BOTH_CORES 1
-#define APP_CROP_CORE1_ROWS_PCT 50
+#define APP_CROP_CORE1_ROWS_PCT 65
+#define APP_DET_CROP_CORE1_ROWS_PCT 50
 #define APP_EYE2_ARENA_INTERNAL 0
 #define APP_EYE_TASK_CORE 0
 #define APP_EYE_TASK_PRIORITY 6
