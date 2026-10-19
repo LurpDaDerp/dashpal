@@ -198,10 +198,7 @@ void hil_host_image_quality(const uint16_t *frame_be, int w, int hgt, const floa
     iq_luma_stats_rgb565(frame_be, w, hgt, x0, y0, x1, y1, landmarks ? 2 : 8, luma, sharp);
     if (scene) {
         *scene = *luma;
-        if (landmarks) {
-            float scene_var;
-            iq_luma_stats_rgb565(frame_be, w, hgt, 0, 0, w - 1, hgt - 1, 8, scene, &scene_var);
-        }
+        if (landmarks) iq_luma_mean_rgb565(frame_be, w, hgt, 0, 0, w - 1, hgt - 1, 8, scene);
     }
 }
 

@@ -865,17 +865,16 @@ static void backend_task(void *arg)
         }
         /* image quality of the face region (camera-only quality gate: the engine's context), and the whole frame's
          * mean luma at step 8 on every frame (the no-face rule's too-dark / too-bright test): the same call without a
-         * face, a second one over the whole frame with one */
+         * face; with one, a second pass over the whole frame for its mean only (iq_luma_mean_rgb565: the stats call's
+         * samples and integer sum, without the Laplacian's neighbour reads) */
         {
             int x0 = 0, y0 = 0, x1 = APP_FRAME_W - 1, y1 = APP_FRAME_H - 1;
             if (f->res.face) face_box(f->res.landmarks, &x0, &y0, &x1, &y1);
             iq_luma_stats_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, x0, y0, x1, y1, f->res.face ? 2 : 8, &f->luma, &f->sharp);
             f->scene_luma = f->luma;
-            if (f->res.face) {
-                float scene_var;
-                iq_luma_stats_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, 0, 0, APP_FRAME_W - 1, APP_FRAME_H - 1, 8,
-                                     &f->scene_luma, &scene_var);
-            }
+            if (f->res.face)
+                iq_luma_mean_rgb565((const uint16_t *)f->fb->buf, APP_FRAME_W, APP_FRAME_H, 0, 0, APP_FRAME_W - 1, APP_FRAME_H - 1, 8,
+                                    &f->scene_luma);
         }
         f->post_ms = (float)(esp_timer_get_time() - t0) * 1e-3f;
         /* the phone-at-ear model when due (~1.25 Hz, with a face): this frame's engine input */

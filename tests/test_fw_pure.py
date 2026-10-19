@@ -102,6 +102,9 @@ class FwPure(unittest.TestCase):
         lib.iq_luma_stats_rgb565.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                              ctypes.c_int, ctypes.c_int, ctypes.POINTER(F32), ctypes.POINTER(F32)]
         lib.iq_luma_stats_rgb565.restype = ctypes.c_int
+        lib.iq_luma_mean_rgb565.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                            ctypes.c_int, ctypes.c_int, ctypes.POINTER(F32)]
+        lib.iq_luma_mean_rgb565.restype = ctypes.c_int
         lib.buzzer_player_start.argtypes = [ctypes.POINTER(BuzzerPlayer), ctypes.c_int, ctypes.c_int]
         lib.buzzer_player_start.restype = None
         lib.buzzer_player_tick.argtypes = [ctypes.POINTER(BuzzerPlayer), U32]
@@ -645,6 +648,24 @@ class FwPure(unittest.TestCase):
         self.assertAlmostEqual(mean, 125.0, places=4)
         self.assertEqual(self.stats(img, (50, 0, 60, 10))[0], 0)   # outside the frame
         self.assertEqual(self.stats(img, (10, 10, 10, 20))[0], 0)  # empty box
+
+    def test_mean_only_is_the_stats_mean(self):
+        """iq_luma_mean_rgb565 (the whole-frame luma the board takes beside a face's statistics) gives exactly the
+        float iq_luma_stats_rgb565 gives as its mean, and the same count: random frames, boxes (clamped, off the
+        frame, empty, the board's whole-frame box) and steps, odd sizes included."""
+        rng = np.random.default_rng(7)
+        cases = [(480, 640, (0, 0, 639, 479), 8), (480, 640, (0, 0, 640, 480), 8), (480, 640, (0, 0, 639, 479), 2)]
+        for _ in range(400):
+            h, w = int(rng.integers(1, 70)), int(rng.integers(1, 90))
+            x0, y0 = int(rng.integers(-5, w + 3)), int(rng.integers(-5, h + 3))
+            cases.append((h, w, (x0, y0, x0 + int(rng.integers(-2, w + 6)), y0 + int(rng.integers(-2, h + 6))), int(rng.integers(0, 10))))
+        for h, w, (x0, y0, x1, y1), step in cases:
+            img = np.ascontiguousarray(rng.integers(0, 256, (h, w, 2), dtype=np.uint8))
+            mean, var, only = F32(), F32(), F32()
+            n = self.lib.iq_luma_stats_rgb565(img.ctypes.data, w, h, x0, y0, x1, y1, step, ctypes.byref(mean), ctypes.byref(var))
+            n2 = self.lib.iq_luma_mean_rgb565(img.ctypes.data, w, h, x0, y0, x1, y1, step, ctypes.byref(only))
+            self.assertEqual(n2, n, (h, w, x0, y0, x1, y1, step))
+            self.assertEqual(only.value, mean.value, (h, w, x0, y0, x1, y1, step))
 
 
 class BluetoothSounds(unittest.TestCase):

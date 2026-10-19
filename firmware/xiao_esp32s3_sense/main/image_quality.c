@@ -110,3 +110,34 @@ int iq_luma_stats_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x
     }
     return n;
 }
+
+int iq_luma_mean_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x1, int y1, int step, float *mean)
+{
+    if (mean) *mean = 0.0f;
+    if (!px || w <= 0 || h <= 0) return 0;
+    if (step < 1) step = 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    if (x1 <= x0 || y1 <= y0) return 0;
+    if (!s_tables) make_tables();
+
+    /* the samples of iq_luma_stats_rgb565 (x0 + k step < x1 on every row y0 + j step < y1) and its integer
+     * sum, without the Laplacian's neighbour reads: the same mean */
+    const uint8_t *img = (const uint8_t *)px;
+    const size_t stride = (size_t)w * 2;
+    int64_t sum = 0;
+    int n = 0;
+    for (int y = y0; y < y1; y += step) {
+        const uint8_t *p = img + (size_t)y * stride + (size_t)x0 * 2;
+        const size_t dp = (size_t)step * 2;
+        int32_t rsum = 0;
+        int x = x0;
+        for (; x < x1; x += step, p += dp) rsum += luma_at(p);
+        n += (x1 - x0 + step - 1) / step;
+        sum += rsum;
+    }
+    if (mean) *mean = (float)((double)sum / n);
+    return n;
+}

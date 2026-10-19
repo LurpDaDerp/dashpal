@@ -22,6 +22,10 @@ extern "C" {
 int iq_luma_stats_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x1, int y1, int step,
                          float *mean, float *laplacian_var);
 
+/* The same *mean as iq_luma_stats_rgb565 (the same samples and integer sum, so the same float) without the
+ * Laplacian: a third of the frame reads.  Returns the number of pixels in the mean (0: an empty box, *mean 0). */
+int iq_luma_mean_rgb565(const uint16_t *px, int w, int h, int x0, int y0, int x1, int y1, int step, float *mean);
+
 /* Luma of one pixel (the same expansion); p points at the pixel's first byte. */
 int iq_luma_at(const uint8_t *p);
 
