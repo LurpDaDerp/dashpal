@@ -37,6 +37,11 @@ CONFIG_ESP_BROWNOUT_DET_LVL_SEL_7=y
 # storage: LittleFS on the on-board flash (partitions.csv "storage"), no microSD card.  No file
 # times (camera-only operation has no wall clock; LittleFS then skips one metadata write per sync).
 CONFIG_LITTLEFS_USE_MTIME=n
+# LittleFS reads through the partition's memory mapping (the data cache), not SPI1 reads with the
+# cache off: a read no longer halts both cores and the camera copy task.  Its free-space walk reads
+# ~2 MB on a full flash; through SPI1 that stalled core 1 ~0.7 s in every 10 s.  Writes and erases
+# invalidate the mapped range (esp_flash), so reads see what was written.
+CONFIG_LITTLEFS_MMAP_PARTITION=y
 # camera: the DMA writes a 30 KB ring in internal RAM and the driver's copy task moves it into the
 # PSRAM frame buffers.  CONFIG_CAMERA_PSRAM_DMA (the DMA writing PSRAM directly) lost bytes whenever
 # PSRAM / flash was busy: shifted rows, false colours (main/camera_xiao.h, "camcheck").  The ISR in

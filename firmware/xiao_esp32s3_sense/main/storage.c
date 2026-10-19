@@ -45,8 +45,10 @@ static const char *TAG = "storage";
 #define WRITER_STACK 6144
 #define PATH_MAX_LEN 128
 /* The free-space walk (esp_littlefs_info -> lfs_fs_size traverses every block of the file system)
- * reads the flash with the cache off: on a full flash with ~150 trips it took 3.5-6.3 s and slowed
- * core 1's models enough to cost a 10-s window ~3-4 fps (measured, firmware 3.2).  So the writer
+ * reads ~2 MB on a full flash.  As SPI reads with the cache off it took 3.5-6.3 s with ~150 trips and
+ * cost a 10-s window ~3-4 fps (firmware 3.2); LittleFS now reads through the partition's memory
+ * mapping (CONFIG_LITTLEFS_MMAP_PARTITION), which stops neither core, but the walk is still core 0's
+ * time.  So the writer
  * makes room for the trip's bounded feature ring once at boot (TRIP_RESERVE_BYTES above
  * min_free_bytes), and afterwards walks at most every SPACE_CHECK_US, only when the bytes written
  * since the last walk (minus the log segments the bounded rings deleted) come within
