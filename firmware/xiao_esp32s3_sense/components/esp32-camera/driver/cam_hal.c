@@ -22,7 +22,8 @@
 #include "cam_hal.h"
 #include "freertos/semphr.h"
 #if CONFIG_IDF_TARGET_ESP32S3
-#include "esp_async_memcpy.h"
+#include "esp_private/gdma.h"
+#include "esp_private/gdma_link.h"
 #endif
 
 #if (ESP_IDF_VERSION_MAJOR == 3) && (ESP_IDF_VERSION_MINOR == 3)
@@ -70,12 +71,19 @@ static volatile bool g_psram_dma_mode = CAMERA_PSRAM_DMA_ENABLED;
 /* DMS patch: frames the driver dropped, for the application's status line (esp_camera.h) */
 static volatile uint32_t g_cam_event_ovf = 0, g_cam_dropped_late = 0, g_cam_dropped_size = 0, g_cam_idle_starts = 0;
 /* DMS patch: in the internal-ring mode the copy task moves each half of the DMA ring into the PSRAM
- * frame buffer with the GDMA (async memcpy) instead of memcpy: the CPU stays free and the 600 KB a
- * frame no longer streams through the data cache the two cores share (a CPU copy evicted the
- * models' working set: the face model ran ~15 % slower).  The frame buffer's cache lines are
- * invalidated when it is handed to the application (cam_take). */
+ * frame buffer with the GDMA (a memory-to-memory channel pair) instead of memcpy: the CPU stays free
+ * and the 600 KB a frame no longer streams through the data cache the two cores share (a CPU copy
+ * evicted the models' working set: the face model ran ~15 % slower).  The pair and its two link
+ * lists are set up once; each copy re-points the lists at the ring half and the frame buffer and
+ * starts the pair (esp_async_memcpy built and freed both lists on every call: ~80 us of the copy
+ * task per ring half, ~7 % of core 0).  The frame buffer's cache lines are invalidated when it is
+ * handed to the application (cam_take). */
 #if CONFIG_IDF_TARGET_ESP32S3
-static async_memcpy_handle_t s_mcp = NULL;
+static bool s_mcp = false;                    /* the GDMA copy is set up */
+static gdma_channel_handle_t s_cp_tx = NULL, s_cp_rx = NULL;
+static gdma_link_list_handle_t s_cp_tx_list = NULL, s_cp_rx_list = NULL;
+static size_t s_cp_tx_align = 1, s_cp_rx_align = 1;
+static uint32_t s_cp_rx_items = 0;
 static SemaphoreHandle_t s_mcp_done = NULL;
 static StaticSemaphore_t s_mcp_done_buf;
 static uint32_t g_cam_dma_copy_timeouts = 0;
@@ -84,7 +92,7 @@ static volatile bool s_copy_busy = false;     /* a GDMA copy is running (cleared
 static volatile bool s_copy_overrun = false;  /* an EOF came while a copy still read that ring half's successor */
 static bool s_copy_pending = false;           /* the copy task has not waited for the last copy yet */
 
-static bool IRAM_ATTR cam_mcp_done_cb(async_memcpy_handle_t mcp, async_memcpy_event_t *event, void *arg)
+static bool IRAM_ATTR cam_mcp_done_cb(gdma_channel_handle_t chan, gdma_event_data_t *event, void *arg)
 {
     BaseType_t woken = pdFALSE;
     s_copy_busy = false;
@@ -107,6 +115,103 @@ static bool cam_copy_wait(void)
     return true;
 }
 
+/* one ring half (internal RAM) -> its place in the frame buffer (PSRAM): both lists re-mounted, the
+ * pair started (the previous copy has finished: cam_copy_wait) */
+static esp_err_t cam_gdma_copy(uint8_t *dst, const uint8_t *src, size_t len)
+{
+    if (((uintptr_t)dst & (s_cp_rx_align - 1)) || (len & (s_cp_rx_align - 1)) || ((uintptr_t)src & (s_cp_tx_align - 1)) ||
+        (len & (s_cp_tx_align - 1))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const gdma_buffer_mount_config_t tx = {
+        .buffer = (void *)src,
+        .buffer_alignment = s_cp_tx_align,
+        .length = len,
+        .flags = {.mark_eof = 1, .mark_final = GDMA_FINAL_LINK_TO_NULL},
+    };
+    const gdma_buffer_mount_config_t rx = {
+        .buffer = dst,
+        .buffer_alignment = s_cp_rx_align,
+        .length = len,
+        .flags = {.mark_final = GDMA_FINAL_LINK_TO_NULL},
+    };
+    /* the receive list first: it is the one a late copy still holds (its items stay the DMA's until
+     * the last byte is written), so a refused mount leaves both lists as they were */
+    esp_err_t err = gdma_link_mount_buffers(s_cp_rx_list, 0, &rx, 1, NULL);
+    if (err != ESP_OK) return err;
+    err = gdma_link_mount_buffers(s_cp_tx_list, 0, &tx, 1, NULL);
+    if (err != ESP_OK) {
+        for (uint32_t i = 0; i < s_cp_rx_items; i++) gdma_link_set_owner(s_cp_rx_list, (int)i, GDMA_LLI_OWNER_CPU);
+        return err;
+    }
+    gdma_start(s_cp_rx, gdma_link_get_head_addr(s_cp_rx_list));
+    gdma_start(s_cp_tx, gdma_link_get_head_addr(s_cp_tx_list));
+    return ESP_OK;
+}
+
+/* the channel pair as esp_async_memcpy_install_gdma_ahb sets it up (memory-to-memory trigger, owner
+ * check, descriptor write-back, EOF after the data is popped, 64-byte bursts into PSRAM), and link
+ * lists long enough for one ring half of max_len bytes */
+static esp_err_t cam_gdma_init(size_t max_len)
+{
+    gdma_channel_alloc_config_t tx_cfg = {.flags.reserve_sibling = 1, .direction = GDMA_CHANNEL_DIRECTION_TX};
+    esp_err_t err = gdma_new_ahb_channel(&tx_cfg, &s_cp_tx);
+    if (err == ESP_OK) {
+        gdma_channel_alloc_config_t rx_cfg = {.direction = GDMA_CHANNEL_DIRECTION_RX, .sibling_chan = s_cp_tx};
+        err = gdma_new_ahb_channel(&rx_cfg, &s_cp_rx);
+    }
+    if (err == ESP_OK) {
+        gdma_trigger_t m2m = GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_M2M, 0);
+        uint32_t free_ids = 0;
+        gdma_get_free_m2m_trig_id_mask(s_cp_tx, &free_ids);
+        m2m.instance_id = __builtin_ctz(free_ids);
+        err = gdma_connect(s_cp_rx, m2m);
+        if (err == ESP_OK) err = gdma_connect(s_cp_tx, m2m);
+    }
+    if (err == ESP_OK) {
+        gdma_strategy_config_t strategy = {.owner_check = true, .auto_update_desc = true, .eof_till_data_popped = true};
+        gdma_apply_strategy(s_cp_tx, &strategy);
+        gdma_apply_strategy(s_cp_rx, &strategy);
+        gdma_transfer_config_t transfer = {.max_data_burst_size = 64, .access_ext_mem = true};   /* PSRAM writes in whole cache lines (16-byte bursts were too slow under load) */
+        err = gdma_config_transfer(s_cp_tx, &transfer);
+        if (err == ESP_OK) err = gdma_config_transfer(s_cp_rx, &transfer);
+    }
+    size_t tx_int = 1, tx_ext = 1, rx_int = 1, rx_ext = 1;
+    if (err == ESP_OK) err = gdma_get_alignment_constraints(s_cp_tx, &tx_int, &tx_ext);
+    if (err == ESP_OK) err = gdma_get_alignment_constraints(s_cp_rx, &rx_int, &rx_ext);
+    if (err == ESP_OK) {
+        /* the source is the internal ring, the destination a PSRAM frame buffer */
+        s_cp_tx_align = tx_int ? tx_int : 1;
+        s_cp_rx_align = rx_ext ? rx_ext : 1;
+        const size_t item_max = 4095;   /* a descriptor's largest buffer */
+        const size_t tx_item = item_max & ~(s_cp_tx_align - 1), rx_item = item_max & ~(s_cp_rx_align - 1);
+        gdma_link_list_config_t tl = {.num_items = (uint32_t)((max_len + tx_item - 1) / tx_item), .item_alignment = 4, .flags = {.check_owner = 1}};
+        gdma_link_list_config_t rl = {.num_items = (uint32_t)((max_len + rx_item - 1) / rx_item), .item_alignment = 4, .flags = {.check_owner = 1}};
+        err = gdma_new_link_list(&tl, &s_cp_tx_list);
+        if (err == ESP_OK) err = gdma_new_link_list(&rl, &s_cp_rx_list);
+        s_cp_rx_items = rl.num_items;
+    }
+    if (err == ESP_OK) {
+        gdma_rx_event_callbacks_t cbs = {.on_recv_eof = cam_mcp_done_cb};
+        err = gdma_register_rx_event_callbacks(s_cp_rx, &cbs, NULL);
+    }
+    if (err != ESP_OK) {
+        if (s_cp_tx_list) gdma_del_link_list(s_cp_tx_list);
+        if (s_cp_rx_list) gdma_del_link_list(s_cp_rx_list);
+        if (s_cp_rx) {
+            gdma_disconnect(s_cp_rx);
+            gdma_del_channel(s_cp_rx);
+        }
+        if (s_cp_tx) {
+            gdma_disconnect(s_cp_tx);
+            gdma_del_channel(s_cp_tx);
+        }
+        s_cp_tx_list = s_cp_rx_list = NULL;
+        s_cp_tx = s_cp_rx = NULL;
+    }
+    return err;
+}
+
 /* start copying one ring half (the previous copy must be finished: cam_copy_wait).  The DMA is
  * writing the other half meanwhile; the copy has until that half's EOF, after which the DMA
  * writes this half again - the camera ISR flags an EOF that finds the copy still running. */
@@ -114,7 +219,7 @@ static void cam_copy_start(uint8_t *dst, const uint8_t *src, size_t len)
 {
     if (s_mcp) {
         s_copy_busy = true;
-        if (esp_async_memcpy(s_mcp, dst, (void *)src, len, cam_mcp_done_cb, NULL) == ESP_OK) {
+        if (cam_gdma_copy(dst, src, len) == ESP_OK) {
             s_copy_pending = true;
             return;
         }
@@ -650,12 +755,9 @@ static esp_err_t cam_dma_config(const camera_config_t *config)
         CAM_CHECK(cam_obj->dma != NULL, "dma malloc failed", ESP_FAIL);
 #if CONFIG_IDF_TARGET_ESP32S3
         if (!cam_obj->jpeg_mode && !s_mcp && (_caps & MALLOC_CAP_SPIRAM)) {
-            async_memcpy_config_t mcfg = ASYNC_MEMCPY_DEFAULT_CONFIG();
-            mcfg.backlog = 2;
-            mcfg.dma_burst_size = 64;   /* PSRAM writes in whole cache lines (16-byte bursts were too slow under load) */
             if (!s_mcp_done) s_mcp_done = xSemaphoreCreateBinaryStatic(&s_mcp_done_buf);
-            if (esp_async_memcpy_install_gdma_ahb(&mcfg, &s_mcp) != ESP_OK) {
-                s_mcp = NULL;
+            s_mcp = cam_gdma_init(cam_obj->dma_half_buffer_size) == ESP_OK;
+            if (!s_mcp) {
                 ESP_LOGW(TAG, "GDMA memcpy unavailable: the copy task copies with the CPU");
             } else {
                 ESP_LOGI(TAG, "DMA ring -> PSRAM frame buffers by GDMA memcpy");
