@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=5.3"
+  # the application's TFLM (../xiao_esp32s3_sense/main/idf_component.yml); esp-nn is the application's local copy
+  espressif/esp-tflite-micro: "~1.4.0"

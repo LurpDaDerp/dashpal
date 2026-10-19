@@ -111,6 +111,14 @@ extern void esp_nn_conv_s8_1x1(const int8_t *input,
                                 const int32_t activation_max,
                                 void *scratch);
 
+/* DMS patch: the driver monitor's pointwise kernel (esp_nn_dms_esp32s3.c) */
+extern int esp_nn_dms_pw_scratch_size(const data_dims_t *input_dims, const data_dims_t *filter_dims,
+                                      const data_dims_t *output_dims, const conv_params_t *conv_params);
+extern bool esp_nn_dms_pw_conv_s8(const data_dims_t *input_dims, const int8_t *input, const data_dims_t *filter_dims,
+                                  const int8_t *filter_data, const int32_t *bias, const data_dims_t *output_dims,
+                                  int8_t *out_data, const conv_params_t *conv_params, const quant_data_t *quant_data,
+                                  void *scratch, int scratch_size);
+
 /* Debug heap checks - opt-in: a full heap walk per conv call is far too
  * expensive (and too fragile) to ship enabled. */
 #ifdef ESP_NN_DEBUG_HEAP_CHECK
@@ -555,7 +563,9 @@ int esp_nn_get_conv_scratch_size_esp32s3(const data_dims_t *input_dims,
         if ((int32_t)in_ch * out_ch <= 24 * 1024) {
             panel_size = 0;
         }
-        return max(max(existing_size, batched_tail_size), panel_size);
+        /* DMS patch: room for the DMS pointwise kernel too (it declines a layer it cannot run exactly) */
+        const int dms_size = esp_nn_dms_pw_scratch_size(input_dims, filter_dims, output_dims, conv_params);
+        return max(max(max(existing_size, batched_tail_size), panel_size), dms_size);
     } else {
         int32_t filter_row_size = filter_wd * in_ch;
         int32_t window_len = filter_wd * filter_ht * in_ch;
@@ -665,6 +675,12 @@ void esp_nn_conv_s8_esp32s3(const data_dims_t *input_dims,
     /* 1x1 stride-1 conv */
     if (filter_wd == 1 && filter_ht == 1 && pad_wd == 0 && pad_ht == 0 &&
             stride_wd == 1 && stride_ht == 1) {
+        /* DMS patch: the DMS pointwise kernel when it covers the layer (the same output bytes) */
+        if (esp_nn_dms_pw_conv_s8(input_dims, input, filter_dims, filter_data, bias, output_dims, out_data,
+                                  conv_params, quant_data, scratch_buffer,
+                                  esp_nn_get_conv_scratch_size_esp32s3(input_dims, filter_dims, output_dims, conv_params))) {
+            return;
+        }
         if (channels % 8 == 0) {
             int spatial_size = input_wd * input_ht;
             int filter_bytes = channels * out_channels;

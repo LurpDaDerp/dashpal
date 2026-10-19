@@ -599,10 +599,40 @@ static void dw_s16m8_3x3_run_split(const int16_t *input_data16,
             activation_min, activation_max);
 }
 
+/* DMS patch: the driver monitor's 3 x 3 depthwise kernel (esp_nn_dms_esp32s3.c) */
+#include <stdbool.h>
+#include <esp_nn_dms.h>
+extern int esp_nn_dms_dw_scratch_size(const data_dims_t *in, const data_dims_t *f, const data_dims_t *out,
+                                      const dw_conv_params_t *p);
+extern bool esp_nn_dms_dw_conv_s8(const data_dims_t *in, const int8_t *input, const data_dims_t *f,
+                                  const int8_t *filter_data, const int32_t *bias, const data_dims_t *out,
+                                  int8_t *out_data, const dw_conv_params_t *p, const quant_data_t *q,
+                                  void *scratch, int scratch_size);
+static int esp_nn_get_depthwise_conv_scratch_size_old_esp32s3(const data_dims_t *input_dims,
+                                                               const data_dims_t *filter_dims,
+                                                               const data_dims_t *output_dims,
+                                                               const dw_conv_params_t *conv_params);
+
 int esp_nn_get_depthwise_conv_scratch_size_esp32s3(const data_dims_t *input_dims,
                                                    const data_dims_t *filter_dims,
                                                    const data_dims_t *output_dims,
                                                    const dw_conv_params_t *conv_params)
+{
+    /* DMS patch: a layer the DMS kernel covers always runs on it (its driver never declines a covered
+     * shape), so it needs the DMS kernel's scratch only */
+    const int dms = esp_nn_dms_dw_scratch_size(input_dims, filter_dims, output_dims, conv_params);
+    const int old = esp_nn_get_depthwise_conv_scratch_size_old_esp32s3(input_dims, filter_dims, output_dims,
+                                                                       conv_params);
+    if (dms > 0) {
+        return esp_nn_dms_reserve_old ? max(dms, old) : dms;
+    }
+    return old;
+}
+
+static int esp_nn_get_depthwise_conv_scratch_size_old_esp32s3(const data_dims_t *input_dims,
+                                                               const data_dims_t *filter_dims,
+                                                               const data_dims_t *output_dims,
+                                                               const dw_conv_params_t *conv_params)
 {
     const uint16_t input_wd = input_dims->width;
     const uint16_t input_ht = input_dims->height;
@@ -881,6 +911,11 @@ void esp_nn_depthwise_conv_s8_esp32s3(const data_dims_t *input_dims,
     }
     int required_scratch = esp_nn_get_depthwise_conv_scratch_size_esp32s3(
             input_dims, filter_dims, output_dims, conv_params);
+    /* DMS patch: the DMS kernel when it covers the layer (the same output bytes) */
+    if (esp_nn_dms_dw_conv_s8(input_dims, input_data, filter_dims, filter_data, bias, output_dims, out_data,
+                              conv_params, quant_data, scratch_buffer, required_scratch)) {
+        return;
+    }
     int16_t *active_scratch = scratch_buffer;
     if (preferred_scratch_buffer != NULL &&
             (((uintptr_t)preferred_scratch_buffer & 15) == 0) &&
