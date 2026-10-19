@@ -40,11 +40,12 @@
  * models ("camcheck": 0 corrupted in 2,220 frames at full load; with CONFIG_CAMERA_PSRAM_DMA 37 %). */
 #define APP_CAM_FB_COUNT 5
 /* OV3660 (the Sense board's sensor on current revisions): esp32-camera clocks RGB565 above HVGA at
- * SYSCLK = XCLK * 4 / 8 (5.5 fps at VGA).  PLL multiplier 15, PCLK divider 3: SYSCLK 37.5 MHz,
- * PCLK 25 MHz -> 48 ms per VGA frame (20.8 fps), measured with "bench 0x2f3"; the pipeline takes
- * ~55 ms per frame, so it always finds a fresh frame.  (Multiplier 15 dropped frames with the old
- * PSRAM DMA; with the internal ring it is clean.)  The OV2640 keeps the driver's clock. */
-#define APP_OV3660_PLL_MULT 15
+ * SYSCLK = XCLK * 4 / 8 (5.5 fps at VGA).  PLL multiplier 16, PCLK divider 3: SYSCLK 40 MHz,
+ * PCLK 26.7 MHz -> 2300 x 783 sensor clocks = 45 ms per VGA frame (22.2 fps).  The sensor runs
+ * above the 20 fps the pipeline must hold: every flash erase (~35-65 ms, the cache off) loses the
+ * one or two frames captured meanwhile, and the spare frames make up for them.  The pipeline takes
+ * the newest frame (GRAB_LATEST).  The OV2640 keeps the driver's clock. */
+#define APP_OV3660_PLL_MULT 16
 #define APP_OV3660_PCLK_DIV 3
 #define APP_CAM_HMIRROR 0              /* 1 if the mount mirrors the driver (the rules use driver-relative zones) */
 #define APP_CAM_VFLIP 0

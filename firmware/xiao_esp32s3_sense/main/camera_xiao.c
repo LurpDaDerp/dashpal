@@ -46,9 +46,12 @@ int camera_xiao_init(void)
     sensor_t *s = esp_camera_sensor_get();
     if (s) {
         if (s->id.PID == OV3660_PID && s->set_pll) {
-            /* the driver's RGB565 VGA clock gives 5.5 fps; SYSCLK 30 MHz / PCLK 20 MHz gives 16.7 (app_config.h) */
+            /* the driver's RGB565 VGA clock gives 5.5 fps; SYSCLK = XCLK * multiplier / 8 over 2300 x 783
+             * clocks a VGA frame (app_config.h) */
             int r = s->set_pll(s, false, APP_OV3660_PLL_MULT, 1, 0, false, 2, true, APP_OV3660_PCLK_DIV);
-            ESP_LOGI(TAG, "OV3660 PLL x%d, PCLK / %d: %s", APP_OV3660_PLL_MULT, APP_OV3660_PCLK_DIV, r == 0 ? "~16.7 fps at VGA" : "FAILED (5.5 fps)");
+            const double fps = (double)CAM_XCLK_HZ * APP_OV3660_PLL_MULT / 8.0 / (2300.0 * 783.0);
+            if (r == 0) ESP_LOGI(TAG, "OV3660 PLL x%d, PCLK / %d: ~%.1f fps at VGA", APP_OV3660_PLL_MULT, APP_OV3660_PCLK_DIV, fps);
+            else ESP_LOGI(TAG, "OV3660 PLL x%d, PCLK / %d: FAILED (5.5 fps)", APP_OV3660_PLL_MULT, APP_OV3660_PCLK_DIV);
         }
         s->set_hmirror(s, APP_CAM_HMIRROR);
         s->set_vflip(s, APP_CAM_VFLIP);
