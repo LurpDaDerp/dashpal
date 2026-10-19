@@ -162,6 +162,10 @@ int mp_crop_compact_rows(const mp_image_t *img, const mp_rect_t *r, int out_w, i
             int8_t *o = orow + px[3 * u + 2];
             if (fast565 && (unsigned)x0 < (unsigned)(W - 1) && (unsigned)y0 < (unsigned)(H - 1)) {
                 continue;   /* done by row565 */
+            } else if (x0 < -1 || x0 >= W || y0 < -1 || y0 >= H) {
+                /* the whole 2 x 2 block outside the frame (a letterbox's padding rows): four zero taps,
+                 * lerp_q(0, 0, 0, 0) = -128 */
+                o[0] = o[1] = o[2] = -128;
             } else {
                 int p00[3], p01[3], p10[3], p11[3];
                 src_pixel(img, x0, y0, p00);
