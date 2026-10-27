@@ -66,6 +66,10 @@ class EventType(Enum):
     CRITICAL_STAND_DOWN = "CRITICAL_STAND_DOWN"  # a critical alert stopped because the face was gone alerts.face_gone_stop_s with
                                                  # no known speed >= stationary_kmh meanwhile: the driver left the car (detail
                                                  # "face_gone", value = s gone, t_start = when the face went)
+    # Tier 1 (appended)
+    CAMERA_AIM = "CAMERA_AIM"                    # the aim watch: the camera's placement stayed bad (or the face out of view at
+                                                 # speed) aim.watch_raise_s - the camera needs re-aiming (detail = the part that
+                                                 # limited it: frame / size / angle / roll / no_face; value = the bad seconds)
 
 
 TIER: dict[EventType, Tier] = {
@@ -82,6 +86,7 @@ TIER: dict[EventType, Tier] = {
     EventType.REPEATED_DISTRACTION: Tier.ADVISORY,
     EventType.MONITORING_LIMITED: Tier.ADVISORY,
     EventType.PHONE_HANDHELD: Tier.ADVISORY,
+    EventType.CAMERA_AIM: Tier.ADVISORY,
 }
 
 DISTRACTION_WARNINGS = frozenset({EventType.LONG_GLANCE, EventType.VATS})
@@ -104,6 +109,7 @@ MESSAGE: dict[EventType, str] = {
     EventType.REPEATED_DISTRACTION: "Several long glances away. Keep your eyes on the road.",
     EventType.MONITORING_LIMITED: "Driver monitoring is blocked. Check the camera view.",
     EventType.PHONE_HANDHELD: "Phone at your ear. Hands on the wheel, eyes on the road.",
+    EventType.CAMERA_AIM: "DashPal's camera needs adjusting. Re-aim it when you stop.",
 }
 
 # the engine's continuous sound (EngineOutput.sound); SOUND_CHIME is never output there (one-shots: EngineOutput.chime)

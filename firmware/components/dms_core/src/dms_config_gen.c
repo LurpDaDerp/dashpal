@@ -904,9 +904,10 @@ const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {
     "MONITORING_RESTORED",
     "PHONE_HANDHELD",
     "CRITICAL_STAND_DOWN",
+    "CAMERA_AIM",
 };
 const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT] = {
-    3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0
+    3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1
 };
 const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "Wake up! Your eyes closed.",
@@ -941,6 +942,7 @@ const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT] = {
     "",
     "Phone at your ear. Hands on the wheel, eyes on the road.",
     "",
+    "DashPal's camera needs adjusting. Re-aim it when you stop.",
 };
 const char *const DMS_SOUND_NAMES[DMS_SOUND_COUNT] = {"none", "chime", "warning", "critical", "no_face"};
 

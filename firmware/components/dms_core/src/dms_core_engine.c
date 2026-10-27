@@ -40,6 +40,7 @@ void dms_core_reset(dms_core_t *c)
     const dms_config_t *cfg = &c->cfg;
     dms_context_reset(&c->ctx);
     dms_calib_reset(&c->cal, cfg);
+    dms_aimwatch_reset(&c->aw);
     dms_distraction_init(&c->dis, cfg);      /* a new trip: the trip statistics too */
     dms_drowsiness_reset(&c->drw, cfg);
     dms_fatigue_reset(&c->fat, cfg);
@@ -109,6 +110,7 @@ int dms_core_init(dms_core_t *c, const dms_config_t *cfg)
 void dms_core_force_recalibration(dms_core_t *c, double t)
 {
     dms_calib_force_restart(&c->cal, &c->cfg);
+    dms_aimwatch_reset(&c->aw);
     dms_ev_push(&c->pending, DMS_EV_CALIBRATION_RESET, t, t, 0.0, "", 0, 0);
 }
 
@@ -216,6 +218,7 @@ static double timing(dms_core_t *c, double t, int *gap)
 static void driver_change(dms_core_t *c)
 {
     dms_calib_reset(&c->cal, &c->cfg);
+    dms_aimwatch_reset(&c->aw);
     dms_drowsiness_reset(&c->drw, &c->cfg);
     dms_fatigue_reset(&c->fat, &c->cfg);
     dms_distraction_reset(&c->dis, &c->cfg);
@@ -821,6 +824,17 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     } else {
         c->absent_s = 0.0;
         c->absent_moving = 0;
+    }
+
+    /* --- the aim watch: the camera's placement while the driver faces the road (the face in view, learning allowed, the
+     * head near the resting pose once there is one), and the face out of view at speed */
+    {
+        int observed = quality != DMS_Q_LOST && (ctx->calib_ok || !ctx->speed_known);
+        if (observed && isfinite(cs->head_yaw) && isfinite(cs->head_pitch))
+            observed = fabs(x->head_yaw - cs->head_yaw) <= cfg->aim.watch_head_deg &&
+                       fabs(x->head_pitch - cs->head_pitch) <= cfg->aim.watch_head_deg;
+        dms_aimwatch_step(&c->aw, cfg, t, dt, observed, x->aim_place, x->aim_limit, no_face && nf_sound, ev);
+        out->aim_state = c->aw.state;
     }
 
     /* --- alerts */

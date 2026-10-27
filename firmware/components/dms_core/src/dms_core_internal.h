@@ -440,6 +440,21 @@ void dms_learner_observe(dms_learner_t *l, const dms_config_t *cfg, double t, do
 void dms_learner_run(dms_learner_t *l, const dms_config_t *cfg, double t, dms_zonemap_t *zm, dms_evlist_t *ev);
 
 /* ------------------------------------------------------------------ engine.py */
+/* ------------------------------------------------------------------ aim_watch.py */
+#define DMS_AIMWATCH_PARTS 5   /* frame, size, angle, roll, no_face */
+typedef struct {
+    double bad_s, good_s;      /* the leaky buckets (seconds) */
+    int state;                 /* 0 undecided, 1 placed well enough, 2 needs re-aiming */
+    double since;              /* when bad_s last rose from 0 */
+    double part_s[DMS_AIMWATCH_PARTS];   /* bad seconds by limiting part since then */
+} dms_aimwatch_t;
+
+void dms_aimwatch_reset(dms_aimwatch_t *w);
+/* one engine step: observed (the face in view facing the road, learning allowed), place / limit (the input's aim_place
+ * / aim_limit), no_face_moving (the armed no-face state with the no-face sound's gate open); CAMERA_AIM into ev */
+void dms_aimwatch_step(dms_aimwatch_t *w, const dms_config_t *cfg, double t, double dt, int observed, double place, double limit,
+                       int no_face_moving, dms_evlist_t *ev);
+
 struct dms_core {
     dms_config_t cfg;
     double sign, left_sign;
@@ -452,6 +467,7 @@ struct dms_core {
     dms_fatigue_t fat;
     dms_alerts_t al;
     dms_learner_t lrn;
+    dms_aimwatch_t aw;
     /* TripStats */
     int counts[DMS_EVENT_COUNT], audible[DMS_EVENT_COUNT], tags[DMS_EVENT_COUNT];
     double first_calibrated_t;

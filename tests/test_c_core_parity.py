@@ -112,7 +112,7 @@ class Output(ctypes.Structure):
         ("warmup", I), ("speed_kmh", D), ("speed_known", I), ("buffer_s", D), ("buffer_max_s", D), ("glance_s", D),
         ("vats_s", D), ("prc", D), ("openness", D), ("eyes_closed", I), ("closure_s", D), ("perclos", D),
         ("blink_rate_pm", D), ("yawns_15min", D), ("fatigue_score", D), ("fatigue_level", I), ("fatigue_active", I),
-        ("sound", I), ("chime", I), ("critical_level", I), ("n_events", I), ("events", Event * MAX_EVENTS),
+        ("sound", I), ("chime", I), ("critical_level", I), ("aim_state", I), ("n_events", I), ("events", Event * MAX_EVENTS),
     ]
 
 
@@ -279,6 +279,7 @@ def compare_frame(r: Report, where: str, o, c: Output, cfg: DmsConfig) -> None:
         "eyes_closed": (int(o.eyes_closed), c.eyes_closed), "fatigue_level": (LEVELS.index(o.fatigue_level), c.fatigue_level),
         "fatigue_active": (int(o.fatigue_active), c.fatigue_active), "sound": (o.sound, c.sound),
         "chime": (int(o.chime), c.chime), "critical_level": (o.critical_level, c.critical_level), "t": (o.t, c.t),
+        "aim_state": (o.aim_state, c.aim_state),
     }
     for k, (a, b) in exact.items():
         if a != b:

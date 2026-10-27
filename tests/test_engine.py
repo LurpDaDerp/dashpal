@@ -233,6 +233,101 @@ class TestCalibration(unittest.TestCase):
         self.assertTrue(outs[-1].calibrated)
 
 
+def aim_driver(place: float, limit: int = 0, speed: float = 60.0, seed: int = 41) -> Driver:
+    d = Driver(fps=10, speed=speed, seed=seed)
+    d.aim = (place, limit)
+    return d
+
+
+class TestAimWatch(unittest.TestCase):
+    """The aim watch (dms/aim_watch.py): the camera's placement while the driver faces the road, and the face out of
+    view at speed, raise CAMERA_AIM (aim_state 2) after watch_raise_s of bad seconds; watch_clear_s good ones clear it."""
+
+    def test_a_bad_view_flags_the_camera_once(self):
+        _, outs = run(aim_driver(0.30, limit=0).road(200).frames)
+        ev = events(outs, "CAMERA_AIM")
+        self.assertEqual(len(ev), 1)
+        self.assertTrue(119.0 <= ev[0].t <= 125.0, ev[0].t)
+        self.assertEqual((int(ev[0].tier), ev[0].audible, ev[0].detail), (1, True, "frame"))
+        self.assertTrue(next(o for o in outs if o.t == ev[0].t).chime)
+        self.assertEqual(outs[-1].aim_state, 2)
+        self.assertEqual([o.aim_state for o in outs if o.t < ev[0].t - 0.05][-1], 0)
+
+    def test_the_limiting_part_is_the_detail(self):
+        for limit, name in ((1, "size"), (2, "angle"), (3, "roll")):
+            _, outs = run(aim_driver(0.30, limit=limit).road(130).frames)
+            self.assertEqual([e.detail for e in events(outs, "CAMERA_AIM")], [name], name)
+
+    def test_a_middling_view_never_flags(self):
+        """0.55: an acceptable off-axis mount - neither bad nor good."""
+        _, outs = run(aim_driver(0.55).road(300).frames)
+        self.assertEqual(events(outs, "CAMERA_AIM"), [])
+        self.assertEqual(outs[-1].aim_state, 0)
+
+    def test_a_good_view_clears_the_flag(self):
+        d = aim_driver(0.30).road(130)
+        d.aim = (0.70, 0)
+        _, outs = run(d.road(260).frames)
+        self.assertEqual(len(events(outs, "CAMERA_AIM")), 1)
+        cleared = next(o.t for o in outs if o.aim_state == 1)
+        self.assertTrue(245.0 <= cleared <= 256.0, cleared)
+        self.assertEqual(outs[-1].aim_state, 1)
+
+    def test_head_away_and_lost_frames_count_nothing(self):
+        """A head turned past watch_head_deg from the resting pose, and a lost face with no known speed, neither fill
+        nor drain the bad seconds."""
+        for share, want in ((1.0, 0.0), (0.2, 3.0)):   # a 45-deg look with the head turned 45 deg, or only 9 deg
+            d = aim_driver(0.55).road(80)               # neutral frames: calibrated, the resting head pose known
+            d.aim = (0.30, 0)
+            d.glance(45, 0, 3.0, head_share=share)
+            core, outs = run(d.frames)
+            self.assertAlmostEqual(core.aim_watch.bad_s, want, delta=0.15, msg=share)
+        d = aim_driver(0.30, speed=math.nan).road(10)
+        d.lost(200)
+        core, outs = run(d.frames)
+        self.assertEqual(events(outs, "CAMERA_AIM"), [])
+        self.assertAlmostEqual(core.aim_watch.bad_s, 10.0, delta=0.6)
+
+    def test_no_face_at_speed_flags_the_camera(self):
+        """The face out of view at speed (a camera aimed away) counts as bad: CAMERA_AIM with detail no_face, audible
+        although the face is out of view."""
+        d = aim_driver(0.95, speed=40.0).road(20)
+        d.lost(160)
+        _, outs = run(d.frames)
+        ev = events(outs, "CAMERA_AIM")
+        self.assertEqual(len(ev), 1)
+        self.assertEqual((ev[0].detail, ev[0].audible), ("no_face", True))
+        self.assertTrue(140.0 <= ev[0].t <= 150.0, ev[0].t)
+
+    def test_it_sounds_before_ready_and_in_the_warm_up(self):
+        cfg = DmsConfig()
+        cfg.aim.watch_raise_s = 8.0
+        _, outs = run(aim_driver(0.30).road(15).frames, cfg)
+        ev = events(outs, "CAMERA_AIM")
+        self.assertEqual(len(ev), 1)
+        o = next(o for o in outs if o.t == ev[0].t)
+        self.assertFalse(o.ready)
+        self.assertTrue(o.warmup)
+        self.assertTrue(ev[0].audible)
+
+    def test_recalibration_restarts_it_and_a_quick_second_raise_is_silent(self):
+        """force_recalibration resets the watch (state 0, no bad seconds); raised again within alerts.advisory_repeat_s
+        of the first, CAMERA_AIM is logged without sound."""
+        cfg = DmsConfig()
+        cfg.aim.watch_raise_s = 20.0
+        frames = aim_driver(0.30).road(80).frames
+        core = DmsCore(cfg)
+        outs = []
+        for x in frames:
+            if abs(x.t - 40.0) < 1e-6:
+                core.force_recalibration(x.t)
+                self.assertEqual((core.aim_watch.state, core.aim_watch.bad_s), (0, 0.0))
+            outs.append(core.step(x))
+        ev = events(outs, "CAMERA_AIM")
+        self.assertEqual(len(ev), 2)
+        self.assertEqual([e.audible for e in ev], [True, False])
+
+
 class TestDistraction(unittest.TestCase):
     def _glance(self, yaw, pitch, seconds, speed=60.0, head_share=0.5, cfg=None, **kw):
         s = ps.build_glance(yaw, pitch, seconds, speed=speed, head_share=head_share, cfg=cfg, **kw)

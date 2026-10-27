@@ -521,6 +521,26 @@ def build_eyes_gaps(fps: float = 10.0) -> Stream:
     return _stream(d)
 
 
+def build_aim_watch(fps: float = 10.0) -> Stream:
+    """The aim watch: a bad view (the frame part) raises CAMERA_AIM, a good one clears it, a middling one drains it, a
+    head turned away counts nothing, then the face out of view at speed raises it again after a recalibration at 300 s
+    (the advisory repeat limit keeps that one silent)."""
+    d = Driver(fps=fps, seed=93)
+    d.aim = (0.30, 0)
+    d.road(125)
+    d.aim = (0.80, 2)
+    d.road(125)
+    d.aim = (0.55, 3)
+    d.road(20)
+    d.aim = (0.20, 1)
+    d.glance(45, 0, 4.0, head_share=1.0)
+    d.road(26)
+    d.lost(140)
+    s = _stream(d)
+    s.actions = [(next(k for k, x in enumerate(d.frames) if x.t >= 300.0), "recal", 300.0)]
+    return s
+
+
 def build_calib_side_start(fps: float = 15.0) -> Stream:
     """A long look to the side at a junction right at the start (18 s), then driving."""
     d = Driver(fps=fps, seed=83)
@@ -2060,6 +2080,7 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("eyes_override", build_eyes_screen(screen_s=7.0, road_s=3.0, target=(9.0, -3.0))),
         ("eyes_all_centred", build_eyes_all_centred()),
         ("eyes_gaps", build_eyes_gaps()),
+        ("aim_watch", build_aim_watch()),
     ]
     for args in ((30, -25, 3.49), (30, -25, 3.51), (-45, 0, 4.99), (-45, 0, 5.01), (0, -40, 2.79), (0, -40, 2.81)):
         out.append((f"glance{args}", build_glance(*args)))

@@ -475,6 +475,7 @@ typedef enum {
     DMS_EV_MONITORING_RESTORED,
     DMS_EV_PHONE_HANDHELD,
     DMS_EV_CRITICAL_STAND_DOWN,
+    DMS_EV_CAMERA_AIM,
     DMS_EVENT_COUNT
 } dms_event_type_t;
 extern const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT];

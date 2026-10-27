@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .aim_watch import AimWatch
 from .alert_manager import AlertManager, AlertView
 from .alerts import SOUND_NAMES, Event, EventType, Tier
 from .calibration import CALIBRATED, CalibFrame, Calibration
@@ -85,6 +86,7 @@ class EngineOutput:
     sound: int = 0                      # continuous pattern: none / warning / critical / no face
     chime: bool = False                 # an advisory chime to play once, now
     critical_level: int = 0
+    aim_state: int = 0                  # the aim watch: 0 undecided, 1 the camera placed well enough, 2 it needs re-aiming
     latency_ms: float = 0.0
     events: list = field(default_factory=list)
 
@@ -139,6 +141,7 @@ class DmsCore:
         self.fatigue = Fatigue(self.cfg)
         self.alerts = AlertManager(self.cfg)
         self.learner = ZoneLearner(self.cfg)
+        self.aim_watch = AimWatch(self.cfg)
         self.sign = driver_frame_sign(self.cfg)
         self.left_sign = vehicle_left_sign(self.cfg)
         self.road_centre = next(i for i, z in enumerate(self.cfg.zones) if z.shape == "circle")
@@ -150,6 +153,7 @@ class DmsCore:
 
         self.context.reset()
         self.calibration.reset()
+        self.aim_watch.reset()
         self.distraction.reset()
         self.distraction.stats = DistractionStats()     # trip statistics (kept across a driver change, not across trips)
         self.drowsiness.reset()
@@ -218,6 +222,7 @@ class DmsCore:
         """Button long press / app: restart Stage 1 (driver baselines kept)."""
 
         self.calibration.force_restart()
+        self.aim_watch.reset()
         self.pending_events.append(Event(EventType.CALIBRATION_RESET, t, t))
 
     def tag_last_alert(self, t: float) -> Event | None:
@@ -736,6 +741,18 @@ class DmsCore:
             self.absent_s = 0.0
             self.absent_moving = False
 
+        # --- the aim watch: the camera's placement while the driver faces the road (the face in view, learning allowed, the
+        # head near the resting pose once there is one), and the face out of view at speed
+        cs = self.calibration.state
+        observed = quality != LOST and (ctx.calib_ok or not ctx.speed_known)
+        if observed and math.isfinite(cs.head_yaw) and math.isfinite(cs.head_pitch):
+            observed = (abs(x.head_yaw - cs.head_yaw) <= cfg.aim.watch_head_deg
+                        and abs(x.head_pitch - cs.head_pitch) <= cfg.aim.watch_head_deg)
+        e = self.aim_watch.step(t, dt, observed, x.aim_place, x.aim_limit, no_face and nf_sound)
+        if e is not None:
+            events.append(e)
+        out.aim_state = self.aim_watch.state
+
         # --- alerts
         forward_ok = mode in (VALID, HEAD) and info is not None and info.category == ON_ROAD
         eyes_open = quality != LOST and not eye.closed
@@ -774,6 +791,7 @@ class DmsCore:
     # ------------------------------------------------------------------ driver identity
     def _driver_change(self) -> None:
         self.calibration.reset()
+        self.aim_watch.reset()
         self.drowsiness.reset()
         self.fatigue.reset()
         self.distraction.reset()

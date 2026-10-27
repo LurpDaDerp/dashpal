@@ -107,6 +107,7 @@ typedef struct {
     int sound;                        /* DMS_SOUND_NONE / _WARNING / _CRITICAL / _NO_FACE: the continuous pattern */
     int chime;                        /* 1: play the advisory chime once, now */
     int critical_level;               /* 0..critical_levels-1: louder every 2 s */
+    int aim_state;                    /* the aim watch: 0 undecided, 1 the camera placed well enough, 2 it needs re-aiming */
     int n_events;
     dms_event_t events[DMS_MAX_EVENTS];
 } dms_output_t;

@@ -57,6 +57,7 @@ class Driver:
         # with iris_noise eye widths of noise (no random draw at 0, so a stream's other values stay the same)
         self.iris_gain = None
         self.iris_noise = 0.012
+        self.aim = None          # (aim_place, aim_limit) of every face frame (the aim watch); None = NaN
 
     # ------------------------------------------------------------------ one frame
     def frame(self, yaw_p: float = 0.0, pitch: float = 0.0, head=None, openness: float = 1.0, mar=None, mouth_w=None,
@@ -94,6 +95,8 @@ class Driver:
             x.lower_lid_l = lid + self.rng.gauss(0.0, 0.002)
             if self.closed_p is not None:
                 x.closed_p_r = x.closed_p_l = self.closed_p(openness, ip)
+            if self.aim is not None:
+                x.aim_place, x.aim_limit = float(self.aim[0]), float(self.aim[1])
             if self.iris_gain is not None:
                 c = self.cfg.calibration
                 ey = (gy - hy) / self.sign                 # eye-in-head yaw, image sense (+ = toward image right)

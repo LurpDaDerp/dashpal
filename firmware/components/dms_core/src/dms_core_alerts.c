@@ -47,14 +47,15 @@ static void voice(dms_alerts_t *a, const dms_config_t *cfg, dms_event_t *e, doub
         return;
     }
     /* no tier-1 or tier-2 alert starts while the face is out of view, except the no-face alert itself */
-    if (!in_view && tier < 3 && e->type != DMS_EV_FACE_LOST) {
+    if (!in_view && tier < 3 && e->type != DMS_EV_FACE_LOST && e->type != DMS_EV_CAMERA_AIM) {
         e->audible = 0;
         return;
     }
     /* before the initial calibration only the eyes-closed rules (and the fatigue hold after a microsleep) and
      * FACE_LOST (no gaze needed) sound */
     int pre_ready_audible = e->type == DMS_EV_MICROSLEEP || e->type == DMS_EV_SLEEP || e->type == DMS_EV_UNRESPONSIVE ||
-                            e->type == DMS_EV_FATIGUE_DROWSY || e->type == DMS_EV_FATIGUE_SEVERE || e->type == DMS_EV_FACE_LOST;
+                            e->type == DMS_EV_FATIGUE_DROWSY || e->type == DMS_EV_FATIGUE_SEVERE || e->type == DMS_EV_FACE_LOST ||
+                            e->type == DMS_EV_CAMERA_AIM;
     if (!ready && !pre_ready_audible) {
         e->audible = 0;
         return;
@@ -62,7 +63,7 @@ static void voice(dms_alerts_t *a, const dms_config_t *cfg, dms_event_t *e, doub
     /* the warm-up silences the gaze-based advisories and warnings, except D1; the tiredness alerts
      * (eye closure, yawns, nods: no gaze) and FACE_LOST (the face detector) sound during it */
     int warmup_audible = e->type == DMS_EV_LONG_GLANCE || e->type == DMS_EV_FACE_LOST || e->type == DMS_EV_FATIGUE_EARLY || e->type == DMS_EV_FATIGUE_DROWSY ||
-                         e->type == DMS_EV_FATIGUE_SEVERE;
+                         e->type == DMS_EV_FATIGUE_SEVERE || e->type == DMS_EV_CAMERA_AIM;   /* the camera, not the gaze */
     if (warmup && (tier == 1 || tier == 2) && !warmup_audible) {
         e->audible = 0;
         return;

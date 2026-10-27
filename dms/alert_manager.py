@@ -41,14 +41,16 @@ from .context import ContextState
 from .windows import CAP_SHORT, capped_append, prune_before
 
 
-# Tier 1 / 2 events that sound during the warm-up (see AlertManager._voice).
+# Tier 1 / 2 events that sound during the warm-up (see AlertManager._voice).  CAMERA_AIM is about the camera, not the
+# gaze: it sounds during the warm-up, before the calibration is ready and with the face out of view (a camera aimed away
+# never sees it).
 WARMUP_AUDIBLE = frozenset({EventType.LONG_GLANCE, EventType.FACE_LOST, EventType.FATIGUE_EARLY, EventType.FATIGUE_DROWSY,
-                            EventType.FATIGUE_SEVERE})
+                            EventType.FATIGUE_SEVERE, EventType.CAMERA_AIM})
 # Before the initial calibration is done (CALIBRATED: detection ready) only the eyes-closed rules may sound: they
 # need no road centre, and the closure rules themselves wait for the driver's open-eye baseline
 # (the fatigue warnings here can only be the hold that follows a microsleep); FACE_LOST needs no gaze either.
 PRE_READY_AUDIBLE = frozenset({EventType.MICROSLEEP, EventType.SLEEP, EventType.UNRESPONSIVE, EventType.FATIGUE_DROWSY,
-                               EventType.FATIGUE_SEVERE, EventType.FACE_LOST})
+                               EventType.FATIGUE_SEVERE, EventType.FACE_LOST, EventType.CAMERA_AIM})
 
 
 @dataclass
@@ -104,7 +106,7 @@ class AlertManager:
             e.audible = False
             return
         # no tier-1 or tier-2 alert starts while the face is out of view, except the no-face alert itself
-        if not view.in_view and tier < Tier.CRITICAL and e.type != EventType.FACE_LOST:
+        if not view.in_view and tier < Tier.CRITICAL and e.type not in (EventType.FACE_LOST, EventType.CAMERA_AIM):
             e.audible = False
             return
         if not view.ready and e.type not in PRE_READY_AUDIBLE:
