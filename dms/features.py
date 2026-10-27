@@ -16,8 +16,10 @@ from dataclasses import dataclass, field, fields
 
 import numpy as np
 
+from .aim import aim_input, aim_placement
+from .config import AimConfig
 from .face_geometry import SIGNATURE_LEN, head_rotation, signature
-from .gaze_inputs import eye_aspect_ratios, eye_center_and_iod, eye_visibility, landmark_validity, weak3d_cloud
+from .gaze_inputs import eye_aspect_ratios, eye_center_and_iod, eye_visibility, iris_in_head, landmark_validity, weak3d_cloud
 from .util import head_direction, vector_to_angles
 
 NAN = math.nan
@@ -64,6 +66,10 @@ class FrameInput:
                                   # NaN = no phone link known (the no-face rules then go by the speed alone)
     scene_luma: float = NAN       # mean luma 0-255 of the whole frame (step 8) on every frame, with or without a face; NaN =
                                   # unknown (the no-face rule's too-dark / too-bright test is then off)
+    iris_x: float = NAN           # the pupils' place in the eyes in the head's own frame (gaze_inputs.iris_in_head), eye widths,
+    iris_y: float = NAN           # + toward image right / down; NaN = no readable eye (the calibration's eye-centred cue)
+    aim_place: float = NAN        # the camera's placement score 0..1 (aim.aim_placement: the aim score without its light part)
+    aim_limit: float = NAN        # which part set it: 0 frame, 1 size, 2 angle, 3 roll; NaN with no face (the aim watch)
 
 
 SCALAR_FIELDS = [f.name for f in fields(FrameInput) if f.name != "sig"]
@@ -110,9 +116,10 @@ def head_angles(rotation: np.ndarray) -> tuple[float, float, float]:
 def extract(t: float, landmarks: np.ndarray | None, width: int, height: int, gaze_vec=None, det_score: float = 1.0,
             gaze_age: float = 0.0, brightness: float = NAN, sharpness: float = NAN, speed_kmh: float = NAN,
             yaw_rate_dps: float = NAN, local_min: float = NAN, eye_gate: tuple[float, float] = (0.45, 0.65),
-            cloud: np.ndarray | None = None) -> FrameInput:
+            cloud: np.ndarray | None = None, aim_cfg: AimConfig | None = None) -> FrameInput:
     """One frame's record.  ``landmarks`` MediaPipe-normalized (478, 3) or None (no face);
-    ``gaze_vec`` the network's stored-convention unit gaze (None = no gaze this frame)."""
+    ``gaze_vec`` the network's stored-convention unit gaze (None = no gaze this frame); ``aim_cfg`` the aim.* limits
+    of the placement score (None: the defaults)."""
 
     x = FrameInput(t=float(t), speed_kmh=speed_kmh, yaw_rate_dps=yaw_rate_dps, local_min=local_min,
                    brightness=brightness, sharpness=sharpness)
@@ -129,7 +136,8 @@ def extract(t: float, landmarks: np.ndarray | None, width: int, height: int, gaz
     if gaze_vec is not None:
         x.gaze_yaw, x.gaze_pitch = vector_to_angles(np.asarray(gaze_vec, dtype=np.float64))
         x.gaze_age = float(gaze_age)
-    x.head_yaw, x.head_pitch, x.head_roll = head_angles(head_rotation(c))
+    rotation = head_rotation(c)
+    x.head_yaw, x.head_pitch, x.head_roll = head_angles(rotation)
     x.ear_r, x.ear_l = (float(v) for v in eye_aspect_ratios(c))
     x.eye_w_r = math.hypot(c[33, 0] - c[133, 0], c[33, 1] - c[133, 1])
     x.eye_w_l = math.hypot(c[263, 0] - c[362, 0], c[263, 1] - c[362, 1])
@@ -144,6 +152,10 @@ def extract(t: float, landmarks: np.ndarray | None, width: int, height: int, gaz
     x.iod, x.box_x, x.box_y = float(iod), float(centre[0]), float(centre[1])
     x.sig = [float(v) for v in signature(c)]
     x.lower_lid_r, x.lower_lid_l = lower_lid_offsets(c)
+    x.iris_x, x.iris_y = iris_in_head(c, rotation, x.vis_r, x.vis_l)
+    place, limit = aim_placement(aim_input(lm, width, height, x, False), aim_cfg if aim_cfg is not None else AimConfig())
+    if limit >= 0:
+        x.aim_place, x.aim_limit = place, float(limit)
     return x
 
 

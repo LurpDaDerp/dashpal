@@ -130,6 +130,34 @@ def iris_x_in_eye(cloud: np.ndarray) -> float:
     return 0.5 * total
 
 
+def iris_in_head(cloud: np.ndarray, rotation: np.ndarray, vis_r: float, vis_l: float,
+                 min_vis: float = 0.5) -> tuple[float, float]:
+    """``(x, y)``: the pupils' place in the eyes in the HEAD's own frame, in eye widths - each iris centre (468 / 473)
+    from the midpoint of its eye's corners, along the corners' axis and its normal, after the head rotation ``rotation``
+    (``face_geometry.head_rotation``, cloud ~ R @ template) is taken out, so a head turned toward or away from the
+    camera does not move it.  The left eye's signs are flipped (as in ``iris_x_in_eye``): + x = toward image right,
+    + y = down, for both eyes.  The mean of the eyes whose visibility is at least ``min_vis``; NaN with none."""
+
+    c = _check(cloud)
+    r = np.asarray(rotation, dtype=np.float64).reshape(3, 3)
+    sx = sy = 0.0
+    n = 0
+    for (a, b), iris, sign, vis in (((33, 133), 468, 1.0, vis_r), ((263, 362), 473, -1.0, vis_l)):
+        if not vis >= min_vis:
+            continue
+        u = r.T @ (c[b] - c[a])
+        d = r.T @ (c[iris] - 0.5 * (c[a] + c[b]))
+        w2 = float(u[0] * u[0] + u[1] * u[1])
+        if not w2 > 1e-16:
+            continue
+        sx += sign * float(d[0] * u[0] + d[1] * u[1]) / w2
+        sy += sign * float(d[1] * u[0] - d[0] * u[1]) / w2
+        n += 1
+    if n == 0:
+        return float("nan"), float("nan")
+    return sx / n, sy / n
+
+
 def eye_aspect_ratios(cloud: np.ndarray) -> tuple[float, float]:
     """``(right, left)`` 6-point EAR on the cloud's x, y."""
 

@@ -84,7 +84,8 @@ class DriverMonitor:
                                               self.stats.current()])
                     gaze, _ = self.model.predict(cloud, context, landmark_validity(lm))
                 x = extract(t, lm, frame.width, frame.height, gaze, det_score=frame.score if frame.score > 0 else 1.0,
-                            brightness=brightness, sharpness=sharpness, eye_gate=self.eye_gate, cloud=cloud)
+                            brightness=brightness, sharpness=sharpness, eye_gate=self.eye_gate, cloud=cloud,
+                            aim_cfg=self.cfg.aim)
                 # the subject statistic learns from open-eye frames only (the network context of later frames)
                 prev_open = self.last.openness if self.last is not None else 1.0
                 if not (prev_open < self.cfg.front_end.stat_min_openness):

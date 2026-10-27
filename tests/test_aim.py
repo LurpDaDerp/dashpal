@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from dms.aim import (AIM_HINTS, HINT_CAM_HIGH, HINT_CAM_LEFT, HINT_CAM_LOW, HINT_CAM_RIGHT, HINT_EDGE_BOTTOM, HINT_EDGE_LEFT,  # noqa: E402
                      HINT_EDGE_RIGHT, HINT_EDGE_TOP, HINT_GOOD, HINT_NO_FACE, HINT_TILTED, HINT_TOO_CLOSE, HINT_TOO_DARK,
-                     HINT_TOO_FAR, AimInput, aim_box, aim_score)
+                     HINT_TOO_FAR, AimInput, aim_box, aim_placement, aim_score)
 from dms.config import AimConfig, DmsConfig  # noqa: E402
 from test_c_frontend_parity import config_struct  # noqa: E402
 from test_c_parity import build_library  # noqa: E402
@@ -181,6 +181,25 @@ class Reference(unittest.TestCase):
         self.assertEqual(aim_score(replace(good, face=False), CFG).hint, HINT_NO_FACE)
         r = aim_score(replace(good, roll=math.nan, luma=math.nan), CFG)
         self.assertEqual((r.score, r.hint, r.s_roll, r.s_light), (1.0, HINT_GOOD, 1.0, 1.0))
+
+    def test_placement_is_the_score_without_the_light(self):
+        """aim_placement: the lowest of frame, size, angle and roll (the aim watch's input: a dark cabin is not fixed by
+        moving the camera) and which of them it is, the earlier on a tie."""
+        for name, i, _, hint in TABLE:
+            r = aim_score(i, CFG)
+            place, limit = aim_placement(i, CFG)
+            if hint == HINT_NO_FACE:
+                self.assertTrue(math.isnan(place), name)
+                self.assertEqual(limit, -1, name)
+                continue
+            parts = (r.s_frame, r.s_size, r.s_angle, r.s_roll)
+            self.assertEqual(place, min(parts), name)
+            self.assertEqual(limit, parts.index(min(parts)), name)
+        dark = inp(box(0.5, 0.375, 0.105), 0.105, 1.0, 5.0, luma=10.0)
+        self.assertEqual(aim_score(dark, CFG).score, 0.0)
+        self.assertEqual(aim_placement(dark, CFG), (1.0, 0))                      # all parts 1: the frame, first
+        self.assertEqual(aim_placement(TABLE[12][1], CFG), (0.5, 2))              # camera 40 deg right: the angle
+        self.assertEqual(aim_placement(TABLE[17][1], CFG), (0.5, 3))              # roll 45: the roll
 
     def test_aim_box(self):
         lm = np.zeros((478, 3), dtype=np.float32)

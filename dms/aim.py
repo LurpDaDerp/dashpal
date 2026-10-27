@@ -1,8 +1,9 @@
 """The setup's aim score: how well the camera is placed to follow the driver's gaze (docs/AIM_LIMITS.md).
 
 The dashcam computes it on every frame while the phone's aiming picture runs (firmware: dms_aim.c, the C twin of this
-file, held to it by tests/test_aim.py) and sends it in the AIM frame (docs/BLE_PROTOCOL.md section 3.1).  It never
-feeds the engine.
+file, held to it by tests/test_aim.py) and sends it in the AIM frame (docs/BLE_PROTOCOL.md section 3.1).  The score
+itself never feeds the engine; its placement part (``aim_placement``: every part but the light) does, through the front
+end's ``aim_place`` / ``aim_limit`` inputs to the aim watch.
 
 The score is the lowest of five linear ramps, each 0 at its bad end and 1 at its good end (``aim.*`` in dms/config.py):
 
@@ -103,6 +104,23 @@ def aim_input(landmarks: np.ndarray | None, width: int, height: int, x, mirrored
     x0, x1, y0, y1 = aim_box(landmarks, width, height)
     return AimInput(face=True, x0=x0, x1=x1, y0=y0, y1=y1, aspect=aspect, iod=x.iod, yaw=x.head_yaw, pitch=x.head_pitch,
                     roll=x.head_roll, luma=x.brightness, mirrored=mirrored)
+
+
+def aim_placement(inp: AimInput, cfg: AimConfig) -> tuple[float, int]:
+    """``(place, limit)``: the aim score without the light part - the lowest of frame, size, angle and roll, the camera's
+    placement alone (a dark cabin is not fixed by moving the camera) - and which of them it is (0 frame, 1 size, 2 angle,
+    3 roll; the earlier on a tie).  ``(nan, -1)`` with no face.  It feeds the engine's aim watch (FrameInput.aim_place /
+    aim_limit, dms/aim_watch.py), exactly as dms_aim_placement."""
+
+    r = aim_score(inp, cfg)
+    if r.hint == HINT_NO_FACE:
+        return math.nan, -1
+    parts = (r.s_frame, r.s_size, r.s_angle, r.s_roll)
+    limit = 0
+    for i in range(1, 4):
+        if parts[i] < parts[limit]:
+            limit = i
+    return parts[limit], limit
 
 
 def aim_score(inp: AimInput, cfg: AimConfig) -> AimResult:

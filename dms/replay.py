@@ -126,10 +126,11 @@ def lbw_input_cache(dense_path: Path = LBW_DENSE, fixture_path: Path = LBW_FIXTU
 
     import hashlib
 
-    from . import face_geometry, features
+    from . import aim, face_geometry, features, gaze_inputs
 
     h = hashlib.sha256()
-    for part in (dense_path, fixture_path, Path(features.__file__), Path(face_geometry.__file__)):
+    for part in (dense_path, fixture_path, Path(features.__file__), Path(face_geometry.__file__), Path(gaze_inputs.__file__),
+                 Path(aim.__file__)):
         h.update(str(part).encode())
         h.update(str(Path(part).stat().st_size).encode())
         if part.suffix == ".py":
