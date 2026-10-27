@@ -309,7 +309,7 @@ class Config(unittest.TestCase):
         """Every aim.* key exists in both engines with the same default and is settable at run time."""
         cfg = DmsConfig()
         names = [f.name for f in fields(AimConfig)]
-        self.assertEqual(len(names), 19)
+        self.assertEqual(len(names), 24)
         cbuf = config_struct(lib(), cfg)
         for n in names:
             self.assertEqual(lib().dms_config_set(cbuf, f"aim.{n}".encode(), getattr(cfg.aim, n)), 0, n)
@@ -335,6 +335,32 @@ class Config(unittest.TestCase):
             msg = lib().dms_config_validate(config_struct(lib(), cfg))
             self.assertIsNotNone(msg, key)
             self.assertTrue(msg.startswith(b"aim:"), (key, msg))
+
+    def test_watch_and_eye_settings_in_both_engines(self):
+        """The aim watch's aim.watch_* and the eye-centred calibration's calibration.eyes_* keys: their defaults, set at
+        run time in both engines, and the same checks in both validations."""
+        cfg = DmsConfig()
+        want = {"aim.watch_bad_score": 0.50, "aim.watch_ok_score": 0.60, "aim.watch_head_deg": 15.0, "aim.watch_raise_s": 120.0,
+                "aim.watch_clear_s": 120.0, "calibration.eyes_weight": 2.0, "calibration.eyes_centred_x": 0.06,
+                "calibration.eyes_centred_y": 0.05, "calibration.eyes_min_samples": 10, "calibration.eyes_min_share": 0.25,
+                "calibration.eyes_agree_deg": 4.0}
+        cbuf = config_struct(lib(), cfg)
+        for key, value in want.items():
+            sec, name = key.split(".")
+            self.assertEqual(getattr(getattr(cfg, sec), name), value, key)
+            self.assertEqual(lib().dms_config_set(cbuf, key.encode(), value), 0, key)
+        for key, value in (("aim.watch_bad_score", 0.7), ("aim.watch_ok_score", 1.5), ("aim.watch_raise_s", 0.0),
+                           ("aim.watch_clear_s", -1.0), ("aim.watch_head_deg", 0.0), ("calibration.eyes_weight", 0.5),
+                           ("calibration.eyes_centred_x", 0.0), ("calibration.eyes_centred_y", 0.6),
+                           ("calibration.eyes_min_share", 1.5), ("calibration.eyes_min_samples", 2),
+                           ("calibration.eyes_agree_deg", 0.0)):
+            bad = DmsConfig()
+            bad.set(key, value)
+            with self.assertRaises(ValueError, msg=key):
+                bad.validate()
+            msg = lib().dms_config_validate(config_struct(lib(), bad))
+            self.assertIsNotNone(msg, key)
+            self.assertTrue(msg.startswith(key.split(".")[0].encode() + b":"), (key, msg))
 
 
 if __name__ == "__main__":

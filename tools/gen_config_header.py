@@ -193,6 +193,10 @@ def emit_source(cfg: DmsConfig) -> str:
           "    if (!(cfg->calibration.radius_min_deg <= cfg->calibration.default_radius_deg && cfg->calibration.default_radius_deg <= cfg->calibration.radius_max_deg))",
           "        return \"calibration: default_radius_deg outside [radius_min_deg, radius_max_deg]\";",
           "    if (!(cfg->calibration.collect_s <= cfg->calibration.max_collect_s)) return \"calibration: collect_s > max_collect_s\";",
+          "    if (!(cfg->calibration.eyes_weight >= 1.0 && cfg->calibration.eyes_centred_x > 0.0 && cfg->calibration.eyes_centred_x < 0.5",
+          "          && cfg->calibration.eyes_centred_y > 0.0 && cfg->calibration.eyes_centred_y < 0.5 && cfg->calibration.eyes_min_samples >= 3",
+          "          && cfg->calibration.eyes_min_share >= 0.0 && cfg->calibration.eyes_min_share <= 1.0 && cfg->calibration.eyes_agree_deg > 0.0))",
+          "        return \"calibration: need eyes_weight >= 1, 0 < eyes_centred_x / _y < 0.5, eyes_min_samples >= 3, 0 <= eyes_min_share <= 1 and eyes_agree_deg > 0\";",
           "    if (!(cfg->fatigue.early_score < cfg->fatigue.drowsy_score && cfg->fatigue.drowsy_score < cfg->fatigue.severe_score))",
           "        return \"fatigue: need early < drowsy < severe scores\";",
           "    if (cfg->smoothing.median_max_samples < 1 || cfg->smoothing.median_max_samples > DMS_CAP_MEDIAN) return \"smoothing.median_max_samples out of range\";",
@@ -215,6 +219,9 @@ def emit_source(cfg: DmsConfig) -> str:
           "          && cfg->aim.pitch_up_good_deg < cfg->aim.pitch_up_bad_deg && cfg->aim.luma_bad < cfg->aim.luma_good",
           "          && cfg->aim.good_score > 0.0 && cfg->aim.good_score <= 1.0))",
           "        return \"aim: need each bad end beyond its good end, pitch_down_good_deg <= pitch_up_good_deg and 0 < good_score <= 1\";",
+          "    if (!(cfg->aim.watch_bad_score >= 0.0 && cfg->aim.watch_bad_score <= cfg->aim.watch_ok_score && cfg->aim.watch_ok_score <= 1.0",
+          "          && cfg->aim.watch_head_deg > 0.0 && cfg->aim.watch_raise_s > 0.0 && cfg->aim.watch_clear_s > 0.0))",
+          "        return \"aim: need 0 <= watch_bad_score <= watch_ok_score <= 1, watch_head_deg > 0, watch_raise_s > 0 and watch_clear_s > 0\";",
           "    return 0;", "}", "",
           "const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT] = {"]
     for e in EventType:

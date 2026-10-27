@@ -198,6 +198,12 @@ typedef struct {
         double change_box_shift;
         double change_signature;
         double signature_min_s;
+        double eyes_centred_x;
+        double eyes_centred_y;
+        double eyes_min_samples;
+        double eyes_weight;
+        double eyes_min_share;
+        double eyes_agree_deg;
     } calibration;
     struct {
         double enabled;
@@ -412,6 +418,11 @@ typedef struct {
         double luma_bad;
         double luma_good;
         double good_score;
+        double watch_bad_score;
+        double watch_ok_score;
+        double watch_head_deg;
+        double watch_raise_s;
+        double watch_clear_s;
     } aim;
     int n_zones;
     dms_zone_def_t zones[DMS_MAX_ZONES];

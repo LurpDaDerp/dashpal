@@ -315,6 +315,16 @@ class CalibrationConfig:
     change_box_shift: float = 0.15         # ... or face box moved this many frame widths ...
     change_signature: float = 4.0          # ... or the face-shape signature distance above this (within-driver sd; tools/signature_eval.py: 3 % of same-driver sessions exceed it)
     signature_min_s: float = 8.0           # frontal tracked seconds before a signature is trusted
+    # Eye-centred road mode (road_mode): a driver looking at the road holds the pupils near the middle of the eyes, the
+    # head facing the same way; glances turn the eyes in the head first.  The pupils' place in the head's own frame
+    # (FrameInput.iris_x / iris_y) against the collection's own median marks a sample eyes-centred ...
+    eyes_centred_x: float = 0.06           # ... within this many eye widths sideways ...
+    eyes_centred_y: float = 0.05           # ... and this many up / down;
+    eyes_min_samples: int = 10             # (at least this many samples with readable pupils, else no sample is marked)
+    eyes_weight: float = 2.0               # an eyes-centred sample counts this much in the mode (1: off - today's mode) ...
+    eyes_min_share: float = 0.25           # ... and when this share of the samples (and eyes_min_samples) is eyes-centred,
+    eyes_agree_deg: float = 4.0            # a confident mode of those alone more than this from the weighted mode wins
+                                           # (the early pass waits while it does)
 
 
 @dataclass
@@ -560,8 +570,8 @@ class LogConfig:
 @dataclass
 class AimConfig:
     """The setup's aim score (dms/aim.py, dms_aim.c; docs/AIM_LIMITS.md): how well the camera is placed to follow the
-    driver's gaze, the lowest of five linear ramps, each from its bad end (0) to its good end (1).  It feeds only the
-    phone's aiming picture, never the engine."""
+    driver's gaze, the lowest of five linear ramps, each from its bad end (0) to its good end (1).  It feeds the phone's
+    aiming picture; its placement part (every ramp but the light) feeds the engine's aim watch (watch_*)."""
 
     side_bad_iod: float = 0.0              # the landmark box's room to the picture's left / right side, in IODs ...
     side_good_iod: float = 0.55            # ... (p99 of the box sides' outward movement in real drives)
@@ -582,6 +592,13 @@ class AimConfig:
     luma_bad: float = 20.0                 # mean face luma 0-255 (quality.min_brightness: HEAD_ONLY below it)
     luma_good: float = 30.0
     good_score: float = 0.90               # a good aim from this score (the AIM frame's good flag, hint GOOD)
+    # The aim watch (dms/aim_watch.py): the placement (the score without its light part, FrameInput.aim_place) while the
+    # driver faces the road ...
+    watch_bad_score: float = 0.50          # ... below this is a bad frame (AIM_LIMITS: no unreliable placement reaches 0.60,
+    watch_ok_score: float = 0.60           # ... reliable off-axis mounts score 0.55-0.65), from this a good one
+    watch_head_deg: float = 15.0           # the head within this of the resting head pose (when one is known)
+    watch_raise_s: float = 120.0           # bad seconds (less the good and neutral ones) that flag the camera (CAMERA_AIM) ...
+    watch_clear_s: float = 120.0           # ... good seconds (less the bad ones) that clear it
 
 
 SECTIONS = ("front_end", "vehicle", "quality", "timing", "smoothing", "context", "calibration", "zone_learning",
@@ -629,6 +646,10 @@ class DmsConfig:
             raise ValueError("calibration: default_radius_deg must lie within [radius_min_deg, radius_max_deg]")
         if not c.collect_s <= c.max_collect_s:
             raise ValueError("calibration: collect_s must not exceed max_collect_s")
+        if not (c.eyes_weight >= 1.0 and 0.0 < c.eyes_centred_x < 0.5 and 0.0 < c.eyes_centred_y < 0.5
+                and c.eyes_min_samples >= 3 and 0.0 <= c.eyes_min_share <= 1.0 and c.eyes_agree_deg > 0.0):
+            raise ValueError("calibration: need eyes_weight >= 1, 0 < eyes_centred_x / _y < 0.5, eyes_min_samples >= 3, "
+                             "0 <= eyes_min_share <= 1 and eyes_agree_deg > 0")
         f = self.fatigue
         if not f.early_score < f.drowsy_score < f.severe_score:
             raise ValueError("fatigue: need early < drowsy < severe scores")
@@ -672,6 +693,10 @@ class DmsConfig:
                 and m.luma_bad < m.luma_good and 0.0 < m.good_score <= 1.0):
             raise ValueError("aim: need each bad end beyond its good end, pitch_down_good_deg <= pitch_up_good_deg and "
                              "0 < good_score <= 1")
+        if not (0.0 <= m.watch_bad_score <= m.watch_ok_score <= 1.0 and m.watch_head_deg > 0.0 and m.watch_raise_s > 0.0
+                and m.watch_clear_s > 0.0):
+            raise ValueError("aim: need 0 <= watch_bad_score <= watch_ok_score <= 1, watch_head_deg > 0, watch_raise_s > 0 and "
+                             "watch_clear_s > 0")
         return self
 
     # ------------------------------------------------------------------ JSON

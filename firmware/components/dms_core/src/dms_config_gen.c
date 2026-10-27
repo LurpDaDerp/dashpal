@@ -159,6 +159,12 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->calibration.change_box_shift = 0.15;
     cfg->calibration.change_signature = 4.0;
     cfg->calibration.signature_min_s = 8.0;
+    cfg->calibration.eyes_centred_x = 0.06;
+    cfg->calibration.eyes_centred_y = 0.05;
+    cfg->calibration.eyes_min_samples = 10.0;
+    cfg->calibration.eyes_weight = 2.0;
+    cfg->calibration.eyes_min_share = 0.25;
+    cfg->calibration.eyes_agree_deg = 4.0;
     cfg->zone_learning.enabled = 1.0;
     cfg->zone_learning.fixation_min_s = 0.2;
     cfg->zone_learning.fixation_max_dev_deg = 2.0;
@@ -359,6 +365,11 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->aim.luma_bad = 20.0;
     cfg->aim.luma_good = 30.0;
     cfg->aim.good_score = 0.9;
+    cfg->aim.watch_bad_score = 0.5;
+    cfg->aim.watch_ok_score = 0.6;
+    cfg->aim.watch_head_deg = 15.0;
+    cfg->aim.watch_raise_s = 120.0;
+    cfg->aim.watch_clear_s = 120.0;
     cfg->n_zones = 10;
     strcpy(cfg->zones[0].name, "ROAD_CENTRE");
     cfg->zones[0].category = 0; cfg->zones[0].drain = 0; cfg->zones[0].shape = 1;
@@ -566,6 +577,12 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"calibration.change_box_shift", offsetof(dms_config_t, calibration.change_box_shift)},
     {"calibration.change_signature", offsetof(dms_config_t, calibration.change_signature)},
     {"calibration.signature_min_s", offsetof(dms_config_t, calibration.signature_min_s)},
+    {"calibration.eyes_centred_x", offsetof(dms_config_t, calibration.eyes_centred_x)},
+    {"calibration.eyes_centred_y", offsetof(dms_config_t, calibration.eyes_centred_y)},
+    {"calibration.eyes_min_samples", offsetof(dms_config_t, calibration.eyes_min_samples)},
+    {"calibration.eyes_weight", offsetof(dms_config_t, calibration.eyes_weight)},
+    {"calibration.eyes_min_share", offsetof(dms_config_t, calibration.eyes_min_share)},
+    {"calibration.eyes_agree_deg", offsetof(dms_config_t, calibration.eyes_agree_deg)},
     {"zone_learning.enabled", offsetof(dms_config_t, zone_learning.enabled)},
     {"zone_learning.fixation_min_s", offsetof(dms_config_t, zone_learning.fixation_min_s)},
     {"zone_learning.fixation_max_dev_deg", offsetof(dms_config_t, zone_learning.fixation_max_dev_deg)},
@@ -766,8 +783,13 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"aim.luma_bad", offsetof(dms_config_t, aim.luma_bad)},
     {"aim.luma_good", offsetof(dms_config_t, aim.luma_good)},
     {"aim.good_score", offsetof(dms_config_t, aim.good_score)},
+    {"aim.watch_bad_score", offsetof(dms_config_t, aim.watch_bad_score)},
+    {"aim.watch_ok_score", offsetof(dms_config_t, aim.watch_ok_score)},
+    {"aim.watch_head_deg", offsetof(dms_config_t, aim.watch_head_deg)},
+    {"aim.watch_raise_s", offsetof(dms_config_t, aim.watch_raise_s)},
+    {"aim.watch_clear_s", offsetof(dms_config_t, aim.watch_clear_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 353;
+const int DMS_CONFIG_KEY_COUNT = 364;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {
@@ -809,6 +831,10 @@ const char *dms_config_validate(const dms_config_t *cfg)
     if (!(cfg->calibration.radius_min_deg <= cfg->calibration.default_radius_deg && cfg->calibration.default_radius_deg <= cfg->calibration.radius_max_deg))
         return "calibration: default_radius_deg outside [radius_min_deg, radius_max_deg]";
     if (!(cfg->calibration.collect_s <= cfg->calibration.max_collect_s)) return "calibration: collect_s > max_collect_s";
+    if (!(cfg->calibration.eyes_weight >= 1.0 && cfg->calibration.eyes_centred_x > 0.0 && cfg->calibration.eyes_centred_x < 0.5
+          && cfg->calibration.eyes_centred_y > 0.0 && cfg->calibration.eyes_centred_y < 0.5 && cfg->calibration.eyes_min_samples >= 3
+          && cfg->calibration.eyes_min_share >= 0.0 && cfg->calibration.eyes_min_share <= 1.0 && cfg->calibration.eyes_agree_deg > 0.0))
+        return "calibration: need eyes_weight >= 1, 0 < eyes_centred_x / _y < 0.5, eyes_min_samples >= 3, 0 <= eyes_min_share <= 1 and eyes_agree_deg > 0";
     if (!(cfg->fatigue.early_score < cfg->fatigue.drowsy_score && cfg->fatigue.drowsy_score < cfg->fatigue.severe_score))
         return "fatigue: need early < drowsy < severe scores";
     if (cfg->smoothing.median_max_samples < 1 || cfg->smoothing.median_max_samples > DMS_CAP_MEDIAN) return "smoothing.median_max_samples out of range";
@@ -831,6 +857,9 @@ const char *dms_config_validate(const dms_config_t *cfg)
           && cfg->aim.pitch_up_good_deg < cfg->aim.pitch_up_bad_deg && cfg->aim.luma_bad < cfg->aim.luma_good
           && cfg->aim.good_score > 0.0 && cfg->aim.good_score <= 1.0))
         return "aim: need each bad end beyond its good end, pitch_down_good_deg <= pitch_up_good_deg and 0 < good_score <= 1";
+    if (!(cfg->aim.watch_bad_score >= 0.0 && cfg->aim.watch_bad_score <= cfg->aim.watch_ok_score && cfg->aim.watch_ok_score <= 1.0
+          && cfg->aim.watch_head_deg > 0.0 && cfg->aim.watch_raise_s > 0.0 && cfg->aim.watch_clear_s > 0.0))
+        return "aim: need 0 <= watch_bad_score <= watch_ok_score <= 1, watch_head_deg > 0, watch_raise_s > 0 and watch_clear_s > 0";
     return 0;
 }
 
