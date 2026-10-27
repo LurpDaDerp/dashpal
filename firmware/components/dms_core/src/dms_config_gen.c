@@ -165,7 +165,7 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->calibration.eyes_ref_y_deg = 0.009;
     cfg->calibration.eyes_centred_x = 0.05;
     cfg->calibration.eyes_centred_y = 0.05;
-    cfg->calibration.eyes_weight = 2.0;
+    cfg->calibration.eyes_weight = 1.0;
     cfg->calibration.eyes_min_samples = 10.0;
     cfg->calibration.eyes_min_share = 0.25;
     cfg->calibration.eyes_agree_deg = 4.0;

@@ -1,0 +1,368 @@
+{
+ "offsets": {
+  "pooled_reference": {
+   "x0": -0.00134,
+   "x_per_deg": -0.00554,
+   "y0": -0.0945,
+   "y_per_deg": 0.00894
+  },
+  "cross_validated": {
+   "0.04": {
+    "road_centred": 0.666,
+    "off_15deg_centred": 0.171
+   },
+   "0.05": {
+    "road_centred": 0.778,
+    "off_15deg_centred": 0.242
+   },
+   "0.06": {
+    "road_centred": 0.854,
+    "off_15deg_centred": 0.315
+   }
+  }
+ },
+ "replay": [
+  {
+   "variant": "off",
+   "eyes_weight": 1.0,
+   "eyes_centred": null,
+   "eyes_min_share": null,
+   "eyes_agree_deg": null,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 46.2,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.74,
+      "median": 0.61,
+      "p90": 1.59
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.45,
+      "p90": 4.28,
+      "max": 33.14,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.184,
+      "median": 0.899,
+      "p90": 2.167,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w2_t0.05_s0.25_a4",
+   "eyes_weight": 2.0,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 0.25,
+   "eyes_agree_deg": 4.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.76,
+      "median": 0.5,
+      "p90": 1.68
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.49,
+      "p90": 4.2,
+      "max": 15.86,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.1,
+      "median": 0.887,
+      "p90": 2.103,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w2_t0.05_s0.25_a8",
+   "eyes_weight": 2.0,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 0.25,
+   "eyes_agree_deg": 8.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.76,
+      "median": 0.5,
+      "p90": 1.68
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.46,
+      "p90": 4.2,
+      "max": 15.86,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.1,
+      "median": 0.887,
+      "p90": 2.095,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w2_t0.05_s1_a4",
+   "eyes_weight": 2.0,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 1.0,
+   "eyes_agree_deg": 4.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.77,
+      "median": 0.5,
+      "p90": 1.82
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.49,
+      "p90": 4.75,
+      "max": 30.3,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.134,
+      "median": 0.892,
+      "p90": 2.11,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w2_t0.05_s1_a8",
+   "eyes_weight": 2.0,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 1.0,
+   "eyes_agree_deg": 8.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.77,
+      "median": 0.5,
+      "p90": 1.82
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.49,
+      "p90": 4.75,
+      "max": 30.3,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.134,
+      "median": 0.892,
+      "p90": 2.11,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w1.5_t0.05_s0.25_a4",
+   "eyes_weight": 1.5,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 0.25,
+   "eyes_agree_deg": 4.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.78,
+      "median": 0.55,
+      "p90": 1.7
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.43,
+      "p90": 3.41,
+      "max": 15.87,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.124,
+      "median": 0.873,
+      "p90": 2.176,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w1.5_t0.05_s0.25_a8",
+   "eyes_weight": 1.5,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 0.25,
+   "eyes_agree_deg": 8.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.78,
+      "median": 0.55,
+      "p90": 1.7
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.4,
+      "p90": 3.96,
+      "max": 15.87,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.124,
+      "median": 0.873,
+      "p90": 2.163,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w1.5_t0.05_s1_a4",
+   "eyes_weight": 1.5,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 1.0,
+   "eyes_agree_deg": 4.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.77,
+      "median": 0.55,
+      "p90": 1.54
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.43,
+      "p90": 4.6,
+      "max": 30.32,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.16,
+      "median": 0.871,
+      "p90": 2.139,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  },
+  {
+   "variant": "w1.5_t0.05_s1_a8",
+   "eyes_weight": 1.5,
+   "eyes_centred": 0.05,
+   "eyes_min_share": 1.0,
+   "eyes_agree_deg": 8.0,
+   "runs": {
+    "50": {
+     "ready_after_face_s": {
+      "median": 45.4,
+      "p90": 55.6,
+      "max": 151.6,
+      "share_le_60s": 0.973
+     },
+     "centre_error_deg": {
+      "mean": 0.77,
+      "median": 0.55,
+      "p90": 1.54
+     },
+     "centre_error_at_60s_deg": {
+      "median": 1.43,
+      "p90": 4.6,
+      "max": 30.32,
+      "n": 74,
+      "no_centre": 0
+     },
+     "tracking_error_grid_deg": {
+      "mean": 1.16,
+      "median": 0.871,
+      "p90": 2.139,
+      "n": 840
+     },
+     "engine_error_alerts_per_hour": 0.265,
+     "audible_per_hour_total": 1.06,
+     "calibrated_sessions": 75
+    }
+   }
+  }
+ ]
+}

@@ -341,7 +341,7 @@ class Config(unittest.TestCase):
         run time in both engines, and the same checks in both validations."""
         cfg = DmsConfig()
         want = {"aim.watch_bad_score": 0.50, "aim.watch_ok_score": 0.60, "aim.watch_head_deg": 15.0, "aim.watch_raise_s": 120.0,
-                "aim.watch_clear_s": 120.0, "calibration.eyes_weight": 2.0, "calibration.eyes_centred_x": 0.05,
+                "aim.watch_clear_s": 120.0, "calibration.eyes_weight": 1.0, "calibration.eyes_centred_x": 0.05,
                 "calibration.eyes_centred_y": 0.05, "calibration.eyes_ref_x": -0.0013, "calibration.eyes_ref_x_deg": -0.0056,
                 "calibration.eyes_ref_y": -0.0943, "calibration.eyes_ref_y_deg": 0.0090, "calibration.eyes_min_samples": 10, "calibration.eyes_min_share": 0.25,
                 "calibration.eyes_agree_deg": 4.0}

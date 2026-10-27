@@ -44,13 +44,11 @@ class TestCalibration(unittest.TestCase):
         self.assertTrue(8.0 <= s.radius <= 15.0)
 
     def test_without_pupils_the_eye_weight_changes_nothing(self):
-        """No pupils read (iris NaN): eyes_weight 2 and 1 give the same events and centre (today's calibration)."""
-        off = DmsConfig()
-        off.calibration.eyes_weight = 1.0
+        """No pupils read (iris NaN): eyes_weight 2 and 1 (the default) give the same events and centre."""
         for build in (ps.build_stage1_mode, ps.build_calib_phone_start, ps.build_posture_shift):
             frames = build().frames
-            _, a = run(frames)
-            _, b = run(frames, off)
+            _, a = run(frames, ps.eyes_on_cfg())
+            _, b = run(frames)
             self.assertEqual([(e.type, e.t, e.detail) for o in a for e in o.events],
                              [(e.type, e.t, e.detail) for o in b for e in o.events], build.__name__)
             self.assertEqual((a[-1].centre_yaw, a[-1].centre_pitch), (b[-1].centre_yaw, b[-1].centre_pitch), build.__name__)
@@ -58,7 +56,8 @@ class TestCalibration(unittest.TestCase):
     def test_every_pupil_centred_changes_nothing(self):
         """Every sample eyes-centred (each counts double): the mode, the phone guard's choice and the events are those of
         no pupils at all."""
-        _, a = run(ps.build_eyes_all_centred().frames)
+        s = ps.build_eyes_all_centred()
+        _, a = run(s.frames, s.cfg)
         _, b = run(ps.build_calib_phone_start().frames)
         self.assertEqual([(e.type, e.t, e.detail) for o in a for e in o.events],
                          [(e.type, e.t, e.detail) for o in b for e in o.events])
@@ -67,13 +66,11 @@ class TestCalibration(unittest.TestCase):
     def test_the_road_wins_over_a_screen_watched_with_the_eyes(self):
         """65 % of the time on a screen beside the road with the eyes alone: the plain gaze mode is the screen; the
         eye-centred road mode keeps the road (the eyes are centred only there)."""
-        off = DmsConfig()
-        off.calibration.eyes_weight = 1.0
         road = (8.0, -6.0)                                                 # the Driver's road centre (camera frame)
-        core, _ = run(ps.build_eyes_screen().frames)
+        core, _ = run(ps.build_eyes_screen().frames, ps.eyes_on_cfg())
         s = core.calibration.state
         self.assertLess(math.hypot(s.yaw - road[0], s.pitch - road[1]), 2.5)
-        core, _ = run(ps.build_eyes_screen().frames, off)
+        core, _ = run(ps.build_eyes_screen().frames)                       # the default: eyes_weight 1, off
         s = core.calibration.state
         self.assertGreater(math.hypot(s.yaw - road[0], s.pitch - road[1]), 8.0)
 
@@ -81,16 +78,14 @@ class TestCalibration(unittest.TestCase):
         """70 % on a screen 9 deg beside the road, with the eyes alone: both clusters lie within the confidence radius, so
         the plain mode on the screen passes early.  With the eye cue the eyes-only mode (the road) overrides the weighted
         one and the early pass waits: ready at the deadline, on the road."""
-        off = DmsConfig()
-        off.calibration.eyes_weight = 1.0
         road = (8.0, -6.0)
         frames = ps.build_eyes_screen(screen_s=7.0, road_s=3.0, target=(9.0, -3.0)).frames
-        _, outs = run(frames)
+        _, outs = run(frames, ps.eyes_on_cfg())
         cal = events(outs, "CALIBRATED")
         self.assertEqual(len(cal), 1)
         self.assertGreaterEqual(cal[0].t, DmsConfig().calibration.ready_deadline_s)
         self.assertLess(math.hypot(cal[0].extra["yaw"] - road[0], cal[0].extra["pitch"] - road[1]), 2.5)
-        _, outs = run(frames, off)
+        _, outs = run(frames)
         cal = events(outs, "CALIBRATED")
         self.assertLess(cal[0].t, 35.0)
         self.assertGreater(math.hypot(cal[0].extra["yaw"] - road[0], cal[0].extra["pitch"] - road[1]), 8.0)

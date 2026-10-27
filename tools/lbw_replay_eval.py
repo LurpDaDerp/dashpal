@@ -52,8 +52,12 @@ from dms.zones import ZoneMap, driver_frame_sign  # noqa: E402
 DISTRACTION = {EventType.LONG_GLANCE, EventType.VATS, EventType.PHONE_PATTERN}
 
 
-def evaluate(assumed_speed: float, sessions, inputs, recentre: bool = True) -> dict:
+def evaluate(assumed_speed: float, sessions, inputs, recentre: bool = True, tweak=None) -> dict:
+    """``tweak``: a callable that changes the DmsConfig before the run (other tools' comparisons, e.g.
+    tools/eyes_centred_eval.py)."""
     cfg = DmsConfig()
+    if tweak is not None:
+        tweak(cfg)
     if not recentre:
         cfg.calibration.recentre_drift_deg = cfg.calibration.recentre_posture_deg = 1e9
     cfg.front_end.focal_scale = LBW_FOCAL
