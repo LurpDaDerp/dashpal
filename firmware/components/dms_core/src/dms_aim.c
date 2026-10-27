@@ -95,3 +95,20 @@ void dms_aim_score(const dms_aim_input_t *in, const dms_config_t *cfg, dms_aim_r
     default: out->hint = DMS_AIM_TILTED; break;
     }
 }
+
+void dms_aim_placement(const dms_aim_input_t *in, const dms_config_t *cfg, double *place, int *limit)
+{
+    dms_aim_result_t r;
+    dms_aim_score(in, cfg, &r);
+    if (r.hint == DMS_AIM_NO_FACE) {
+        *place = NAN;
+        *limit = -1;
+        return;
+    }
+    const double parts[4] = {r.s_frame, r.s_size, r.s_angle, r.s_roll};
+    int k = 0;
+    for (int i = 1; i < 4; ++i)
+        if (parts[i] < parts[k]) k = i;
+    *place = parts[k];
+    *limit = k;
+}

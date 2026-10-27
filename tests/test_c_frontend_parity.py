@@ -24,6 +24,9 @@ from test_c_parity import build_library  # noqa: E402
 DATA = Path(__file__).resolve().parent / "data"
 
 
+NEW_FIELDS = ("iris_x", "iris_y", "aim_place")
+
+
 class Input(ctypes.Structure):
     _fields_ = ([("t", ctypes.c_double), ("face", ctypes.c_int)]
                 + [(n, ctypes.c_double) for n in SCALAR_FIELDS[2:SCALAR_FIELDS.index("sharpness") + 1]]
@@ -60,6 +63,7 @@ class TestFrontendParity(unittest.TestCase):
         lib.dms_frontend_init(fe, None, cbuf, None)
         z = np.load(DATA / "lbw_frames_200.npz")
         worst: dict[str, float] = {}
+        limits: list = []
         n = 0
         for k in range(len(z["landmarks"])):
             lm = z["landmarks"][k].astype(np.float32)
@@ -73,15 +77,22 @@ class TestFrontendParity(unittest.TestCase):
             self.assertEqual(out.face, 1)
             n += 1
             for name in SCALAR_FIELDS:
-                if name in ("t", "face", "speed_kmh", "yaw_rate_dps", "local_min", "brightness", "sharpness", "gaze_age"):
+                if name in ("t", "face", "speed_kmh", "yaw_rate_dps", "local_min", "brightness", "sharpness", "gaze_age",
+                            "aim_limit"):
                     continue
                 a, b = getattr(py, name), getattr(out, name)
                 if math.isnan(a) and math.isnan(b):
                     continue
+                if name in NEW_FIELDS:
+                    self.assertEqual(math.isnan(a), math.isnan(b), name)
                 worst[name] = max(worst.get(name, 0.0), abs(a - b))
+            # the part that limits the placement: the same, unless the Python parts tie within the float32 cloud's noise
+            if py.aim_limit != out.aim_limit:
+                limits.append((k, py.aim_limit, out.aim_limit))
             for i in range(SIGNATURE_LEN):
                 worst["sig"] = max(worst.get("sig", 0.0), abs(py.sig[i] - out.sig[i]))
         self.assertGreater(n, 150)
+        self.assertEqual(limits, [])
         tol = {"gaze_yaw": 1e-3, "gaze_pitch": 1e-3, "head_yaw": 0.02, "head_pitch": 0.02, "head_roll": 0.02, "sig": 0.05,
                "in_frame": 1e-9, "det_score": 1e-12}
         report = ", ".join(f"{k} {v:.2e}" for k, v in sorted(worst.items()))
@@ -112,6 +123,28 @@ class TestFrontendParity(unittest.TestCase):
                                          ctypes.byref(ctx), ctypes.byref(out))
                 self.assertTrue(math.isnan(out.scene_luma), (value, landmarks is not None))
                 self.assertEqual(out.phone_live, 1.0)                 # the rest of the context is copied
+
+    def test_pupils_and_placement_are_never_copied_from_the_context(self):
+        """iris_x / iris_y / aim_place / aim_limit are the face's own: a context holding values gives NaN with no face, and
+        a face's own values with one."""
+        lib = self.lib
+        cfg = DmsConfig()
+        cfg.front_end.focal_scale = 1.1614
+        fe = self._frontend(cfg)
+        lm = np.load(DATA / "lbw_frames_200.npz")["landmarks"][0].astype(np.float32)
+        ctx = Input()
+        ctx.iris_x = ctx.iris_y = ctx.aim_place = ctx.aim_limit = 0.0
+        out = Input()
+        lib.dms_frontend_process(fe, ctypes.c_double(1.0), None, 800, 800, ctypes.c_double(1.0), 0, None, ctypes.byref(ctx),
+                                 ctypes.byref(out))
+        for name in ("iris_x", "iris_y", "aim_place", "aim_limit"):
+            self.assertTrue(math.isnan(getattr(out, name)), name)
+        lib.dms_frontend_process(fe, ctypes.c_double(1.0), lm.ctypes.data, 800, 800, ctypes.c_double(1.0), 0, None,
+                                 ctypes.byref(ctx), ctypes.byref(out))
+        py = extract(1.0, lm.astype(np.float64), 800, 800)
+        self.assertAlmostEqual(out.aim_place, py.aim_place, places=4)
+        self.assertEqual(out.aim_limit, py.aim_limit)
+        self.assertAlmostEqual(out.iris_x, py.iris_x, places=4)
 
     def test_a_zeroed_context_still_gives_face_lost(self):
         """A dms_input_t context built with memset(0), only the speed (60 km/h) and phone_live set, through the front

@@ -88,6 +88,8 @@ def lib():
         L.dms_config_validate.restype = ctypes.c_char_p
         L.dms_aim_box.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_double)]
         L.dms_aim_score.argtypes = [ctypes.POINTER(AimIn), ctypes.c_void_p, ctypes.POINTER(AimOut)]
+        L.dms_aim_placement.argtypes = [ctypes.POINTER(AimIn), ctypes.c_void_p, ctypes.POINTER(ctypes.c_double),
+                                        ctypes.POINTER(ctypes.c_int)]
         _LIB = L
     return _LIB
 
@@ -242,6 +244,12 @@ class CParity(unittest.TestCase):
             for f in ("s_frame", "s_size", "s_angle", "s_roll", "s_light"):
                 self.assertLessEqual(abs(getattr(py, f) - getattr(c, f)), 1e-12, (f, i))
             hints.add(py.hint)
+            place, limit = aim_placement(i, CFG)
+            ci = AimIn(int(i.face), i.x0, i.x1, i.y0, i.y1, i.aspect, i.iod, i.yaw, i.pitch, i.roll, i.luma, int(i.mirrored))
+            cp, cl = ctypes.c_double(), ctypes.c_int()
+            lib().dms_aim_placement(ctypes.byref(ci), self.cbuf, ctypes.byref(cp), ctypes.byref(cl))
+            self.assertEqual(cl.value, limit, i)
+            self.assertTrue((math.isnan(place) and math.isnan(cp.value)) or abs(place - cp.value) <= 1e-12, i)
         self.assertEqual(hints, set(range(14)))                                  # every hint exercised
 
     def test_box_on_lbw_frames(self):

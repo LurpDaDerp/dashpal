@@ -57,6 +57,10 @@ typedef struct {
     double scene_luma;                /* mean luma 0-255 of the whole frame (step 8) on every frame, with or without a face; NaN =
                                        * unknown: the no-face rule's too-dark / too-bright test is off (the front end sets NaN
                                        * whatever the context holds: set it after dms_frontend_process) */
+    double iris_x, iris_y;            /* the pupils' place in the eyes in the head's own frame, eye widths, + toward image right /
+                                       * down (features.py iris_in_head); NaN = no readable eye (the calibration's eye cue) */
+    double aim_place;                 /* the camera's placement 0..1: the aim score without its light part (dms_aim_placement) */
+    double aim_limit;                 /* which part set it: 0 frame, 1 size, 2 angle, 3 roll; NaN with no face (the aim watch) */
 } dms_input_t;
 
 typedef struct {

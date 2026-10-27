@@ -7,6 +7,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "dms_aim.h"
 #include "dms_geometry.h"
 #include "dms_math.h"
 
@@ -121,6 +122,37 @@ static double lower_lid(const float *c, int a, int b, int lower, double sign)
     return sign * (((double)c[lower * 3] - mx) * (-uy) + ((double)c[lower * 3 + 1] - my) * ux) / (w * w);
 }
 
+/* gaze_inputs.iris_in_head: the pupils' place in the eyes in the head's own frame (R, cloud ~ R template, taken out),
+ * each iris centre from its eye corners' midpoint along the corners' axis and its normal, in eye widths, the left eye's
+ * signs flipped (+ = toward image right / down for both); the mean of the eyes with visibility >= 0.5, NaN with none */
+static void iris_in_head(const float *c, const double R[9], double vis_r, double vis_l, double *x, double *y)
+{
+    static const int eyes[2][3] = {{MP_RIGHT_OUTER, MP_RIGHT_INNER, 468}, {MP_LEFT_OUTER, MP_LEFT_INNER, 473}};
+    const double sign[2] = {1.0, -1.0}, vis[2] = {vis_r, vis_l};
+    double sx = 0.0, sy = 0.0;
+    int n = 0;
+    for (int e = 0; e < 2; ++e) {
+        if (!(vis[e] >= 0.5)) continue;
+        const int a = eyes[e][0], b = eyes[e][1], i = eyes[e][2];
+        double uc[3], dc[3], u[3], d[3];
+        for (int k = 0; k < 3; ++k) {
+            uc[k] = (double)c[b * 3 + k] - c[a * 3 + k];
+            dc[k] = (double)c[i * 3 + k] - 0.5 * ((double)c[a * 3 + k] + c[b * 3 + k]);
+        }
+        for (int k = 0; k < 3; ++k) {   /* R^T v */
+            u[k] = R[k] * uc[0] + R[3 + k] * uc[1] + R[6 + k] * uc[2];
+            d[k] = R[k] * dc[0] + R[3 + k] * dc[1] + R[6 + k] * dc[2];
+        }
+        const double w2 = u[0] * u[0] + u[1] * u[1];
+        if (!(w2 > 1e-16)) continue;
+        sx += sign[e] * (d[0] * u[0] + d[1] * u[1]) / w2;
+        sy += sign[e] * (d[1] * u[0] - d[0] * u[1]) / w2;
+        n++;
+    }
+    *x = n ? sx / n : NAN;
+    *y = n ? sy / n : NAN;
+}
+
 static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
 {
     if (context) *out = *context;
@@ -142,6 +174,8 @@ static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
     /* nor is the whole-frame luma: a zeroed context would read "dark" and hold every absence; NaN reads "unknown"
      * (the too-dark / too-bright test off) until the caller sets it after this call */
     out->scene_luma = NAN;
+    /* the face's own: never the context's */
+    out->iris_x = out->iris_y = out->aim_place = out->aim_limit = NAN;
     if (!context) {
         out->brightness = out->sharpness = NAN;
         out->speed_kmh = out->yaw_rate_dps = out->local_min = NAN;
@@ -210,5 +244,26 @@ int dms_frontend_process(dms_frontend_t *fe, double t, const float *landmarks, i
     dms_signature(c, out->sig);
     out->lower_lid_r = lower_lid(c, MP_RIGHT_OUTER, MP_RIGHT_INNER, 145, 1.0);
     out->lower_lid_l = lower_lid(c, MP_LEFT_OUTER, MP_LEFT_INNER, 374, -1.0);
+    iris_in_head(c, R, out->vis_r, out->vis_l, &out->iris_x, &out->iris_y);
+    {   /* the camera's placement: the aim score without its light part (the engine's aim watch) */
+        dms_aim_input_t ai;
+        double box[4];
+        dms_aim_box(landmarks, width, height, box);
+        ai.face = 1;
+        ai.x0 = box[0];
+        ai.x1 = box[1];
+        ai.y0 = box[2];
+        ai.y1 = box[3];
+        ai.aspect = (double)height / (double)width;
+        ai.iod = out->iod;
+        ai.yaw = out->head_yaw;
+        ai.pitch = out->head_pitch;
+        ai.roll = out->head_roll;
+        ai.luma = NAN;
+        ai.mirrored = 0;
+        int limit;
+        dms_aim_placement(&ai, &fe->cfg, &out->aim_place, &limit);
+        out->aim_limit = limit >= 0 ? (double)limit : NAN;
+    }
     return ran;
 }

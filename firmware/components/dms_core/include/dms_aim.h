@@ -1,7 +1,7 @@
 /* The setup's aim score (the C twin of dms/aim.py; docs/AIM_LIMITS.md): how well the camera is placed to follow the
  * driver's gaze, 0-1, the lowest of five linear ramps (room around the landmark box, face size, head yaw x pitch, roll,
- * face luma; the aim.* settings), with a hint naming what limits it.  It feeds the phone's aiming picture only, never
- * the engine.  C99, no allocation, double arithmetic; tests/test_aim.py holds it to the Python reference. */
+ * face luma; the aim.* settings), with a hint naming what limits it.  It feeds the phone's aiming picture; its placement
+ * part (dms_aim_placement, every part but the light) feeds the engine's aim watch through the front end.  C99, no allocation, double arithmetic; tests/test_aim.py holds it to the Python reference. */
 #ifndef DMS_AIM_H
 #define DMS_AIM_H
 
@@ -52,6 +52,10 @@ typedef struct {
 void dms_aim_box(const float *lm, int w, int h, double box[4]);
 /* The score and its hint (dms/aim.py aim_score). */
 void dms_aim_score(const dms_aim_input_t *in, const dms_config_t *cfg, dms_aim_result_t *out);
+/* The placement (dms/aim.py aim_placement): the score without its light part - the lowest of frame, size, angle and
+ * roll - in *place, and which of them it is in *limit (0 frame, 1 size, 2 angle, 3 roll; the earlier on a tie); NaN and
+ * -1 with no face.  The front end's aim_place / aim_limit, the engine's aim watch. */
+void dms_aim_placement(const dms_aim_input_t *in, const dms_config_t *cfg, double *place, int *limit);
 
 #ifdef __cplusplus
 }

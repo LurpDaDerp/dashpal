@@ -96,6 +96,29 @@ class TripLog(unittest.TestCase):
             self.runs[key] = ([json.loads(x) for x in lines], summary, engine)
         return self.runs[key]
 
+    def test_features_csv_has_every_input_column(self):
+        """features.csv: the header is dms/features.py FIELDS and a row carries every one of them (replay_csv.py reads the
+        columns by name), the pupils' place and the camera's placement included."""
+        from dms.features import FIELDS, FrameInput
+        from tests.test_c_core_parity import INPUT_SCALARS, INPUT_TAIL, Input
+        L = self.L
+        L.trip_log_frame.argtypes = [ctypes.POINTER(Input)]
+        L.trip_log_host_reset(1)
+        L.trip_log_open(1, 5.0, None)
+        x = FrameInput(t=12.5, face=True, iris_x=0.031, iris_y=-0.0125, aim_place=0.4375, aim_limit=2.0, speed_kmh=48.0)
+        inp = Input()
+        inp.t, inp.face = x.t, 1
+        for n in INPUT_SCALARS + INPUT_TAIL + ["speed_kmh", "yaw_rate_dps", "local_min"]:
+            setattr(inp, n, getattr(x, n))
+        inp.sig[:] = [float(v) for v in x.sig]
+        L.trip_log_frame(ctypes.byref(inp))
+        header, row = L.trip_log_host_log(b"features.csv").decode().splitlines()[:2]
+        self.assertEqual(header.split(","), FIELDS)
+        values = dict(zip(FIELDS, row.split(",")))
+        self.assertEqual(len(row.split(",")), len(FIELDS))
+        for name in ("iris_x", "iris_y", "aim_place", "aim_limit", "speed_kmh"):
+            self.assertAlmostEqual(float(values[name]), getattr(x, name), places=4, msg=name)
+
     def test_drowsy_record(self):
         recs, _, engine = self.run_stream("drowsy_blinking_15fps")
         self.assertEqual(len(recs), len(engine))                                 # every engine event, one line each
