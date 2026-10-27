@@ -132,6 +132,7 @@ typedef struct {            /* CalibFrame */
     int calib_ok, straight, stationary, speed_known;
     double period;
     double lid;                /* lower-lid offset (mean of readable eyes, frontal) */
+    double iris_x, iris_y;     /* the pupils' place in the head's own frame (the eye-centred cue) */
 } dms_calib_frame_t;
 
 enum { DMS_HIST_CELLS = 16384, DMS_HIST_TAPS = 65, DMS_HIST_ROWS = 1024, DMS_CAP_POSE = 64, DMS_CAP_HEADS = 120 };
@@ -158,17 +159,17 @@ typedef struct {
     dms_ring_t motion_r;
     double motion[DMS_CAP_MOTION][6];
     double motion_t, bump_since;
-    /* Stage 1: (qual_s, yaw, pitch, head yaw, head pitch, EAR) */
+    /* Stage 1: (qual_s, yaw, pitch, head yaw, head pitch, EAR, iris x, iris y) */
     dms_ring_t samples_r;
-    double samples[DMS_CAP_STAGE1][6];
+    double samples[DMS_CAP_STAGE1][8];
     int samples_dirty;         /* the cached resting-head medians need recomputing */
     double samples_head_yaw, samples_head_pitch;
     double sample_t, last_check_qs;
     int low_conf_emitted;
     double last_ema_t;
-    /* re-anchoring window: (qual_s, yaw, pitch, head yaw, head pitch, EAR) while calibrated */
+    /* re-anchoring window: (qual_s, yaw, pitch, head yaw, head pitch, EAR, iris x, iris y) while calibrated */
     dms_ring_t win_r;
-    double win[DMS_CAP_STAGE1][6];
+    double win[DMS_CAP_STAGE1][8];
     double win_start_qs, last_recheck_qs;
     /* posture: (t, iod, box x, box y) of on-road frames at 2 Hz, the reference of the last anchor */
     dms_ring_t pose_r;
@@ -203,8 +204,11 @@ typedef struct {
     /* scratch of histogram_mode / medians (not state) */
     double scratch[DMS_CAP_STAGE1 > DMS_CAP_POST_GAP ? DMS_CAP_STAGE1 : DMS_CAP_POST_GAP];
     unsigned short hist[DMS_HIST_CELLS];
+    unsigned short hist_c[DMS_HIST_CELLS];   /* road_mode: the eyes-centred samples' counts */
     double col_tmp[DMS_HIST_ROWS];
     int idx_all[DMS_CAP_STAGE1], idx_cand[DMS_CAP_STAGE1], idx_sub[DMS_CAP_STAGE1];   /* sample subsets (scratch) */
+    int idx_eye[DMS_CAP_STAGE1];               /* road_mode: the eyes-centred subset ... */
+    unsigned char eye_flag[DMS_CAP_STAGE1];    /* ... and each sample's mark, by its position in the index list */
 } dms_calib_t;
 
 void dms_calib_reset(dms_calib_t *c, const dms_config_t *cfg);

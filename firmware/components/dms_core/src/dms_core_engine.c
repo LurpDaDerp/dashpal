@@ -522,7 +522,8 @@ int dms_core_step(dms_core_t *c, const dms_input_t *x, dms_output_t *out)
     for (int k = 0; k < DMS_SIGNATURE_LEN && sig_ok; ++k) sig_ok = isfinite(x->sig[k]);
     const dms_calib_frame_t cf = {t, dt, face, quality == DMS_Q_TRACKING, fresh, gy, gp, x->head_yaw, x->head_pitch, frontal,
                                   ear_read, x->mar, x->mouth_w, sig_ok ? x->sig : NULL, x->iod, x->box_x, x->box_y,
-                                  ctx->calib_ok, ctx->straight, ctx->stationary, ctx->speed_known, c->period, lid_read};
+                                  ctx->calib_ok, ctx->straight, ctx->stationary, ctx->speed_known, c->period, lid_read,
+                                  x->iris_x, x->iris_y};
     int n0 = ev->n;
     dms_calib_update(cs, cfg, &cf, ev);
     for (int i = n0; i < ev->n; ++i) {

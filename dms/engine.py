@@ -473,7 +473,7 @@ class DmsCore:
         sig = x.sig if x.face and all(math.isfinite(v) for v in x.sig) else None
         cf = CalibFrame(t, dt, face, quality == TRACKING, fresh, gy, gp, x.head_yaw, x.head_pitch, frontal, ear_read,
                         x.mar, x.mouth_w, sig, x.iod, x.box_x, x.box_y, ctx.calib_ok, ctx.straight, ctx.stationary,
-                        ctx.speed_known, self.period, lid_read)
+                        ctx.speed_known, self.period, lid_read, x.iris_x, x.iris_y)
         cev = self.calibration.update(cf)
         for e in cev:
             if e.type == EventType.DRIVER_CHANGE:

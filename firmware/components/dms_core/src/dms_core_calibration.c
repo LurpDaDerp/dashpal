@@ -28,9 +28,9 @@ typedef struct {
     int n;
 } mode_result_t;
 
-enum { S_QUAL = 0, S_YAW = 1, S_PITCH = 2, S_HYAW = 3, S_HPITCH = 4, S_EAR = 5 };
+enum { S_QUAL = 0, S_YAW = 1, S_PITCH = 2, S_HYAW = 3, S_HPITCH = 4, S_EAR = 5, S_IX = 6, S_IY = 7 };
 
-typedef double row6_t[6];
+typedef double row8_t[8];
 
 static void grid_dims(const dms_config_t *cfg, int *ny, int *npit, int *r)
 {
@@ -58,8 +58,32 @@ static int bin_of(const dms_config_t *cfg, double y, double p, int ny, int npit,
     return 1;
 }
 
-/* histogram_mode over rows[idx[0..n)] */
-static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, row6_t *rows, const int *idx, int n, mode_result_t *m)
+/* spread: a mode at (my, mp) - the share of rows[idx] within cluster_deg and the clamped percentile radius */
+static void spread(dms_calib_t *c, const dms_config_t *cfg, row8_t *rows, const int *idx, int n, double my, double mp,
+                   mode_result_t *m)
+{
+    int nd = 0;
+    for (int k = 0; k < n; ++k) {
+        const double *s = rows[idx[k]];
+        double d = sqrt(dms_py_sq(s[S_YAW] - my) + dms_py_sq(s[S_PITCH] - mp));
+        if (d <= C_.cluster_deg) c->scratch[nd++] = d;
+    }
+    double radius = C_.default_radius_deg;
+    if (nd) {
+        dms_sort(c->scratch, nd);
+        radius = dms_percentile(c->scratch, nd, C_.radius_percentile);
+    }
+    m->yaw = my;
+    m->pitch = mp;
+    m->fraction = (double)nd / n;
+    m->radius = dms_py_min(C_.radius_max_deg, dms_py_max(C_.radius_min_deg, radius));
+    m->n = n;
+}
+
+/* histogram_mode over rows[idx[0..n)]; cen (NULL: none) marks the eyes-centred ones by position k, which count weight in
+ * the grid (the others' counts plus weight x theirs) and in the refinement's weighted mean */
+static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, row8_t *rows, const int *idx, int n,
+                          const unsigned char *cen, double weight, mode_result_t *m)
 {
     int ny, npit, r;
     grid_dims(cfg, &ny, &npit, &r);
@@ -78,12 +102,16 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, row6_t *rows,
     int y0 = bx0 - r > 0 ? bx0 - r : 0, y1 = bx1 + r < ny - 1 ? bx1 + r : ny - 1;
     int p0 = by0 - r > 0 ? by0 - r : 0, p1 = by1 + r < npit - 1 ? by1 + r : npit - 1;
     int rws = p1 - p0 + 1, cols = y1 - y0 + 1;
-    unsigned short *h = c->hist;
+    unsigned short *h = c->hist, *hc = c->hist_c;
     memset(h, 0, (size_t)rws * cols * sizeof *h);
+    if (cen) memset(hc, 0, (size_t)rws * cols * sizeof *hc);
     for (int k = 0; k < n; ++k) {
         const double *s = rows[idx[k]];
         int bx, by;
-        if (bin_of(cfg, s[S_YAW], s[S_PITCH], ny, npit, &bx, &by)) h[(by - p0) * cols + (bx - y0)]++;
+        if (bin_of(cfg, s[S_YAW], s[S_PITCH], ny, npit, &bx, &by)) {
+            if (cen && cen[k]) hc[(by - p0) * cols + (bx - y0)]++;
+            else h[(by - p0) * cols + (bx - y0)]++;
+        }
     }
     double w[DMS_HIST_TAPS];
     for (int k = -r; k <= r; ++k) w[k + r] = exp(-0.5 * dms_py_sq(k * C_.bin_deg / C_.smooth_sigma_deg));
@@ -95,7 +123,10 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, row6_t *rows,
             double acc = 0.0;
             for (int k = -r; k <= r; ++k) {
                 int cc = col + k;
-                if (cc >= 0 && cc < cols) acc += w[k + r] * (double)h[row * cols + cc];
+                if (cc >= 0 && cc < cols) {
+                    const double cell = cen ? (double)h[row * cols + cc] + weight * (double)hc[row * cols + cc] : (double)h[row * cols + cc];
+                    acc += w[k + r] * cell;
+                }
             }
             tmp[row] = acc;
         }
@@ -115,34 +146,45 @@ static int histogram_mode(dms_calib_t *c, const dms_config_t *cfg, row6_t *rows,
     int row = (int)(best_flat / cols), col = (int)(best_flat % cols);
     double peak_y = C_.yaw_lo + ((double)(y0 + col) + 0.5) * C_.bin_deg;
     double peak_p = C_.pitch_lo + ((double)(p0 + row) + 0.5) * C_.bin_deg;
-    double sy = 0.0, sp = 0.0;
-    int n_in = 0;
+    double sy = 0.0, sp = 0.0, sw = 0.0;
     for (int k = 0; k < n; ++k) {
         const double *s = rows[idx[k]];
         double dy = s[S_YAW] - peak_y, dp = s[S_PITCH] - peak_p;
         if (dy * dy + dp * dp <= C_.refine_deg * C_.refine_deg) {
-            sy += s[S_YAW];
-            sp += s[S_PITCH];
-            n_in++;
+            const double wk = cen && cen[k] ? weight : 1.0;
+            sy += wk * s[S_YAW];
+            sp += wk * s[S_PITCH];
+            sw += wk;
         }
     }
-    double my = n_in ? sy / n_in : peak_y, mp = n_in ? sp / n_in : peak_p;
-    int nd = 0;
+    double my = sw > 0.0 ? sy / sw : peak_y, mp = sw > 0.0 ? sp / sw : peak_p;
+    spread(c, cfg, rows, idx, n, my, mp, m);
+    return 1;
+}
+
+/* Calibration.road_mode over rows[idx[0..n)]: the eyes-centred samples (the pupils near the population reference for the
+ * head pose) count eyes_weight; a confident mode of enough of them alone that lies more than eyes_agree_deg from that
+ * wins (*eyes = 1, its spread over all the rows).  eyes_weight 1 is the plain histogram_mode. */
+static int road_mode(dms_calib_t *c, const dms_config_t *cfg, row8_t *rows, const int *idx, int n, mode_result_t *m, int *eyes)
+{
+    *eyes = 0;
+    if (!(C_.eyes_weight > 1.0)) return histogram_mode(c, cfg, rows, idx, n, NULL, 1.0, m);
+    int ne = 0;
     for (int k = 0; k < n; ++k) {
         const double *s = rows[idx[k]];
-        double d = sqrt(dms_py_sq(s[S_YAW] - my) + dms_py_sq(s[S_PITCH] - mp));
-        if (d <= C_.cluster_deg) c->scratch[nd++] = d;
+        const int cen = isfinite(s[S_IX]) && isfinite(s[S_IY]) && isfinite(s[S_HYAW]) && isfinite(s[S_HPITCH]) &&
+                        fabs(s[S_IX] - (C_.eyes_ref_x + C_.eyes_ref_x_deg * s[S_HYAW])) <= C_.eyes_centred_x &&
+                        fabs(s[S_IY] - (C_.eyes_ref_y + C_.eyes_ref_y_deg * s[S_HPITCH])) <= C_.eyes_centred_y;
+        c->eye_flag[k] = (unsigned char)cen;
+        if (cen) c->idx_eye[ne++] = idx[k];
     }
-    double radius = C_.default_radius_deg;
-    if (nd) {
-        dms_sort(c->scratch, nd);
-        radius = dms_percentile(c->scratch, nd, C_.radius_percentile);
-    }
-    m->yaw = my;
-    m->pitch = mp;
-    m->fraction = (double)nd / n;
-    m->radius = dms_py_min(C_.radius_max_deg, dms_py_max(C_.radius_min_deg, radius));
-    m->n = n;
+    if (!histogram_mode(c, cfg, rows, idx, n, c->eye_flag, C_.eyes_weight, m)) return 0;
+    if (ne < C_.eyes_min_samples || ne < C_.eyes_min_share * n) return 1;
+    mode_result_t me;
+    if (!histogram_mode(c, cfg, rows, c->idx_eye, ne, NULL, 1.0, &me) || me.fraction < C_.confidence_fraction) return 1;
+    if (sqrt(dms_py_sq(me.yaw - m->yaw) + dms_py_sq(me.pitch - m->pitch)) <= C_.eyes_agree_deg) return 1;
+    spread(c, cfg, rows, idx, n, me.yaw, me.pitch, m);
+    *eyes = 1;
     return 1;
 }
 
@@ -156,7 +198,7 @@ static int ring_index(const dms_ring_t *r, int *idx)
 static int in_circle(const double *s, double y, double p, double r) { return dms_py_sq(s[S_YAW] - y) + dms_py_sq(s[S_PITCH] - p) <= r * r; }
 
 /* the median of column k over rows[idx] inside the circle (y, p, r); finite_only skips NaN values */
-static double median_in(dms_calib_t *c, row6_t *rows, const int *idx, int n, int k, double y, double p, double r, int finite_only,
+static double median_in(dms_calib_t *c, row8_t *rows, const int *idx, int n, int k, double y, double p, double r, int finite_only,
                         int *n_out)
 {
     int m = 0;
@@ -380,7 +422,8 @@ static int stable(dms_calib_t *c, const dms_config_t *cfg, const int *idx, int n
         int lo = part ? h : 0, cnt = part ? n - h : h;
         for (int k = 0; k < cnt; ++k) c->idx_sub[k] = idx[lo + k];
         mode_result_t p;
-        if (!histogram_mode(c, cfg, c->samples, c->idx_sub, cnt, &p)) return 0;
+        int e;
+        if (!road_mode(c, cfg, c->samples, c->idx_sub, cnt, &p, &e)) return 0;
         double dy = p.yaw - m->yaw, dp = p.pitch - m->pitch;
         if (dy * dy + dp * dp > C_.stable_deg * C_.stable_deg) return 0;
     }
@@ -398,7 +441,7 @@ static int candidates(dms_calib_t *c, const dms_config_t *cfg, mode_result_t *m)
     memcpy(c->idx_cand, c->idx_all, (size_t)n * sizeof(int));
     if (nu < 3 || nu < C_.plausible_share * n) return n;
     mode_result_t mu;
-    if (!histogram_mode(c, cfg, c->samples, c->idx_sub, nu, &mu)) return n;
+    if (!histogram_mode(c, cfg, c->samples, c->idx_sub, nu, NULL, 1.0, &mu)) return n;
     int n_em, n_eu, n_hm, n_hu;
     double ear_m = median_in(c, c->samples, c->idx_all, n, S_EAR, m->yaw, m->pitch, m->radius, 1, &n_em);
     double ear_u = median_in(c, c->samples, c->idx_sub, nu, S_EAR, mu.yaw, mu.pitch, mu.radius, 1, &n_eu);
@@ -431,15 +474,18 @@ static void check(dms_calib_t *c, const dms_config_t *cfg, double t, int force, 
     if ((c->qual_s < C_.provisional_min_s && !force) || c->samples_r.n < 3) return;
     mode_result_t m;
     int n = ring_index(&c->samples_r, c->idx_all);
-    if (!histogram_mode(c, cfg, c->samples, c->idx_all, n, &m)) return;
+    if (!histogram_mode(c, cfg, c->samples, c->idx_all, n, NULL, 1.0, &m)) return;
     int nc = candidates(c, cfg, &m);
+    int eyes;
+    if (!road_mode(c, cfg, c->samples, c->idx_cand, nc, &m, &eyes)) return;
     c->fraction = m.fraction;
     int passed = 0, weak = 0;
     if (c->qual_s >= C_.collect_s && m.fraction >= C_.confidence_fraction) {
         passed = 1;
     } else if (c->qual_s >= C_.min_collect_s) {
         int deadline = isfinite(c->face_t0) && t - c->face_t0 >= C_.ready_deadline_s;
-        if (m.fraction >= C_.early_fraction || (deadline && m.fraction >= C_.deadline_fraction)) {
+        /* an eyes-only mode that overrides the weighted one holds the early pass (the deadline still counts) */
+        if ((m.fraction >= C_.early_fraction && !eyes) || (deadline && m.fraction >= C_.deadline_fraction)) {
             passed = stable(c, cfg, c->idx_cand, nc, &m);
             weak = passed && m.fraction < C_.early_fraction;   /* the looser deadline share: tentative too */
         }
@@ -509,13 +555,15 @@ static void confirm(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlis
 {
     mode_result_t m;
     int n = ring_index(&c->samples_r, c->idx_all);
-    if (n < 3 || !histogram_mode(c, cfg, c->samples, c->idx_all, n, &m)) {
+    if (n < 3 || !histogram_mode(c, cfg, c->samples, c->idx_all, n, NULL, 1.0, &m)) {
         c->confirming = 0;
         dms_ring_clear(&c->samples_r);
         c->samples_dirty = 1;
         return;
     }
     int nc = candidates(c, cfg, &m);
+    int eyes;
+    if (!road_mode(c, cfg, c->samples, c->idx_cand, nc, &m, &eyes)) return;
     if (m.fraction < C_.confidence_fraction) {
         if (c->qual_s >= C_.max_collect_s) {
             c->confirming = 0;
@@ -590,7 +638,8 @@ static void recheck(dms_calib_t *c, const dms_config_t *cfg, double t, dms_evlis
     if (c->win_r.n < (int)C_.recentre_min_samples || c->qual_s - c->win_start_qs < min_s) return;
     mode_result_t m;
     int n = ring_index(&c->win_r, c->idx_all);
-    if (!histogram_mode(c, cfg, c->win, c->idx_all, n, &m) || m.fraction < C_.confidence_fraction) return;
+    int eyes;
+    if (!road_mode(c, cfg, c->win, c->idx_all, n, &m, &eyes) || m.fraction < C_.confidence_fraction) return;
     double dy = m.yaw - c->yaw, dp = m.pitch - c->pitch;
     double d = sqrt(dy * dy + dp * dp);
     if (c->tentative && d <= c->radius) c->tentative = 0;   /* a confident window confirms the tentative centre */
@@ -901,6 +950,8 @@ static void push_row(double *s, double qual_s, const dms_calib_frame_t *f)
     s[S_HYAW] = f->head_yaw;
     s[S_HPITCH] = f->head_pitch;
     s[S_EAR] = f->ear;
+    s[S_IX] = f->iris_x;
+    s[S_IY] = f->iris_y;
 }
 
 void dms_calib_update(dms_calib_t *c, const dms_config_t *cfg, const dms_calib_frame_t *f, dms_evlist_t *ev)

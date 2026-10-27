@@ -159,10 +159,14 @@ void dms_config_defaults(dms_config_t *cfg)
     cfg->calibration.change_box_shift = 0.15;
     cfg->calibration.change_signature = 4.0;
     cfg->calibration.signature_min_s = 8.0;
-    cfg->calibration.eyes_centred_x = 0.06;
+    cfg->calibration.eyes_ref_x = -0.0013;
+    cfg->calibration.eyes_ref_x_deg = -0.0056;
+    cfg->calibration.eyes_ref_y = -0.0943;
+    cfg->calibration.eyes_ref_y_deg = 0.009;
+    cfg->calibration.eyes_centred_x = 0.05;
     cfg->calibration.eyes_centred_y = 0.05;
-    cfg->calibration.eyes_min_samples = 10.0;
     cfg->calibration.eyes_weight = 2.0;
+    cfg->calibration.eyes_min_samples = 10.0;
     cfg->calibration.eyes_min_share = 0.25;
     cfg->calibration.eyes_agree_deg = 4.0;
     cfg->zone_learning.enabled = 1.0;
@@ -577,10 +581,14 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"calibration.change_box_shift", offsetof(dms_config_t, calibration.change_box_shift)},
     {"calibration.change_signature", offsetof(dms_config_t, calibration.change_signature)},
     {"calibration.signature_min_s", offsetof(dms_config_t, calibration.signature_min_s)},
+    {"calibration.eyes_ref_x", offsetof(dms_config_t, calibration.eyes_ref_x)},
+    {"calibration.eyes_ref_x_deg", offsetof(dms_config_t, calibration.eyes_ref_x_deg)},
+    {"calibration.eyes_ref_y", offsetof(dms_config_t, calibration.eyes_ref_y)},
+    {"calibration.eyes_ref_y_deg", offsetof(dms_config_t, calibration.eyes_ref_y_deg)},
     {"calibration.eyes_centred_x", offsetof(dms_config_t, calibration.eyes_centred_x)},
     {"calibration.eyes_centred_y", offsetof(dms_config_t, calibration.eyes_centred_y)},
-    {"calibration.eyes_min_samples", offsetof(dms_config_t, calibration.eyes_min_samples)},
     {"calibration.eyes_weight", offsetof(dms_config_t, calibration.eyes_weight)},
+    {"calibration.eyes_min_samples", offsetof(dms_config_t, calibration.eyes_min_samples)},
     {"calibration.eyes_min_share", offsetof(dms_config_t, calibration.eyes_min_share)},
     {"calibration.eyes_agree_deg", offsetof(dms_config_t, calibration.eyes_agree_deg)},
     {"zone_learning.enabled", offsetof(dms_config_t, zone_learning.enabled)},
@@ -789,7 +797,7 @@ const dms_config_key_t DMS_CONFIG_KEYS[] = {
     {"aim.watch_raise_s", offsetof(dms_config_t, aim.watch_raise_s)},
     {"aim.watch_clear_s", offsetof(dms_config_t, aim.watch_clear_s)},
 };
-const int DMS_CONFIG_KEY_COUNT = 364;
+const int DMS_CONFIG_KEY_COUNT = 368;
 
 int dms_config_set(dms_config_t *cfg, const char *dotted_key, double value)
 {

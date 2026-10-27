@@ -198,10 +198,14 @@ typedef struct {
         double change_box_shift;
         double change_signature;
         double signature_min_s;
+        double eyes_ref_x;
+        double eyes_ref_x_deg;
+        double eyes_ref_y;
+        double eyes_ref_y_deg;
         double eyes_centred_x;
         double eyes_centred_y;
-        double eyes_min_samples;
         double eyes_weight;
+        double eyes_min_samples;
         double eyes_min_share;
         double eyes_agree_deg;
     } calibration;

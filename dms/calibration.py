@@ -98,16 +98,20 @@ class ModeResult:
     n: int
 
 
-def histogram_mode(yaws: list[float], pitches: list[float], cfg: DmsConfig) -> ModeResult | None:
+def histogram_mode(yaws: list[float], pitches: list[float], cfg: DmsConfig, centred: list[bool] | None = None,
+                   weight: float = 1.0) -> ModeResult | None:
+    """The smoothed 2-D histogram's peak, refined to the mean within refine_deg.  ``centred`` marks eyes-centred samples,
+    which count ``weight`` (the others 1) in the histogram - a grid of the other samples plus ``weight`` times a grid of
+    the centred ones - and in the refinement's weighted mean.  The fraction and the radius are sample counts."""
     c = cfg.calibration
     ny = int(math.floor((c.yaw_hi - c.yaw_lo) / c.bin_deg + 0.5))
     npit = int(math.floor((c.pitch_hi - c.pitch_lo) / c.bin_deg + 0.5))
-    bins: list[tuple[int, int]] = []
-    for y, p in zip(yaws, pitches):
+    bins: list[tuple[int, int, bool]] = []
+    for k, (y, p) in enumerate(zip(yaws, pitches)):
         bx = int(math.floor((y - c.yaw_lo) / c.bin_deg))
         by = int(math.floor((p - c.pitch_lo) / c.bin_deg))
         if 0 <= bx < ny and 0 <= by < npit:
-            bins.append((by, bx))
+            bins.append((by, bx, centred is not None and centred[k]))
     if not bins:
         return None
     r = int(math.ceil(3.0 * c.smooth_sigma_deg / c.bin_deg))
@@ -116,8 +120,14 @@ def histogram_mode(yaws: list[float], pitches: list[float], cfg: DmsConfig) -> M
     p0 = max(0, min(b[0] for b in bins) - r)
     p1 = min(npit - 1, max(b[0] for b in bins) + r)
     h = np.zeros((p1 - p0 + 1, y1 - y0 + 1))
-    for by, bx in bins:
-        h[by - p0, bx - y0] += 1.0
+    hc = np.zeros_like(h)
+    for by, bx, cen in bins:
+        if cen:
+            hc[by - p0, bx - y0] += 1.0
+        else:
+            h[by - p0, bx - y0] += 1.0
+    if centred is not None:
+        h = h + weight * hc
     w = [math.exp(-0.5 * (k * c.bin_deg / c.smooth_sigma_deg) ** 2) for k in range(-r, r + 1)]
     rows, cols = h.shape
     tmp = np.zeros_like(h)
@@ -138,21 +148,27 @@ def histogram_mode(yaws: list[float], pitches: list[float], cfg: DmsConfig) -> M
     row, col = divmod(flat, cols)
     peak_y = c.yaw_lo + (y0 + col + 0.5) * c.bin_deg
     peak_p = c.pitch_lo + (p0 + row + 0.5) * c.bin_deg
-    # refine: the sample mean within refine_deg, re-centred REFINE_ITER times (a mean shift: the truncated
+    # refine: the (weighted) sample mean within refine_deg, re-centred REFINE_ITER times (a mean shift: the truncated
     # mean of a short collection no longer leans toward a peak bin that sits off the cluster's centre)
     my, mp = peak_y, peak_p
     for _ in range(REFINE_ITER):
-        sy = sp = 0.0
-        m = 0
-        for y, p in zip(yaws, pitches):
+        sy = sp = sw = 0.0
+        for k, (y, p) in enumerate(zip(yaws, pitches)):
             dy, dp = y - my, p - mp
             if dy * dy + dp * dp <= c.refine_deg * c.refine_deg:
-                sy += y
-                sp += p
-                m += 1
-        if not m:
+                wk = weight if centred is not None and centred[k] else 1.0
+                sy += wk * y
+                sp += wk * p
+                sw += wk
+        if not sw > 0.0:
             break
-        my, mp = sy / m, sp / m
+        my, mp = sy / sw, sp / sw
+    return spread(yaws, pitches, my, mp, cfg)
+
+
+def spread(yaws: list[float], pitches: list[float], my: float, mp: float, cfg: DmsConfig) -> ModeResult:
+    """A mode at (my, mp): the share of the samples within cluster_deg and the clamped radius_percentile of their distances."""
+    c = cfg.calibration
     dists: list[float] = []
     for y, p in zip(yaws, pitches):
         d = math.sqrt((y - my) ** 2 + (p - mp) ** 2)
@@ -163,6 +179,43 @@ def histogram_mode(yaws: list[float], pitches: list[float], cfg: DmsConfig) -> M
     radius = percentile(sorted(dists), c.radius_percentile) if dists else c.default_radius_deg
     radius = min(c.radius_max_deg, max(c.radius_min_deg, radius))
     return ModeResult(my, mp, frac, radius, n)
+
+
+def eyes_centred(samples: list, cfg: DmsConfig) -> list[bool]:
+    """Each sample's eye-centred mark: its pupils (iris x / y, sample [6] / [7]) within eyes_centred_x / _y of the
+    population reference for its head pose (head yaw / pitch, sample [3] / [4])."""
+    c = cfg.calibration
+    out = []
+    for x in samples:
+        ix, iy, hy, hp = x[6], x[7], x[3], x[4]
+        out.append(math.isfinite(ix) and math.isfinite(iy) and math.isfinite(hy) and math.isfinite(hp)
+                   and abs(ix - (c.eyes_ref_x + c.eyes_ref_x_deg * hy)) <= c.eyes_centred_x
+                   and abs(iy - (c.eyes_ref_y + c.eyes_ref_y_deg * hp)) <= c.eyes_centred_y)
+    return out
+
+
+def road_mode(samples: list, cfg: DmsConfig) -> tuple[ModeResult | None, bool]:
+    """The road centre's mode of ``samples`` with the eye-centred cue: the eyes-centred samples count eyes_weight in the
+    histogram; when enough of them (eyes_min_samples and eyes_min_share) have a confident mode of their own
+    (confidence_fraction) more than eyes_agree_deg from that, it wins (``eyes_override``; its fraction and radius over
+    all the samples).  eyes_weight 1, or no pupils read, is the plain histogram_mode."""
+    c = cfg.calibration
+    yaws, pitches = [x[1] for x in samples], [x[2] for x in samples]
+    if not c.eyes_weight > 1.0:
+        return histogram_mode(yaws, pitches, cfg), False
+    cen = eyes_centred(samples, cfg)
+    m = histogram_mode(yaws, pitches, cfg, cen, c.eyes_weight)
+    if m is None:
+        return None, False
+    sub = [x for x, k in zip(samples, cen) if k]
+    if len(sub) < c.eyes_min_samples or len(sub) < c.eyes_min_share * len(samples):
+        return m, False
+    me = histogram_mode([x[1] for x in sub], [x[2] for x in sub], cfg)
+    if me is None or me.fraction < c.confidence_fraction:
+        return m, False
+    if math.sqrt((me.yaw - m.yaw) ** 2 + (me.pitch - m.pitch) ** 2) <= c.eyes_agree_deg:
+        return m, False
+    return spread(yaws, pitches, me.yaw, me.pitch, cfg), True
 
 
 @dataclass
@@ -192,6 +245,8 @@ class CalibFrame:
     speed_known: bool = False
     period: float = 0.0              # typical frame period
     lid: float = math.nan            # lower-lid offset (mean of readable eyes, frontal)
+    iris_x: float = math.nan         # the pupils' place in the head's own frame (FrameInput.iris_x / iris_y): the eye cue
+    iris_y: float = math.nan
 
 
 @dataclass
@@ -283,7 +338,7 @@ class Calibration:
         self.bump_since = math.nan
 
     def _restart_stage1(self) -> None:
-        self.samples: list[tuple] = []   # (qual_s, yaw, pitch, head yaw, head pitch, EAR)
+        self.samples: list[tuple] = []   # (qual_s, yaw, pitch, head yaw, head pitch, EAR, iris x, iris y)
         self.confirming = False
         self.state.qual_s = 0.0
         self.sample_t = math.nan
@@ -295,7 +350,7 @@ class Calibration:
     def _reset_anchor(self) -> None:
         """Re-anchoring window and posture reference (fresh after every (re-)calibration)."""
 
-        self.win: list[tuple[float, float, float, float, float]] = []   # (qual_s, yaw, pitch, head yaw, head pitch)
+        self.win: list[tuple] = []       # (qual_s, yaw, pitch, head yaw, head pitch, EAR, iris x, iris y)
         self.win_start_qs = self.state.qual_s
         self.last_recheck_qs = self.state.qual_s
         self.pose: list[tuple[float, float, float, float]] = []   # (t, iod, box x, box y)
@@ -417,13 +472,15 @@ class Calibration:
             if not math.isfinite(self.sample_t) or f.t - self.sample_t >= c.sample_interval_s:
                 self.sample_t = f.t
                 if s.status != CALIBRATED or self.confirming:
-                    self.samples.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch, f.ear))
+                    self.samples.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch, f.ear, f.iris_x,
+                                         f.iris_y))
                     while self.samples and (self.samples[0][0] < s.qual_s - c.max_collect_s or len(self.samples) > STAGE1_CAP):
                         del self.samples[0]
                 if s.status == CALIBRATED:
                     self._ema(f)
                     if f.straight:
-                        self.win.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch, f.ear))
+                        self.win.append((s.qual_s, f.gaze_yaw, f.gaze_pitch, f.head_yaw, f.head_pitch, f.ear, f.iris_x,
+                                         f.iris_y))
                         while self.win and ((self.win[0][0] < s.qual_s - c.recentre_window_s and len(self.win) > c.recentre_min_samples)
                                             or len(self.win) > STAGE1_CAP):
                             del self.win[0]
@@ -459,7 +516,8 @@ class Calibration:
         m = histogram_mode([x[1] for x in self.samples], [x[2] for x in self.samples], self.cfg)
         if m is None:
             return []
-        cand, m = self._candidates(self.samples, m)
+        cand, _ = self._candidates(self.samples, m)
+        m, eyes = road_mode(cand, self.cfg)
         s.fraction = m.fraction
         events: list[Event] = []
         # readiness: a confident mode that is stable over the collection (the driver may look away, at
@@ -470,7 +528,8 @@ class Calibration:
             passed = True
         elif s.qual_s >= c.min_collect_s:
             deadline = math.isfinite(self.face_t0) and t - self.face_t0 >= c.ready_deadline_s
-            if m.fraction >= c.early_fraction or (deadline and m.fraction >= c.deadline_fraction):
+            # an eyes-only mode that overrides the weighted one holds the early pass (the deadline still counts)
+            if (m.fraction >= c.early_fraction and not eyes) or (deadline and m.fraction >= c.deadline_fraction):
                 passed = self._stable(cand, m)
                 # a pass on the looser deadline share is tentative too (conservative until confirmed)
                 weak = passed and m.fraction < c.early_fraction
@@ -545,7 +604,8 @@ class Calibration:
         if m is None:
             self.confirming, self.samples = False, []
             return []
-        cand, m = self._candidates(self.samples, m)
+        cand, _ = self._candidates(self.samples, m)
+        m, _ = road_mode(cand, self.cfg)
         if m.fraction < c.confidence_fraction:
             if s.qual_s >= c.max_collect_s:
                 self.confirming, self.samples = False, []
@@ -579,7 +639,7 @@ class Calibration:
         if h < 3 or len(samples) - h < 3:
             return False
         for part in (samples[:h], samples[h:]):
-            p = histogram_mode([x[1] for x in part], [x[2] for x in part], self.cfg)
+            p, _ = road_mode(part, self.cfg)
             if p is None:
                 return False
             dy, dp = p.yaw - m.yaw, p.pitch - m.pitch
@@ -652,7 +712,7 @@ class Calibration:
         min_s = c.bump_relock_s if relock else c.recentre_min_s
         if len(self.win) < c.recentre_min_samples or s.qual_s - self.win_start_qs < min_s:
             return []
-        m = histogram_mode([x[1] for x in self.win], [x[2] for x in self.win], self.cfg)
+        m, _ = road_mode(self.win, self.cfg)
         if m is None or m.fraction < c.confidence_fraction:
             return []
         dy, dp = m.yaw - s.yaw, m.pitch - s.pitch

@@ -52,6 +52,11 @@ class Driver:
         self.pitch_gain = pitch_gain
         self.lid_base = lid_base
         self.closed_p = None     # an eye-closure probability model: callable(openness, eye-in-head pitch) -> p
+        # the pupils' place in the head's own frame (FrameInput.iris_x / iris_y): None = not read (NaN); else this many eye
+        # widths per degree of eye-in-head rotation, on the population reference of the head pose (calibration.eyes_ref_*),
+        # with iris_noise eye widths of noise (no random draw at 0, so a stream's other values stay the same)
+        self.iris_gain = None
+        self.iris_noise = 0.012
 
     # ------------------------------------------------------------------ one frame
     def frame(self, yaw_p: float = 0.0, pitch: float = 0.0, head=None, openness: float = 1.0, mar=None, mouth_w=None,
@@ -89,6 +94,14 @@ class Driver:
             x.lower_lid_l = lid + self.rng.gauss(0.0, 0.002)
             if self.closed_p is not None:
                 x.closed_p_r = x.closed_p_l = self.closed_p(openness, ip)
+            if self.iris_gain is not None:
+                c = self.cfg.calibration
+                ey = (gy - hy) / self.sign                 # eye-in-head yaw, image sense (+ = toward image right)
+                x.iris_x = c.eyes_ref_x + c.eyes_ref_x_deg * x.head_yaw + self.iris_gain * ey
+                x.iris_y = c.eyes_ref_y + c.eyes_ref_y_deg * x.head_pitch - self.iris_gain * (gp - hp)
+                if self.iris_noise > 0.0:
+                    x.iris_x += self.rng.gauss(0.0, self.iris_noise)
+                    x.iris_y += self.rng.gauss(0.0, self.iris_noise)
         self.frames.append(x)
         self.t += 1.0 / self.fps
         return x

@@ -476,6 +476,51 @@ def build_calib_phone_start(fps: float = 15.0) -> Stream:
     return _stream(d)
 
 
+def build_eyes_screen(screen_s: float = 6.5, road_s: float = 3.5, fps: float = 10.0, cfg: DmsConfig | None = None,
+                      target: tuple[float, float] = (15.0, -8.0)) -> Stream:
+    """A driver who keeps looking at a screen beside the road (``target``, driver-relative deg) with the eyes alone (the
+    head stays on the road), most of the time: the gaze mode is the screen, the eyes are centred only on the road (the
+    eye-centred road mode)."""
+    d = Driver(cfg=cfg, fps=fps, seed=91)
+    d.iris_gain = 0.007
+    for _ in range(14):
+        d.glance(target[0], target[1], screen_s, head_share=0.0)
+        d.road(road_s)
+    return _stream(d, cfg)
+
+
+def build_eyes_all_centred(fps: float = 15.0) -> Stream:
+    """build_calib_phone_start with every pupil exactly at the head-pose reference: every sample eyes-centred, so the
+    eye-centred road mode equals the plain one (the phone guard as without pupils)."""
+    s = build_calib_phone_start(fps)
+    cfg = DmsConfig()
+    c = cfg.calibration
+    for x in s.frames:
+        if x.face:
+            x.iris_x = c.eyes_ref_x + c.eyes_ref_x_deg * x.head_yaw
+            x.iris_y = c.eyes_ref_y + c.eyes_ref_y_deg * x.head_pitch
+    return s
+
+
+def build_eyes_gaps(fps: float = 10.0) -> Stream:
+    """Pupils read with more noise and lost on every 7th frame (NaN), a mirror and a screen glance with the eyes, then
+    the forward gaze shifting 4 deg for good: the eye-centred mode through Stage 1, the confirmation and re-anchoring."""
+    d = Driver(fps=fps, seed=92)
+    d.iris_gain = 0.007
+    d.iris_noise = 0.03
+    d.road(30)
+    d.glance(-35, 0, 2.0, head_share=0.3)
+    d.road(20)
+    d.glance(12, -10, 3.0, head_share=0.0)
+    d.road(30)
+    _recentre(d, 4.0)
+    d.road(150)
+    for k, x in enumerate(d.frames):
+        if k % 7 == 0:
+            x.iris_x = x.iris_y = math.nan
+    return _stream(d)
+
+
 def build_calib_side_start(fps: float = 15.0) -> Stream:
     """A long look to the side at a junction right at the start (18 s), then driving."""
     d = Driver(fps=fps, seed=83)
@@ -2011,6 +2056,10 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("posture_shift_1fps", build_posture_shift(fps=1.0)),
         ("posture_large", build_posture_large()),
         ("posture_not_drift", build_posture_not_drift()),
+        ("eyes_screen", build_eyes_screen()),
+        ("eyes_override", build_eyes_screen(screen_s=7.0, road_s=3.0, target=(9.0, -3.0))),
+        ("eyes_all_centred", build_eyes_all_centred()),
+        ("eyes_gaps", build_eyes_gaps()),
     ]
     for args in ((30, -25, 3.49), (30, -25, 3.51), (-45, 0, 4.99), (-45, 0, 5.01), (0, -40, 2.79), (0, -40, 2.81)):
         out.append((f"glance{args}", build_glance(*args)))
