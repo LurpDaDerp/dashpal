@@ -58,7 +58,7 @@ U32 = ctypes.c_uint32
 
 # sound_t (alerts.h)
 (NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
- DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED) = range(21)
+ DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED, VIEW) = range(22)
 # alert_category_t (alert_sounds.h)
 CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE, CAT_SYSTEM = range(6)
 
@@ -90,7 +90,7 @@ class ToneNote(ctypes.Structure):
     _fields_ = [("f0", ctypes.c_uint16), ("f1", ctypes.c_uint16), ("ms", ctypes.c_uint16)]
 
 
-SOUND_COUNT = 21
+SOUND_COUNT = 22
 TONE_MIN_HZ, TONE_MAX_HZ = 800, 4200            # buzzer_tones.h
 WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
 
@@ -154,6 +154,7 @@ class FwPure(unittest.TestCase):
         expected = {CHIME: [(True, 150)], SYSTEM: [(True, 400)], TAG_ACK: [(True, 40), (False, 80), (True, 40)],
                     BOOT: [(True, 60)],                                                  # one short blip: monitoring started
                     PAIRED: [(True, 150), (False, 80), (True, 150), (False, 80), (True, 300)],
+                    VIEW: [(True, 80), (False, 120), (True, 80)],                        # a paired phone opened the camera view
                     IDENTIFY: ([(True, 60), (False, 40)] * 3 + [(True, 60), (False, 500)]) * 3 + [(True, 60), (False, 40)] * 3 + [(True, 60)]}
         self.assertEqual(sum(d for _, d in expected[IDENTIFY]), 2940)                    # ~3 s
         for sound, rhythm in expected.items():
@@ -260,7 +261,7 @@ class FwPure(unittest.TestCase):
             self.assertEqual(cat[name], CAT_DISTRACTION, name)
         for name in ("MICROSLEEP", "SLEEP", "UNRESPONSIVE", "FATIGUE_DROWSY", "FATIGUE_SEVERE", "FATIGUE_EARLY", "YAWN", "HEAD_NOD"):
             self.assertEqual(cat[name], CAT_DROWSY, name)
-        for name in ("FACE_LOST", "MONITORING_LIMITED"):
+        for name in ("FACE_LOST", "MONITORING_LIMITED", "CAMERA_AIM"):   # the camera cannot see the driver (well)
             self.assertEqual(cat[name], CAT_NO_FACE, name)
         self.assertEqual(cat["PHONE_PATTERN"], CAT_UNSAFE)
         self.assertEqual(cat["PHONE_HANDHELD"], CAT_UNSAFE)
@@ -432,7 +433,7 @@ class FwPure(unittest.TestCase):
     def test_passive_keeps_the_active_timing(self):
         """Pitch on top of the owner's rhythms: the on/off envelope of the tones IS the active buzzer's."""
         for sound in (CHIME, WARNING, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
-                      DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, IDENTIFY, PAIRED):
+                      DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, IDENTIFY, PAIRED, VIEW):
             with self.subTest(sound=sound):
                 loop = bool(self.lib.alerts_sound_is_continuous(sound))
                 ms = 20_000 if loop else self.lib.buzzer_pattern_ms(sound) + 500
@@ -492,7 +493,7 @@ class FwPure(unittest.TestCase):
         self.assertLess(mean[DROWSY], np.mean(self.centres(DROWSY_CRITICAL, 3)))
         # every kind of alert has its own pitch contour
         kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM, IDENTIFY,
-                 PAIRED)
+                 PAIRED, VIEW)
         contours = [tuple(self.notes(s)) for s in kinds]
         self.assertEqual(len(set(contours)), len(kinds))
 
@@ -702,7 +703,7 @@ class BluetoothSounds(unittest.TestCase):
     def test_identify_lasts_about_3s(self):
         self.assertTrue(2800 <= self.lib.buzzer_pattern_ms(IDENTIFY) <= 3500, self.lib.buzzer_pattern_ms(IDENTIFY))
         self.assertLess(self.lib.buzzer_pattern_ms(PAIRED), 1000)
-        for s in (IDENTIFY, PAIRED, BOOT):
+        for s in (IDENTIFY, PAIRED, BOOT, VIEW):
             self.assertFalse(self.lib.alerts_sound_is_continuous(s))
 
     def step(self, st, t, sound, chime=0, events=()):

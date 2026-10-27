@@ -120,9 +120,8 @@ def lbw_inputs(session: Session, speed_kmh: float = float("nan")) -> list[FrameI
     return xs
 
 
-def lbw_input_cache(dense_path: Path = LBW_DENSE, fixture_path: Path = LBW_FIXTURE) -> dict[str, tuple[str, list[FrameInput]]]:
-    """``{session: (subject, inputs)}`` for all LBW sessions, cached as rows in ``tests/data``
-    (feature extraction over 121,805 frames takes a few minutes)."""
+def lbw_cache_path(dense_path: Path = LBW_DENSE, fixture_path: Path = LBW_FIXTURE) -> Path:
+    """The LBW input cache's file: keyed by the data files and the feature code (features.py and what it computes with)."""
 
     import hashlib
 
@@ -135,7 +134,14 @@ def lbw_input_cache(dense_path: Path = LBW_DENSE, fixture_path: Path = LBW_FIXTU
         h.update(str(Path(part).stat().st_size).encode())
         if part.suffix == ".py":
             h.update(Path(part).read_bytes())
-    cache = DATA / f"lbw_inputs_{h.hexdigest()[:10]}.npz"
+    return DATA / f"lbw_inputs_{h.hexdigest()[:10]}.npz"
+
+
+def lbw_input_cache(dense_path: Path = LBW_DENSE, fixture_path: Path = LBW_FIXTURE) -> dict[str, tuple[str, list[FrameInput]]]:
+    """``{session: (subject, inputs)}`` for all LBW sessions, cached as rows in ``tests/data``
+    (feature extraction over 121,805 frames takes a few minutes)."""
+
+    cache = lbw_cache_path(dense_path, fixture_path)
     if cache.is_file():
         with np.load(cache, allow_pickle=False) as z:
             rows, sids, subs = z["rows"], z["session_ids"].astype(str), z["subject_ids"].astype(str)

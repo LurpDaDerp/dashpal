@@ -362,6 +362,9 @@ void serial_io_print_frame(const dms_output_t *o, const dms_config_t *cfg, const
     j_str(&b, "],\"speed\":["); j_num(&b, o->speed_kmh, 1); j_str(&b, ","); j_int(&b, o->speed_known);
     j_str(&b, "],\"sensor_mode\":\"camera_only\",\"sound\":\""); j_str(&b, DMS_SOUND_NAMES[(unsigned)o->sound < (unsigned)DMS_SOUND_COUNT ? o->sound : 0]);
     j_str(&b, "\",\"crit\":"); j_int(&b, o->critical_level);
+    j_str(&b, ",\"iris\":["); j_num(&b, x->iris_x, 3); j_str(&b, ","); j_num(&b, x->iris_y, 3);
+    j_str(&b, "],\"aim\":["); j_int(&b, o->aim_state); j_str(&b, ","); j_int(&b, x->aim_needed); j_str(&b, ","); j_num(&b, x->aim_place, 2);
+    j_str(&b, "]");
     j_str(&b, ",\"temp\":"); j_num(&b, x->temp_c, 1);
     j_str(&b, "}");
     *b.p++ = '\n';

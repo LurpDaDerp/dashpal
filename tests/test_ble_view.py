@@ -321,8 +321,8 @@ class HoldEnds(unittest.TestCase):
         c.rx(1, "COMMAND", op=8, arg=0)
         self.assertEqual(setup_frames(c, m), ["VIEW_STATE", "SETUP_RESULT"])
         self.assertEqual((c.last_view(), c.on()), ((0, HOLD_ENDED), False))
-        c.aim(START)                                                          # committed: no more pictures
-        self.assertEqual(c.last_view(), (0, NOT_ALLOWED))
+        c.aim(START)                                                          # committed: a paired phone, it may re-aim
+        self.assertEqual((c.last_view(), c.did("VIEW")[-1]), ((1, OK), ("VIEW", 1, 2)))
 
     def test_cancel_stops_it(self):
         c = started()
@@ -414,6 +414,127 @@ class Budget(unittest.TestCase):                                         # item 
         c.aim(START)
         self.assertEqual(c.views()[-1][:2], (1, OK))
         self.assertIn(c.views()[-1][2], (99, 100))
+
+
+class PairedCam(Cam):
+    """The link core with a view buffer and phone 2 paired before (no setup hold, no window): MTU 247, its STATE fresh."""
+
+    def __init__(self, mtu: int = 247, state: bool = True):   # pylint: disable=super-init-not-called
+        Dashcam.__init__(self, bonds=1, hooks=True)
+        vlib()
+        self.buf = ctypes.create_string_buffer(MAX_JPEG)
+        self.L.ble_link_set_view_buffer(self.mem, self.buf, MAX_JPEG)
+        self.V = self.L.ble_link_view(self.mem)
+        self.records = []
+        self.vblock = False
+        self.at(1000)
+        self.connect(2, resume=0)
+        self.mtu(2, mtu)
+        if state:
+            self.state(2, flags=0)
+
+
+def re_aiming(**kw) -> PairedCam:
+    c = PairedCam(**kw)
+    c.aim(START, conn=2)
+    assert c.last_view(2) == (1, OK), c.views(2)
+    return c
+
+
+class ReAim(unittest.TestCase):
+    """A paired phone's re-aim: the same picture outside setup, while no setup hold lasts (BLE_DO_VIEW arg 2: the device
+    plays the camera-view sound), with the same gates but the hold's own."""
+
+    def test_a_paired_phone_starts_it_outside_setup(self):
+        c = re_aiming()
+        self.assertTrue(c.on())
+        self.assertEqual(c.did("VIEW"), [("VIEW", 2, 2)])                   # a re-aim stream: arg 2
+        self.assertEqual(c.views(2)[-1][2], 600)                             # left_s: the aiming budget alone
+        c.aim(START, conn=2)                                                 # still on
+        self.assertEqual((c.last_view(2), len(c.did("VIEW"))), ((1, OK), 1))
+        c.aim(STOP, conn=2)
+        self.assertEqual((c.last_view(2), c.on()), ((0, OK), False))
+        self.assertEqual(c.did("VIEW")[-1], ("VIEW", 2, 0))
+
+    def test_query_never_starts(self):
+        c = PairedCam()
+        c.aim(QUERY, conn=2)
+        self.assertEqual((c.last_view(2), c.on(), c.did("VIEW")), ((1, OK), False, []))
+
+    def test_the_gates(self):
+        cases = []
+        c = PairedCam(mtu=99)
+        c.aim(START, conn=2)
+        cases.append((c.last_view(2), (0, MTU)))
+        c = PairedCam(state=False)
+        c.aim(START, conn=2)
+        cases.append((c.last_view(2), (0, NO_STATE)))
+        c = PairedCam()
+        c.state(2, flags=DRIVE)
+        c.aim(START, conn=2)
+        cases.append((c.last_view(2), (0, R_DRIVE)))
+        c = PairedCam()
+        c.state(2, flags=SPEED_VALID, speed=139)
+        c.aim(START, conn=2)
+        cases.append((c.last_view(2), (0, MOVING)))
+        c = PairedCam()
+        c.device(usb=1)
+        c.aim(START, conn=2)
+        cases.append((c.last_view(2), (0, BUSY)))
+        c = PairedCam()
+        c.device(camera=0)
+        c.aim(START, conn=2)
+        cases.append((c.last_view(2), (0, CAMERA)))
+        for got, want in cases:
+            self.assertEqual(got, want)
+
+    def test_drive_moving_and_keepalive_stop_it(self):
+        c = re_aiming()
+        c.connect(3, resume=0)                                               # another phone reports a drive
+        c.state(3, flags=DRIVE)
+        self.assertEqual((c.on(), c.last_view(2)), (False, (0, R_DRIVE)))
+        c = re_aiming()
+        c.state(2, flags=SPEED_VALID, speed=200)
+        self.assertEqual((c.on(), c.last_view(2)), (False, (0, MOVING)))
+        c = re_aiming()
+        c.at(c.t + FRESH_MS)
+        self.assertEqual((c.on(), c.last_view(2)), (False, (0, NO_STATE)))
+
+    def test_a_setup_hold_stops_it_and_refuses_it(self):
+        c = re_aiming()
+        c.open_window(WSRC_BUTTON)                                          # 5 presses, then a new phone sets up
+        c.held(1)
+        c.at(c.t + 50)                                                       # the next link tick
+        self.assertEqual((c.on(), c.last_view(2)), (False, (0, NOT_ALLOWED)))
+        self.assertEqual(c.did("VIEW")[-1], ("VIEW", 2, 0))
+        c.aim(START, conn=2)
+        self.assertEqual(c.last_view(2), (0, NOT_ALLOWED))
+
+    def test_the_link_gone_stops_it_silently(self):
+        c = re_aiming()
+        m = c.mark()
+        c.disconnect(2)
+        self.assertFalse(c.on())
+        self.assertEqual([n for n, f in c.since(m) if n == "VIEW_STATE"], [])
+        self.assertEqual(c.did("VIEW")[-1], ("VIEW", 2, 0))
+
+    def test_the_setup_phone_may_re_aim_after_its_commit_on_the_same_budget(self):
+        c = started()
+        c.keep(c.t + 200_000)
+        c.rx(1, "COMMAND", op=8, arg=0)                                      # the setup commits: its stream ends ...
+        self.assertEqual((c.last_view(), c.on()), ((0, HOLD_ENDED), False))
+        c.state(1, flags=0)
+        c.aim(START)                                                         # ... and the paired phone re-aims
+        self.assertEqual(c.last_view(), (1, OK))
+        self.assertEqual(c.did("VIEW")[-1], ("VIEW", 1, 2))
+        self.assertIn(c.views()[-1][2], (399, 400))                         # the budget is shared
+
+    def test_the_budget_runs_out(self):
+        c = re_aiming()
+        c.keep(c.t + 600_000, conn=2)
+        self.assertEqual((c.on(), c.last_view(2)), (False, (0, BUDGET)))
+        c.aim(START, conn=2)
+        self.assertEqual(c.views(2)[-1], (0, BUDGET, 0))
 
 
 class Images(unittest.TestCase):

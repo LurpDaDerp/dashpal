@@ -199,7 +199,7 @@ class Boot(Base):
         s.send("C 1")
         i = s.info(1)
         self.assertEqual((i["proto_min"], i["proto_max"], i["fw"], i["mac"], i["peer_bonded"], i["bond_count"], i["flags"]),
-                         (3, 3, (3, 5), MAC, 0, 1, 0x00))
+                         (3, 3, (3, 6), MAC, 0, 1, 0x00))
         self.assertEqual(self.sim().info(1)["flags"], 0x01)            # no phone: the window open
 
 
@@ -706,7 +706,24 @@ class Aiming(Base):
         out = s.rx(1, DONE)                                                      # the commit ends the picture first
         self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 off 9", "LED aim 0"])
         self.assertEqual([n for n, f in s.tx(out, 1) if n in ("VIEW_STATE", "SETUP_RESULT")], ["VIEW_STATE", "SETUP_RESULT"])
-        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 0 - 0 0 0"])
+        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 0 - 0 0 596"])   # the budget, for a re-aim
+
+    def test_a_paired_phone_re_aims(self):
+        """After its setup a paired phone may open the picture again (no hold): the dashcam plays the camera-view sound
+        (PLAY once 8); any stream's stop recalibrates (CMD recalibrate); STATUS bit 7 is the camera's re-aim flag."""
+        s = self.sim()
+        a = phone(63, False)
+        s.send("T 1000", "C 1 247")
+        s.setup(1, a)                                                            # committed: a paired phone
+        s.rx(1, SETUP_STATE)
+        out = s.rx(1, AIM_ON)
+        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED ", "PLAY "))], ["VIEW 1 on reaim", "LED aim 1", "PLAY once 8"])
+        self.assertEqual(self.views(s, out), [(1, 0)])
+        out = s.rx(1, AIM_OFF)
+        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED ", "CMD "))], ["VIEW 1 off 0", "LED aim 0", "CMD recalibrate 1"])
+        out = s.send("STATE 3 200")                                              # calibrated, live, re-aim: bits 3, 6 and 7
+        flags = [f["flags"] for n, f in s.tx(out, 1) if n == "STATUS"]
+        self.assertTrue(flags and flags[-1] & 0xC8 == 0xC8, flags)
 
     def test_add_another_phone_never_streams(self):
         s = self.sim()

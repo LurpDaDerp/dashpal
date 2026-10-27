@@ -34,6 +34,9 @@ typedef struct {       /* the device-side numbers printed next to the engine out
     int gaze_ran, tracked;
     float presence;
     float temp_c;
+    float iris_x, iris_y;   /* the pupils in the head's own frame (the front end; NaN: not read) */
+    float aim_place;        /* the camera's placement score (NaN: no face) */
+    int aim_needed;         /* the camera's re-aim flag (STATUS bit 7) */
 } serial_frame_extra_t;
 
 int serial_io_init(void);

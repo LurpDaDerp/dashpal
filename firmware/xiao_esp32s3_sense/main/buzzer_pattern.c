@@ -17,6 +17,7 @@
  *   detection ready   pip-pip-beeeep 80 / 80 / 80 / 80 / 400, once                  calibration done
  *   identify          4 x (4 x 60-ms pips 40 ms apart), 500 ms between sets, ~3 s    Bluetooth setup: "this is me"
  *   paired            150 / 80 / 150 / 80 / 300, once                                a phone has paired
+ *   camera view       80 / 120 / 80, once                                            a paired phone opened the camera view
  *   boot              one 60-ms blip                                                 monitoring started
  * A one-shot pass of a rhythm (loop 0) ends at its last beep: a trailing pause is not waited out. */
 #include "buzzer_pattern.h"
@@ -53,6 +54,7 @@ static const uint16_t R_IDENTIFY[] = {                           /* "this is me"
     60, 40, 60, 40, 60, 40, 60, 500, 60, 40, 60, 40, 60, 40, 60,
 };
 static const uint16_t R_PAIRED[] = {150, 80, 150, 80, 300};       /* a phone has paired */
+static const uint16_t R_VIEW[] = {80, 120, 80};                   /* a paired phone opened the camera view */
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */
@@ -84,6 +86,7 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_READY: *n = N(R_READY); return R_READY;
     case SOUND_IDENTIFY: *n = N(R_IDENTIFY); return R_IDENTIFY;
     case SOUND_PAIRED: *n = N(R_PAIRED); return R_PAIRED;
+    case SOUND_VIEW: *n = N(R_VIEW); return R_VIEW;
     case SOUND_TEST_TYPES: *n = N(R_TEST_TYPES); return R_TEST_TYPES;
     default: *n = 0; return NULL;
     }

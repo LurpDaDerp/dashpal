@@ -32,6 +32,7 @@ alert_category_t alert_category_of(int event_type)
         return ALERT_CAT_DROWSY;
     case DMS_EV_FACE_LOST:
     case DMS_EV_MONITORING_LIMITED:
+    case DMS_EV_CAMERA_AIM:              /* the camera needs re-aiming: it cannot see the driver well */
         return ALERT_CAT_NO_FACE;
     case DMS_EV_PHONE_PATTERN:
     case DMS_EV_PHONE_HANDHELD:          /* the behaviour model: a handheld phone at the ear */

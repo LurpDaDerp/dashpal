@@ -42,6 +42,7 @@ idf_component_register(SRCS "main.cpp"
                             "ble_crypto_mbedtls.c"
                             "ble_selftest.c"
                             "ble_gatt.c"
+                            "aim_flag.c"
                        INCLUDE_DIRS "." "glue"
                        REQUIRES dms_core esp_timer esp_partition esp_mm
                                 esp_driver_gpio esp_driver_ledc esp_driver_tsens esp_driver_usb_serial_jtag json esp32-camera joltwallet__littlefs

@@ -243,9 +243,9 @@ class Console(unittest.TestCase):
                 self.assertIn(f"firmware {rel_v}", text)
                 self.assertIn("speaks link v3 cannot connect", text)
 
-    def test_version_is_3_5(self):
-        self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 5\b")
-        self.assertIn('#define FIRMWARE_VERSION "dms-core 3.5 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
+    def test_version_is_3_6(self):
+        self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 6\b")
+        self.assertIn('#define FIRMWARE_VERSION "dms-core 3.6 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
 
     def test_the_fatigue_procedure_names_this_version(self):
         src_v = re.search(r'#define FIRMWARE_VERSION "dms-core (3\.\d+) \(', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8")).group(1)

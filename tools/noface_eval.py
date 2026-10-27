@@ -281,19 +281,9 @@ def _baseline_tree(rev: str, dst: Path) -> Path:
 
 def _lbw_cache() -> Path:
     sys.path.insert(0, str(ROOT))
-    from dms.replay import lbw_input_cache
+    from dms.replay import lbw_cache_path, lbw_input_cache
     lbw_input_cache()                                   # builds the working tree's cache if it is missing
-    import hashlib
-
-    from dms import face_geometry, features
-    from dms.replay import LBW_DENSE, LBW_FIXTURE, DATA
-    h = hashlib.sha256()
-    for part in (LBW_DENSE, LBW_FIXTURE, Path(features.__file__), Path(face_geometry.__file__)):
-        h.update(str(part).encode())
-        h.update(str(Path(part).stat().st_size).encode())
-        if part.suffix == ".py":
-            h.update(Path(part).read_bytes())
-    return DATA / f"lbw_inputs_{h.hexdigest()[:10]}.npz"
+    return lbw_cache_path()
 
 
 def attentive_face_lost(benign: dict) -> int:

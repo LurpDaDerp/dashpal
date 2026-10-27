@@ -32,7 +32,7 @@ WSRC_BOOT, WSRC_BUTTON, WSRC_CONSOLE, WSRC_COMMAND = 1, 2, 3, 4
 UNDO_CANCEL, UNDO_EXPIRED, UNDO_MAX, UNDO_WINDOW, UNDO_WIPE = 1, 2, 3, 4, 5
 R_OK, R_NOT_NOW, R_STORE_FAILED, R_EXPIRED = 0, 1, 8, 11
 AUTH_NOTE_SESSION, AUTH_NOTE_PAIRED = 1, 2
-SF_MUTED, SF_PAIRING, SF_TIME, SF_CALIB, SF_PRIMARY, SF_BUZZER, SF_LIVE = 1, 2, 4, 8, 16, 32, 64
+SF_MUTED, SF_PAIRING, SF_TIME, SF_CALIB, SF_PRIMARY, SF_BUZZER, SF_LIVE, SF_REAIM = 1, 2, 4, 8, 16, 32, 64, 128
 BOOT = 0x9E3779B9
 
 
@@ -2561,7 +2561,13 @@ class ContextStatusClock(unittest.TestCase):
 
     def test_status_flags(self):
         d = with_phone()
-        d.device(state=3, flags=SF_CALIB | SF_LIVE | 0x80)                       # bit 7 is never sent
+        d.device(state=3, flags=SF_CALIB | SF_LIVE | SF_MUTED | SF_PAIRING)        # the device's bits only: 3, 6, 7
+        f = d.frames(1, "STATUS")[-1]["flags"]
+        self.assertEqual(f, SF_CALIB | SF_LIVE | SF_PRIMARY)
+        m = d.mark()
+        d.device(state=3, flags=SF_CALIB | SF_LIVE | SF_REAIM)                    # the camera needs re-aiming: sent at once
+        self.assertEqual([x["flags"] for n, x in d.since(m, 1) if n == "STATUS"], [SF_CALIB | SF_LIVE | SF_PRIMARY | SF_REAIM])
+        d.device(state=3, flags=SF_CALIB | SF_LIVE)
         f = d.frames(1, "STATUS")[-1]["flags"]
         self.assertEqual(f, SF_CALIB | SF_LIVE | SF_PRIMARY)
         d.sound(GLANCE, 2)                                                        # on the phone: buzzer bit clear

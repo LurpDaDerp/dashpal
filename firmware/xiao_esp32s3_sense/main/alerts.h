@@ -40,6 +40,7 @@ typedef enum {
     /* Bluetooth (alerts_play_system: over everything, also when muted): */
     SOUND_IDENTIFY,          /* "this is me": 4 sets of 4 quick pips, ~3 s (COMMAND 1 from a paired phone) */
     SOUND_PAIRED,            /* a phone has paired (every new pairing; the owner hears any new pairing) */
+    SOUND_VIEW,              /* a paired phone opened the camera view (a re-aim): two short pips, also when muted */
     SOUND_COUNT
 } sound_t;
 

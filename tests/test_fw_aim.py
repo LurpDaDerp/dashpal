@@ -60,7 +60,7 @@ class Memory(unittest.TestCase):
     def test_wiped_on_stop(self):
         gatt = read("ble_gatt.c")
         do = body(gatt, "static void on_do(")
-        self.assertRegex(do, re.compile(r"case BLE_DO_VIEW:.*?post\(arg \? M_VIEW_ON : M_VIEW_OFF, conn, 0\);", re.S))
+        self.assertRegex(do, re.compile(r"case BLE_DO_VIEW:.*?post\(arg \? M_VIEW_ON : M_VIEW_OFF, conn, arg\);", re.S))
         handle = body(gatt, "static void handle(")
         self.assertRegex(handle, r"case M_VIEW_OFF:\s*view_jpeg_wipe\(\);")
         enc = read("view_jpeg.c")

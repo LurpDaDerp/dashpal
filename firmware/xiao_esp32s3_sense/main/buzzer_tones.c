@@ -39,6 +39,7 @@
  *   identify               (2093 60, 2637 60, 3136 60, 3951 60, rests 40) (C7 E7 G7 B7, 4 sets 500 ms apart, ~3 s)
  *                          x 4, rest 500
  *   paired                 2349 150, 2960 150, 3520 300 (rests 80)        (D7 F#7 A7)
+ *   camera view            3136 80, rest 120, 3136 80                      (G7 twice)
  *   button                 1400 40, rest 80, 1800 40                      (off resonance: soft)
  *   tier 1 chime           2600->2350 glide 150
  *   tier 2 warning         2400 150, rest 100, 2900 150, rest 600
@@ -111,6 +112,7 @@ static const tone_note_t N_READY[] = {T(2093, 80), R(80), T(2637, 80), R(80), T(
 static const tone_note_t N_IDENTIFY[] = {T(2093, 60), R(40), T(2637, 60), R(40), T(3136, 60), R(40), T(3951, 60), R(500)};
 static const tone_note_t N_IDENTIFY_LAST[] = {T(2093, 60), R(40), T(2637, 60), R(40), T(3136, 60), R(40), T(3951, 60)};
 static const tone_note_t N_PAIRED[] = {T(2349, 150), R(80), T(2960, 150), R(80), T(3520, 300)};
+static const tone_note_t N_VIEW[] = {T(3136, 80), R(120), T(3136, 80)};
 
 static const tone_note_t N_REST500[] = {R(500)};
 static const tone_note_t N_REST600[] = {R(600)};
@@ -149,6 +151,7 @@ static const pass_t L_UNSAFE[] = {PASS1(N_UNSAFE0), PASS1(N_UNSAFE1), PASS1(N_UN
 static const pass_t L_READY[] = {PASS1(N_READY)};
 static const pass_t L_IDENTIFY[] = {{(const phrase_t[]){PH(N_IDENTIFY, 3), PH(N_IDENTIFY_LAST, 1)}, 2}};
 static const pass_t L_PAIRED[] = {PASS1(N_PAIRED)};
+static const pass_t L_VIEW[] = {PASS1(N_VIEW)};
 static const pass_t L_TEST_TYPES[] = {{P_TEST_TYPES, N(P_TEST_TYPES)}};
 
 #define ONE(levels) {(levels), 1, 0}
@@ -175,6 +178,7 @@ static const tone_sound_t SOUNDS[SOUND_COUNT] = {
     [SOUND_TEST_TYPES] = ONE(L_TEST_TYPES),
     [SOUND_IDENTIFY] = ONE(L_IDENTIFY),
     [SOUND_PAIRED] = ONE(L_PAIRED),
+    [SOUND_VIEW] = ONE(L_VIEW),
 };
 
 static const tone_sound_t *sound_of(int s)

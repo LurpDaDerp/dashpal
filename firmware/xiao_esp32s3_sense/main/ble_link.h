@@ -76,6 +76,7 @@ enum { BLE_STATE_BOOTING = 0, BLE_STATE_NO_FACE, BLE_STATE_CALIBRATING, BLE_STAT
 #define BLE_SF_PRIMARY 0x10
 #define BLE_SF_BUZZER 0x20
 #define BLE_SF_LIVE 0x40
+#define BLE_SF_REAIM 0x80       /* the camera needs re-aiming (the aim watch's flag, kept across power cycles) */
 /* STATE flags */
 #define BLE_ST_CAN_PLAY 0x01
 #define BLE_ST_BUZZER_TOO 0x02
@@ -121,7 +122,8 @@ typedef enum {
     BLE_DO_TERMINATE,        /* conn: disconnect it; arg = BLE_TERM_* */
     BLE_DO_WINDOW = 10,      /* arg 1: the pairing window opened, 0: it closed (advertising, LED) */
     BLE_DO_UNDO = 11,        /* the setup hold was undone (conn: its link, 0 when away); arg = BLE_UNDO_* */
-    BLE_DO_VIEW = 12,        /* arg 1: the aiming stream started on conn (the LED), 0: it stopped (wipe the encoder's buffers) */
+    BLE_DO_VIEW = 12,        /* arg 1: a setup aiming stream started on conn (the LED), 2: a paired phone's re-aim stream (the LED
+                              * and the camera-view sound), 0: it stopped (wipe the encoder's buffers, recalibrate, clear the flag) */
 } ble_do_t;
 
 typedef void (*ble_link_cb_t)(void *user, ble_do_t what, uint16_t conn, int arg);
@@ -219,8 +221,8 @@ int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound, uint8_t c
                       int n_once);
 /* An engine event (seq assigned here); returns its seq. */
 uint32_t ble_link_on_event(ble_link_t *L, uint32_t now, const ble_event_rec_t *e);
-/* The device state for STATUS: state (BLE_STATE_*), dev_flags (BLE_SF_CALIBRATED | BLE_SF_LIVE; other bits
- * ignored), fps x 10, chip temperature. */
+/* The device state for STATUS: state (BLE_STATE_*), dev_flags (BLE_SF_CALIBRATED | BLE_SF_LIVE | BLE_SF_REAIM; other
+ * bits ignored), fps x 10, chip temperature. */
 void ble_link_set_device(ble_link_t *L, uint32_t now, uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
 void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted);
 /* the number of phones paired (STATUS / PAIRED bond_count) */

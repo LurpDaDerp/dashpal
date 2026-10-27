@@ -234,7 +234,7 @@ static int alert_active(const ble_link_t *L) { return L->cont_on && !L->muted; }
 
 static uint8_t status_flags(const ble_link_t *L, uint32_t now, int i)
 {
-    uint8_t f = (uint8_t)(L->dev_flags & (BLE_SF_CALIBRATED | BLE_SF_LIVE));
+    uint8_t f = (uint8_t)(L->dev_flags & (BLE_SF_CALIBRATED | BLE_SF_LIVE | BLE_SF_REAIM));
     if (L->muted) f |= BLE_SF_MUTED;
     if (ble_link_window_open(L, now)) f |= BLE_SF_PAIRING;
     if (L->time_synced) f |= BLE_SF_TIME_SYNCED;
@@ -534,6 +534,7 @@ static void view_gates(const ble_link_t *L, uint32_t now, int i, ble_view_gates_
         const uint32_t used = now - L->hold_started;
         g->hold_left_ms = used < BLE_HOLD_MAX_MS ? BLE_HOLD_MAX_MS - used : 0;
     }
+    g->paired = k->authorized && !k->ending && !k->condemned && !k->term_sent && !(L->hold && L->hold_link == i);
     g->mtu = k->mtu;
     g->own_fresh = k->have_state && !elapsed(now, k->st_rx_ms, BLE_VIEW_STATE_FRESH_MS);
     for (int j = 0; j < BLE_LINK_MAX_LINKS; ++j) {   /* any authenticated link's fresh STATE */
@@ -602,7 +603,7 @@ static void view_command(ble_link_t *L, uint32_t now, int i, int arg)
     case BLE_VIEW_START: {
         const int was = ble_view_on(&L->view);
         const int r = ble_view_start(&L->view, now, conn, &g);
-        if (r == BLE_VIEW_R_OK && !was) emit(L, BLE_DO_VIEW, conn, 1);
+        if (r == BLE_VIEW_R_OK && !was) emit(L, BLE_DO_VIEW, conn, ble_view_kind(&L->view));   /* 1 setup, 2 re-aim */
         view_state(L, now, i, r == BLE_VIEW_R_OK, r);
         break;
     }
@@ -1323,7 +1324,7 @@ uint32_t ble_link_on_event(ble_link_t *L, uint32_t now, const ble_event_rec_t *e
 void ble_link_set_device(ble_link_t *L, uint32_t now, uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c)
 {
     L->dev_state = state;
-    L->dev_flags = (uint8_t)(dev_flags & (BLE_SF_CALIBRATED | BLE_SF_LIVE));
+    L->dev_flags = (uint8_t)(dev_flags & (BLE_SF_CALIBRATED | BLE_SF_LIVE | BLE_SF_REAIM));
     L->fps_x10 = fps_x10;
     L->temp_c = temp_c;
     status_check(L, now);

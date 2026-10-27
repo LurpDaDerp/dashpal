@@ -425,8 +425,11 @@ Type `0x09` is never used.
   | 7 | FATIGUE_SEVERE | 18 | NO_SCANNING | 29 | MONITORING_RESTORED |
   | 8 | FATIGUE_EARLY | 19 | FATIGUE_LEVEL | 30 | PHONE_HANDHELD |
   | 9 | PHONE_PATTERN | 20 | CALIBRATED | 31 | CRITICAL_STAND_DOWN |
-  | 10 | REPEATED_DISTRACTION | 21 | CALIBRATION_LOW_CONFIDENCE | | |
+  | 10 | REPEATED_DISTRACTION | 21 | CALIBRATION_LOW_CONFIDENCE | 32 | CAMERA_AIM |
 
+  32 CAMERA_AIM is tier 1 (an advisory, the chime; stored, never scored): the engine's aim watch found the camera's
+  placement clearly bad, or the face out of view at speed, for `aim.watch_raise_s` (120 s); its detail text (frame, size,
+  angle, roll, no_face) has no code and is sent as 0.
   31 CRITICAL_STAND_DOWN is tier 0 (log only, never audible, never scored): a critical alert stopped
   because the face had been gone `alerts.face_gone_stop_s` (30 s) with no known speed >= 10 km/h
   (the driver left the car); `value` = seconds gone, the condition start = when the face went.

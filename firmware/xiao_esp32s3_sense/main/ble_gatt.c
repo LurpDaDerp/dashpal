@@ -85,6 +85,7 @@ static char s_name[16] = "DashPal";
 static uint16_t s_tx_handle;
 static uint16_t s_view_handle;      /* the aiming stream's VIEW characteristic */
 static volatile bool s_view_on;     /* the aiming stream is on (the LED's dash-dot) */
+static int s_view_ended;            /* an aiming stream that was on stopped (ble_gatt_take_view_ended; atomics) */
 static uint8_t *s_view_img;         /* its image buffer (PSRAM; the view core zeroes it at every stop) */
 static uint32_t s_view_notify_fail;
 static volatile int64_t s_identify_until_us, s_paired_until_us, s_fast_adv_until_us, s_job_done_us;
@@ -176,9 +177,14 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         ESP_LOGW(TAG, "setup undone (%s)", arg > 0 && arg < (int)(sizeof UNDO_TXT / sizeof UNDO_TXT[0]) ? UNDO_TXT[arg] : "?");
         post(M_ADV, 0, 0);
         break;
-    case BLE_DO_VIEW:   /* the aiming stream started / stopped: the LED, the link's data length, the encoder's wipe */
+    case BLE_DO_VIEW:   /* the aiming stream started (1 setup, 2 re-aim) / stopped: the LED, the link's data length, the encoder's wipe */
         s_view_on = arg != 0;
-        post(arg ? M_VIEW_ON : M_VIEW_OFF, conn, 0);
+        if (arg == BLE_VIEW_KIND_REAIM) alerts_play_system(SOUND_VIEW);   /* a paired phone opened the camera view: heard */
+        if (!arg) {   /* the camera may have moved: recalibrate; the back end clears the re-aim flag */
+            __atomic_store_n(&s_view_ended, 1, __ATOMIC_SEQ_CST);
+            serial_io_inject(CMD_CALIB);
+        }
+        post(arg ? M_VIEW_ON : M_VIEW_OFF, conn, arg);
         kick();
         break;
     }
@@ -682,7 +688,7 @@ static void handle(const msg_t *m)
         break;
     }
     case M_VIEW_ON: {
-        ESP_LOGI(TAG, "conn %u: the aiming picture is on (setup)", m->conn);
+        ESP_LOGI(TAG, "conn %u: the aiming picture is on (%s)", m->conn, m->arg == BLE_VIEW_KIND_REAIM ? "re-aim" : "setup");
         const int rc = ble_gap_set_data_len(m->conn, 251, 2120);   /* the longest LL packets, once per stream */
         if (rc) ESP_LOGW(TAG, "conn %u: data length request failed (rc %d)", m->conn, rc);
         break;
@@ -986,6 +992,8 @@ void ble_gatt_note_face(uint32_t ms)
 /* ---- the aiming picture (the back end, the encoder) ------------------------------------------------ */
 
 bool ble_gatt_view_on(void) { return s_view_on; }
+
+int ble_gatt_take_view_ended(void) { return __atomic_exchange_n(&s_view_ended, 0, __ATOMIC_SEQ_CST); }
 
 void ble_gatt_view_device(int camera_ok, int usb_busy)
 {

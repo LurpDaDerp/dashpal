@@ -184,20 +184,24 @@ class SourceChecks(unittest.TestCase):
     def test_finish_frame_runs_to_the_end_and_no_link_condition_reaches_the_logs(self):
         # no early exit anywhere: every frame reaches the trip log, the clip requests and the summary
         self.assertEqual(EXITS.findall(blank_strings(self.finish)), [])
-        # the only conditions that name the phone or a link, and what each governs: the tracked face's time for the boot
-        # pairing window, the setup's aiming picture (after the engine step: it reads the frame's result, never feeds it),
-        # the phone's event, and the per-frame JSON line for a USB host
+        # the only conditions that name the phone or a link, and what each governs: the camera's re-aim flag (after the
+        # engine step: an aiming stream's end clears it, stored in NVS), the tracked face's time for the boot pairing
+        # window, the aiming picture (after the engine step: it reads the frame's result, never feeds it), the phone's
+        # event, and the per-frame JSON line for a USB host
         linked = [(c, governed(self.finish, m.start()))
                   for m in re.finditer(r"\b(?:if|while|for|switch)\s*\(", blank_strings(self.finish))
                   for c in [balanced(self.finish, m.end() - 1)] if LINK_WORDS.search(c)]
         self.assertEqual([c for c, _ in linked],
-                         ["monitoring && r->face && out.quality != DMS_Q_LOST && dt > 0.0 && dt < 1.0", "monitoring && ble_gatt_view_on()",
+                         ["aim_flag_update(&s_aim, monitoring ? out.aim_state : -1, ble_gatt_take_view_ended())",
+                          "monitoring && r->face && out.quality != DMS_Q_LOST && dt > 0.0 && dt < 1.0", "monitoring && ble_gatt_view_on()",
                           "monitoring", "dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())"])
-        self.assertEqual(linked[0][1], "ble_gatt_note_face((uint32_t)(dt * 1000.0 + 0.5));")
-        self.assertEqual(linked[1][1], "aim_frame(f, &in, cfg);")
+        self.assertEqual(linked[0][1], "aim_flag_store(s_aim.needed);")
+        self.assertLess(self.finish.index("dms_core_step(s_core, &in, &out);"), self.finish.index("aim_flag_update("))
+        self.assertEqual(linked[1][1], "ble_gatt_note_face((uint32_t)(dt * 1000.0 + 0.5));")
+        self.assertEqual(linked[2][1], "aim_frame(f, &in, cfg);")
         self.assertLess(self.finish.index("dms_core_step(s_core, &in, &out);"), self.finish.index("aim_frame(f, &in, cfg);"))
-        self.assertEqual(linked[2][1], "ble_event(e);")
-        self.assertEqual(set(re.findall(r"\b(\w+)\s*\(", linked[3][1])), {"power_temperature_c", "serial_io_print_frame"})
+        self.assertEqual(linked[3][1], "ble_event(e);")
+        self.assertEqual(set(re.findall(r"\b(\w+)\s*\(", linked[4][1])), {"power_temperature_c", "serial_io_print_frame"})
         # the four writes, statement for statement
         for stmt in ("if (!f->is_hil) trip_log_event(e, event_unix(e));",
                      "if (!f->is_hil) trip_log_frame(&in);",
@@ -209,10 +213,10 @@ class SourceChecks(unittest.TestCase):
         self.assertIn("const bool monitoring = live_frame && !camcheck_active();", self.finish)
         uses = [self.finish[self.finish.rfind("\n", 0, m.start()) + 1:self.finish.find("\n", m.start())].strip()
                 for m in re.finditer(r"\bmonitoring\b", self.finish)]
-        self.assertEqual(len(uses), 8, uses)
+        self.assertEqual(len(uses), 9, uses)
         for line in uses[1:]:
             self.assertRegex(line, r"app_sound_set\(|ble_live_update\(|BLE_STATE_PAUSED|ble_gatt_note_face\(|ble_event\(|ble_gatt_view_device\(|"
-                                   r"aim_frame\(")
+                                   r"aim_frame\(|aim_flag_update\(")
 
     def test_the_vehicle_context_is_optional_input(self):
         # finish_frame starts from unknowns and only asks the link to fill them

@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "aim_flag.h"
 #include "alert_sounds.h"
 #include "alerts.h"
 #include "behavior.h"
@@ -70,7 +71,7 @@ static const char *TAG = "dms";
 #define BUZZER_FW_TXT "active"
 #define BUZZER_BANNER "KY-012 buzzer"
 #endif
-#define FIRMWARE_VERSION "dms-core 3.5 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0 every 2nd frame, compact detector, crop split across both cores; " BUZZER_BANNER ", Bluetooth link to the RoadWise app, on-board flash, USB viewer, HIL replay)"
+#define FIRMWARE_VERSION "dms-core 3.6 (compact int8 face + eye models with the eye-state head, int8 egaze gaze + phone-at-ear model on core 0 every 2nd frame, compact detector, crop split across both cores; " BUZZER_BANNER ", Bluetooth link to the RoadWise app, on-board flash, USB viewer, HIL replay)"
 
 EXT_RAM_BSS_ATTR static app_settings_t s_settings;
 static dms_core_t *s_core = nullptr;
@@ -79,6 +80,33 @@ static bool s_muted = false;
 static alert_sounds_t s_alert_sounds;   /* device.alert_sounds: the rhythm per alert (alert_sounds.h) */
 static uint32_t s_boot_id = 1;          /* random, non-zero, every boot: the Bluetooth link's event key (boot_id, seq) */
 EXT_RAM_BSS_ATTR static ble_live_t s_live;   /* STATUS "live": a blink in the last 60 s (ble_link.h) */
+/* The camera's re-aim flag (aim_flag.h, STATUS bit 7): kept in NVS across power cycles, about the camera, not the driver */
+#define AIM_NVS_NS "dms_aim"
+#define AIM_NVS_KEY "need"
+static aim_flag_t s_aim;
+
+static void aim_flag_load(void)
+{
+    uint8_t v = 0;
+    nvs_handle_t h;
+    if (nvs_open(AIM_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_u8(h, AIM_NVS_KEY, &v) != ESP_OK) v = 0;
+        nvs_close(h);
+    }
+    aim_flag_init(&s_aim, v);
+    if (v) ESP_LOGW(TAG, "the camera needs re-aiming (kept from an earlier drive)");
+}
+
+/* the flag changed (the back end, on a change only: a few times a drive at most) */
+static void aim_flag_store(uint8_t needed)
+{
+    nvs_handle_t h;
+    if (nvs_open(AIM_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_u8(h, AIM_NVS_KEY, needed) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+    if (needed) ESP_LOGW(TAG, "the camera needs re-aiming");
+    else ESP_LOGI(TAG, "the camera's re-aim flag cleared");
+}
 /* set by the back end's command handler, applied by the pipeline task before its next frame */
 static volatile bool s_pipeline_reset_req = false;
 
@@ -688,14 +716,17 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     }
     led_mode_t led = led_for(&out, false);
     alerts_set_led(led);
-    {   /* STATUS for the phone: monitoring state, detection ready, a live face (a blink in the last 60 s) */
+    /* the camera's re-aim flag: the aim watch's edges on monitored frames, cleared once an aiming stream stopped */
+    if (aim_flag_update(&s_aim, monitoring ? out.aim_state : -1, ble_gatt_take_view_ended())) aim_flag_store(s_aim.needed);
+    {   /* STATUS for the phone: monitoring state, detection ready, a live face (a blink in the last 60 s), re-aim */
         const int live = monitoring && ble_live_update(&s_live, t, r->face ? out.eyes_closed : -1);
         const uint8_t st = !monitoring ? BLE_STATE_PAUSED
                            : out.quality == DMS_Q_LOST ? BLE_STATE_NO_FACE
                            : out.quality == DMS_Q_HEAD_ONLY ? BLE_STATE_LIMITED
                            : !out.calibrated ? BLE_STATE_CALIBRATING : BLE_STATE_MONITORING;
         const double fps10 = isfinite(out.fps) ? out.fps * 10.0 : 0.0;
-        ble_gatt_set_device(st, (uint8_t)((out.calibrated ? BLE_SF_CALIBRATED : 0) | (live ? BLE_SF_LIVE : 0)),
+        ble_gatt_set_device(st, (uint8_t)((out.calibrated ? BLE_SF_CALIBRATED : 0) | (live ? BLE_SF_LIVE : 0) |
+                                          (s_aim.needed ? BLE_SF_REAIM : 0)),
                             (uint8_t)fmax(0.0, fmin(255.0, fps10 + 0.5)), (int8_t)fmaxf(-128.0f, fminf(127.0f, power_temperature_c())));
     }
     {   /* a tracked face's time: the boot pairing window closes once a driver has been watched for 5 minutes (ble_link.h) */
@@ -777,7 +808,8 @@ static void finish_frame(frame_t *f, finish_state_t *st)
      * powers the board): formatting it costs the back end ~0.6 ms a frame and the USB writer task its time */
     if (dev->serial_frames == 2 || (dev->serial_frames == 1 && usb_serial_jtag_is_connected())) {
         serial_frame_extra_t x = {f->cap_ms, r->times.detect_ms, r->times.crop_ms, r->times.face_ms, r->times.eye_ms,
-                                  gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f, gaze_ran, r->tracked, r->presence, power_temperature_c()};
+                                  gaze_ran ? gaze_ms : 0.0f, (float)(t2 - t1) * 1e-3f, gaze_ran, r->tracked, r->presence, power_temperature_c(),
+                                  (float)in.iris_x, (float)in.iris_y, (float)in.aim_place, s_aim.needed};
         serial_io_print_frame(&out, cfg, &x);
     }
     /* HIL: the replay's result line (seq, landmarks, gaze, engine state, events, timings) */
@@ -1100,6 +1132,7 @@ extern "C" void app_main(void)
         }
         if (e != ESP_OK) ESP_LOGE(TAG, "NVS unavailable (%s): paired phones will not survive a reboot", esp_err_to_name(e));
     }
+    aim_flag_load();
     if (storage_init(nullptr) != 0) ESP_LOGW(TAG, "no flash storage: default settings, no trip logs or clips (monitoring still runs)");
     app_settings_defaults(&s_settings);
     app_settings_load(&s_settings);

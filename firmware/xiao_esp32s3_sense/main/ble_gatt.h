@@ -26,8 +26,8 @@
 extern "C" {
 #endif
 
-#define BLE_FW_MAJOR 3          /* INFO fw_major / fw_minor and the DIS firmware revision: dms-core 3.5 */
-#define BLE_FW_MINOR 5
+#define BLE_FW_MAJOR 3          /* INFO fw_major / fw_minor and the DIS firmware revision: dms-core 3.6 */
+#define BLE_FW_MINOR 6
 
 typedef struct {
     uint32_t boot_id;           /* random, non-zero, drawn this boot */
@@ -63,9 +63,12 @@ int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms);
 /* The engine tracked a face for ms more (the back end, per live frame): a boot window closes after 5 minutes of it */
 void ble_gatt_note_face(uint32_t ms);
 
-/* --- the setup's aiming picture (ble_view.h, docs/BLE_PROTOCOL.md section 3.5) --- */
-/* true while a phone's setup streams it (the back end then scores every frame and offers pictures) */
+/* --- the aiming picture (ble_view.h, docs/BLE_PROTOCOL.md section 3.5) --- */
+/* true while a phone streams it, in its setup or a paired phone's re-aim (the back end then scores every frame and
+ * offers pictures) */
 bool ble_gatt_view_on(void);
+/* 1 once after an aiming stream that was on stopped (the back end clears the camera's re-aim flag), else 0 */
+int ble_gatt_take_view_ended(void);
 /* The device's gates (the back end every frame, the pipeline task when frames stop reaching the engine): the camera
  * delivering frames to the engine, the USB viewer on (the encoder's readiness is added here) */
 void ble_gatt_view_device(int camera_ok, int usb_busy);

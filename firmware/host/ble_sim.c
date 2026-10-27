@@ -27,6 +27,7 @@
 
 #define SOUND_PAIRED_CODE 6     /* PLAY once codes beyond the ALERT sounds */
 #define SOUND_IDENTIFY_CODE 7
+#define SOUND_VIEW_CODE 8       /* a paired phone opened the camera view (a re-aim) */
 #define MAX_CONN 32
 
 static ble_link_t *L;
@@ -94,9 +95,11 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         hex_out(hold_id, 8);
         printf(" %s\n", arg >= BLE_UNDO_CANCEL && arg <= BLE_UNDO_WIPE ? UNDO_TXT[arg] : "-");
         break;
-    case BLE_DO_VIEW:   /* the aiming stream started / stopped: the status LED's dash-dot follows it */
-        if (arg) printf("VIEW %u on\nLED aim 1\n", (unsigned)conn);
-        else printf("VIEW %u off %u\nLED aim 0\n", (unsigned)conn, (unsigned)ble_link_view(L)->last_stop);
+    case BLE_DO_VIEW:   /* the aiming stream started (1 setup, 2 re-aim: the camera-view sound) / stopped (the device
+                         * recalibrates): the status LED's dash-dot follows it */
+        if (arg == BLE_VIEW_KIND_REAIM) printf("VIEW %u on reaim\nLED aim 1\nPLAY once %d\n", (unsigned)conn, SOUND_VIEW_CODE);
+        else if (arg) printf("VIEW %u on\nLED aim 1\n", (unsigned)conn);
+        else printf("VIEW %u off %u\nLED aim 0\nCMD recalibrate %u\n", (unsigned)conn, (unsigned)ble_link_view(L)->last_stop, (unsigned)conn);
         break;
     }
 }

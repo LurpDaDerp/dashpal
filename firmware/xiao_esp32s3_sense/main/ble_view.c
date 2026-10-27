@@ -1,4 +1,4 @@
-/* The setup's aiming stream (ble_view.h, docs/BLE_PROTOCOL.md sections 3.4 and 3.5).  Pure C99. */
+/* The aiming stream (ble_view.h, docs/BLE_PROTOCOL.md sections 3.4 and 3.5).  Pure C99. */
 #include "ble_view.h"
 
 #include <math.h>
@@ -52,8 +52,14 @@ int ble_view_reason(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_g
     budget_sync(V, g);
     account(V, now);
     const int streaming = V->on && V->conn == conn;
-    if (g->hold_live ? !g->hold_link || g->hold_command : !streaming) return BLE_VIEW_R_NOT_ALLOWED;
-    if (!g->hold_live) return BLE_VIEW_R_HOLD_ENDED;
+    /* a re-aim stream (a paired phone's, with no setup hold) or a request with no hold; else the setup's rules */
+    const int reaim = streaming ? V->kind == BLE_VIEW_KIND_REAIM : !g->hold_live;
+    if (reaim) {
+        if (g->hold_live || !g->paired) return BLE_VIEW_R_NOT_ALLOWED;
+    } else {
+        if (g->hold_live ? !g->hold_link || g->hold_command : !streaming) return BLE_VIEW_R_NOT_ALLOWED;
+        if (!g->hold_live) return BLE_VIEW_R_HOLD_ENDED;
+    }
     if (g->mtu < BLE_VIEW_MIN_MTU) return BLE_VIEW_R_MTU;
     if (!g->own_fresh) return BLE_VIEW_R_NO_STATE;
     if (g->drive) return BLE_VIEW_R_DRIVE;
@@ -70,8 +76,11 @@ uint32_t ble_view_left_s(ble_view_t *V, uint32_t now, const ble_view_gates_t *g)
     budget_sync(V, g);
     account(V, now);
     uint32_t left = V->used_ms < BLE_AIM_BUDGET_MS ? BLE_AIM_BUDGET_MS - V->used_ms : 0;
-    const uint32_t hold = g->hold_live ? g->hold_left_ms : 0;
-    if (hold < left) left = hold;
+    if (g->hold_live) {
+        if (g->hold_left_ms < left) left = g->hold_left_ms;
+    } else if (V->on && V->kind == BLE_VIEW_KIND_SETUP) {
+        left = 0;   /* a setup stream whose hold has ended */
+    }
     return left / 1000u;
 }
 
@@ -90,6 +99,7 @@ int ble_view_start(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_ga
     }
     if (V->on) return BLE_VIEW_R_OK;   /* already on for this link */
     V->on = 1;
+    V->kind = g->hold_live ? BLE_VIEW_KIND_SETUP : BLE_VIEW_KIND_REAIM;
     V->conn = conn;
     V->mtu = g->mtu;
     V->acct_ms = now;
@@ -138,6 +148,7 @@ int ble_view_tick(ble_view_t *V, uint32_t now, const ble_view_gates_t *g)
 }
 
 int ble_view_on(const ble_view_t *V) { return V->on; }
+int ble_view_kind(const ble_view_t *V) { return V->kind; }
 int ble_view_conn(const ble_view_t *V) { return V->on ? (int)V->conn : -1; }
 
 void ble_view_set_mtu(ble_view_t *V, uint16_t conn, uint16_t mtu)

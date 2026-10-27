@@ -1,5 +1,6 @@
-/* The setup's aiming stream (docs/BLE_PROTOCOL.md sections 3.4 and 3.5): the one way the camera picture leaves the board
- * besides the USB viewer.  Only to the setup hold's link, while no connected phone reports the car moving or a drive, for
+/* The aiming stream (docs/BLE_PROTOCOL.md sections 3.4 and 3.5): the one way the camera picture leaves the board besides
+ * the USB viewer.  To the setup hold's link (a setup stream), or to a paired phone while no setup hold lasts (a re-aim
+ * stream: the device plays the camera-view sound at its start), while no connected phone reports the car moving or a drive, for
  * at most BLE_AIM_BUDGET_MS of aiming per boot (a button gesture or "ble pair" gives it again), the dashcam sends a
  * 160 x 120 grey JPEG at most every BLE_VIEW_MIN_PERIOD_MS with at most BLE_VIEW_CREDITS images unacknowledged, cut into
  * VIEW records, and the newest aim score in an AIM frame at most every BLE_AIM_PERIOD_MS.
@@ -46,7 +47,8 @@ extern "C" {
  * NOT_ALLOWED, HOLD_ENDED, MTU, NO_STATE, DRIVE, MOVING, BUDGET, BUSY, CAMERA, MEMORY) */
 enum {
     BLE_VIEW_R_OK = 0,           /* on; or stopped by COMMAND 10 arg 0 */
-    BLE_VIEW_R_NOT_ALLOWED = 1,  /* not the setup hold's link, or a window "Add another phone" opened */
+    BLE_VIEW_R_NOT_ALLOWED = 1,  /* a setup hold lasts and this is not its link (or its window was "Add another phone"
+                                  * opened); or, with no hold, the link is not a paired phone */
     BLE_VIEW_R_MOVING = 2,       /* a fresh STATE reports speed_valid with BLE_AIM_MOVING_CMS or more */
     BLE_VIEW_R_DRIVE = 3,        /* a fresh STATE reports drive_active */
     BLE_VIEW_R_BUDGET = 4,       /* BLE_AIM_BUDGET_MS of aiming used */
@@ -60,6 +62,8 @@ enum {
 };
 /* COMMAND 10 arg */
 enum { BLE_VIEW_STOP = 0, BLE_VIEW_START = 1, BLE_VIEW_QUERY = 2 };
+/* a stream's kind, fixed at its start: the setup hold's link, or a paired phone with no hold (BLE_DO_VIEW arg 1 / 2) */
+enum { BLE_VIEW_KIND_SETUP = 1, BLE_VIEW_KIND_REAIM = 2 };
 
 /* What the link core knows when it asks (for the requesting or the streaming link). */
 typedef struct {
@@ -67,6 +71,7 @@ typedef struct {
     int hold_link;       /* the link is the hold's link */
     int hold_command;    /* the hold was taken in a window COMMAND 3 ("Add another phone") opened */
     uint32_t hold_left_ms;
+    int paired;          /* the link is a paired phone: authenticated, not ending, not a setup hold's provisional one */
     uint16_t mtu;        /* the link's ATT MTU */
     int own_fresh;       /* the link's own last STATE is younger than BLE_VIEW_STATE_FRESH_MS */
     int drive;           /* any authenticated link's fresh STATE has drive_active */
@@ -99,6 +104,7 @@ typedef struct {
 typedef struct {
     uint8_t on, frame, encoding, img_ready, img_started, aim_new, aim_sent, last_face, have_capture;
     uint8_t last_stop;      /* the reason of the last stop (BLE_VIEW_R_*) */
+    uint8_t kind;           /* BLE_VIEW_KIND_* of the stream on (or the last one) */
     uint16_t conn, mtu;
     uint32_t acct_ms, used_ms, gen, last_capture_ms, encode_ms, last_aim_ms, token, enc_token;
     uint8_t *img;           /* the caller's image buffer (PSRAM on the device), at least BLE_VIEW_MAX_JPEG bytes */
@@ -116,9 +122,11 @@ void ble_view_init(ble_view_t *V, uint8_t *img, size_t img_cap);
 void ble_view_set_device(ble_view_t *V, int camera_ok, int usb_busy, int memory_ok);
 /* The first failing gate for conn (BLE_VIEW_R_*, BLE_VIEW_R_OK when it may stream); streaming: conn is the streaming link */
 int ble_view_reason(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_gates_t *g);
-/* VIEW_STATE left_s: min(budget left, hold left) in whole seconds */
+/* VIEW_STATE left_s in whole seconds: the budget left, capped by the hold's time left while a hold lasts (0 for a setup
+ * stream whose hold has ended) */
 uint32_t ble_view_left_s(ble_view_t *V, uint32_t now, const ble_view_gates_t *g);
-/* Start on conn: BLE_VIEW_R_OK (on, or already on for conn) or the reason it was refused (counted) */
+/* Start on conn: BLE_VIEW_R_OK (on, or already on for conn) or the reason it was refused (counted); a setup stream while
+ * a hold lasts, else a re-aim stream (ble_view_kind) */
 int ble_view_start(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_gates_t *g);
 /* Stop (no-op when off): the image buffer is zeroed, the credits and the AIM dropped; returns 1 when it was on */
 int ble_view_stop(ble_view_t *V, uint32_t now, int reason);
@@ -126,6 +134,7 @@ int ble_view_stop(ble_view_t *V, uint32_t now, int reason);
  * must stop now (the gates for its link), or BLE_VIEW_R_OK. */
 int ble_view_tick(ble_view_t *V, uint32_t now, const ble_view_gates_t *g);
 int ble_view_on(const ble_view_t *V);
+int ble_view_kind(const ble_view_t *V);   /* BLE_VIEW_KIND_* of the stream on (or the last one), 0 before any */
 int ble_view_conn(const ble_view_t *V);   /* -1 off */
 void ble_view_set_mtu(ble_view_t *V, uint16_t conn, uint16_t mtu);
 /* COMMAND 11: that image is complete or given up (an unknown number is ignored) */
