@@ -169,7 +169,8 @@ Pass: every row as expected; nothing of the picture in `log`, the trip folders o
 ### 1d2. Re-aim and the camera's flag (firmware 3.6)
 
 Phone A paired and connected, RoadWise in front, the car parked. The per-frame console line's `aim`
-is `[watch state, kept flag, placement]` and `iris` the pupils in the head's frame. To shorten the
+is `[watch state, kept flag, placement]` and `iris` the pupils in the head's frame; the 10-s status line's
+`aim watch` line gives the watch's bad and good seconds and the kept flag. To shorten the
 2-minute raise for the bench, push a whole `config.json` with `aim.watch_raise_s` / `aim.watch_clear_s`
 10 (the device checks one key at a time against the defaults, so `set` refuses a `watch_bad_score`
 above the default `watch_ok_score`); restore the defaults after.

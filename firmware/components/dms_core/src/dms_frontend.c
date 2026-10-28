@@ -174,8 +174,9 @@ static void empty_input(double t, const dms_input_t *context, dms_input_t *out)
     /* nor is the whole-frame luma: a zeroed context would read "dark" and hold every absence; NaN reads "unknown"
      * (the too-dark / too-bright test off) until the caller sets it after this call */
     out->scene_luma = NAN;
-    /* the face's own: never the context's */
-    out->iris_x = out->iris_y = out->aim_place = out->aim_limit = NAN;
+    /* the face's own: never the context's (aim_limit -1: the placement measured, no face) */
+    out->iris_x = out->iris_y = out->aim_place = NAN;
+    out->aim_limit = -1.0;
     if (!context) {
         out->brightness = out->sharpness = NAN;
         out->speed_kmh = out->yaw_rate_dps = out->local_min = NAN;
@@ -263,7 +264,7 @@ int dms_frontend_process(dms_frontend_t *fe, double t, const float *landmarks, i
         ai.mirrored = 0;
         int limit;
         dms_aim_placement(&ai, &fe->cfg, &out->aim_place, &limit);
-        out->aim_limit = limit >= 0 ? (double)limit : NAN;
+        out->aim_limit = (double)limit;   /* -1: no face (dms_aim_placement), as with no landmarks */
     }
     return ran;
 }

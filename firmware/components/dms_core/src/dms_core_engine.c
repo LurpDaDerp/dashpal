@@ -138,6 +138,13 @@ int dms_core_end_trip(dms_core_t *c, double t, dms_output_t *out)
     return out->n_events;
 }
 
+void dms_core_aim_watch(const dms_core_t *c, double *bad_s, double *good_s, int *state)
+{
+    *bad_s = c->aw.bad_s;
+    *good_s = c->aw.good_s;
+    *state = c->aw.state;
+}
+
 void dms_core_summary(const dms_core_t *c, dms_summary_t *out)
 {
     const dms_distraction_t *ds = &c->dis;

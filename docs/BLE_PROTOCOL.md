@@ -451,7 +451,8 @@ Type `0x09` is never used.
   link is the dashcam's primary link), bit 5 buzzer active (the buzzer is sounding an alert), bit 6
   live (a blink was detected in the last 60 s), bit 7 re-aim (the camera needs re-aiming: the
   engine's aim watch raised CAMERA_AIM; kept in NVS across power cycles until the watch finds the
-  placement good again or an aiming stream that was on stops; 0 on firmware before 3.6).
+  placement good again or an aiming stream that was on stops; sent on every STATUS, at boot and
+  while monitoring is paused too; 0 on firmware before 3.6).
 - STATUS `fps_x10`: the frame rate x 10 (saturating at 255). `temp_c`: chip temperature, clamped.
 - STATUS is sent after every HELLO, on any change of `state` or `flags` (per link: bit 4 differs
   between links), every 500 ms to a link any alert is routed to (a continuous alert or a one-shot

@@ -158,6 +158,7 @@ class CEngine:
             lib.dms_core_tag_last_alert.argtypes = [ctypes.c_void_p, D]
             lib.dms_core_end_trip.argtypes = [ctypes.c_void_p, D, ctypes.c_void_p]
             lib.dms_core_summary.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            lib.dms_core_aim_watch.argtypes = [ctypes.c_void_p, ctypes.POINTER(D), ctypes.POINTER(D), ctypes.POINTER(I)]
             cls.lib = lib
         return cls.lib
 
@@ -392,6 +393,29 @@ class TestCCoreParity(unittest.TestCase):
         names = (ctypes.c_char_p * len(SOUND_NAMES)).in_dll(lib, "DMS_SOUND_NAMES")
         self.assertEqual([n.decode() for n in names], list(SOUND_NAMES))
         self.assertEqual(SOUND_NAMES[4], "no_face")
+
+    def test_the_aim_watch_buckets_for_the_status_line(self):
+        """dms_core_aim_watch (the board's status line) gives the Python twin's buckets and state on every frame."""
+        import parity_streams as ps
+
+        bad, good, state = D(), D(), I()
+        for s, states in ((ps.build_aim_watch_old(), {0}), (ps.build_aim_away_from_start(), {0, 2}), (ps.build_aim_watch(), {0, 1, 2})):
+            cfg = s.cfg or DmsConfig()
+            py, c = DmsCore(cfg), CEngine(cfg)
+            recal = {k: t for k, kind, t in s.actions if kind == "recal"}
+            seen = set()
+            for k, x in enumerate(s.frames):
+                if k in recal:
+                    py.force_recalibration(recal[k])
+                    c.lib.dms_core_force_recalibration(c.buf, recal[k])
+                py.step(x)
+                c.step(x)
+                c.lib.dms_core_aim_watch(c.buf, ctypes.byref(bad), ctypes.byref(good), ctypes.byref(state))
+                w = py.aim_watch
+                self.assertTrue(close(bad.value, w.bad_s) and close(good.value, w.good_s), (k, bad.value, w.bad_s))
+                self.assertEqual(state.value, w.state, k)
+                seen.add(w.state)
+            self.assertEqual(seen, states)
 
     def test_engine_scenarios_fuzz_and_low_rates(self):
         from parity_streams import engine_streams

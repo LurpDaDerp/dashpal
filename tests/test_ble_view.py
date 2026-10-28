@@ -503,8 +503,7 @@ class ReAim(unittest.TestCase):
     def test_a_setup_hold_stops_it_and_refuses_it(self):
         c = re_aiming()
         c.open_window(WSRC_BUTTON)                                          # 5 presses, then a new phone sets up
-        c.held(1)
-        c.at(c.t + 50)                                                       # the next link tick
+        c.held(1)                                                            # at once, no link tick needed
         self.assertEqual((c.on(), c.last_view(2)), (False, (0, NOT_ALLOWED)))
         self.assertEqual(c.did("VIEW")[-1], ("VIEW", 2, 0))
         c.aim(START, conn=2)

@@ -120,8 +120,12 @@ class TestFrameInput(unittest.TestCase):
         self.assertTrue(0.0 <= x.aim_place <= 1.0)
         self.assertIn(x.aim_limit, (0.0, 1.0, 2.0, 3.0))
         none = extract(2.0, None, 800, 800)
-        for v in (none.iris_x, none.iris_y, none.aim_place, none.aim_limit):
+        for v in (none.iris_x, none.iris_y, none.aim_place):
             self.assertTrue(math.isnan(v))
+        self.assertEqual(none.aim_limit, -1.0)              # the placement measured: no face (NaN is an old recording's)
+        back = from_row(to_row(none))
+        self.assertEqual(back.aim_limit, -1.0)
+        self.assertTrue(math.isnan(back.aim_place))
 
     def test_a_row_without_the_new_columns_reads_them_as_nan(self):
         z = np.load(DATA / "lbw_frames_200.npz")

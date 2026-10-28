@@ -94,7 +94,7 @@ all thresholds in a JSON config so you can tune without reflashing").
 | `phone_live` | 1 while a linked phone is live (the primary link, its last STATE within its TTL: `ble_link_phone_live`), 0 with none; NaN = no phone link known (the Python reference, a HIL replay): the no-face rules then go by the speed alone |
 | `scene_luma` | the whole frame's mean luma (the ESP32's step-8 statistic) on every frame, with or without a face; set by the caller after the front end, which always leaves it NaN; NaN (the PC monitor, dataset replays, a caller that does not set it) turns the no-face rule's too-dark / too-bright test off |
 | `iris_x`, `iris_y` | the pupils' place in the eyes in the head's own frame (`gaze_inputs.iris_in_head`): each iris centre (468 / 473) from its eye corners' midpoint, along the corners' axis and its normal, after the Procrustes rotation is taken out, in eye widths, + toward image right / down for both eyes, the mean of the readable eyes (visibility >= 0.5); NaN with none. The eye-centred road mode's cue (§2) |
-| `aim_place`, `aim_limit` | the camera's placement 0..1 (`aim.aim_placement`: the setup's aim score without its light part - frame, size, angle, roll) and the part that sets it (0-3); NaN with no face. The aim watch's input (§2) |
+| `aim_place`, `aim_limit` | the camera's placement 0..1 (`aim.aim_placement`: the setup's aim score without its light part - frame, size, angle, roll) and the part that sets it (0-3), -1 with no face; NaN when it was not measured (a recording from before 3.6, whose missing columns read NaN: the aim watch then counts nothing). The aim watch's input (§2) |
 
 **Quality states** (`engine.py`): LOST = no face, low detector score or < 50 % of the landmarks in
 frame, or another face (below); TRACKING = face, head within ±40° of the camera (up to 55° on an
@@ -356,13 +356,18 @@ of the first minute at 15 / 20 fps; eyes never readable (head-pose centre).
   within 15° of the resting pose (when known) and learning allowed (`calib_ok`, or any speed without
   one), `aim_place` below `watch_bad_score` 0.50 is a bad frame, from `watch_ok_score` 0.60 a good one
   (AIM_LIMITS §5: no unreliable placement reaches 0.60, reliable off-axis mounts score 0.55-0.65); the
-  armed no-face state at speed is bad too.  Leaky buckets: 120 bad seconds less the good and neutral
-  ones raise `CAMERA_AIM` (tier 1, the chime; detail the part that limited most) and `aim_state` 2; 120
+  armed no-face state at speed is bad too, on a frame whose placement was measured (`aim_limit` -1),
+  so a camera aimed away from the start is flagged while a recording from before 3.6 (NaN on every
+  frame) replays with its old events.  Leaky buckets: 120 bad seconds less the good and neutral
+  ones raise `CAMERA_AIM` (tier 1: the chime on the phone and in the tier sound mode, the no-face rhythm
+  once in the typed mode, as every audible event has its kind's rhythm; detail the part that limited
+  most) and `aim_state` 2; 120
   good seconds less the bad ones give `aim_state` 1.  It sounds during the warm-up, before ready and
   with the face out of view (it is about the camera, not the gaze); the advisory repeat limit, mute and
   shadow mode apply.  It restarts at every trip, driver change and recalibration.  The firmware keeps
-  the camera's flag in NVS (`aim_flag.c`, STATUS bit 7) until `aim_state` turns 1 or an aiming stream
-  that was on stops.
+  the camera's flag in NVS (`aim_flag.c`, STATUS bit 7, also at boot and while paused) until `aim_state`
+  turns 1 or an aiming stream that was on stops; that stop also recalibrates, in the engine's own task.
+  `dms_core_aim_watch` gives the buckets and the state to the board's 10-s status line.
 * **Zone learning** (`zone_learning.py`): fixations (gaze within 2° for ≥ 200 ms outside the road
   centre) are kept for the trip (≤ 400); DBSCAN (ε 3.5°, 6 points); a cluster with ≥ 10 fixations
   recurring over ≥ 5 minutes (instead of the first draft's "≥ 2 drives": nothing survives a trip

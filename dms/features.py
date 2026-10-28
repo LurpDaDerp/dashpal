@@ -69,7 +69,8 @@ class FrameInput:
     iris_x: float = NAN           # the pupils' place in the eyes in the head's own frame (gaze_inputs.iris_in_head), eye widths,
     iris_y: float = NAN           # + toward image right / down; NaN = no readable eye (the calibration's eye-centred cue)
     aim_place: float = NAN        # the camera's placement score 0..1 (aim.aim_placement: the aim score without its light part)
-    aim_limit: float = NAN        # which part set it: 0 frame, 1 size, 2 angle, 3 roll; NaN with no face (the aim watch)
+    aim_limit: float = NAN        # which part set it: 0 frame, 1 size, 2 angle, 3 roll; -1 no face (the aim watch); NaN = not
+                                  # measured (a recording from before the placement existed: the watch then counts nothing)
 
 
 SCALAR_FIELDS = [f.name for f in fields(FrameInput) if f.name != "sig"]
@@ -122,7 +123,7 @@ def extract(t: float, landmarks: np.ndarray | None, width: int, height: int, gaz
     of the placement score (None: the defaults)."""
 
     x = FrameInput(t=float(t), speed_kmh=speed_kmh, yaw_rate_dps=yaw_rate_dps, local_min=local_min,
-                   brightness=brightness, sharpness=sharpness)
+                   brightness=brightness, sharpness=sharpness, aim_limit=-1.0)     # placement measured: no face until one
     if landmarks is None:
         return x
     lm = np.asarray(landmarks, dtype=np.float64)

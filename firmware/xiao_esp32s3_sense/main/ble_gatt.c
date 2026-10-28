@@ -180,10 +180,8 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
     case BLE_DO_VIEW:   /* the aiming stream started (1 setup, 2 re-aim) / stopped: the LED, the link's data length, the encoder's wipe */
         s_view_on = arg != 0;
         if (arg == BLE_VIEW_KIND_REAIM) alerts_play_system(SOUND_VIEW);   /* a paired phone opened the camera view: heard */
-        if (!arg) {   /* the camera may have moved: recalibrate; the back end clears the re-aim flag */
+        if (!arg)   /* the camera may have moved: the back end recalibrates and clears the re-aim flag (never lost to a full queue) */
             __atomic_store_n(&s_view_ended, 1, __ATOMIC_SEQ_CST);
-            serial_io_inject(CMD_CALIB);
-        }
         post(arg ? M_VIEW_ON : M_VIEW_OFF, conn, arg);
         kick();
         break;

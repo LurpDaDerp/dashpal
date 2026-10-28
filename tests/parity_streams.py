@@ -548,6 +548,27 @@ def build_aim_watch(fps: float = 10.0) -> Stream:
     return s
 
 
+def build_aim_watch_old(fps: float = 10.0) -> Stream:
+    """A recording from before the placement existed (aim_place / aim_limit NaN on every frame) with the face out of view
+    at speed again and again: the aim watch counts nothing, so the stream's events are the old engine's."""
+    d = Driver(fps=fps, seed=94)
+    d.road(20)
+    for _ in range(5):
+        d.lost(40)
+        d.road(260)
+    d.lost(150)
+    return _stream(d)
+
+
+def build_aim_away_from_start(fps: float = 10.0) -> Stream:
+    """A camera aimed away from the start: the face never seen at speed (aim_limit -1 on every frame) raises
+    CAMERA_AIM, detail no_face."""
+    d = Driver(fps=fps, seed=95, speed=40.0)
+    d.aim = (0.95, 0)
+    d.lost(220)
+    return _stream(d)
+
+
 def build_calib_side_start(fps: float = 15.0) -> Stream:
     """A long look to the side at a junction right at the start (18 s), then driving."""
     d = Driver(fps=fps, seed=83)
@@ -2089,6 +2110,8 @@ def engine_streams() -> list[tuple[str, Stream]]:
         ("eyes_all_centred", build_eyes_all_centred()),
         ("eyes_gaps", build_eyes_gaps()),
         ("aim_watch", build_aim_watch()),
+        ("aim_watch_old", build_aim_watch_old()),
+        ("aim_away_from_start", build_aim_away_from_start()),
     ]
     for args in ((30, -25, 3.49), (30, -25, 3.51), (-45, 0, 4.99), (-45, 0, 5.01), (0, -40, 2.79), (0, -40, 2.81)):
         out.append((f"glance{args}", build_glance(*args)))

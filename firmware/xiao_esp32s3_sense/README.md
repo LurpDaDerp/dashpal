@@ -467,6 +467,7 @@ I (…) dms: status: up <s> s | <n> frames, <fps> fps over 10 s | last frame: ca
 I (…) dms:         window averages: frame period <ms> ms (core 1) = camera wait <ms> + landmarks <ms> + waiting for core 0 <ms> + other <ms> | core 0 back end <ms> ms per frame = image quality <ms> + gaze <ms> + phone model <ms> + engine <ms> + outputs <ms> (stream, events / trip log, JSON, clip frame)
 I (…) dms:         phone-at-ear model: <n> runs in the window, crop <ms> + model <ms> ms per run (longest <ms>), last margin <m> (fires at 5 of 10 runs >= 32), fired <n>
 I (…) dms:         face yes, tracked (presence 1.00) | TRACKING (face and eyes readable) | gaze yaw -0.9 pitch 1.4, zone ROAD_CENTRE | calibration CALIBRATED 100% | sound none | LED short blink every 2 s = monitoring | <°C> C | free RAM <KB> KB internal (lowest since boot <KB>), <KB> KB PSRAM, stack free <B> B pipeline / <B> B back end
+I (…) dms:         aim watch undecided: bad 0 of 120 s, good 37 of 120 s | re-aim flag clear
 ```
 
 The `window averages` line splits each core's frame time: core 1 runs the camera, the face and

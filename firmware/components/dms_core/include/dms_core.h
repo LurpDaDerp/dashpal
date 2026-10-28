@@ -60,7 +60,8 @@ typedef struct {
     double iris_x, iris_y;            /* the pupils' place in the eyes in the head's own frame, eye widths, + toward image right /
                                        * down (features.py iris_in_head); NaN = no readable eye (the calibration's eye cue) */
     double aim_place;                 /* the camera's placement 0..1: the aim score without its light part (dms_aim_placement) */
-    double aim_limit;                 /* which part set it: 0 frame, 1 size, 2 angle, 3 roll; NaN with no face (the aim watch) */
+    double aim_limit;                 /* which part set it: 0 frame, 1 size, 2 angle, 3 roll; -1 no face (the aim watch); NaN
+                                       * not measured (a recording from before the placement: the watch counts nothing) */
 } dms_input_t;
 
 typedef struct {
@@ -148,6 +149,9 @@ int dms_core_tag_last_alert(dms_core_t *core, double t);
 int dms_core_end_trip(dms_core_t *core, double t, dms_output_t *out);
 void dms_core_summary(const dms_core_t *core, dms_summary_t *out);
 const dms_config_t *dms_core_config(const dms_core_t *core);
+/* The aim watch now (dms/aim_watch.py): its leaky buckets in seconds and its state (0 undecided, 1 placed well, 2 needs
+ * re-aiming), for the console's status line. */
+void dms_core_aim_watch(const dms_core_t *core, double *bad_s, double *good_s, int *state);
 
 #ifdef __cplusplus
 }

@@ -57,7 +57,7 @@ class Driver:
         # with iris_noise eye widths of noise (no random draw at 0, so a stream's other values stay the same)
         self.iris_gain = None
         self.iris_noise = 0.012
-        self.aim = None          # (aim_place, aim_limit) of every face frame (the aim watch); None = NaN
+        self.aim = None          # (aim_place, aim_limit) of every face frame, -1 on the others (the aim watch); None = NaN
 
     # ------------------------------------------------------------------ one frame
     def frame(self, yaw_p: float = 0.0, pitch: float = 0.0, head=None, openness: float = 1.0, mar=None, mouth_w=None,
@@ -105,6 +105,8 @@ class Driver:
                 if self.iris_noise > 0.0:
                     x.iris_x += self.rng.gauss(0.0, self.iris_noise)
                     x.iris_y += self.rng.gauss(0.0, self.iris_noise)
+        elif self.aim is not None:
+            x.aim_limit = -1.0             # the front end measured the placement: no face (None: an old recording, NaN)
         self.frames.append(x)
         self.t += 1.0 / self.fps
         return x

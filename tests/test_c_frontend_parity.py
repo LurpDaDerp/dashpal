@@ -125,8 +125,8 @@ class TestFrontendParity(unittest.TestCase):
                 self.assertEqual(out.phone_live, 1.0)                 # the rest of the context is copied
 
     def test_pupils_and_placement_are_never_copied_from_the_context(self):
-        """iris_x / iris_y / aim_place / aim_limit are the face's own: a context holding values gives NaN with no face, and
-        a face's own values with one."""
+        """iris_x / iris_y / aim_place / aim_limit are the face's own: a context holding values gives NaN with no face
+        (aim_limit -1: the placement measured, no face, as the Python front end), and a face's own values with one."""
         lib = self.lib
         cfg = DmsConfig()
         cfg.front_end.focal_scale = 1.1614
@@ -137,8 +137,10 @@ class TestFrontendParity(unittest.TestCase):
         out = Input()
         lib.dms_frontend_process(fe, ctypes.c_double(1.0), None, 800, 800, ctypes.c_double(1.0), 0, None, ctypes.byref(ctx),
                                  ctypes.byref(out))
-        for name in ("iris_x", "iris_y", "aim_place", "aim_limit"):
+        for name in ("iris_x", "iris_y", "aim_place"):
             self.assertTrue(math.isnan(getattr(out, name)), name)
+        self.assertEqual(out.aim_limit, -1.0)
+        self.assertEqual(out.aim_limit, extract(1.0, None, 800, 800).aim_limit)
         lib.dms_frontend_process(fe, ctypes.c_double(1.0), lm.ctypes.data, 800, 800, ctypes.c_double(1.0), 0, None,
                                  ctypes.byref(ctx), ctypes.byref(out))
         py = extract(1.0, lm.astype(np.float64), 800, 800)

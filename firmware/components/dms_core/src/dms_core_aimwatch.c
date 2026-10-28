@@ -1,7 +1,8 @@
 /* dms-core aim watch: the twin of dms/aim_watch.py.
  *
  * The camera's placement (dms_input_t.aim_place, the aim score without its light part) while the driver faces the
- * road, and the face out of view at speed, fill two leaky buckets of seconds: bad_s (bad frames up, good and neutral
+ * road, and the face out of view at speed (on a frame whose placement was measured: aim_limit -1; NaN, a recording from
+ * before the placement existed, counts nothing), fill two leaky buckets of seconds: bad_s (bad frames up, good and neutral
  * ones down, 0..aim.watch_raise_s) and good_s (good frames up, bad ones down, 0..aim.watch_clear_s).  The state turns 2
  * (the camera needs re-aiming: CAMERA_AIM, a tier-1 advisory) when bad_s reaches watch_raise_s and 1 when good_s
  * reaches watch_clear_s; the engine restarts it at every trip, driver change and recalibration. */
@@ -22,7 +23,7 @@ void dms_aimwatch_step(dms_aimwatch_t *w, const dms_config_t *cfg, double t, dou
                        int no_face_moving, dms_evlist_t *ev)
 {
     int kind, part;
-    if (no_face_moving) {
+    if (no_face_moving && isfinite(limit)) {   /* NaN: a recording without the placement */
         kind = 2;
         part = DMS_AIMWATCH_PARTS - 1;
     } else if (observed && isfinite(place)) {

@@ -294,6 +294,25 @@ class TestAimWatch(unittest.TestCase):
         self.assertEqual((ev[0].detail, ev[0].audible), ("no_face", True))
         self.assertTrue(140.0 <= ev[0].t <= 150.0, ev[0].t)
 
+    def test_an_old_recording_is_never_flagged(self):
+        """A recording without the placement columns (NaN on every frame): absences at speed add nothing, so the watch
+        never raises, however many there are (the stream's events are the old engine's)."""
+        s = ps.build_aim_watch_old()
+        core, outs = run(s.frames, s.cfg)
+        self.assertGreaterEqual(len([e for e in events(outs, "FACE_LOST") if e.audible]), 6)   # the absences were at speed
+        self.assertEqual(events(outs, "CAMERA_AIM"), [])
+        self.assertEqual({o.aim_state for o in outs}, {0})
+        self.assertEqual((core.aim_watch.bad_s, core.aim_watch.good_s), (0.0, 0.0))
+
+    def test_a_camera_aimed_away_from_the_start_is_flagged(self):
+        """The face never seen at speed, the placement measured (aim_limit -1): CAMERA_AIM, detail no_face."""
+        s = ps.build_aim_away_from_start()
+        _, outs = run(s.frames, s.cfg)
+        ev = events(outs, "CAMERA_AIM")
+        self.assertEqual(len(ev), 1)
+        self.assertEqual((ev[0].detail, ev[0].audible), ("no_face", True))
+        self.assertTrue(155.0 <= ev[0].t <= 175.0, ev[0].t)
+
     def test_it_sounds_before_ready_and_in_the_warm_up(self):
         cfg = DmsConfig()
         cfg.aim.watch_raise_s = 8.0

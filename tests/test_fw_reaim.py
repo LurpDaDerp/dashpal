@@ -89,13 +89,35 @@ class Wiring(unittest.TestCase):
     def test_the_engine_task_updates_it_from_monitored_frames_only(self):
         src = strip_comments((MAIN / "main.cpp").read_text(encoding="utf-8"))
         fin = body(src, "static void finish_frame(")
-        self.assertRegex(fin, r"aim_flag_update\(&s_aim, monitoring \? out\.aim_state : -1, ble_gatt_take_view_ended\(\)\)")
+        self.assertRegex(fin, r"const int view_ended = ble_gatt_take_view_ended\(\);")
+        self.assertRegex(fin, r"aim_flag_update\(&s_aim, monitoring \? out\.aim_state : -1, view_ended\)")
+        self.assertLess(fin.index("ble_gatt_take_view_ended("), fin.index("aim_flag_update("))
         self.assertRegex(fin, r"if \(aim_flag_update\([^;]*\)\) aim_flag_store\(s_aim\.needed\);")   # NVS on a change only
         self.assertRegex(fin, r"s_aim\.needed \? BLE_SF_REAIM : 0")                              # STATUS bit 7
         self.assertLess(fin.index("dms_core_step("), fin.index("aim_flag_update("))
         self.assertLess(fin.index("aim_flag_update("), fin.index("ble_gatt_set_device("))
         boot = body(src, "extern \"C\" void app_main(")
         self.assertLess(boot.index("nvs_flash_init()"), boot.index("aim_flag_load()"))
+
+    def test_status_carries_the_kept_flag_at_boot_and_while_paused(self):
+        """Bit 7 is the kept flag on every STATUS: also before the first frame (booting) and while monitoring is paused or
+        the camera fails, so a phone never reads it cleared and drops its reminder."""
+        src = strip_comments((MAIN / "main.cpp").read_text(encoding="utf-8"))
+        paused = body(src, "static void ble_state_paused(")
+        self.assertRegex(paused, r"ble_gatt_set_device\(state, s_aim\.needed \? BLE_SF_REAIM : 0,")
+        boot = body(src, "extern \"C\" void app_main(")
+        start = boot.index("ble_gatt_start(")
+        self.assertLess(boot.index("aim_flag_load()"), start)
+        self.assertLess(start, boot.index("ble_state_paused(BLE_STATE_BOOTING)"))
+        self.assertLess(boot.index("ble_state_paused(BLE_STATE_BOOTING)"), boot.index("xTaskCreateStaticPinnedToCore(pipeline_task"))
+        self.assertNotRegex(src, r"ble_gatt_set_device\(\w+, 0, ")                # no STATUS path with the flags zeroed
+
+    def test_a_stream_stop_recalibrates_in_the_engine_task(self):
+        """The stop's recalibration runs where the flag is cleared (never lost to a full command queue)."""
+        src = strip_comments((MAIN / "main.cpp").read_text(encoding="utf-8"))
+        fin = body(src, "static void finish_frame(")
+        self.assertRegex(fin, r"if \(view_ended\) \{\s*dms_core_force_recalibration\(s_core, t\);")
+        self.assertLess(fin.index("dms_core_step("), fin.index("if (view_ended)"))
 
     def test_the_flag_lives_in_nvs(self):
         src = strip_comments((MAIN / "main.cpp").read_text(encoding="utf-8"))
@@ -110,7 +132,8 @@ class Wiring(unittest.TestCase):
         case = src[src.index("case BLE_DO_VIEW:"):]
         case = case[:case.index("break;")]
         self.assertRegex(case, r"if \(arg == BLE_VIEW_KIND_REAIM\) alerts_play_system\(SOUND_VIEW\);")
-        self.assertRegex(case, r"if \(!arg\) \{\s*__atomic_store_n\(&s_view_ended, 1, __ATOMIC_SEQ_CST\);\s*serial_io_inject\(CMD_CALIB\);\s*\}")
+        self.assertRegex(case, r"if \(!arg\)\s*__atomic_store_n\(&s_view_ended, 1, __ATOMIC_SEQ_CST\);")
+        self.assertNotIn("serial_io_inject", case)                                  # the back end recalibrates
         take = body(src, "int ble_gatt_take_view_ended(")
         self.assertIn("__atomic_exchange_n(&s_view_ended, 0", take)
 

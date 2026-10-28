@@ -738,6 +738,7 @@ int ble_link_on_paired(ble_link_t *L, uint32_t now, uint16_t conn)
     emit(L, BLE_DO_PAIRED_CHIME, conn, 0);
     ble_link_note_auth(L, now, conn, BLE_AUTH_NOTE_PAIRED);   /* 10 s from now for its first session */
     window_sync(L, now);              /* the hold keeps the window open, also past its time */
+    view_check(L, now);               /* a paired phone's re-aim stops at once: the camera is this setup's now */
     status_check(L, now);
     return 1;
 }

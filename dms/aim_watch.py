@@ -5,7 +5,9 @@ without its light part, dms/aim.py aim_placement) while the driver faces the roa
 learning allowed (calib_ok, or any speed without a speed source) and the head within aim.watch_head_deg of the resting
 head pose when one is known.  A frame below aim.watch_bad_score is bad, one at aim.watch_ok_score or more good, one in
 between neutral.  The face out of view at speed (the engine's armed no-face state while the no-face alert may sound)
-is bad too: a camera aimed away never sees the face.  Any other frame is not observed and changes nothing.
+is bad too, on a frame whose placement was measured (aim_limit -1, no face): a camera aimed away never sees the face.
+A recording from before the placement existed reads aim_place and aim_limit NaN on every frame, so the watch counts
+nothing in it and its events stay as they were.  Any other frame is not observed and changes nothing.
 
 Two leaky buckets of seconds: bad_s fills on bad frames and drains on good and neutral ones (0..watch_raise_s); good_s
 fills on good frames and drains on bad ones (0..watch_clear_s).  ``state`` is 0 until one of them is full, then 2 (the
@@ -41,7 +43,7 @@ class AimWatch:
 
     def step(self, t: float, dt: float, observed: bool, place: float, limit: float, no_face_moving: bool) -> Event | None:
         a = self.cfg.aim
-        if no_face_moving:
+        if no_face_moving and math.isfinite(limit):     # NaN: a recording without the placement
             kind, part = 2, NO_FACE
         elif observed and math.isfinite(place):
             kind = 2 if place < a.watch_bad_score else 1 if place >= a.watch_ok_score else 0

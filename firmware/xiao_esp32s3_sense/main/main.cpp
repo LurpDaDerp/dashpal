@@ -152,10 +152,11 @@ static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t lev
 
 static void app_sound_off(void) { app_sound_set(SOUND_NONE, 0, 0, 0, nullptr, nullptr, 0, false); }
 
-/* the Bluetooth link's view of the dashcam (STATUS state, docs/BLE_PROTOCOL.md 3.1) when monitoring is not running */
+/* the Bluetooth link's view of the dashcam (STATUS state, docs/BLE_PROTOCOL.md 3.1) when monitoring is not running: at
+ * boot and while paused the kept re-aim flag (bit 7) still goes out, so a phone never reads it cleared */
 static void ble_state_paused(uint8_t state)
 {
-    ble_gatt_set_device(state, 0, 0, (int8_t)fmaxf(-128.0f, fminf(127.0f, power_temperature_c())));
+    ble_gatt_set_device(state, s_aim.needed ? BLE_SF_REAIM : 0, 0, (int8_t)fmaxf(-128.0f, fminf(127.0f, power_temperature_c())));
 }
 
 /* an engine event for events.jsonl's "unix" and the phone: its wall time once a phone has sent the time */
@@ -460,6 +461,15 @@ static void log_status(uint32_t frames, double window_s, const frame_t *f, float
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)uxTaskGetStackHighWaterMark(s_pipeline_task),
              (unsigned)uxTaskGetStackHighWaterMark(s_backend_task));
+    {   /* the aim watch's leaky buckets (bench tuning of aim.watch_*) and the camera's kept re-aim flag */
+        static const char *const AIM_TXT[] = {"undecided", "placed well", "needs re-aiming"};
+        double bad, good;
+        int ast;
+        dms_core_aim_watch(s_core, &bad, &good, &ast);
+        ESP_LOGI(TAG, "        aim watch %s: bad %.0f of %.0f s, good %.0f of %.0f s | re-aim flag %s",
+                 AIM_TXT[ast >= 0 && ast <= 2 ? ast : 0], bad, cfg->aim.watch_raise_s, good, cfg->aim.watch_clear_s,
+                 s_aim.needed ? "set" : "clear");
+    }
 }
 
 static led_mode_t led_for(const dms_output_t *o, bool overheated)
@@ -716,8 +726,15 @@ static void finish_frame(frame_t *f, finish_state_t *st)
     }
     led_mode_t led = led_for(&out, false);
     alerts_set_led(led);
-    /* the camera's re-aim flag: the aim watch's edges on monitored frames, cleared once an aiming stream stopped */
-    if (aim_flag_update(&s_aim, monitoring ? out.aim_state : -1, ble_gatt_take_view_ended())) aim_flag_store(s_aim.needed);
+    /* the camera's re-aim flag: the aim watch's edges on monitored frames, cleared once an aiming stream stopped; that stop
+     * also recalibrates (the camera may have moved), here in the engine's own task */
+    const int view_ended = ble_gatt_take_view_ended();
+    if (view_ended) {
+        dms_core_force_recalibration(s_core, t);
+        ESP_LOGI(TAG, "the camera view stopped: recalibrating, look at the road ahead");
+        printf("{\"ok\":\"recalibrating\"}\n");
+    }
+    if (aim_flag_update(&s_aim, monitoring ? out.aim_state : -1, view_ended)) aim_flag_store(s_aim.needed);
     {   /* STATUS for the phone: monitoring state, detection ready, a live face (a blink in the last 60 s), re-aim */
         const int live = monitoring && ble_live_update(&s_live, t, r->face ? out.eyes_closed : -1);
         const uint8_t st = !monitoring ? BLE_STATE_PAUSED
@@ -1237,7 +1254,10 @@ extern "C" void app_main(void)
      * while no task runs a model yet */
     if (dev->ble && ble_gatt_prepared()) {   /* only with enough internal RAM; any failure leaves the buzzer in charge */
         log_heap("before Bluetooth");
-        if (ble_gatt_start(APP_BLE_INTERNAL_BUDGET, APP_BLE_INTERNAL_FLOOR) == 0) log_heap("after Bluetooth");
+        if (ble_gatt_start(APP_BLE_INTERNAL_BUDGET, APP_BLE_INTERNAL_FLOOR) == 0) {
+            log_heap("after Bluetooth");
+            ble_state_paused(BLE_STATE_BOOTING);   /* booting, with the kept re-aim flag, until the first frame */
+        }
     }
     if (tflm_models_promote(APP_INTERNAL_RESERVE_BYTES) > 0) log_heap("after moving model arenas to internal RAM");
     /* static stacks (.bss, internal RAM): reserved at link time, so the models' arenas placed
