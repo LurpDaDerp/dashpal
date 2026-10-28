@@ -166,6 +166,23 @@ otherwise. `ble` shows the stream in `view` (`on`, `link`, `unacked`, `left_s` a
 
 Pass: every row as expected; nothing of the picture in `log`, the trip folders or the clips.
 
+### 1d2. Re-aim and the camera's flag (firmware 3.6)
+
+Phone A paired and connected, RoadWise in front, the car parked. The per-frame console line's `aim`
+is `[watch state, kept flag, placement]` and `iris` the pupils in the head's frame. To shorten the
+2-minute raise for the bench, push a whole `config.json` with `aim.watch_raise_s` / `aim.watch_clear_s`
+10 (the device checks one key at a time against the defaults, so `set` refuses a `watch_bad_score`
+above the default `watch_ok_score`); restore the defaults after.
+
+| # | check | how | pass |
+|---|---|---|---|
+| R1 | re-aim from a paired phone | Settings › DashPal › Recalibrate | two short pips and the dash-dot LED at the start; the picture within 1.5 s; `ble` `view` on for phone A; Done stops it, `{"ok":"recalibrating"}` on the console, no COMMAND 2 in `ble` counters |
+| R2 | refusals | as R1 with a drive recording; then rolling at 6 km/h; then with a second phone mid-setup | "Stop the car to adjust the camera."; the picture stops within 1 s; "Another phone is setting up DashPal."; Done recalibrates each time |
+| R3 | the flag raised | aim the board so the face sits at the picture's edge (or point it away and drive at 20 km/h or more with the phone recording), drive 2 minutes | `CAMERA_AIM` in `events.jsonl` (tier 1, audible) and the chime on the phone (or the buzzer with no phone; both with "Also beep on DashPal"; none when muted); `aim` [2,1,..]; the app's DashPal dot yellow, Home's "Adjust DashPal's camera", Settings' "Camera needs adjusting" |
+| R4 | kept across power | power the board off and on | the boot log says the camera needs re-aiming; `aim` [0,1,..]; Home still shows the reminder before and after the phone reconnects |
+| R5 | cleared | re-aim (R1) and Done; separately, drive 2 minutes with a good aim | `aim` [..,0,..] and the reminder gone in both cases |
+| R6 | the pupils | sit as you drive and look ahead 30 s, then look at the mirrors and the cluster with the eyes only, the head still | `iris` steady within about 0.03 while looking ahead; it moves by 0.05 or more on each eyes-only glance |
+
 ### 1e. Recovery gesture: forget every phone
 
 With A and B paired and A connected:
@@ -510,6 +527,7 @@ status line every 10 s reads `status: up T s | N frames, F fps over 10 s | ...`.
 | Bluetooth off | replay | | | | | |
 | Bluetooth on, advertising | replay | 20.72 / 21.32 / 21.82 | 46.3–47.4 | 33.2–33.7 | eye; gaze working memory after Bluetooth | 2026-10-18, 12 min (71 windows); logs written, buzzer off (`device.buzzer_gpio` -1) |
 | Bluetooth on, advertising | empty view (detector on every frame) | 18.12 / 18.35 / 18.47 | 54.1–54.2 | 17.8–17.9 | as above | 2026-10-18, 45 s |
+| Bluetooth on, advertising (firmware 3.6) | replay | 20.92 / 21.20 / 21.61 | | | as above | 2026-10-27, 8 windows; firmware 3.5 on the same board just before: 21.02 / 21.25 / 21.71 (6 windows) |
 | Bluetooth on, phone, drive recording | replay | | | | | |
 | Bluetooth off | live face | | | | | |
 | Bluetooth on, phone, drive recording | live face | | | | | |

@@ -93,6 +93,8 @@ all thresholds in a JSON config so you can tune without reflashing").
 | `closed_p_r`, `closed_p_l` | optional eye-closure probability of an eye model head (closed vs looking down); NaN = absent - the front end always sets NaN, the firmware fills it from the eye model's head after `dms_frontend_process` |
 | `phone_live` | 1 while a linked phone is live (the primary link, its last STATE within its TTL: `ble_link_phone_live`), 0 with none; NaN = no phone link known (the Python reference, a HIL replay): the no-face rules then go by the speed alone |
 | `scene_luma` | the whole frame's mean luma (the ESP32's step-8 statistic) on every frame, with or without a face; set by the caller after the front end, which always leaves it NaN; NaN (the PC monitor, dataset replays, a caller that does not set it) turns the no-face rule's too-dark / too-bright test off |
+| `iris_x`, `iris_y` | the pupils' place in the eyes in the head's own frame (`gaze_inputs.iris_in_head`): each iris centre (468 / 473) from its eye corners' midpoint, along the corners' axis and its normal, after the Procrustes rotation is taken out, in eye widths, + toward image right / down for both eyes, the mean of the readable eyes (visibility >= 0.5); NaN with none. The eye-centred road mode's cue (§2) |
+| `aim_place`, `aim_limit` | the camera's placement 0..1 (`aim.aim_placement`: the setup's aim score without its light part - frame, size, angle, roll) and the part that sets it (0-3); NaN with no face. The aim watch's input (§2) |
 
 **Quality states** (`engine.py`): LOST = no face, low detector score or < 50 % of the landmarks in
 frame, or another face (below); TRACKING = face, head within ±40° of the camera (up to 55° on an
@@ -328,6 +330,39 @@ and sun flicker with a 15 % EAR drop (silent); a mirrored camera (`vehicle.camer
 the learned baselines are capped, §6); a camera bump (above); looking around for the whole first
 minute at 8 / 15 / 20 fps, with a 12-s stare while still tentative (detected); the phone for most
 of the first minute at 15 / 20 fps; eyes never readable (head-pose centre).
+* **Eye-centred road mode** (`road_mode`, `calibration.eyes_*`; **off by default**, `eyes_weight` 1).
+  A driver looking at the road holds the pupils near the middle of the eyes with the head facing the
+  same way; glances turn the eyes in the head first.  A Stage-1 / re-anchor sample is eyes-centred when
+  its `iris_x` / `iris_y` lie within `eyes_centred_x` / `_y` (0.05 / 0.05 eye widths) of a population
+  reference for its head pose: x = -0.0013 - 0.0056 x head yaw, y = -0.0943 + 0.0090 x head pitch
+  (pooled fit on LBW's road-labelled frames; the head-frame offsets still track the head pose, corr
+  -0.83 / +0.87 across sessions, because the face model's iris depth leaves part of the rotation in
+  them).  A driver's own median would only restate the gaze mode (the eyes' most common place is the
+  road's), so the reference is fixed.  On: eyes-centred samples count `eyes_weight` in the histogram
+  (the others' count grid plus the weight times theirs) and in the refinement mean; when at least 10
+  and `eyes_min_share` (25 %) of the samples are eyes-centred and their own mode is confident and more
+  than `eyes_agree_deg` (4°) from the weighted one, that mode wins and the early pass waits (the
+  deadline and the 60-s pass as before).  The phone guard runs first on the plain mode, unchanged.
+  Without pupils (old CSVs, unreadable eyes) or with `eyes_weight` 1 the calibration is the plain one
+  bit for bit.  Evidence (`tools/eyes_centred_eval.py`, `artifacts/eyes_centred_eval*.json`, 75 LBW
+  sessions): with the reference fitted on the other subjects (4 folds), 78 % of road frames and 24 %
+  of looks more than 15° off read eyes-centred.  The replay against the plain calibration, 13
+  settings: every one lowers the tracking error (mean 1.18 → 1.10°, p90 2.17 → 2.10° at weight 2) and
+  the median ready time (46.2 → 45.4 s) and halves the worst centre error at 60 s (33 → 16°), but the
+  final centre error is slightly worse (mean 0.74 → 0.76°, p90 1.59 → 1.68°).  The bar was "no metric
+  worse", so it ships off.  LBW has no screen watched with the eyes alone, the case it targets
+  (`tests/test_engine.py` streams).
+* **Aim watch** (`aim_watch.py`, `aim.watch_*`; spec "Re-aim").  On every face frame with the head
+  within 15° of the resting pose (when known) and learning allowed (`calib_ok`, or any speed without
+  one), `aim_place` below `watch_bad_score` 0.50 is a bad frame, from `watch_ok_score` 0.60 a good one
+  (AIM_LIMITS §5: no unreliable placement reaches 0.60, reliable off-axis mounts score 0.55-0.65); the
+  armed no-face state at speed is bad too.  Leaky buckets: 120 bad seconds less the good and neutral
+  ones raise `CAMERA_AIM` (tier 1, the chime; detail the part that limited most) and `aim_state` 2; 120
+  good seconds less the bad ones give `aim_state` 1.  It sounds during the warm-up, before ready and
+  with the face out of view (it is about the camera, not the gaze); the advisory repeat limit, mute and
+  shadow mode apply.  It restarts at every trip, driver change and recalibration.  The firmware keeps
+  the camera's flag in NVS (`aim_flag.c`, STATUS bit 7) until `aim_state` turns 1 or an aiming stream
+  that was on stops.
 * **Zone learning** (`zone_learning.py`): fixations (gaze within 2° for ≥ 200 ms outside the road
   centre) are kept for the trip (≤ 400); DBSCAN (ε 3.5°, 6 points); a cluster with ≥ 10 fixations
   recurring over ≥ 5 minutes (instead of the first draft's "≥ 2 drives": nothing survives a trip

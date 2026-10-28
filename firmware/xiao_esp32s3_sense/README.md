@@ -20,14 +20,15 @@ the firmware, the models, and a 1.44 MB file system for the settings, the trip l
 event clips.  Settings are changed and logs / clips downloaded
 over the USB cable with `tools/dms_device.py` (or any serial terminal).
 
-**Frame rate (firmware 3.5, measured on the board, section 9):** 20.7–21.8 fps with a face
+**Frame rate (measured on the board, section 9):** firmware 3.5: 20.7–21.8 fps with a face
 tracked (mean 21.3; every model on: the round-3 face and eye models with the eye-state head, the
 egaze gaze ensemble R3 on every 2nd frame, the phone-at-ear model; Bluetooth on, every log written);
 18.1–18.5 fps while no face is in view (the compact detector looks for one on every frame).  The
 OV3660 runs at 22.2 fps; each flash erase drops the frame or two it interrupts, which the spare
 frames make up for, except in a 10-s window with dozens of erases (an event clip being saved, the
 low-space cleanup) ([`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_PIPELINE.md)).  Firmware 2.x
-ran 0.07–0.1 fps.
+ran 0.07–0.1 fps.  Firmware 3.6 (this source) gives the same with the stored test frame: 20.9–21.6
+fps (mean 21.2).
 
 ---
 
@@ -70,8 +71,8 @@ partition, so **re-flashing a new release keeps your settings and logs**.
 On the first boot the firmware formats the empty storage partition by itself (≈ 1 s, once).
 
 **The images in `../release/` (and the browser installer) are firmware 3.3**, with the Bluetooth link
-v1 and Bluetooth bonding, until 3.5 passes its hardware gate (`docs/HARDWARE_VALIDATION.md`
-section 1); a RoadWise app that speaks link v3 cannot connect to them. To run 3.5, the firmware this
+v1 and Bluetooth bonding, until 3.6 passes its hardware gate (`docs/HARDWARE_VALIDATION.md`
+section 1); a RoadWise app that speaks link v3 cannot connect to them. To run 3.6, the firmware this
 README describes, build and flash it from source (section 11).
 
 **Option A — browser (Chrome or Edge, no install).**  From this repository's `firmware` folder run
@@ -98,7 +99,7 @@ The individual images and their offsets are in `../release/flash_args.txt`.
 After reset, run `python tools/dms_device.py monitor` (or open the USB console at 115200 baud and
 type `log`): the boot replays from power-up as numbered steps (`boot 1/10: USB console ...` to
 `boot complete`) under the firmware banner (`dms-core 3.3 (...)` from the release images,
-`dms-core 3.5 (...)` from a build of this source), a
+`dms-core 3.6 (...)` from a build of this source), a
 `{"ready":1,...}` line appears after the buzzer's boot blip, and `stats` reports `"sensor_mode":"camera_only"`, `"buzzer_gpio":1` and `"storage":1`.
 Run `python tools/dms_device.py beep`: the buzzer plays every alert sound in turn. Check that per-frame lines report `gaze`,
 `head`, `q`, and the measured stage times in `ms`. Allow at least a full frame period for `stats`.
@@ -242,7 +243,7 @@ are accepted engine settings with no effect on the board.  A customized
 | slow blink, 1 s on / 1 s off | **error**: boot halted, or the camera stopped delivering frames — read the reason with `python tools/dms_device.py log` |
 | a quick flash every 250 ms | the Bluetooth pairing window is open (a new phone can pair) |
 | flicker (10 Hz) | identify: a paired phone asked the board to show itself, or a phone has just paired |
-| dash-dot every second (on 0.6 s, off 0.15 s, on 0.1 s, off 0.15 s) | the camera picture is going to the phone setting the board up (aiming); it overrides every other pattern while it lasts |
+| dash-dot every second (on 0.6 s, off 0.15 s, on 0.1 s, off 0.15 s) | the camera picture is going to a phone (aiming: the phone setting the board up, or a paired phone re-aiming it); it overrides every other pattern while it lasts |
 
 Booting takes several seconds, and the first frame several more: a LED that stays solid for over a
 minute means a boot step is stuck; the log names it (section 8).
@@ -336,11 +337,18 @@ plays; the app's "Also beep on DashPal" makes every alert the phone plays sound 
 (a warning or critical alert for as long as it lasts; an advisory at once, and never a second time if
 the phone does not confirm it).  Only a phone that has completed the proof gets frames.  The phone also gets
 every event (kept for replay after a reconnect), the dashcam's state, and sends its GPS speed and
-local time for the engine.  While a phone sets the board up, and only then, it shows the driver a
-small grey live picture from the camera (160 x 120, up to 4 a second, encrypted, never stored) with a
-frame whose colour says how well the board can follow the driver's eyes from where it sits, to aim
-the mount; the LED blinks dash-dot meanwhile, a phone reporting the car moving or a drive stops it,
-and it runs at most 10 minutes per power-on (5 presses give it again).  The engine keeps running.
+local time for the engine.  While a phone sets the board up, or later when a paired phone opens
+Settings › DashPal › Recalibrate (a re-aim: the board plays two short pips as it starts), it shows the
+driver a small grey live picture from the camera (160 x 120, up to 4 a second, encrypted, never stored)
+with a frame whose colour says how well the board can follow the driver's eyes from where it sits, to
+aim the mount; the LED blinks dash-dot meanwhile, a phone reporting the car moving or a drive stops
+it, and it runs at most 10 minutes per power-on (5 presses give it again).  The engine keeps running.
+When the picture stops the board recalibrates.  **Camera needs adjusting:** when the camera's view of
+the face stays clearly bad (the face near an edge, too small, at a steep angle, tilted, or out of view
+at speed) for 2 minutes of driving, the board logs `CAMERA_AIM` (an advisory chime, on the phone or the
+buzzer like any advisory) and keeps a re-aim flag across power cycles; the phone shows it on Home, on
+the driving screen's DashPal dot and in Settings until the view is good again for 2 minutes or the
+picture has been opened.
 Without a phone, or with Bluetooth off, every alert sounds on the
 buzzer, except that while the driver's face is out of view nothing new sounds (below).  If there
 is not enough internal RAM to start Bluetooth, the board runs without it and `ble` says why.
@@ -561,10 +569,13 @@ each frame is one line `{"frame":{...},"jpeg":"<base64>"}` (format in `main/stre
  "gaze_ran":1,"gaze":[-4.2,-1.0],"head":[2.1,-3.5,0.4],"rel":[1.3,-0.8],"zone":"ROAD_CENTRE","cal":"CALIBRATED",
  "centre":[-5.5,-0.2],"r":9.1,"cal_progress":1.00,"warmup":0,"buf":[3.50,3.50],"glance":0.0,"vats":0.0,"open":0.94,
  "closed":0,"closure":0.0,"perclos":0.012,"fatigue":[0,"ALERT",0],"speed":[50.0,0],"sensor_mode":"camera_only",
- "sound":"none","crit":0,"temp":51.5}
+ "sound":"none","crit":0,"iris":[0.012,-0.081],"aim":[0,0,1.00],"temp":51.5}
 ```
 and every event one line (`{"event":"LONG_GLANCE","t":…,"tier":2,"audible":1,"detail":"CENTRE_STACK",…}`).
 `ms` are the **measured** stage times of that frame — the numbers to check first on a new board.
+`iris` is the pupils' place in the eyes in the head's own frame (eye widths, `null` when the eyes are
+not read); `aim` is the aim watch's state (0 undecided, 1 placed well, 2 needs re-aiming), the kept
+re-aim flag (STATUS bit 7) and this frame's placement score (`null` with no face).
 
 Commands (type and press Enter): `reset` (new trip), `calib` (recalibrate), `tag` (tag the last
 alert), `summary`, `stats` (memory, flash storage, buzzer pin, mute state, temperature, reset reason),
@@ -607,6 +618,7 @@ of the camera image; details in [`docs/COMPACT_PIPELINE.md`](../../docs/COMPACT_
 | face tracked, every model on (round-3 landmark models + gaze ensemble R3 on every 2nd frame; 12 min, 71 windows) | 20.7–21.8 (mean 21.3) |
 | no face in view: the compact detector on every frame | 18.1–18.5 |
 | `camcheck 400` with a face tracked: 400 of 400 live frames bit-exact | ~15 while it compares |
+| firmware 3.6, face tracked, every model on (8 windows; firmware 3.5 the same day: 21.0–21.7, mean 21.25) | 20.9–21.6 (mean 21.2) |
 
 The camera captures continuously into an internal-RAM ring copied to PSRAM by the GDMA, so live
 frames stay intact while both cores run their models (`docs/COMPACT_PIPELINE.md`).  A flash erase

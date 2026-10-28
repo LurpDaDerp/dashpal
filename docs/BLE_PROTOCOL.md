@@ -60,15 +60,17 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   on both sides with fresh nonces, and a phone may run that proof again on a connection that is
   already up. There is no Bluetooth bonding. Pairing happens only in the pairing window, one phone
   per window, and every pairing plays the paired chime.
-- **The camera picture leaves the dashcam in one case: the setup's aiming picture.** Only to the
-  phone holding the setup hold, and never while a connected phone reports the car moving or a drive,
-  the dashcam sends a small grey picture (160 x 120 JPEG, at most 4 a second) sealed in a direction
-  of its own, with an aim score, so the driver can aim it and see that it is theirs (section 3.5).
-  It is never stored, it stops when setup ends, a window "Add another phone" opened never gets it, it
-  is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it goes out. A
-  phone cannot open it at any later time without a new setup, and a new setup needs the pairing
-  window: the button, the console, or, with no phone paired, the first minutes after every power-on
-  (section 2, Not covered).
+- **The camera picture leaves the dashcam in one case: the aiming picture.** To the phone holding
+  the setup hold (a setup stream), or to a paired phone while no setup hold lasts (a re-aim stream:
+  the driver aims the camera again from the app), and never while a connected phone reports the car
+  moving or a drive, the dashcam sends a small grey picture (160 x 120 JPEG, at most 4 a second)
+  sealed in a direction of its own, with an aim score, so the driver can aim it and see that it is
+  theirs (section 3.5). It is never stored, a phone mid-setup in a window "Add another phone" opened
+  never gets it, it is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it
+  goes out. Every re-aim stream starts with the camera-view sound (two pips, also when muted), so a
+  paired phone never watches unheard. A phone that is not paired cannot open it without a new setup,
+  and a new setup needs the pairing window: the button, the console, or, with no phone paired, the
+  first minutes after every power-on (section 2, Not covered).
 
 ## 2. GATT and advertising
 
@@ -85,7 +87,7 @@ Base UUID `d5a1xxxx-7b3e-4c8a-9f21-0c6e5a7d2b10`.
 | `TX` | `0004` | `d5a10004-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify + read | notify (and a read that returns the empty value); frames go only to an authenticated link, sealed (section 3.3) |
 | `RX` | `0005` | `d5a10005-7b3e-4c8a-9f21-0c6e5a7d2b10` | write + write without response | dropped unless the link is authenticated; a frame that does not open is dropped and counted, and 32 in one session end the link |
 | `AUTH` | `0006` | `d5a10006-7b3e-4c8a-9f21-0c6e5a7d2b10` | write with response + read | open; the pairing and session handshakes (section 2.2) |
-| `VIEW` | `0007` | `d5a10007-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify | the setup's aiming picture, sealed in direction 3 (section 3.3), only to the setup hold's connection while its stream is on (sections 3.4 and 3.5) |
+| `VIEW` | `0007` | `d5a10007-7b3e-4c8a-9f21-0c6e5a7d2b10` | notify | the aiming picture, sealed in direction 3 (section 3.3), only to the streaming connection (the setup hold's, or a paired phone's re-aim) while its stream is on (sections 3.4 and 3.5) |
 
 Every service sits in the attribute table at all times (the table never changes shape between the
 states). Only the advertised UUID changes. The firmware also serves the Device Information
@@ -100,8 +102,8 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
 | 0 | `ver` | INFO layout version, `1` |
 | 1 | `proto_min` | lowest link version the firmware speaks (`3`) |
 | 2 | `proto_max` | highest link version the firmware speaks (`3`) |
-| 3 | `fw_major` | firmware version, major (`3` for dms-core 3.5) |
-| 4 | `fw_minor` | firmware version, minor (`5`) |
+| 3 | `fw_major` | firmware version, major (`3` for dms-core 3.6) |
+| 4 | `fw_minor` | firmware version, minor (`6`) |
 | 5-10 | `mac` | the Bluetooth identity address (public), most significant byte first |
 | 11 | `peer_bonded` | always `0` (there is no Bluetooth bonding) |
 | 12 | `bond_count` | phones paired and stored (0-4), plus 1 for the provisional phone while a setup hold lasts |
@@ -188,9 +190,10 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   timeout 6 s. It logs what it actually got (`ble` console command).
 - Not covered: with no shared secret, pairing is unauthenticated Diffie-Hellman. Someone in range
   while the window is open can pair (with no phone paired, that is the first minutes after every
-  power-on, until the boot window closes) and, under that pairing's setup hold, watch the aiming
-  picture (section 3.5) for up to 10 minutes per power-on, also while the car drives: the dashcam
-  knows the car's speed only from phones, and a phone alone on the link can leave it out. A
+  power-on, until the boot window closes) and, under that pairing's setup hold or later as a paired
+  phone (a re-aim stream, which the camera-view sound announces), watch the aiming picture (section
+  3.5) for up to 10 minutes per power-on, also while the car drives: the dashcam knows the car's speed
+  only from phones, and a phone alone on the link can leave it out. A
   phone paired alone can also forget itself (COMMAND 4) and pair again at the next power-on. A
   device that relays the real DashPal during setup can
   stand in the middle unseen (it can pair as a new phone, never take a stored phone's place:
@@ -446,7 +449,9 @@ Type `0x09` is never used.
 - STATUS `flags`: bit 0 muted (mute command or shadow mode), bit 1 pairing window open, bit 2 time
   synced (a TIME_PING arrived this boot), bit 3 calibrated (detection ready), bit 4 primary (this
   link is the dashcam's primary link), bit 5 buzzer active (the buzzer is sounding an alert), bit 6
-  live (a blink was detected in the last 60 s). Bit 7 is 0.
+  live (a blink was detected in the last 60 s), bit 7 re-aim (the camera needs re-aiming: the
+  engine's aim watch raised CAMERA_AIM; kept in NVS across power cycles until the watch finds the
+  placement good again or an aiming stream that was on stops; 0 on firmware before 3.6).
 - STATUS `fps_x10`: the frame rate x 10 (saturating at 255). `temp_c`: chip temperature, clamped.
 - STATUS is sent after every HELLO, on any change of `state` or `flags` (per link: bit 4 differs
   between links), every 500 ms to a link any alert is routed to (a continuous alert or a one-shot
@@ -502,8 +507,8 @@ Type `0x09` is never used.
   outer-eye-corner distance in frame widths), saturating at 255; `yaw`, `pitch` the head pose against
   the camera in degrees, rounded and clamped to +-127, 0 with no face.
   VIEW_STATE: `on` 1 on (or still on, or for a query: would start), 0 stopped or refused; `reason`
-  the gate (section 3.5); `left_s` the whole seconds the stream may still run, the smaller of the
-  aiming budget left and the setup hold left.
+  the gate (section 3.5); `left_s` the whole seconds the stream may still run: the aiming budget left,
+  capped by the setup hold left while a hold lasts (0 for a setup stream whose hold has ended).
 
 ### 3.2 Phone to dashcam (RX write)
 
@@ -560,7 +565,7 @@ Type `0x09` is never used.
   | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0`; an alert routed to this phone falls back to the buzzer first (cause 3) |
   | 8 | setup done | commits the setup hold (section 2, Setup hold): SETUP_RESULT(8, ...) |
   | 9 | setup cancel | undoes the setup hold: SETUP_RESULT(9, R_OK, phones), then the connection ends 1 s later |
-  | 10 | aim | the aiming stream (section 3.5): `arg` 1 start, 0 stop, 2 query (answers whether it would start, never starts); each answered VIEW_STATE; another `arg` is ignored and counted |
+  | 10 | aim | the aiming stream (section 3.5): `arg` 1 start (a setup stream from the setup hold's connection, a re-aim stream from a paired phone while no hold lasts), 0 stop, 2 query (answers whether it would start, never starts); each answered VIEW_STATE; another `arg` is ignored and counted |
   | 11 | view ack | the aiming stream's image acknowledgement (`arg` the image number, section 3.4); ignored and counted with no stream on that connection |
 
   Unknown `op` values and COMMAND 6 with `arg` outside 1-5 are ignored and counted.
@@ -614,9 +619,18 @@ is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors
 
 ### 3.5 The aiming stream
 
-The setup's aiming picture (`main/ble_view.c` through `ble_link.c`) is the one way the camera picture
-leaves the dashcam besides the USB viewer. Only the connection holding the setup hold can open it, with
-COMMAND 10 `arg` 1, and only while no connected phone reports the car moving or a drive.
+The aiming picture (`main/ble_view.c` through `ble_link.c`) is the one way the camera picture leaves the
+dashcam besides the USB viewer. COMMAND 10 `arg` 1 opens it, only while no connected phone reports the car
+moving or a drive, as one of two kinds fixed at its start:
+
+- a **setup stream**, from the connection holding the setup hold;
+- a **re-aim stream**, from a paired phone (an authenticated connection that is not ending and is not a
+  setup hold's provisional phone) while no setup hold lasts. The device plays the camera-view sound
+  (two 80-ms pips 120 ms apart, also when muted or in shadow mode) and lights the dash-dot LED at its
+  start.
+
+When any stream that was on stops, for whatever reason, the device recalibrates (as COMMAND 2: the
+camera may have moved) and clears the re-aim flag (STATUS bit 7): the driver has looked at the picture.
 
 Gates, checked on every COMMAND 10, every link tick (50 ms), every STATE and every change of the
 device's inputs; the first that fails is the VIEW_STATE `reason`, a refusal (`on` 0) or the stop of
@@ -624,8 +638,8 @@ a running stream, in this order:
 
 | reason | name | refused or stopped when |
 |---|---|---|
-| 1 | not_allowed | the connection is not the setup hold's, or the hold was taken in a window that COMMAND 3 ("Add another phone") opened |
-| 9 | hold_ended | the setup hold ended (committed, undone or expired) while the stream ran |
+| 1 | not_allowed | a setup hold lasts and the connection is not its own, or the hold was taken in a window that COMMAND 3 ("Add another phone") opened (a re-aim stream stops so when a setup hold starts); or, with no hold, the connection is not a paired phone |
+| 9 | hold_ended | the setup hold ended (committed, undone or expired) while a setup stream ran |
 | 10 | mtu | the connection's ATT MTU is below 100 |
 | 8 | no_state | the connection's own last STATE is 3 s old or older (the phone sends one every 900 ms during setup: the keepalive) |
 | 3 | drive | any authenticated connection's STATE younger than 3 s has `drive_active` |
@@ -637,10 +651,11 @@ a running stream, in this order:
 | 0 | ok | on; or stopped by COMMAND 10 `arg` 0 |
 
 - Every COMMAND 10 is answered with VIEW_STATE. `arg` 1 on a stream already on for that connection
-  answers `on` 1 again. A stop for a gate sends VIEW_STATE(0, reason). The stream stops with
+  answers `on` 1 again. A stop for a gate sends VIEW_STATE(0, reason). A setup stream stops with
   VIEW_STATE(0, 9) when the setup commits (before its SETUP_RESULT), is cancelled (after its
-  SETUP_RESULT) or runs out (before its SETUP_RESULT(9, R_EXPIRED)), and silently when its connection
-  disconnects, loses its session, re-keys or is ended by the dashcam.
+  SETUP_RESULT) or runs out (before its SETUP_RESULT(9, R_EXPIRED)); the committed phone, now paired,
+  may then start a re-aim stream. Any stream stops silently when its connection disconnects, loses its
+  session, re-keys or is ended by the dashcam. Both kinds share the aiming budget.
 - Pictures: a 160 x 120 grey JPEG (a 4 x 4 box mean of the VGA frame), its quality adapted toward
   3 KB, at most 6144 bytes. A new picture is taken only when fewer than 2 are unacknowledged (an image
   takes its credit at its first record), none is waiting to be sent, and 250 ms have passed since the
@@ -661,7 +676,8 @@ a running stream, in this order:
   the face near the image's left / right / top / bottom edge (as the dashcam sends the image: the
   landmarks come from the very frame it sends, flipped by the sensor or not), 6 too close, 7 too far, 8 / 9 the camera too far
   to the driver's right / left, 10 the camera too high, 11 too low, 12 tilted, 13 too dark. The score
-  never feeds the engine, which keeps running while the stream is on.
+  never feeds the engine, which keeps running while the stream is on; the engine's aim watch scores
+  every face frame's placement itself (the same ramps without the light, `docs/AIM_LIMITS.md`).
 - Nothing of the picture is stored: the image buffer is zeroed at every stop, and pictures and scores
   never reach a log, the SD card or any other connection. The status LED shows the stream (section 8).
 
@@ -891,7 +907,7 @@ Input (numbers decimal unless named hex):
 | `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (ALERT sound code 1-4 or 6) |
 | `SNDOFF` | no continuous sound |
 | `ONCE <sound_code>` | an advisory one-shot (ALERT sound code 4 or 5) |
-| `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated and bit 6 live are taken; the others are the link's own) |
+| `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated, bit 6 live and bit 7 re-aim are taken; the others are the link's own) |
 | `MUTE 0\|1` | mute / unmute |
 | `PAIRWIN 0\|1` | open (120 s, source console, as `ble pair`) / close the pairing window |
 | `PAIRFAIL <n>` | the next `n` pairings (0-255; 0 cancels) fail as the dashcam's own internal error: the PAIR_OPEN is accepted and the claim taken, and the AUTH read gives R_NOT_NOW instead of PAIR_RESP |
@@ -917,10 +933,10 @@ Output:
 | `BOOT <boot_id hex>` | the first line |
 | `TX <conn> <sealed hex> <frame hex>` | a frame notified to that phone, sealed (as on the air) and in clear |
 | `VX <conn> <sealed hex> <record hex>` | a `VIEW` notification to that phone (section 3.4), sealed in direction 3 and in clear; printed after the input line's `TX` lines, once no TX frame waits for that phone |
-| `VIEW <conn> on` / `VIEW <conn> off <reason>` | the aiming stream started / stopped (`reason` as VIEW_STATE's, section 3.5; also when its phone is gone) |
+| `VIEW <conn> on` / `VIEW <conn> on reaim` / `VIEW <conn> off <reason>` | a setup / a re-aim stream started (a re-aim also prints `PLAY once 8`) / a stream stopped (`reason` as VIEW_STATE's, section 3.5; also when its phone is gone), followed by `CMD recalibrate <conn>` as the device recalibrates |
 | `LED aim 1\|0` | the status LED's aiming pattern (dash-dot) on / off, with the stream |
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
-| `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify); never a one-shot or the identify sound while the requested continuous sound is tier 3, gated or not |
+| `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify, 8 = camera view); never a one-shot or the identify sound while the requested continuous sound is tier 3, gated or not |
 | `STOP` | the buzzer's continuous sound is no longer audible |
 | `PAIRED <conn> <id hex>` | that phone paired (PAIR_FIN verified): held provisionally under the setup hold |
 | `COMMIT <conn> <id hex>` | the provisional phone was committed (COMMAND 8) and stored |
@@ -932,7 +948,7 @@ Output:
 | `DROP <conn> bad\|replay` | an RX write that did not open / a replayed counter (dropped, counted) |
 | `WINDOW 1\|0` | the pairing window opened / closed |
 | `CLAIM <conn>\|-` | the setup claim changed holder / ended (printed after the line that changed it, before its `TX` lines; `HOLD` and `ADV` follow in that order) |
-| `CMD recalibrate <conn>` | COMMAND 2 reached the engine |
+| `CMD recalibrate <conn>` | COMMAND 2 reached the engine, or an aiming stream on `conn` stopped (the device recalibrates) |
 | `CTX <speed_kmh\|nan> <local_min\|nan>` | the answer to `CTXQ` |
 | `ERR <msg>` | a malformed input line |
 

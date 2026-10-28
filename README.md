@@ -46,16 +46,17 @@ local time come only from a linked phone.
 **→ Hardware installation and flashing: [`firmware/xiao_esp32s3_sense/README.md`](firmware/xiao_esp32s3_sense/README.md).**
 Only the Sense board with its camera and USB power/data cable are needed. Models, settings, logs
 and clips live in the board's 8 MB flash. The ready-to-flash merged image is in `firmware/release/`;
-it is firmware 3.3 (Bluetooth link v1, with Bluetooth bonding) until 3.5 passes its hardware gate
+it is firmware 3.3 (Bluetooth link v1, with Bluetooth bonding) until 3.6 passes its hardware gate
 ([`docs/HARDWARE_VALIDATION.md`](docs/HARDWARE_VALIDATION.md) section 1), and a RoadWise app that
-speaks link v3 cannot connect to it. To run 3.5 now, build and flash it from source (board README
+speaks link v3 cannot connect to it. To run 3.6 now, build and flash it from source (board README
 section 11).
 **→ Design, validation and limitations: [`docs/DESIGN.md`](docs/DESIGN.md).**
 
 **Frame rate (firmware 3.5, measured on the board): 20.7–21.8 frames per second** (mean 21.3)
 with a face tracked, every model running, Bluetooth on and every log written, in each 10-s window of
 a 12-minute run (the camera runs at 22.2 fps; a window in which an event clip is saved to the flash
-can fall below 20); 18.1–18.5 with no face in view (the detector on every frame); firmware 2.x ran
+can fall below 20); 18.1–18.5 with no face in view (the detector on every frame); firmware 3.6 the same
+with the stored test frame (20.9–21.6, mean 21.2); firmware 2.x ran
 0.07–0.1 ([`docs/COMPACT_PIPELINE.md`](docs/COMPACT_PIPELINE.md)).  **Gaze accuracy: 5.11° mean angular error**
 on every tracked frame of the 7 held-out Look Both Ways drivers (the 3.0 gaze network: 5.96° on the
 standard 600-frame protocol), with the int8 two-member gaze ensemble R3 and the round-3 face / eye

@@ -258,6 +258,17 @@ The limits with their evidence:
 | `aim.luma_bad` / `aim.luma_good` | 20 / 30 | the engine's `quality.min_brightness`; 30 is a guess (every LBW light level of 33 and more tracked) |
 | `aim.good_score` | 0.90 | the good colour and the hint GOOD from here |
 
+### The aim watch's placement
+
+The engine's aim watch (`dms/aim_watch.py`, DESIGN §2) scores every face frame with the same ramps
+without the light part (`aim_placement`: a dark cabin is not fixed by moving the camera) while the
+driver faces the road. Its good mark `aim.watch_ok_score` 0.60 lies above every unreliable placement of
+section 5 (the highest scores 0.58), and its bad mark `aim.watch_bad_score` 0.50 under the off-axis
+mounts at the edge of the reliable range (0.55-0.65 at rest, the camera about 40° to the side): those
+neither raise the flag nor keep it from clearing. What scores under 0.50 at rest - the face within the
+movement margin of an edge, a face found only from closer, and most unreliable placements - raises it
+after `aim.watch_raise_s` (2 minutes) of such frames.
+
 ## 5. Validation against the measured placements
 
 Each placement scored at its resting pose: the median of the board-measured inputs over each chain's frames 3-12, the
