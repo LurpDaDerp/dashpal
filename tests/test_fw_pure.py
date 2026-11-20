@@ -1,4 +1,4 @@
-"""Host tests of the firmware's camera image-quality statistics (image_quality.c), KY-012 buzzer rhythms
+"""Host tests of the firmware's camera image-quality statistics (image_quality.c), buzzer rhythms
 (buzzer_pattern.c) and passive-buzzer tones (buzzer_tones.c), loaded from ``firmware/host/build/libfw_pure.so`` with ctypes.
 
 The library is (re)built on first use: the ``fw_pure`` CMake target when cmake is available
@@ -471,7 +471,22 @@ class FwPure(unittest.TestCase):
         self.assertEqual(len(ready), 3)
         self.assertAlmostEqual(ready[1] / ready[0], 5 / 4, delta=0.01)
         self.assertAlmostEqual(ready[2] / ready[0], 6 / 4, delta=0.01)
-        self.assertEqual(len(self.pips(BOOT)), 1)                # boot: one short blip
+        boot = self.pips(BOOT)                                   # boot: one short rising two-note blip
+        self.assertEqual(len(boot), 2)
+        self.assertLess(boot[0], boot[1])
+        self.assertEqual(self.lib.buzzer_tone_ms(BOOT), 60)
+        # tier-1 chime: a falling two-note "ding-dong" in one 150-ms beep; camera view: two rising pips
+        chime = self.pips(CHIME)
+        self.assertEqual(len(chime), 2)
+        self.assertGreater(chime[0], chime[1])
+        view = self.pips(VIEW)
+        self.assertEqual(len(view), 2)
+        self.assertLess(view[0], view[1])
+        # every sound uses at least two pitches
+        for sound in range(1, SOUND_COUNT):
+            with self.subTest(sound=sound):
+                pitches = {f for f0, f1, _ in self.notes(sound) for f in (f0, f1) if f}
+                self.assertGreaterEqual(len(pitches), 2, pitches)
         # identify: a rising four-note figure, four times; paired: a rising triad
         ident = self.pips(IDENTIFY)
         self.assertEqual(len(ident), 16)
@@ -564,27 +579,32 @@ class FwPure(unittest.TestCase):
         self.assertEqual(set(self.pips(CRITICAL, 0)) | set(self.pips(CRITICAL, 3)) <= set(f for f, _, _ in tier), True)
 
     def test_passive_glide_is_linear(self):
-        hz, _ = self.tones(CHIME, 800)
-        (f0, f1, ms), = [n for n in self.notes(CHIME) if n[0]]
-        expected = [f0 - (f0 - f1) * t // ms for t in range(0, ms, TICK)]   # C integer division (towards zero) of a falling glide
-        self.assertEqual(hz[:ms // TICK].tolist(), expected)
-        self.assertFalse(hz[ms // TICK:].any())
+        # the eyes-closed sound's last level: 70-ms chirps gliding 2800 -> 3900 Hz
+        (f0, f1, ms), = set(n for n in self.notes(DROWSY_CRITICAL, 3) if n[0])
+        hz, _ = self.tones(DROWSY_CRITICAL, 12_000, loop=True)
+        tail = hz[1000:1200]
+        runs = [r for r in np.split(tail, np.where(np.diff(tail > 0))[0] + 1) if r[0] > 0 and len(r) == ms // TICK]
+        expected = [f0 + (f1 - f0) * t // ms for t in range(0, ms, TICK)]
+        self.assertTrue(runs)
+        for r in runs:
+            self.assertEqual(r.tolist(), expected)
 
-    def test_passive_variant_switch(self):
-        """The Kconfig choice, the sdkconfig fragments and the release names stay in step."""
+    def test_passive_buzzer_is_the_default(self):
+        """One firmware: the passive buzzer's LEDC tones are always built in and device.buzzer_type defaults to passive."""
         fw = ROOT / "firmware/xiao_esp32s3_sense"
-        kconfig = (fw / "main/Kconfig.projbuild").read_text()
-        self.assertIn("default DMS_BUZZER_ACTIVE", kconfig)       # today's firmware unless asked
-        self.assertIn("config DMS_BUZZER_PASSIVE", kconfig)
-        self.assertIn("CONFIG_DMS_BUZZER_PASSIVE=y", (fw / "sdkconfig.buzzer_passive").read_text())
-        self.assertIn("CONFIG_DMS_BUZZER_ACTIVE=y", (fw / "sdkconfig.buzzer_active").read_text())
+        self.assertFalse((fw / "main/Kconfig.projbuild").exists())
+        self.assertFalse((fw / "sdkconfig.buzzer_passive").exists())
         self.assertNotIn("DMS_BUZZER", (fw / "sdkconfig.defaults").read_text())
+        alerts = (fw / "main/alerts.c").read_text()
+        self.assertNotIn("APP_BUZZER_FW_PASSIVE", alerts)
+        self.assertIn('#include "driver/ledc.h"', alerts)
         cam = (fw / "main/camera_xiao.c").read_text()
         cfg = (fw / "main/app_config.h").read_text()
         self.assertIn("LEDC_TIMER_0", cam)
         self.assertIn("LEDC_CHANNEL_0", cam)
         self.assertIn("#define APP_BUZZER_LEDC_TIMER 1", cfg)    # not the camera's XCLK timer / channel
         self.assertIn("#define APP_BUZZER_LEDC_CHANNEL 1", cfg)
+        self.assertIn("#define APP_BUZZER_TYPE 1", cfg)
 
     # --- image quality ----------------------------------------------------------------------
     @staticmethod

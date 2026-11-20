@@ -1,4 +1,0 @@
-# Firmware variant: PASSIVE buzzer (PWM tones on LEDC timer 1 / channel 1).  Build into its own
-# directory and sdkconfig so the default build is untouched (README.md section 11):
-#   idf.py -B build_passive -D SDKCONFIG=build_passive/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.buzzer_passive" build
-CONFIG_DMS_BUZZER_PASSIVE=y

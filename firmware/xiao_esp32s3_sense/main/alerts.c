@@ -1,21 +1,20 @@
 /* Driver-facing outputs (alerts.h): the buzzer, the built-in active-low LED and the BOOT button,
  * one 100 Hz task on core 0 independent of inference.
  *
- * Active buzzer (KY-012, device.buzzer_type 0): it sounds its own fixed tone whenever the signal
- * pin is high, so the GPIO is a plain on/off output (no PWM; a square wave on an active buzzer only
- * warbles).  The module's buzzer is fed from the signal pin itself, so the pin runs at its
- * strongest drive (~40 mA; the buzzer draws ~20-30 mA at 3.3 V).  The rhythms live in
- * buzzer_pattern.c.
+ * Passive buzzer (device.buzzer_type 1, the default): it has no oscillator, the pin must carry the
+ * tone itself.  The pin is driven with an LEDC square wave: low-speed timer APP_BUZZER_LEDC_TIMER /
+ * channel APP_BUZZER_LEDC_CHANNEL, 10-bit duty fixed at 50 % (the loudest a square wave gets); a
+ * pitch change rewrites only the timer's clock divider (the counter is never reset: no runt pulse),
+ * silence is duty 0 (latched at the end of the running period), so the waveform never glitches.  The
+ * tones live in buzzer_tones.c.
  *
- * Passive buzzer (device.buzzer_type 1): it has no oscillator, the pin must carry the tone itself.
- * The passive firmware variant (CONFIG_DMS_BUZZER_PASSIVE, APP_BUZZER_FW_PASSIVE) drives it with
- * an LEDC square wave: low-speed timer APP_BUZZER_LEDC_TIMER / channel APP_BUZZER_LEDC_CHANNEL,
- * 10-bit duty fixed at 50 %; a pitch change rewrites only the timer's clock divider (the counter
- * is never reset: no runt pulse), silence is duty 0 (latched at the end of the running period), so
- * the waveform never glitches.  The tones live in buzzer_tones.c.  The active variant has no LEDC
- * code (no internal RAM for it): a passive buzzer configured there is toggled at 50 Hz while a
- * beep is on ("click drive"), an audible buzz instead of the silence a steady level gives - flash
- * the passive variant for its tones. */
+ * Active buzzer (device.buzzer_type 0, e.g. a KY-012): it sounds its own fixed tone whenever the
+ * signal pin is high, so the GPIO is a plain on/off output (a square wave on an active buzzer only
+ * warbles).  The rhythms live in buzzer_pattern.c; the tones keep the same timing.
+ *
+ * Either way the pin runs at its strongest drive (~40 mA): a module's buzzer fed straight from the
+ * signal pin is loudest there, and a transistor base or a piezo behind its series resistor draws
+ * what its resistor allows. */
 #include "alerts.h"
 
 #include "app_config.h"
@@ -28,10 +27,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#if APP_BUZZER_FW_PASSIVE
 #include "buzzer_tones.h"
 #include "driver/ledc.h"
-#endif
 
 static const char *TAG = "alerts";
 
@@ -55,11 +52,11 @@ static int64_t s_led_hold_until_us = 0;
 static led_mode_t s_led_ovr = LED_MODE_COUNT;
 static int64_t s_led_ovr_until_us = 0;
 static int s_buzzer_gpio = -1;
-static int s_buzzer_on_level = 1;   /* KY-012: active high */
+static int s_buzzer_on_level = 1;   /* active high */
 static bool s_ready = false;
 static volatile bool s_typed = false;
 /* how the buzzer pin is driven (PSRAM: no internal RAM; set before the task starts, read once by it) */
-enum { DRIVE_ONOFF = 0, DRIVE_TONES, DRIVE_CLICK };
+enum { DRIVE_ONOFF = 0, DRIVE_TONES };
 EXT_RAM_BSS_ATTR static int s_drive;
 
 /* ---- outputs (task only) ---------------------------------------------------------------- */
@@ -74,7 +71,6 @@ static void buzzer(bool on)
 
 static void led(bool on) { gpio_set_level(APP_ONBOARD_LED_GPIO, on ? 0 : 1); }   /* active low */
 
-#if APP_BUZZER_FW_PASSIVE
 #define BZ_MODE LEDC_LOW_SPEED_MODE
 #define BZ_TIMER ((ledc_timer_t)APP_BUZZER_LEDC_TIMER)
 #define BZ_CHANNEL ((ledc_channel_t)APP_BUZZER_LEDC_CHANNEL)
@@ -108,15 +104,11 @@ static bool tone_init(int gpio, bool active_low)
     c.flags.output_invert = active_low ? 1 : 0;
     return ledc_timer_config(&t) == ESP_OK && ledc_channel_config(&c) == ESP_OK;
 }
-#endif
 
 /* one 10-ms step of a sound: the tone in Hz (DRIVE_TONES) or 1 / 0 (on / off) */
 static uint32_t sound_tick(buzzer_player_t *p, int drive)
 {
-#if APP_BUZZER_FW_PASSIVE
     if (drive == DRIVE_TONES) return buzzer_tone_tick(p, TICK_MS);
-#endif
-    (void)drive;
     return (uint32_t)buzzer_player_tick(p, TICK_MS);
 }
 
@@ -145,10 +137,7 @@ static void alerts_task(void *arg)
 {
     (void)arg;
     const int drive = s_drive;
-    uint32_t ticks = 0;
-#if APP_BUZZER_FW_PASSIVE
     uint32_t tone_hz = 0;
-#endif
     buzzer_player_t cont, once, sys;
     buzzer_player_start(&cont, SOUND_NONE, 1);
     buzzer_player_start(&once, SOUND_NONE, 0);
@@ -161,7 +150,6 @@ static void alerts_task(void *arg)
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS));
         if (s_sleeping) continue;
         int64_t now = esp_timer_get_time();
-        ++ticks;
 
         /* continuous tier: restart the rhythm only when the requested sound changes */
         sound_t want = s_cont_req;
@@ -202,11 +190,8 @@ static void alerts_task(void *arg)
             }
         }
         if (sys.sound != SOUND_NONE) beep = sound_tick(&sys, drive);   /* takes the pin; also when muted */
-#if APP_BUZZER_FW_PASSIVE
         if (drive == DRIVE_TONES) tone(beep, &tone_hz);
-        else
-#endif
-        buzzer(beep && (drive != DRIVE_CLICK || (ticks & 1u)));   /* click drive: a 50 Hz square wave while on */
+        else buzzer(beep != 0);
 
         /* LED: the mode's pattern, solid while a tier sound runs or a one-shot hold is active; an
          * override (identify, pairing window) wins over both while it lasts */
@@ -266,20 +251,12 @@ int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
             s_buzzer_gpio = buzzer_gpio;
             s_drive = DRIVE_ONOFF;
             if (buzzer_type == 1) {
-#if APP_BUZZER_FW_PASSIVE
-                /* a transistor base or a piezo element: the default ~20 mA drive (PERIPHERALS.md) */
-                gpio_set_drive_capability(buzzer_gpio, GPIO_DRIVE_CAP_2);
                 if (tone_init(buzzer_gpio, buzzer_active_low)) {
                     s_drive = DRIVE_TONES;
                 } else {
                     ESP_LOGE(TAG, "buzzer GPIO%d: LEDC setup failed: buzzer off", buzzer_gpio);
                     s_buzzer_gpio = -1;
                 }
-#else
-                ESP_LOGE(TAG, "device.buzzer_type is passive but this is the ACTIVE-buzzer firmware: a passive buzzer only "
-                              "clicks (50 Hz) - flash the passive variant (dms_xiao_esp32s3_sense_passive.bin)");
-                s_drive = DRIVE_CLICK;
-#endif
             }
         } else {
             ESP_LOGE(TAG, "buzzer GPIO%d setup failed: buzzer off", buzzer_gpio);
@@ -297,12 +274,11 @@ int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
     }
     s_ready = true;
     if (s_buzzer_gpio >= 0 && s_drive == DRIVE_ONOFF)
-        ESP_LOGI(TAG, "KY-012 buzzer GPIO%d (active %s), LED GPIO%d, BOOT button GPIO%d", s_buzzer_gpio,
+        ESP_LOGI(TAG, "active buzzer GPIO%d (on/off, active %s), LED GPIO%d, BOOT button GPIO%d", s_buzzer_gpio,
                  s_buzzer_on_level ? "high" : "low", APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
     else if (s_buzzer_gpio >= 0)
-        ESP_LOGI(TAG, "passive buzzer GPIO%d (%s, active %s), LED GPIO%d, BOOT button GPIO%d", s_buzzer_gpio,
-                 s_drive == DRIVE_TONES ? "PWM tones" : "50 Hz clicks only", s_buzzer_on_level ? "high" : "low",
-                 APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
+        ESP_LOGI(TAG, "passive buzzer GPIO%d (PWM tones %u-%u Hz, active %s), LED GPIO%d, BOOT button GPIO%d", s_buzzer_gpio,
+                 BUZZER_TONE_MIN_HZ, BUZZER_TONE_MAX_HZ, s_buzzer_on_level ? "high" : "low", APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
     else
         ESP_LOGW(TAG, "no buzzer: alerts on the LED GPIO%d only; BOOT button GPIO%d", APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
     return 0;
@@ -313,7 +289,7 @@ int alerts_buzzer_gpio(void) { return s_buzzer_gpio; }
 const char *alerts_buzzer_drive(void)
 {
     if (s_buzzer_gpio < 0) return "none";
-    return s_drive == DRIVE_TONES ? "tones" : s_drive == DRIVE_CLICK ? "click" : "on-off";
+    return s_drive == DRIVE_TONES ? "tones" : "on-off";
 }
 
 void alerts_set_continuous(sound_t s)
@@ -381,14 +357,12 @@ void alerts_prepare_sleep(void)
     s_sleeping = true;
     vTaskDelay(pdMS_TO_TICKS(2 * TICK_MS));   /* let a running tick finish */
     if (s_buzzer_gpio >= 0) {
-#if APP_BUZZER_FW_PASSIVE
         if (s_drive == DRIVE_TONES) {
             /* stop the square wave and hand the pin back to the GPIO matrix as a plain output */
             ledc_stop(BZ_MODE, BZ_CHANNEL, 0);
             gpio_set_level(s_buzzer_gpio, !s_buzzer_on_level);
             gpio_set_direction(s_buzzer_gpio, GPIO_MODE_OUTPUT);
         }
-#endif
         gpio_set_level(s_buzzer_gpio, !s_buzzer_on_level);
         gpio_hold_en(s_buzzer_gpio);
     }

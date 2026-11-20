@@ -1,4 +1,4 @@
-/* KY-012 rhythms (buzzer_pattern.h).  Every rhythm alternates on / off, starting on; durations in
+/* On/off rhythms (buzzer_pattern.h): an active buzzer plays them as they are, the passive buzzer with pitches.  Every rhythm alternates on / off, starting on; durations in
  * ms, multiples of the alerts task's 10-ms tick.  Euro NCAP asks sleep warnings to sound more
  * urgent than distraction warnings: tier 3 beeps faster than tier 2 and speeds up while it lasts.
  *

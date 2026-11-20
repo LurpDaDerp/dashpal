@@ -21,7 +21,7 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/ma
 target_compile_options(mp_glue PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(mp_glue PUBLIC m)
 
-# The firmware's pure-C camera image-quality statistics, KY-012 buzzer rhythms and passive-buzzer tones for
+# The firmware's pure-C camera image-quality statistics, buzzer rhythms and passive-buzzer tones for
 # tests/test_fw_pure.py.
 set(FW_MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/main)
 add_library(fw_pure SHARED ${FW_MAIN}/image_quality.c ${FW_MAIN}/buzzer_pattern.c ${FW_MAIN}/buzzer_tones.c ${FW_MAIN}/alert_sounds.c

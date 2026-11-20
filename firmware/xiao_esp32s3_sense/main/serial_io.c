@@ -172,11 +172,10 @@ static void reader_task(void *arg)
                    gpio >= 0 && cont == SOUND_NONE,
                    gpio < 0 ? "no buzzer configured (device.buzzer_gpio)"
                    : cont != SOUND_NONE ? "an alert is sounding: that is the buzzer"
-                   : !strcmp(drive, "click") ? "passive buzzer on the active-buzzer firmware: 50 Hz clicks only - flash the passive variant"
                    : tones && alerts_typed() ? "passive tones: boot, looking away, drowsy, eyes closed (4 levels), no face, unsafe behaviour, detection ready, button over ~21 s (also when muted)"
                    : tones ? "passive tones: tier 1, tier 2, tier 3 over ~5 s (also when muted)"
-                   : alerts_typed() ? "looking away, drowsy, no face, unsafe behaviour, detection ready over ~13 s (also when muted)"
-                   : "tier 1, tier 2, tier 3 over ~5 s (also when muted)");
+                   : alerts_typed() ? "active buzzer: looking away, drowsy, no face, unsafe behaviour, detection ready over ~13 s (also when muted)"
+                   : "active buzzer: tier 1, tier 2, tier 3 over ~5 s (also when muted)");
             continue;
         }
         else if (!strcmp(line, "reboot")) {

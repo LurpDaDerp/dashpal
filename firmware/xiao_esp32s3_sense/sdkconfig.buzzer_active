@@ -1,3 +1,0 @@
-# Firmware variant: KY-012 ACTIVE buzzer (the default; on/off rhythms).  Build:
-#   idf.py -B build -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.buzzer_active" build
-CONFIG_DMS_BUZZER_ACTIVE=y

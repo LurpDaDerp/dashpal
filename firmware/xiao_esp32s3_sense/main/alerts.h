@@ -1,5 +1,5 @@
-/* Driver-facing outputs: the buzzer (the KY-012 active one, or a passive one on the passive firmware
- * variant: alert tiers or one sound per kind of alert, + system sounds), the built-in
+/* Driver-facing outputs: the buzzer (a passive one playing PWM tones, or an active one such as the
+ * KY-012 playing on/off rhythms: alert tiers or one sound per kind of alert, + system sounds), the built-in
  * LED patterns and the BOOT button, all run by one 100 Hz task on core 0.  Every call here is
  * non-blocking and safe from any task. */
 #ifndef ALERTS_H
@@ -10,8 +10,8 @@
 extern "C" {
 #endif
 
-/* Rhythms in buzzer_pattern.c (the KY-012 has one fixed tone, so only the rhythm differs); a
- * passive buzzer plays each with its own pitches (buzzer_tones.c, the same timing). */
+/* The passive buzzer plays each sound with its own pitches (buzzer_tones.c); an active buzzer (one
+ * fixed tone) plays the same timing as on/off rhythms (buzzer_pattern.c). */
 typedef enum {
     SOUND_NONE = 0,
     SOUND_CHIME,      /* tier 1 advisory: one 150-ms beep */
@@ -64,13 +64,11 @@ typedef enum { BUTTON_NONE = 0, BUTTON_SHORT, BUTTON_LONG } button_event_t;
 
 /* Built-in LED (GPIO21), BOOT button (GPIO0) and the buzzer signal pin (buzzer_gpio, -1 = no
  * buzzer, otherwise a pin buzzer_gpio_ok() accepts; active_low for a module that sounds when its
- * pin is LOW; buzzer_type: device.buzzer_type, 0 active = on/off, 1 passive = PWM tones on the
- * passive firmware variant, 50 Hz clicks on the active one).  Returns 0, or -1 when the task could
- * not start. */
+ * pin is LOW; buzzer_type: device.buzzer_type, 1 passive = PWM tones, 0 active = on/off).  Returns
+ * 0, or -1 when the task could not start. */
 int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type);
 int alerts_buzzer_gpio(void);   /* -1 = none */
-/* How the pin is driven: "none", "on-off" (active buzzer), "tones" (passive, PWM), "click" (passive
- * buzzer on the active firmware). */
+/* How the pin is driven: "none", "tones" (passive buzzer, PWM), "on-off" (active buzzer). */
 const char *alerts_buzzer_drive(void);
 
 /* The sounds alerts_set_continuous takes (WARNING / CRITICAL and the continuous typed sounds), and

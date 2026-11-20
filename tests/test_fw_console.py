@@ -239,9 +239,9 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(dms_device.check_config({"device": {"buzzer_gpio": 4, "buzzer_active_low": False}}), [])
 
     def test_buzzer_type_setting(self):
-        """device.buzzer_type: 0 / "active", 1 / "passive"; the default is the firmware variant's (active here)."""
-        self.assertEqual(self.load()["buzzer_type"], 0)
-        for value, expected in (("passive", 1), ("active", 0), ("1", 1), ("0", 0), ("true", 1)):
+        """device.buzzer_type: 0 / "active", 1 / "passive"; the default is passive."""
+        self.assertEqual(self.load()["buzzer_type"], 1)
+        for value, expected in (("active", 0), ("passive", 1), ("0", 0), ("1", 1), ("false", 0), ("true", 1)):
             with self.subTest(value=value):
                 self.assertEqual(self.dev.set("device.buzzer_type", value)["set"], "device.buzzer_type")
                 self.assertEqual(self.load()["buzzer_type"], expected)

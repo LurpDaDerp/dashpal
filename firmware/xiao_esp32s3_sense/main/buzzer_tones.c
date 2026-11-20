@@ -1,4 +1,4 @@
-/* Passive-buzzer tones (buzzer_tones.h).
+/* Passive-buzzer tones (buzzer_tones.h): every sound uses at least two pitches.
  *
  * Why these pitches.  A small passive buzzer is loudest near its resonance: 2-4 kHz for piezo
  * elements, ~2.3-2.7 kHz for the common 12 mm magnetic ones; the ear is also most sensitive at
@@ -16,10 +16,11 @@
  *   - each kind of alert has its own contour, so it is recognisable without looking: looking away
  *     a rising pair ("hey, up"), drowsy a jittery hi-lo staccato, eyes closed a wide two-tone siren,
  *     no face a soft falling two-note figure, phone use three descending pips ("no-no-no"), detection ready a
- *     major chord upwards, boot one short blip, identify a rising four-note figure repeated, paired a
- *     rising triad, a button press two soft low ticks.
- * The rhythms (on / off timing) are the active buzzer's (buzzer_pattern.c) wherever the owner
- * specified one: looking away 100 on / 100 off / 100 on, 1.5 s between sets; drowsy 4 x (70 on /
+ *     major chord upwards, boot a short rising two-note blip, identify a rising four-note figure repeated,
+ *     paired a rising triad, the camera view two rising pips, a button press two soft low ticks, the
+ *     tier-1 chime a falling "ding-dong".
+ * The rhythms (on / off timing) are the ones an active buzzer plays (buzzer_pattern.c, device.buzzer_type 0)
+ * wherever the owner specified one; two pitches back to back sound as one beep there: looking away 100 on / 100 off / 100 on, 1.5 s between sets; drowsy 4 x (70 on /
  * 60 off), 500 ms between sets; eyes closed the drowsy staccato with the pause shrinking 500 -> 300
  * -> 150 -> 60 ms every 2 s; no face 200 on / 200 off / 200 on every 5 s (both sound modes); phone
  * 3 x (100 / 100), 1.5 s between sets;
@@ -35,13 +36,13 @@
  *   unsafe (phone)         2900 100, 2500 100, 2100 100 (rests 100),      3100/2700/2300, then 3300/2900/2500
  *                          rest 1500                                      (every 4 s)
  *   detection ready        2093 80, rest 80, 2637 80, rest 80, 3136 400   (C7 E7 G7)
- *   boot                   2093 60                                        (C7: one short blip)
+ *   boot                   2093 30, 3136 30                               (C7 G7: one short rising blip)
  *   identify               (2093 60, 2637 60, 3136 60, 3951 60, rests 40) (C7 E7 G7 B7, 4 sets 500 ms apart, ~3 s)
  *                          x 4, rest 500
  *   paired                 2349 150, 2960 150, 3520 300 (rests 80)        (D7 F#7 A7)
- *   camera view            3136 80, rest 120, 3136 80                      (G7 twice)
+ *   camera view            2637 80, rest 120, 3136 80                     (E7 G7)
  *   button                 1400 40, rest 80, 1800 40                      (off resonance: soft)
- *   tier 1 chime           2600->2350 glide 150
+ *   tier 1 chime           2637 70, 2093 80                               (E7 C7: "ding-dong")
  *   tier 2 warning         2400 150, rest 100, 2900 150, rest 600
  *   tier 3 critical        two-tone 2800/3300 (200 / 200)                 2900/3400 (150/100), 3000/3500 (100/60),
  *                                                                         3100/3600 (70/30) (every 2 s)
@@ -79,14 +80,14 @@ typedef struct {
 #define PASS1(notes) {(const phrase_t[]){PH(notes, 1)}, 1}
 
 /* --- tier sounds (device.alert_sounds 0) --- */
-static const tone_note_t N_CHIME[] = {G(2600, 2350, 150)};
+static const tone_note_t N_CHIME[] = {T(2637, 70), T(2093, 80)};
 static const tone_note_t N_WARNING[] = {T(2400, 150), R(100), T(2900, 150), R(600)};
 static const tone_note_t N_CRIT0[] = {T(2800, 200), R(200), T(3300, 200), R(200)};
 static const tone_note_t N_CRIT1[] = {T(2900, 150), R(100), T(3400, 150), R(100)};
 static const tone_note_t N_CRIT2[] = {T(3000, 100), R(60), T(3500, 100), R(60)};
 static const tone_note_t N_CRIT3[] = {T(3100, 70), R(30), T(3600, 70), R(30)};
 static const tone_note_t N_SYSTEM[] = {T(2093, 200), T(3136, 200)};
-static const tone_note_t N_BOOT[] = {T(2093, 60)};
+static const tone_note_t N_BOOT[] = {T(2093, 30), T(3136, 30)};
 static const tone_note_t N_TAG_ACK[] = {T(1400, 40), R(80), T(1800, 40)};
 
 /* --- typed sounds (device.alert_sounds 1) --- */
@@ -112,7 +113,7 @@ static const tone_note_t N_READY[] = {T(2093, 80), R(80), T(2637, 80), R(80), T(
 static const tone_note_t N_IDENTIFY[] = {T(2093, 60), R(40), T(2637, 60), R(40), T(3136, 60), R(40), T(3951, 60), R(500)};
 static const tone_note_t N_IDENTIFY_LAST[] = {T(2093, 60), R(40), T(2637, 60), R(40), T(3136, 60), R(40), T(3951, 60)};
 static const tone_note_t N_PAIRED[] = {T(2349, 150), R(80), T(2960, 150), R(80), T(3520, 300)};
-static const tone_note_t N_VIEW[] = {T(3136, 80), R(120), T(3136, 80)};
+static const tone_note_t N_VIEW[] = {T(2637, 80), R(120), T(3136, 80)};
 
 static const tone_note_t N_REST500[] = {R(500)};
 static const tone_note_t N_REST600[] = {R(600)};

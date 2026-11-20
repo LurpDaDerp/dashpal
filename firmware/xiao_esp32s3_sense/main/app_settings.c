@@ -33,7 +33,7 @@ void app_settings_defaults(app_settings_t *s)
     d->serial_frames = 1;
     d->buzzer_gpio = APP_BUZZER_GPIO;
     d->buzzer_active_low = APP_BUZZER_ACTIVE_LOW;
-    d->buzzer_type = APP_BUZZER_TYPE;   /* the firmware variant's buzzer */
+    d->buzzer_type = APP_BUZZER_TYPE;   /* passive */
     d->alert_sounds = APP_ALERT_SOUNDS;
     d->behavior = APP_BEHAVIOR;
     d->behavior_margin_q = APP_BEHAVIOR_MARGIN_Q;

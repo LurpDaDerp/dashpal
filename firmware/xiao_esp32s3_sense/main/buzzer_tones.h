@@ -1,10 +1,10 @@
-/* Tones of a PASSIVE buzzer (the CONFIG_DMS_BUZZER_PASSIVE firmware, device.buzzer_type 1), one per
- * sound_t.  A passive buzzer has no oscillator of its own: the firmware drives it with a 50 % square
- * wave at the tone's frequency (LEDC PWM, alerts.c), so every sound has a pitch and a contour on top
- * of the on/off rhythm the KY-012 active buzzer plays (buzzer_pattern.c).  Where the owner specified
- * a rhythm for the active buzzer the tones keep its timing exactly (tests/test_fw_pure.py checks the
- * on/off envelope against the active player); the pitch says what the alert is about and rises with
- * urgency and with how long the alert lasts.
+/* Tones of the PASSIVE buzzer (device.buzzer_type 1, the default), one per sound_t.  A passive
+ * buzzer has no oscillator of its own: the firmware drives it with a 50 % square wave at the tone's
+ * frequency (LEDC PWM, alerts.c), so every sound has its pitches and a contour on top of the on/off
+ * rhythm an active buzzer plays (buzzer_pattern.c, device.buzzer_type 0).  The tones keep those
+ * rhythms' timing exactly (tests/test_fw_pure.py checks the on/off envelope against the active
+ * player); the pitch says what the alert is about and rises with urgency and with how long the alert
+ * lasts.
  *
  * Pure C (no ESP-IDF), data in flash (const): the host tests drive the same player the alerts task
  * runs.  The player state is the active player's buzzer_player_t. */
