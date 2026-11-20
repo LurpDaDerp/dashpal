@@ -44,7 +44,7 @@ GPIO21, **active-LOW**. Seeed getting-started: the LED "will only turn off when 
 
 ### Header GPIOs
 
-The firmware configures one header GPIO: the KY-012 buzzer's signal pin, D0 / GPIO1 by default
+The firmware configures one header GPIO: the buzzer's signal pin, D0 / GPIO1 by default
 (`device.buzzer_gpio`: D0–D5, D7–D10 accepted; D6 / GPIO43 refused because the ROM bootloader prints
 on it at reset). GPIO1 is not a strapping pin (the S3 straps are GPIO0, 3, 45, 46). D8–D10 are the
 microSD SPI lines, free while the slot is empty. Leave the other pins unconnected; no board jumpers

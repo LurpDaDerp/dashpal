@@ -16,7 +16,7 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py pull dms/trip_0012 --dest ~/drives
     python tools/dms_device.py rm dms/trip_0003             # free space (the current trip is protected)
     python tools/dms_device.py stats                        # memory, storage, buzzer pin, mute state
-    python tools/dms_device.py beep                         # sound every buzzer rhythm once (KY-012 wiring check)
+    python tools/dms_device.py beep                         # sound every buzzer sound once (buzzer wiring check)
     python tools/dms_device.py ble                          # Bluetooth: state, phones, routing target, link counters
     python tools/dms_device.py ble pair                     # open the pairing window (120 s) for a new phone
     python tools/dms_device.py ble unpair                   # forget every phone (each must set up again), then pairing opens
@@ -561,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dest", type=Path, nargs="?")
     p = sub.add_parser("rm", help="delete a file or an old trip directory")
     p.add_argument("path")
-    sub.add_parser("beep", help="play every buzzer rhythm once (~13 s typed / ~5 s tiers): checks the KY-012 wiring")
+    sub.add_parser("beep", help="play every buzzer sound once (passive ~21 s / active ~13 s typed, ~5 s tiers): checks the buzzer wiring")
     p = sub.add_parser("ble", help="the Bluetooth link to the RoadWise app: status, or pair / unpair / on / off")
     p.add_argument("action", nargs="?", choices=("pair", "unpair", "on", "off"))
     sub.add_parser("reboot", help="restart the board (applies config changes)")

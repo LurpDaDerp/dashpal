@@ -7,10 +7,10 @@ the dashcam firmware — is the deployment layer the spec describes.  This docum
 spec section to the code, states every deviation from the spec with the measurement that forced
 it, and reports the measured behaviour.
 
-**Hardware.** The XIAO ESP32S3 Sense with its supplied camera and USB power, a KY-012 active
-buzzer on header pin D0 (GPIO1, `device.buzzer_gpio`; a passive-buzzer firmware variant plays
-tones), the built-in LED and the BOOT button.  There is no GPS, IMU, external illumination, audio
-input or external status LED.  Installation and upgrade steps are in
+**Hardware.** The XIAO ESP32S3 Sense with its supplied camera and USB power, a passive buzzer
+on header pin D0 (GPIO1, `device.buzzer_gpio`; PWM tones, or on/off rhythms for a KY-012 active
+buzzer with `device.buzzer_type active`), the built-in LED and the BOOT button.  There is no GPS,
+IMU, external illumination, audio input or external status LED.  Installation and upgrade steps are in
 [the firmware guide](../firmware/xiao_esp32s3_sense/README.md).
 
 **Engine (dms-core 3.3).**  (1) Looking down is not eyes closed: a downward look lowers the lids
@@ -47,7 +47,7 @@ policy raises 1.06 audible alerts per hour (§8).
 
 Live firmware and `DriverMonitor.process` provide camera features; the firmware adds the phone's
 speed and local time while a linked phone records a drive (yaw rate stays NaN). Engine
-`sound` / `audible` fields drive the KY-012 buzzer (or, routed by the firmware, the phone); the
+`sound` / `audible` fields drive the buzzer (or, routed by the firmware, the phone); the
 LED, USB and logs mirror them.
 
 ```
@@ -56,14 +56,14 @@ camera ─► face detect + 478 landmarks ─► gaze network ─► FrameInput 
                                                               ▼
             dms-core: quality ─► eye closure ─► gaze pipeline ─► calibration ─► zones
                       ─► distraction D1-D3 ─► drowsiness F1-F4 ─► fatigue score
-                      ─► alert manager (tiers, D4, anti-annoyance) ─► KY-012 buzzer / LED / USB / events / logs
+                      ─► alert manager (tiers, D4, anti-annoyance) ─► buzzer / LED / USB / events / logs
 ```
 
 | where | what |
 |---|---|
 | `dms/` | the Python reference: `engine.py` (dms-core), `calibration.py`, `zones.py`, `zone_learning.py`, `distraction.py`, `drowsiness.py`, `fatigue.py`, `alert_manager.py`, `context.py`, `windows.py`, `features.py` + `face_geometry.py` (the per-frame record), `monitor.py` (PC / phone front end), `replay.py`, `triplog.py`, `config.py` (every threshold) |
 | `firmware/components/dms_core/` | the C99 twin of dms-core (`dms_core.h`), the C front end (`dms_frontend.h`), the gaze network (`gazenet.c`), generated config / vocabulary (`dms_config_gen.*`) |
-| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, KY-012 buzzer, built-in LED/button, on-board flash storage, USB settings / file console, alerts) |
+| `firmware/xiao_esp32s3_sense/` | the ESP32-S3 dashcam application (camera, int8 MediaPipe models, passive buzzer, built-in LED/button, on-board flash storage, USB settings / file console, alerts) |
 | `tools/` | LBW replay evaluation, scenario battery, CSV replay, signature evaluation, config-header generator, model / firmware tooling |
 | `tests/` | rule-edge tests, front-end tests, Python↔C parity, firmware-helper tests |
 
@@ -964,8 +964,9 @@ model (lids, iris and an eye-closure probability per eye) on core 1, the int8 eg
 camera features plus, while a linked phone records a drive, its speed and local time. On-board
 flash stores `config.json`, logs, trip summaries and 10 + 5-s MJPEG event clips with oldest-first
 retention. USB provides settings, file download and event output; Bluetooth LE (NimBLE, the DashPal
-link) provides the phone's context, event delivery and alert routing. The KY-012 buzzer (one GPIO,
-plain on/off at full drive strength), the built-in LED and the BOOT button serve alerts and
+link) provides the phone's context, event delivery and alert routing. The buzzer (one GPIO at full drive
+strength: LEDC PWM tones for a passive buzzer, plain on/off for an active one), the built-in LED
+and the BOOT button serve alerts and
 control; the firmware has no GPS / UART, IMU / I2C, IR or external LED drivers. The camera's
 own control bus / clock remain. Brownout handling and thermal protection are on. An explicit
 `sleep` wakes via BOOT; there is no automatic parked sleep or motion wake. The board has no clock

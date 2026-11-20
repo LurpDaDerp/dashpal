@@ -20,7 +20,7 @@ Every alert in this checklist is provoked at a desk or in a parked car with the 
 
 | item | what to use |
 |---|---|
-| board | Seeed XIAO ESP32S3 Sense with the Sense camera board, KY-012 active buzzer wired (or the passive variant), a microSD card |
+| board | Seeed XIAO ESP32S3 Sense with the Sense camera board, a passive buzzer wired (or a KY-012 active buzzer with `device.buzzer_type active`), a microSD card |
 | firmware | dms-core 3.5 built from this repository at the commit under test (it must include the `ack_latency` block in `ble`): see below |
 | laptop | this repository, Python with `pyserial` (`pip install pyserial`), USB-C cable to the board |
 | phones | one iPhone and one Android phone, each with a RoadWise development build (EAS dev client) from the `V2` branch |
@@ -37,13 +37,14 @@ Every alert in this checklist is provoked at a desk or in a parked car with the 
    For a first bring-up flash the merged image (`./flash.sh <port>` or `flash.bat`). It clears NVS
    and with it every paired phone. To reflash later without
    losing the paired phones, flash only the app:
-   `idf.py -B build -p <port> app-flash`. For a passive buzzer build and flash the passive variant
-   instead (README section 11: `build_passive`, `release_firmware.py --buzzer passive`,
-   `./flash.sh <port> passive`).
+   `idf.py -B build -p <port> app-flash`. One build serves both buzzer types: it defaults to the
+   passive buzzer; for a KY-012 run `python tools/dms_device.py set device.buzzer_type active`, then
+   `reboot`.
 2. Find the board: `python tools/dms_device.py ports` must list one port marked `<- ESP32-S3`.
    Every later command finds it on its own (or pass `--port COM7` / `--port /dev/ttyACM0`).
-3. Check it: `python tools/dms_device.py stats` (storage mounted, buzzer pin, `"muted":0`) and
-   `python tools/dms_device.py beep` (every rhythm plays).
+3. Check it: `python tools/dms_device.py stats` (storage mounted, buzzer pin, `"muted":0`,
+   `"buzzer_drive"` `tones` for a passive buzzer or `on-off` for a KY-012) and
+   `python tools/dms_device.py beep` (every sound plays).
 4. Settings at their defaults: `python tools/dms_device.py config` shows no overrides of
    `device.ble`, `device.ble_ack_ms`, `device.overheat_c`, `device.overheat_clear_c`, `distraction.*`
    or `alerts.*` (`unset` any, then `reboot`).
@@ -52,7 +53,7 @@ Every alert in this checklist is provoked at a desk or in a parked car with the 
 | field | value |
 |---|---|
 | date, tester | |
-| board (MAC from `ble` `addr`), variant (active / passive) | |
+| board (MAC from `ble` `addr`), buzzer (passive / KY-012 active) | |
 | firmware commit (`git log -1 --oneline`) | |
 | iPhone model, iOS version | |
 | Android model, Android version | |

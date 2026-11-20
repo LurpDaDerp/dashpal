@@ -1,7 +1,7 @@
 # Driver monitoring system (deployment stack)
 
 A camera-only driver monitor for the **Seeed XIAO ESP32S3 Sense with its supplied camera** and a
-**KY-012 active buzzer** soldered to its header (D0). It infers gaze direction from 478 face
+**passive buzzer** wired to its header (D0; a KY-012 active buzzer works too). It infers gaze direction from 478 face
 landmarks, flags prolonged looks away, eye closures, a handheld phone at the ear, and fatigue
 indicators from blinks, yawns and head nods, and sounds them on the buzzer. No GPS, IMU, external light, external LED, microphone
 input, or microSD card is needed or used.
@@ -33,7 +33,7 @@ is encrypted and authenticated (AES-128-GCM), with no Bluetooth bonding.  Protoc
 ```
 camera → face + 478 landmarks → gaze network + head / eye / mouth features
        → quality → calibration → zones → distraction / drowsiness / fatigue
-       → KY-012 buzzer (or the linked phone) + built-in LED + USB event output + on-board logs and clips
+       → buzzer (or the linked phone) + built-in LED + USB event output + on-board logs and clips
 ```
 
 The buzzer sounds each kind of alert with its own rhythm (looking away, drowsy, eyes closed / no
