@@ -48,11 +48,6 @@ idf_component_register(SRCS "main.cpp"
                                 esp_driver_gpio esp_driver_ledc esp_driver_tsens esp_driver_usb_serial_jtag json esp32-camera joltwallet__littlefs
                                 bt nvs_flash bootloader_support esp_hw_support mbedtls)
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wall -Wextra -Wno-missing-field-initializers)
-# bench debug only (idf.py -B build_soundcycle -DDASHPAL_SOUND_CYCLE=1 build): the firmware does nothing
-# but play every buzzer sound in turn, forever
-if(DASHPAL_SOUND_CYCLE)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE DASHPAL_SOUND_CYCLE=1)
-endif()
 # TFLM's DebugLog (its own error text) is routed through ESP_LOG by tflm_models.cc
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=DebugLog")
 # the compact crop reproduces dms/compact_pipeline.py bit for bit: no fused multiply-adds

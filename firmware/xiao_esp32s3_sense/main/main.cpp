@@ -1113,51 +1113,6 @@ static void pipeline_task(void *arg)
 }
 
 /* ---------------------------------------------------------------- boot */
-#ifdef DASHPAL_SOUND_CYCLE
-#include "buzzer_pattern.h"
-#include "buzzer_tones.h"
-/* Bench debug build (DASHPAL_SOUND_CYCLE): every sound_t in turn, forever.  Continuous sounds run long
- * enough to reach their last escalation level; one-shots play one pass.  Never returns. */
-[[noreturn]] static void sound_cycle_forever(void)
-{
-    static const char *const names[SOUND_COUNT] = {
-        "NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "TEST", "DISTRACTION", "DROWSY",
-        "DROWSY_CRITICAL", "NO_FACE", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE",
-        "READY", "TEST_TYPES", "IDENTIFY", "PAIRED", "VIEW"};
-    alerts_set_muted(false);
-    alerts_set_cont_gate(false);
-    const bool tones = strcmp(alerts_buzzer_drive(), "tones") == 0;
-    ESP_LOGW(TAG, "SOUND CYCLE debug firmware: buzzer pin %d, drive %s", alerts_buzzer_gpio(), alerts_buzzer_drive());
-    for (uint32_t round = 1;; ++round) {
-        for (int i = 1; i < SOUND_COUNT; ++i) {
-            const sound_t s = (sound_t)i;
-            const uint32_t pass = tones ? buzzer_tone_ms(s) : buzzer_pattern_ms(s);
-            alerts_set_led(LED_MONITORING);
-            if (alerts_sound_is_continuous(s)) {
-                uint32_t hold = 2 * pass;
-                const uint32_t esc = tones ? buzzer_tone_levels(s) * buzzer_tone_level_ms(s)
-                                           : (alerts_sound_is_critical(s) ? 4 * BUZZER_CRITICAL_STEP_MS : 0);
-                if (esc + pass > hold) hold = esc + pass;
-                if (hold < 4000) hold = 4000;
-                ESP_LOGW(TAG, "round %" PRIu32 " sound %d/%d %s (continuous, %" PRIu32 " ms)", round, i, SOUND_COUNT - 1,
-                         names[i], hold);
-                alerts_set_continuous(s);
-                vTaskDelay(pdMS_TO_TICKS(hold));
-                alerts_set_continuous(SOUND_NONE);
-            } else {
-                ESP_LOGW(TAG, "round %" PRIu32 " sound %d/%d %s (one pass, %" PRIu32 " ms)", round, i, SOUND_COUNT - 1,
-                         names[i], pass);
-                alerts_play_system(s);
-                vTaskDelay(pdMS_TO_TICKS(pass + 50));
-            }
-            alerts_set_led(LED_SLEEP);
-            vTaskDelay(pdMS_TO_TICKS(1500));   /* a gap between sounds */
-        }
-        vTaskDelay(pdMS_TO_TICKS(3000));       /* a longer gap between rounds */
-    }
-}
-#endif
-
 #define BOOT_STEPS 10
 
 extern "C" void app_main(void)
@@ -1200,9 +1155,6 @@ extern "C" void app_main(void)
     alert_sounds_init(&s_alert_sounds, dev->alert_sounds, s_settings.engine.alerts.calib_done_beep != 0.0);
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0, dev->buzzer_type) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
-#ifdef DASHPAL_SOUND_CYCLE
-    sound_cycle_forever();
-#endif
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");
     ble_live_init(&s_live);
 
