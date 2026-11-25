@@ -2,7 +2,7 @@ dependencies:
   esp-nn:
     dependencies: []
     source:
-      path: /mnt/c/Users/lurpd/Documents/dev/dashpal/firmware/xiao_esp32s3_sense/components/esp-nn
+      path: /home/lurpd/dev/dashpal/firmware/xiao_esp32s3_sense/components/esp-nn
       type: local
     version: 1.4.1
   espressif/esp-tflite-micro:

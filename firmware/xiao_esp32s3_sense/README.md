@@ -498,7 +498,7 @@ USB — are gone from the port.  It keeps them in RAM instead: the `log` command
 `dms_device.py monitor` starts with that replay.
 
 **Live camera viewer.**  See what the board sees, on the computer the USB cable goes to (on this
-machine: Windows, `.venv-win` - see the top-level README):
+machine: Windows, the `dashpal-win` venv - see the top-level README):
 
 ```
 pip install pyserial opencv-python numpy

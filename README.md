@@ -129,7 +129,7 @@ If reading through `\\wsl$` fails, copy the `.bin` to a Windows folder first and
 
 The WSL `.venv` also reads mediapipe / torch / opencv from another environment through
 `.venv/lib/python3.12/site-packages/research_test_dependencies.pth`
-(`/home/lurpd/DevelopmentWSL2/driver-gaze-detection-3d/.venv/lib/python3.12/site-packages`).
+(`/home/lurpd/DevelopmentWSL2/gaze-2/.venv/lib/python3.12/site-packages`).
 
 ## Quick start (PC)
 

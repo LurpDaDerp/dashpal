@@ -535,7 +535,7 @@ def open_serial(port: str):
     try:
         import serial
     except ImportError as exc:
-        raise SystemExit("pyserial is missing: use the .venv-win Python (pip install pyserial)") from exc
+        raise SystemExit("pyserial is missing: use the Windows dashpal-win venv Python (pip install pyserial)") from exc
     ser = serial.Serial()
     ser.port = port
     ser.baudrate = 115200       # ignored by USB-serial-JTAG

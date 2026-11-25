@@ -21,7 +21,7 @@
 - A re-aim stream start plays the "camera view" sound, even when muted or in shadow mode.
 - Any aiming stream that was on: when it stops, the firmware recalibrates (`CMD_CALIB`) and clears the flag.
 - Commits: explicit paths only (`git commit -- <paths>`), no attribution trailers. `PROD_SPEC.md`, the app's `PRODUCT.md` and `DESIGN.md` are never committed.
-- Tests: `wsl -e bash -lc "cd /mnt/c/Users/lurpd/Documents/dev/dashpal && .venv/bin/python -m pytest -q <files>"`. App: `npm test`, `npm run typecheck`, `npm run lint`, and e2e with `DASHPAL_FW_REPO=/mnt/c/Users/lurpd/Documents/dev/dashpal DASHPAL_E2E_REQUIRED=1 npm run e2e:dashpal`.
+- Tests: `wsl -e bash -lc "cd /home/lurpd/dev/dashpal && .venv/bin/python -m pytest -q <files>"`. App: `npm test`, `npm run typecheck`, `npm run lint`, and e2e with `DASHPAL_FW_REPO=/home/lurpd/dev/dashpal DASHPAL_E2E_REQUIRED=1 npm run e2e:dashpal`.
 
 ## Review Focus
 

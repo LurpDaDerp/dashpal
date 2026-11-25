@@ -117,24 +117,27 @@ always followed by `{"hil":"ready",...}` once the device has discarded the rest 
 * The device's `config.json` engine settings apply to the replay; `front_end.focal_scale` must match
   the frames' geometry (the PC tool's default `focal` geometry is built for the device's 0.770).
 
-## Running it (board on COM3, Windows `.venv-win` Python)
+## Running it (board on COM3, Windows `%USERPROFILE%\.venvs\dashpal-win` Python)
+
+The Windows commands run from the repository through `\\wsl$`: `pushd \\wsl$\Ubuntu\home\lurpd\dev\dashpal`
+first (it maps a drive letter, so the relative paths below work).
 
 ```
 # 0. without the board: the PC side against the Python mock of the device (Windows or WSL)
-.venv-win\Scripts\python tools\hil_replay.py lbw:Subject03_1_data --dry-run --count 50
+%USERPROFILE%\.venvs\dashpal-win\Scripts\python tools\hil_replay.py lbw:Subject03_1_data --dry-run --count 50
 
 # 1. build in WSL, flash from Windows (the hooks are in main.cpp)
-cd firmware/xiao_esp32s3_sense && . ~/esp/esp-idf/export.sh && idf.py build
-.venv-win\Scripts\python -m esptool --chip esp32s3 -p COM3 -b 921600 write_flash 0x10000 firmware/xiao_esp32s3_sense/build/dms_xiao_esp32s3_sense.bin
+cd ~/dev/dashpal/firmware/xiao_esp32s3_sense && . ~/esp/esp-idf/export.sh && idf.py -B build_reaim build
+%USERPROFILE%\.venvs\dashpal-win\Scripts\python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x10000 firmware/xiao_esp32s3_sense/build_reaim/dms_xiao_esp32s3_sense.bin
 
 # 2. smoke test (20 frames: acks, img_crc match, result lines), then a held-out session (1946 frames, 457 s of dataset time)
-.venv-win\Scripts\python tools\hil_replay.py lbw:Subject03_1_data --port COM3 --count 20 --mute --out artifacts\hil\smoke
-.venv-win\Scripts\python tools\hil_replay.py lbw:Subject03_1_data --port COM3 --mute --out artifacts\hil\Subject03_1_data_device
+%USERPROFILE%\.venvs\dashpal-win\Scripts\python tools\hil_replay.py lbw:Subject03_1_data --port COM3 --count 20 --mute --out artifacts\hil\smoke
+%USERPROFILE%\.venvs\dashpal-win\Scripts\python tools\hil_replay.py lbw:Subject03_1_data --port COM3 --mute --out artifacts\hil\Subject03_1_data_device
 #    interrupted?  the same command with --resume continues at the device's next_seq
 
-# 3. the same frames through the host twin (WSL, the ML venv with ai_edge_litert), then the parity report
-/home/lurpd/DevelopmentWSL2/distracted-driving-research/gaze-pretrain/.venv/bin/python tools/hil_replay.py lbw:Subject03_1_data --host --out artifacts/hil/Subject03_1_data_host
-.venv-win\Scripts\python tools\hil_replay.py --compare artifacts\hil\Subject03_1_data_device artifacts\hil\Subject03_1_data_host
+# 3. the same frames through the host twin (WSL, the repository's .venv with ai_edge_litert), then the parity report
+.venv/bin/python tools/hil_replay.py lbw:Subject03_1_data --host --out artifacts/hil/Subject03_1_data_host
+%USERPROFILE%\.venvs\dashpal-win\Scripts\python tools\hil_replay.py --compare artifacts\hil\Subject03_1_data_device artifacts\hil\Subject03_1_data_host
 ```
 
 What to check in the smoke test's `summary.json`: `results == frames`, `decoded_frame_crc_mismatch`
