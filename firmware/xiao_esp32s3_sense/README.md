@@ -696,7 +696,7 @@ where it stopped.
 
 ## 11. Build from source
 
-In WSL (the repository is on the Windows drive: `cd /mnt/c/Users/lurpd/Documents/dev/deployment-stack`):
+In WSL (the repository is on the WSL ext4 filesystem: `cd ~/dev/dashpal`):
 
 ```
 . ~/esp/esp-idf/export.sh                       # ESP-IDF v5.5 (esp-tflite-micro 1.4, esp32-camera 2.1 via the component manager)

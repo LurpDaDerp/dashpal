@@ -92,40 +92,44 @@ and every audible alert on labelled off-road gaze (including the Subject03_1 gla
 | `tests/` | rule edges (`test_engine.py`), front end, Python↔C parity, firmware helpers |
 | `docs/` | `DESIGN.md`, `BLE_PROTOCOL.md` (the DashPal Bluetooth link), `COMPACT_PIPELINE.md` (the board's models and frame rate), `MCU_MODELS.md` (MediaPipe on the MCU), `review_optimization.md` (firmware speed), `research/` |
 
-## Where it lives: Windows drive, two Python environments
+## Where it lives: WSL ext4, two Python environments
 
-The repository is on the Windows drive: `C:\Users\lurpd\Documents\dev\deployment-stack`
-(`/mnt/c/Users/lurpd/Documents/dev/deployment-stack` in WSL).  The research repo `gaze-direct`
-and the datasets stay in WSL (`/home/lurpd/DevelopmentWSL2/...`); the tools that read them, the
-tests and the ESP-IDF build run in WSL.  WSL cannot see the board's USB port, so everything that
-talks to the board runs on Windows.
-
-**Windows** (`.venv-win`: the board on USB - camera viewer, monitor, settings, flashing):
-
-```
-cd C:\Users\lurpd\Documents\dev\deployment-stack
-py -3.13 -m venv .venv-win                                             (once)
-.venv-win\Scripts\python -m pip install pyserial opencv-python numpy esptool   (once)
-.venv-win\Scripts\activate
-python tools\dms_device.py view                  # live camera: the gaze demo's driver screen
-python tools\dms_device.py monitor               # boot log replay, then the live lines
-firmware\xiao_esp32s3_sense\flash.bat COM3      # flash the release image (the port: python tools\dms_device.py ports)
-```
+The repository is on the WSL Ubuntu ext4 filesystem: `/home/lurpd/dev/dashpal`
+(`\\wsl$\Ubuntu\home\lurpd\dev\dashpal` from Windows).  Editing, git, the tests and the ESP-IDF
+build run in WSL; the research repo `gaze-direct` and the datasets are in WSL too
+(`/home/lurpd/DevelopmentWSL2/...`).  WSL cannot see the board's USB port, so everything that
+talks to the board runs on Windows, reading the repository through `\\wsl$`.
 
 **WSL** (`.venv`: tests, replay / evaluation tools, the firmware build):
 
 ```
-cd /mnt/c/Users/lurpd/Documents/dev/deployment-stack
+cd ~/dev/dashpal
 python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" ai-edge-litert   (once)
 .venv/bin/python -m pytest -q tests
-. ~/esp/esp-idf/export.sh && cd firmware/xiao_esp32s3_sense && idf.py build
+. ~/esp/esp-idf/export.sh && cd firmware/xiao_esp32s3_sense && idf.py -B build_reaim build
 ```
+
+**Windows** (a venv outside the repository: the board on USB - camera viewer, monitor, settings,
+flashing):
+
+```
+py -3.13 -m venv %USERPROFILE%\.venvs\dashpal-win                                       (once)
+%USERPROFILE%\.venvs\dashpal-win\Scripts\python -m pip install pyserial opencv-python numpy esptool   (once)
+%USERPROFILE%\.venvs\dashpal-win\Scripts\activate
+set REPO=\\wsl$\Ubuntu\home\lurpd\dev\dashpal
+python %REPO%\tools\dms_device.py ports          # the board's port (COM3)
+python %REPO%\tools\dms_device.py view           # live camera: the gaze demo's driver screen
+python %REPO%\tools\dms_device.py monitor        # boot log replay, then the live lines
+%REPO%\firmware\xiao_esp32s3_sense\flash.bat COM3                     # flash the release image
+python -m esptool --chip esp32s3 --port COM3 write-flash 0x10000 %REPO%\firmware\xiao_esp32s3_sense\build_reaim\dms_xiao_esp32s3_sense.bin
+                                                 # or just the app built in WSL (keeps settings, pairings, models)
+```
+
+If reading through `\\wsl$` fails, copy the `.bin` to a Windows folder first and flash that copy.
 
 The WSL `.venv` also reads mediapipe / torch / opencv from another environment through
 `.venv/lib/python3.12/site-packages/research_test_dependencies.pth`
-(`/home/lurpd/DevelopmentWSL2/driver-gaze-detection-3d/.venv/lib/python3.12/site-packages`).  Git
-in WSL needs `core.fileMode false` here (the Windows drive has no Unix permissions; set in this
-clone's `.git/config`).
+(`/home/lurpd/DevelopmentWSL2/driver-gaze-detection-3d/.venv/lib/python3.12/site-packages`).
 
 ## Quick start (PC)
 
