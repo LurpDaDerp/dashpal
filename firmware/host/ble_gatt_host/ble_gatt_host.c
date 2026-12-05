@@ -31,6 +31,7 @@
  *   TASKFAIL <name> <n>  the next n creations of that task fail; CALLOCFAIL <n>: the next n heap_caps_calloc return NULL
  *   QFILL                fill the ble_link task's queue (as when that task is stalled)
  *   STALL <0|1>          the ble_link task stops / resumes running
+ *   SOUND <s> <tier> <level>   ble_gatt_on_sound: the engine's continuous sound s (0 none); prints "GATE <gate>"
  *   PRESS5 | PRESS10 | PAIR | UNPAIR | STOP    ble_gatt_open_window / wipe_and_open / console_pair / unpair_all / stop
  *   STAT                 "STAT <ble_gatt_status_json>" and "FAKE <the fake's state>"
  *   PING                 "PONG" (the driver's sentinel);  Q: quit
@@ -39,7 +40,7 @@
  * GATE <n>, LED <mode>, INJECT <cmd>, VIEWWIPE, TASK <name> <created|failed|started|deleted>.
  *
  * Arguments: --nvs PATH (the fake NVS file; created by --phone when missing), --phone 16HEX:64HEX (up to 4), --boot-id HEX,
- * --seed HEX, --t0 MS (uptime at start, default 1000), --heap-before N / --heap-after N (internal RAM the start sees),
+ * --idle-drop-s N (device.ble_idle_drop_s as main.cpp passes it: 0 the default, < 0 off), --seed HEX, --t0 MS (uptime at start, default 1000), --heap-before N / --heap-after N (internal RAM the start sees),
  * --nimble-init-rc N, --callocfail N (heap_caps_calloc after the prepare: the worker's buffers), --taskfail NAME:N,
  * --no-start, --no-sync. */
 #define _GNU_SOURCE 1
@@ -1052,6 +1053,9 @@ static int command(char *line)
         while (s_q && xQueueSend(s_q, &m, 0) == pdTRUE) n++;
         printf("QFILL %u\n", n);
     } else if (!strcmp(c, "STALL") && argc > 1) g_link_stalled = atoi(argv[1]) != 0;
+    else if (!strcmp(c, "SOUND") && argc > 3) {   /* the engine's continuous sound (0 = none), its tier, the level */
+        printf("GATE %d\n", ble_gatt_on_sound((uint8_t)atoi(argv[1]), (uint8_t)atoi(argv[2]), (uint8_t)atoi(argv[3]), NULL, 0));
+    }
     else if (!strcmp(c, "PRESS5")) ble_gatt_open_window();
     else if (!strcmp(c, "PRESS10")) ble_gatt_wipe_and_open();
     else if (!strcmp(c, "PAIR")) ble_gatt_console_pair();
@@ -1098,6 +1102,7 @@ int main(int argc, char **argv)
     char *phones[BLE_AUTH_MAX_PHONES];
     int n_phones = 0, start = 1, sync = 1, calloc_fail_at_start = 0;
     uint32_t boot_id = 0x9e3779b9u;
+    int idle_drop_s = 0;   /* 0: the default (BLE_IDLE_DROP_S_DEFAULT), < 0 off */
     int64_t t0_ms = 1000;
     snprintf(g_nvs_path, sizeof g_nvs_path, "ble_gatt_host.nvs");
     for (int i = 1; i < argc; ++i) {
@@ -1109,6 +1114,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--nvs")) snprintf(g_nvs_path, sizeof g_nvs_path, "%s", argv[++i]);
         else if (!strcmp(a, "--phone") && n_phones < BLE_AUTH_MAX_PHONES) { phones[n_phones++] = argv[++i]; }
         else if (!strcmp(a, "--boot-id")) { boot_id = (uint32_t)strtoul(v, NULL, 16); ++i; }
+        else if (!strcmp(a, "--idle-drop-s")) { idle_drop_s = atoi(v); ++i; }
         else if (!strcmp(a, "--seed")) { g_rng ^= strtoull(v, NULL, 16) * 0x2545F4914F6CDD1Dull; ++i; }
         else if (!strcmp(a, "--t0")) { t0_ms = strtoll(v, NULL, 10); ++i; }
         else if (!strcmp(a, "--heap-before")) { g_heap_before = strtoul(v, NULL, 10); ++i; }
@@ -1128,7 +1134,7 @@ int main(int argc, char **argv)
     g_now_us = t0_ms * 1000;
     nvs_load();
     if (seed_phones(phones, n_phones)) { fprintf(stderr, "--phone: 16HEX:64HEX\n"); return 2; }
-    const ble_gatt_config_t cfg = {boot_id, 750, 1};
+    const ble_gatt_config_t cfg = {boot_id, 750, 1, idle_drop_s};
     const int prc = ble_gatt_prepare(&cfg);
     printf("PREPARE %d %s\n", prc, ble_gatt_state());
     g_calloc_fail = calloc_fail_at_start;   /* after the prepare: the start's tasks see it */

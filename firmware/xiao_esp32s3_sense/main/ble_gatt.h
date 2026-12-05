@@ -30,10 +30,19 @@ extern "C" {
 #define BLE_FW_MINOR 0
 #define BLE_FW_PATCH 0          /* the DIS string only (INFO carries major and minor) */
 
+/* device.ble_idle_drop_s: while both connections are taken (advertising off), the authenticated link silent longest is
+ * ended once its last valid frame is this old; never the routing target or the aiming stream's link; 0 = never.
+ * Design choice: 600 s default (a phone that drives sends STATE every few seconds); 60 s floor, far above the 3 s after
+ * which a silent phone's routed alert falls to the buzzer, so an ended link never has an alert routed to it. */
+#define BLE_IDLE_DROP_S_DEFAULT 600
+#define BLE_IDLE_DROP_S_MIN 60
+#define BLE_IDLE_DROP_S_MAX 86400
+
 typedef struct {
     uint32_t boot_id;           /* random, non-zero, drawn this boot */
     uint32_t ack_ms;            /* device.ble_ack_ms */
     int typed_sounds;           /* device.alert_sounds (COMMAND 6 test sounds) */
+    int idle_drop_s;            /* device.ble_idle_drop_s: > 0 seconds; 0 (left out) = BLE_IDLE_DROP_S_DEFAULT; < 0 = off */
 } ble_gatt_config_t;
 
 /* 0, or -1 (no memory: Bluetooth stays off for this boot). */

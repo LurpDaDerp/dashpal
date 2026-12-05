@@ -62,7 +62,9 @@ static const char *TAG = "ble";
 enum { ST_OFF = 0, ST_PREPARED, ST_STARTING, ST_RUNNING, ST_FAILED, ST_STOPPED };
 static const char *const STATE_TXT[] = {"off", "prepared", "starting", "running", "failed", "stopped"};
 static const char *const TERM_TXT[] = {"not authenticated in time", "too many bad frames", "wrong proof", "refused key",
-                                       "setup claim ended or setup undone", "forgotten", "the same phone connected again"};
+                                       "setup claim ended or setup undone", "forgotten", "the same phone connected again",
+                                       "silent while both connections were taken"};
+#define TERM_IDLE 7   /* the glue's own reason, after the core's BLE_TERM_* (0-6): device.ble_idle_drop_s */
 static const char *const SRC_TXT[] = {"none", "boot", "button", "console", "command"};
 static const char *const UNDO_TXT[] = {"-", "cancelled", "its phone away 60 s", "10 minutes passed", "the window opened or closed",
                                        "every phone forgotten"};
@@ -111,6 +113,7 @@ typedef struct {
     uint8_t view_kind;        /* BLE_VIEW_KIND_* of the stream that started */
     uint8_t term_tries;
     uint32_t term_at;         /* ms of the last attempt */
+    uint32_t rx_ms;           /* its connect, then its last sealed frame that opened (device.ble_idle_drop_s) */
 } gconn_t;
 static gconn_t s_conns[BLE_LINK_MAX_LINKS + 1];
 
@@ -123,6 +126,8 @@ static volatile bool s_sync_retry;   /* a sync found no identity address: the bl
 static volatile bool s_nvs_dirty;    /* the last records write failed: the ble_link task writes RAM's records again */
 static uint32_t s_nvs_fail;          /* records writes that failed (the status) */
 static volatile uint32_t s_sync_try_at, s_worker_try_at, s_nvs_try_at;
+static uint32_t s_idle_drop_ms;      /* device.ble_idle_drop_s in ms, 0 = off */
+static uint32_t s_idle_drops;        /* links ended by it (the status) */
 
 enum { M_KICK = 1 };
 typedef struct {
@@ -319,6 +324,53 @@ static int conn_count(void)
     return n;
 }
 
+/* No phone paired: the pairing window stays open BLE_WINDOW_BOOT_MS from since - the boot (ble_gatt_start), or the forget
+ * that left no phone (forgotten) - source boot, so it also closes after BLE_WINDOW_FACE_CLOSE_MS of a tracked face.
+ * s_lock held. */
+static void open_no_phone_window(uint32_t now, uint32_t since)
+{
+    const uint32_t up = now - since;
+    if (up < BLE_WINDOW_BOOT_MS) ble_link_open_window(s_L, now, BLE_WINDOW_BOOT_MS - up, BLE_WSRC_BOOT);
+}
+
+/* After a COMMAND 4 forget (s_lock held): the bond count, and the no-phone window when it was the last phone, unless a
+ * setup is under way (opening the window would undo it; its commit or undo settles the window itself) */
+static void forgotten(uint32_t now, uint16_t conn, int before, const char *when)
+{
+    s_bond_count = ble_auth_count(s_A);
+    ESP_LOGW(TAG, "conn %u: its phone forgotten%s (%d paired)", conn, when, s_bond_count);
+    if (before <= 0 || s_bond_count != 0) return;
+    ble_link_hold_info_t hold;
+    ble_link_stats_t st;
+    ble_link_hold_info(s_L, now, &hold);
+    ble_link_stats(s_L, now, &st);
+    if (hold.live || st.claim >= 0) return;
+    open_no_phone_window(now, now);
+    ESP_LOGW(TAG, "no phone paired: pairing open for %u s", (unsigned)(BLE_WINDOW_BOOT_MS / 1000));
+}
+
+/* device.ble_idle_drop_s (s_lock held): while both connections are taken, the authenticated link silent longest - not the
+ * routing target, not the aiming stream's - is ended once its last opened frame is older than s_idle_drop_ms, through the
+ * core's terminate (its alerts and stream handled there; the glue repeats the terminate until the DISCONNECT) */
+static void idle_drop(uint32_t now)
+{
+    if (!s_idle_drop_ms || conn_count() < BLE_LINK_MAX_LINKS) return;
+    const int vc = ble_view_conn(ble_link_view(s_L));
+    gconn_t *old = NULL;
+    for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
+        ble_link_info_t li;
+        ble_link_link_info(s_L, now, i, &li);
+        if (!li.used || !li.authorized || li.target || (int)li.conn == vc) continue;
+        gconn_t *c = conn_slot(li.conn, false);
+        if (!c || c->term_want || now - c->rx_ms <= s_idle_drop_ms) continue;
+        if (!old || (int32_t)(c->rx_ms - old->rx_ms) < 0) old = c;
+    }
+    if (!old) return;
+    ESP_LOGW(TAG, "conn %u: silent %u s while both connections are taken", old->conn, (unsigned)((now - old->rx_ms) / 1000));
+    s_idle_drops++;
+    ble_link_terminate(s_L, now, old->conn, TERM_IDLE);
+}
+
 /* ---- advertising ----------------------------------------------------------------------------- */
 
 static int gap_event(struct ble_gap_event *event, void *arg);
@@ -389,7 +441,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (event->connect.status == 0) {
             const uint16_t conn = event->connect.conn_handle;
             lock();
-            conn_slot(conn, true);
+            gconn_t *c = conn_slot(conn, true);
+            if (c) c->rx_ms = now_ms();
             ble_link_on_connect(s_L, now_ms(), conn);
             ble_link_set_mtu(s_L, now_ms(), conn, ble_att_mtu(conn));
             ble_auth_on_connect(s_A, now_ms(), conn);   /* this link's Nc */
@@ -403,9 +456,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         lock();
         gconn_t *c = conn_slot(conn, false);
         if (c && c->forget_want) {   /* COMMAND 4 not yet carried out: now, while the link's keys still name its phone */
+            const int before = ble_auth_count(s_A);
             ble_auth_forget(s_A, now_ms(), conn);
-            s_bond_count = ble_auth_count(s_A);
-            ESP_LOGW(TAG, "conn %u: its phone forgotten at its disconnect (%d paired)", conn, s_bond_count);
+            forgotten(now_ms(), conn, before, " at its disconnect");
         }
         if (c) memset(c, 0, sizeof *c);       /* nothing owed to this handle carries over to its next owner */
         ble_auth_on_disconnect(s_A, conn);   /* every secret of the link wiped */
@@ -464,7 +517,11 @@ static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
         lock();
         const uint32_t now = now_ms();
         const int m = ble_auth_open(s_A, now, conn, buf, n, plain, sizeof plain);   /* opened, or dropped and counted */
-        if (m > 0) ble_link_on_rx(s_L, now, conn, plain, (size_t)m);
+        if (m > 0) {
+            gconn_t *c = conn_slot(conn, false);
+            if (c) c->rx_ms = now;   /* heard from (device.ble_idle_drop_s) */
+            ble_link_on_rx(s_L, now, conn, plain, (size_t)m);
+        }
         else if (m == BLE_AUTH_E_NOT_UP) ble_link_on_rx(s_L, now, conn, NULL, 0);    /* counted as unauthorized */
         unlock();
         bc_wipe(plain, sizeof plain);
@@ -774,6 +831,11 @@ static void service_pending(void)
         ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS, s_open_src);
         unlock();
     }
+    if (p & P_UNPAIR) {   /* no phone left: the window of a device with none (open_no_phone_window), as after a boot */
+        lock();
+        if (s_bond_count == 0) open_no_phone_window(now_ms(), now_ms());
+        unlock();
+    }
     if (p & P_VIEW_WIPE) {
         view_relay_wipe();   /* the link task wipes the reassembler and the decoder (the view core zeroed its image already) */
         ESP_LOGI(TAG, "the aiming picture stopped");
@@ -795,9 +857,9 @@ static void service_conns(void)
         if (!c->used) continue;
         if (c->forget_want) {   /* COMMAND 4: that phone's record goes (persisted), then the core ends its link */
             c->forget_want = false;
+            const int before = ble_auth_count(s_A);
             ble_auth_forget(s_A, now, c->conn);
-            s_bond_count = ble_auth_count(s_A);
-            ESP_LOGW(TAG, "conn %u: its phone forgotten (%d paired)", c->conn, s_bond_count);
+            forgotten(now, c->conn, before, "");
         }
         if (c->params_want) {
             c->params_want = false;
@@ -905,6 +967,7 @@ static void link_round(TickType_t wait)
     service_conns();     /* forgets, requests, terminates (a terminate the tick decides goes out on the next turn: kicked) */
     lock();
     ble_link_tick(s_L, now_ms());
+    idle_drop(now_ms());
     unlock();
     drain_tx();
     drain_view();   /* TX frames first, always */
@@ -950,6 +1013,7 @@ int ble_gatt_prepare(const ble_gatt_config_t *cfg)
     }
     /* phones are counted for the window at ble_gatt_start; until then it stays closed */
     const ble_link_config_t lc = {cfg->boot_id, cfg->ack_ms, 1};
+    s_idle_drop_ms = cfg->idle_drop_s < 0 ? 0u : (uint32_t)(cfg->idle_drop_s ? cfg->idle_drop_s : BLE_IDLE_DROP_S_DEFAULT) * 1000u;
     ble_link_init(s_L, &lc, on_do, NULL, now_ms());
     ble_link_set_view_buffer(s_L, s_view_img, s_view_img ? BLE_VIEW_MAX_JPEG : 0);   /* none: the stream refuses (memory) */
     ble_link_view_device(s_L, now_ms(), 1, 0, 0);   /* the encoder is set up at ble_gatt_start */
@@ -1043,10 +1107,7 @@ int ble_gatt_start(size_t internal_budget, size_t internal_floor)
     ble_link_view_device(s_L, now_ms(), 1, 0, view_ok);
     const int phones = ble_auth_count(s_A);
     ble_link_set_bonds(s_L, now_ms(), (uint8_t)phones);
-    if (phones == 0) {   /* out of the box: pairing open for the first 10 minutes after boot */
-        const uint32_t up = now_ms();
-        if (up < BLE_WINDOW_BOOT_MS) ble_link_open_window(s_L, up, BLE_WINDOW_BOOT_MS - up, BLE_WSRC_BOOT);
-    }
+    if (phones == 0) open_no_phone_window(now_ms(), 0);   /* out of the box: pairing open for the first 10 minutes after boot */
     unlock();
     s_fast_adv_until_us = esp_timer_get_time() + 30000000;
     nimble_port_freertos_init(host_task);
@@ -1327,7 +1388,7 @@ void ble_gatt_status_json(char *buf, size_t cap)
         "\"nvs_fail\":%u,\"claim\":%d,"
         "\"hold\":{\"live\":%d,\"link\":%d,\"src\":\"%s\",\"left_s\":%u},"
         "\"view\":{\"on\":%d,\"link\":%d,\"unacked\":%u,\"left_s\":%u,\"used_s\":%u,\"starts\":%u,\"refused\":%u,\"images\":%u,"
-        "\"records\":%u,\"kb\":%u,\"lost\":%u,\"dropped\":%u,\"notify_failed\":%u},\"ack_ms\":%u,\"heap_internal_before\":%u,"
+        "\"records\":%u,\"kb\":%u,\"lost\":%u,\"dropped\":%u,\"notify_failed\":%u},\"ack_ms\":%u,\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
         "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
         "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
@@ -1337,6 +1398,7 @@ void ble_gatt_status_json(char *buf, size_t cap)
         SRC_TXT[src], (unsigned)(hold.left_ms / 1000), view.on, view.conn, view.unacked, (unsigned)view.left_s,
         (unsigned)(view.used_ms / 1000), (unsigned)vst.starts, (unsigned)refused_total(&vst), (unsigned)vst.images, (unsigned)vst.records,
         (unsigned)(vst.bytes / 1024), (unsigned)vst.lost, (unsigned)vst.dropped, (unsigned)s_view_notify_fail, (unsigned)s_cfg.ack_ms,
+        (unsigned)(s_idle_drop_ms / 1000),
         (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);
     int first = 1;
@@ -1356,14 +1418,14 @@ void ble_gatt_status_json(char *buf, size_t cap)
     OUT("],\"counters\":{\"rx_frames\":%u,\"rx_bad\":%u,\"rx_unauthorized\":%u,\"rx_ack_ignored\":%u,\"cmd_ignored\":%u,\"tx_frames\":%u,"
         "\"tx_retries\":%u,\"tx_dropped\":%u,\"notify_failed\":%u,\"events\":%u,\"event_skips\":%u,\"alerts\":%u,\"alerts_routed\":%u,"
         "\"alerts_confirmed\":%u,\"fallback_no_ack\":%u,\"fallback_cannot\":%u,\"fallback_lost\":%u,\"fallback_quiet\":%u,\"terminated\":%u,"
-        "\"setup_busy\":%u,\"hold_commit\":%u,\"hold_undo\":%u,\"queue_drops\":%u,\"term_retries\":%u,\"auth_ok\":%u,\"auth_fail\":%u,\"pair_ok\":%u,\"seal_fail\":%u,"
+        "\"setup_busy\":%u,\"hold_commit\":%u,\"hold_undo\":%u,\"queue_drops\":%u,\"term_retries\":%u,\"idle_drops\":%u,\"auth_ok\":%u,\"auth_fail\":%u,\"pair_ok\":%u,\"seal_fail\":%u,"
         "\"rx_replay\":%u,\"rekey_ok\":%u},"
         "\"ack_latency\":{\"n\":%u,\"min_ms\":%u,\"max_ms\":%u,\"sum_ms\":%u,\"mean_ms\":%u,\"late\":%u,\"late_max_ms\":%u,\"no_ack\":%u}}}",
         (unsigned)st.rx_frames, (unsigned)st.rx_bad, (unsigned)st.rx_unauthorized, (unsigned)st.rx_ack_ignored, (unsigned)st.cmd_ignored,
         (unsigned)st.tx_frames, (unsigned)st.tx_retries, (unsigned)st.tx_dropped, (unsigned)s_notify_fail, (unsigned)st.events,
         (unsigned)st.event_skips, (unsigned)st.alerts, (unsigned)st.alerts_routed, (unsigned)st.alerts_confirmed, (unsigned)st.fallbacks[1],
         (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallback_quiet, (unsigned)st.terminated, (unsigned)st.claim_busy,
-        (unsigned)st.hold_commit, (unsigned)st.hold_undo, (unsigned)s_queue_drops, (unsigned)s_term_retries, (unsigned)as.auth_ok, (unsigned)as.auth_fail, (unsigned)as.pair_ok, (unsigned)as.seal_fail,
+        (unsigned)st.hold_commit, (unsigned)st.hold_undo, (unsigned)s_queue_drops, (unsigned)s_term_retries, (unsigned)s_idle_drops, (unsigned)as.auth_ok, (unsigned)as.auth_fail, (unsigned)as.pair_ok, (unsigned)as.seal_fail,
         (unsigned)as.rx_replay, (unsigned)as.rekey_ok, (unsigned)st.ack_n, (unsigned)st.ack_min_ms, (unsigned)st.ack_max_ms,
         (unsigned)st.ack_sum_ms, (unsigned)(st.ack_n ? st.ack_sum_ms / st.ack_n : 0u), (unsigned)st.ack_late, (unsigned)st.ack_late_max_ms,
         (unsigned)st.fallbacks[BLE_FB_NO_ACK]);

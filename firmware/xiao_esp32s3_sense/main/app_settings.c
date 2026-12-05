@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "ble_gatt.h"   /* BLE_IDLE_DROP_S_* */
 #include "buzzer_pattern.h"
 #include "cJSON.h"
 #include "esp_log.h"
@@ -39,6 +40,7 @@ void app_settings_defaults(app_settings_t *s)
     d->behavior_margin_q = APP_BEHAVIOR_MARGIN_Q;
     d->ble = APP_BLE;
     d->ble_ack_ms = APP_BLE_ACK_MS;
+    d->ble_idle_drop_s = BLE_IDLE_DROP_S_DEFAULT;
     d->we2_reset_pulse = APP_WE2_RESET_PULSE;
 }
 
@@ -114,6 +116,10 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "ble_ack_ms")) {
         if (!(v >= APP_BLE_ACK_MS_MIN && v <= APP_BLE_ACK_MS_MAX) || v != floor(v)) return -1;
         d->ble_ack_ms = (int)v;
+    }
+    else if (!strcmp(key, "ble_idle_drop_s")) {   /* 0 off, else 60 s .. 1 day */
+        if (v != floor(v) || !(v == 0.0 || (v >= BLE_IDLE_DROP_S_MIN && v <= BLE_IDLE_DROP_S_MAX))) return -1;
+        d->ble_idle_drop_s = (int)v;
     }
     else return -1;
     return 0;

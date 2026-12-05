@@ -36,6 +36,7 @@ typedef struct {
     int behavior_margin_q;     /* its hit margin in int8 logit steps: 32 strict (default), 12 balanced (esp-behavior REPORT.md) */
     int ble;                   /* 1: the Bluetooth link to the RoadWise phone app (docs/BLE_PROTOCOL.md); 0: off (buzzer only) */
     int ble_ack_ms;            /* a phone must acknowledge a routed alert within this (300-1500 ms), or the buzzer plays it */
+    int ble_idle_drop_s;       /* both connections taken: the authenticated link silent this long (60 s - 1 day) is ended; 0 never */
     int we2_reset_pulse;       /* 1: RESETN (D3) may be pulsed low to reset the vision board; 0: never (an input always) */
     /* the vision board's lens record (SET_LENS at every WE2 hello, docs/LINK_PROTOCOL.md): pinhole fx, fy, cx, cy in pixels of
      * the 640 x 480 frame plus radial k1, k2. lens_fx 0 (the default) = not set: the WE2 keeps its own default lens. */

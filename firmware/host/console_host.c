@@ -92,10 +92,10 @@ int main(int argc, char **argv)
             int applied = app_settings_load(&s);
             printf("{\"load\":%d,\"ignored\":%d,\"rejected\":%d,\"invalid\":%s,\"driver_side\":%g,\"sensitivity\":%g,\"buffer_highway_s\":%g,"
                    "\"gaze_every_n\":%d,\"clip_fps\":%g,\"serial_frames\":%d,\"buzzer_gpio\":%d,\"buzzer_active_low\":%d,\"buzzer_type\":%d,"
-                   "\"ble\":%d,\"ble_ack_ms\":%d,\"overheat_c\":%g,\"overheat_clear_c\":%g}\n",
+                   "\"ble\":%d,\"ble_ack_ms\":%d,\"ble_idle_drop_s\":%d,\"overheat_c\":%g,\"overheat_clear_c\":%g}\n",
                    applied, s.keys_ignored, s.keys_rejected, s.invalid ? "true" : "false", s.engine.vehicle.driver_side, s.engine.vehicle.sensitivity,
                    s.engine.distraction.buffer_highway_s, s.device.gaze_every_n, s.device.clip_fps, s.device.serial_frames,
-                   s.device.buzzer_gpio, s.device.buzzer_active_low, s.device.buzzer_type, s.device.ble, s.device.ble_ack_ms,
+                   s.device.buzzer_gpio, s.device.buzzer_active_low, s.device.buzzer_type, s.device.ble, s.device.ble_ack_ms, s.device.ble_idle_drop_s,
                    s.device.overheat_c, s.device.overheat_clear_c);
         } else if (!strcmp(line, "reboot")) {
             printf("{\"ok\":\"rebooting\"}\n");

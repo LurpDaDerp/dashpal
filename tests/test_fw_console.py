@@ -285,6 +285,19 @@ class ConsoleTest(unittest.TestCase):
                 self.dev.set(key, bad)
         self.assertEqual(dms_device.check_config({"device": {"ble": 0, "ble_ack_ms": 900}}), [])
 
+    def test_bluetooth_idle_drop_setting(self):
+        """device.ble_idle_drop_s: 600 by default; 0 (never) or 60 s .. 1 day; it acts (not counted as ignored)"""
+        self.assertEqual(self.load()["ble_idle_drop_s"], 600)
+        for v in ("0", "60", "86400", "1200"):
+            with self.subTest(value=v):
+                self.dev.set("device.ble_idle_drop_s", v)
+                r = self.load()
+                self.assertEqual((r["ble_idle_drop_s"], r["ignored"]), (int(v), 0))
+        for bad in ("59", "1", "-1", "86401", "600.5", '"600"'):
+            with self.subTest(bad=bad), self.assertRaises(dms_device.DeviceError):
+                self.dev.set("device.ble_idle_drop_s", bad)
+        self.assertEqual(dms_device.check_config({"device": {"ble_idle_drop_s": 0}}), [])
+
     def test_upload_and_download_are_byte_exact(self):
         rng = random.Random(3)
         for n in [0, 1, 3071, 3072, 3073, 10000, dms_device.PUT_MAX]:

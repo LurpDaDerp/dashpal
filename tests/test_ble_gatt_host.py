@@ -514,15 +514,53 @@ class StuckStates(Base):
         self.assertEqual(h.pair(1, phone(29, False)), "R_OK")
 
     # 6: the last phone forgets itself after the boot window (product decision: pinned as it is)
-    def test_c6_last_phone_forgets_itself_pinned(self):
+    def test_c6_last_phone_forgetting_itself_opens_the_no_phone_window(self):
+        """candidate 6 (fixed): COMMAND 4 from the last phone leaves no phone paired: the window of a device with none opens,
+        as at boot (open_no_phone_window: 10 minutes, source boot)"""
         a = phone(30)
         h = self.host(phones=[a])
+        h.send("T 700000")                                           # past the boot window's 10 minutes
+        h.up(1, a)
+        h.rx(1, FORGET)
+        h.send("T +2000")
+        st, fk = h.stat()
+        self.assertEqual((st["phones"], st["window_open"], fk["uuid"], fk["adv"]), (0, 1, "00f0", 1))
+        self.assertGreaterEqual(st["window_left_s"], 597)
+        self.assertIn("CONN 3", h.send("C 3"))                       # a new phone can connect and pair
+
+    def test_c6_the_same_window_as_a_boot_with_no_phone(self):
+        h = self.host("--t0", "0")
+        st, _ = h.stat()
+        self.assertEqual((st["window_open"], st["window_left_s"]), (1, 600))   # the boot rule: 600 s from boot (uptime 0)
+        h.send("T 700000")
+        self.assertEqual(h.stat()[0]["window_open"], 0)
+
+    def test_c6_forget_carried_out_at_the_disconnect_opens_it_too(self):
+        a = phone(31)
+        h = self.host(phones=[a])
+        h.send("T 700000")
+        h.up(1, a)
+        h.rx(1, FORGET, run=False)
+        h.send("D 1 213", "R", "T +200")                             # the link drops before the ble_link task ran
+        st, fk = h.stat()
+        self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (0, 1, "00f0"))
+
+    def test_c6_a_phone_left_keeps_the_window_shut(self):
+        a, b = phone(32), phone(33)
+        h = self.host(phones=[a, b])
         h.send("T 700000")
         h.up(1, a)
         h.rx(1, FORGET)
         h.send("T +2000")
         st, fk = h.stat()
-        self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (0, 0, "0001"))   # 0 phones, nobody can pair
+        self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (1, 0, "0001"))
+
+    def test_c6_unpair_leaves_the_no_phone_window(self):
+        h = self.host(phones=[phone(34)])
+        h.send("T 700000", "UNPAIR", "T +200")
+        st, fk = h.stat()
+        self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (0, 1, "00f0"))
+        self.assertGreaterEqual(st["window_left_s"], 598)            # 600 s, not the 120 s of "ble pair"
 
     # 7: NVS fails at the commit
     def test_c7_store_failure_holds_at_most_10_minutes(self):
@@ -709,18 +747,6 @@ class AppQuestions(Base):
         self.assertGreaterEqual(len(t), 3, t)                       # STATUS every 2 s while the STATE is fresh ...
         self.assertLessEqual(max(t), t0 + 10500, t)                 # ... and nothing once it is 10 s old
 
-    def test_c11_silent_authenticated_links_hold_both_slots_pinned(self):
-        """candidate 11 (new, STUCK, app-observable fix proposed, not made): two authenticated phones that go silent keep
-        both connections while the radio link lives: advertising stays off, no third phone can connect"""
-        a, b = phone(53), phone(54)
-        h = self.host(phones=[a, b])
-        h.up(1, a)
-        h.up(2, b)
-        h.send("T +3600000")
-        st, fk = h.stat()
-        self.assertEqual((sorted(fk["conns"]), fk["adv"]), ([1, 2], 0))
-        self.assertIn("CONN 3 refused", " ".join(h.send("C 3")))
-
     def test_the_deadline_counts_from_the_connect_event(self):
         """5 s from BLE_GAP_EVENT_CONNECT (no encryption, a subscribe changes nothing); a SESSION_REQ accepted before it
         moves it to 10 s from the connect"""
@@ -745,3 +771,110 @@ class AppQuestions(Base):
         self.assertFalse([x for x in h.lines if x.startswith("PARAMS")])
         out = h.send("T +1100")
         self.assertIn("DISC 1 216", out)
+
+
+COMMAND_VIEW_ON = frame("COMMAND", op=10, arg=1)
+PARKED = frame("STATE", flags=0x01, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=0x9E3779B9, ack_seq=0)   # can_play, no drive
+
+
+class IdleDrop(Base):
+    """candidate 11 (fixed): device.ble_idle_drop_s.  While both connections are taken, the authenticated link silent
+    longest (its last opened frame older than N s) is ended, the routing target and the aiming stream's link never; one
+    link is never ended; N = 0 in config.json (-1 here, as main.cpp passes it) never ends any."""
+
+    def terms(self, h: Host, lines: list[str]) -> set[int]:
+        return {c for c in (1, 2, 3) if term_calls(lines, c)}
+
+    def two_silent(self, *args: str, seed: int = 60):
+        a, b = phone(seed), phone(seed + 1)
+        self.nvs.unlink(missing_ok=True)                                # each run its own phones
+        h = self.host(*args, phones=[a, b])
+        h.up(1, a)
+        h.up(2, b)
+        return h, h.stat()[1]["now_ms"]
+
+    def target_conn(self, h: Host) -> int:
+        st, _ = h.stat()
+        t = [ln["conn"] for ln in st["links"] if ln["target"]]
+        return t[0] if t else -1
+
+    def test_the_default_is_600_s(self):
+        h = self.host()
+        self.assertEqual(h.stat()[0]["idle_drop_s"], 600)
+
+    def test_two_silent_phones_free_a_slot_within_n_plus_the_retry(self):
+        for fail in (0, 1):
+            with self.subTest(termfail=fail):
+                h, t0 = self.two_silent("--idle-drop-s", "60", seed=60 + 2 * fail)
+                target = self.target_conn(h)
+                out = h.send("T +59000")
+                self.assertEqual(self.terms(h, out), set())             # within N: nothing
+                self.assertIn("CONN 3 refused", " ".join(h.send("C 3")))
+                if fail:
+                    h.send("TERMFAIL 1 12")                             # the first terminate refused: retried 2 s later
+                out = h.send(f"T {t0 + 60000 + 2000 + 100}")            # N + the 2 s retry + a link task turn (50 ms) or two
+                ended = self.terms(h, out)
+                self.assertEqual(len(ended), 1, out)
+                self.assertNotIn(target, ended)                         # never the routing target
+                st, fk = h.stat()
+                self.assertEqual((fk["adv"], st["counters"]["idle_drops"]), (1, 1))
+                self.assertIn("CONN 3", h.send("C 3"))
+                self.assertIn("DISC", " ".join(out))
+
+    def test_a_phone_sending_state_is_never_dropped(self):
+        a, b = phone(64), phone(65)
+        h = self.host("--idle-drop-s", "60", phones=[a, b])
+        h.up(1, a)
+        h.up(2, b)
+        ended = set()
+        for _ in range(60):                                             # 5 minutes: phone 1 sends STATE every 5 s
+            ended |= self.terms(h, h.send(f"RX 1 {a.sealer.seal(state_frame()).hex()}", "T +5000"))
+        self.assertEqual(ended, {2})                                    # the silent one went, the live one stays
+        st, fk = h.stat()
+        self.assertEqual(sorted(fk["conns"]), [1])
+
+    def test_one_link_is_never_dropped(self):
+        a = phone(66)
+        h = self.host("--idle-drop-s", "1", phones=[a])
+        h.up(1, a)
+        out = h.send("T +600000")
+        self.assertEqual(self.terms(h, out), set())
+        self.assertEqual(h.stat()[1]["conns"], [1])
+
+    def test_off_never_drops(self):
+        h, _ = self.two_silent("--idle-drop-s", "-1", seed=67)
+        out = h.send("T +3600000")
+        self.assertEqual(self.terms(h, out), set())
+        st, fk = h.stat()
+        self.assertEqual((sorted(fk["conns"]), fk["adv"], st["idle_drop_s"]), ([1, 2], 0, 0))
+        self.assertIn("CONN 3 refused", " ".join(h.send("C 3")))
+
+    def test_the_routed_link_is_never_dropped(self):
+        h, _ = self.two_silent("--idle-drop-s", "1", seed=70)
+        target = self.target_conn(h)
+        self.assertIn(target, (1, 2))
+        h.send("SOUND 1 2 1")                                           # a continuous alert routed to the target
+        out = h.send("T +1200")
+        ended = self.terms(h, out)
+        self.assertEqual(ended, {3 - target})
+        out = h.send("T +600000")
+        self.assertEqual(self.terms(h, out), set())
+        self.assertEqual(h.stat()[1]["conns"], [target])
+
+    def test_the_streaming_link_is_never_dropped(self):
+        a, b = phone(72), phone(73)
+        h = self.host("--idle-drop-s", "1", phones=[a, b])
+        h.up(2, b)                                                      # b first: the primary, the routing target
+        h.rx(2, PARKED)
+        h.up(1, a)
+        h.rx(1, PARKED)
+        out = h.rx(1, COMMAND_VIEW_ON)
+        self.assertEqual(h.stat()[0]["view"]["link"], 1, h.tx(out, 1))
+        self.assertNotEqual(self.target_conn(h), 1)
+        ended = set()
+        for _ in range(16):                                             # a: STATE every 2.5 s (the stream's 3 s), b: every 0.5 s
+            cmds = [f"RX 1 {a.sealer.seal(PARKED).hex()}"] + [f"RX 2 {b.sealer.seal(PARKED).hex()}", "T +500"] * 5
+            ended |= self.terms(h, h.send(*cmds))
+        self.assertEqual(ended, set())
+        st, fk = h.stat()
+        self.assertEqual((st["view"]["link"], sorted(fk["conns"])), (1, [1, 2]))
