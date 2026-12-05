@@ -53,12 +53,17 @@ static void resetn_input(void)
     gpio_set_pull_mode((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_FLOATING);   /* the vision board pulls RESETN up (10 k) */
 }
 
-static void resetn_pulse(void)
+/* Open-drain style only: the pin is driven low or released, never driven high (the vision board's 10 k pull-up brings
+ * RESETN back).  The output latch is set to 0 before the driver is enabled, and the driver is open-drain, so even a
+ * stray latch of 1 could not source 3.3 V into the line.  device.we2_reset_pulse 0: never pulsed. Returns 0 when pulsed. */
+static int resetn_pulse(void)
 {
+    if (s_settings && !s_settings->device.we2_reset_pulse) return -1;
     gpio_set_level((gpio_num_t)APP_WE2_RESETN_GPIO, 0);
-    gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_OUTPUT);
+    gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_OUTPUT_OD);
     vTaskDelay(pdMS_TO_TICKS(APP_WE2_RESETN_PULSE_MS));
     gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_INPUT);   /* released: an input again */
+    return 0;
 }
 
 static uint8_t orient_load(void)
@@ -188,6 +193,10 @@ static void cb_orient(void *user, uint8_t k)
 static void cb_reset(void *user, const char *why)
 {
     (void)user;
+    if (s_settings && !s_settings->device.we2_reset_pulse) {
+        ESP_LOGW(TAG, "%s (5 s, then a doubling wait up to 60 s while none comes back): RESETN pulse not sent (device.we2_reset_pulse 0)", why);
+        return;
+    }
     ESP_LOGW(TAG, "%s (5 s, then a doubling wait up to 60 s while none comes back): pulsing the vision board's RESETN", why);
     resetn_pulse();
 }
@@ -201,9 +210,12 @@ static void serve_requests(int64_t t)
         switch (r.kind) {
         case REQ_PAUSE: we2_link_pause(s_L, t, r.a, r.b); break;
         case REQ_RESET:
-            ESP_LOGW(TAG, "console: pulsing the vision board's RESETN");
-            resetn_pulse();
-            we2_link_note_reset(s_L, now_us());
+            if (resetn_pulse() == 0) {
+                ESP_LOGW(TAG, "console: pulsed the vision board's RESETN");
+                we2_link_note_reset(s_L, now_us());
+            } else {
+                ESP_LOGW(TAG, "console: RESETN pulse not sent (device.we2_reset_pulse 0)");
+            }
             break;
         case REQ_ORIENT:
             orient_store_later(r.a);
@@ -335,8 +347,9 @@ int app_link_start(const app_settings_t *settings)
     const uint8_t k = orient_load();
     const we2_link_ops_t ops = {NULL, cb_write, cb_hello, cb_frame, NULL, cb_log, cb_ctl_done, cb_picture, cb_orient, cb_reset};
     we2_link_init(s_L, &ops, now_us(), k, have_lens ? &lens : NULL, d->overheat_c, d->overheat_clear_c);
-    ESP_LOGI(TAG, "link on UART%d at %d baud (TX GPIO%d D6, RX GPIO%d D7), RESETN GPIO%d D3; stored orientation %s%u, lens %s",
-             (int)APP_WE2_UART, APP_WE2_BAUD, APP_WE2_TX_GPIO, APP_WE2_RX_GPIO, APP_WE2_RESETN_GPIO, k == DP_ORIENT_AUTO ? "auto " : "",
+    ESP_LOGI(TAG, "link on UART%d at %d baud (TX GPIO%d D6, RX GPIO%d D7), RESETN GPIO%d D3 (pulses %s); stored orientation %s%u, lens %s",
+             (int)APP_WE2_UART, APP_WE2_BAUD, APP_WE2_TX_GPIO, APP_WE2_RX_GPIO, APP_WE2_RESETN_GPIO,
+             d->we2_reset_pulse ? "on" : "off (device.we2_reset_pulse 0)", k == DP_ORIENT_AUTO ? "auto " : "",
              k == DP_ORIENT_AUTO ? 0u : (unsigned)k, have_lens ? "from config.json" : "the vision board's default");
     if (xTaskCreatePinnedToCore(link_task, "we2_link", APP_WE2_TASK_STACK, NULL, APP_WE2_TASK_PRIORITY, NULL, APP_WE2_TASK_CORE) != pdPASS)
         return -1;

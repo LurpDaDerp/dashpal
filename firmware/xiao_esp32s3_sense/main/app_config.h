@@ -13,6 +13,8 @@
 #define APP_WE2_RX_GPIO 44             /* D7 <- WE2 PB7 (TX) */
 #define APP_WE2_RESETN_GPIO 4          /* D3: WE2 RESETN (10 k pull-up on the vision board). An input except for a reset pulse */
 #define APP_WE2_RESETN_PULSE_MS 20     /* the low pulse (estimate; the HX6538 reset width is not measured) */
+#define APP_WE2_RESET_PULSE 1          /* config.json device.we2_reset_pulse: 1 = the XIAO may pulse RESETN (stall rule, console
+                                        * "we2 reset"); 0 = never (the pin stays an input; the stall is still counted) */
 #define APP_WE2_RX_BUF 8192            /* UART driver ring: VIEW is at most ~25 KB/s, FRAME ~2.7 KB/s at 15 fps (calculated) */
 #define APP_WE2_TX_BUF 1024
 #define APP_OVERHEAT_C 80.0           /* device.overheat_c default: pause the vision board at this HX6538 temperature */

@@ -39,6 +39,7 @@ void app_settings_defaults(app_settings_t *s)
     d->behavior_margin_q = APP_BEHAVIOR_MARGIN_Q;
     d->ble = APP_BLE;
     d->ble_ack_ms = APP_BLE_ACK_MS;
+    d->we2_reset_pulse = APP_WE2_RESET_PULSE;
 }
 
 /* the spec's short install names */
@@ -105,6 +106,10 @@ static int device_num(app_device_t *d, const char *key, double v)
         else if (!strcmp(key, "lens_k1")) d->lens_k1 = v;
         else if (!strcmp(key, "lens_k2")) d->lens_k2 = v;
         else return -1;
+    }
+    else if (!strcmp(key, "we2_reset_pulse")) {
+        if (v != 0.0 && v != 1.0) return -1;
+        d->we2_reset_pulse = (int)v;
     }
     else if (!strcmp(key, "ble_ack_ms")) {
         if (!(v >= APP_BLE_ACK_MS_MIN && v <= APP_BLE_ACK_MS_MAX) || v != floor(v)) return -1;
