@@ -598,11 +598,16 @@ int app_main(void)
     else {   /* track L item 5: 32 fps (VTS 0x3D8 = 984 lines, 31.2 ms measured), longest exposure that keeps it */
         static const uint16_t r16[3] = {0x3A02, 0x3A14, 0x380E};   /* AEC max exposure 60 Hz, 50 Hz (lines), VTS */
         static const uint16_t v16[3] = {0x03D8 - 4u, 0x03D8 - 4u, 0x03D8};
-        uint8_t a00 = 0;
+        uint8_t a00 = 0, hi = 0, lo = 0;
+        uint16_t was[3];
         int i, ok = dpv_cam_reg_read(0x3A00, &a00) == 0 && dpv_cam_reg_write(0x3A00, (uint8_t)(a00 & ~0x04u)) == 0;
-        for (i = 0; i < 3; ++i)
+        for (i = 0; i < 3; ++i) {   /* the values in force before (the sensor's defaults: the init table writes none) */
+            ok &= dpv_cam_reg_read(r16[i], &hi) == 0 && dpv_cam_reg_read((uint16_t)(r16[i] + 1u), &lo) == 0;
+            was[i] = (uint16_t)((hi << 8) | lo);
             ok &= dpv_cam_reg_write(r16[i], (uint8_t)(v16[i] >> 8)) == 0 && dpv_cam_reg_write((uint16_t)(r16[i] + 1u), (uint8_t)v16[i]) == 0;
-        xprintf("sensor 32fps vts=0x03D8 aec_max=0x03D4 night_ext=off ok=%d\r\n", ok);
+        }
+        xprintf("sensor 32fps vts=0x03D8 aec_max=0x03D4 night_ext=off ok=%d (was 3a00=0x%02x aec60=0x%04x aec50=0x%04x vts=0x%04x)\r\n",
+                ok, a00, was[0], was[1], was[2]);
     }
 #endif
 #if DPV_FRAME_SPLIT
