@@ -198,9 +198,12 @@ class SoundLogSources(unittest.TestCase):
 
     def test_console_names_its_triggers(self):
         src = (MAIN / "serial_io.c").read_text()
-        self.assertNotRegex(src, r"alerts_play_system\(")
-        self.assertIn("alerts_play_system_t(SOUND_SYSTEM, SND_TRIG_CONSOLE_BLE_PAIR)", src)
-        self.assertIn("alerts_play_system_t(SOUND_SYSTEM, SND_TRIG_CONSOLE_BLE_UNPAIR)", src)
+        for trig in ("SND_TRIG_CONSOLE_BLE_PAIR", "SND_TRIG_CONSOLE_BLE_UNPAIR"):   # named just before the sound plays
+            self.assertIn(f"alerts_next_system_trig({trig});\n                    alerts_play_system(SOUND_SYSTEM);", src)
+        self.assertEqual(src.count("alerts_play_system(SOUND_SYSTEM);"), 2)
+        al = (MAIN / "alerts.c").read_text()
+        body = al[al.index("void alerts_play_system(sound_t s)"):]
+        self.assertIn("s == SOUND_SYSTEM && s_next_sys_trig != SND_TRIG_UNKNOWN", body[:body.index("\n}\n")])
         main = (MAIN / "main.cpp").read_text()
         body = function_body(main, "static void app_sound_set(")
         self.assertLess(body.index("alerts_route_begin();"), body.index("ble_gatt_on_sound("))

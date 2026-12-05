@@ -55,14 +55,20 @@ static void resetn_input(void)
 
 /* Open-drain style only: the pin is driven low or released, never driven high (the vision board's 10 k pull-up brings
  * RESETN back).  The output latch is set to 0 before the driver is enabled, and the driver is open-drain, so even a
- * stray latch of 1 could not source 3.3 V into the line.  device.we2_reset_pulse 0: never pulsed. Returns 0 when pulsed. */
-static int resetn_pulse(void)
+ * stray latch of 1 could not source 3.3 V into the line.  Reached only through resetn_pulse_if_allowed(). */
+static void resetn_pulse(void)
 {
-    if (s_settings && !s_settings->device.we2_reset_pulse) return -1;
     gpio_set_level((gpio_num_t)APP_WE2_RESETN_GPIO, 0);
     gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_OUTPUT_OD);
     vTaskDelay(pdMS_TO_TICKS(APP_WE2_RESETN_PULSE_MS));
     gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_INPUT);   /* released: an input again */
+}
+
+/* device.we2_reset_pulse 0: never pulsed. Returns 0 when pulsed, -1 when the setting forbids it. */
+static int resetn_pulse_if_allowed(void)
+{
+    if (s_settings && !s_settings->device.we2_reset_pulse) return -1;
+    resetn_pulse();
     return 0;
 }
 
@@ -215,7 +221,7 @@ static void cb_reset(void *user, const char *why)
         return;
     }
     ESP_LOGW(TAG, "%s (5 s, then a doubling wait up to 60 s while none comes back): pulsing the vision board's RESETN", why);
-    resetn_pulse();
+    resetn_pulse_if_allowed();
 }
 
 /* ---------------------------------------------------------------- the link task */
@@ -227,7 +233,7 @@ static void serve_requests(int64_t t)
         switch (r.kind) {
         case REQ_PAUSE: we2_link_pause(s_L, t, r.a, r.b); break;
         case REQ_RESET:
-            if (resetn_pulse() == 0) {
+            if (resetn_pulse_if_allowed() == 0) {
                 ESP_LOGW(TAG, "console: pulsed the vision board's RESETN");
                 we2_link_note_reset(s_L, now_us());
             } else {

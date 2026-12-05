@@ -454,6 +454,7 @@ static void frame_dbg_line(const app_frame_t *af, const we2_link_status_t *st, d
 {
     static char buf[480];
     const dp_frame_t *f = &af->f;
+    if (!serial_io_frame_dbg_due()) return;
     const dp_health_t *h = &st->health;
     const int n = snprintf(buf, sizeof buf,
         "{\"fdbg\":{\"t\":%.3f,\"id\":%" PRIu32 ",\"t_cap_us\":%" PRIu64 ",\"age_ms\":%" PRId64 ",\"flags\":\"0x%04x\","
@@ -510,7 +511,7 @@ static void engine_task(void *arg)
              * (ble_live_update) and the tracked-face clock (note_face) must not see time run backwards */
             if (s_eo.dropped) engine_clock_dropped(&clk, s_eo.out.t);
             finish_output(&s_eo, true, &af.f, s_eo.dropped ? s_eo.out.t : t);
-            if (serial_io_frame_dbg_due()) frame_dbg_line(&af, &st, t, eng_us);
+            frame_dbg_line(&af, &st, t, eng_us);   /* prints only when dbg frames is on and due (rate limit) */
         } else {
             double t;
             if (engine_clock_tick(&clk, now, APP_ENGINE_TICK_MS * 1e-3, &t)) {   /* on the FRAMEs' time base */

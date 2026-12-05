@@ -296,7 +296,7 @@ class FirmwarePins(unittest.TestCase):
         self.assertIn(("gpio_set_direction", ["(gpio_num_t)4", "GPIO_MODE_OUTPUT_OD"]), calls)
         self.assertNotIn("GPIO_MODE_OUTPUT)", text.replace("GPIO_MODE_OUTPUT_OD", ""))
         # the latch is set low before the driver is enabled
-        body = text[text.index("static int resetn_pulse(void)"):]
+        body = text[text.index("static void resetn_pulse(void)"):]
         body = body[:body.index("\n}\n")]
         self.assertLess(body.index("gpio_set_level((gpio_num_t)4, 0)"), body.index("GPIO_MODE_OUTPUT_OD"))
 
@@ -306,14 +306,15 @@ class ResetPulseSetting(unittest.TestCase):
 
     def test_both_pulse_paths_are_gated(self):
         src = re.sub(r"/\*.*?\*/", "", (MAIN / "app_link.c").read_text(), flags=re.S)
-        body = src[src.index("static int resetn_pulse(void)"):]
+        body = src[src.index("static int resetn_pulse_if_allowed(void)"):]
         body = body[:body.index("\n}\n")]
-        self.assertRegex(body.split("gpio_set_level")[0], r"if \(s_settings && !s_settings->device\.we2_reset_pulse\) return -1;")
+        self.assertRegex(body.split("resetn_pulse();")[0], r"if \(s_settings && !s_settings->device\.we2_reset_pulse\) return -1;")
+        self.assertEqual(src.count("resetn_pulse();"), 1)   # the pulse only inside the gate
         cb = src[src.index("static void cb_reset("):]
         cb = cb[:cb.index("\n}\n")]
-        self.assertLess(cb.index("device.we2_reset_pulse"), cb.index("resetn_pulse()"))
-        self.assertEqual(src.count("resetn_pulse()"), 2)   # cb_reset and the console's REQ_RESET, both through the gate
-        self.assertIn("if (resetn_pulse() == 0)", src)
+        self.assertLess(cb.index("device.we2_reset_pulse"), cb.index("resetn_pulse_if_allowed()"))
+        self.assertEqual(src.count("resetn_pulse_if_allowed()"), 2)   # cb_reset and the console's REQ_RESET
+        self.assertIn("if (resetn_pulse_if_allowed() == 0)", src)
         self.assertIn("#define APP_WE2_RESET_PULSE 1", APP_CONFIG.read_text())
         st = (MAIN / "app_settings.c").read_text()
         self.assertIn("d->we2_reset_pulse = APP_WE2_RESET_PULSE;", st)

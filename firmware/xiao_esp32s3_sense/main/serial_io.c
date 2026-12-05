@@ -183,14 +183,16 @@ static void reader_task(void *arg)
             } else if (!strcmp(arg, "pair")) {
                 const bool up = !strcmp(ble_gatt_state(), "running");
                 if (up) {
-                    alerts_play_system_t(SOUND_SYSTEM, SND_TRIG_CONSOLE_BLE_PAIR);   /* the console is the power port: the owner hears it */
+                    alerts_next_system_trig(SND_TRIG_CONSOLE_BLE_PAIR);
+                    alerts_play_system(SOUND_SYSTEM);   /* the console is the power port: the owner hears it */
                     ble_gatt_console_pair();
                 }
                 printf("{\"ok\":\"ble pair\",\"window_s\":%d,\"state\":\"%s\"}\n", up ? 120 : 0, ble_gatt_state());
             } else if (!strcmp(arg, "unpair")) {
                 const bool up = !strcmp(ble_gatt_state(), "running");
                 if (up) {
-                    alerts_play_system_t(SOUND_SYSTEM, SND_TRIG_CONSOLE_BLE_UNPAIR);
+                    alerts_next_system_trig(SND_TRIG_CONSOLE_BLE_UNPAIR);
+                    alerts_play_system(SOUND_SYSTEM);
                     ble_gatt_unpair_all();
                 }
                 printf("{\"ok\":\"ble unpair\",\"done\":%d,\"window_s\":%d,\"state\":\"%s\"}\n", up ? 1 : 0, up ? 120 : 0, ble_gatt_state());

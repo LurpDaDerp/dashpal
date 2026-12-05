@@ -149,6 +149,8 @@ typedef enum {
 } sound_trig_t;
 void alerts_play_once_t(sound_t s, sound_trig_t trig);
 void alerts_play_system_t(sound_t s, sound_trig_t trig);
+/* The trigger the sound log gives the next SOUND_SYSTEM played through alerts_play_system (the console's ble pair / unpair). */
+void alerts_next_system_trig(sound_trig_t trig);
 /* Around ble_gatt_on_sound on the engine task: the one-shots the link plays at once are the frame's own; those it did not
  * play are held for the phone (logged as outcome=gated-to-phone, why=held-for-phone). */
 void alerts_route_begin(void);

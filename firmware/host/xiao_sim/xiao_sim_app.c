@@ -367,8 +367,17 @@ void alerts_play_system_t(sound_t s, sound_trig_t trig)
     }
     snd_pass(SND_PL_SYS, s, (uint8_t)trig, 1);
 }
+static volatile uint8_t s_next_sys_trig = SND_TRIG_UNKNOWN;
+void alerts_next_system_trig(sound_trig_t trig) { s_next_sys_trig = (uint8_t)trig; }
+
 void alerts_play_system(sound_t s)
 {
+    if (s == SOUND_SYSTEM && s_next_sys_trig != SND_TRIG_UNKNOWN) {   /* named by the console just before */
+        const sound_trig_t named = (sound_trig_t)s_next_sys_trig;
+        s_next_sys_trig = SND_TRIG_UNKNOWN;
+        alerts_play_system_t(s, named);
+        return;
+    }
     alerts_play_system_t(s, s == SOUND_IDENTIFY ? SND_TRIG_BLE_IDENTIFY : s == SOUND_PAIRED ? SND_TRIG_BLE_PAIRED
                             : s == SOUND_VIEW ? SND_TRIG_BLE_VIEW : SND_TRIG_BLE_TEST);
 }
