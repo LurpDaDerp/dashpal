@@ -105,7 +105,7 @@ def main() -> int:
     ap.add_argument("--calib", type=int, default=256)
     ap.add_argument("--no-parts", action="store_true")
     a = ap.parse_args()
-    out, work = Path(a.out), Path(a.work)
+    out, work = Path(a.out).resolve(), Path(a.work).resolve()
     out.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     if not (work / "teacher_f32.tflite").exists():
