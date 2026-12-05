@@ -133,6 +133,154 @@ def cmd_devpath(args):
                           log=lambda m: print(m, flush=True))
 
 
+def train_pitch_mean(set_name, p=None):
+    """Mean label pitch (main label) over the train_fit subjects' rows (PROTOCOL 6, 'pitch replaced by the training mean')."""
+    p = p or load_protocol()
+    subs = p["sets"][set_name]["subjects"]["train_fit"]
+    if set_name == "lbw":
+        main, _, _, n = A.lbw_labels(A.lbw_raw(subs))
+        g = main[n > 0]
+    elif set_name == "mpiifacegaze":
+        r = A._record_rows(set_name, subs, ("x_target3d", "x_eye3d", "x_label_ok"), False)
+        g = G.unit(r["x_target3d"] - r["x_eye3d"])[r["x_label_ok"].astype(bool)]
+    elif set_name == "sjtugaze":
+        r = A._record_rows(set_name, subs, ("x_gaze_left", "x_gaze_right"), False)
+        g = G.unit(G.unit(r["x_gaze_left"]) + G.unit(r["x_gaze_right"]))
+    else:
+        r = A._record_rows(set_name, subs, ("gaze_cam",), False)
+        g = G.unit(r["gaze_cam"])
+    g = g[np.isfinite(g).all(1)]
+    return float(np.mean(G.yaw_pitch_deg(g)[1]))
+
+
+def float_g_ray_for(set_name, row_index):
+    """control_s0 float predictions (results/preds/score_float, g_ray) joined to record rows; NaN where the float cache had no face."""
+    stem = A.RECORD[set_name]
+    r = np.load(WT / f"build_models/gaze/rows/score_{stem}.npz")
+    pf = np.load(WT / f"tools/models/gaze/results/preds/score_float/{stem}.npz")
+    pos = {int(ri): k for k, ri in enumerate(r["row_index"][r["pred_rows"]])}
+    out = np.full((len(row_index), 3), np.nan)
+    for i, ri in enumerate(row_index):
+        k = pos.get(int(ri))
+        if k is not None:
+            out[i] = pf["g_ray"][k]
+    return out
+
+
+def score_set_cache(set_name, subjects, variant="shipped", p=None):
+    from tools.gaze_eval import devpath as D
+    from tools.gaze_eval import score as S
+    c = D.load_cache(variant, set_name, subjects)
+    fg = float_g_ray_for(set_name, c["row_index"])
+    paths = S.paths_from_cache(c, fg)
+    const = S.constant_pred(c["ray_annot"], c["ray_float"])
+    tpm = train_pitch_mean(set_name, p)
+    pitch_unreliable = set_name == "ivgaze"
+    res = dict(subjects=list(subjects), rows=int(len(c["subject"])), train_pitch_mean_deg=tpm, paths={})
+    for k, (g, v) in paths.items():
+        res["paths"][k] = S.score_path(g, v, c["label"].astype(np.float64), c["subject"], const, camera=c["camera"],
+                                       train_pitch_mean=tpm, per_camera=set_name == "sjtugaze")
+    res["paths"]["device"]["label"] = "host device-path"
+    res["paths"]["device_annot"]["label"] = "host device-path (stage swap: annotated ray)"
+    res["paths"]["quant_float"]["label"] = "host device-path gaze stage on float landmarks (stage swap)"
+    if "float" in res["paths"]:
+        res["paths"]["float"]["label"] = "host float"
+    res["loss_decomposition_common_rows"] = S.common_rows_block(paths, c["label"].astype(np.float64), c["subject"])
+    res["stage_bias_check"] = S.stage_bias_check(res["paths"])
+    lp = S.score_path(paths["device"][0], paths["device"][1], c["label_pub"].astype(np.float64), c["subject"], const)
+    res["device_vs_published_label"] = dict(subject_mean=lp["valid_frames"].get("subject_mean"),
+                                            all_frames_subject_mean=lp["all_frames"].get("subject_mean"))
+    flags = c["flags"].astype(int)
+    res["device_diagnostics"] = dict(face_share=float(((flags & 1) > 0).mean()), gaze_ran_share=float(((flags & 0x400) > 0).mean()),
+                                     why_counts={str(k): int(v) for k, v in zip(*np.unique(c["why"], return_counts=True))},
+                                     iod_px_median=float(np.nanmedian(np.where((flags & 1) > 0, c["iod_px"], np.nan))),
+                                     feeds_mean=float(c["feeds"].mean()), shifted_share=float((np.abs(c["shift"]).sum(1) > 0).mean()),
+                                     box_src={str(k): int(v) for k, v in zip(*np.unique(c["box_src"], return_counts=True))})
+    if pitch_unreliable:
+        res["pitch_unreliable"] = True
+    return res
+
+
+def cmd_baseline(args):
+    from tools.gaze_eval import devpath as D
+    p = load_protocol()
+    out = dict(what="Baseline: the shipped model (control_s0, firmware gaze_A/gaze_B int16 graphs on the device path; float ONNX on the "
+                    "float path) on the VALIDATION subjects of every set processed. Absolute error, no offsets (PROTOCOL 5, 6).",
+               labels={"device": "host device-path", "float": "host float"}, protocol="docs/gaze_eval/PROTOCOL.md (A0 + amendments 1, 2)",
+               git_commit=subprocess.run(["git", "-C", str(WT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
+               lbw_K=A.lbw_K(p).tolist(), sets={}, missing={})
+    for set_name in args.set:
+        subs = p["sets"][set_name]["subjects"]["validation"]
+        miss = [s for s in subs if not D.cache_path("shipped", set_name, s).exists()]
+        if miss:
+            out["missing"][set_name] = miss
+            continue
+        out["sets"][set_name] = score_set_cache(set_name, subs, p=p)
+        r = out["sets"][set_name]["paths"]
+        print(set_name, {k: (round(v["valid_frames"].get("subject_mean", float("nan")), 3), round(v["valid_share"], 3),
+                             round(v["all_frames"].get("subject_mean", float("nan")), 3)) for k, v in r.items()}, flush=True)
+    if "lbw" in out["sets"] and "mpiifacegaze" in out["sets"]:
+        from tools.gaze_eval import score as S
+        out["validation_mean_device"] = S.validation_mean(out["sets"]["lbw"]["paths"]["device"]["valid_frames"]["subject_mean"],
+                                                          out["sets"]["mpiifacegaze"]["paths"]["device"]["valid_frames"]["subject_mean"])
+    M1.mkdir(parents=True, exist_ok=True)
+    (M1 / "baseline_dev.json").write_text(json.dumps(out, indent=1) + "\n")
+
+
+SEALED_OUT = M1 / "sealed" / "baseline_sealed_run1.json"
+SEALED_VARIANT = "shipped__sealed_run1"
+
+
+def sealed_log_row(sets, commit, evidence, date=None):
+    date = date or datetime.date.today().isoformat()
+    return (f"| 1 | {date} | {commit} | baseline: shipped model control_s0 (firmware gaze_A/gaze_B), host device path; float path as "
+            f"reference line | {', '.join(sets)} | `{evidence}` | dashpal-impl |")
+
+
+def append_sealed_log(row, path=PROTOCOL_MD):
+    """Append the row to the PROTOCOL 9 table before any sealed number exists; refuse if a baseline row (#1) is already logged."""
+    text = path.read_text()
+    head = "| # | Date | Commit of the scored configuration |"
+    if head not in text:
+        raise SystemExit("PROTOCOL.md section 9 table not found")
+    lines = text.splitlines()
+    i = next(k for k, ln in enumerate(lines) if ln.startswith(head))
+    j = i + 2
+    while j < len(lines) and lines[j].startswith("|"):
+        if lines[j].startswith("| 1 |"):
+            raise SystemExit("PROTOCOL.md already logs sealed scoring #1 (the baseline); it may run only once")
+        j += 1
+    k = j
+    if lines[k - 1].replace("|", "").strip() == "":      # the empty template row is replaced
+        lines[k - 1] = row
+    else:
+        lines.insert(k, row)
+    path.write_text("\n".join(lines) + ("\n" if text.endswith("\n") else ""))
+
+
+def cmd_sealed(args):
+    if not args.i_am_dashpal_impl_sealed_run_1:
+        raise SystemExit(f"refused: the single baseline sealed scoring needs {SEALED_FLAG} (dashpal-impl decides when it runs)")
+    from tools.gaze_eval import devpath as D
+    p = load_protocol()
+    sets = [s for s in args.set if s in A.DEVICE_PATH_SETS and p["sets"][s]["subjects"]["sealed"]]
+    commit = subprocess.run(["git", "-C", str(WT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+    evidence = SEALED_OUT.relative_to(WT)
+    append_sealed_log(sealed_log_row(sets, commit, evidence))
+    print("protocol log row appended to docs/gaze_eval/PROTOCOL.md section 9; commit it before using the numbers", flush=True)
+    variant = dict(D.SHIPPED, name=SEALED_VARIANT)
+    out = dict(what="Sealed scoring #1 (PROTOCOL 9): shipped model on the sealed subjects, host device path; float path as reference",
+               labels={"device": "host device-path", "float": "host float"}, git_commit=commit, sets={})
+    for s in sets:
+        subs = p["sets"][s]["subjects"]["sealed"]
+        for sub in subs:
+            D.run_subject(s, sub, variant, procs=args.procs, allow_sealed=True, log=lambda m: print(m, flush=True))
+        out["sets"][s] = score_set_cache(s, subs, variant=SEALED_VARIANT, p=p)
+    SEALED_OUT.parent.mkdir(parents=True, exist_ok=True)
+    SEALED_OUT.write_text(json.dumps(out, indent=1) + "\n")
+    print(f"wrote {evidence}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -147,8 +295,15 @@ def main(argv=None):
     dv.add_argument("--subjects", nargs="*")
     dv.add_argument("--procs", type=int, default=8)
     dv.add_argument("--overwrite", action="store_true")
+    b = sub.add_parser("baseline")
+    b.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze", "columbia"])
+    se = sub.add_parser("sealed")
+    se.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze"])
+    se.add_argument("--procs", type=int, default=8)
+    se.add_argument(SEALED_FLAG, dest="i_am_dashpal_impl_sealed_run_1", action="store_true")
     args = ap.parse_args(argv)
-    {"lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath}[args.cmd](args)
+    {"lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
+     "sealed": cmd_sealed}[args.cmd](args)
 
 
 if __name__ == "__main__":
