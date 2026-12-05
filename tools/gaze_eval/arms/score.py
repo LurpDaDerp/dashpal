@@ -183,7 +183,7 @@ def rank(raw=None):
     raw = raw or json.loads((RES / "arms_raw.json").read_text())
     vela = json.loads((RES / "vela.json").read_text())
     arms, rows = {}, []
-    first = next(iter(raw["arms"]))
+    first = next(k for k, v in raw["arms"].items() if v.get("device_reference"))   # an arm with the device line (arm_d has none)
     shs = raw["shipped_same_rows"][first]
     for nm, a in raw["arms"].items():
         arms[nm] = dict(tier="hybrid" if nm == "arm_d" else "landmark", lbw_val=a["cv"]["lbw"]["subject_mean"], mpii_val=a["cv"]["mpiifacegaze"]["subject_mean"],

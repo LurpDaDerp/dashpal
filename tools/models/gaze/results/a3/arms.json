@@ -4,10 +4,10 @@
   "cv/loco/lodo": "host float",
   "device_reference": "host device-path"
  },
- "git_commit": "5afb4e8ae45fbf31f26ea2c105383767bdda00f4",
+ "git_commit": "631b43bdf207288e8922c8bf5c8eed18a3a5dfe4",
  "ship_order_result": {
   "step": 3,
-  "arm": "fc_b128",
+  "arm": "ridge_v6",
   "notes": [
    "miss: no arm qualifies"
   ]
@@ -34,6 +34,69 @@
   "label": "host float (shipped control_s0 float ONNX on the same rows); device_ref = host device-path"
  },
  "ranked": [
+  {
+   "arm": "ridge_v6",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.587985657840887,
+   "mpii_cv": 6.2225921503914785,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": true,
+   "loco": 9.260368232262174,
+   "loco_guard": true,
+   "lodo": 10.537737324194321,
+   "lodo_guard": true,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.6922305087797126,
+   "mount_generalisation": 9.899052778228247,
+   "validation_mean_cv": 6.405288904116183,
+   "lbw_pitch_set_to_mean": 6.014702497927626,
+   "lbw_pitch_gain": 0.1330606670960803,
+   "lbw_pitch_r": 0.14328057566354924,
+   "device_ref_lbw": null,
+   "device_ref_mpii": null,
+   "gaze_ms": 0.04,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 1206,
+    "weight_bytes_int8_approx": 1206,
+    "vela_ms_flash": 0.01664,
+    "vela_ms_sram_only": 0.0014674999999999998,
+    "cpu_ops": 0,
+    "npu_ops": 1,
+    "board_ms_estimate_flash": 0.04,
+    "vela_flash_kib": 1.62
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.5748887132525243,
+     "pitch_r": 0.7418515374428334
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.7452674127150417,
+     "pitch_r": 0.8741110331938043
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.6978063961276295,
+     "pitch_r": 0.7182882213321877
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6049841329137728,
+     "pitch_r": 0.6159384616663796
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7673771876070115,
+     "pitch_r": 0.7919945878771014
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.7897406045576925,
+    "GP2": 0.45891248483817554,
+    "GP3": 0.653469866736984,
+    "GP4": 0.7861555267624823
+   }
+  },
   {
    "arm": "fc_b128",
    "step1_landmark_qualifies_and_reads_pitch": false,
@@ -537,11 +600,76 @@
     "GP3": 0.6857872262245199,
     "GP4": 0.7695148655547923
    }
+  },
+  {
+   "arm": "arm_d",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 5.951351175898725,
+   "mpii_cv": 6.787078238580835,
+   "lbw_le_6_3": true,
+   "mpii_le_6_3": false,
+   "loco": 8.988978003207494,
+   "loco_guard": true,
+   "lodo": 10.949745205253553,
+   "lodo_guard": true,
+   "reads_pitch": false,
+   "loco_pooled_pitch_gain": 0.4926340501305183,
+   "mount_generalisation": 9.969361604230524,
+   "validation_mean_cv": 6.36921470723978,
+   "lbw_pitch_set_to_mean": 5.717274893140049,
+   "lbw_pitch_gain": 0.11039531025157563,
+   "lbw_pitch_r": 0.1774804493241864,
+   "device_ref_lbw": null,
+   "device_ref_mpii": null,
+   "gaze_ms": 3.19,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 88487,
+    "weight_bytes_int8_approx": 88487,
+    "vela_ms_flash": 1.492115,
+    "vela_ms_sram_only": 0.25005,
+    "cpu_ops": 0,
+    "npu_ops": 33,
+    "board_ms_estimate_flash": 3.19,
+    "vela_flash_kib": 101.58
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.6472048827058481,
+     "pitch_r": 0.7466037109098733
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.8578770497174237,
+     "pitch_r": 0.9087558922731425
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.7104568143860609,
+     "pitch_r": 0.7379469543552002
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6234702134065719,
+     "pitch_r": 0.6587664845180285
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.8059364233499771,
+     "pitch_r": 0.8816804536980727
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.7225020957779106,
+    "GP2": 0.5039140534601328,
+    "GP3": 0.6148200143968713,
+    "GP4": 0.8019820786772184
+   }
   }
  ],
  "evidence": {
   "raw": "tools/models/gaze/results/a3/arms_raw.json",
   "vela": "tools/models/gaze/results/a3/vela.json",
-  "noise": "tools/models/gaze/results/a3/noise.json"
+  "noise": "tools/models/gaze/results/a3/noise.json",
+  "ablation": "tools/models/gaze/results/a3/ablation.json",
+  "pooling_diag": "tools/models/gaze/results/a3/pooling_diag.json"
  }
 }
