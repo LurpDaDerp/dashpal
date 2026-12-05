@@ -6,7 +6,10 @@ the value depends on the frame rate. The values live in `dms/config_default.json
 The C engine `firmware/components/dms_engine/` reads the same numbers through the generated
 `src/dms_engine_config.c`. The two engines are kept frame-for-frame identical.
 
-No value was changed by this review. Value changes are product decisions, so they are listed under "Proposed changes".
+No threshold value was changed. Value changes are product decisions, so they are listed under "Proposed changes". Three rule
+changes were applied in both engines after the review, with every value kept: the unreadable-eye downward fallback (#53;
+"Downward glances"), the frame-rate fixes F2, F2a-c, F3, F4 and F5 ("Frame-rate dependence"), and source wording
+(the Klauer and Dinges and Grace documents were read; what is still unread stays marked).
 
 Location key: `J:n` = `dms/config_default.json` line n. `C:n` = `firmware/components/dms_engine/src/dms_engine_config.c`
 line n. Use sites are given where the rule logic matters.
@@ -21,7 +24,7 @@ Frame-rate key:
 - **time**: timed in seconds and independent of the frame rate (checked).
 - **F1-F10**: depends on the frame rate; see "Frame-rate dependence" below.
 
-Sources were fetched on 2026-12-05. The quotes are verbatim from the fetched text, except where marked "snippet" (search
+Sources were fetched on 2026-12-05 (Klauer et al. 2006 and the Dinges and Grace tech brief in a second pass the same day). The quotes are verbatim from the fetched text, except where marked "snippet" (search
 result text only, document not read). The reference list follows the table.
 
 ## Threshold table
@@ -44,8 +47,8 @@ result text only, document not read). The reference list follows the table.
 | 14 | Head zone | 30 deg each way | J:119 / C:93 | design choice (gaze-deploy refit). No standard rules on head angle; ADDW speaks only of "the gaze of the driver" | design choice | - |
 | 15 | Zone hysteresis | 10 % | J:125 / C:94 | design choice (gaze-deploy) | design choice | - |
 | 16 | No return after a distraction warning -> UNRESPONSIVE | 3 s | J:198 / C:164; `dms/alerts.py:79`, `dms_alerts.c:65` | [EN] 1.3.5: "A driver may be classified as unresponsive when their gaze does not return to the forward road view within 3 seconds after a distraction warning being issued" | agrees | time |
-| 17 | A return must last | 0.3 s | J:199 / C:165; `dms/alerts.py:72-74`, `dms/engine.py:420-426` | design choice: a blink's head-only frame must not count as a return. EN gives no minimum | design choice | F4 |
-| 18 | Glance logged (GLANCE, log only) | >= 2.0 s | J:149 / C:118 | [NHTSA] V: "Long (greater than 2.0 seconds) glances by the driver away from the forward road scene are correlated with increased crash/near-crash risk" | agrees | time |
+| 17 | A return must last | 0.3 s | J:199 / C:165; `dms/alerts.py`, `dms/engine.py` (adapter step) | design choice: a blink's head-only frame must not count as a return. EN gives no minimum | design choice | time (half-way; was F4) |
+| 18 | Glance logged (GLANCE, log only) | >= 2.0 s | J:149 / C:118 | [NHTSA] V: "Long (greater than 2.0 seconds) glances by the driver away from the forward road scene are correlated with increased crash/near-crash risk". [KL06] report documentation page: "glances totaling more than 2 seconds for any purpose increase near-crash/crash risk by at least two times that of normal, baseline driving" | agrees | time |
 | 19 | Calibration: provisional centre | 30 s of face time | J:20 / C:12 | [ADDW] 3.1.1: "A cumulative period of up to 1 minute of driving at speeds >= 20 km/h is permitted for the system to begin measuring the driver state and to calibrate itself". [EN] 1: "a total of 1 minute of driving at forward speed of at least 10 km/h is allowed" | agrees (inside the 1 min allowance) | time (samples weighted by elapsed time) |
 | 20 | Calibration learns only at | 20 km/h on, off below 15 km/h for 2 s | J:54-56 / C:46-48 | [ADDW] 3.1.1 (calibration at >= 20 km/h); off rule as #6 | agrees; off rule design choice | time |
 | 21 | Face lost -> FACE_LOST (tier 2, when moving) | 2 s | J:28 / C:20 | design choice (gaze-deploy). [EN] 1.1.1.2 asks that the driver be "notified with visual and/or auditory cues within ten seconds of the occlusion being present" when the system is not functional | stricter than EN (2 s < 10 s) | time |
@@ -57,19 +60,19 @@ result text only, document not read). The reference list follows the table.
 | 27 | Closure alerts' speed rule | MICROSLEEP needs the speed gate; SLEEP and UNRESPONSIVE sound at any speed | `dms/adapter.py` | [EN] 1 (warn at >= 20 km/h) | agrees for MICROSLEEP; stricter for SLEEP and UNRESPONSIVE | - |
 | 28 | No open-eyed return after MICROSLEEP/SLEEP -> UNRESPONSIVE | 3 s | J:210 / C:176 | design choice anchored on [EN] 1.3.5, which states 3 s after a distraction warning; here it is applied after a closure alert | design choice (extension of EN) | time |
 | 29 | Closure episode on / off (relative closure 1 - EAR/open level) | 0.45 / 0.36 | J:158-159 / C:127-128 | tuned (gaze-deploy runs/m2_drowsy). Published "closed" is P80: [FR99] "the percent of time eyelids are closed 80% or more"; [ABE] "the eye is defined as being closed when the eyelid is less than 20% open" (near-verbatim). [SC16]: "EAR thresholding (threshold set to 0.2)" (absolute) | design choice; differs from P80 (calls an eye closed at 45 % closure, not 80 %). Justified: MediaPipe eye landmarks never fully meet, so 80 % cannot be read from EAR | time |
-| 30 | Eye readable for the view ladder: EAR at least half the open level | 0.5 | J:46 / C:38 | none found (P80 uses 20 % open; [SC16] uses an absolute 0.2) | design choice | F3 (level needs 5 samples) |
-| 31 | Open level: quantile, window, minimum samples | 0.7 quantile of 120 s, >= 10 samples | J:154-157 / C:123-126 | tuned (gaze-deploy) | design choice | F2, F2b |
-| 32 | Closure alerts armed after | 30 s of EAR samples (150 samples) | J:181 / C:147; `dms/drowsy.py:130,134`, `dms_drowsy.c:72` | design choice (architect, after track T4 measured 26.1 false microsleep/sleep per hour). Inside the [EN] 1 allowance of 1 minute before measuring | design choice (within EN) | F2a: 37.5 s at 8-16 fps |
+| 30 | Eye readable for the view ladder: EAR at least half the open level | 0.5 | J:46 / C:38 | none found (P80 uses 20 % open; [SC16] uses an absolute 0.2) | design choice | time (grid sampler; was F3) |
+| 31 | Open level: quantile, window, minimum samples | 0.7 quantile of 120 s, >= 10 samples (1.8 s of eye data) | J:154-157 / C:123-126 | tuned (gaze-deploy) | design choice | time (0.2 s grid sampler; was F2, F2b) |
+| 32 | Closure alerts armed after | 30 s of EAR samples (151 samples on the 0.2 s grid = 150 intervals) | J:181 / C:147; `dms/drowsy.py:130,134`, `dms_drowsy.c:72` | design choice (architect, after track T4 measured 26.1 false microsleep/sleep per hour). Inside the [EN] 1 allowance of 1 minute before measuring | design choice (within EN) | time (grid; was F2a: 37.5 s at 8-16 fps) |
 | 33 | Open level re-learned after | 10 s without a face, or a forced recalibration | J:182-183 / C:148-149 | design choice (same as the calibrator's gap check) | design choice | time |
 | 34 | Gap without eye data ends a closure / bridged | 0.5 s / 1.0 s | J:160-161 / C:129-130 | design choice (gaze-deploy; bridge for low frame rates) | design choice | time |
-| 35 | Look-down suspension of MICROSLEEP/SLEEP | last readable gaze below the down boundary at most 2 s before; head down > 30 deg at onset | J:173-180 / C:139-146 | Stoller and Meyer 1994 (lids drop in downgaze) is cited by the architecture note; not fetched in this run. Snippet only, source unidentified: "The palpebral aperture generally becomes smaller associated with a downward shift in gaze angle" | design choice (physiology not verified here) | time |
+| 35 | Look-down suspension of MICROSLEEP/SLEEP | last readable gaze below the down boundary at most 2 s before, or a closure inside an unreadable-eye downward run (#53); head down > 30 deg at onset | J:173-180 / C:139-146 | Stoller and Meyer 1994 (lids drop in downgaze) is cited by the architecture note; not fetched in this run. Snippet only, source unidentified: "The palpebral aperture generally becomes smaller associated with a downward shift in gaze angle" | design choice (physiology not verified here) | time |
 | 36 | Non-frontal suspension | head yaw > 45 deg | J:177 / C:143 | design choice, measured on 100-Driver tune streams | design choice | - |
 | 37 | Blink = closure episode shorter than | 1.5 s (blink rate, log only) | `dms/drowsy.py` `_end_episode` | [ISO] 3.8: "Normal blinks: <= 300 ms ... Long closed durations: 300 ms - 500 ms Eye-lid closures: >= 500 ms (indicating microsleeps)" | looser (counts closures of up to 1.5 s as blinks); not used for alerts | time |
-| 38 | PERCLOS advisory (FATIGUE_DROWSY, chime) | relative closure >= 0.45 for >= 15 % of 60 s | J:186-188, J:170 / C:152-154, C:136 | Definition: [FR99] "PERCLOS is defined as the percent of time eyelids are closed 80% or more". No published alarm level was found in this run (the config cites Llaneras and Meyer, VTTI, and Dziuda et al. 2021: not fetched). Drowsiness level: [EN] 1.3.2 "KSS level >7 at the latest ... functional from 50 km/h"; [DDAW] 3.3.1 warns at KSS 8 (may at 7), active above 70 km/h | design choice (the measure is not P80; 15 % is unsourced here). Speed rule stricter (20 km/h vs EN 50 / DDAW 70) | time (F7 with drops) |
+| 38 | PERCLOS advisory (FATIGUE_DROWSY, chime) | relative closure >= 0.45 for >= 15 % of 60 s | J:186-188, J:170 / C:152-154, C:136 | Definition: [FR99] "PERCLOS is defined as the percent of time eyelids are closed 80% or more". No published alarm level was found (the config cites Llaneras and Meyer, VTTI, and Dziuda et al. 2021: not read). [DG98] defines P80 over a minute ("the proportion of time in a minute that the eyes are at least 80 percent closed") and gives no alarm level. Drowsiness level: [EN] 1.3.2 "KSS level >7 at the latest ... functional from 50 km/h"; [DDAW] 3.3.1 warns at KSS 8 (may at 7), active above 70 km/h | design choice (the measure is not P80; 15 % is unsourced here). Speed rule stricter (20 km/h vs EN 50 / DDAW 70) | time (F7 with drops) |
 | 39 | PERCLOS needs usable data | 50 % of the window | J:171 / C:137 | design choice | design choice | time |
 | 40 | PERCLOS limit with yawns | 12 % with 3 yawns in 15 min | J:189-191 / C:155-157 | design choice | design choice | time |
 | 41 | Yawn (YAWN, log only) | mouth ratio > 0.6 for >= 3 s, max 15 s, gap 0.5 s | J:192-195 / C:158-161; `dms/advisory.py:68` | The config cites GB/T 41797-2022 Table 1 (not fetched). Found: [JIE] "detected yawning if the ratio is above 0.5 in more than 20 frames in videos with a frame rate of 30 frames per second" (0.67 s); durations: [JIE] "mean duration of each yawn being approximately 6.28 seconds", [PROV] "The mean yawn duration was 5.9 +- 1.9 s (SD)" | stricter than the 0.5 / 0.67 s rule found (fewer detections); 3 s is about half the mean yawn, so typical yawns pass. MAR 0.6 / 3 s unverified | time (half-way) |
-| 42 | Critical alert escalation | level steps every 2 s, 4 levels; clears after 1 s of open eyes on the road | J:207-209 / C:173-175 | design choice (DashPal 3.6). [EN] 1.4.2: "Microsleep and sleep warnings shall be distinct from and deliver a higher perceived level of urgency than the distraction and impairment warnings" | agrees qualitatively; values design choice | F5 (clear) |
+| 42 | Critical alert escalation | level steps every 2 s, 4 levels; clears after 1 s of open eyes on the road | J:207-209 / C:173-175 | design choice (DashPal 3.6). [EN] 1.4.2: "Microsleep and sleep warnings shall be distinct from and deliver a higher perceived level of urgency than the distraction and impairment warnings" | agrees qualitatively; values design choice | time (clear counted from half-way; was F5) |
 | 43 | Distraction warning length | until 0.3 s back on the road, a stop, or 10 s | J:212 / C:178 | design choice (DashPal 3.6). [EN] 1.4.1: "a visual and (haptic and/or audible) warning shall be issued immediately after the driver is classified as distracted" | design choice | F4 |
 | 44 | Repeat suppression | LONG_GLANCE within 15 s of the last sounded one, VATS within 30 s: logged silent; advisories once per 10 min | J:213-215 / C:179-181 | design choice (DashPal 3.6, against nuisance). [EN] 1.4.1 (warning "immediately") | looser than EN for back-to-back events (see proposals) | time |
 | 45 | Critical stand-down | face gone 30 s with no known speed >= 10 km/h | J:211 / C:177 | design choice (DashPal 3.6) | design choice | time |
@@ -80,18 +83,19 @@ result text only, document not read). The reference list follows the table.
 | 50 | Camera stall | 1 s without a valid FRAME | J:254 / C:220 | design choice (architecture section 6) | design choice | time |
 | 51 | Gaze outlier guard | median of the last 3 frames within 0.6 s | J:15-16 / C:7-8; `dms/guard.py:35-38`, `dms_engine.c:257` | design choice (gaze-deploy; counted frames for low rates) | design choice | F1 |
 | 52 | Gaze reuse on frames without the gaze model | held gaze at most 0.25 s old | J:17 / C:9; `dms/engine.py:303,393`, `dms_engine.c:426,560` | design choice (architecture 3.5) | design choice | F6 |
+| 53 | Unreadable-eye downward fallback | no readable eye, no closure episode open, within 2 s (#35's `look_down_max_age_s`) of a readable gaze below the down boundary: off-road "down" until a readable gaze returns | `drowsy.look_down_unreadable`; `dms/engine.py` step 2-3, `dms_engine.c` | design choice. Lap and knees are phone-use gaze locations in [EN] and the [ADDW] tests; the lid-drop physiology (Stoller and Meyer 1994) is cited, not verified | design choice | time (the 2 s age) |
 
 ### Summary
 
-- 52 thresholds and constants are listed.
+- 53 thresholds and constants are listed.
 - **Sourced: 22.** A fetched source states the value or the bound it is compared with: #1-5, 8, 9, 11, 12, 16, 18, 19, 20, 21, 23, 24, 25, 26, 27, 37, 41 (duration only), 47.
-- **Design choice: 30.** Includes #6, 7, 10, 13-15, 17, 22, 28-36, 38-40, 42-46, 48-52. For #10, 28, 32, 35, 38 and 42 a source covers the rule but not the number.
+- **Design choice: 31.** Includes #6, 7, 10, 13-15, 17, 22, 28-36, 38-40, 42-46, 48-53. For #10, 28, 32, 35, 38 and 42 a source covers the rule but not the number.
 - **Differ from a fetched source: 12.**
   - Stricter: #1 and #2 (vs ADDW), #7, #11, #12 (sideways/up), #21, #27 (SLEEP/UNRESPONSIVE at any speed), #38 (speed rule), #41 (MAR/duration vs the 0.5 / 0.67 s rule).
   - Looser: #23 (no device cue for a limited view), #24 (vs the ISO 0.5 s indicator), #44 (repeat suppression vs "immediately").
   - #37 is looser but log-only, and #29 departs from P80 by necessity; neither is counted.
 - Every difference that warns earlier is allowed by the source, since ADDW and EN set maximum times. The looser ones are justified or listed as proposals below.
-- **Not verified in this run** (cited by the config, not fetched): Victor et al. 2005 (8 deg Percent Road Centre radius, calibration refinement), Klauer et al. 2006, Stoller and Meyer 1994, GB/T 41797-2022, Llaneras and Meyer, Dziuda et al. 2021, Dinges and Grace 1998, Wierwille 1994, the 2023 Euro NCAP Safe Driving protocol (VATS 2 s reset), Johns, Schleicher, Caffier, Boyle, SAE J2396, ISO 15007:2020.
+- **Not verified** (cited by the config, not read): Victor et al. 2005 (8 deg Percent Road Centre radius, calibration refinement), Stoller and Meyer 1994, GB/T 41797-2022 (Table 1 not readable; see References), Llaneras and Meyer, Dziuda et al. 2021, Wierwille 1994 (known here only through [DG98]), the 2023 Euro NCAP Safe Driving protocol (VATS 2 s reset), Johns, Schleicher, Caffier, Boyle, SAE J2396, ISO 15007:2020.
 
 ### References
 
@@ -106,7 +110,10 @@ result text only, document not read). The reference list follows the table.
 - [ISO] ISO/DIS 15007-1 (draft text, 2012), as reproduced in the preview of ISO 15007-1:2014 (withdrawn). https://cdn.standards.iteh.ai/samples/56621/766a2b599ea74f09aa1cc56ff9c8fe92/ISO-15007-1-2014.pdf (fetched). Also, 3.9: fly-throughs "(< 120 ms) are not treated as fixations".
 - [JIE] Z. Jie et al., "Analysis of yawning behaviour in spontaneous expressions of drowsy drivers", FG 2018 workshop. https://www.cl.cam.ac.uk/~mmam3/pub/FG2018-HBU-yawining.pdf (fetched).
 - [PROV] R. Provine (text reproduced at baillement.com; original Provine 1986, Ethology 72:109-122, not fetched). https://baillement.com/dossier/provine.html (fetched).
-- Could not be fetched: the Dinges and Grace 1998 FHWA tech brief (FHWA-MCRT-98-006) and Wierwille and Ellsworth 1994 (DOT HS 808 247); their archives returned HTML pages instead of the documents.
+- [KL06] S. G. Klauer, T. A. Dingus, V. L. Neale, J. D. Sudweeks, D. J. Ramsey, "The Impact of Driver Inattention on Near-Crash/Crash Risk: An Analysis Using the 100-Car Naturalistic Driving Study Data", NHTSA DOT HS 810 594, April 2006. https://rosap.ntl.bts.gov/view/dot/62931/dot_62931_DS1.pdf (read; the nhtsa.gov copy returned 403). Technical report documentation page, abstract: "However, glances totaling more than 2 seconds for any purpose increase near-crash/crash risk by at least two times that of normal, baseline driving." Executive summary (p. xi): "The analysis of eyeglance behavior indicates that total eyes-off-road durations of greater than 2 seconds significantly increased individual near-crash/crash risk whereas eyeglance durations less than 2 seconds did not significantly increase risk relative to normal, baseline driving."
+- [DG98] FHWA Office of Motor Carriers, "PERCLOS: A Valid Psychophysiological Measure of Alertness As Assessed by Psychomotor Vigilance", Tech Brief, Publication No. FHWA-MCRT-98-006, October 1998 (study by D. F. Dinges and R. Grace: this is the "Dinges and Grace 1998" the config cites). https://rosap.ntl.bts.gov/view/dot/113/dot_113_DS1.pdf (read). Quotes: "PERCLOS is the percentage of eyelid closure over the pupil over time and reflects slow eyelid closures ("droops") rather than blinks." "A PERCLOS drowsiness metric was established in a 1994 driving simulator study as the proportion of time in a minute that the eyes are at least 80 percent closed. (Wierwille et al., 1994)" "P80, the proportion of time the eyes were closed at least 80 percent". "It appeared that all technologies had a better prediction of PVT lapses when sampling a longer (20-minute) rather than briefer (1-minute) period." The brief gives no alarm level: it does not support a 15 % limit.
+- GB/T 41797-2022 (driver attention monitoring system, performance requirements and test methods): not verified. Second pass: a third-party preview PDF (compressed CJK text, not extractable here) and the codeofchina.com catalogue page (scope; clause 4.1 says the system shall monitor eye closure, abnormal head pose, phone calls, yawning and smoking). No yawn criterion, mouth ratio or duration could be read, so MAR 0.6 for 3 s stays unverified. The official full text (openstd.samr.gov.cn) was not reached.
+- Could not be fetched: Wierwille and Ellsworth 1994 (DOT HS 808 247); its archive returned an HTML page instead of the document.
 
 ## Frame-rate dependence
 
@@ -114,22 +121,24 @@ The board will run at about 12-16 fps with dropped frames. The engine was tuned 
 (gaze-deploy) and some adaptations assumed 5 fps. Most rules are already timed in seconds: glance and closure onsets are
 placed half-way between the last frame before and the first frame of the event, timers compare clock differences, VATS
 sums time intervals, the calibrator weights each sample by the time since the last one, and the aim watch and the
-stand-down clock add frame intervals. The items below are the ones where the frame rate still changes the behaviour.
+stand-down clock add frame intervals. The items below are the ones where the frame rate changed the behaviour at review time;
+F2, F2a-c, F3, F4 and F5 are now fixed in both engines (see "Fixes made").
 
-Effect at each rate (15 fps = the tuning rate). "Measured" values come from `tests/test_engine4_fps.py` and
+Effect at each rate, before the fixes (15 fps was the tuning rate; the reference-rate pins of the tests are now 12 fps, the
+board's expected tracked rate, a design choice to be updated to the final measured rate). "Measured" values come from `tests/test_engine4_fps.py` and
 a scratch probe on the same streams (not in the repository) (host, Python and C engines side by side, synthetic streams, no blinks); the other
 values are computed from the code.
 
 | # | Constant or logic | Python / C | 8 fps | 12 fps | 16 fps | 30 fps | Time-based form (proposal) |
 |---|---|---|---|---|---|---|---|
 | F1 | Gaze median of the last 3 frames (`guard.median_frames` 3, bounded by `median_window_s` 0.6 s) | `dms/guard.py:35-38`, `dms_engine.c:257` | spans 0.25 s; adds 125 ms latency | 0.167 s; 83 ms | 0.125 s; 63 ms | 0.067 s; 33 ms | Back-date the glance onset by the guard's delay (the decision layer receives the time of the raw gaze's state change), or median over max(3 frames, 0.2 s). Measured: LONG_GLANCE comes exactly one frame after the time rule at every rate (125 / 83 / 63 / 33 ms), because the median needs two off-road frames. Changes 15 fps timing by one frame, so not done. |
-| F2 | Open-eye level sampler: one EAR sample when at least `drowsy.sample_dt_s` (0.2 s) has passed since the last sample | `dms/drowsy.py:85`, `dms_drowsy.c:21` | samples 0.25 s apart | 0.25 s | 0.25 s | 0.2 s | Sample on a 0.2 s grid (next due = last due + 0.2 s, re-synchronised after a gap), so the mean spacing is 0.2 s at any rate. |
-| F2a | Closure-alert arming: 150 samples (`ceil(arm_level_s / sample_dt_s)`) | `dms/drowsy.py:130,134`, `dms_drowsy.c:72` | 37.5 s of eye data (measured 37.25 s from the first frame) | 37.5 s (41.3 s measured with every 5th frame dropped) | 37.5 s | 30 s (measured 29.8 s) | Arm on summed usable sample time (each sample weighted by the time since the previous one, capped as in the calibrator), or fix F2. |
-| F2b | Open level needs `drowsy.min_samples` 10 | `dms/drowsy.py:99`, `dms_drowsy.c:63` | 2.5 s | 2.5 s | 2.5 s | 2.0 s | Follows from F2. |
-| F2c | 120 s level window holds | | 480 samples | 480 | 480 | 600 | Follows from F2 (quantile resolution only). |
-| F3 | Runtime lid level needs `runtime.lid_min_samples` 5 (sampled every `runtime.sample_dt_s` 0.2 s the same way) | `dms/runtime.py:140,173`, `dms_runtime.c:112,153` | 1.25 s | 1.25 s | 1.25 s | 1.0 s | Grid sampler as in F2. Start-up only; negligible. |
-| F4 | Return to the road after a distraction warning: `alerts.return_min_s` 0.3 s timed from the first on-road frame (the engine's `onroad_since` and the alert machine's `on_since`) | `dms/alerts.py:72-74`, `dms/engine.py:420-426`, `dms_alerts.c:60`, `dms_engine.c:597` | 4 on-road frames (0.375 s first to last) | 5 frames (0.333 s) | 6 frames (0.3125 s) | 10 frames (0.3 s) | Start the return half-way between the last off-road and the first on-road frame, as the decision layer already does for `decision.tolerance_s` (`dms/decision.py:265`). A real look back of 0.3 s is accepted at 30 fps but needs up to one extra frame at 8 fps. Changes 15 fps by half a frame, so not done. |
-| F5 | Critical clear: `adapter.critical_clear_s` 1 s summed as frame intervals, and the first good frame adds the interval before it | `dms/adapter.py:216-218` | clears up to 125 ms early | 83 ms | 63 ms | 33 ms | Count from half-way, as F4. |
+| F2 | Open-eye level sampler: one EAR sample when at least `drowsy.sample_dt_s` (0.2 s) has passed since the last sample | `dms/drowsy.py` `RunningQuantile.add`, `dms_drowsy.c` `q_add` | samples 0.25 s apart | 0.25 s | 0.25 s | 0.2 s | **Fixed**: samples are due on a 0.2 s grid (next due = last due + 0.2 s; restarted at the frame after a gap of a whole period), `drowsy.sample_grid`. Mean spacing 0.2 s at every rate. |
+| F2a | Closure-alert arming: 150 samples (`ceil(arm_level_s / sample_dt_s)`) | `dms/drowsy.py` `armed`, `dms_drowsy.c` `armed` | 37.5 s of eye data (measured 37.25 s from the first frame) | 37.5 s (41.3 s measured with every 5th frame dropped) | 37.5 s | 30 s (measured 29.8 s) | **Fixed**: grid sampler, and arming needs samples spanning 30 s (`ceil(arm_level_s / sample_dt_s) + 1` = 151). Measured: first frame + 30 s, within one frame, at 8/12/16/30 fps and at 12 fps with drops. |
+| F2b | Open level needs `drowsy.min_samples` 10 | `dms/drowsy.py`, `dms_drowsy.c` `q_value` | 2.5 s | 2.5 s | 2.5 s | 2.0 s | **Fixed** by the grid: 10 samples = first frame + 1.8 s at every rate (measured, within one frame). |
+| F2c | 120 s level window holds | | 480 samples | 480 | 480 | 600 | **Fixed** by the grid: 600 (+-1) at every rate (measured). |
+| F3 | Runtime lid level needs `runtime.lid_min_samples` 5 (sampled every `runtime.sample_dt_s` 0.2 s the same way; the same sampler fills the centre and head buffers) | `dms/runtime.py` `_feed`, `dms_runtime.c` | 1.25 s | 1.25 s | 1.25 s | 1.0 s | **Fixed**: the same grid (`runtime.sample_grid`); one sample per 0.2 s in the lid, gaze and head buffers at every rate (measured). The level itself is computed on the 1 s centre update, so it first exists at the first update after 0.8 s of samples. |
+| F4 | Return to the road after a distraction warning: `alerts.return_min_s` 0.3 s timed from the first on-road frame (the engine's `onroad_since` and the alert machine's `on_since`) | `dms/alerts.py`, `dms/engine.py` step 8, `dms_alerts.c`, `dms_engine.c` | 4 on-road frames (0.375 s first to last) | 5 frames (0.333 s) | 6 frames (0.3125 s) | 10 frames (0.3 s) | **Fixed**: both start the return half-way between the last off-road and the first on-road frame (as `decision.tolerance_s`), never before the distraction began. Measured: the warning sound stops within one frame period of that instant + 0.3 s at every rate. |
+| F5 | Critical clear: `adapter.critical_clear_s` 1 s summed as frame intervals, and the first good frame adds the interval before it | `dms/adapter.py`, `dms_adapter.c` | clears up to 125 ms early | 83 ms | 63 ms | 33 ms | **Fixed**: the first good frame adds half its interval (counted from half-way). Measured: SLEEP's critical clears within one frame period of the first open frame + 1 s. |
 | F6 | Held gaze when the model ran on the previous frame only: `guard.gaze_hold_max_s` 0.25 s | `dms/engine.py:303,393`, `dms_engine.c:426,560` | held gaze is 0.125 s old; one lost camera frame makes it 0.25 s (at the limit) | 0.083 s; up to 2 lost frames | 0.063 s; up to 3 | 0.033 s; up to 6 | Proposed value change: 0.3 s, or 2 gaze-frame periods plus a margin, so one lost frame at 8 fps does not turn a frame head-only. |
 | F7 | PERCLOS frame weight capped at `drowsy.max_frame_dt_s` 0.25 s | `dms/drowsy.py:115`, `dms_drowsy.c:145` | a gap of 2 lost frames (0.375 s) loses 0.125 s of usable time | no effect below 2 lost frames | no effect below 3 | no effect below 6 | Already time-based; the cap only matters with drops. No change. |
 | F8 | Face-lost turn slope over `runtime.slope_win_s` 0.25 s (needs 2 samples, the previous within 0.5 s) | `dms/runtime.py:262-266` | 2-3 samples in the window | 3-4 | 4-5 | 7-8 | Time-based; the slope is noisier at 8 fps. Re-check the 10 deg / 5 deg face-lost rule on 12-16 fps data. |
@@ -157,9 +166,25 @@ The speed tiers (3.0 s at 60 km/h, 4.0 s at 30 km/h) were checked the same way a
 every frame of every run. Alert timing stays within one frame period of the time rule (within the longest frame gap with
 drops) at all four rates.
 
-Fixes made: none. Every frame-rate fix above (F1, F2, F4, F5) also moves the 15 fps behaviour, either by a fraction of a
-frame on recorded (jittered) streams or by one frame at exactly 15 fps, so none is a pure frame-rate fix under the rule
-"identical at the reference rate". They are listed under "Proposed changes".
+Fixes made (both engines, identical on every frame; `tests/test_engine4_fps.py`, host, synthetic): F2, F2a, F2b, F2c, F3,
+F4 and F5, as in the table. Every fixed rule lands within one frame period of its stated time at 8, 12, 16 and 30 fps, and
+within the longest frame gap at 12 fps with every fifth frame dropped. The rule "identical at the reference rate (15 fps)"
+was dropped by product decision (the product leaves 15 fps); the tests that pinned 15 fps timing are pinned at 12 fps.
+Replay check: on the LBW tune drives (15 Hz index) every event is unchanged; on the 100-Driver clips (7.5 Hz, 2-30 s
+prefixes) the changes are listed in "Downward glances", before/after table.
+
+Left as they are:
+- F1 (gaze median of 3 frames): the glance onset reaches the decision layer one frame late (125 ms at 8 fps, inside the
+  SD-202 0.2 s tolerance). Removing it means dating the glance onset, the glance end and the VATS intervals from the raw
+  gaze's state change, which is a rewrite of the decision layer's timing, not a local fix. Alerts stay within one frame
+  period of the time rule (measured).
+- F6 (held-gaze age 0.25 s): the fix is a value change (0.3 s), a product decision (proposal 8).
+- F7 (PERCLOS frame weight cap): already time-based; acts only on gaps.
+- F8 (face-lost turn slope): time-based; only its noise depends on the rate. Needs 12-16 fps data, not code.
+- F9 (C buffers for at most 30 fps): a bound, not a timing.
+- F10 (phone readings): depends on the phone's rate.
+- Not in the list above and left: the centre update cadence (`runtime.update_dt_s` 1 s, next update 1 s after the last
+  frame that updated) drifts by up to a frame per update with jitter; it moves only when the centre is recomputed.
 
 ## Downward glances (looking down, phone in the lap)
 
@@ -173,26 +198,68 @@ Rules that act on a downward pitch, in the units the engine compares:
 | Head down boundary | 30 deg below the resting head direction (`decision.head_deg[3]`) | head-pose degrees (WE2 head rotation); no gain measured | config line 119 |
 | Hysteresis | back on road inside 90 % of the boundary (12.26 model deg gaze, 27 deg head) | | `decision.hyst_frac` |
 | Look-down closure | eyes close (relative closure >= 0.45) while the last readable gaze, at most 2 s old (`drowsy.look_down_max_age_s`), was below -13.62 model deg: the closure counts as an off-road glance, zone "down" | model degrees | `dms/engine.py:322-339` |
+| Unreadable-eye downward fallback | a face frame with no readable eye and no closure episode open, while the last readable gaze, at most 2 s old, was below -13.62 model deg, starts a run that counts as off-road, zone "down", until a readable gaze returns or the face is lost; a closure that begins inside the run is a look-down closure | model degrees | `drowsy.look_down_unreadable`, `dms/engine.py` step 2-3 |
 | Closure after an off-road gaze | a closure that begins within 2 s of a readable off-road gaze keeps that gaze's deviation until the eyes reopen | | `decision.closure_holds_offroad`, `dms/engine.py:331-342` |
 | Suspension of MICROSLEEP and SLEEP | the look-down closure above, or head pitched down more than 30 head deg at the episode's onset (`drowsy.head_down_onset_only`) | | `dms/engine.py:324`, `dms/drowsy.py` |
 | Eyes-closed UNRESPONSIVE (6 s) | never suspended | | `drowsy.unresponsive_suspended` false |
 
-When the gaze is invalid during a downward glance (host, synthetic, 12 fps, Python and C side by side, identical;
-a scratch probe built on `tests/engine4_synth.py` (not in the repository); head pitch -15 head deg, gaze pitch -25 model deg where readable):
+When the gaze is invalid during a downward glance (host, synthetic, 12 fps; before = HEAD 84738e2 Python engine, after =
+Python and C side by side, identical; `build_orch/scratch/thr-engine/probe_down.py` on `tests/engine4_synth.py`, not in the
+repository; head pitch -15 head deg, gaze pitch -25 model deg where readable). The cases are also tests in
+`tests/test_engine4_lookdown.py`.
 
-| Case | Off-road share of the glance | Events |
-|---|---|---|
-| A. Gaze readable for 6 s | 0.97 | LONG_GLANCE (down) at 3.67 s |
-| B. Readable for 1 s, then 5 s with the eyes open but unreadable (eye flags off) | 0.15 | MONITORING_LIMITED (head_only, logged only) at 3.1 s; no warning |
-| C. Readable for 1 s, then 5 s with the lids closed (EAR closed) | 0.97 | LONG_GLANCE (down) at 3.67 s (look-down closure) |
-| D. Eyes unreadable from the start, head -15 deg | 0.00 | MONITORING_LIMITED only |
-| E. Eyes unreadable from the start, head -35 deg | 0.98 | LONG_GLANCE (down) at 3.58 s (head boundary) |
-| F. Readable gaze -12 model deg (inside 13.62) | 0.00 | none |
+| Case | Off-road share before / after | Events before | Events after |
+|---|---|---|---|
+| A. Gaze readable for 6 s | 0.97 / 0.97 | LONG_GLANCE (down) at 3.67 s | same |
+| B. Readable for 1 s, then 5 s with the eyes open but unreadable (eye flags off) | 0.15 / 0.97 | MONITORING_LIMITED (logged) at 3.08 s; no warning | MONITORING_LIMITED at 3.08 s; **LONG_GLANCE (down) at 3.67 s** |
+| C. Readable for 1 s, then 5 s with the lids closed (EAR closed) | 0.97 / 0.97 | LONG_GLANCE (down) at 3.67 s (look-down closure) | same |
+| D. Eyes unreadable from the start, head -15 deg | 0.00 / 0.00 | MONITORING_LIMITED only | same |
+| E. Eyes unreadable from the start, head -35 deg | 0.99 / 0.99 | LONG_GLANCE (down) at 3.58 s (head boundary) | same |
+| F. Readable gaze -12 model deg (inside 13.62) | 0.00 / 0.00 | none | same |
 
-So today: with no readable eye, only the head can make a frame off-road. A downward eye-only glance whose gaze turns
-invalid (lids cover the iris, eye flags off) while the EAR stays above the closure level is counted as on the road after
-the 0.3 s blip tolerance (case B), unless the head itself is pitched more than 30 deg down (case E). The look-down closure
-covers only the case where the EAR detector calls the eyes closed (case C).
+Case B was the miss: a downward eye-only glance whose gaze turns invalid (lids over the iris, eye flags off) while the EAR
+stays above the closure level was counted as on the road. It is now caught at the same time as cases A and C, at 8, 12, 16
+and 30 fps, also with the lids lowered to a relative closure of 0.33 (`tests/test_engine4_lookdown.py`).
+
+How a blink and a closure are told apart from the fallback. The fallback starts only on a frame where the EAR closure
+detector has no closure episode open (relative closure below `drowsy.close_on` 0.45 since the last episode ended below
+0.36). Every blink and every closure is a closure episode, so neither can start the run. A closure that began with no
+readable downward gaze in the 2 s before belongs to the microsleep / sleep path (MICROSLEEP, SLEEP and the 6 s
+UNRESPONSIVE run as before) and is never turned into "down". A closure that begins inside a fallback run, or within 2 s of a
+readable downward gaze, is a look-down closure, as before: MICROSLEEP and SLEEP suspended, the 6 s eyes-closed UNRESPONSIVE
+not, and the distraction path escalates (LONG_GLANCE, then UNRESPONSIVE no_return 3 s later). Reason (design choice): the
+EAR detector is the engine's only lid measure, and the frames the fallback is for are the ones where it says "open" while
+the iris tracker says "unreadable"; on a closed-lid frame the closure rules already decide. The run ends on the first frame
+with a readable gaze, on-road or not (then the gaze itself decides), or when the face is lost. Measured: off-road ends on
+the very frame the readable on-road gaze returns.
+
+Before / after on every engine replay stream in the repository (`tools/engine_replay.py`, product configuration, speed
+unknown; host, Python engine; `build_engine/replay/thr_before.json`, `thr_fallback_only.json`, `thr_rate_only.json`,
+`thr_after.json`). These are all the recorded engine streams there are: the LBW tune drives and the 100-Driver tune units
+in `build_engine/streams/`, the same ones the C parity and equivalence tests use. "Fallback only" turns off the two grid
+samplers; "rate fixes only" turns off the fallback (both runs include the half-way F4 / F5 timing).
+
+| Set | Measure | Before (84738e2) | Fallback only | Rate fixes only | After (both) |
+|---|---|---|---|---|---|
+| LBW tune, 47 drives, 4.39 calibrated h (15 Hz) | distraction warnings; without a real glance | 54; 1 (0.23/h) | 54; 1 | 54; 1 | 54; 1 |
+| | MICROSLEEP + SLEEP; advisories; UNRESPONSIVE no_return | 0; 0; 5 | 0; 0; 5 | 0; 0; 5 | 0; 0; 5 |
+| | drives whose event counts changed | | 0 of 47 | 0 of 47 | 0 of 47 |
+| 100-Driver Drive_Safe held-out, 169 clips, 0.230 h (7.5 Hz) | warnings | 17.4/h | 17.4/h (no clip changed) | 17.4/h | 17.4/h |
+| | MICROSLEEP + SLEEP | 0 | 0 | 1 clip, 4.4/h | 1 clip, 4.4/h |
+| 100-Driver Look_Down clips | warning share | 0.655 | 0.661 | 0.661 | 0.667 |
+| 100-Driver Sleep clips (166) | closure recall; no alert | 0.000; 0.898 | 0.000; 0.892 | 0.006; 0.898 | 0.006; 0.898 |
+| 100-Driver, all classes | clips with more / fewer warnings | | 3 / 0 | 18 / 19 | 20 / 19 |
+
+Reading. Normal driving gets no new warning from the fallback: no LBW drive and no Drive_Safe clip changed. The fallback
+adds a warning in 3 acted clips: a Look_Down clip (0 to 2), a Text_Left clip (1 to 2) and a Sleep clip (0 to 1; the driver
+acting sleep looks down and the eyes go unreadable without an EAR closure, so the clip now gets a distraction warning
+instead of no alert; its closure alerts were not armed). The rate fixes move warnings both ways in acted 100-Driver clips
+(the runtime samples the centre, head and lid buffers on the 0.2 s grid instead of every 0.267 s at 7.5 Hz, with 2-11 s
+prefixes, so young head and lid levels differ): 18 clips gain a warning and 19 lose one; no Drive_Safe clip changes. They
+also arm the closure alerts at 30 s of eye data instead of 40 s at 7.5 Hz, which exposes one false closure alert in a
+presumed-awake Drive_Safe clip (P077 Cam3 Night, 18.7 s prefix; 4.4/h on 0.230 h against the 0.1/h budget) and one more
+Sleep clip caught. That alert comes from the arming time the rule states (30 s), not from the fallback; the same clip would
+have alerted 10 s later under the old rounding.
 
 ### Measured response of the gaze model to downward pitch
 
@@ -253,13 +320,7 @@ except MobilePoG's).
    drivers by 20-40 %. On a face whose real gain is g_face, a boundary set with g_down trips at 30 x g_down / g_face true
    degrees: for v1 (0.80) on a MobilePoG-like face (0.50) that is 48 deg. Check the spread on the device path before
    setting the value.
-3. Invalid gaze during a downward glance (fallback). Proposed rule: a run of face frames with no readable eye that begins
-   within `drowsy.look_down_max_age_s` (2 s) of a readable gaze below the down boundary counts as off-road "down" until an
-   eye is readable again or the head returns inside its boundary, whatever the EAR (the look-down closure rule extended from
-   "closed" to "unreadable"). Supporting cue (design choice): head pitch below its resting pose, or the EAR below the open
-   level. Source for the cue: the lids follow the eyes down (Stoller and Meyer 1994; see the source table), so on a
-   downward glance the lids, not sleep, explain the low EAR and the lost iris. This makes case B warn like case C. MICROSLEEP
-   and SLEEP stay suspended in that run as today; the 6 s eyes-closed UNRESPONSIVE stays unsuspended.
+3. Invalid gaze during a downward glance (fallback): applied (#53, above).
 4. Head down boundary: 30 head deg is a design choice inherited from gaze-deploy. A phone-in-lap glance is often made with
    the head partly down and the eyes doing the rest. Measure the head-pitch response on the downward sets (same bins, head
    rotation from the device path) and set the head boundary so head-only frames catch a lap glance; until then keep 30 deg.
@@ -269,11 +330,7 @@ except MobilePoG's).
 1. **Down boundary in model units from the measured gain** (#12, #13). Set the down boundary to 30 true deg x the final
    model's device-path gain in the Gaze4HRI -30..-20 bin, instead of 13.62 model deg (gain 0.454). Reason: with every
    candidate, today's value trips at 17-24 true deg, not 30 (host float, preliminary). Source for 30 deg: [ADDW] 3.3.1.3.
-2. **Fallback for invalid gaze on a downward glance.** A run of unreadable-eye face frames that starts within 2 s of a
-   readable gaze below the down boundary should count as off-road "down", as a look-down closure already does. Reason:
-   case B in "Downward glances" is counted as on the road today. Sources: [ADDW] Part 2 1.4.2 tests the lap and knees; [EN]
-   lists "Driver lap" and the knees as phone-use gaze locations; the lid-drop physiology (Stoller and Meyer) is not
-   verified.
+2. **Fallback for invalid gaze on a downward glance.** Applied (#53; "Downward glances").
 3. **Device cue for a limited view** (#23). Give an audible or visual cue within 10 s when the view stays head-only or the
    face is not visible while moving, and repeat it (EN: permanently or every 10 minutes). Today MONITORING_LIMITED is logged
    only, and STATUS 3 shows only when the app is open. Source: [EN] 1.1.1.2 "Inform if not functional".
@@ -283,15 +340,13 @@ except MobilePoG's).
    `adapter.realert_min_s`.
 5. **PERCLOS limit** (#38). 15 % of 60 s is applied to a measure that is not P80, and no published alarm level was verified
    in this run. Validate it on drowsy data against KSS (EN: "KSS level >7 at the latest"; DDAW: KSS 8) before it can
-   sound beyond a chime. Fetch Dinges and Grace 1998 and the papers the config cites.
-6. **Yawn rule** (#41). Verify GB/T 41797-2022 Table 1 (MAR 0.6 for 3 s). The rule found in print is 0.5 for about
+   sound beyond a chime. Dinges and Grace 1998 [DG98] was read: it defines P80 per minute and gives no alarm level. The
+   papers cited for 15 % (Llaneras and Meyer, Dziuda et al. 2021) are still unread.
+6. **Yawn rule** (#41). Verify GB/T 41797-2022 Table 1 (MAR 0.6 for 3 s); a second attempt reached only its scope and clause 4.1. The rule found in print is 0.5 for about
    0.67 s ([JIE] quoting Wang et al.). Yawns are log-only and only lower the PERCLOS limit, so this is low priority.
-7. **Frame-rate fixes** (F1, F2, F4, F5). Each also moves the 15 fps behaviour slightly, so each needs a replay check:
-   - F1: date the glance onset from the raw gaze change, which removes the guard's one-frame delay. That delay is 125 ms at
-     8 fps, inside the SD-202 0.2 s long-distraction tolerance but most of it.
-   - F2: sample the open-eye level on a 0.2 s grid, or arm on summed sample time, so arming takes 30 s at any rate (today
-     37.5 s at 8-16 fps).
-   - F4 and F5: time the return to the road, and the critical clear, from half-way between frames.
+7. **Frame-rate fixes.** F2, F4 and F5 applied ("Frame-rate dependence"). F1 is left: date the glance onset from the raw
+   gaze change, which removes the guard's one-frame delay (125 ms at 8 fps, inside the SD-202 0.2 s tolerance); this rewrites
+   the decision layer's timing.
 8. **Held-gaze age** (F6). Raise `guard.gaze_hold_max_s` from 0.25 s to 0.3 s. At 8 fps, with the gaze model on every
    second frame, one lost camera frame then no longer makes a frame head-only.
 9. **Head zone** (#14). Measure head pitch on downward glances and set the head-down boundary from data. Keep 30 deg until
