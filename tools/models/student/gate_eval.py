@@ -71,9 +71,26 @@ class _TorchStudent:
         return (y["Identity"].numpy().reshape(478, 3) * (256.0 / 192.0)).astype(np.float32), float(y["Identity_1"].numpy().ravel()[0])
 
 
+class _Upsampled:
+    """'up<N>:<model.tflite>': the model fed the N px device crop upsampled (bilinear) to its own input size; with the float
+    teacher this is the floor of any N px student (the teacher's function on the information an N px crop holds)."""
+
+    def __init__(self, n: int, path: str):
+        import frontend as F
+        self.m, self.px = F.Mesh(path), n
+
+    def lm(self, crop):
+        import cv2
+        return self.m.lm(cv2.resize(crop, (self.m.px, self.m.px), interpolation=cv2.INTER_LINEAR))
+
+
 def _student(path: str, work: str):
     import frontend as F
-    return F.Mesh(path) if str(path).endswith(".tflite") else _TorchStudent(path, work)
+    p = str(path)
+    if p.startswith("up") and ":" in p:
+        n, f = p[2:].split(":", 1)
+        return _Upsampled(int(n), f)
+    return F.Mesh(path) if p.endswith(".tflite") else _TorchStudent(path, work)
 
 
 def _models_on(im, roi, models, F):
