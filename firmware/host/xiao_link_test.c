@@ -299,8 +299,8 @@ static void t_ctl_retry(void)
     send_ack(1120 * MS, first, DP_ACK_OK);
     CHECK(S.n_done == 2 && S.done_op[1] == DP_OP_RESET_TRACKER && S.done_status[1] == DP_ACK_OK, "ACK of the first send counts");
     /* invalid controls are refused */
-    dp_control_t bad = {DP_OP_VIEW_START, 9, 0, {0, 0, 0, 0, 0, 0}};
-    CHECK(we2_link_control(&L, 1200 * MS, &bad) == -1, "VIEW_START rate 9 refused");
+    dp_control_t bad = {DP_OP_VIEW_START, DP_VIEW_RATE_MAX + 1u, 0, {0, 0, 0, 0, 0, 0}};
+    CHECK(we2_link_control(&L, 1200 * MS, &bad) == -1, "VIEW_START above DP_VIEW_RATE_MAX refused");
     dp_control_t bad2 = {42, 0, 0, {0, 0, 0, 0, 0, 0}};
     CHECK(we2_link_control(&L, 1200 * MS, &bad2) == -1, "unknown op refused");
 }
