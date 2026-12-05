@@ -38,6 +38,37 @@ How to read the logs:
 
 Keep every capture under `runs/bringup/<date>/` with a short note of the conditions (place, light, mount, seat distance). Fill the results table (section 8) as you go.
 
+## 0.1 Restore paths (written before the first flash of either board)
+
+Both restores need only the PC and the board's own USB-C cable. Run them from Windows with a venv that has esptool 5.x, pyserial 3.5 and xmodem 0.4.7. Choose each port by its USB VID:PID and serial number, never by its COM number. The restore files are kept outside git, in `build_orch/restore/` of the working tree that made them; their sizes and SHA-256 are below so a copy from anywhere can be checked.
+
+### Grove Vision AI V2 (WCH CH343 bridge, USB 1A86:55D3)
+
+| file | size | SHA-256 | source |
+|---|---|---|---|
+| `grove_vision_ai_v2_20250102.img` | 630,784 B | `bf96bc0a9af3adb826521f10284301f3a83df95c37c9efbe59f48c7af00f8345` | Seeed's SSCMA firmware release 20250102, https://github.com/Seeed-Studio/sscma-example-we2/releases/tag/20250102 (the release lists the asset at 630,784 B; the file's MD5 matches the MD5 GitHub stores for it) |
+
+This is the firmware the board shipped with: before the first flash it answered `AT+VER?` with `software 2025.01.02`, `at_api v0`, `hardware 1`, and `AT+INFO?` with an empty model tag. The stock face-detection model at 0x400000 is not kept on disk; SenseCraft AI (https://sensecraft.seeed.cc/ai, Chrome or Edge with Web Serial) writes it and its name tag back.
+
+1. Close every program that holds the Grove's port.
+2. Send the stock image with the SDK's xmodem tool at 921600 baud: `python <SDK>\xmodem\xmodem_send.py --port=COMn --baudrate=921600 --protocol=xmodem --file=grove_vision_ai_v2_20250102.img`, with `<SDK>` the Himax SDK clone (`firmware/we2/third_party/Seeed_Grove_Vision_AI_Module_V2`). If the tool prints "Please press reset button!!", press RESET on the Grove.
+3. Check: open the port at 921600 with DTR and RTS false (`tools/hw/grove_probe.py`) and read `AT+VER?`.
+4. Optional: deploy the Face Detection model from SenseCraft AI to restore the factory model and its tag.
+
+If the board stops answering, retry at most once: hold BOOT, press RESET, release BOOT, and repeat step 2. If the bootloader itself is damaged, the recovery is Seeed's `we2_iic_bootloader_recover` example from Seeed_Arduino_SSCMA, run from the XIAO over I2C. Both need hands on the board.
+
+### XIAO ESP32-S3 (built-in USB-Serial/JTAG, USB 303A:1001)
+
+| file | size | SHA-256 | source |
+|---|---|---|---|
+| `xiao_full_8MB_20261205.bin` | 8,388,608 B | `c366ad70882941db1a69c83a809c3dbf7318ca97cebc7ebdaa2f764a14d86b8a` | `esptool read-flash 0 0x800000` of this board (MAC 68:EE:8F:4F:4D:5C) before its first DashPal flash; Seeed's XIAO ESP32-S3 Sense camera demo, identical to the earlier backup made on the Mac |
+
+1. Check the chip: `python -m esptool --chip esp32s3 --port COMn chip-id` must report an ESP32-S3.
+2. `python -m esptool --chip esp32s3 --port COMn -b 921600 write-flash 0x0 xiao_full_8MB_20261205.bin`.
+3. Check: `read-flash 0 0x10000` and compare with the first 64 KB of the backup.
+
+If the port disappears or the write fails: hold B (BOOT), tap R (RESET), release B, and retry once. Never run `espefuse` burn commands and never enable secure boot or flash encryption: those are the only permanent changes.
+
 ## 1. Wiring check (power off)
 
 Check with the multimeter before any power is applied; the board pairs below come from ARCHITECTURE sections 6 and 10, track T6 (vision board pins) and T8a (XIAO pins).
