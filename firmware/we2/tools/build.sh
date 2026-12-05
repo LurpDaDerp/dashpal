@@ -16,6 +16,8 @@
 #   DPV_L0_PROBE=1   the L0 probe build (app/dashpal_vision/dpv_l0_probe.c, firmware/we2/README.md "L0 probe"): adds
 #                    -DDPV_L0_PROBE=1 and names the products dashpal_vision_l0.elf / output_l0.img (DPV_OUT_TAG=_l0), so the
 #                    shipped build/output.img is never overwritten.
+#   DPV_L0_CAND=1    the L0 probe build plus the landmark student candidate timing (dpv_l0_cand.h from
+#                    tools/we2/l2_candidates.py plan): implies DPV_L0_PROBE=1, products dashpal_vision_l0c.elf / output_l0c.img.
 #   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
 #   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
@@ -49,9 +51,14 @@ PY="$ROOT/.venv/bin/python"
 DO_IMAGE=1
 KEEP=0
 TAG="${DPV_OUT_TAG:-}"
+if [ "${DPV_L0_CAND:-0}" = 1 ]; then
+  DPV_L0_PROBE=1
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_CAND=1"
+  TAG="${DPV_OUT_TAG:-_l0c}"
+fi
 if [ "${DPV_L0_PROBE:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_PROBE=1"
-  TAG="${DPV_OUT_TAG:-_l0}"
+  [ -n "$TAG" ] || TAG=_l0
 fi
 [ -n "$TAG" ] || [ "${DPV_L0_PROBE:-0}" = 0 ] || { echo "the L0 probe build needs an output tag" >&2; exit 2; }
 for a in "$@"; do

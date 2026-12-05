@@ -260,6 +260,43 @@ class GroveFlash(unittest.TestCase):
         self.assertTrue(gf.xmodem_ok("...\nxmodem_send bin file result =  True\n"))
         self.assertFalse(gf.xmodem_ok("xmodem_send bin file result =  False"))
 
+    def cand_plan(self, offs=(0x600000, 0x650000)):
+        plan = {"_meta": {"base": 0x600000}}
+        for i, off in enumerate(offs):
+            f = self.tmp / f"c{i}.tflite"
+            f.write_bytes(bytes([0x30 + i]) * 5000)
+            plan[f"R192_int8_{'ab'[i]}"] = {"file": str(f), "bytes": 5000, "sha256": hw.sha256(f), "flash_off": off,
+                                            "flash_slot": 0x10000}
+        p = self.tmp / "flash_plan_l2.json"
+        p.write_text(json.dumps(plan))
+        return p, plan
+
+    def test_candidate_plan(self):
+        p, plan = self.cand_plan()
+        self.assertEqual([o for o, _f, _r in gf.check_plan(plan)], [0x600000, 0x650000])
+        self.assertEqual([r for _o, _f, r in gf.check_plan(plan, only=["R192_int8_b"])], ["R192_int8_b"])
+        with self.assertRaises(hw.Refused):
+            gf.check_plan(plan, only=["P192"])
+        for bad in ((0x500000, 0x650000), (0x600000, 0xFF8000)):   # into gaze B's slot; past the 16 MiB flash
+            _p, plan = self.cand_plan(bad)
+            with self.assertRaises(hw.Refused):
+                gf.check_plan(plan)
+        p, _plan = self.cand_plan()
+        self.assertEqual(gf.main(["--plan", str(p), "--mode", "all", "--image", str(self.img), "--go"], ports=[GROVE],
+                                 run=self.fake, log=self.log), 2)
+        self.assertEqual(gf.main(["--plan", str(p), "--mode", "models", "--only", "R192_int8_a", "--go"], ports=[GROVE],
+                                 run=self.fake, log=self.log), 0)
+        (cmd,) = self.calls
+        self.assertEqual([c.split()[1] for c in cmd if c.startswith("--model=")], ["0x600000"])
+        self.assertFalse([c for c in cmd if c.startswith("--file=")])
+
+    def test_real_candidate_plan(self):
+        plan = ROOT / "build_l2/flash_plan_l2.json"
+        if not plan.is_file():
+            self.skipTest("no candidate plan")
+        rows = gf.check_plan(json.loads(plan.read_text()))
+        self.assertGreaterEqual(min(o for o, _f, _r in rows), 0x600000)
+
     def test_real_plan_matches_the_models(self):
         plan = ROOT / "firmware/we2/build/flash_plan.json"
         if not plan.is_file():

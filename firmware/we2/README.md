@@ -39,6 +39,7 @@ Build options (environment variables of `build.sh`):
   - `-DDPV_ACQ_ZOOM=0` goes back to track T10's full-frame detector only (no face window, no acquisition windows; `dpv_acq.h`).
   - `-DDPV_OPS_LEGACY=1` adds T6's CPU operator set and the DP_PRELU custom op to the resolver, for models that leave operators on the CPU (none of the shipped ones). It costs about 58 KB of ITCM (14 KB left).
   - `-DDPV_GAZE_FULL_RATE_US=<us>` changes the frame-time budget of the gaze rate (66,667 us = 15 fps).
+- `DPV_L0_CAND=1` is the L0 probe build plus the landmark candidate timing (item 5 of "L0 probe"), products tagged `_l0c`.
 - `DPV_L0_PROBE=1` makes the L0 probe build (section "L0 probe"): it adds `-DDPV_L0_PROBE=1` and tags the products `_l0` (`build/dashpal_vision_l0.elf`, `build/output_l0.img`, `build/build_l0.log`), so `build/output.img` is never overwritten. `DPV_OUT_TAG=<suffix>` tags the products of any build the same way.
 - `DPV_JOBS=<n>` sets the make jobs (default 8).
 - `DPV_SDK_DIR=<dir>` builds against another copy of the SDK. To check the build from the pinned commit's own files, export it and build against the export: `git -C firmware/we2/third_party/Seeed_Grove_Vision_AI_Module_V2 archive d3265e20d75fe20faccbf185d24454ad08b2fda8 | tar -x -C <empty dir>`, then `DPV_SDK_DIR=<dir> firmware/we2/tools/build.sh --no-image`.
@@ -68,6 +69,8 @@ rm -rf output_case1_sec_wlcsp input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP6
 3. Frame cadence over 60 frames (after 5 warm-up frames), capture re-triggered at once after each frame: the shipped register table, then VTS (0x380E/0x380F) = 0x03D8 (about 30 fps), then VTS = 0x01F8 (about 58 fps) with the AEC maximum exposure (0x3A02/03, 0x3A14/15) capped at VTS - 4 lines and the night-mode frame extension (0x3A00 bit 2) off. The seven registers are read first and written back afterwards (`l0 cam restore ok=1`).
 4. One frame with WDMA3 writing only the Y plane (HW5x5 in YUV400 mode) into SRAM2 over a 0xA5 fill: bytes written, bytes written past the plane, min, max, mean, histogram bins and a plausibility verdict. Then the normal datapath (YUV420 into the frame buffer) is installed again and the pipeline starts.
 
+5. Only with `DPV_L0_CAND=1` (products `_l0c`, `build/output_l0c.img`): the landmark student candidates of `app/dashpal_vision/dpv_l0_cand.h`, written by `tools/we2/l2_candidates.py plan` from `build_l2/flash_plan_l2.json`. Each candidate is three Vela models: a (input to a backbone cut), b (cut to the head input, at most 384 KiB) and h (the two landmark heads). They are flashed at 0x600000 and up (`grove_flash.py --mode models --plan build_l2/flash_plan_l2.json`). Each part's SHA-256 is checked first. Then each candidate runs in three placements, 20 runs of a, b, h each: `flash` (all three from flash), `sram` (b copied to SRAM2, h to the top of the arena, a from flash) and `allsram` (a also in the arena, when it has room). Lines: `l0 model=<cand> cfg=<placement> n=20 med_us=..`, then `a=.. b=.. h=.. a_med_us=.. b_med_us=.. h_med_us=.. arena=.. copies_ok=..`. The parts run in the LMK and gaze slots, and the shipped models are loaded back afterwards. A watchdog reset during one run skips only that run on the next boot.
+
 The probe never configures PA0 and never writes or erases flash.
 
 ## Flash
@@ -90,6 +93,7 @@ The tool asks you to press the reset button. The command it runs is the SDK's `x
 | 0x280000 | 1.5 MiB | landmark model (Vela) | `face_landmarks_v2_dp_a16w8_vela.tflite`, 1,406,096 B |
 | 0x400000 | 1 MiB | gaze graph A (Vela) | `gaze_A_head_vela.tflite`, 489,824 B |
 | 0x500000 | 1 MiB | gaze graph B (Vela) | `gaze_B_eye_vela.tflite`, 536,064 B |
+| 0x600000 | up to 10 MiB | free; the L0 candidate build reads timing candidates here (`build_l2/flash_plan_l2.json`) | nothing in the shipped build |
 
 The offsets and slots are set in `app/dashpal_vision/common_config.h`, the one source. `gen_models_info.py` copies them into `app/dashpal_vision/dpv_models_info.h` (the firmware reads them there) and `build/flash_plan.json` (`flash.sh` reads them there). The model manifests carry the same values: track T1's `models_manifest.json` copies them, and the build fails if a manifest value differs. T2's `gaze_manifest.json` has no offsets. The fixed slots leave room for model updates. The models run in place through the XIP window at 0x3A000000.
 

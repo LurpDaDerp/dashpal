@@ -491,6 +491,13 @@ int app_main(void)
     if (g_net[DPV_MODEL_DET].ready)
         dpv_l0_sram_model(&g_net[DPV_MODEL_DET], DPV_XIP_BASE + DPV_MODEL_INFO[DPV_MODEL_DET].flash_off,
                           DPV_MODEL_INFO[DPV_MODEL_DET].bytes, s_pers_det, DPV_PERSIST_DET_BYTES, now_us64);
+#if DPV_L0_CAND
+    {
+        uint8_t *const cp[3] = {s_pers_lmk, s_pers_gaze_a, s_pers_gaze_b};
+        const uint32_t cb[3] = {DPV_PERSIST_LMK_BYTES, DPV_PERSIST_GAZE_A_BYTES, DPV_PERSIST_GAZE_B_BYTES};
+        dpv_l0_cands(g_net, arena, DPV_ARENA_BYTES, cp, cb, now_us64);   /* L0 candidate build only (dpv_l0_probe.h) */
+    }
+#endif
 #endif
 
 #if DPV_FRAME_IN_ARENA

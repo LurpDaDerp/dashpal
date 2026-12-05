@@ -187,7 +187,10 @@ class BuildSplit(unittest.TestCase):
     def test_build_script_tags_the_probe_products(self):
         sh = (ROOT / "firmware/we2/tools/build.sh").read_text()
         self.assertIn('DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_PROBE=1"', sh)
-        self.assertIn('TAG="${DPV_OUT_TAG:-_l0}"', sh)
+        self.assertIn('[ -n "$TAG" ] || TAG=_l0', sh)
+        self.assertIn('-DDPV_L0_CAND=1"', sh)
+        self.assertIn('TAG="${DPV_OUT_TAG:-_l0c}"', sh)
+        self.assertLess(sh.index("DPV_L0_CAND:-0"), sh.index('if [ "${DPV_L0_PROBE:-0}" = 1 ]'))   # implies the probe
         self.assertIn('"$OUT/output$TAG.img"', sh)
         self.assertIn('-j"${DPV_JOBS:-8}"', sh)
         self.assertNotIn("nproc", sh)
@@ -258,6 +261,93 @@ class FlashPlan(unittest.TestCase):
                 with self.subTest(image=img):
                     self.assertLessEqual(p.stat().st_size, 1024 * 1024)
                     self.assertLessEqual(p.stat().st_size, spans[0][0])   # the image ends below the first model
+
+
+CAND_LOG = """\
+l0 cand begin n=2 parts=6 arena=1740800
+l0 model=R192_int8 cfg=flash n=20 med_us=31000 min_us=30900 max_us=31200 fail=0
+l0 model=R192_int8 cfg=flash a=flash b=flash h=flash a_med_us=20000 b_med_us=2000 h_med_us=9000 arena=442944 copies_ok=1
+l0 model=R192_int8 cfg=sram n=20 med_us=22000 min_us=21900 max_us=22100 fail=0
+l0 model=R192_int8 cfg=sram a=flash b=sram2 h=sram a_med_us=20000 b_med_us=1200 h_med_us=800 arena=442944 copies_ok=1
+l0 model=R192_int8 cfg=allsram status=skipped reason=arena est=442944 free=400000
+l0 model=R256_a16w8 status=skipped reason=absent part=R256_a16w8_a off=0x600000
+l0 cand reload slot=1 rc=0
+l0 cand reload slot=2 rc=0
+l0 cand reload slot=3 rc=0
+l0 cand end
+"""
+
+
+class Candidates(unittest.TestCase):
+    """L2 landmark candidate timing (DPV_L0_CAND=1): firmware table, parser and flash plan agree."""
+
+    def test_parser(self):
+        s = l0_parse.parse(LOG + CAND_LOG)
+        c = s["cands"]["R192_int8"]
+        self.assertEqual(c["flash"]["med_us"], 31000)
+        self.assertEqual(c["flash"]["ms_med"], 31.0)
+        self.assertEqual(c["sram"]["b"], "sram2")
+        self.assertEqual(c["sram"]["h_med_us"], 800)
+        self.assertEqual(c["allsram"]["status"], "skipped")
+        self.assertEqual(s["cands"]["R256_a16w8"]["reason"], "absent")
+        self.assertTrue(s["cand"]["end"])
+        self.assertEqual(len(s["cand"]["reload"]), 3)
+        self.assertEqual(s["flash"]["landmarks"]["med_us"], l0_parse.parse(LOG)["flash"]["landmarks"]["med_us"])   # untouched
+        probs = l0_parse.problems(s)
+        self.assertIn("candidate R256_a16w8: no timing (absent)", probs)
+        self.assertFalse([x for x in probs if "R192_int8" in x])
+        bad = CAND_LOG.replace("copies_ok=1\nl0 model=R192_int8 cfg=sram n", "copies_ok=0\nl0 model=R192_int8 cfg=sram n")
+        self.assertIn("candidate R192_int8 flash: an SRAM copy changed during the run", l0_parse.problems(l0_parse.parse(LOG + bad)))
+
+    def test_firmware_formats_match_the_parser(self):
+        src = (APP / "dpv_l0_probe.c").read_text()
+        for key in ("l0 cand begin", "l0 cand end", "l0 cand reload slot=%d rc=%d", "l0 model=%s cfg=%s", "copies_ok=%d",
+                    "a_med_us=%lu b_med_us=%lu h_med_us=%lu", "status=skipped reason=%s part=%s"):
+            self.assertIn(key, src)
+
+    def test_default_and_probe_builds_have_no_candidate_code(self):
+        if not cc():
+            self.skipTest("no C compiler")
+        for defs in ([], ["-DDPV_L0_PROBE=1"]):
+            self.assertNotIn("dpv_l0_cands", preprocess(APP / "dpv_main.c", defs))
+        main = preprocess(APP / "dpv_main.c", ["-DDPV_L0_PROBE=1", "-DDPV_L0_CAND=1"])
+        self.assertIn("dpv_l0_cands", main)
+        self.assertLess(main.index("dpv_l0_cands"), main.index("if (camera_up() != 0)"))   # before the camera writes the arena top
+
+    def test_table_matches_the_plan(self):
+        hdr = (APP / "dpv_l0_cand.h").read_text()
+        rows = re.findall(r'\{"(\w+)", 0x([0-9A-F]+)u, (\d+)u, \{([^}]*)\}\}', hdr)
+        self.assertTrue(rows)
+        for name, off, n, _sha in rows:
+            off, n = int(off, 16), int(n)
+            self.assertGreaterEqual(off, 0x600000, name)          # above gaze B's slot: shipped models untouched
+            self.assertLessEqual(off + n, 0x1000000, name)        # inside the 16 MiB flash
+            self.assertEqual(off % 0x1000, 0, name)
+        spans = sorted((int(o, 16), int(o, 16) + int(n)) for _nm, o, n, _s in rows)
+        for (a0, a1), (b0, _b1) in zip(spans, spans[1:]):
+            self.assertLessEqual(a1, b0)
+        cands = re.findall(r'\{"(\w+)", (\d+)u, (\d+)u, (\d+)u, (\d+)u\}', hdr)
+        self.assertTrue(cands)
+        for name, a, b, h, _arena in cands:
+            self.assertEqual([rows[int(i)][0] for i in (a, b, h)], [f"{name}_a", f"{name}_b", f"{name}_h"])
+        plan_f = ROOT / "build_l2/flash_plan_l2.json"
+        if not plan_f.is_file():
+            self.skipTest("no build_l2 plan (tools/we2/l2_candidates.py)")
+        plan = json.loads(plan_f.read_text())
+        for name, off, n, sha in rows:
+            e = plan[name]
+            self.assertEqual((e["flash_off"], e["bytes"]), (int(off, 16), int(n)), name)
+            self.assertEqual("".join(x.strip()[2:] for x in sha.split(",")), e["sha256"], name)
+            f = ROOT / e["file"]
+            if f.is_file():
+                self.assertEqual(f.stat().st_size, e["bytes"], name)
+
+    def test_candidate_code_only_reads_flash(self):
+        src = (APP / "dpv_l0_probe.c").read_text()
+        body = src[src.index("#if DPV_L0_CAND"):src.index("/* ------", src.index("#if DPV_L0_CAND"))]
+        self.assertNotRegex(body, r"spi_eeprom|erase|program|hx_lib_spi")
+        self.assertIn("hx_CleanDCache_by_Addr", body)            # the NPU reads the copies from SRAM
+        self.assertIn("s_boot_mark == mark", body)                 # a run that reset the board is not repeated
 
 
 if __name__ == "__main__":

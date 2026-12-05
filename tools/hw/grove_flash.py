@@ -13,6 +13,10 @@ Checks, any failure refuses (and is logged):
   - every model file's size and SHA-256 equal firmware/we2/build/flash_plan.json, each starts on a 4 KiB boundary at or
     above 0x200000, fits its slot, and no two slots overlap;
   - no path contains a space (xmodem_send.py splits --model on spaces).
+A candidate plan (one with a "_meta" entry, e.g. build_l2/flash_plan_l2.json from tools/we2/l2_candidates.py plan) holds
+any number of parts instead of the four roles; every part must lie in 0x600000..0x1000000 (above gaze B's slot, inside the
+16 MiB flash), so the shipped models stay as they are. --only PREFIX (repeatable) sends just the parts whose role starts
+with PREFIX. Candidate plans go with --mode models only.
 The command is xmodem/xmodem_send.py --port=<COM> --baudrate=921600 --protocol=xmodem --file=<image>
 --model="<file> <offset> 0x00000" x4. Models are sent from a temporary copy (the tool writes a preamble file beside each).
 The SDK tool always exits 0: the result is read from its "xmodem_send bin file result = True" line. One row per run goes to
@@ -44,6 +48,8 @@ XMODEM = WE2 / "third_party/Seeed_Grove_Vision_AI_Module_V2/xmodem/xmodem_send.p
 IMAGE_MAX = 1024 * 1024
 MODEL_BASE = 0x200000
 ROLES = ("detector", "landmarks", "gaze_a", "gaze_b")
+CAND_BASE = 0x600000      # candidate parts: above gaze B's slot (0x500000 + 1 MiB)
+FLASH_END = 0x1000000     # 16 MiB QSPI flash
 BOARD = "Grove Vision AI V2 (CH343)"
 
 
@@ -54,10 +60,21 @@ def check_image(img: Path) -> None:
         raise hw.Refused(f"image {img.stat().st_size:,d} B is over the 1 MiB limit")
 
 
-def check_plan(plan: dict, repo: Path = hw.REPO) -> list[tuple[int, Path, str]]:
-    """(offset, file, role) for the four models, checked against the plan's sizes, hashes and slots."""
+def is_candidate_plan(plan: dict) -> bool:
+    return "_meta" in plan
+
+
+def check_plan(plan: dict, repo: Path = hw.REPO, only: list[str] | None = None) -> list[tuple[int, Path, str]]:
+    """(offset, file, role) for the four models (or a candidate plan's parts), checked against the plan's sizes, hashes
+    and slots."""
     out, spans = [], []
-    for role in ROLES:
+    cand = is_candidate_plan(plan)
+    roles = [r for r in plan if r != "_meta"] if cand else list(ROLES)
+    if only:
+        roles = [r for r in roles if any(r.startswith(o) for o in only)]
+        if not roles:
+            raise hw.Refused(f"--only {only} matches no part of the plan")
+    for role in roles:
         if role not in plan or not plan[role].get("file"):
             raise hw.Refused(f"flash plan has no {role}")
         e = plan[role]
@@ -71,6 +88,8 @@ def check_plan(plan: dict, repo: Path = hw.REPO) -> list[tuple[int, Path, str]]:
         off, slot = int(e["flash_off"]), int(e["flash_slot"])
         if off < MODEL_BASE or off % 0x1000 or e["bytes"] > slot:
             raise hw.Refused(f"{role}: bad slot 0x{off:X} (+0x{slot:X}) for {e['bytes']} B")
+        if cand and (off < CAND_BASE or off + slot > FLASH_END):
+            raise hw.Refused(f"{role}: candidate slot 0x{off:X}..0x{off + slot:X} is outside 0x{CAND_BASE:X}..0x{FLASH_END:X}")
         spans.append((off, off + slot, role))
         out.append((off, f, role))
     spans.sort()
@@ -108,6 +127,7 @@ def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, 
     ap.add_argument("--mode", choices=("all", "image", "models"), default="all")
     ap.add_argument("--image", type=Path, default=DEF_IMAGE)
     ap.add_argument("--plan", type=Path, default=DEF_PLAN)
+    ap.add_argument("--only", action="append", help="candidate plan: send only the parts whose role starts with this")
     ap.add_argument("--go", action="store_true", help="send (default: dry run)")
     ap.add_argument("--vid-pid", default=DEF_VID_PID)
     ap.add_argument("--usb-serial", default=DEF_SERIAL)
@@ -127,7 +147,10 @@ def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, 
             items.append((0x0, a.image))
         models = []
         if a.mode in ("all", "models"):
-            models = check_plan(json.loads(a.plan.read_text()))
+            plan = json.loads(a.plan.read_text())
+            if is_candidate_plan(plan) and a.mode != "models":
+                raise hw.Refused("a candidate plan goes with --mode models only")
+            models = check_plan(plan, only=a.only)
             items += [(off, f) for off, f, _r in models]
         rows = hw.image_list(items)
         print("images:")

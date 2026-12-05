@@ -39,7 +39,7 @@ def parse_line(line: str) -> dict | None:
 
 def parse(text: str) -> dict:
     out: dict = {"begin": None, "end": False, "flash": {}, "sram": None, "reload": None, "cam": {}, "restore": None,
-                 "wdma3": None, "lines": 0}
+                 "wdma3": None, "lines": 0, "cands": {}, "cand": {}}
     for line in text.splitlines():
         d = parse_line(line)
         if d is None:
@@ -50,6 +50,20 @@ def parse(text: str) -> dict:
             out["begin"] = d
         elif k == "end":
             out["end"] = True
+        elif k == "model" and "src" not in d:     # candidate build (DPV_L0_CAND): model=<cand> [cfg=<placement>] ...
+            c = out["cands"].setdefault(str(d.get("model")), {})
+            if "cfg" in d:
+                c.setdefault(str(d["cfg"]), {}).update({k2: v for k2, v in d.items() if k2 not in ("model", "cfg")})
+            else:
+                c["status"] = d.get("status")
+                c["reason"] = d.get("reason")
+        elif k == "cand":
+            words = line.split()
+            for w in ("begin", "end"):
+                if w in words:
+                    out["cand"][w] = d if w == "begin" else True
+            if "reload" in words:
+                out["cand"].setdefault("reload", []).append(d)
         elif k == "model":
             name, src = d.get("model"), d.get("src")
             if "reload" in line.split():
@@ -70,6 +84,10 @@ def parse(text: str) -> dict:
     for cfg, d in out["cam"].items():
         if isinstance(d, dict) and isinstance(d.get("med_us"), int) and d["med_us"] > 0:
             d["fps_med"] = round(1e6 / d["med_us"], 2)
+    for c in out["cands"].values():
+        for cfg, d in c.items():
+            if isinstance(d, dict) and isinstance(d.get("med_us"), int):
+                d["ms_med"] = round(d["med_us"] / 1000, 2)
     if out["sram"] and "med_us" in out["sram"] and out["flash"].get("detector", {}).get("med_us"):
         out["sram_vs_flash_detector"] = round(out["sram"]["med_us"] / out["flash"]["detector"]["med_us"], 3)
     return out
@@ -99,6 +117,21 @@ def problems(s: dict) -> list[str]:
         p.append("sensor registers not restored")
     if not s["wdma3"] or s["wdma3"].get("plausible") != 1:
         p.append("WDMA3 into SRAM2: " + ("not plausible" if s["wdma3"] else "missing"))
+    if s.get("cand", {}).get("begin"):
+        if not s["cand"].get("end"):
+            p.append("candidate stage: no 'l0 cand end' line")
+        for name, c in s["cands"].items():
+            runs = {cfg: d for cfg, d in c.items() if isinstance(d, dict)}
+            if not any("med_us" in d for d in runs.values()):
+                p.append(f"candidate {name}: no timing ({c.get('reason') or 'no run'})")
+            for cfg, d in runs.items():
+                if d.get("fail"):
+                    p.append(f"candidate {name} {cfg}: {d['fail']} failed invokes")
+                if d.get("copies_ok") == 0:
+                    p.append(f"candidate {name} {cfg}: an SRAM copy changed during the run")
+        for r in s["cand"].get("reload", []):
+            if r.get("rc") != 0:
+                p.append(f"candidate stage: shipped model reload slot {r.get('slot')} rc {r.get('rc')}")
     return p
 
 

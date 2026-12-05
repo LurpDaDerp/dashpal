@@ -19,6 +19,12 @@
 #ifndef DPV_L0_PROBE
 #define DPV_L0_PROBE 0
 #endif
+#ifndef DPV_L0_CAND
+#define DPV_L0_CAND 0   /* 1 (with DPV_L0_PROBE=1): also time the landmark student candidates of dpv_l0_cand.h */
+#endif
+#if DPV_L0_CAND && !DPV_L0_PROBE
+#error "DPV_L0_CAND needs DPV_L0_PROBE=1"
+#endif
 
 #define DPV_L0_N_INVOKE 20u           /* invokes per model */
 #define DPV_L0_N_FRAMES 60u           /* frame intervals per sensor setting */
@@ -62,6 +68,18 @@ void dpv_l0_sram_model(dpv_net_t *net, uint32_t flash_addr, uint32_t bytes, uint
  * The camera must be streaming (camera_up() done, one capture outstanding); leaves the normal datapath installed and one
  * capture outstanding. frame: the normal frame buffer; t_lo: the frame-ready interrupt's 32-bit microsecond stamp. */
 void dpv_l0_camera(uint8_t *frame, volatile uint32_t *t_lo, uint64_t (*now_us)(void));
+#if DPV_L0_CAND
+/* (e) landmark student candidates (dpv_l0_cand.h, tools/we2/l2_candidates.py), each in three parts a, b, h at their flash
+ * offsets (0x600000 and up; the shipped models' slots are not touched). Each part's SHA-256 is checked first. Per
+ * candidate three placements, DPV_L0_N_INVOKE runs of a -> b -> h each:
+ *   flash    a, b, h read from flash;
+ *   sram     b copied to SRAM2, h to the top of the arena (above every part's arena use), a from flash;
+ *   allsram  as sram, a also at the top of the arena below h (when the arena has room).
+ * Parts run in the LMK, GAZE_A and GAZE_B slots with those slots' persistent arenas; the shipped models are loaded back
+ * into the slots afterwards. Flash is only read. Before the camera starts (the frame's place in the arena is free). */
+void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t *const pers[3], const uint32_t pers_bytes[3],
+                  uint64_t (*now_us)(void));
+#endif
 void dpv_l0_end(void);
 #endif
 
