@@ -8,8 +8,9 @@
  * Edworthy & Dennis 1993) rank perceived urgency by higher pitch, faster pulse rate / shorter gaps,
  * wider and irregular pitch movement and more repetitions; IEC 60601-1-8 alarm melodies use the
  * same cues.  So:
+ *   - every tone is inside 2.0-4.0 kHz (the hardware spec, docs/rewrite/ARCHITECTURE.md section 9);
  *   - the urgent sounds sit highest (drowsy 2.7-3.3 kHz, eyes closed 2.6-3.9 kHz) and the calm
- *     ones lower (no face 1.5-1.8 kHz: below the urgent band, it can last minutes);
+ *     ones lowest (no face 2.0-2.4 kHz: at the bottom of the band, it can last minutes);
  *   - every typed tier-2 warning except no face steps up in pitch the longer it lasts
  *     (BUZZER_WARNING_STEP_MS) with its rhythm unchanged, and the tier-3 sound gets faster AND higher,
  *     its pips turning into rising chirps (the "whoop" of a siren);
@@ -17,8 +18,12 @@
  *     a rising pair ("hey, up"), drowsy a jittery hi-lo staccato, eyes closed a wide two-tone siren,
  *     no face a soft falling two-note figure, phone use three descending pips ("no-no-no"), detection ready a
  *     major chord upwards, boot a short rising two-note blip, identify a rising four-note figure repeated,
- *     paired a rising triad, the camera view two rising pips, a button press two soft low ticks, the
+ *     paired a rising triad, the camera view two rising pips, a button press two short ticks, the
  *     tier-1 chime a falling "ding-dong".
+ * Firmware 4.0 moved the three families that sat below 2 kHz into the band, each scaled by one factor so its rhythm and
+ * the ratios between its pitches (its intervals and escalation steps) stay as they were: looking away x 2100/1900, no
+ * face x 2000/1480, the button ticks x 2000/1400; the order between the sounds (no face lowest, then looking away, phone
+ * use, drowsy, eyes closed) is kept.
  * The rhythms (on / off timing) are the ones an active buzzer plays (buzzer_pattern.c, device.buzzer_type 0)
  * wherever the owner specified one; two pitches back to back sound as one beep there: looking away 100 on / 100 off / 100 on, 1.5 s between sets; drowsy 4 x (70 on /
  * 60 off), 500 ms between sets; eyes closed the drowsy staccato with the pause shrinking 500 -> 300
@@ -27,12 +32,12 @@
  * detection ready 80 / 80 / 80 / 80 / 400; the tier sounds and the tier "beep" test too.
  *
  *   sound                  level 0 (Hz, ms)                               escalation
- *   looking away           1900 100, rest 100, 2200 100, rest 1500        2100/2450, then 2300/2700 (every 4 s)
+ *   looking away           2100 100, rest 100, 2432 100, rest 1500        2321/2708, then 2542/2984 (every 4 s)
  *   drowsy                 (3000 70, rest 60, 2700 70, rest 60) x 2,      3150/2800, then 3300/2900 (every 4 s)
  *                          the last rest 500
  *   eyes closed /          2800 / 3300 alternating staccato, pause 500    2900/3400 pause 300; chirps 2600->3600
  *     unresponsive                                                        pause 150; chirps 2800->3900 pause 60 (every 2 s)
- *   no face                1760 200, rest 200, 1480 200, rest 4400        none (A6 F#6; both sound modes)
+ *   no face                2378 200, rest 200, 2000 200, rest 4400        none (both sound modes)
  *   unsafe (phone)         2900 100, 2500 100, 2100 100 (rests 100),      3100/2700/2300, then 3300/2900/2500
  *                          rest 1500                                      (every 4 s)
  *   detection ready        2093 80, rest 80, 2637 80, rest 80, 3136 400   (C7 E7 G7)
@@ -41,7 +46,7 @@
  *                          x 4, rest 500
  *   paired                 2349 150, 2960 150, 3520 300 (rests 80)        (D7 F#7 A7)
  *   camera view            2637 80, rest 120, 3136 80                     (E7 G7)
- *   button                 1400 40, rest 80, 1800 40                      (off resonance: soft)
+ *   button                 2000 40, rest 80, 2571 40
  *   tier 1 chime           2637 70, 2093 80                               (E7 C7: "ding-dong")
  *   tier 2 warning         2400 150, rest 100, 2900 150, rest 600
  *   tier 3 critical        two-tone 2800/3300 (200 / 200)                 2900/3400 (150/100), 3000/3500 (100/60),
@@ -88,12 +93,12 @@ static const tone_note_t N_CRIT2[] = {T(3000, 100), R(60), T(3500, 100), R(60)};
 static const tone_note_t N_CRIT3[] = {T(3100, 70), R(30), T(3600, 70), R(30)};
 static const tone_note_t N_SYSTEM[] = {T(2093, 200), T(3136, 200)};
 static const tone_note_t N_BOOT[] = {T(2093, 30), T(3136, 30)};
-static const tone_note_t N_TAG_ACK[] = {T(1400, 40), R(80), T(1800, 40)};
+static const tone_note_t N_TAG_ACK[] = {T(2000, 40), R(80), T(2571, 40)};
 
 /* --- typed sounds (device.alert_sounds 1) --- */
-static const tone_note_t N_DIST0[] = {T(1900, 100), R(100), T(2200, 100), R(1500)};
-static const tone_note_t N_DIST1[] = {T(2100, 100), R(100), T(2450, 100), R(1500)};
-static const tone_note_t N_DIST2[] = {T(2300, 100), R(100), T(2700, 100), R(1500)};
+static const tone_note_t N_DIST0[] = {T(2100, 100), R(100), T(2432, 100), R(1500)};
+static const tone_note_t N_DIST1[] = {T(2321, 100), R(100), T(2708, 100), R(1500)};
+static const tone_note_t N_DIST2[] = {T(2542, 100), R(100), T(2984, 100), R(1500)};
 #define STACCATO(hi, lo, pause) {T(hi, 70), R(60), T(lo, 70), R(60), T(hi, 70), R(60), T(lo, 70), R(pause)}
 #define CHIRPS(a, b, pause) {G(a, b, 70), R(60), G(a, b, 70), R(60), G(a, b, 70), R(60), G(a, b, 70), R(pause)}
 static const tone_note_t N_DROWSY0[] = STACCATO(3000, 2700, 500);
@@ -103,8 +108,8 @@ static const tone_note_t N_DCRIT0[] = STACCATO(2800, 3300, 500);
 static const tone_note_t N_DCRIT1[] = STACCATO(2900, 3400, 300);
 static const tone_note_t N_DCRIT2[] = CHIRPS(2600, 3600, 150);
 static const tone_note_t N_DCRIT3[] = CHIRPS(2800, 3900, 60);
-static const tone_note_t N_NOFACE[] = {T(1760, 200), R(200), T(1480, 200), R(4400)};
-static const tone_note_t N_NOFACE_TEST[] = {T(1760, 200), R(200), T(1480, 200)};   /* one burst for the "beep" test */
+static const tone_note_t N_NOFACE[] = {T(2378, 200), R(200), T(2000, 200), R(4400)};
+static const tone_note_t N_NOFACE_TEST[] = {T(2378, 200), R(200), T(2000, 200)};   /* one burst for the "beep" test */
 static const tone_note_t N_UNSAFE0[] = {T(2900, 100), R(100), T(2500, 100), R(100), T(2100, 100), R(1500)};
 static const tone_note_t N_UNSAFE1[] = {T(3100, 100), R(100), T(2700, 100), R(100), T(2300, 100), R(1500)};
 static const tone_note_t N_UNSAFE2[] = {T(3300, 100), R(100), T(2900, 100), R(100), T(2500, 100), R(1500)};

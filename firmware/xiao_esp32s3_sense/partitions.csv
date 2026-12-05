@@ -1,13 +1,12 @@
 # Name,   Type, SubType,   Offset,   Size,     Flags
-# 8 MB on-board flash, no microSD card needed.
-#   factory: the application (~1.2 MB with the Bluetooth controller and NimBLE) in 1.5 MB.
-#   models : the int8 detector, face, eye, gaze and phone models and the replay test frame (~1.4 MB
-#            of 5 MB, packed by tools/build_models_partition.py), memory-mapped at boot.
-#   storage: LittleFS (power-loss safe, wear-levelled): config.json, driver profiles, trip logs and
-#            event clips.  Not part of the release image and at the same offset since firmware 2.2, so
-#            re-flashing keeps it; formatted on the first boot when it holds no file system.
+# 8 MB on-board flash, no microSD card.
+#   factory: the application (Bluetooth controller, NimBLE, the engine) in 1.5 MB.
+#   storage: LittleFS (power-loss safe, wear-levelled): config.json and trip logs. Formatted on the first boot when it
+#            holds no file system. Same offset and size as firmware 2.2 to 3.x, so updating a board keeps its settings
+#            and trip logs (NVS, with the paired phones, is at its old offset too).
+#   0x190000 to 0x690000 (5 MB) is unused: the old models partition. The vision models live on the vision board's own
+#            flash. Moving storage into that range would make an updated board format away its settings and logs.
 nvs,      data, nvs,       0x9000,   0x6000,
 phy_init, data, phy,       0xf000,   0x1000,
 factory,  app,  factory,   0x10000,  0x180000,
-models,   data, undefined, 0x190000, 0x500000,
 storage,  data, littlefs,  0x690000, 0x170000,

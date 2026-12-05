@@ -45,7 +45,7 @@
 #include "nvs.h"
 #include "sdkconfig.h"
 #include "serial_io.h"
-#include "view_jpeg.h"
+#include "view_relay.h"
 #include "services/dis/ble_svc_dis.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -692,7 +692,7 @@ static void handle(const msg_t *m)
         break;
     }
     case M_VIEW_OFF:
-        view_jpeg_wipe();   /* the encoder's buffers zeroed (the view core zeroed its image already) */
+        view_relay_wipe();   /* the link task wipes the reassembler and the decoder (the view core zeroed its image already) */
         ESP_LOGI(TAG, "conn %u: the aiming picture stopped", m->conn);
         break;
     case M_STOP: {
@@ -845,7 +845,7 @@ int ble_gatt_start(size_t internal_budget, size_t internal_floor)
     ble_svc_dis_manufacturer_name_set("DashPal");
     ble_svc_dis_model_number_set("DP-1");
     static char fw[24];
-    snprintf(fw, sizeof fw, "dms-core %d.%d", BLE_FW_MAJOR, BLE_FW_MINOR);
+    snprintf(fw, sizeof fw, "dms-core %d.%d.%d", BLE_FW_MAJOR, BLE_FW_MINOR, BLE_FW_PATCH);
     ble_svc_dis_firmware_revision_set(fw);
     int rc = ble_gatts_count_cfg(SVCS);
     if (!rc) rc = ble_gatts_add_svcs(SVCS);
@@ -872,7 +872,7 @@ int ble_gatt_start(size_t internal_budget, size_t internal_floor)
         s_worker_ok = false;   /* Bluetooth runs; a PAIR_OPEN is answered R_NOT_NOW */
         ESP_LOGE(TAG, "the pairing worker was not created: pairing is refused");
     }
-    const int view_ok = view_jpeg_init() == 0;   /* the aiming picture's encoder (PSRAM) */
+    const int view_ok = view_relay_init() == 0;   /* the aiming picture's source: the vision board's JPEG, relayed */
     lock();
     ble_link_view_device(s_L, now_ms(), 1, 0, view_ok);
     const int phones = ble_auth_count(s_A);
@@ -1001,7 +1001,7 @@ void ble_gatt_view_device(int camera_ok, int usb_busy)
     shown_cam = camera_ok;
     shown_usb = usb_busy;
     lock();
-    ble_link_view_device(s_L, now_ms(), camera_ok, usb_busy, view_jpeg_ready());
+    ble_link_view_device(s_L, now_ms(), camera_ok, usb_busy, view_relay_ready());
     unlock();
     kick();
 }
@@ -1015,16 +1015,13 @@ void ble_gatt_aim_put(const ble_view_aim_t *a)
     kick();
 }
 
-void ble_gatt_view_offer(const uint8_t *rgb565_be, int w, int h)
+void ble_gatt_view_offer(const uint8_t *jpeg, size_t len)
 {
     if (!s_L || !s_view_on) return;
     lock();
     const uint32_t token = ble_view_begin_frame(ble_link_view(s_L), now_ms());
     unlock();
-    if (!token || view_jpeg_offer(rgb565_be, w, h, token)) return;
-    lock();
-    ble_view_put_image(ble_link_view(s_L), now_ms(), token, NULL, 0);   /* the encoder was busy: given back */
-    unlock();
+    if (token) ble_gatt_view_put(token, jpeg, len);   /* when the stream wants a picture: copied into the view core's buffer */
 }
 
 int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len)

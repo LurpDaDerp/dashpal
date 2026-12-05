@@ -1,8 +1,10 @@
 # Aim limits: where the deployed models follow the driver's gaze, and the aim score
 
+DashPal 4.0 note: the aim score itself is frozen and still live (`dms_aim.c`, byte-identical with firmware 3.6; the XIAO scores the vision board's AIM inputs with it). Its Python twin is now `dms/legacy/aim.py`. The measurements below were made with firmware 3.x's models and 66 degree lens; the tools named below (`tools/aim_eval.py`, `tools/hil_twin.py`) went with the old pipeline and are in the git history. The limits have not been re-measured for the OV5647 module of the vision board.
+
 The setup's aiming picture (docs/BLE_PROTOCOL.md section 3.5) comes with a score from the dashcam: how well it can follow
 the driver's gaze from where it sits. This file holds the measurements behind that score's limits (the `aim.*` settings,
-`dms/aim.py` and its C twin `dms_aim.c`) and how the score rates the measured placements. `tools/aim_eval.py` reproduces
+`dms/legacy/aim.py` and its C twin `dms_aim.c`) and how the score rates the measured placements. `tools/aim_eval.py` reproduces
 every number; `tests/data/aim_cells.json` holds one row per measured placement and `tests/test_aim.py` checks the score
 against it.
 

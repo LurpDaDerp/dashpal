@@ -1,59 +1,4 @@
 dependencies:
-  esp-nn:
-    dependencies: []
-    source:
-      path: /home/lurpd/dev/dashpal/firmware/xiao_esp32s3_sense/components/esp-nn
-      type: local
-    version: 1.4.1
-  esp32-camera:
-    dependencies: []
-    source:
-      path: /home/lurpd/dev/dashpal/firmware/xiao_esp32s3_sense/components/esp32-camera
-      type: local
-    version: 2.1.7
-  espressif/esp-tflite-micro:
-    component_hash: 1ce00c44af2362d48b5c0eefc5fcc60fa54d84db332c80005ae324556f4df0db
-    dependencies:
-    - name: espressif/esp-nn
-      registry_url: https://components.espressif.com
-      require: private
-      version: '>=1.1.1'
-    - name: idf
-      require: private
-      version: '>=5.1'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 1.4.0
-  espressif/esp_jpeg:
-    component_hash: 47d19eac5f76fac06798c04f4d2579c7ab26fd33280ed10f43d8895175376bdf
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.0'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 1.3.2
-  espressif/esp_new_jpeg:
-    component_hash: e1e7e6991193c41ed6c9fc386702aa7821433319e7aa9c3147cd3236310cd69c
-    dependencies: []
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    targets:
-    - esp32
-    - esp32s2
-    - esp32s3
-    - esp32s31
-    - esp32p4
-    - esp32c2
-    - esp32c3
-    - esp32c5
-    - esp32c6
-    - esp32c61
-    - esp32h4
-    version: 1.0.2
   idf:
     source:
       type: idf
@@ -69,12 +14,8 @@ dependencies:
       type: service
     version: 1.22.3
 direct_dependencies:
-- espressif/esp-tflite-micro
-- espressif/esp32-camera
-- espressif/esp_jpeg
-- espressif/esp_new_jpeg
 - idf
 - joltwallet/littlefs
-manifest_hash: ab24b0644af0aebebdf6b0b3ea211858068c343725f7fb6463342bd43c5204aa
+manifest_hash: a0c9a9172c51befbcf3abb2dad5749d5ef10364ec52227da0de470d765d2e6b8
 target: esp32s3
 version: 2.0.0

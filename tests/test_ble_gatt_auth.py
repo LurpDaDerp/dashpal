@@ -84,7 +84,13 @@ class NoBluetoothBonding(unittest.TestCase):
             with self.subTest(f=f.name):
                 self.assertNotRegex(f.read_text(encoding="utf-8"), r"ble_label|keygen|link_domain|CONFIG_DMS_LINK_DOMAIN|ble_auth_set_code")
         self.assertFalse((MAIN_DIR / "ble_label.c").exists())
-        self.assertNotIn("DMS_LINK_DOMAIN", (MAIN_DIR / "Kconfig.projbuild").read_text(encoding="utf-8"))
+        # the link-domain Kconfig option went with the shared secret (commit 1b97ef5 deleted main/Kconfig.projbuild): no
+        # Kconfig file of the project may bring it back, and the build must not list the label code
+        kconfigs = sorted(set(MAIN_DIR.glob("Kconfig*")) | set(MAIN_DIR.parent.glob("Kconfig*")))
+        for k in kconfigs:
+            with self.subTest(kconfig=k.name):
+                self.assertNotRegex(k.read_text(encoding="utf-8"), r"DMS_LINK_DOMAIN|BLE_LABEL|ble_label")
+        self.assertNotRegex((ROOT / "firmware/xiao_esp32s3_sense/sdkconfig.defaults").read_text(encoding="utf-8"), r"DMS_LINK_DOMAIN")
         self.assertNotIn("ble_label.c", (MAIN_DIR / "CMakeLists.txt").read_text(encoding="utf-8"))
 
 
@@ -229,32 +235,30 @@ class Console(unittest.TestCase):
         self.assertIn("every phone forgotten: each phone must set up again in the RoadWise app", texts["tools/dms_device.py"])
         self.assertIn('"ble [pair|unpair|on|off|selftest]"', texts["serial_io.h"])
 
-    def test_the_readmes_name_the_release_images_version(self):
-        """while firmware/release/ holds an older build than the source, both READMEs say which and that a link v3 app cannot use it"""
-        rel = set(re.findall(rb"dms-core (3\.\d+)", (ROOT / "firmware/release/dms_xiao_esp32s3_sense.bin").read_bytes()))
-        self.assertEqual(len(rel), 1)
-        rel_v = rel.pop().decode()
-        src_v = re.search(r'#define FIRMWARE_VERSION "dms-core (3\.\d+) \(', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8")).group(1)
-        if rel_v == src_v:
-            return
-        for doc in ("README.md", "firmware/xiao_esp32s3_sense/README.md"):
-            with self.subTest(doc=doc):
-                text = re.sub(r"\s+", " ", (ROOT / doc).read_text(encoding="utf-8"))
-                self.assertIn(f"firmware {rel_v}", text)
-                self.assertIn("speaks link v3 cannot connect", text)
+    def test_release_folder_holds_no_stale_image(self):
+        """firmware/release/ is written by tools/release_firmware.py. The 3.x images (with their models partition and the
+        passive-buzzer variant) went with the old pipeline; an image there must carry the source's version."""
+        rel_dir = ROOT / "firmware/release"
+        self.assertEqual(sorted(p.name for p in rel_dir.glob("*passive*")), [])
+        self.assertFalse((rel_dir / "models_partition.bin").exists())
+        img = rel_dir / "dms_xiao_esp32s3_sense.bin"
+        if img.exists():
+            src_v = re.search(r'#define FIRMWARE_VERSION "dms-core (\d+\.\d+\.\d+) \(', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8")).group(1)
+            self.assertIn(f"dms-core {src_v}".encode(), img.read_bytes())
 
-    def test_version_is_3_6(self):
-        self.assertRegex((MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8"), r"#define BLE_FW_MAJOR 3\b[\s\S]*#define BLE_FW_MINOR 6\b")
-        self.assertIn('#define FIRMWARE_VERSION "dms-core 3.6 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
-
-    def test_the_fatigue_procedure_names_this_version(self):
-        src_v = re.search(r'#define FIRMWARE_VERSION "dms-core (3\.\d+) \(', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8")).group(1)
-        text = re.sub(r"\s+", " ", (ROOT / "docs/FATIGUE_VERIFICATION.md").read_text(encoding="utf-8"))
-        self.assertIn(f"Board: XIAO ESP32S3 Sense with firmware {src_v},", text)
+    def test_version_is_4_0_0(self):
+        """DashPal 4.0: INFO carries 4.0 (the app's re-aim needs >= 3.6, RoadWise reaim.ts REAIM_MIN_FIRMWARE), the DIS string
+        "dms-core 4.0.0"; proto_min = proto_max = 3 stays (ble_proto.h, pinned by tests/test_fw_frozen.py)."""
+        h = (MAIN_DIR / "ble_gatt.h").read_text(encoding="utf-8")
+        self.assertRegex(h, r"#define BLE_FW_MAJOR 4\b[\s\S]*#define BLE_FW_MINOR 0\b[\s\S]*#define BLE_FW_PATCH 0\b")
+        self.assertIn('snprintf(fw, sizeof fw, "dms-core %d.%d.%d", BLE_FW_MAJOR, BLE_FW_MINOR, BLE_FW_PATCH);', read("ble_gatt.c"))
+        self.assertIn('#define FIRMWARE_VERSION "dms-core 4.0.0 (', (MAIN_DIR / "main.cpp").read_text(encoding="utf-8"))
+        self.assertGreaterEqual((4, 0), (3, 6))
 
     def test_the_back_end_feeds_the_tracked_face(self):
         main = read("main.cpp")
-        self.assertRegex(main, r"if \(monitoring && r->face && out\.quality != DMS_Q_LOST && dt > 0\.0 && dt < 1\.0\) ble_gatt_note_face\(")
+        self.assertRegex(main, r"if \(monitoring && \(f->flags & DP_FF_FACE\) && state != BLE_STATE_NO_FACE && dt > 0\.0 && dt < 1\.0\)\s*"
+                               r"ble_gatt_note_face\(")
         self.assertIn("ble_link_note_face(s_L, now_ms(), ms);", function_body(read("ble_gatt.c"), "void ble_gatt_note_face("))
 
 

@@ -1,10 +1,11 @@
-"""The setup's aim score (dms/aim.py and its C twin dms_aim.c, docs/AIM_LIMITS.md): the worked table, monotonic ramps,
+"""The setup's aim score (dms/legacy/aim.py and its C twin, the frozen dms_aim.c, docs/AIM_LIMITS.md): the worked table, monotonic ramps,
 the hint's priority, NaN and no face, the mirrored swap, C parity on random inputs and on real Look Both Ways landmark
 boxes, and the aim.* settings in both engines."""
 
 from __future__ import annotations
 
 import ctypes
+import json
 import math
 import random
 import sys
@@ -17,12 +18,11 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dms.aim import (AIM_HINTS, HINT_CAM_HIGH, HINT_CAM_LEFT, HINT_CAM_LOW, HINT_CAM_RIGHT, HINT_EDGE_BOTTOM, HINT_EDGE_LEFT,  # noqa: E402
+from dms.legacy.aim import (AIM_HINTS, HINT_CAM_HIGH, HINT_CAM_LEFT, HINT_CAM_LOW, HINT_CAM_RIGHT, HINT_EDGE_BOTTOM, HINT_EDGE_LEFT,  # noqa: E402
                      HINT_EDGE_RIGHT, HINT_EDGE_TOP, HINT_GOOD, HINT_NO_FACE, HINT_TILTED, HINT_TOO_CLOSE, HINT_TOO_DARK,
                      HINT_TOO_FAR, AimInput, aim_box, aim_placement, aim_score)
-from dms.config import AimConfig, DmsConfig  # noqa: E402
-from test_c_frontend_parity import config_struct  # noqa: E402
-from test_c_parity import build_library  # noqa: E402
+from dms.legacy.config import AimConfig, DmsConfig  # noqa: E402
+from dms_core_host import build_library, config_struct  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 CFG = AimConfig()
@@ -270,14 +270,19 @@ class CParity(unittest.TestCase):
 
 
 class SweepCells(unittest.TestCase):
-    """tests/data/aim_cells.json (tools/aim_eval.py cells; docs/AIM_LIMITS.md): the measured placements scored at their
-    resting pose with the default limits"""
+    """tests/data/aim_cells.json (the measured placements of docs/AIM_LIMITS.md, made by the 3.x tool aim_eval.py) scored at
+    their resting pose with the default limits"""
+
+    @staticmethod
+    def score_cell(c: dict):
+        r = c["rest"]
+        f = lambda k: math.nan if r[k] is None else float(r[k])  # noqa: E731
+        return aim_score(AimInput(face=bool(r["face"]), x0=f("x0"), x1=f("x1"), y0=f("y0"), y1=f("y1"), aspect=float(r["aspect"]),
+                                  iod=f("iod"), yaw=f("yaw"), pitch=f("pitch"), roll=f("roll"), luma=f("luma")), AimConfig())
 
     def test_sweep_cells(self):
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-        import aim_eval
-        cells = aim_eval.load_cells()
-        scored = [(c, aim_eval.score_cell(c).score) for c in cells]
+        cells = json.loads((DATA / "aim_cells.json").read_text(encoding="utf-8"))["cells"]
+        scored = [(c, self.score_cell(c).score) for c in cells]
         self.assertGreaterEqual(len(cells), 300)
         unreliable = [s for c, s in scored if c["class"] == "unreliable"]
         self.assertTrue(unreliable)

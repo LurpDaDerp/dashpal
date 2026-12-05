@@ -1,6 +1,6 @@
 {
-  "name": "Driver monitor - XIAO ESP32S3 Sense",
-  "version": "3.3.0-bluetooth",
+  "name": "DashPal - XIAO ESP32-S3 (driver-monitoring engine, Bluetooth, buzzer)",
+  "version": "4.0.0",
   "new_install_prompt_erase": true,
   "builds": [
     {

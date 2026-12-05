@@ -1,6 +1,6 @@
 /* Host build of the dashcam's trip-log writers (firmware/xiao_esp32s3_sense/main/trip_log.c: events.jsonl,
- * summary.json, trip.json, features.csv) over an in-memory stand-in for storage.c, so tests/test_fw_trip_log.py can
- * check the exact records the board writes for an engine event and a trip summary.
+ * summary.json, trip.json) over an in-memory stand-in for storage.c, linked by the XIAO app simulation
+ * (firmware/host/xiao_sim, tests/test_xiao_sim.py checks the events.jsonl records it writes).
  *
  * The stand-in keeps every log's bytes (a log segment's header first, as storage.c writes it) and the last content
  * of every atomically written file, in memory.  storage_log_printf formats into 512 bytes like the firmware's. */

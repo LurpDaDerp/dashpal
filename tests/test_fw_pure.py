@@ -1,5 +1,5 @@
-"""Host tests of the firmware's camera image-quality statistics (image_quality.c), buzzer rhythms
-(buzzer_pattern.c) and passive-buzzer tones (buzzer_tones.c), loaded from ``firmware/host/build/libfw_pure.so`` with ctypes.
+"""Host tests of the firmware's buzzer rhythms (buzzer_pattern.c), passive-buzzer tones (buzzer_tones.c), alert-sound choice
+(alert_sounds.c) and button sequences (button_seq.c), loaded from ``firmware/host/build/libfw_pure.so`` with ctypes.
 
 The library is (re)built on first use: the ``fw_pure`` CMake target when cmake is available
 (the ESP-IDF tools' cmake is found automatically), otherwise plain ``cc``."""
@@ -20,8 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["image_quality.c", "buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "bhv_preproc.c", "bhv_preproc_fast.c", "bhv_rule.c",
-           "button_seq.c"]
+SOURCES = ["buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "button_seq.c"]
 CORE_INCLUDE = ROOT / "firmware/components/dms_core/include"
 
 
@@ -91,7 +90,7 @@ class ToneNote(ctypes.Structure):
 
 
 SOUND_COUNT = 22
-TONE_MIN_HZ, TONE_MAX_HZ = 800, 4200            # buzzer_tones.h
+TONE_MIN_HZ, TONE_MAX_HZ = 2000, 4000           # buzzer_tones.h: every tone inside 2.0-4.0 kHz (ARCHITECTURE.md section 9)
 WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
 
 
@@ -99,12 +98,6 @@ class FwPure(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         lib = ctypes.CDLL(str(build_library()))
-        lib.iq_luma_stats_rgb565.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                             ctypes.c_int, ctypes.c_int, ctypes.POINTER(F32), ctypes.POINTER(F32)]
-        lib.iq_luma_stats_rgb565.restype = ctypes.c_int
-        lib.iq_luma_mean_rgb565.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                            ctypes.c_int, ctypes.c_int, ctypes.POINTER(F32)]
-        lib.iq_luma_mean_rgb565.restype = ctypes.c_int
         lib.buzzer_player_start.argtypes = [ctypes.POINTER(BuzzerPlayer), ctypes.c_int, ctypes.c_int]
         lib.buzzer_player_start.restype = None
         lib.buzzer_player_tick.argtypes = [ctypes.POINTER(BuzzerPlayer), U32]
@@ -272,7 +265,7 @@ class FwPure(unittest.TestCase):
 
     def test_alert_sounds_select(self):
         """main.cpp's per-frame choice: the engine's tier sound -> the rhythm of the alert's kind."""
-        from tests.test_c_core_parity import Output   # the ctypes mirror of dms_output_t
+        from tests.dms_core_host import Output   # the ctypes mirror of dms_output_t
         lib = self.lib
 
         class State(ctypes.Structure):
@@ -353,7 +346,7 @@ class FwPure(unittest.TestCase):
         self.assertEqual(step(tiers_mode, 16.0, SND_NONE, events=["CALIBRATED"]), (NONE, [SYSTEM]))
         # alerts.calib_done_beep = 0 (the engine default, applied by main.cpp after every init): detection ready is
         # silent in both modes; everything else unchanged
-        from dms.config import DmsConfig
+        from dms.legacy.config import DmsConfig
         self.assertFalse(DmsConfig().alerts.calib_done_beep)
         lib.alert_sounds_set_ready_beep(ctypes.byref(typed), int(DmsConfig().alerts.calib_done_beep))
         lib.alert_sounds_set_ready_beep(ctypes.byref(tiers_mode), int(DmsConfig().alerts.calib_done_beep))
@@ -372,19 +365,21 @@ class FwPure(unittest.TestCase):
     def test_calib_done_beep_default_matches_engine(self):
         """The detection-ready beep is off by default (alerts.calib_done_beep = false: the phone app shows "ready"); the
         firmware passes the engine config's flag to every alert_sounds_init."""
-        from dms.config import DmsConfig
+        from dms.legacy.config import DmsConfig
         self.assertFalse(DmsConfig().alerts.calib_done_beep)
         gen = (ROOT / "firmware/components/dms_core/src/dms_config_gen.c").read_text()
         self.assertIn("cfg->alerts.calib_done_beep = 0.0;", gen)
         main = (ROOT / "firmware/xiao_esp32s3_sense/main/main.cpp").read_text()
         inits = re.findall(r"alert_sounds_init\(&s_alert_sounds, ([^;]*)\);", main)
-        self.assertGreaterEqual(len(inits), 2)                               # the boot and the HIL engine reset
+        self.assertGreaterEqual(len(inits), 1)                               # the boot
         self.assertEqual(len(inits), main.count("alert_sounds_init("))
         for args in inits:                                                    # every (re)init applies the flag
             self.assertTrue(args.endswith("s_settings.engine.alerts.calib_done_beep != 0.0"), args)
 
     def test_buzzer_pins(self):
-        allowed = {1, 2, 3, 4, 5, 6, 7, 8, 9, 44}           # XIAO header D0-D5, D7-D10
+        # XIAO header D0-D2 only: D3 (GPIO4) is the vision board's RESETN, D4 / D5 (GPIO5 / 6) I2C, D6 / D7 (GPIO43 / 44)
+        # the UART link to the vision board, D8-D10 (GPIO7-9) SPI
+        allowed = {1, 2, 3}
         for gpio in range(-1, 49):
             self.assertEqual(bool(self.lib.buzzer_gpio_ok(gpio)), gpio in allowed, gpio)
 
@@ -447,18 +442,21 @@ class FwPure(unittest.TestCase):
         self.check_critical_escalation(hz > 0)
 
     def test_passive_tone_design(self):
-        # looking away: two mid pips rising inside 1.8-2.2 kHz
+        # looking away: two pips rising inside 2.0-2.5 kHz (firmware 3.6's 1900 / 2200 Hz scaled into the band: the same interval)
         dist = self.pips(DISTRACTION)
         self.assertEqual(len(dist), 2)
-        self.assertTrue(1800 <= dist[0] < dist[1] <= 2200, dist)
+        self.assertTrue(2000 <= dist[0] < dist[1] <= 2500, dist)
+        self.assertAlmostEqual(dist[1] / dist[0], 2200 / 1900, delta=0.002)
         # drowsy: a fast high staccato alternating pitch inside 2.7-3 kHz
         drowsy = self.pips(DROWSY)
         self.assertEqual(len(drowsy), 4)
         self.assertTrue(all(2700 <= f <= 3000 for f in drowsy), drowsy)
         self.assertTrue(drowsy[0] > drowsy[1] < drowsy[2] > drowsy[3], drowsy)
-        # no face: a soft falling two-note figure (A6, F#6) every 5 s, below the urgent band (2.6-3.9 kHz)
+        # no face: a soft falling two-note figure every 5 s at the bottom of the band, below the urgent sounds (2.6-3.9 kHz);
+        # firmware 3.6's 1760 / 1480 Hz scaled into 2.0-4.0 kHz (the same interval)
         nf = self.notes(NO_FACE)
-        self.assertEqual([n for n in nf if n[0]], [(1760, 1760, 200), (1480, 1480, 200)])
+        self.assertEqual([n for n in nf if n[0]], [(2378, 2378, 200), (2000, 2000, 200)])
+        self.assertAlmostEqual(2378 / 2000, 1760 / 1480, delta=0.002)
         self.assertEqual(sum(ms for _, _, ms in nf), 5000)
         self.assertEqual(self.lib.buzzer_tone_levels(NO_FACE), 1)          # one level: it never escalates
         self.assertEqual(self.pips(NO_FACE_ONCE), self.pips(NO_FACE))
@@ -495,8 +493,10 @@ class FwPure(unittest.TestCase):
         paired = self.pips(PAIRED)
         self.assertEqual(len(paired), 3)
         self.assertTrue(paired[0] < paired[1] < paired[2], paired)
-        # button: a soft tick, below the piezo's loud 2-4 kHz band
-        self.assertLess(max(self.pips(TAG_ACK)), 2000)
+        # button: two short rising ticks at the bottom of the band (firmware 3.6's 1400 / 1800 Hz scaled: the same interval)
+        tick = self.pips(TAG_ACK)
+        self.assertEqual(tick, [2000, 2571])
+        self.assertAlmostEqual(tick[1] / tick[0], 1800 / 1400, delta=0.002)
         # eyes closed: a two-tone siren; tier 3 tones sit above the tier-2 ones
         crit = self.pips(DROWSY_CRITICAL)
         self.assertEqual(len(set(crit)), 2)
@@ -598,95 +598,11 @@ class FwPure(unittest.TestCase):
         alerts = (fw / "main/alerts.c").read_text()
         self.assertNotIn("APP_BUZZER_FW_PASSIVE", alerts)
         self.assertIn('#include "driver/ledc.h"', alerts)
-        cam = (fw / "main/camera_xiao.c").read_text()
         cfg = (fw / "main/app_config.h").read_text()
-        self.assertIn("LEDC_TIMER_0", cam)
-        self.assertIn("LEDC_CHANNEL_0", cam)
-        self.assertIn("#define APP_BUZZER_LEDC_TIMER 1", cfg)    # not the camera's XCLK timer / channel
+        self.assertNotIn('"camera_xiao.c"', (fw / "main/CMakeLists.txt").read_text())   # DashPal 4.0: no camera on the XIAO
+        self.assertIn("#define APP_BUZZER_LEDC_TIMER 1", cfg)
         self.assertIn("#define APP_BUZZER_LEDC_CHANNEL 1", cfg)
         self.assertIn("#define APP_BUZZER_TYPE 1", cfg)
-
-    # --- image quality ----------------------------------------------------------------------
-    @staticmethod
-    def rgb565_be(rgb: np.ndarray) -> np.ndarray:
-        """uint8 HxWx3 -> big-endian RGB565 bytes HxWx2 (esp32-camera layout)."""
-        r, g, b = (rgb[..., 0].astype(np.uint16), rgb[..., 1].astype(np.uint16), rgb[..., 2].astype(np.uint16))
-        v = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
-        return np.stack([(v >> 8).astype(np.uint8), (v & 0xFF).astype(np.uint8)], axis=-1)
-
-    def stats(self, img: np.ndarray, box=None, step: int = 1):
-        h, w = img.shape[:2]
-        buf = np.ascontiguousarray(img)
-        x0, y0, x1, y1 = box or (0, 0, w, h)
-        mean, var = F32(), F32()
-        n = self.lib.iq_luma_stats_rgb565(buf.ctypes.data, w, h, x0, y0, x1, y1, step, ctypes.byref(mean), ctypes.byref(var))
-        return n, mean.value, var.value
-
-    def test_flat_white_black_colour(self):
-        white = self.rgb565_be(np.full((48, 64, 3), 255, np.uint8))
-        n, mean, var = self.stats(white)
-        self.assertEqual(n, 48 * 64)
-        self.assertAlmostEqual(mean, (77 * 248 + 150 * 252 + 29 * 248) >> 8, places=4)  # 250: no low-bit replication
-        self.assertEqual(var, 0.0)
-        _, mean, var = self.stats(self.rgb565_be(np.zeros((48, 64, 3), np.uint8)))
-        self.assertEqual((mean, var), (0.0, 0.0))
-        # a known colour, with the byte order spelled out: 0x7E0 (pure green) is stored 0x07 0xE0
-        green = np.zeros((10, 10, 2), np.uint8)
-        green[..., 0], green[..., 1] = 0x07, 0xE0
-        _, mean, _ = self.stats(green)
-        self.assertAlmostEqual(mean, (150 * 252) >> 8, places=4)                           # 147
-        swapped = green[..., ::-1].copy()                                                    # little-endian would read blue-ish
-        _, mean_sw, _ = self.stats(swapped)
-        self.assertNotAlmostEqual(mean_sw, mean, places=0)
-        rgb = np.zeros((10, 10, 3), np.uint8)
-        rgb[...] = (200, 100, 50)
-        _, mean, _ = self.stats(self.rgb565_be(rgb))
-        r, g, b = 200 & 0xF8, 100 & 0xFC, 50 & 0xF8
-        self.assertAlmostEqual(mean, (77 * r + 150 * g + 29 * b) >> 8, places=4)
-
-    def test_checkerboard_and_blur(self):
-        yy, xx = np.mgrid[0:40, 0:40]
-        board = ((xx + yy) % 2 * 255).astype(np.uint8)
-        img = self.rgb565_be(np.repeat(board[..., None], 3, axis=2))
-        n, mean, var = self.stats(img)
-        self.assertAlmostEqual(mean, 250 / 2, delta=0.5)
-        # every interior Laplacian is +-4 * 250 with mean 0 -> variance (4 * 250)^2
-        self.assertAlmostEqual(var, 1000.0 ** 2, delta=1.0)
-        # a smooth ramp is nearly flat for the Laplacian: far below the checkerboard
-        ramp = np.repeat(np.tile(np.linspace(0, 255, 40).astype(np.uint8), (40, 1))[..., None], 3, axis=2)
-        _, _, var_ramp = self.stats(self.rgb565_be(ramp))
-        self.assertLess(var_ramp, 50.0)
-
-    def test_box_clamp_and_step(self):
-        rgb = np.zeros((30, 40, 3), np.uint8)
-        rgb[:, 20:] = 255                                           # right half white
-        img = self.rgb565_be(rgb)
-        n, mean, _ = self.stats(img, (20, -5, 100, 100))            # clamped to the white half
-        self.assertEqual(n, 20 * 30)
-        self.assertAlmostEqual(mean, 250.0, places=4)
-        n, mean, _ = self.stats(img, (0, 0, 40, 30), step=2)
-        self.assertEqual(n, 20 * 15)
-        self.assertAlmostEqual(mean, 125.0, places=4)
-        self.assertEqual(self.stats(img, (50, 0, 60, 10))[0], 0)   # outside the frame
-        self.assertEqual(self.stats(img, (10, 10, 10, 20))[0], 0)  # empty box
-
-    def test_mean_only_is_the_stats_mean(self):
-        """iq_luma_mean_rgb565 (the whole-frame luma the board takes beside a face's statistics) gives exactly the
-        float iq_luma_stats_rgb565 gives as its mean, and the same count: random frames, boxes (clamped, off the
-        frame, empty, the board's whole-frame box) and steps, odd sizes included."""
-        rng = np.random.default_rng(7)
-        cases = [(480, 640, (0, 0, 639, 479), 8), (480, 640, (0, 0, 640, 480), 8), (480, 640, (0, 0, 639, 479), 2)]
-        for _ in range(400):
-            h, w = int(rng.integers(1, 70)), int(rng.integers(1, 90))
-            x0, y0 = int(rng.integers(-5, w + 3)), int(rng.integers(-5, h + 3))
-            cases.append((h, w, (x0, y0, x0 + int(rng.integers(-2, w + 6)), y0 + int(rng.integers(-2, h + 6))), int(rng.integers(0, 10))))
-        for h, w, (x0, y0, x1, y1), step in cases:
-            img = np.ascontiguousarray(rng.integers(0, 256, (h, w, 2), dtype=np.uint8))
-            mean, var, only = F32(), F32(), F32()
-            n = self.lib.iq_luma_stats_rgb565(img.ctypes.data, w, h, x0, y0, x1, y1, step, ctypes.byref(mean), ctypes.byref(var))
-            n2 = self.lib.iq_luma_mean_rgb565(img.ctypes.data, w, h, x0, y0, x1, y1, step, ctypes.byref(only))
-            self.assertEqual(n2, n, (h, w, x0, y0, x1, y1, step))
-            self.assertEqual(only.value, mean.value, (h, w, x0, y0, x1, y1, step))
 
 
 class BluetoothSounds(unittest.TestCase):
@@ -695,7 +611,7 @@ class BluetoothSounds(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        from tests.test_c_core_parity import Output
+        from tests.dms_core_host import Output
         cls.Output = Output
         lib = ctypes.CDLL(str(build_library()))
 
@@ -861,74 +777,14 @@ class ButtonSequence(unittest.TestCase):
         self.assertEqual(self.run_presses([(0, 100)], 2000, start=2 ** 32 - 500), [(800, self.SHORT)])
 
 
-class BehaviorModelC(unittest.TestCase):
-    """The phone-at-ear model's C on the device: the fast crop (bhv_preproc_fast.c, what the back end runs)
-    writes exactly esp-behavior's reference tensor (bhv_preproc.c); the k-of-n rule (bhv_rule.c)."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        lib = ctypes.CDLL(str(build_library()))
-        for fn in ("bhv_preprocess", "behavior_preprocess"):
-            f = getattr(lib, fn)
-            f.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, F32, F32, F32, ctypes.c_void_p]
-            f.restype = ctypes.c_int
-        lib.bhv_rule_reset.argtypes = [ctypes.c_void_p]
-        lib.bhv_rule_update.argtypes = [ctypes.c_void_p, ctypes.c_void_p, F32, ctypes.c_int, ctypes.c_int]
-        lib.bhv_rule_update.restype = ctypes.c_int
-        cls.lib = lib
-
-    def test_fast_crop_is_the_reference(self):
-        rng = np.random.default_rng(7)
-        w, h = 640, 480
-        for k in range(60):
-            frame = np.ascontiguousarray(rng.integers(0, 256, (h, w, 2), dtype=np.uint8))
-            if k < 40:   # a driver at the mount: the 1.6-ROI crop inside the frame
-                cx, cy, side = rng.uniform(220, 420), rng.uniform(190, 290), rng.uniform(150, 280)
-            else:        # near / over the edges (the reference's black border), tiny and degenerate ROIs
-                cx, cy, side = rng.uniform(-50, 700), rng.uniform(-50, 530), rng.choice([4.0, 9.0, 60.0, 300.0, 600.0])
-            a = np.zeros(96 * 96, np.int8)
-            b = np.ones(96 * 96, np.int8)
-            ra = self.lib.bhv_preprocess(frame.ctypes.data, w, h, cx, cy, side, a.ctypes.data)
-            rb = self.lib.behavior_preprocess(frame.ctypes.data, w, h, cx, cy, side, b.ctypes.data)
-            self.assertEqual(ra, rb, (cx, cy, side))
-            if ra == 0:
-                np.testing.assert_array_equal(a, b, err_msg=str((cx, cy, side)))
-
-    def test_rule_k_of_n_cooldown_and_gap(self):
-        L = self.lib
-
-        class Cfg(ctypes.Structure):
-            _fields_ = [("n", ctypes.c_int), ("k", ctypes.c_int), ("margin_q", ctypes.c_int), ("max_gap_s", F32), ("cooldown_s", F32)]
-
-        cfg = Cfg(10, 5, 32, 3.0, 60.0)
-        rule = ctypes.create_string_buffer(128)
-        L.bhv_rule_reset(rule)
-        t, fired = 0.0, []
-        for i in range(12):                                    # 1.25 Hz, every other run a hit
-            t += 0.8
-            if L.bhv_rule_update(rule, ctypes.byref(cfg), t, 1, i % 2):
-                fired.append(i)
-        self.assertEqual(fired, [9])                           # the 5th hit within 10 runs
-        for i in range(20):                                    # all hits: silent during the 60-s cooldown
-            t += 0.8
-            self.assertEqual(L.bhv_rule_update(rule, ctypes.byref(cfg), t, 1, 1), 0)
-        t += 50.0                                              # past the cooldown, but a 50-s gap cleared the window
-        self.assertEqual([L.bhv_rule_update(rule, ctypes.byref(cfg), t + 0.8 * i, 1, 1) for i in range(5)], [0, 0, 0, 0, 1])
-        L.bhv_rule_reset(rule)
-        for i in range(4):
-            L.bhv_rule_update(rule, ctypes.byref(cfg), 0.8 * i, 1, 1)
-        self.assertEqual(L.bhv_rule_update(rule, ctypes.byref(cfg), 3.2, 0, 0), 0)   # no face: the window clears
-        self.assertEqual(L.bhv_rule_update(rule, ctypes.byref(cfg), 4.0, 1, 1), 0)
-
-
 class TripLogColumns(unittest.TestCase):
-    """main/trip_log.c writes every dms_input_t field the engine reads, under dms/features.py FIELDS'
+    """main/trip_log.c writes every dms_input_t field the engine reads, under dms/legacy/features.py FIELDS'
     names and in their order, so a device features.csv replays through the Python engine
     (tools/replay_csv.py) with nothing missing."""
 
     def test_columns_match_engine_fields(self):
         import re
-        from dms.features import FIELDS, SIGNATURE_LEN
+        from dms.legacy.features import FIELDS, SIGNATURE_LEN
         src = (ROOT / "firmware/xiao_esp32s3_sense/main/trip_log.c").read_text()
         header = re.search(r"FIELDS\[\]\s*=\s*\{(.*?)\};", src, re.S).group(1)
         self.assertEqual(re.findall(r'"([a-z_0-9]+)"', header), FIELDS)

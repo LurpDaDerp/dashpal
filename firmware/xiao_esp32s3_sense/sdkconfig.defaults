@@ -19,21 +19,24 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 # console on the native USB port of the XIAO
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-# long inferences: relax the task watchdog
-CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
+# task watchdog: the engine task and the vision-board link task subscribe (esp_task_wdt_add) and feed it every loop (at least
+# every 100 ms and 20 ms); a hang of either for 10 s panics and resets the board. CPU1's idle task is watched too (both run
+# there). CPU0's idle task is not: NimBLE, the storage writer's flash erases and the pairing worker's X25519 run on core 0 for
+# times not yet measured, and a reset there could repeat at every boot.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+# CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 is not set
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
-# the pipeline task hogs core 1 for seconds per frame: do not watch IDLE1
-CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
-# camera driver task on core 0, the pipeline on core 1
-CONFIG_CAMERA_CORE0=y
-# ESP-NN assembly kernels for the int8 layers
-CONFIG_NN_OPTIMIZED=y
-# brownout detector (the default, stated explicitly): a clean reset when engine cranking sags the
-# 5 V adapter; the storage writer has fsynced the logs within the last 2 s
+# brownout detector: reset at about 2.98 V (level 3). The in-package octal PSRAM and the 3.3 V flash run from VDD_SPI, and
+# Espressif's ESP32-S3 schematic checklist asks that VDD3P3_RTC stay above 3.0 V for them; the default level 7 (2.44 V) would
+# let the chip run out of spec through a cold-crank sag. Level 2 (3.19 V) would leave about 0.1 V under a 3.3 V rail.
 CONFIG_ESP_BROWNOUT_DET=y
-CONFIG_ESP_BROWNOUT_DET_LVL_SEL_7=y
+CONFIG_ESP_BROWNOUT_DET_LVL_SEL_3=y
 # storage: LittleFS on the on-board flash (partitions.csv "storage"), no microSD card.  No file
 # times (camera-only operation has no wall clock; LittleFS then skips one metadata write per sync).
 CONFIG_LITTLEFS_USE_MTIME=n
@@ -42,31 +45,14 @@ CONFIG_LITTLEFS_USE_MTIME=n
 # ~2 MB on a full flash; through SPI1 that stalled core 1 ~0.7 s in every 10 s.  Writes and erases
 # invalidate the mapped range (esp_flash), so reads see what was written.
 CONFIG_LITTLEFS_MMAP_PARTITION=y
-# camera: the DMA writes a 30 KB ring in internal RAM and the driver's copy task moves it into the
-# PSRAM frame buffers.  CONFIG_CAMERA_PSRAM_DMA (the DMA writing PSRAM directly) lost bytes whenever
-# PSRAM / flash was busy: shifted rows, false colours (main/camera_xiao.h, "camcheck").  The ISR in
-# IRAM keeps counting DMA events while a flash write disables the cache: a stalled copy then
-# abandons the frame instead of delivering one the DMA overwrote.
-# CONFIG_CAMERA_PSRAM_DMA is not set
-CONFIG_LCD_CAM_ISR_IRAM_SAFE=y
-# static buffers marked EXT_RAM_BSS_ATTR (landmark arrays, frame slots...) live in PSRAM: internal
-# RAM is the scarce resource
+# static buffers marked EXT_RAM_BSS_ATTR live in PSRAM: internal RAM is the scarce resource
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
-# camera sensors: the Sense board ships with an OV2640 or an OV3660; the other drivers' register
-# tables would sit in internal RAM (.data)
-# CONFIG_OV7670_SUPPORT is not set
-# CONFIG_OV7725_SUPPORT is not set
-# CONFIG_NT99141_SUPPORT is not set
-# CONFIG_OV5640_SUPPORT is not set
-# CONFIG_GC2145_SUPPORT is not set
-# CONFIG_GC032A_SUPPORT is not set
-# CONFIG_GC0308_SUPPORT is not set
-# CONFIG_BF3005_SUPPORT is not set
-# CONFIG_BF20A6_SUPPORT is not set
-# CONFIG_SC030IOT_SUPPORT is not set
-# CONFIG_HM1055_SUPPORT is not set
-# CONFIG_HM0360_SUPPORT is not set
-# CONFIG_MEGA_CCM_SUPPORT is not set
+# the app console is the USB-Serial-JTAG only: nothing of ours goes out on GPIO43, which is the UART TX to the vision board
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# the WE2 link's UART interrupt in IRAM (main/app_link.c installs it with ESP_INTR_FLAG_IRAM, from core 1): at 921600
+# baud the 128-byte receive FIFO fills in about 1.4 ms, and a flash write or erase (LittleFS trip logs, NVS) masks every
+# interrupt that is not in IRAM for longer than that
+CONFIG_UART_ISR_IN_IRAM=y
 # Bluetooth LE: the link to the RoadWise phone app (main/ble_gatt.c, docs/BLE_PROTOCOL.md).  NimBLE as a
 # peripheral only (no central / observer / GATT client, no 5.0 extended advertising), host + controller on
 # core 0 next to the camera driver (the pipeline's core 1 untouched), the host's memory pools in PSRAM

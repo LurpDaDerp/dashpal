@@ -182,6 +182,7 @@ class ConsoleTest(unittest.TestCase):
                                              "device": {"clip_fps": 2, "serial_frames": False}, "alerts": {"shadow_mode": True}})
         r = self.load()
         self.assertEqual((r["load"], r["rejected"], r["invalid"]), (5, 0, False))
+        self.assertEqual(r["ignored"], 4)   # firmware 4.0: only shadow_mode acts (the engine runs its defaults; no clips, no serial frames)
         self.assertEqual((r["driver_side"], r["buffer_highway_s"], r["clip_fps"], r["serial_frames"]), (1, 3.2, 2, 0))
         self.assertEqual(self.dev.unset("driver_side")["removed"], 1)
         self.assertNotIn("vehicle", self.dev.config())            # the emptied section is pruned
@@ -226,17 +227,19 @@ class ConsoleTest(unittest.TestCase):
     def test_buzzer_pin_settings(self):
         r = self.load()
         self.assertEqual((r["buzzer_gpio"], r["buzzer_active_low"]), (1, 0))       # D0, KY-012 active high
-        for pin in (2, 3, 9, 44, -1, 1):
+        for pin in (2, 3, -1, 1):                                                   # D0-D2, or none
             with self.subTest(pin=pin):
                 self.assertEqual(self.dev.set("device.buzzer_gpio", str(pin))["set"], "device.buzzer_gpio")
                 self.assertEqual(self.load()["buzzer_gpio"], pin)
-        # camera, microphone, USB, LED, BOOT, PSRAM pins, D6 (ROM boot log) and non-integers
-        for bad in ("0", "10", "13", "19", "20", "21", "41", "42", "43", "35", "2.5", "100", "-2", '"D1"'):
+        # the WE2 link (D6 / D7 = GPIO43 / 44), its RESETN (D3 = GPIO4), I2C (GPIO5 / 6), SPI (GPIO7-9), USB, LED, BOOT,
+        # PSRAM pins and non-integers
+        for bad in ("0", "4", "5", "6", "7", "8", "9", "10", "13", "19", "20", "21", "41", "42", "43", "44", "35", "2.5", "100", "-2",
+                    '"D1"'):
             with self.subTest(bad=bad), self.assertRaises(dms_device.DeviceError):
                 self.dev.set("device.buzzer_gpio", bad)
         self.dev.set("device.buzzer_active_low", "true")
         self.assertEqual(self.load()["buzzer_active_low"], 1)
-        self.assertEqual(dms_device.check_config({"device": {"buzzer_gpio": 4, "buzzer_active_low": False}}), [])
+        self.assertEqual(dms_device.check_config({"device": {"buzzer_gpio": 2, "buzzer_active_low": False}}), [])
 
     def test_buzzer_type_setting(self):
         """device.buzzer_type: 0 / "active", 1 / "passive"; the default is passive."""
@@ -249,6 +252,21 @@ class ConsoleTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(dms_device.DeviceError):
                 self.dev.set("device.buzzer_type", bad)
         self.assertEqual(dms_device.check_config({"device": {"buzzer_type": 1}}), [])
+
+    def test_overheat_settings_are_checked(self):
+        """device.overheat_c 50-110 C, overheat_clear_c 45-105 C, and the resume level at least 5 C under the pause level:
+        a narrower gap would pause and resume the vision board every second, and absurd values would switch it off."""
+        r = self.load()
+        self.assertEqual((r["overheat_c"], r["overheat_clear_c"]), (80, 70))
+        for key, bad in (("device.overheat_c", "300"), ("device.overheat_c", "20"), ("device.overheat_clear_c", "-5"), ("device.overheat_c", '"hot"')):
+            with self.subTest(key=key, bad=bad), self.assertRaises(dms_device.DeviceError):
+                self.dev.set(key, bad)
+        self.dev.put("config.json", json.dumps({"device": {"overheat_c": 75, "overheat_clear_c": 75}}).encode())
+        r = self.load()
+        self.assertEqual((r["overheat_c"], r["overheat_clear_c"], r["rejected"]), (80, 70, 1))
+        self.dev.put("config.json", json.dumps({"device": {"overheat_c": 90, "overheat_clear_c": 82}}).encode())
+        r = self.load()
+        self.assertEqual((r["overheat_c"], r["overheat_clear_c"], r["rejected"]), (90, 82, 0))
 
     def test_bluetooth_settings(self):
         """device.ble (1 on, 0 off) and device.ble_ack_ms (750; 300-1500), as the firmware loader and the PC tool see them."""
@@ -335,33 +353,6 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(dms_device.main(["--host-sim", sim, "push-config", str(FW / "xiao_esp32s3_sense/config.example.json")]), 0)
         self.assertEqual(dms_device.main(["--host-sim", sim, "unset", "no_such_key"]), 0)
         self.assertEqual(dms_device.main(["--host-sim", sim, "set", "sensitivity", "loud"]), 1)
-
-
-class ReplaySegmentsTest(unittest.TestCase):
-    """tools/replay_csv.py on a trip folder of log segments (each with its header, the last one cut
-    by a power loss) gives the same events as the unsegmented log."""
-
-    def test_trip_folder_equals_single_file(self):
-        sys.path.insert(0, str(ROOT))
-        sys.path.insert(0, str(ROOT / "tests"))
-        from dms.replay import write_csv  # noqa: PLC0415
-        from scenarios import Driver  # noqa: PLC0415
-        frames = Driver(fps=5.0).calibrated().road(5).glance(35.0, -25.0, 4.0).road(5).closure(2.0).road(5).frames
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            write_csv(tmp / "all.csv", frames)
-            header, *rows = (tmp / "all.csv").read_text().splitlines(keepends=True)
-            trip = tmp / "trip_0004"
-            trip.mkdir()
-            cut = [0, len(rows) // 3, 2 * len(rows) // 3, len(rows)]
-            for k in range(3):
-                name = "features.csv" if k == 0 else f"features.csv.{k}"
-                (trip / name).write_text(header + "".join(rows[cut[k]:cut[k + 1]]) + ("0.5,1,0.9" if k == 2 else ""))
-            tool = [sys.executable, str(ROOT / "tools/replay_csv.py")]
-            one = subprocess.run(tool + [str(tmp / "all.csv"), "--audible-only"], capture_output=True, text=True, check=True).stdout
-            seg = subprocess.run(tool + [str(trip), "--audible-only"], capture_output=True, text=True, check=True).stdout
-            self.assertEqual(one, seg)
-            self.assertIn("LONG_GLANCE", one)
 
 
 if __name__ == "__main__":

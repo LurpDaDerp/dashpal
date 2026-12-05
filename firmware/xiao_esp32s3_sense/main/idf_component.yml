@@ -1,9 +1,4 @@
 dependencies:
   idf: ">=5.3"
-  # pinned to the versions the release image was built and host-verified with
-  espressif/esp-tflite-micro: "~1.4.0"
-  espressif/esp32-camera: "~2.1.7"
-  # power-loss-safe file system on the on-board flash (config, profiles, trip logs, event clips)
+  # power-loss-safe file system on the on-board flash (config, trip logs)
   joltwallet/littlefs: "~1.22.3"
-  # the viewer stream's JPEG encoder (ESP32-S3 SIMD: ~3x faster than esp32-camera's fmt2jpg)
-  espressif/esp_new_jpeg: "~1.0.2"

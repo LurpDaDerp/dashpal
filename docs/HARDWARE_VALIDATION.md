@@ -1,5 +1,7 @@
 # DashPal hardware validation
 
+DashPal 4.0 note: the Bluetooth, pairing, phone and buzzer checks below still apply to the XIAO (the Bluetooth link is unchanged). The camera, frame-rate, temperature and current sections were written for firmware 3.x, where the XIAO ran the camera and the models; on 4.0 those measurements belong to the bring-up of both boards (`docs/rewrite/ARCHITECTURE.md` sections 4 and 10). Documents named below that went with the old pipeline (`docs/DESIGN.md`, `docs/COMPACT_PIPELINE.md`) are in the git history.
+
 The board-and-phone measurements that the host tests cannot make: pairing and reconnects on iOS and
 Android, the pairing gate on real phones (the 10-s setup target, the Home card's detection, the setup
 claim and hold, cancel and undo, one phone per window, the phone count, the 10-press recovery gesture), the alert confirm latency, the no-face alert gated by the phone's speed, whether the four DashPal tones can be told apart by ear,
@@ -9,7 +11,7 @@ commands, what to write down and what passes. Fill in the result tables in this 
 numbers into the documents listed in [Recording the results](#recording-the-results).
 
 Everything the link logic does is already tested on the host (`tests/test_ble_link.py`,
-`tests/test_ble_sim.py`, `tests/test_ble_proto.py`, `tests/test_ble_gatt_claim.py`, and the RoadWise `npm run e2e:dashpal` against
+`tests/test_ble_sim.py`, `tests/test_ble_proto.py`, `tests/test_ble_gatt_auth.py`, and the RoadWise `npm run e2e:dashpal` against
 `firmware/host/ble_sim.c`). The host tests cannot show radio timing, the phone operating systems'
 Bluetooth behaviour, real RAM, the real frame rate, heat or sound in a car.
 
@@ -26,12 +28,11 @@ Every alert in this checklist is provoked at a desk or in a parked car with the 
 | phones | one iPhone and one Android phone, each with a RoadWise development build (EAS dev client) from the `V2` branch |
 | other | a stopwatch (or the phone's screen recording), a USB power meter (USB-A or USB-C inline, 10 mA resolution or better), a metal box that blocks radio (a biscuit tin with a lid, or an **unplugged** microwave oven), a thermometer for the room or cabin |
 
-1. Build and flash (WSL; see `firmware/xiao_esp32s3_sense/README.md` section 11):
+1. Build and flash (WSL; see `firmware/xiao_esp32s3_sense/README.md`, "Build, release and flash"; on 4.0 flash the vision board first as `docs/BRINGUP.md` section 2 describes):
    ```
    . ~/esp/esp-idf/export.sh
    cd firmware/xiao_esp32s3_sense
    idf.py -B build build
-   python ../../tools/build_models_partition.py
    python ../../tools/release_firmware.py
    ```
    For a first bring-up flash the merged image (`./flash.sh <port>` or `flash.bat`). It clears NVS

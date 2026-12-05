@@ -25,9 +25,10 @@ typedef struct {
     uint16_t f0_hz, f1_hz, ms;
 } tone_note_t;
 
-/* The frequencies a sound may use (the LEDC timer is set up for this range). */
-#define BUZZER_TONE_MIN_HZ 800u
-#define BUZZER_TONE_MAX_HZ 4200u
+/* The frequencies a sound may use: 2.0-4.0 kHz, the hardware spec (docs/rewrite/ARCHITECTURE.md section 9); the LEDC timer
+ * is set up for this range. */
+#define BUZZER_TONE_MIN_HZ 2000u
+#define BUZZER_TONE_MAX_HZ 4000u
 
 /* The tier-2 typed warnings (looking away, drowsy, no face, unsafe behaviour) step up in pitch
  * every BUZZER_WARNING_STEP_MS while they last (3 levels; their rhythm is unchanged); the tier-3

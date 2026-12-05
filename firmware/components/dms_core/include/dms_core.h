@@ -1,10 +1,7 @@
-/* dms-core: the driver-monitoring decision engine in portable C99 - the twin of dms/engine.py.
- *
- * One dms_input_t (per-frame features + vehicle context) in, one dms_output_t (state, events,
- * what to sound) out; it never sees pixels.  Every threshold is a field of dms_config_t
- * (dms_config_gen.h, generated from dms/config.py; override at run time with dms_config_set).
- * tests/test_c_core_parity.py replays the same feature streams through this engine and the
- * Python reference and requires the same events at the same frames.
+/* dms-core 3.x types, kept by firmware 4.0 (README.md): the 3.x engine that implemented this API went with the old
+ * pipeline. The XIAO glue (main/app_engine_dms.c) fills dms_output_t from the 4.0 engine (firmware/components/dms_engine)
+ * for the paths that still read it: the sound choice (alert_sounds.c), the frozen ble_link_make_event and the trip log.
+ * dms_config_t (dms_config_gen.h) carries the 3.x settings; config.json still loads into it.
  *
  * Conventions: angles in degrees; camera frame +x image right, +y down; gaze / head yaw + =
  * toward image right, pitch + = up; driver-relative yaw is POSITIVE TOWARD THE PASSENGER.

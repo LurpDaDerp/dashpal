@@ -1,6 +1,6 @@
 """The camera's re-aim flag on the board (main/aim_flag.c, main/main.cpp, main/ble_gatt.c; spec "Re-aim"): set when the
 engine's aim watch turns 2 (CAMERA_AIM), cleared when it turns 1 or when an aiming stream that was on stops, never
-moved by a frame the engine does not monitor (HIL, replay, camcheck), kept in NVS across power cycles (written only on a
+moved by engine output that is not monitored (booting, paused), kept in NVS across power cycles (written only on a
 change) and sent as STATUS bit 7.  A paired phone's re-aim stream starts with the camera-view sound; any stream's stop
 recalibrates.  The state machine runs on the host; the wiring is pinned in the source."""
 
@@ -88,13 +88,17 @@ class StateMachine(unittest.TestCase):
 class Wiring(unittest.TestCase):
     def test_the_engine_task_updates_it_from_monitored_frames_only(self):
         src = strip_comments((MAIN / "main.cpp").read_text(encoding="utf-8"))
-        fin = body(src, "static void finish_frame(")
+        fin = body(src, "static void finish_output(")
         self.assertRegex(fin, r"const int view_ended = ble_gatt_take_view_ended\(\);")
-        self.assertRegex(fin, r"aim_flag_update\(&s_aim, monitoring \? out\.aim_state : -1, view_ended\)")
+        # the aim watch's edges only while the camera path works (a model or NPU fault is no camera to re-aim; audit)
+        self.assertRegex(fin, r"const bool aim_watched = monitoring && !st\.camera_err && !st\.mismatch && !st\.stall;")
+        self.assertRegex(fin, r"aim_flag_update\(&s_aim, aim_watched \? out\.aim_state : -1, view_ended\)")
+        self.assertIn("const bool monitoring = st.hello_seen && !st.overheated && !view_on;", fin)
         self.assertLess(fin.index("ble_gatt_take_view_ended("), fin.index("aim_flag_update("))
         self.assertRegex(fin, r"if \(aim_flag_update\([^;]*\)\) aim_flag_store\(s_aim\.needed\);")   # NVS on a change only
         self.assertRegex(fin, r"s_aim\.needed \? BLE_SF_REAIM : 0")                              # STATUS bit 7
-        self.assertLess(fin.index("dms_core_step("), fin.index("aim_flag_update("))
+        task = body(src, "static void engine_task(")
+        self.assertLess(task.index("app_engine_frame("), task.index("finish_output(&s_eo, true"))   # after the engine step
         self.assertLess(fin.index("aim_flag_update("), fin.index("ble_gatt_set_device("))
         boot = body(src, "extern \"C\" void app_main(")
         self.assertLess(boot.index("nvs_flash_init()"), boot.index("aim_flag_load()"))
@@ -109,15 +113,16 @@ class Wiring(unittest.TestCase):
         start = boot.index("ble_gatt_start(")
         self.assertLess(boot.index("aim_flag_load()"), start)
         self.assertLess(start, boot.index("ble_state_paused(BLE_STATE_BOOTING)"))
-        self.assertLess(boot.index("ble_state_paused(BLE_STATE_BOOTING)"), boot.index("xTaskCreateStaticPinnedToCore(pipeline_task"))
+        self.assertLess(boot.index("ble_state_paused(BLE_STATE_BOOTING)"), boot.index("xTaskCreateStaticPinnedToCore(engine_task"))
         self.assertNotRegex(src, r"ble_gatt_set_device\(\w+, 0, ")                # no STATUS path with the flags zeroed
 
     def test_a_stream_stop_recalibrates_in_the_engine_task(self):
         """The stop's recalibration runs where the flag is cleared (never lost to a full command queue)."""
         src = strip_comments((MAIN / "main.cpp").read_text(encoding="utf-8"))
-        fin = body(src, "static void finish_frame(")
-        self.assertRegex(fin, r"if \(view_ended\) \{\s*dms_core_force_recalibration\(s_core, t\);")
-        self.assertLess(fin.index("dms_core_step("), fin.index("if (view_ended)"))
+        fin = body(src, "static void finish_output(")
+        self.assertRegex(fin, r"if \(view_ended\) \{\s*app_engine_recalibrate\(t\);")
+        task = body(src, "static void engine_task(")
+        self.assertIn("finish_output(", task)   # the engine task itself
 
     def test_the_flag_lives_in_nvs(self):
         src = strip_comments((MAIN / "main.cpp").read_text(encoding="utf-8"))

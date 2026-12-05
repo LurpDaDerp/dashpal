@@ -1,11 +1,11 @@
-/* Power / thermal.  Brownout detection stays enabled (sdkconfig, level 7 ~2.44 V, reset on trip):
- * cranking the engine can sag a 12 V-to-5 V adapter, and a clean reset beats running on a sagging
- * rail.  Nothing needs saving at that moment: the storage writer fsyncs the event log within 1 s
- * and the other logs at least every 10 s (or once 8 KB is pending; storage.c, trip_log.c), and
- * summary.json is rewritten every minute, so a brownout or a pulled plug loses at most ~1 s of
- * events, ~10 s of feature lines, the last minute's summary update and the open clip's last
- * second.  The board never sleeps on its own: only the "sleep" command reaches power_deep_sleep.
- * No additional power hardware is required. */
+/* Power / thermal.  Brownout detection stays enabled (sdkconfig, level 3: reset below about 2.98 V): the in-package
+ * octal PSRAM and the 3.3 V flash need VDD3P3_RTC above 3.0 V (Espressif ESP32-S3 schematic checklist), so a cold-crank
+ * sag below that resets the XIAO instead of letting it run out of spec.  Nothing needs saving at that moment: the storage
+ * writer fsyncs the event log within 1 s and the other logs at least every 10 s (or once 8 KB is pending; storage.c,
+ * trip_log.c), and summary.json is rewritten every minute, so a brownout or a pulled plug loses at most ~1 s of events,
+ * ~10 s of log lines and the last minute's summary update.  The XIAO's own temperature is read for "stats" only: only
+ * the vision board's temperature pauses monitoring (we2_link.c).  The board never sleeps on its own: only the "sleep"
+ * command reaches power_deep_sleep.  No additional power hardware is required. */
 #include "power.h"
 
 #include <math.h>
@@ -25,7 +25,6 @@ static const char *TAG = "power";
 static temperature_sensor_handle_t s_tsens = NULL;
 static float s_temp_c = NAN;
 static int64_t s_temp_us = 0;
-static bool s_overheated = false;
 
 const char *power_reset_reason_str(void)
 {
@@ -65,16 +64,16 @@ bool power_woke_from_sleep(void) { return esp_reset_reason() == ESP_RST_DEEPSLEE
 void power_init(void)
 {
     if (power_was_brownout())
-        ESP_LOGW(TAG, "reset reason: BROWNOUT (supply sagged below ~2.44 V: engine cranking or a weak 12 V adapter)");
+        ESP_LOGW(TAG, "reset reason: BROWNOUT (supply sagged below ~2.98 V: engine cranking or a weak 12 V adapter)");
     else if (power_woke_from_sleep())
         ESP_LOGI(TAG, "reset reason: deep-sleep wake (%s)", power_wakeup_cause_str());
     else
         ESP_LOGI(TAG, "reset reason: %s", power_reset_reason_str());
     /* hold released: the outputs parked for sleep become ordinary GPIOs again */
     gpio_deep_sleep_hold_dis();
-    temperature_sensor_config_t cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);   /* the range that matters for overheating */
+    temperature_sensor_config_t cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);   /* the cabin range ("stats") */
     if (temperature_sensor_install(&cfg, &s_tsens) != ESP_OK || temperature_sensor_enable(s_tsens) != ESP_OK) {
-        ESP_LOGW(TAG, "internal temperature sensor unavailable: overheat protection off");
+        ESP_LOGW(TAG, "internal temperature sensor unavailable: \"stats\" shows no XIAO temperature (the vision board's temperature still pauses monitoring)");
         s_tsens = NULL;
     }
 }
@@ -88,20 +87,6 @@ float power_temperature_c(void)
     if (temperature_sensor_get_celsius(s_tsens, &c) == ESP_OK) s_temp_c = c;
     s_temp_us = now;
     return s_temp_c;
-}
-
-bool power_overheated(float trip_c, float clear_c)
-{
-    float c = power_temperature_c();
-    if (isnan(c)) return s_overheated;
-    if (!s_overheated && c >= trip_c) {
-        s_overheated = true;
-        ESP_LOGW(TAG, "chip at %.1f C (>= %.0f): OVERHEATED", c, trip_c);
-    } else if (s_overheated && c < clear_c) {
-        s_overheated = false;
-        ESP_LOGI(TAG, "chip at %.1f C (< %.0f): temperature normal", c, clear_c);
-    }
-    return s_overheated;
 }
 
 void power_deep_sleep(int wake_button_gpio)

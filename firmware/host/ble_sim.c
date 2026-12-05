@@ -274,6 +274,13 @@ static void sound(const ble_once_t *once, int n)
 
 static int conn_ok(long c) { return c >= 0 && c < MAX_CONN; }
 
+#ifdef BLE_SIM_EXT
+/* an extension compiled into the same file (firmware/host/xiao_sim/xiao_sim_ble.c: the XIAO app around this link):
+ * init after the link is up (non-zero = exit 2), and every input line first (-1 = not its command) */
+static int ble_sim_ext_init(int argc, char **argv);
+static int ble_sim_ext_line(char *line);
+#endif
+
 static int handle(char *line)
 {
     char cmd[16] = "";
@@ -516,9 +523,21 @@ int main(int argc, char **argv)
         if (ble_auth_load(A, blob, blob_n + 4) != 0) { fprintf(stderr, "--phone: unreadable records\n"); return 2; }
     }
     flush_tx();
+#ifdef BLE_SIM_EXT
+    if (ble_sim_ext_init(argc, argv)) return 2;
+#endif
     char line[1200];
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\r\n")] = 0;
+#ifdef BLE_SIM_EXT
+        const int r = ble_sim_ext_line(line);
+        if (r > 0) break;
+        if (r == 0) {
+            flush_tx();
+            fflush(stdout);
+            continue;
+        }
+#endif
         if (handle(line)) break;
         fflush(stdout);
     }
