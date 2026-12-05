@@ -59,10 +59,10 @@
     "evidence": "tools/models/gaze/results/a3/v8.json, v8_refs.json, v8_diag.json"
    },
    "V9_amendment_7": {
-    "status": "running; amendment 7 committed before the fit; added to this log at the start of its run (V8 had not been logged here; both logged now)",
+    "status": "run; does not ship: fails both front-end tests and the section-11 qualify on LBW; amendment 7 committed before the fit; added to this log at the start of its run (V8 had not been logged here; both logged now)",
     "protocol": "PROTOCOL section 16",
     "note": "one V9, no V10",
-    "evidence": "tools/models/gaze/results/a3/v9.json, v9_refs.json, v9_diag.json (when run)"
+    "evidence": "tools/models/gaze/results/a3/v9.json, v9_refs.json, v9_diag.json"
    }
   }
  }
