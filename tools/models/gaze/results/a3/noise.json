@@ -1,0 +1,69 @@
+{
+ "what": "Face-size residuals (re-detection at IOD L px against native-scale float landmarks), LBW tune + MPIIFaceGaze open",
+ "label": "host float",
+ "levels": [
+  45,
+  60,
+  90,
+  120
+ ],
+ "source": "build_models/gaze/sweep (PROTOCOL 10.5 caches)",
+ "summary": {
+  "lbw_iod45": {
+   "rows": 32428,
+   "dF_rms": 0.035476118326187134,
+   "dF_rms_eye_tokens": 0.026914814487099648,
+   "dH_deg_median": 3.377190113067627,
+   "dH_deg_p90": 6.697420597076416
+  },
+  "lbw_iod60": {
+   "rows": 34677,
+   "dF_rms": 0.017964623868465424,
+   "dF_rms_eye_tokens": 0.011464789509773254,
+   "dH_deg_median": 3.0186960697174072,
+   "dH_deg_p90": 6.1567511558532715
+  },
+  "lbw_iod90": {
+   "rows": 35994,
+   "dF_rms": 0.011959820985794067,
+   "dF_rms_eye_tokens": 0.007986997254192829,
+   "dH_deg_median": 3.0862913131713867,
+   "dH_deg_p90": 6.364011287689209
+  },
+  "lbw_iod120": {
+   "rows": 36191,
+   "dF_rms": 0.011735470034182072,
+   "dF_rms_eye_tokens": 0.007776556070894003,
+   "dH_deg_median": 3.092754602432251,
+   "dH_deg_p90": 6.638556957244873
+  },
+  "mpiifacegaze_iod45": {
+   "rows": 4511,
+   "dF_rms": 0.03644702583551407,
+   "dF_rms_eye_tokens": 0.028323033824563026,
+   "dH_deg_median": 5.862271308898926,
+   "dH_deg_p90": 12.69505500793457
+  },
+  "mpiifacegaze_iod60": {
+   "rows": 10471,
+   "dF_rms": 0.013861666433513165,
+   "dF_rms_eye_tokens": 0.009914739988744259,
+   "dH_deg_median": 5.3968095779418945,
+   "dH_deg_p90": 11.318840026855469
+  },
+  "mpiifacegaze_iod90": {
+   "rows": 10848,
+   "dF_rms": 0.007865727879106998,
+   "dF_rms_eye_tokens": 0.00493994215503335,
+   "dH_deg_median": 5.45186710357666,
+   "dH_deg_p90": 11.257001876831055
+  },
+  "mpiifacegaze_iod120": {
+   "rows": 10860,
+   "dF_rms": 0.007137245032936335,
+   "dF_rms_eye_tokens": 0.004457866307348013,
+   "dH_deg_median": 5.480905055999756,
+   "dH_deg_p90": 11.305121421813965
+  }
+ }
+}
