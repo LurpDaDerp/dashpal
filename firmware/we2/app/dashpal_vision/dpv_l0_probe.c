@@ -310,6 +310,9 @@ static int cand_run(uint32_t ci, int cfg, dpv_net_t *nets, uint8_t *arena, uint3
         return 0;
     }
     cand_mark(run + 1u);   /* from the first copy on: a reset anywhere in this run is seen by the next boot */
+    /* TFLM gets only the arena below the copies: with the whole arena, something it writes while the parts load landed on
+     * the top-of-arena copy (small little-endian integers, at a fixed place whatever the plan; board, 5786aec) */
+    dpv_tflm_set_arena(arena, low);
     {
         uint32_t top = copy_top;
         for (k = 2; k >= 0; --k) {
@@ -336,18 +339,23 @@ static int cand_run(uint32_t ci, int cfg, dpv_net_t *nets, uint8_t *arena, uint3
             goto out;
         }
         if (dpv_tflm_arena_used(slot[k]) > used) used = dpv_tflm_arena_used(slot[k]);
+        {   /* which part's load (AllocateTensors) changed a copy first: changed_at=load_a / load_b / load_h */
+            static const char *const k_load[3] = {"load_a", "load_b", "load_h"};
+            (void)copies_changed(p, where, addr, ck, k_load[k]);
+        }
     }
     /* every range in this run, so an overlap is visible rather than assumed: the tensor arena the three parts share (from
      * its start: TFLM plans each part from there; used counts the part's persistent bytes too, which live in pers), the
      * persistent buffers and the copies */
     xprintf("l0 map model=%s cfg=%s arena=0x%08lx-0x%08lx used=0x%08lx-0x%08lx free_top=0x%08lx pers=0x%08lx-0x%08lx,"
-            "0x%08lx-0x%08lx,0x%08lx-0x%08lx\r\n",
-            c->name, k_cfg[cfg], (unsigned long)(uintptr_t)arena, (unsigned long)((uintptr_t)arena + arena_bytes),
+            "0x%08lx-0x%08lx,0x%08lx-0x%08lx used_abc=%lu,%lu,%lu\r\n",
+            c->name, k_cfg[cfg], (unsigned long)(uintptr_t)arena, (unsigned long)((uintptr_t)arena + low),
             (unsigned long)(uintptr_t)arena, (unsigned long)((uintptr_t)arena + used),
             (unsigned long)((uintptr_t)arena + low), (unsigned long)(uintptr_t)pers[0],
             (unsigned long)((uintptr_t)pers[0] + pers_bytes[0]), (unsigned long)(uintptr_t)pers[1],
             (unsigned long)((uintptr_t)pers[1] + pers_bytes[1]), (unsigned long)(uintptr_t)pers[2],
-            (unsigned long)((uintptr_t)pers[2] + pers_bytes[2]));
+            (unsigned long)((uintptr_t)pers[2] + pers_bytes[2]), (unsigned long)dpv_tflm_arena_used(slot[0]),
+            (unsigned long)dpv_tflm_arena_used(slot[1]), (unsigned long)dpv_tflm_arena_used(slot[2]));
     for (k = 0; k < 3; ++k)
         xprintf("l0 map model=%s cfg=%s part=%s where=%s range=0x%08lx-0x%08lx\r\n", c->name, k_cfg[cfg], part_key[k],
                 where_name[where[k]], (unsigned long)addr[k], (unsigned long)(addr[k] + p[k]->bytes));
@@ -441,6 +449,7 @@ report:
             k_cfg[cfg], where_name[where[0]], where_name[where[1]], where_name[where[2]], (unsigned long)sa.med,
             (unsigned long)sb.med, (unsigned long)sh.med, (unsigned long)used);
 out:
+    dpv_tflm_set_arena(arena, arena_bytes);   /* the whole arena again (the shipped models are reloaded with it) */
     cand_mark(0u);
     return changed;
 }
