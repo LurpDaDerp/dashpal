@@ -29,6 +29,11 @@
 #include "gaze_runner.h"
 #include "mpgraph.h"
 
+#ifndef DPV_CROP_PROF
+#define DPV_CROP_PROF 0   /* 1: crop profile per warp kind in the stage stats and a "crp" line after "tim" (needs MPG_WARP_STATS) */
+#endif
+enum { DPV_CRP_LMK = 4, DPV_CRP_KINDS = 5 };   /* DPV_WIN_FULL, _FACE, _TILE, _LAST detector letterboxes, then the landmark crop */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -93,6 +98,11 @@ typedef struct {
     uint32_t sum_us[DPV_ST_COUNT], max_us[DPV_ST_COUNT], n[DPV_ST_COUNT];
     uint32_t frames, gaze_ran;
     uint32_t det_runs[4];    /* detector Invokes per window kind (DPV_WIN_FULL, _FACE, _TILE, _LAST; track T11) */
+#if DPV_CROP_PROF
+    uint32_t crp_n[DPV_CRP_KINDS], crp_us[DPV_CRP_KINDS], crp_vec[DPV_CRP_KINDS], crp_fill[DPV_CRP_KINDS],
+        crp_scal[DPV_CRP_KINDS], crp_bord[DPV_CRP_KINDS];
+    uint32_t crp_fr_n, crp_fr_us;   /* the rest of the crop stage: face luma, frame_reads, staging memmove */
+#endif
 } dpv_stage_stats_t;
 void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us);
 

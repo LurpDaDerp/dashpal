@@ -232,6 +232,20 @@ static uint32_t now(const dpv_pipe_t *p)
     return p->now_us ? p->now_us(p->ctx) : 0u;
 }
 
+#if DPV_CROP_PROF
+/* one warp of kind k (DPV_WIN_* or DPV_CRP_LMK): its time and the pixel paths it took (counters before: a) */
+static void crp_add(dpv_stage_stats_t *s, int k, const mpg_warp_stats_t *a, uint32_t us)
+{
+    const mpg_warp_stats_t *b = &mpg_warp_stats;
+    s->crp_n[k]++;
+    s->crp_us[k] += us;
+    s->crp_vec[k] += b->px_vec - a->px_vec;
+    s->crp_fill[k] += b->px_fill - a->px_fill;
+    s->crp_scal[k] += b->px_scalar - a->px_scalar;
+    s->crp_bord[k] += b->px_border - a->px_border;
+}
+#endif
+
 /* Detector on img (its orient_k), on the whole frame (win = NULL, letterbox) or on a square window (track T11, dpv_acq.h):
  * writes projected, image-normalised detections to p->proj; returns their number (>= 0) or -1 if the network failed.
  * *best gets the highest score. The letterbox time is added to *t_crop, the Invoke to *t_det. kind (DPV_WIN_*) is counted. */
@@ -248,10 +262,16 @@ static int run_detector(dpv_pipe_t *p, const mpg_image_t *img, const mpg_roi_t *
     mpg_image_virtual_size(img, &vw, &vh);
     p->acq.runs[kind & 3]++;
     p->st.det_runs[kind & 3]++;
+#if DPV_CROP_PROF
+    const mpg_warp_stats_t ws = mpg_warp_stats;
+#endif
     t0 = now(p);
     wrc = detector_input(p, img, ti, win, &lb);
     t1 = now(p);
     *t_crop += t1 - t0;
+#if DPV_CROP_PROF
+    crp_add(&p->st, kind & 3, &ws, t1 - t0);
+#endif
     if (wrc != MPG_OK) return -1;
     if (n->invoke(n) != 0) {
         p->npu_errors++;
@@ -318,6 +338,7 @@ static void frame_defaults(dp_frame_t *o)
     o->eye_px[0] = o->eye_px[1] = nanv;
     o->iod_px = o->mar = o->presence = o->det_score = nanv;
 }
+
 
 void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us)
 {
@@ -504,17 +525,28 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
             const dpv_tensor_t *ti = &n->in[0];
             const mpg_roi_t roi = p->tr.roi;
             int inv;
+#if DPV_CROP_PROF
+            const mpg_warp_stats_t ws = mpg_warp_stats;
+#endif
             t0 = now(p);
             /* with a staging buffer (a16w8 build: the camera frame shares SRAM with the arena) the crop goes there first and
              * is moved into the input tensor once the frame is no longer needed */
             mpg_warp_landmark_input(&img, &roi, p->interp, ti->type == DPV_T_I8 ? ti->scale : 0.0f, ti->zero_point,
                                     p->lmk_stage ? p->lmk_stage : ti->data);
+#if DPV_CROP_PROF
+            const uint32_t t_w = now(p);
+            crp_add(&p->st, DPV_CRP_LMK, &ws, t_w - t0);
+#endif
             /* face luma over the central part of the ROI (the ROI is 1.5 x the face, so +-w/3 is about the face box) */
             face_luma = mpg_luma_mean(&img, roi.cx - roi.w / 3.0f, roi.cy - roi.h / 3.0f, roi.cx + roi.w / 3.0f,
                                       roi.cy + roi.h / 3.0f, 4);
             frame_reads(p, &img, f, view, out, vw, vh);
             if (p->lmk_stage) memmove(ti->data, p->lmk_stage, ti->bytes);
             t_crop += now(p) - t0;
+#if DPV_CROP_PROF
+            p->st.crp_fr_n++;
+            p->st.crp_fr_us += now(p) - t_w;
+#endif
             /* the camera frame is dead from here on */
             if (p->release_before_lmk) {   /* own frame buffer: the next capture overlaps the landmark model */
                 if (p->release_frame) p->release_frame(p->ctx);
@@ -620,6 +652,10 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
         t0 = now(p);
         frame_reads(p, &img, f, view, out, vw, vh);
         t_crop += now(p) - t0;
+#if DPV_CROP_PROF
+        p->st.crp_fr_n++;
+        p->st.crp_fr_us += now(p) - t0;
+#endif
         if (p->release_frame) p->release_frame(p->ctx);
     }
     if (det_ran) dpv_stage_add(&p->st, DPV_ST_DET, t_det);

@@ -469,6 +469,21 @@ int app_main(void)
     memset(g_aim + DPV_AIM_SRC_BYTES, 128, DPV_AIM_SRC_BYTES / 2u);   /* neutral chroma for the TPG (dpv_cam.h) */
     mem.aim_src = g_aim;
     mem.jpeg = g_jpeg;
+#if DPV_CROP_PROF
+    {   /* crop profile build: is the D-cache on, and how does the MPU map the code, the arena (SRAM0/1) and SRAM2? */
+        uint32_t i, nreg = (MPU->TYPE >> MPU_TYPE_DREGION_Pos) & 0xFFu;
+        xprintf("crp boot ccr=0x%08lx dc=%d ic=%d mpu_ctrl=0x%08lx regions=%lu mair0=0x%08lx mair1=0x%08lx arena=0x%08lx\r\n",
+                (unsigned long)SCB->CCR, (SCB->CCR & SCB_CCR_DC_Msk) != 0u, (SCB->CCR & SCB_CCR_IC_Msk) != 0u,
+                (unsigned long)MPU->CTRL, (unsigned long)nreg, (unsigned long)MPU->MAIR0, (unsigned long)MPU->MAIR1,
+                (unsigned long)(uintptr_t)s_arena);
+        for (i = 0; i < nreg && i < 16u; ++i) {
+            MPU->RNR = i;
+            if (MPU->RLAR & 1u)
+                xprintf("crp mpu r=%lu rbar=0x%08lx rlar=0x%08lx\r\n", (unsigned long)i, (unsigned long)MPU->RBAR,
+                        (unsigned long)MPU->RLAR);
+        }
+    }
+#endif
     xprintf("landmark variant %s; SRAM plan %lu of %lu B\r\n", DPV_LMK_VARIANT_NAME, (unsigned long)DPV_SRAM_TOTAL_BYTES,
             (unsigned long)DPV_SRAM_REGION_BYTES);
 

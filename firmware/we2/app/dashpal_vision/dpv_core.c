@@ -289,6 +289,28 @@ static void send_timing(dpv_core_t *c, uint32_t t)
     memset(&c->pipe->st, 0, sizeof(c->pipe->st));
     c->t_last_log_ms = 0;   /* the timing line is never dropped by the LOG rate limit */
     dpv_core_log(c, line);
+#if DPV_CROP_PROF
+    {   /* per warp kind: calls / mean us / mean pixels by path (Helium, fill, scalar, of which float border) */
+        static const char *const kn[DPV_CRP_KINDS] = {"full", "face", "tile", "last", "lmk"};
+        const dpv_stage_stats_t *s = &c->last_timing;
+        int k, n = 0, half;
+        for (half = 0; half < 2; ++half) {
+            n = snprintf(line, sizeof(line), "crp%d", half);
+            for (k = half ? 3 : 0; k < (half ? DPV_CRP_KINDS : 3) && n > 0 && n < (int)sizeof(line); ++k) {
+                const uint32_t m = s->crp_n[k] ? s->crp_n[k] : 1u;
+                n += snprintf(line + n, sizeof(line) - (size_t)n, " %s=%lu/%lu/%lu/%lu/%lu/%lu", kn[k], (unsigned long)s->crp_n[k],
+                              (unsigned long)(s->crp_us[k] / m), (unsigned long)(s->crp_vec[k] / m),
+                              (unsigned long)(s->crp_fill[k] / m), (unsigned long)(s->crp_scal[k] / m),
+                              (unsigned long)(s->crp_bord[k] / m));
+            }
+            if (half && n > 0 && n < (int)sizeof(line))
+                n += snprintf(line + n, sizeof(line) - (size_t)n, " fr=%lu/%lu", (unsigned long)s->crp_fr_n,
+                              (unsigned long)(s->crp_fr_n ? s->crp_fr_us / s->crp_fr_n : 0u));
+            c->t_last_log_ms = 0;
+            dpv_core_log(c, line);
+        }
+    }
+#endif
     (void)t;
 }
 

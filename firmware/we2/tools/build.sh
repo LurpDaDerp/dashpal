@@ -18,6 +18,9 @@
 #                    shipped build/output.img is never overwritten.
 #   DPV_L0_CAND=1    the L0 probe build plus the landmark student candidate timing (dpv_l0_cand.h from
 #                    tools/we2/l2_candidates.py plan): implies DPV_L0_PROBE=1, products dashpal_vision_l0c.elf / output_l0c.img.
+#   DPV_CROP_PROF=1  crop profile (track L, item 3): -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1, a "crp boot" line (cache and MPU
+#                    state) and two "crp" lines after each "tim" line; products tagged _cp.
+#   DPV_FAST_CROP=1  the exact letterbox fill on the Helium warp path (-DMPG_WARP_FILL=1, bit-identical output); tag _fc.
 #   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
 #   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
@@ -51,6 +54,16 @@ PY="$ROOT/.venv/bin/python"
 DO_IMAGE=1
 KEEP=0
 TAG="${DPV_OUT_TAG:-}"
+OPT_TAG=""
+if [ "${DPV_FAST_CROP:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DMPG_WARP_FILL=1"
+  OPT_TAG="${OPT_TAG}_fc"
+fi
+if [ "${DPV_CROP_PROF:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1"
+  OPT_TAG="${OPT_TAG}_cp"
+fi
+[ -n "$TAG" ] || TAG="$OPT_TAG"
 if [ "${DPV_L0_CAND:-0}" = 1 ]; then
   DPV_L0_PROBE=1
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_CAND=1"

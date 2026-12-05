@@ -27,9 +27,10 @@ import mpgraph_ref as R  # noqa: E402
 W, H = 640, 480
 
 
-@pytest.fixture(scope="module")
-def libs():
-    return M.load_variant(""), M.load_variant("mve")
+@pytest.fixture(scope="module", params=["mve", "mvefill"])
+def libs(request):
+    """scalar library, and the Helium path (host shim) without and with the letterbox fill (MPG_WARP_FILL=1)"""
+    return M.load_variant(""), M.load_variant(request.param)
 
 
 def _frames():
@@ -100,3 +101,30 @@ def test_mve_detector_and_landmark_inputs(libs):
         assert Ls.mpg_warp_landmark_input(C.byref(img), C.byref(r), M.INTERP_CV8U, 1 / 255.0, -128, la.ctypes.data) == 0
         assert Lv.mpg_warp_landmark_input(C.byref(img), C.byref(r), M.INTERP_CV8U, 1 / 255.0, -128, lb2.ctypes.data) == 0
         assert np.array_equal(la, lb2)
+
+
+class Stats(C.Structure):
+    _fields_ = [("calls", C.c_uint32), ("px_vec", C.c_uint32), ("px_fill", C.c_uint32), ("px_scalar", C.c_uint32),
+                ("px_border", C.c_uint32)]
+
+
+def test_fill_covers_the_letterbox_and_counts_every_pixel():
+    """DPV_FAST_CROP: the full-frame detector letterbox (640 x 480 -> 128 x 128, zero border) has 16 empty rows top and
+    bottom; the fill takes them, every pixel is counted once, and the output equals the scalar library's."""
+    Ls, Lf = M.load_variant(""), M.load_variant("mvefill")
+    st = Stats.in_dll(Lf, "mpg_warp_stats")
+    name, Y, U, V = _frames()[0]
+    img = _img("i420", Y, U, V, 0, M.YUV_FULL)
+    for L in (Ls, Lf):
+        L.mpg_warp_detector_input.argtypes = [C.POINTER(M.Image), C.c_int, C.c_float, C.c_int32, C.c_void_p, C.POINTER(M.Roi)]
+    a, b = np.zeros((128, 128, 3), np.int8), np.zeros((128, 128, 3), np.int8)
+    lb = M.Roi()
+    C.memset(C.byref(st), 0, C.sizeof(st))
+    assert Ls.mpg_warp_detector_input(C.byref(img), M.INTERP_CV8U, 1 / 127.5, 0, a.ctypes.data, C.byref(lb)) == 0
+    assert Lf.mpg_warp_detector_input(C.byref(img), M.INTERP_CV8U, 1 / 127.5, 0, b.ctypes.data, C.byref(lb)) == 0
+    assert np.array_equal(a, b)
+    assert st.calls == 1
+    assert st.px_vec + st.px_fill + st.px_scalar == 128 * 128
+    assert st.px_fill >= 2 * 15 * 128          # the empty bands (all but the edge row of each)
+    assert st.px_border <= st.px_scalar <= 4 * 128 + 8 * 128
+    print(f"letterbox: vec {st.px_vec} fill {st.px_fill} scalar {st.px_scalar} (border {st.px_border})")

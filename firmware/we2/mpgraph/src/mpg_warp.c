@@ -6,6 +6,21 @@
 #include "mpg_internal.h"
 #include "mpg_mve.h"
 
+#if defined(MPG_WARP_STATS) && MPG_WARP_STATS
+mpg_warp_stats_t mpg_warp_stats;
+#define WSTAT(field, n) (mpg_warp_stats.field += (uint32_t)(n))
+#else
+#define WSTAT(field, n) ((void)0)
+#endif
+/* MPG_WARP_FILL=1: on the Helium path, a group of 4 tensor pixels whose 2 x 2 luma taps all lie outside the frame on the
+ * same side, with a zero border, is filled with the constant warp_px gives such a pixel (its float border branch with no
+ * tap inside: every channel stores 0, i.e. alpha * 0 + beta quantised), computed once per warp by the same store(). The
+ * output is bit-identical (tests/test_mpgraph_mve.py, variant "mvefill"); it only skips the per-pixel float work on the
+ * detector letterbox's empty rows and columns. */
+#ifndef MPG_WARP_FILL
+#define MPG_WARP_FILL 0
+#endif
+
 /* Float-only set-up by default: the HX6538 datasheet lists a half/single-precision FPU (note D), so no double-precision
  * instruction may reach the firmware until bring-up shows otherwise. MPG_NO_DOUBLE=0 restores OpenCV's double set-up. */
 #ifndef MPG_NO_DOUBLE
@@ -181,6 +196,9 @@ typedef struct {
     int64_t XU, YU;           /* CV modes: Q32.32 steps per tensor column */
     const float *lutf;        /* CV8U: output of an 8-bit value */
     const int8_t *lut8;
+    int fill_ok;              /* MPG_WARP_FILL: zero border, so a wholly outside pixel is the constant below */
+    int8_t fill8;
+    float fillf;
 } warp_ctx_t;
 
 static inline void put_lut3(const warp_ctx_t *c, void *out, int base, const int r[3])
@@ -206,6 +224,7 @@ static inline void warp_px(const warp_ctx_t *c, int u, int v, int64_t xr, int64_
     const mpg_warp_opts_t *o = c->o;
     const int u8 = c->u8;
     int x0, y0;
+    WSTAT(px_scalar, 1);
     float w00, w01, w10, w11;
     int iw00 = 0, iw01 = 0, iw10 = 0, iw11 = 0;
     if (o->interp == MPG_INTERP_FLOAT) {
@@ -307,6 +326,7 @@ static inline void warp_px(const warp_ctx_t *c, int u, int v, int64_t xr, int64_
         /* plane-wise YUV, float path (other interpolations, and border pixels): Y interpolated like a gray frame, U
          * and V bilinear on the chroma planes at the same point, one colour conversion per tensor pixel */
         float yv = 0.0f, sw = 0.0f;
+        WSTAT(px_border, 1);
         const float wts[4] = {u8 ? (float)iw00 * (1.0f / 32768.0f) : w00, u8 ? (float)iw01 * (1.0f / 32768.0f) : w01,
                               u8 ? (float)iw10 * (1.0f / 32768.0f) : w10, u8 ? (float)iw11 * (1.0f / 32768.0f) : w11};
         if (x0 >= 0 && y0 >= 0 && x0 + 1 < img->w && y0 + 1 < img->h) {
@@ -503,10 +523,33 @@ static int mve_yuv_row(const warp_ctx_t *c, int v, int64_t xr, int64_t yr, float
     const int32_t sxh = (int32_t)(sx >> 32), syh = (int32_t)(sy >> 32);
     const uint32x4_t vsxl = vdupq_n_u32(sxl), vsyl = vdupq_n_u32(syl);
     for (int u = 0; u < n4; u += 4) {
+#if MPG_WARP_FILL
+        if (c->fill_ok) {   /* all four pixels' taps outside on one side (x0 + 1 < 0, x0 >= w, likewise y) */
+            const int32x4_t x0 = vshrq_n_s32(XH, 5), y0 = vshrq_n_s32(YH, 5);
+            if (vmaxvq_s32(INT32_MIN, x0) < -1 || vminvq_s32(INT32_MAX, x0) >= c->img->w || vmaxvq_s32(INT32_MIN, y0) < -1 ||
+                vminvq_s32(INT32_MAX, y0) >= c->img->h) {
+                const int base = (v * c->ow + u) * 3;
+                if (c->o->out_type == MPG_OUT_INT8) {
+                    int8_t *q8 = (int8_t *)out + base;
+                    for (int k = 0; k < 12; ++k) q8[k] = c->fill8;
+                } else {
+                    float *qf = (float *)out + base;
+                    for (int k = 0; k < 12; ++k) qf[k] = c->fillf;
+                }
+                WSTAT(px_fill, 4);
+                goto next;
+            }
+        }
+#endif
         if (!mve_yuv_group4(c, XH, YH, OB, out)) {
             int64_t a = xr + c->XU * u, b = yr + c->YU * u;
             for (int k = 0; k < 4; ++k, a += c->XU, b += c->YU) warp_px(c, u + k, v, a, b, pv, qv, out);
+        } else {
+            WSTAT(px_vec, 4);
         }
+#if MPG_WARP_FILL
+    next:
+#endif
         XL = vaddq_u32(XL, vsxl);
         YL = vaddq_u32(YL, vsyl);
         const int32x4_t nxh = vaddq_n_s32(XH, sxh), nyh = vaddq_n_s32(YH, syh);
@@ -611,6 +654,17 @@ int mpg_warp(const mpg_image_t *img, const mpg_roi_t *roi, int ow, int oh, const
     cx.YU = YU;
     cx.lutf = lutf;
     cx.lut8 = lut8;
+    cx.fill_ok = 0;
+    cx.fill8 = 0;
+    cx.fillf = 0.0f;
+#if MPG_WARP_FILL
+    if (o->border == MPG_BORDER_ZERO) {   /* the value warp_px stores for a pixel with no tap inside the frame */
+        cx.fill_ok = 1;
+        if (o->out_type == MPG_OUT_INT8) store(o, &cx.fill8, 0, 0.0f);
+        else store(o, &cx.fillf, 0, 0.0f);
+    }
+#endif
+    WSTAT(calls, 1);
 #if MPG_HAVE_MVE
     const int vec = img->fmt == MPG_FMT_YUV420 && img->yuv_fast && u8;
 #endif

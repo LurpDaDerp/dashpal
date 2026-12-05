@@ -23,7 +23,8 @@ SO = BUILD / "libmpgraph.so"
 # MPG_LIB selects the build: "" = the default (float-only warp set-up, MPG_NO_DOUBLE=1, what the M55 runs), "dp" = OpenCV's
 # double-precision set-up (MPG_NO_DOUBLE=0), "mve" = the default plus the Helium warp path through the host MVE shim
 VARIANT = os.environ.get("MPG_LIB", "")
-VARIANTS = {"": ("host", "libmpgraph.so"), "dp": ("hostdp", "libmpgraph_dp.so"), "mve": ("hostmve", "libmpgraph_mve.so")}
+VARIANTS = {"": ("host", "libmpgraph.so"), "dp": ("hostdp", "libmpgraph_dp.so"), "mve": ("hostmve", "libmpgraph_mve.so"),
+            "mvefill": ("hostmvefill", "libmpgraph_mvefill.so")}
 if VARIANT not in VARIANTS:
     raise SystemExit(f"MPG_LIB must be one of {sorted(VARIANTS)}")
 SO = BUILD / VARIANTS[VARIANT][1]
@@ -119,7 +120,7 @@ def build(variant=None):
 
 
 def load_variant(variant):
-    """A second build in the same process (for direct comparisons): "", "dp" or "mve"."""
+    """A second build in the same process (for direct comparisons): "", "dp", "mve" or "mvefill"."""
     so = BUILD / VARIANTS[variant][1]
     if not so.exists() or so.stat().st_mtime < _newest_source_mtime():
         build(variant)

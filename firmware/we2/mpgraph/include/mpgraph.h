@@ -28,6 +28,19 @@ extern "C" {
 #define MPG_DET_KEYPOINTS 6
 #define MPG_DET_SIZE 128
 #define MPG_LMK_SIZE 256
+
+/* Crop profiling (built with MPG_WARP_STATS=1 only, the WE2's DPV_CROP_PROF build): tensor pixels by the path that made
+ * them, summed over every mpg_warp call since the counters were last cleared. Counting changes no output. */
+typedef struct {
+    uint32_t calls;
+    uint32_t px_vec;      /* Helium groups of 4 (mve_yuv_group4) */
+    uint32_t px_fill;     /* groups wholly outside a zero border, filled with the constant (MPG_WARP_FILL=1) */
+    uint32_t px_scalar;   /* warp_px, any branch */
+    uint32_t px_border;   /* of those: the float border branch of the plane-wise YUV path */
+} mpg_warp_stats_t;
+#if defined(MPG_WARP_STATS) && MPG_WARP_STATS
+extern mpg_warp_stats_t mpg_warp_stats;
+#endif
 #define MPG_NUM_LANDMARKS 478
 #define MPG_NUM_TOKENS 98
 #define MPG_TOKEN_FEATURES 4

@@ -17,8 +17,8 @@ ARMSIZE := /usr/bin/arm-none-eabi-size
 ARMAR := /usr/bin/arm-none-eabi-ar
 M55FLAGS := -mcpu=cortex-m55 -mfloat-abi=hard -mthumb -O2 -ffunction-sections -fdata-sections
 
-.PHONY: all host hostdp hostmve hostcheck m55 m55sp m55dp m55scalar size
-all: host hostdp hostmve hostcheck m55 m55sp m55dp m55scalar size
+.PHONY: all host hostdp hostmve hostmvefill hostcheck m55 m55sp m55dp m55scalar size
+all: host hostdp hostmve hostmvefill hostcheck m55 m55sp m55dp m55scalar size
 
 host: $(OUT)/libmpgraph.so
 $(OUT)/libmpgraph.so: $(SRCS) $(HDRS)
@@ -37,10 +37,17 @@ $(OUT)/libmpgraph_mve.so: $(SRCS) $(HDRS)
 	@mkdir -p $(OUT)
 	$(HOSTCC) $(WARN) -DMPG_MVE_SHIM=1 -O2 -fPIC -shared -o $@ $(SRCS) -lm
 
+# the same with the letterbox fill (MPG_WARP_FILL=1, the WE2's DPV_FAST_CROP build) and the path counters
+hostmvefill: $(OUT)/libmpgraph_mvefill.so
+$(OUT)/libmpgraph_mvefill.so: $(SRCS) $(HDRS)
+	@mkdir -p $(OUT)
+	$(HOSTCC) $(WARN) -DMPG_MVE_SHIM=1 -DMPG_WARP_FILL=1 -DMPG_WARP_STATS=1 -O2 -fPIC -shared -o $@ $(SRCS) -lm
+
 hostcheck: $(SRCS) $(HDRS)
 	@mkdir -p $(OUT)/hostcheck
 	for s in $(SRCS); do $(HOSTCC) $(WARN) -O2 -c $$s -o $(OUT)/hostcheck/$$(basename $$s .c).o || exit 1; done
 	for s in $(SRCS); do $(HOSTCC) $(WARN) -DMPG_MVE_SHIM=1 -O2 -c $$s -o $(OUT)/hostcheck/mve_$$(basename $$s .c).o || exit 1; done
+	for s in $(SRCS); do $(HOSTCC) $(WARN) -DMPG_MVE_SHIM=1 -DMPG_WARP_FILL=1 -DMPG_WARP_STATS=1 -O2 -c $$s -o $(OUT)/hostcheck/fill_$$(basename $$s .c).o || exit 1; done
 	for s in $(SRCS); do $(HOSTCC) $(WARN) -DMPG_NO_DOUBLE=0 -O2 -c $$s -o $(OUT)/hostcheck/dp_$$(basename $$s .c).o || exit 1; done
 
 m55: $(OUT)/m55/libmpgraph.a
