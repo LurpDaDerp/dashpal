@@ -256,7 +256,7 @@ def device_rows(set_name, subjects, variant="shipped"):
     return dict(F=feat[..., :2].astype(np.float32), H=H.reshape(-1, 9).astype(np.float32), ray=ray.astype(np.float32),
                 label=c["label"].astype(np.float64), subject=c["subject"].astype(str), camera=c["camera"].astype(str),
                 valid=valid, shipped=c["gaze"].astype(np.float64), shipped_valid=(c["flags"].astype(int) & 2) > 0,
-                ray_annot=c["ray_annot"], ray_float=c["ray_float"], feat=feat)
+                ray_annot=c["ray_annot"], ray_float=c["ray_float"], feat=feat, row_index=c["row_index"].astype(np.int64))
 
 
 if __name__ == "__main__":

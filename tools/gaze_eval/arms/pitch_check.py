@@ -69,11 +69,14 @@ def _join(rix_all, rix, pred, valid):
     return out, v & np.isfinite(out).all(1)
 
 
-def down_table(d, sources, p):
-    """sources: {name: callable(set) -> (row_index, pred, valid)}."""
+def down_table(d, sources, p, sets=DOWN_SETS, universe=None):
+    """sources: {name: callable(set) -> (row_index, pred, valid)}; universe: {set: row indices} limits the frames (device rows)."""
     res = {}
-    for s in DOWN_SETS:
+    for s in sets:
         sub, rix, g = _labelled_frames(s, p)
+        if universe is not None:
+            k = np.isin(rix, universe.get(s, []))
+            sub, rix, g = sub[k], rix[k], g[k]
         lp = G.yaw_pitch_deg(g)[1]
         lrel = _rel(lp, sub)
         preds = {k: _join(rix, *f(s)) for k, f in sources.items()}
@@ -124,6 +127,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--preds", action="append", default=[], help="name=path.npz (pool-aligned with key cv, or set/row_index/pred/valid)")
     ap.add_argument("--label", default="host float")
+    ap.add_argument("--sets", default=",".join(DOWN_SETS))
+    ap.add_argument("--restrict", action="store_true", help="only frames present in the generic --preds files (device rows)")
+    ap.add_argument("--out", default=str(RES))
     a = ap.parse_args(argv)
     proto = load_protocol()
     d, _ = D.load_pool()
@@ -155,21 +161,27 @@ def main(argv=None):
                                      **{f"mean_pred_rel_{k}": float(v[b].mean()) for k, v in prel.items()})
     res["models"] = sorted(preds)
     ship = np.full((len(d["F"]), 3), np.nan)
-    for s in DOWN_SETS:
+    for s in D.TRAIN_SETS:
         m = d["set"] == s
         ship[m] = D.shipped_float(s, d["row_index"][m])
     sources = {"shipped": _pool_source(d, ship)}
     for k, f in MODELS.items():
         if (OUT / f).exists():
             sources[k] = _pool_source(d, np.load(OUT / f)["cv"])
+    universe = {} if a.restrict else None
     for spec in a.preds:
         k, path = spec.split("=", 1)
         f, arr = _file_source(path)
         sources[k] = f or _pool_source(d, arr)
-    res["down_bins"] = dict(label=a.label, sets=down_table(d, sources, proto), models=sorted(sources),
+        if a.restrict and f is not None:
+            z = np.load(path)
+            for s in np.unique(z["set"].astype(str)):
+                universe[s] = np.union1d(universe.get(s, []), z["row_index"][z["set"].astype(str) == s]).astype(np.int64)
+    res["down_bins"] = dict(label=a.label, sets=down_table(d, sources, proto, a.sets.split(","), universe), restricted_to_file_rows=a.restrict, models=sorted(sources),
                             note="bins: label pitch relative to the subject's mean label pitch; valid = the model's own validity "
                                  "(float CV: the float face path produced the row and the prediction is finite)")
-    RES.write_text(json.dumps(res, indent=1) + "\n")
+    from pathlib import Path
+    Path(a.out).write_text(json.dumps(res, indent=1) + "\n")
     print(json.dumps(res["down_bins"]["sets"], indent=1)[:200])
 
 
