@@ -1246,11 +1246,23 @@
      "columbia": 1
     },
     "rows": "per subject, adapter row order, offset + k*i, offset = numpy default_rng([20261205, crc32(set), crc32(subject)]).integers(k)",
-    "validation_subjects": "subsampled from their existing full caches with the same rule",
+    "validation_subjects": "rebuilt in the same job at the same rows (erratum 15.5)",
     "size": "~36,400 new frames, ~5.4 CPU-h at 0.52-0.56 CPU-s/frame (measured)",
     "run": "nice -n 19, <= 8 processes"
    },
-   "student_rule": "a student that passes its gates: same subsample rebuilt for its landmarks, V8 refitted, nothing else changes"
+   "student_rule": "a student that passes its gates: same subsample rebuilt for its landmarks, V8 refitted, nothing else changes",
+   "erratum": {
+    "doc_section": "15.5",
+    "why": "shared build_we2app/libdpv_host.so rebuilt at 06:36 during the first build; its 23 subjects moved aside, unused",
+    "front_end": {
+     "lib": "build_orch/scratch/firmware/front/lib_assoc_rf.so",
+     "sha256": "b49e5d4e1c413ad1c5a4e575c7070307bb92520eb6623d24deb5838df8ada2e1",
+     "build": "commit 8b19775, HOSTCC=\"gcc -DDPV_TRACK_ASSOC_IOU=0.5f\"",
+     "pinned_copy": "build_models/gaze/devpath/pool_k/lib/",
+     "variant": "dict(devpath.SHIPPED, name='shipped_assoc_rf', lib=<pinned copy>)"
+    },
+    "validation_subjects": "rebuilt in the same job at the 15.4 rows"
+   }
   }
  ]
 }

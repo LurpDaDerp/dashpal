@@ -404,3 +404,16 @@ Columbia, built with the shipped front end (`tools/gaze_eval/devpath.py`, varian
 - Size: about 36,400 new frames at 0.52-0.56 CPU-s per frame (measured, `build_orch/scratch/arms/devpath_timing.log`), about
   5.4 CPU-hours; run with `nice -n 19` and at most 8 processes so the student's data loader is not starved.
 - If a student later passes its gates, the same subsample is rebuilt for its landmarks and V8 is refitted; nothing else changes.
+
+**15.5 Erratum (committed before any device-path fit).** The first cache build (started 06:19) used devpath's `shipped`
+variant through the shared `build_we2app/libdpv_host.so`. That library was rebuilt at 06:36, in the middle of the run, so the
+23 finished subjects have a mixed front end. They were moved aside to `build_models/gaze/devpath/pool_k_MIXED_DO_NOT_USE` and
+are not used. The caches are rebuilt with the intended shipped front end, pinned:
+- Library: `build_orch/scratch/firmware/front/lib_assoc_rf.so`, sha256
+  `b49e5d4e1c413ad1c5a4e575c7070307bb92520eb6623d24deb5838df8ada2e1`, built from commit 8b19775 (refresh fix) with
+  `HOSTCC="gcc -DDPV_TRACK_ASSOC_IOU=0.5f"`. It has the detector on every frame, association at IoU > 0.5, and the refresh fix
+  (the full letterbox instead of the face window once a second in small-face mode).
+- The library is copied into `build_models/gaze/devpath/pool_k/lib/`, and its sha256 is written into every cache's meta.
+- Variant: `dict(devpath.SHIPPED, name="shipped_assoc_rf", lib=<pinned copy>)`; everything else is as in `shipped`.
+- The 10 validation subjects are rebuilt in the same job at the 15.4 rows (this replaces the 15.4 bullet that subsampled them
+  from older full caches), so every device-path row of V8 comes from one pinned front end.
