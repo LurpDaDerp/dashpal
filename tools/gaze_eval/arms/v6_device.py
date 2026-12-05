@@ -1,4 +1,5 @@
-"""Float-fitted ridge V6 on the device path (orchestrator steer). Label: host device-path, float-fitted V6.
+"""Float-fitted ridge V6 / V7 on the device path (orchestrator steer). Label: host device-path, float-fitted <arm>.
+Usage: python -m tools.gaze_eval.arms.v6_device [v6|v7]   (result keys say "arm"; v6 = V6_V1_lambda_ext, v7 = V7_V6_lambda_fixed_0.1)
 
 The shipped front end's device-path caches hold the validation subjects only (LBW 4, MPIIFaceGaze 2, SJTUgaze 2, Columbia 2), so
 V6 is fitted on float (the selected model, per-fold weights W_ridge_v6.npz) and run on the device rows: device features, device ray,
@@ -28,7 +29,11 @@ from tools.gaze_eval.arms.held_out import decompose
 from tools.gaze_eval.arms.run import device_inputs
 
 OUT = D.WT / "build_models/gaze/arms"
-RES = D.WT / "tools/models/gaze/results/a3/v6_device.json"
+import sys
+
+ARM = sys.argv[1] if len(sys.argv) > 1 and __name__ == "__main__" else "v6"
+VARIANT = {"v6": "V6_V1_lambda_ext", "v7": "V7_V6_lambda_fixed_0.1"}[ARM]
+RES = D.WT / f"tools/models/gaze/results/a3/{ARM}_device.json"
 
 
 def _err(pred, lab, sub, m):
@@ -58,25 +63,31 @@ def main():
     d, _ = D.load_pool()
     D.check_pool(d, p)
     pool = M.Pool(d, "cpu")
-    Wz = np.load(OUT / "W_ridge_v6.npz")
+    Wz = np.load(OUT / f"W_ridge_{ARM}.npz")
     Wf = {k: torch.as_tensor(Wz[k]) for k in Wz.files if k != "lambdas"}
     lbw = d["set"] == "lbw"
-    fW = OUT / "W_ridge_v6_lodo_lbw.npz"
+    fW = OUT / f"W_ridge_{ARM}_lodo_lbw.npz"
     if fW.exists():
         Wf["lodo_lbw"] = torch.as_tensor(np.load(fW)["W"])
     else:
-        v = AB.VARIANTS["V6_V1_lambda_ext"]
+        v = AB.VARIANTS[VARIANT]
         AB.set_variant(v)
         W, lam = AB.fit_inner(pool, d, ~lbw, lams=v["_lams"])
         np.savez(fW, W=W.numpy(), lam=lam)
         Wf["lodo_lbw"] = W
     idx = np.flatnonzero(lbw)
     chk = AB.to_cam(AB.g_ray(pool, Wf["lodo_lbw"], d["F"][idx], d["H"][idx]), d["ray"][idx])
-    ref = np.load(OUT / "preds_ridge_v6_lodo_lbw.npz")["cv"][idx]
-    lbw_refit_max_deg = float(np.nanmax(G.ang_err(chk, ref)))
+    fref = OUT / f"preds_ridge_{ARM}_lodo_lbw.npz"
+    if fref.exists():
+        lbw_refit_max_deg = float(np.nanmax(G.ang_err(chk, np.load(fref)["cv"][idx])))
+    else:
+        z = np.full((len(lbw), 3), np.nan, np.float32)
+        z[idx] = chk
+        np.savez(fref, cv=z)
+        lbw_refit_max_deg = 0.0
     dv = device_inputs(p)
-    fl_cv = np.load(OUT / "preds_ridge_v6.npz")["cv"].astype(np.float64)
-    res = dict(what=__doc__.split("\n")[0], label="host device-path, float-fitted V6", lbw_refit_max_diff_deg=lbw_refit_max_deg,
+    fl_cv = np.load(OUT / f"preds_ridge_{ARM}.npz")["cv"].astype(np.float64)
+    res = dict(what=__doc__.split("\n")[0], label=f"host device-path, float-fitted {ARM.upper()}", arm=VARIANT, lbw_refit_max_diff_deg=lbw_refit_max_deg,
                sets={}, decomposition={}, int8={})
     gen = dict(set=[], row_index=[], pred=[], valid=[], subject=[])
     gen_ship = dict(set=[], row_index=[], pred=[], valid=[], subject=[])
@@ -95,7 +106,7 @@ def main():
         if s == "lbw":
             kinds["lbw_held_out"] = [("lodo_lbw", np.ones(n, bool))]
         out = dict(subjects=sorted(set(sub.tolist())), labelled_frames=int(labelled.sum()),
-                   v6_valid_share=float((v & labelled).sum() / max(labelled.sum(), 1)),
+                   arm_valid_share=float((v & labelled).sum() / max(labelled.sum(), 1)),
                    shipped_valid_share=float((r["shipped_valid"] & labelled).sum() / max(labelled.sum(), 1)))
         ship = r["shipped"]
         for kind, parts in kinds.items():
@@ -105,14 +116,14 @@ def main():
                 if m.any():
                     pred[m] = AB.to_cam(AB.g_ray(pool, Wf[fname], r["F"][m], r["H"][m]), r["ray"][m])
             both = v & r["shipped_valid"]
-            out[kind] = dict(v6_own_valid=_err(pred, lab, sub, v), shipped_own_valid=_err(ship, lab, sub, r["shipped_valid"]),
-                             v6_common=_err(pred, lab, sub, both), shipped_common=_err(ship, lab, sub, both))
+            out[kind] = dict(arm_own_valid=_err(pred, lab, sub, v), shipped_own_valid=_err(ship, lab, sub, r["shipped_valid"]),
+                             arm_common=_err(pred, lab, sub, both), shipped_common=_err(ship, lab, sub, both))
             if kind == "loco":
-                out[kind]["per_camera"] = {c: dict(v6=_err(pred, lab, sub, v & (r["camera"] == c)),
+                out[kind]["per_camera"] = {c: dict(arm=_err(pred, lab, sub, v & (r["camera"] == c)),
                                                    shipped=_err(ship, lab, sub, r["shipped_valid"] & (r["camera"] == c)))
                                            for c in D.SJTU_CAMS}
             if kind == "cv":
-                res["decomposition"][s] = dict(v6_device=decompose(pred[v], lab[v], sub[v]),
+                res["decomposition"][s] = dict(arm_device=decompose(pred[v], lab[v], sub[v]),
                                                shipped_device=decompose(ship[r["shipped_valid"]], lab[r["shipped_valid"]],
                                                                         sub[r["shipped_valid"]]))
                 for g, pr_, vv in ((gen, pred, v), (gen_ship, ship, r["shipped_valid"])):
@@ -129,7 +140,7 @@ def main():
                 fl = np.full((n, 3), np.nan)
                 fl[j >= 0] = fl_cv[j[j >= 0]]
                 both_fd = v & (j >= 0) & np.isfinite(fl).all(1)
-                out["float_vs_device_same_frames"] = dict(v6_float=_err(fl, lab, sub, both_fd), v6_device=_err(pred, lab, sub, both_fd),
+                out["float_vs_device_same_frames"] = dict(arm_float=_err(fl, lab, sub, both_fd), arm_device=_err(pred, lab, sub, both_fd),
                                                           float_rows_found=int((j >= 0).sum()))
                 int8_rows.append((s, r, pred, v))
         res["sets"][s] = out
@@ -147,8 +158,8 @@ def main():
         q[f"ray_{s}"] = r["ray"][m].astype(np.float64)
         q[f"label_{s}"] = r["label"][m]
         q[f"cv0_{s}"] = np.array((r["fold"] == 0).any())
-    np.savez(OUT / "v6_int8_inputs.npz", **q)
-    for nm, g in (("preds_v6_device.npz", gen), ("preds_shipped_device.npz", gen_ship)):
+    np.savez(OUT / f"{ARM}_int8_inputs.npz", **q)
+    for nm, g in ((f"preds_{ARM}_device.npz", gen), ("preds_shipped_device.npz", gen_ship)):
         np.savez(OUT / nm, **{k: np.concatenate(x) for k, x in g.items()})
     RES.write_text(json.dumps(res, indent=1) + "\n")
     print(json.dumps(res, indent=1)[:3000])

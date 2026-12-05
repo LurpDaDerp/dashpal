@@ -529,6 +529,95 @@
     "gaze4hri": 9.20810593562289,
     "rgbdgaze": 5.49107938106811
    }
+  },
+  "V7_V6_lambda_fixed_0.1": {
+   "settings": {
+    "FOCAL_JITTER": 0.0,
+    "ROT_SIGMA_DEG": 1.75,
+    "USE_DH": true,
+    "HEAD_NOISE_MODE": "add"
+   },
+   "lambda_grid": [
+    0.1
+   ],
+   "lambdas": {
+    "cv0": 0.1,
+    "cv1": 0.1,
+    "cv2": 0.1,
+    "cv3": 0.1,
+    "cv4": 0.1,
+    "cv5": 0.1,
+    "cv6": 0.1,
+    "cv7": 0.1,
+    "cv8": 0.1,
+    "cv9": 0.1,
+    "loco_GP1_0": 0.1,
+    "loco_GP1_1": 0.1,
+    "loco_GP2_0": 0.1,
+    "loco_GP2_1": 0.1,
+    "loco_GP3_0": 0.1,
+    "loco_GP3_1": 0.1,
+    "loco_GP4_0": 0.1,
+    "loco_GP4_1": 0.1,
+    "lodo_mpiifacegaze": 0.1,
+    "lodo_mobilepog": 0.1,
+    "lodo_sjtugaze": 0.1,
+    "lodo_gaze4hri": 0.1,
+    "lodo_rgbdgaze": 0.1
+   },
+   "lbw": 6.929632094169507,
+   "mpii": 7.412064626043458,
+   "loco": 9.633285271605216,
+   "lodo": 10.867568847517015,
+   "loco_pooled_pitch_gain": 0.6903839752934173,
+   "lbw_pitch_gain": 0.11110901777383125,
+   "lbw_pitch_set_to_mean": 6.192669379887894,
+   "mpii_pitch_gain": 0.5882808979725969,
+   "focal_sweep": {
+    "lbw": {
+     "f_x0.8": 7.098084587422981,
+     "f_x0.9": 6.991911995555958,
+     "f_x1.1": 6.894263328607864,
+     "f_x1.2": 6.87572617537243
+    },
+    "mpiifacegaze": {
+     "f_x0.8": 7.325286060872142,
+     "f_x0.9": 7.338409661009247,
+     "f_x1.1": 7.514418897985921,
+     "f_x1.2": 7.627958597694134
+    }
+   },
+   "far_seat": {
+    "lbw_iod45": {
+     "subject_mean": 7.818870897328826,
+     "face_found_share": 0.8667112120807163,
+     "rows_total": 37415
+    },
+    "mpiifacegaze_iod45": {
+     "subject_mean": 8.395309815706002,
+     "face_found_share": 0.4143854492008084,
+     "rows_total": 10886
+    },
+    "lbw_iod60": {
+     "subject_mean": 7.1430162225953335,
+     "face_found_share": 0.9268207937992784,
+     "rows_total": 37415
+    },
+    "mpiifacegaze_iod60": {
+     "subject_mean": 7.573207437340005,
+     "face_found_share": 0.9618776410067977,
+     "rows_total": 10886
+    }
+   },
+   "cv_all_sets": {
+    "lbw": 6.929632094169507,
+    "mpiifacegaze": 7.412064626043458,
+    "sjtugaze": 8.019999536563095,
+    "columbia": 10.762266255771276,
+    "mobilepog": 8.732736890758538,
+    "gaze4hri": 11.189488932139803,
+    "rgbdgaze": 6.407784525020854
+   }
   }
  },
  "variant_count_note": "every variant tried on the CV folds is listed here; the same folds carry the 6.3 test",
@@ -538,5 +627,5 @@
   "loco": 9.247906190610285,
   "lodo": 10.696116826038944
  },
- "variant_count": 6
+ "variant_count": 7
 }
