@@ -107,3 +107,32 @@ def test_copied_student_matches_exported_graph(built, work, name):
     assert set(ref) == {"Identity", "Identity_1"}
     for k in ref:
         assert np.abs(ref[k] - y[k].numpy()).max() < 2e-3, k
+
+
+def test_block_feature_matching(built):
+    """34 residual block outputs; the lean teacher capture equals the full forward; the teacher matches itself (loss 0); the
+    copied R192 student gets a finite, differentiable per-block loss against the 256 px teacher resized to its maps."""
+    import torch
+    import train as TR
+    s, t, _ = built["R192"]
+    pts = TR.block_points(t)
+    assert len(pts) == 34
+    x = torch.rand(2, 192, 192, 3)
+    x256 = TR.fit(x, 256)
+    assert tuple(x256.shape) == (2, 256, 256, 3)
+    with torch.no_grad():
+        full = t(x256, return_all=True)
+        lean = TR.lean_capture(t, x256, pts, {n: tuple(full[n].shape[-2:]) for n in pts})
+    assert all(torch.equal(full[n], lean[n]) for n in pts)
+    assert float(TR.feat_losses(lean, full, pts).abs().max()) == 0.0
+    Ts = s(x, return_all=True)
+    with torch.no_grad():
+        Tt = TR.lean_capture(t, x256, pts, {n: tuple(Ts[n].shape[-2:]) for n in pts})
+    fb = TR.feat_losses(Ts, Tt, pts)
+    assert fb.shape == (34,) and torch.isfinite(fb).all()
+    fb.mean().backward()
+    assert any(p.grad is not None and float(p.grad.abs().sum()) > 0 for p in s.parameters())
+    y = TR.graph_outputs(s, Ts)
+    with torch.no_grad():
+        y2 = s(x)
+    assert all(torch.allclose(y[k].detach(), y2[k], atol=1e-6) for k in y)

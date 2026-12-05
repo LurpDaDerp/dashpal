@@ -276,11 +276,12 @@ def monitor(net, d, idx, device, bs=128, measure=True, grey=False) -> dict:
         for i in range(0, len(idx), bs):
             j = idx[i:i + bs]
             x = torch.tensor(np.asarray(d["crop"][j]), device=device).float() / 255.0
+            x = fit(x, getattr(net, "px", 192))
             y = net(to_grey(x) if grey else x)
             lm_s.append(y["Identity"].reshape(-1, 478, 3).cpu().numpy())
             lg_s.append(y["Identity_1"].reshape(-1).cpu().numpy())
     net.train()
-    lm_s, lg_s = np.concatenate(lm_s), np.concatenate(lg_s)
+    lm_s, lg_s = np.concatenate(lm_s) * (192.0 / getattr(net, "px", 192)), np.concatenate(lg_s)
     lm_t = np.asarray(d["lm_t192"][idx])
     g1 = GT.iris_share(lm_s, lm_t)
     g2 = GT.lid_gap_diff(lm_s, lm_t)
@@ -304,8 +305,62 @@ def monitor(net, d, idx, device, bs=128, measure=True, grey=False) -> dict:
     return out
 
 
+# ----------------------------------------------------------------------------- block feature matching
+def fit(x: torch.Tensor, px: int) -> torch.Tensor:
+    """B x H x W x 3 crops to px x px (bilinear); the cache stores 192 px crops."""
+    if x.shape[1] == px:
+        return x
+    return torch.nn.functional.interpolate(x.permute(0, 3, 1, 2), size=(px, px), mode="bilinear",
+                                           align_corners=False).permute(0, 2, 3, 1).contiguous()
+
+
+def block_points(teacher: graph.GraphNet) -> list[str]:
+    """The residual block outputs: every PReLU whose input is an ADD (the activation after each block), in graph order."""
+    ty = {o["outputs"][0]: o["type"] for o in teacher.ops}
+    return [o["outputs"][0] for o in teacher.ops if o["type"] == "PRELU" and ty.get(o["inputs"][0]) == "ADD"]
+
+
+def graph_outputs(net: graph.GraphNet, T: dict) -> dict:
+    out = {}
+    for n in net.spec["outputs"]:
+        y = T[n]
+        out[n] = (y.permute(0, 2, 3, 1) if y.dim() == 4 else y).reshape(y.shape[0], -1)
+    return out
+
+
+def lean_capture(net: graph.GraphNet, x: torch.Tensor, keep: list[str], size: dict) -> dict:
+    """Forward that frees each tensor after its last use and keeps only `keep`, resized to size[name] (H, W) on capture."""
+    if not hasattr(net, "_last_use"):
+        net._last_use = {}
+        for i, o in enumerate(net.ops):
+            for t in o["inputs"]:
+                net._last_use[t] = i
+    T = {net.spec["input"]: x.permute(0, 3, 1, 2).contiguous()}
+    ks, out = set(keep), {}
+    for i, o in enumerate(net.ops):
+        n = o["outputs"][0]
+        T[n] = net.run_op(o, T)
+        if n in ks:
+            y = T[n]
+            hw = size[n]
+            out[n] = y if tuple(y.shape[-2:]) == hw else torch.nn.functional.interpolate(
+                y, size=hw, mode="bilinear", align_corners=False, antialias=True)
+        for t in o["inputs"]:
+            if net._last_use.get(t) == i:
+                T.pop(t, None)
+    return out
+
+
+def feat_losses(Ts: dict, Tt: dict, pts: list[str]) -> torch.Tensor:
+    """Per block: mean squared difference / mean square of the teacher map (scale-free); returns the vector over blocks."""
+    return torch.stack([((Ts[n] - Tt[n]) ** 2).mean() / ((Tt[n] ** 2).mean() + 1e-6) for n in pts])
+
+
 # ----------------------------------------------------------------------------- training
-def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs: int, lr: float, fq=None, ckpt=None):
+def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs: int, lr: float, fq=None, ckpt=None,
+              teacher=None, stop=None):
+    """teacher: block feature matching (weight args.feat_w, cosine-decayed to 0 over the phase); stop(ep, rec) -> True ends
+    the phase after that epoch."""
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-5)
     steps = max(1, epochs * len(tr_idx) // args.batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.05)
@@ -313,16 +368,34 @@ def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs:
     gen = torch.Generator().manual_seed(args.seed)
     p = w[tr_idx] / w[tr_idx].sum()
     step, t0 = 0, time.time()
+    px = getattr(net, "px", 192)
+    pts = block_points(teacher) if teacher is not None and args.feat_w > 0 else []
+    size = {}
     for ep in range(epochs):
-        agg = {}
+        agg, fsum = {}, None
         for _ in range(len(tr_idx) // args.batch):
             j = np.sort(rng.choice(tr_idx, args.batch, p=p))
             x = torch.tensor(np.asarray(d["crop"][j]), device=device).float() / 255.0
-            x = photometric(x, gen)
-            lm_t = torch.tensor(np.asarray(d["lm_t192"][j]), device=device)
+            x = fit(photometric(x, gen), px)
+            lm_t = torch.tensor(np.asarray(d["lm_t192"][j]), device=device) * (px / 192.0)
             lg_t = torch.tensor(np.asarray(d["logit_t"][j]), device=device).reshape(-1)
-            y = net(x)
-            L = losses(y["Identity"].reshape(-1, 478, 3), y["Identity_1"].reshape(-1), lm_t, lg_t)
+            fw = args.feat_w * 0.5 * (1.0 + math.cos(math.pi * min(1.0, step / steps))) if pts else 0.0
+            if fw > 1e-4:
+                Ts = net(x, return_all=True)
+                if not size:
+                    size = {n: tuple(Ts[n].shape[-2:]) for n in pts}
+                with torch.no_grad():
+                    Tt = lean_capture(teacher, fit(x, 256), pts, size)
+                y = graph_outputs(net, Ts)
+                fb = feat_losses(Ts, Tt, pts)
+                del Ts, Tt
+            else:
+                y, fb = net(x), None
+            L = losses(y["Identity"].reshape(-1, 478, 3) * (192.0 / px), y["Identity_1"].reshape(-1), lm_t * (192.0 / px), lg_t)
+            if fb is not None:
+                L["feat"] = fb.mean()
+                L["total"] = L["total"] + fw * L["feat"]
+                fsum = fb.detach() if fsum is None else fsum + fb.detach()
             opt.zero_grad(set_to_none=True)
             L["total"].backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -332,6 +405,9 @@ def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs:
             for k, v in L.items():
                 agg[k] = agg.get(k, 0.0) + float(v.detach())
         n = max(1, len(tr_idx) // args.batch)
+        fblk = None
+        if fsum is not None:
+            fblk = [round(float(v) / n, 5) for v in fsum.cpu()]
         if fq is not None:
             fq.training = False
         mon = monitor(net, d, mon_idx, device)
@@ -340,9 +416,15 @@ def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs:
             fq.training = True
         rec = {"phase": phase, "epoch": ep + 1, "step": step, "s": round(time.time() - t0, 1),
                **{f"loss_{k}": v / n for k, v in agg.items()}, **{f"mon_{k}": v for k, v in mon.items()}}
+        if fblk is not None:
+            rec["feat_w"] = round(fw, 5)
+            rec["loss_feat_blocks"] = fblk
         log(rec)
         if ckpt is not None and args.ckpt_every and (ep + 1) % args.ckpt_every == 0 and ep + 1 < epochs:
             ckpt(ep + 1)
+        if stop is not None and stop(ep + 1, rec):
+            log({"phase": phase, "stopped_after_epoch": ep + 1})
+            break
 
 
 def save_weights(net, path: Path, probe: np.ndarray, extra: dict | None = None) -> None:
@@ -359,7 +441,7 @@ def save_weights(net, path: Path, probe: np.ndarray, extra: dict | None = None) 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--name", default="R192", choices=["R192", "P192"])
+    ap.add_argument("--name", default="R192", choices=["R192", "P192", "R256"])
     ap.add_argument("--cache", default=str(WT / "build_models/student/cache"))
     ap.add_argument("--run", default=str(WT / "build_models/student/runs/r192"))
     ap.add_argument("--work", default=str(WT / "build_models/student/work"))
@@ -372,6 +454,12 @@ def main() -> int:
     ap.add_argument("--qat", nargs="*", default=["a16w8", "int8"])
     ap.add_argument("--dry", action="store_true", help="build everything, one tiny step per phase (smoke test)")
     ap.add_argument("--ckpt-every", type=int, default=5, help="float checkpoint every N epochs (<run>/float_epNN.npz)")
+    ap.add_argument("--feat-w", type=float, default=0.0,
+                    help="block feature matching weight (teacher at 256 on the same crop, maps resized to the student's; "
+                         "cosine decay to 0 over the float phase); 0 = output distillation only")
+    ap.add_argument("--screen-every", type=int, default=0,
+                    help="stop rule: every N epochs compare the monitor-split G1 median with the previous screen; stop after "
+                         "two screens in a row improve it by less than 10 %%")
     ap.add_argument("--init-npz", default=None, help="start from these train.py weights (e.g. float.npz) instead of the copy")
     a = ap.parse_args()
     import sources as S
@@ -395,7 +483,13 @@ def main() -> int:
         logf.flush()
 
     student, teacher, rep = graph.build_student(a.name, Path(a.work), seed=a.seed)
-    del teacher
+    student.px = int(a.name[1:])
+    if a.feat_w > 0:
+        teacher.to(device).eval()
+        for q in teacher.parameters():
+            q.requires_grad_(False)
+    else:
+        teacher = None
     if a.init_npz:
         z = np.load(a.init_npz)
         with torch.no_grad():
@@ -407,10 +501,23 @@ def main() -> int:
          "monitor_rows": int(len(mon_idx)), "monitor_subjects": sorted(set(np.char.add(np.char.add(d["set"][mon_idx], ":"),
                                                                                        d["subject"][mon_idx]).tolist())),
          "device": device, "loss_w": LOSS_W, **{f"mon0_{k}": v for k, v in monitor(student, d, mon_idx, device).items()}})
-    probe = np.random.default_rng(5).random((1, 192, 192, 3), dtype=np.float32)
+    probe = np.random.default_rng(5).random((1, student.px, student.px, 3), dtype=np.float32)
+    screens = []
+
+    def stop(ep, rec):
+        """Stop rule (written before the run): screen = monitor-split G1 median every --screen-every epochs; stop when two
+        screens in a row each improve on the previous screen by less than 10 %."""
+        if not a.screen_every or ep % a.screen_every:
+            return False
+        screens.append(rec["mon_G1_median"])
+        if len(screens) < 3:
+            return False
+        gains = [1.0 - screens[i] / screens[i - 1] for i in (-2, -1)]
+        return all(gn < 0.10 for gn in gains)
+
     if a.epochs > 0:
         run_phase(student, d, tr_idx, mon_idx, w, a, device, log, "float", a.epochs, a.lr,
-                  ckpt=lambda ep: save_weights(student, run / f"float_ep{ep:02d}.npz", probe))
+                  ckpt=lambda ep: save_weights(student, run / f"float_ep{ep:02d}.npz", probe), teacher=teacher, stop=stop)
         save_weights(student, run / "float.npz", probe)
     float_state = {k: v.detach().clone() for k, v in student.state_dict().items()}
     for prec in a.qat:
