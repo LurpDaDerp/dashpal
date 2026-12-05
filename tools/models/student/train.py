@@ -507,6 +507,8 @@ def main() -> int:
     def stop(ep, rec):
         """Stop rule (written before the run): screen = monitor-split G1 median every --screen-every epochs; stop when two
         screens in a row each improve on the previous screen by less than 10 %."""
+        if (run / "STOP").exists():          # external stop (gate-set screen watcher)
+            return True
         if not a.screen_every or ep % a.screen_every:
             return False
         screens.append(rec["mon_G1_median"])
