@@ -1192,6 +1192,32 @@
    "read_on": "pooled gate set and LBW, MPIIFaceGaze separately; all must pass",
    "decision": "passing students ranked by the L2 rule (<=75 ms tracked frame, prefer <=60); none pass -> tell orchestrator, shipped graph stays",
    "thresholds": "design choice; angle equivalents assume 12 mm eyeball radius, 30 mm eye width (estimate)"
+  },
+  {
+   "id": 5,
+   "doc_section": "14",
+   "subject": "final scoring: host headline plus on-device confirmation in one step",
+   "headline": "host twin, all sealed rows, intervals",
+   "on_device": {
+    "tool": "tools/hw/inject_face.py",
+    "sets": [
+     "lbw",
+     "mpiifacegaze"
+    ],
+    "per_subject": 40,
+    "total": 600,
+    "rng": "numpy default_rng([20261205, crc32(set), crc32(subject)]).choice(valid_rows, 40, replace=False), sorted",
+    "input": "grey still, U=V=128, same on board and twin",
+    "report": [
+     "board mean",
+     "twin mean same stills",
+     "difference with paired interval",
+     "per-frame board-twin angle median, p95"
+    ],
+    "decides": "nothing"
+   },
+   "rate_measured": "200 stills / ~28 min (hex, 921600 Bd)",
+   "wording": "host path is a twin, not bit-exact, until the per-stage comparison"
   }
  ]
 }

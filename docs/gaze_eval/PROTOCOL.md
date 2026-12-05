@@ -345,3 +345,28 @@ choices unless a source is named; the angle equivalents use a 12 mm eyeball radi
 rule (closest to the teacher whose board-measured time leaves the tracked frame at ≤75 ms, preferring ≤60 ms). If no student
 passes, the orchestrator is told before any gate, set or threshold is changed; the shipped graph stays. Gates G1-G4 and G6
 may be read on host float students during training for monitoring; only the quantised graph's figures decide.
+
+## 14. Amendment 5 (orchestrator; the final scoring has an on-device part; committed before the final configuration exists)
+
+The one remaining sealed scoring (section 9) is done in a single step with two parts and no decision between them:
+
+**14.1 Headline (host).** The host device-path twin of the final fast configuration on all sealed rows of LBW and
+MPIIFaceGaze (and the other sets as section 9 lists them), with intervals, as before.
+
+**14.2 On-device confirmation.** The real board, with the final fast configuration's image and models, scores a subset of
+the sealed rows through injected stills (`tools/hw/inject_face.py`: the still is rendered by the harness and sent over the
+vision board's console; the board runs its own reset / orientation / lens / tracker procedure on it while the sensor runs).
+- Subset, fixed now: 40 stills per sealed subject of LBW (10 subjects) and MPIIFaceGaze (5 subjects), 600 stills in all.
+  Rows per subject are drawn with `numpy.random.default_rng([20261205, zlib.crc32(set_name), zlib.crc32(subject)])`
+  `.choice(valid_rows, 40, replace=False)`, sorted, from the rows the harness scores for that subject; a subject with fewer
+  than 40 rows uses all of them.
+- Size reason: the console transfer measured 200 stills in about 28 minutes (2026-12-05, hex at 921600 Bd), so 600 stills
+  take about 85 minutes. A faster loader may raise the count only if it is fixed before the final configuration exists.
+- Input on both sides is the same grey still (U = V = 128); the twin is re-run on exactly those stills.
+- Reported beside the headline: board mean, twin mean on the same stills, their difference (with a paired interval), and
+  the per-frame board-to-twin angle (median, p95). The board figure confirms or qualifies the headline; it does not replace
+  it, and nothing is chosen from it.
+
+**14.3 Wording.** Until the per-stage comparison shows where the board and the twin part, reports call the host path a
+twin, not bit-exact: on 200 injected MPIIFaceGaze validation stills the board and the twin differed by 1.98 deg mean per
+frame (landmarks 2.03 px mean) while their errors against truth differed by 0.19 deg (9.01 against 8.82).
