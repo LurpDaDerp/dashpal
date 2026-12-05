@@ -486,7 +486,7 @@ def main() -> int:
         logf.flush()
 
     student, teacher, rep = graph.build_student(a.name, Path(a.work), seed=a.seed)
-    student.px = int(a.name[1:])
+    student.px = int(student.spec["input_shape"][1])
     if a.feat_w > 0:
         teacher.to(device).eval()
         for q in teacher.parameters():
