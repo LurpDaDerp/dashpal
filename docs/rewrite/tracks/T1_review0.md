@@ -1,0 +1,41 @@
+# Review of track T1 (landmark model and detector for the Ethos-U55), correctness lens
+
+Verdict: pass, with four major issues and six minor ones. Every T1 number I re-ran came out the same, and the Vela outputs are byte-identical. Nothing is blocking. Two major issues are claims in the report that are wrong or overstated: the held-out people overlap with the calibration people on LBW, and the third landmark gate was never evaluated. The other two are failures the track already reported: the 1536 KiB arena and the detector ROI gate. Everything ran on the host. Nothing ran on hardware. Every time and SRAM figure is a Vela 5.2 estimate.
+
+## What was checked
+
+- I read ARCHITECTURE.md in full (sections 3 to 5 and 11 in detail), note F (detector, NMS, ROI, tracking, outputs), note G sections 4, 5, 10 and 11, the SRAM parts of notes D and H, and the whole T1 report.
+- I read every script in `tools/models/` and both test files. I compared the gaze features with gaze-deploy `gaze2/landmarks.py` (read-only) and the DP_PRELU spec with TFLM's reference int8 PReLU.
+- My scripts and outputs are in `/home/lurpd/dev/dashpal/build_review/T1/`. I changed no track file.
+
+## Reproduced results
+
+- `.venv/bin/python -m pytest -q tests/test_models_rewrite.py tests/test_models_manifest.py`: 14 passed in 5.1 s.
+- `eval_landmarks.py firmware/we2/models/face_landmarks_v2_dp_a16w8.tflite firmware/xiao_esp32s3_sense/models/face_landmarks_detector_int8.tflite --out build_review/T1/eval_final.json`: shipped model all-478 0.315 px, eye + iris 0.273 px, iris-in-eye p95 1.67 %, day 0.245 / 1.50 %, night 0.310 / 1.88 %, largest gain change 2.8 %, 3 presence flips. QAT-B: 3.17 px and 10.82 %. These match the report.
+- I ran Vela 5.2 again with the Himax settings on both pre-Vela files. The `_vela.tflite` sha256 values match the manifest (landmarks 642c5113..., detector d12dfa16...). Landmarks: 93.27 ms, 1536.53 KiB, 0 CPU ops. Detector: 16.41 ms, 769.02 KiB, 0 CPU ops. With `--optimise Size` the landmark model still needs 1536.23 KiB (94.1 ms), so 1536 KiB is the minimum, not a Performance-mode choice.
+- Detector against float on the 552 held-out frames (`detector.compare`): 552 of 552 same faces, ROI change max 17.19 %, p95 4.28 %, mean 1.58 %. This matches the report. The shipped file is byte-identical to `fd_q_int16_pctl99.99_gptq.tflite`.
+- `prelu_rewrite.check` on held-out crops: the dwmax + minmax float graph gives max abs difference 0.0 on all three outputs. The Vela summaries of the int8 and int16 PReLU variants in `build_models_probe/t1/vela/*/summary.json` match the report's table. The int16 biases fit in Vela's 40-bit limit: the largest is 7.3e9, against 5.5e11.
+
+## Major issues
+
+1. The held-out LBW people are also in the calibration set, so the report's "different people in each set" is wrong for LBW. `artifacts/calib_crops.npz` holds 85 crops of Subjects 21-28 (14, 4, 13, 12, 8, 8, 13 and 13 per subject; key `sessions`). Those are exactly the LBW held-out subjects in `build_crops.py` (lines 48-49). `mixed.py` lines 96 and 109-110 add these crops to the ranges and GPTQ Hessians of the shipped landmark model. `detector.py` line 133 does the same for the detector. No crop appears in both sets (I checked md5 hashes). The 100-Driver subsets do not overlap and pass on their own (day 0.315 px / 1.93 %, night 0.310 px / 1.88 %), so the gate result holds. The LBW figure (0.171 px / 0.90 %) is not a clean held-out number. Fix: drop the subject 21-28 rows of `calib_crops.npz` from calibration, or use only subjects 01-20 for LBW, then re-score.
+2. The third landmark gate in ARCHITECTURE section 5 was not evaluated, and the report does not list it as open. That gate says the downstream gaze deviation statistics (gain and spread per direction) change by no more than 5 %. T1 ran only an indicative check on single crops (`eval_landmarks.gaze_change`). That check measures the gain (largest change 2.8 %). For spread it reports the absolute residual spread (0.9 to 1.6 degrees) and never compares it with the float spread. The summary says the model "passes both gates", but section 5 has three. The proper scorecard check on drives (gaze-deploy) should be listed as an open gate.
+3. The landmark artefact does not fit the SRAM layout as delivered. T1 reports this honestly. The arena is 1536 KiB at minimum (my `--optimise Size` run), and a VGA YUV420 frame is 450 KiB. Together they come to about 1986 KiB, more than the roughly 1.88 MB (about 1925 KiB) that note D gives the app, even before the stack, heap and JPEG buffer. ARCHITECTURE section 5 allows quantisation-aware training only when the gates fail, so the next step is a decision for the orchestrator or the user: a smaller frame buffer, or QAT for SRAM reasons.
+4. The detector ROI gate (< 2 % of face size) fails: max 17.2 %, p95 4.3 %. T1 reports this honestly and does not redefine the gate. One cheap fix was missed. The classifier head is quantised over ±4620 logits (scale 0.141), because the background logits reach -7084. MediaPipe clips logits to ±100 before the sigmoid (note F), so a ±100 output range loses nothing and is 46 times finer. I tested this (scale 100/32767 on `classificator_8`, `classificator_16`, `reshape`, `reshape_2` and `classificators`): p95 3.56 % and mean 1.37 %, but the max stays at 17.1 % and one frame now has a different detection. The gate still fails.
+
+## Minor issues
+
+5. The slope counts in T1.md section 4 are wrong. 65 of the 69 PReLUs have a negative slope, not 34, and 43 have a slope above 1. Slopes range from -5.36 to 19.81 (from `lm_f32.tflite`). The rewrites handle every slope, so the exactness result is unaffected.
+6. The landmark output saturates. `Identity` has scale 0.0073095 with zero point 0, so its largest value is 239.51 px. On the held-out crops the float maximum is 238.74 px, and the shipped model already outputs 239.512 there, which is the clip value. Points further out (face contour at large yaw, or tracking-ROI fallback crops) get clipped. The clipped points would distort the landmark box that the tracking ROI is built from. A range of ±512 px costs only 0.016 px of resolution.
+7. The tracking and detector-impact checks measure iris-in-eye as the largest of 4 values per frame (2 eyes x 2 axes; `track_check.py` line 140, `det_impact.py` line 75). The 2.7 % gate pools every axis value. So "several times the quantisation budget (2.7 %)" in section 7 compares two different measures. The recommendation (`det_refresh_ms` = 0, detector every frame, as in gaze-deploy H_hyb) still stands. Also, the tracked runs lost the face on 268 of the 100-Driver day frames, against 200 tracked frames, and the report does not say so.
+8. The shipped model was quantised from `lm_f32_dwmax_minmax_cle50.tflite` (rewrite plus CLE). That graph differs from the original by up to 6.3e-4 px (TFLite float32, held-out crops), more than the 1e-5 bound. No test covers it. The difference is float32 rounding and does not matter for fidelity, but section 1 should not call "the float graph" bit-identical without saying this.
+9. Section 4 cites `int16_prelu_variants.json` for the 93.3 ms dwmax/minmax int16 time, but that file has no dwmax/minmax row. The figure comes from `vela/lmq_cle05_int16` and `vela/q16_dmm_all`.
+10. `test_landmark_model_fidelity_regression` uses `artifacts/heldout_crops.npz`, which has no subject labels. Its docstring claims the crops are held out, but that cannot be checked.
+
+## Checked and correct
+
+- The fold of the detector input offset (+delta x sum(w) into the first bias, delta = 1/255) has the right sign. The letterbox border fed as q = -128 represents -1.0 after the fold, as MediaPipe's zero border requires.
+- The landmark input (1/255, -128) is exactly pixel/255. The integer runners feed pixel - 128 with no rounding trap.
+- Decode, weighted NMS, the detector ROI (x1.5, no square_long), the tracking ROI (33 to 263, square_long, x1.5), the warp convention and un-projection all match note F. The gaze-feature constants match gaze-deploy.
+- The DP_PRELU int8 spec matches TFLM `BroadcastPrelu4DSlow`: input_offset = -z_x, alpha_offset = -z_a, real_1 = s_x/s_o, real_2 = s_x·s_a/s_o, per-tensor alpha with shape [1,1,C].
+- The flash offsets are 4 KiB aligned and do not overlap. The manifest I/O tensors match both the pre-Vela and the Vela files.
