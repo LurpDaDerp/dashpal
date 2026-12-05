@@ -1,0 +1,616 @@
+/*
+ * dashpal_vision: the WE2 (HX6538, Grove Vision AI V2) application of DashPal 4.0.
+ *
+ * Bare-metal super-loop, as the SDK's camera apps: interrupts (camera frame ready, UART1 DMA, NPU) set flags or move bytes;
+ * the main loop runs one camera frame at a time through the pipeline (dpv_core_on_frame) and services the link, the timers
+ * and the watchdog (dpv_core_poll). Everything that is not hardware lives in the portable core (dpv_core.c and friends,
+ * host-tested). Nothing here has run on hardware yet: the device is not assembled.
+ *
+ * Pins: UART0 PB0/PB1 = USB console (debug text only), UART1 PB6 = RX from XIAO D6, PB7 = TX to XIAO D7 (921600 8N1),
+ * PA0 = AON GPIO0 input without pull (wired to the XIAO buzzer pin D0). PB7 is the SWD clock by default: after boot the
+ * debugger cannot attach (flashing uses the UART0 bootloader, which is unaffected).
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "WE2_core.h"
+#include "WE2_device.h"
+#include "board.h"
+#include "common_config.h"
+#include "dp_link.h"
+#include "dpv_cam.h"
+#include "dpv_clock.h"
+#include "dpv_config.h"
+#include "dpv_core.h"
+#include "dpv_models.h"
+#include "dpv_models_info.h"
+#include "dpv_pipe.h"
+#include "dpv_sha256.h"
+#include "dpv_tflm.h"
+#include "gaze_runner.h"
+#include "hx_drv_pmu.h"
+#include "hx_drv_pmu_export.h"
+#include "hx_drv_scu.h"
+#include "hx_drv_scu_export.h"
+#include "hx_drv_swreg_aon.h"
+#include "hx_drv_ts.h"
+#include "hx_drv_uart.h"
+#include "hx_drv_watchdog.h"
+#include "powermode.h"
+#include "powermode_export.h"
+#include "spi_eeprom_comm.h"
+#include "xprintf.h"
+
+/* ------------------------------------------------------------------------------------------------ SRAM
+ * Every SRAM buffer is a static array in the NOLOAD output section .dpv_sram (dashpal_vision.ld, region CM55M_S_SRAM), so the
+ * linker places them, the map file shows them and an over-full plan fails the link. Contents are not initialised at boot
+ * (NOLOAD); the code initialises what it needs. Layout per landmark variant: dpv_config.h. */
+#define DPV_SRAM(name) __attribute__((section(".dpv_sram." name), aligned(32)))
+static uint8_t s_arena[DPV_ALIGN32(DPV_ARENA_BYTES)] DPV_SRAM("arena");
+#if !DPV_FRAME_IN_ARENA
+static uint8_t s_frame[DPV_FRAME_BUF_BYTES] DPV_SRAM("frame");
+#endif
+static uint8_t s_pers_det[DPV_ALIGN32(DPV_PERSIST_DET_BYTES)] DPV_SRAM("pers_det");
+static uint8_t s_pers_lmk[DPV_ALIGN32(DPV_PERSIST_LMK_BYTES)] DPV_SRAM("pers_lmk");
+static uint8_t s_pers_gaze_a[DPV_ALIGN32(DPV_PERSIST_GAZE_A_BYTES)] DPV_SRAM("pers_gaze_a");
+static uint8_t s_pers_gaze_b[DPV_ALIGN32(DPV_PERSIST_GAZE_B_BYTES)] DPV_SRAM("pers_gaze_b");
+static uint8_t s_aim[DPV_ALIGN32(DPV_AIM_SRC_BYTES * 3u / 2u)] DPV_SRAM("aim");
+static uint8_t s_jpeg[DPV_ALIGN32(DPV_JPEG_BUF_BYTES)] DPV_SRAM("jpeg");
+static dpv_txslot_t s_txq[DPV_TXQ_SLOTS] DPV_SRAM("txq");
+static uint8_t s_rx_ring[DPV_ALIGN32(DPV_RX_RING_BYTES)] DPV_SRAM("rx_ring");
+static uint8_t s_dma_small[64] DPV_SRAM("dma_small");   /* UART1 receive byte (32 B block) and the datapath autofill word */
+
+/* ------------------------------------------------------------------------------------------------ time
+ * Microseconds since boot from SysTick (reload 0xFFFFFF) and the SDK's wrap counter g_time_loop. Called from the main
+ * loop and from the camera and UART interrupts, so a wrap whose SysTick handler is still pending is added (dpv_clock.h). */
+extern volatile unsigned long g_time_loop;   /* system_WE2_ARMCM55.c */
+static uint32_t clk_loops(void)
+{
+    return (uint32_t)g_time_loop;
+}
+static uint32_t clk_val(void)
+{
+    return SysTick->VAL;
+}
+static uint32_t clk_pending(void)
+{
+    return SCB->ICSR & SCB_ICSR_PENDSTSET_Msk;
+}
+static const dpv_clock_src_t s_clk = {clk_loops, clk_val, clk_pending};
+
+static uint64_t now_us64(void)
+{
+    return dpv_clock_cycles(&s_clk) / (uint64_t)(SystemCoreClock / 1000000u);
+}
+
+static uint64_t plat_now_us(void *ctx)
+{
+    (void)ctx;
+    return now_us64();
+}
+
+static uint32_t pipe_now_us(void *ctx)
+{
+    (void)ctx;
+    return (uint32_t)now_us64();
+}
+
+static uint32_t tflm_now_us(void)
+{
+    return (uint32_t)now_us64();
+}
+
+/* ------------------------------------------------------------------------------------------------ globals */
+static dpv_core_t g_core;
+static dpv_pipe_t g_pipe;
+static dpv_net_t g_net[DPV_MODEL_COUNT];
+static gaze_runner_t g_gaze;
+static uint8_t *g_frame;      /* camera frame (I420): top of the arena (a16w8) or its own buffer (qat8) */
+static uint8_t *g_stage;      /* landmark crop staging buffer, below the frame (a16w8 only) */
+static uint8_t *g_aim;        /* grey picture + neutral chroma planes for the TPG */
+static uint8_t *g_jpeg;
+static volatile uint32_t g_frame_t_lo;
+static uint64_t g_frame_t_us;
+static volatile int g_paused;
+static uint8_t *g_pipe_stage;     /* g_stage when the landmark input overlaps the frame, else NULL (direct crop) */
+static uint32_t g_shared_limit;   /* arena bytes below the frame (and the staging buffer when used) */
+
+void dpv_cam_on_frame_isr(void)
+{
+    g_frame_t_lo = (uint32_t)now_us64();
+}
+
+/* ------------------------------------------------------------------------------------------------ UART1 (dp_link)
+ * Receive, two ways (DPV_UART1_RX_INT picks one at build time; neither has run on hardware, T6.md open issue 1):
+ *   0 (default)  1-byte DMA re-armed from its own completion callback, as built first. The return value of every arm is
+ *                checked: a failed arm (or a UART error callback) sets s_rx_rearm and the main loop arms again, at most
+ *                every DPV_RX_REARM_MS, and raises HEALTH bit 16 (receive re-armed).
+ *   1            interrupt mode with the UART FIFO (UART_CMD_SET_RXCB with no buffer, UART_CMD_SET_RXINT): the callback
+ *                drains every available byte with uart_read_nonblock. The bring-up fallback if the DMA re-arm misbehaves.
+ * The SDK's own UART1 example (evt_uartcomm) re-arms from its event loop, not from the callback; the driver is binary only. */
+#ifndef DPV_UART1_RX_INT
+#define DPV_UART1_RX_INT 0
+#endif
+#define DPV_RX_REARM_MS 10u
+static DEV_UART_PTR s_uart1;
+static uint8_t *s_rx_dma;              /* 32-byte block in SRAM; byte 0 receives (DMA mode) */
+static volatile uint8_t s_tx_busy;
+static volatile uint8_t s_rx_rearm;    /* the receive path must be armed again from the main loop */
+static volatile uint32_t s_rx_uart_errors, s_rx_rearms;
+
+static void uart1_tx_start(void);
+
+#if DPV_UART1_RX_INT
+static void uart1_rx_cb(void *status)
+{
+    uint8_t buf[32];
+    int32_t avail = 0;
+    const uint32_t t = (uint32_t)now_us64();
+    (void)status;
+    while (s_uart1->uart_control(UART_CMD_GET_RXAVAIL, (void *)&avail) >= 0 && avail > 0) {
+        const int32_t n = s_uart1->uart_read_nonblock(buf, (uint32_t)(avail > (int32_t)sizeof(buf) ? (int32_t)sizeof(buf) : avail));
+        int32_t i;
+        if (n <= 0) break;
+        for (i = 0; i < n; ++i) dpv_core_rx_isr(&g_core, buf[i], t);
+    }
+}
+
+static int uart1_rx_arm(void)
+{
+    if (s_uart1->uart_control(UART_CMD_SET_RXINT_BUF, NULL) < 0) return -1;   /* no buffer: callback on data available */
+    if (s_uart1->uart_control(UART_CMD_SET_RXCB, (void *)uart1_rx_cb) < 0) return -1;
+    return s_uart1->uart_control(UART_CMD_SET_RXINT, (void *)1) < 0 ? -1 : 0;
+}
+#else
+static void uart1_rx_cb(uint32_t status)
+{
+    (void)status;
+    hx_InvalidateDCache_by_Addr((volatile void *)s_rx_dma, 32);
+    dpv_core_rx_isr(&g_core, s_rx_dma[0], (uint32_t)now_us64());
+    if (s_uart1->uart_read_udma(s_rx_dma, 1, (void *)uart1_rx_cb) < 0) s_rx_rearm = 1;   /* re-arm for the next byte */
+}
+
+static int uart1_rx_arm(void)
+{
+    return s_uart1->uart_read_udma(s_rx_dma, 1, (void *)uart1_rx_cb) < 0 ? -1 : 0;
+}
+#endif
+
+/* UART error callback (framing, overrun, break: the XIAO's ROM boot text arrives at 115200 on a 921600 line) */
+static void uart1_err_cb(void *status)
+{
+    (void)status;
+    s_rx_uart_errors++;
+    s_rx_rearm = 1;   /* the main loop arms the receive path again in case the error stopped it */
+}
+
+/* Main loop: arm the receive path again after a failed arm or a UART error. Returns 1 if it re-armed. */
+static int uart1_rx_service(uint32_t t_ms)
+{
+    static uint32_t t_last;
+    if (!s_rx_rearm || !s_uart1 || (uint32_t)(t_ms - t_last) < DPV_RX_REARM_MS) return 0;
+    t_last = t_ms;
+    __disable_irq();
+    s_rx_rearm = 0;
+    __enable_irq();
+#if !DPV_UART1_RX_INT
+    {   /* a DMA that is still waiting for its byte is fine: only arm when the channel is idle */
+        int32_t done = 0;
+        if (s_uart1->uart_control(UART_CMD_GET_RX_DMA_DONE, (void *)&done) >= 0 && done == -1) return 0;
+    }
+#endif
+    if (uart1_rx_arm() != 0) {
+        s_rx_rearm = 1;   /* try again later */
+        return 0;
+    }
+    s_rx_rearms++;
+    return 1;
+}
+
+static void uart1_tx_cb(uint32_t status)
+{
+    (void)status;
+    dpv_txq_pop(&g_core.txq);
+    s_tx_busy = 0;
+    uart1_tx_start();   /* chain the next packet so the queue drains while the main loop runs a model */
+}
+
+static void uart1_tx_start(void)
+{
+    uint16_t len;
+    const uint8_t *p;
+    if (s_tx_busy) return;
+    p = dpv_txq_front(&g_core.txq, &len);
+    if (!p) return;
+    s_tx_busy = 1;
+    hx_CleanDCache_by_Addr((volatile void *)p, (int32_t)len);
+    if (s_uart1->uart_write_udma(p, len, (void *)uart1_tx_cb) < 0) {   /* one DMA per packet: no gap inside a packet */
+        dpv_txq_pop(&g_core.txq);
+        s_tx_busy = 0;
+    }
+}
+
+static int uart1_init(void)
+{
+    s_uart1 = hx_drv_uart_get_dev(USE_DW_UART_1);
+    if (!s_uart1) return -1;
+    if (s_uart1->uart_open(UART_BAUDRATE_921600) < 0) return -1;
+    s_uart1->uart_control(UART_CMD_SET_ERRCB, (void *)uart1_err_cb);
+    if (uart1_rx_arm() != 0) s_rx_rearm = 1;   /* the main loop keeps trying */
+    return 0;
+}
+
+/* ------------------------------------------------------------------------------------------------ platform callbacks */
+static void plat_tx_kick(void *ctx)
+{
+    (void)ctx;
+    __disable_irq();
+    uart1_tx_start();
+    __enable_irq();
+}
+
+static void plat_lock(void *ctx)
+{
+    (void)ctx;
+    __disable_irq();
+}
+
+static void plat_unlock(void *ctx)
+{
+    (void)ctx;
+    __enable_irq();
+}
+
+static int camera_up(void)
+{
+    if (dpv_cam_sensor_init() != 0) return -1;
+    if (dpv_cam_dp_setup(1) != 0) return -1;
+    return dpv_cam_start();   /* the first capture starts with the sensor control */
+}
+
+static int plat_camera_run(void *ctx, int on)
+{
+    (void)ctx;
+    if (on) {
+        g_paused = 0;
+        return camera_up();
+    }
+    g_paused = 1;
+    dpv_cam_stop();   /* sensor stream off, datapath stopped; the NPU is idle because no frame arrives */
+    return 0;
+}
+
+static int plat_camera_restart(void *ctx)
+{
+    (void)ctx;
+    dpv_cam_stop();
+    return camera_up();
+}
+
+static void plat_release_frame(void *ctx)
+{
+    (void)ctx;
+    if (!g_paused) dpv_cam_capture();   /* called after the landmark model's Invoke: the next frame is captured while the
+                                         * CPU does this frame's measurements, gaze stage and link traffic */
+}
+
+static int plat_jpeg(void *ctx, const uint8_t *grey, int w, int h, int qtable, uint8_t *out, uint32_t cap, uint32_t *len)
+{
+    (void)ctx;
+    return dpv_cam_jpeg((uint32_t)grey, w, h, qtable, out, cap, len, DPV_JPEG_TIMEOUT_MS * 1000u, now_us64);
+}
+
+static int plat_temp(void *ctx, int8_t *out)
+{
+    const int8_t t = hx_drv_ts_analog_get_temperature();
+    (void)ctx;
+    if (t < -40 || t > 125) return -1;
+    *out = t;
+    return 0;
+}
+
+static void plat_dma_wiped(void *ctx, void *p, uint32_t n)
+{
+    (void)ctx;
+    hx_CleanDCache_by_Addr((volatile void *)p, (int32_t)n);   /* the zeros reach SRAM, where DMA reads and writes */
+}
+
+static void plat_console(void *ctx, const char *s)
+{
+    (void)ctx;
+    xprintf("%s\r\n", s);
+}
+
+/* ------------------------------------------------------------------------------------------------ pin mux */
+void pinmux_init(void)
+{
+    SCU_PINMUX_CFG_T cfg;
+    hx_drv_scu_get_all_pinmux_cfg(&cfg);
+    cfg.pin_pb0 = SCU_PB0_PINMUX_UART0_RX_1;    /* USB console */
+    cfg.pin_pb1 = SCU_PB1_PINMUX_UART0_TX_1;
+    cfg.pin_pb6 = SCU_PB6_PINMUX_UART1_RX;      /* XIAO D6 (GPIO43) -> WE2 */
+    cfg.pin_pb7 = SCU_PB7_PINMUX_UART1_TX;      /* WE2 -> XIAO D7 (GPIO44); not PB5 as in the SDK's evt_uartcomm */
+    cfg.pin_pa0 = SCU_PA0_PINMUX_AON_GPIO0_0;   /* input only: shares the net with the XIAO buzzer PWM */
+    hx_drv_scu_set_all_pinmux_cfg(&cfg, 1);
+    hx_drv_scu_set_PB6_pinmux(SCU_PB6_PINMUX_UART1_RX, 1);     /* driver pull set-up: UART pull-up */
+    hx_drv_scu_set_PB7_pinmux(SCU_PB7_PINMUX_UART1_TX, 1);
+    hx_drv_scu_set_PA0_pinmux(SCU_PA0_PINMUX_AON_GPIO0_0, 1);  /* driver pull set-up for PA0: pull disabled */
+}
+
+/* ------------------------------------------------------------------------------------------------ reset cause
+ * The SDK has no reset-cause register API. The app keeps a marker in the AON software register "APP Used1"
+ * (hx_drv_swreg_aon_set_appused1; no particular use in the SDK, used only by the SDK's PMU sleep examples, which this app
+ * does not run): DPV_MARK_RUN while running, DPV_MARK_STALL while the stall watchdog lets the hardware watchdog expire.
+ * At boot: DPV_MARK_STALL = the deliberate watchdog reset happened (HEALTH bit 15, and no second one this run);
+ * DPV_MARK_RUN = some other reset while running (watchdog after a hang, or a RESETN pulse; bit 17); anything else = a
+ * power-up. To check at bring-up: that the register keeps its value over a watchdog reset and a RESETN pulse and reads
+ * something else after a power cycle. */
+#define DPV_MARK_RUN 0x44505652u     /* "DPVR" */
+#define DPV_MARK_STALL 0x44505753u   /* "DPWS" */
+
+static uint32_t reset_cause_at_boot(void)
+{
+    uint32_t mark = 0;
+    hx_drv_swreg_aon_get_appused1(&mark);
+    hx_drv_swreg_aon_set_appused1(DPV_MARK_RUN);
+    if (mark == DPV_MARK_STALL) return DPV_ERR_WDT_RESET;
+    if (mark == DPV_MARK_RUN) return DPV_ERR_RESET_RUNNING;
+    return 0;
+}
+
+/* ------------------------------------------------------------------------------------------------ models */
+/* dpv_models.c: each model is hashed before TFLM sees it, and a mismatch is never loaded */
+static int models_hash(void *user, int which, uint8_t out[32])
+{
+    const dpv_model_info_t *mi = &DPV_MODEL_INFO[which];
+    (void)user;
+    if (mi->bytes == 0u) return -1;   /* unknown size: presence is checked by the loader */
+    dpv_sha256((const void *)(DPV_XIP_BASE + mi->flash_off), mi->bytes, out);
+    hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);   /* about 2.6 MB of XIP reads in all (estimate 0.1-0.2 s) */
+    return 0;
+}
+
+static int models_load(void *user, int which)
+{
+    static const char *names[DPV_MODEL_COUNT] = {"detector", "landmarks", "gaze A", "gaze B"};
+    uint8_t *pers[DPV_MODEL_COUNT] = {s_pers_det, s_pers_lmk, s_pers_gaze_a, s_pers_gaze_b};
+    const uint32_t pbytes[DPV_MODEL_COUNT] = {DPV_PERSIST_DET_BYTES, DPV_PERSIST_LMK_BYTES, DPV_PERSIST_GAZE_A_BYTES,
+                                              DPV_PERSIST_GAZE_B_BYTES};
+    char line[128];
+    const int rc = dpv_tflm_load(which, DPV_XIP_BASE + DPV_MODEL_INFO[which].flash_off, pers[which], pbytes[which], &g_net[which]);
+    (void)user;
+    if (rc == DPV_TFLM_OK) {
+        uint32_t ops, pr, eu;
+        dpv_tflm_op_counts(which, &ops, &pr, &eu);
+        snprintf(line, sizeof(line), "%s: arena used %lu B, %lu ops (%lu ethos-u, %lu DP_PRELU)", names[which],
+                 (unsigned long)dpv_tflm_arena_used(which), (unsigned long)ops, (unsigned long)eu, (unsigned long)pr);
+    } else {
+        snprintf(line, sizeof(line), "%s: load failed (%d)", names[which], rc);
+    }
+    xprintf("%s\r\n", line);
+    return rc;
+}
+
+static uint32_t bring_up_models(uint8_t h_det[8], uint8_t h_lmk[8], uint8_t h_gaze[8])
+{
+    uint8_t want[DPV_MODEL_COUNT][32], out8[DPV_MODEL_COUNT][8], loaded[DPV_MODEL_COUNT];
+    dpv_models_ops_t ops;
+    uint32_t err;
+    int i;
+    for (i = 0; i < DPV_MODEL_COUNT; ++i) memcpy(want[i], DPV_MODEL_INFO[i].sha256, 32);
+    ops.hash = models_hash;
+    ops.load = models_load;
+    ops.user = NULL;
+    err = dpv_models_bringup(&ops, (const uint8_t(*)[32])want, DPV_MODEL_COUNT, DPV_MODEL_GAZE_A, out8, loaded);
+    for (i = 0; i < DPV_MODEL_COUNT; ++i)
+        if (!loaded[i] && (err & DPV_ERR_MODEL_HASH) && memcmp(out8[i], want[i], 8) != 0)
+            xprintf("model %d: SHA-256 differs from the build's models_info.h: not loaded\r\n", i);
+    memcpy(h_det, out8[DPV_MODEL_DET], 8);
+    memcpy(h_lmk, out8[DPV_MODEL_LMK], 8);
+    memcpy(h_gaze, out8[DPV_MODEL_GAZE_A], 8);   /* HELLO carries one gaze hash: graph A identifies the gaze model */
+    return err;
+}
+
+/* ------------------------------------------------------------------------------------------------ main */
+int app_main(void)
+{
+    uint32_t wake0 = 0, wake1 = 0, err = 0, dma_seen = 0, spurious_seen = 0, uart_err_seen = 0, reset_cause;
+    int starving = 0;
+    dpv_platform_t plat;
+    dpv_core_mem_t mem;
+    uint8_t h_det[8], h_lmk[8], h_gaze[8];
+    uint8_t *arena, *autofill;
+    WATCHDOG_CFG_T wdg;
+
+    hx_drv_pmu_get_ctrl(PMU_pmu_wakeup_EVT, &wake0);
+    hx_drv_pmu_get_ctrl(PMU_pmu_wakeup_EVT1, &wake1);
+    if (!((wake0 == PMU_WAKEUP_NONE) && (wake1 == PMU_WAKEUPEVENT1_NONE))) hx_lib_pm_ctrl_fromPMUtoCPU(NULL);
+    xprintf("dashpal_vision %d.%d.%d\r\n", DPV_FW_MAJOR, DPV_FW_MINOR, DPV_FW_PATCH);
+    reset_cause = reset_cause_at_boot();
+    if (reset_cause) xprintf("reset cause: %s\r\n", reset_cause == DPV_ERR_WDT_RESET ? "stall watchdog" : "reset while running");
+
+    /* models run in place from the QSPI flash */
+    hx_lib_spi_eeprom_open(USE_DW_SPI_MST_Q);
+    hx_lib_spi_eeprom_enable_XIP(USE_DW_SPI_MST_Q, true, FLASH_QUAD, true);
+
+    /* hardware watchdog: reset after DPV_WDT_PERIOD_MS without a feed from the main loop */
+    wdg.period = DPV_WDT_PERIOD_MS;
+    wdg.ctrl = WATCHDOG_CTRL_CPU;
+    wdg.state = WATCHDOG_STATE_DC;
+    wdg.type = WATCHDOG_RESET;
+    hx_drv_watchdog_start(WATCHDOG_ID_0, &wdg, NULL);
+
+    /* temperature sensor: the controller block sits 0x40 above the analog block (TS_CTRL_BASEADDR, WE2_device_addr.h;
+     * the usage the driver header documents) */
+    hx_drv_ts_ctrl_init(TS_CTRL_BASEADDR);
+    hx_drv_ts_ctrl_set_enable(1);
+
+    /* SRAM (linker-placed, see above): a16w8 puts the camera frame and the landmark staging buffer at the top of the arena
+     * (dpv_config.h explains the rule that keeps them apart from the detector's activations); qat8 has a separate frame */
+    arena = s_arena;
+#if DPV_FRAME_IN_ARENA
+    g_frame = arena + DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES);
+    g_stage = g_frame - DPV_ALIGN32(DPV_LMK_STAGE_BYTES);
+#else
+    g_frame = s_frame;
+    g_stage = NULL;
+#endif
+    mem.tx_slots = s_txq;
+    mem.rx_buf = s_rx_ring;
+    s_rx_dma = s_dma_small;
+    autofill = s_dma_small + 32;
+    g_aim = s_aim;
+    g_jpeg = s_jpeg;
+    memset(g_aim + DPV_AIM_SRC_BYTES, 128, DPV_AIM_SRC_BYTES / 2u);   /* neutral chroma for the TPG (dpv_cam.h) */
+    mem.aim_src = g_aim;
+    mem.jpeg = g_jpeg;
+    xprintf("landmark variant %s; SRAM plan %lu of %lu B\r\n", DPV_LMK_VARIANT_NAME, (unsigned long)DPV_SRAM_TOTAL_BYTES,
+            (unsigned long)DPV_SRAM_REGION_BYTES);
+
+    /* NPU and models */
+    dpv_tflm_set_arena(arena, DPV_ARENA_BYTES);
+    dpv_tflm_set_clock(tflm_now_us);
+    memset(h_det, 0, sizeof(h_det));
+    memset(h_lmk, 0, sizeof(h_lmk));
+    memset(h_gaze, 0, sizeof(h_gaze));
+    if (dpv_tflm_npu_init() != 0) {
+        err |= DPV_ERR_NPU_INIT;
+        xprintf("Ethos-U55 init failed\r\n");
+    } else {
+        err |= bring_up_models(h_det, h_lmk, h_gaze);   /* hash, then load only what matches */
+    }
+    hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+
+#if DPV_FRAME_IN_ARENA
+    /* a16w8 landmark crop: straight into the input tensor when the tensor does not overlap the camera frame (T1's model:
+     * the TFLM plan puts it low in the arena), else through the staging buffer below the frame (memmove after the last
+     * frame read). Without staging the staging area is free, so the models that run while the frame is alive (detector)
+     * or while the next frame is captured (gaze graphs) may use everything below the frame. */
+    {
+        const dpv_net_t *lm = &g_net[DPV_MODEL_LMK];
+        const uint8_t *in = lm->ready ? (const uint8_t *)lm->in[0].data : NULL;
+        const int overlap = in && in < g_frame + DPV_FRAME_BYTES && in + lm->in[0].bytes > g_frame;
+        g_pipe_stage = overlap ? g_stage : NULL;
+        g_shared_limit = overlap ? DPV_ARENA_SHARED_LIMIT : DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES);
+        if (lm->ready && overlap && lm->in[0].bytes > DPV_LMK_STAGE_BYTES) err |= DPV_ERR_MODEL;
+        xprintf("landmark crop: %s; arena below the frame: %lu B\r\n", overlap ? "staging buffer" : "direct",
+                (unsigned long)g_shared_limit);
+    }
+#else
+    g_pipe_stage = NULL;
+    g_shared_limit = DPV_ARENA_BYTES;   /* qat8: the frame has its own buffer */
+#endif
+
+    /* the detector runs while the frame is alive and the gaze graphs while the next frame is captured: on a16w8 both must
+     * stay below the frame; a gaze graph over the limit turns the gaze stage off */
+    if (dpv_tflm_arena_used(DPV_MODEL_DET) > g_shared_limit) {
+        err |= DPV_ERR_ARENA;
+        xprintf("detector arena use %lu B exceeds %lu B (frame sharing)\r\n", (unsigned long)dpv_tflm_arena_used(DPV_MODEL_DET),
+                (unsigned long)g_shared_limit);
+    }
+    g_gaze.graph_a = &g_net[DPV_MODEL_GAZE_A];
+    g_gaze.graph_b = &g_net[DPV_MODEL_GAZE_B];
+    {
+        int i;
+        for (i = DPV_MODEL_GAZE_A; i <= DPV_MODEL_GAZE_B; ++i)
+            if (dpv_tflm_arena_used(i) > g_shared_limit) {
+                err |= dpv_models_over_limit_err(i, DPV_MODEL_GAZE_A);   /* nothing: gaze off (bit 13) is not a camera error */
+                g_gaze.graph_a = g_gaze.graph_b = NULL;
+                xprintf("gaze graph arena use %lu B exceeds %lu B: gaze off\r\n", (unsigned long)dpv_tflm_arena_used(i),
+                        (unsigned long)g_shared_limit);
+            }
+    }
+
+    /* pipeline, gaze stage, core */
+    g_gaze.arena_limit = g_shared_limit;
+    g_gaze.now_us = pipe_now_us;
+    g_gaze.rate_mode = DPV_GZ_RATE_AUTO;
+    if (gaze_runner_init(&g_gaze) != 0) xprintf("gaze stage off (graphs missing or I/O not as in gaze_manifest.json)\r\n");
+    dpv_pipe_init(&g_pipe, &g_net[DPV_MODEL_DET], &g_net[DPV_MODEL_LMK], &g_gaze, (uint32_t)(now_us64() / 1000u));
+    g_pipe.now_us = pipe_now_us;
+    g_pipe.lmk_stage = g_pipe_stage;
+    if (dpv_pipe_check_nets(&g_pipe) != 0) err |= DPV_ERR_MODEL;
+
+    memset(&plat, 0, sizeof(plat));
+    plat.now_us = plat_now_us;
+    plat.tx_kick = plat_tx_kick;
+    plat.lock = plat_lock;
+    plat.unlock = plat_unlock;
+    plat.camera_run = plat_camera_run;
+    plat.camera_restart = plat_camera_restart;
+    plat.release_frame = plat_release_frame;
+    plat.jpeg_encode = plat_jpeg;
+    plat.temp_c = plat_temp;
+    plat.console = plat_console;
+    plat.dma_wiped = plat_dma_wiped;
+    dpv_core_init(&g_core, &plat, &mem, &g_pipe, h_det, h_lmk, h_gaze);
+    dpv_core_set_err(&g_core, err | reset_cause);
+    if (reset_cause == DPV_ERR_WDT_RESET) g_core.wdt_reset_allowed = 0;   /* one deliberate reset only (dpv_core.h) */
+    if (uart1_init() != 0) xprintf("UART1 open failed\r\n");
+
+    /* camera */
+    dpv_cam_set_buffers((uint32_t)g_frame, (uint32_t)g_jpeg, (uint32_t)autofill);
+    if (camera_up() != 0) {
+        dpv_core_set_err(&g_core, DPV_ERR_CAM_INIT);
+        xprintf("camera init failed\r\n");
+    }
+    hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+    dpv_core_start(&g_core);
+
+    for (;;) {
+        if (g_dpv_cam_ev.frame_ready) {
+            dpv_camframe_t f;
+            g_dpv_cam_ev.frame_ready = 0;
+            hx_InvalidateDCache_by_Addr((volatile void *)g_frame, (int32_t)DPV_FRAME_BYTES);
+            {   /* widen the interrupt's 32-bit stamp to 64 bits */
+                const uint64_t now = now_us64();
+                g_frame_t_us = now - (uint64_t)((uint32_t)now - g_frame_t_lo);
+            }
+            memset(&f, 0, sizeof(f));
+            f.img.fmt = MPG_FMT_YUV420;
+            f.img.w = DPV_CAM_W;
+            f.img.h = DPV_CAM_H;
+            f.img.p0 = g_frame;
+            f.img.stride0 = DPV_CAM_W;
+            f.img.u = g_frame + DPV_FRAME_U_OFFSET;
+            f.img.v = g_frame + DPV_FRAME_V_OFFSET;
+            f.img.stride_uv = DPV_FRAME_UV_STRIDE;
+            f.img.uv_step = 1;
+            f.img.yuv_matrix = DPV_YUV_MATRIX;
+            f.img.yuv_fast = 1;
+            f.frame_id = g_dpv_cam_ev.frames;
+            f.t_cap_us = g_frame_t_us;
+            f.t_ms = (uint32_t)(g_frame_t_us / 1000u);
+            dpv_core_on_frame(&g_core, &f);
+        }
+        if (g_dpv_cam_ev.dma_errors != dma_seen || g_dpv_cam_ev.spurious != spurious_seen) {
+            dma_seen = g_dpv_cam_ev.dma_errors;
+            spurious_seen = g_dpv_cam_ev.spurious;
+            dpv_core_event(&g_core, DPV_ERR_CAM_DMA);
+        }
+        if (s_rx_uart_errors != uart_err_seen) {
+            uart_err_seen = s_rx_uart_errors;
+            dpv_core_event(&g_core, DPV_ERR_LINK_RX);
+        }
+        if (uart1_rx_service(dpv_core_ms(&g_core))) dpv_core_event(&g_core, DPV_ERR_RX_REARM);
+        if (dpv_core_poll(&g_core)) {
+            if (starving) hx_drv_swreg_aon_set_appused1(DPV_MARK_RUN);   /* a frame came back before the reset */
+            starving = 0;
+            hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+        } else if (!starving) {
+            starving = 1;
+            hx_drv_swreg_aon_set_appused1(DPV_MARK_STALL);   /* the coming reset is the stall watchdog's */
+        }
+        plat_tx_kick(NULL);
+    }
+    return 0;
+}
+
+/** main entry (the SDK's app/main.c has no block for this app) */
+int main(void)
+{
+    board_init();
+    app_main();
+    return 0;
+}

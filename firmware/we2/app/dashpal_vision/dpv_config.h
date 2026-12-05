@@ -1,0 +1,166 @@
+/*
+ * dashpal_vision: build-time configuration and the SRAM budget.
+ *
+ * Every time constant below is the contract's (docs/rewrite/ARCHITECTURE.md, docs/LINK_PROTOCOL.md) or a design choice
+ * documented in docs/rewrite/tracks/T6.md. Every size is checked against the linker region at compile time
+ * (DPV_SRAM_TOTAL_BYTES <= DPV_SRAM_REGION_BYTES), so a too-large arena fails the build, not the boot.
+ */
+#ifndef DPV_CONFIG_H
+#define DPV_CONFIG_H
+
+/* ---- firmware identity (HELLO) ---- */
+#define DPV_FW_MAJOR 4
+#define DPV_FW_MINOR 0
+#define DPV_FW_PATCH 0
+
+/* ---- camera: OV5647 through INP (no subsample) -> HW5x5 demosaic -> WDMA3, planar I420 ----
+ * Frame buffer layout (one block, written by WDMA3, cisdp_cfg.h "YUV420: Y = W*H, U = (W*H)>>2, V = (W*H)>>2"):
+ *   Y plane  offset 0        640 x 480, stride 640 bytes
+ *   U plane  offset 307200   320 x 240, stride 320 bytes
+ *   V plane  offset 384000   320 x 240, stride 320 bytes
+ * mpgraph sampler: MPG_FMT_YUV420, p0 = base, stride0 = 640, u = base + 307200, v = base + 384000, stride_uv = 320,
+ * uv_step = 1, yuv_matrix = DPV_YUV_MATRIX, yuv_fast = 1. */
+#define DPV_CAM_W 640
+#define DPV_CAM_H 480
+#define DPV_FRAME_Y_BYTES (DPV_CAM_W * DPV_CAM_H)
+#define DPV_FRAME_UV_STRIDE (DPV_CAM_W / 2)
+#define DPV_FRAME_U_OFFSET DPV_FRAME_Y_BYTES
+#define DPV_FRAME_V_OFFSET (DPV_FRAME_Y_BYTES + DPV_FRAME_Y_BYTES / 4)
+#define DPV_FRAME_BYTES (DPV_FRAME_Y_BYTES * 3 / 2)   /* 460800 */
+/* HW5x5 output range is not documented (T5 open issue 2): full range assumed until checked with a colour chart. */
+#ifndef DPV_YUV_MATRIX
+#define DPV_YUV_MATRIX 0   /* MPG_YUV_BT601_FULL */
+#endif
+/* Sensor mirror: set by the register table (OV5647_mipi_2lane_640x480.i writes 0x3820 = 0x41 and 0x3821 = 0x07; 0x3821
+ * bits 1-2 are the OV5647 mirror bits). Whether that gives a true or a mirrored picture on this module is not known until
+ * bring-up (T6.md open issue 1), so FRAME bit 11 = 0 is an assumption. (CIS_MIRROR_SETTING in cisdp_cfg.h only picks the
+ * demosaic Bayer pattern; it does not set the sensor.) */
+#define DPV_IMAGE_MIRRORED 0
+
+/* ---- aiming picture (VIEW) ---- */
+#define DPV_AIM_LONG 192            /* 4:3, multiples of 16 (hardware JPEG limit) */
+#define DPV_AIM_SHORT 144
+#define DPV_AIM_SRC_BYTES (DPV_AIM_LONG * DPV_AIM_SHORT)   /* grey; the SRAM buffer is 1.5 x (neutral chroma planes for the TPG) */
+#define DPV_JPEG_BUF_BYTES 8192     /* >= the SDK's worst case for 192 x 144 RAW8 with the 4X table (7560 bytes) */
+#define DPV_VIEW_MAX_RATE 4
+
+/* ---- link buffers ---- */
+#define DPV_TXQ_SLOTS 16            /* packet slots (each holds one packet of up to 1033 bytes) */
+#define DPV_TXQ_SLOT_BYTES 1036
+#define DPV_RX_RING_BYTES 4096      /* power of two; holds a whole XIAO boot-text burst (up to about 1.8 KB seen in the tests) while the main loop runs a model */
+
+/* ---- TFLM memory and the camera frame: two plans, picked at build time by the landmark model variant ----
+ * dpv_build_cfg.h (written by tools/we2/gen_models_info.py from models_manifest.json, DPV_LMK_VARIANT=a16w8|qat8) says which
+ * landmark model the build carries. One non-persistent arena is shared by the detector, the landmark model and the gaze
+ * graphs (they run one after the other; each model's inputs are written just before its Invoke and its outputs are read
+ * right after). Each interpreter has its own persistent arena (MicroAllocator::Create with two arenas).
+ *
+ * a16w8 (track T1's int16-activation landmark model, Vela arena estimate 1573407 B): the camera frame (460800 B) lives at
+ * the TOP of the arena, the landmark-crop staging buffer just below it:
+ *   [ detector / gaze activations ... | ... | staging 196608 B | camera frame 460800 B ]   (DPV_ARENA_BYTES)
+ *   While the frame is alive only the detector runs; the gaze graphs run while the next frame is captured. Both must stay
+ *   below DPV_ARENA_SHARED_LIMIT (checked at boot, DPV_ERR_ARENA otherwise). The landmark model runs after the frame is
+ *   dead and may use the whole arena, so the next capture starts only after the landmark Invoke (capture serialised).
+ *   A separate frame buffer would leave at most about 1.45 MiB for the arena, too little for this landmark model.
+ * qat8 (int8-activation landmark model, if track T9 adds it; T1 estimate 768 KiB): the frame has its own buffer, so the
+ *   next capture starts right after the crop and overlaps the landmark Invoke, the measurements and the gaze stage. The
+ *   arena must then hold the largest model on its own: the detector (Vela estimate 787487 B) is larger than the qat8
+ *   landmark estimate, so the arena is 848 KiB (largest estimate + about 10 %, in 16 KiB steps).
+ * Persistent arenas: sized from the TFLM allocation of each Vela-compiled model measured on the host with the SDK's own
+ * TFLM sources (tools/we2/tflm_plan, 64-bit pointers, so an upper bound for the 32-bit WE2) plus margin; the gaze graphs
+ * hold the CMSIS-NN BATCH_MATMUL transposed-v copies (gaze_manifest.json: 20992 B for A, 32768 B for B). */
+#include "dpv_build_cfg.h"
+#if DPV_LMK_VARIANT_QAT8
+#define DPV_FRAME_IN_ARENA 0
+#define DPV_ARENA_BYTES_DEFAULT (848u * 1024u)
+#define DPV_LMK_STAGE_BYTES 0u
+#else
+#define DPV_FRAME_IN_ARENA 1
+#define DPV_ARENA_BYTES_DEFAULT (1700u * 1024u)
+#define DPV_LMK_STAGE_BYTES (256u * 256u * 3u)
+#endif
+#ifndef DPV_ARENA_BYTES
+#define DPV_ARENA_BYTES DPV_ARENA_BYTES_DEFAULT
+#endif
+#if DPV_FRAME_IN_ARENA
+#define DPV_ARENA_SHARED_LIMIT (DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES) - DPV_ALIGN32(DPV_LMK_STAGE_BYTES))
+#define DPV_FRAME_BUF_BYTES 0u
+#else
+#define DPV_ARENA_SHARED_LIMIT DPV_ARENA_BYTES
+#define DPV_FRAME_BUF_BYTES DPV_ALIGN32(DPV_FRAME_BYTES)
+#endif
+/* measured with build_we2app/tflm_plan (host, 64-bit, upper bound): detector 1039 B, landmarks 1039 B, gaze A 23290 B
+ * (20992 B transposed v + TFLM structures), gaze B 35175 B (32768 B + structures); tests/test_we2_gaze.py re-measures and
+ * fails if a reserve here is too small */
+#define DPV_PERSIST_DET_BYTES (4u * 1024u)
+#define DPV_PERSIST_LMK_BYTES (4u * 1024u)
+#define DPV_PERSIST_GAZE_A_BYTES (28u * 1024u)
+#define DPV_PERSIST_GAZE_B_BYTES (40u * 1024u)
+
+/* ---- SRAM budget against the linker script region CM55M_S_SRAM (dashpal_vision.ld: BOOT2NDLOADER_BASE = 0x3401F000 to
+ * 0x34200000, 0x1E1000 bytes). The buffers are static arrays in the NOLOAD output section .dpv_sram (dpv_main.c), so the
+ * linker places them and fails the link if they do not fit; this sum is the same check at compile time. ---- */
+#define DPV_SRAM_REGION_BYTES 0x1E1000u
+#define DPV_ALIGN32(x) (((x) + 31u) & ~31u)
+#define DPV_TXQ_BYTES (DPV_TXQ_SLOTS * (DPV_TXQ_SLOT_BYTES + 4u))
+#define DPV_SRAM_TOTAL_BYTES                                                                                           \
+    (DPV_ALIGN32(DPV_ARENA_BYTES) + DPV_FRAME_BUF_BYTES + DPV_ALIGN32(DPV_PERSIST_DET_BYTES) +                          \
+     DPV_ALIGN32(DPV_PERSIST_LMK_BYTES) + DPV_ALIGN32(DPV_PERSIST_GAZE_A_BYTES) + DPV_ALIGN32(DPV_PERSIST_GAZE_B_BYTES) + \
+     DPV_ALIGN32(DPV_AIM_SRC_BYTES * 3u / 2u) + DPV_ALIGN32(DPV_JPEG_BUF_BYTES) + DPV_ALIGN32(DPV_TXQ_BYTES) +           \
+     DPV_ALIGN32(DPV_RX_RING_BYTES) + 64u)
+#if DPV_SRAM_TOTAL_BYTES > DPV_SRAM_REGION_BYTES
+#error "dashpal_vision: the SRAM budget in dpv_config.h exceeds the linker region CM55M_S_SRAM"
+#endif
+#if DPV_FRAME_IN_ARENA && DPV_ARENA_BYTES < DPV_FRAME_BYTES + DPV_LMK_STAGE_BYTES + 256u * 1024u
+#error "dashpal_vision: the arena must hold the camera frame, the staging buffer and the detector"
+#endif
+
+/* ---- timing (ms unless noted) ---- */
+#define DPV_HELLO_PERIOD_MS 1000u      /* HELLO every 1 s until a CONTROL arrives */
+#define DPV_HEALTH_PERIOD_MS 1000u     /* HEALTH at 1 Hz */
+#define DPV_RX_IDLE_US 2000u           /* quiet-line rule (LINK_PROTOCOL.md section 4) */
+#ifndef DPV_DET_EVERY_FRAME
+#define DPV_DET_EVERY_FRAME 1          /* detector on every frame, its ROI whenever it finds a face, the tracking ROI only on a
+                                        * miss (det_refresh_ms = 0): gaze-deploy's validated H_hyb front end, track T1's
+                                        * recommendation (tracking ROIs change the eye features from the first tracked frame) */
+#endif
+#define DPV_DET_REFRESH_MS 1000u       /* det_refresh_ms, used only with DPV_DET_EVERY_FRAME=0 */
+#define DPV_ORIENT_SEARCH_MS 3000u     /* orient_search_s */
+#define DPV_ORIENT_LOCK_MS 2000u       /* face at the same quarter-turn for 2 s locks it */
+#define DPV_ORIENT_GAP_MS 500u         /* face gaps shorter than this do not restart the lock timer */
+#ifndef DPV_ORIENT_SEARCH_LOCKED
+#define DPV_ORIENT_SEARCH_LOCKED 0     /* 1 = the search also runs while k is locked (not in the contract, dpv_orient.h) */
+#endif
+#ifndef DPV_ORIENT_ROLL_CORRECT
+#define DPV_ORIENT_ROLL_CORRECT 1      /* roll correction, on by default (ARCHITECTURE section 3, dpv_orient.h) */
+#endif
+#define DPV_ORIENT_ROLL_DEG 60.0f      /* with DPV_ORIENT_ROLL_CORRECT: tracked face roll beyond this ... */
+#define DPV_ORIENT_ROLL_MS 1000u       /* ... for this long moves k by the nearest quarter-turn (dpv_orient.h) */
+#define DPV_ORIENT_ROLL_LOCKED_MS 30000u   /* ... or this long while k is locked */
+#define DPV_STALL_MS 1000u             /* running and no camera frame for 1 s = camera stall */
+#define DPV_STALL_RESTARTS 3u          /* camera restarts before the hardware watchdog is allowed to reset the chip */
+#define DPV_WDT_PERIOD_MS 2000u        /* hardware watchdog (reset) period */
+#define DPV_STALL_SLOW_RETRY_MS 10000u /* camera retry period after the one allowed watchdog reset has not helped */
+#define DPV_WDT_REARM_MS 600000u       /* after a deliberate watchdog reset, frames for 10 min since boot allow one again */
+#define DPV_NPU_FAULT_FRAMES 5u        /* this many frames in a row with a failed detector or landmark Invoke = NPU fault */
+#define DPV_LOG_MIN_INTERVAL_MS 250u   /* LOG rate limit */
+#define DPV_LOG_MAX_CHARS 160u
+#define DPV_JPEG_TIMEOUT_MS 50u        /* hardware JPEG encode of one 192 x 144 picture */
+#define DPV_TIMING_LOG_MS 10000u       /* per-stage timing LOG line every 10 s (dpv_core.c) */
+#ifndef DPV_GAZE_FULL_RATE_US
+#define DPV_GAZE_FULL_RATE_US 66667u   /* gaze model on every frame while the predicted frame time allows 15 fps (gaze_runner.h) */
+#endif
+#define DPV_GAZE_GAIN_SAMPLES 8u       /* no-gain guard: periods measured after gaze and after skipped frames before judging */
+#define DPV_GAZE_HOLD_FRAMES 300u      /* no-gain guard: frames at every-frame gaze before half rate is tried again */
+#define DPV_GAZE_HOLD_SETTLE 16u       /* no-gain guard: hold frames before the early re-probe may act (running means settle) */
+#ifndef DPV_GAZE_SKIP_MAX_US
+/* Longest frame period at which the gaze may be skipped on every second frame. The XIAO engine reuses the last gaze only
+ * while it is at most 0.25 s old (docs/ENGINE.md, "gaze hold"); a skipped frame's held gaze is one period old. 225 ms leaves
+ * 10 % for period jitter. Above it the gaze runs on every frame (gaze_runner.h). */
+#define DPV_GAZE_SKIP_MAX_US 225000u
+#endif
+
+/* ---- infrared scene heuristic: mean |U-128| + |V-128| over the frame below this = near-monochrome (IR) image ---- */
+#define DPV_IR_CHROMA_MAX 4.0f
+
+#endif /* DPV_CONFIG_H */

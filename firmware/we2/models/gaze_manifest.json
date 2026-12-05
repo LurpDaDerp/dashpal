@@ -1,0 +1,678 @@
+{
+ "model": {
+  "name": "gaze-deploy control_s0 (TwoStreamGazeTransformer, 810,377 parameters, d_model 128, 4 heads, depth 2 per stream, MLP 512)",
+  "source_onnx": {
+   "path": "/home/lurpd/DevelopmentWSL2/gaze-deploy/runs/onnx/control_s0.onnx",
+   "sha256": "28817bd37113a82fab6e28e8837e1980ab6a6aa1efd18ddffa7efe3b99940d48"
+  },
+  "source_checkpoint": {
+   "path": "/home/lurpd/DevelopmentWSL2/gaze-deploy/runs/train/control_s0/model.pt",
+   "sha256": "51d821f275769c7e0b4521adc5c91cfb62d415d2d04411210f58cde38fee5b1e"
+  },
+  "rewrite": "tools/models/gaze/gz_graphs.py: same weights and maths, split into graph A (head) and graph B (eye); exact rewrites only (constant Linear as FULLY_CONNECTED, LayerNorm as MEAN/SUB/MUL/MEAN/ADD/RSQRT + 2 Newton steps, erf GELU as GELU, last encoder layer computed for the CLS row only, constant first LayerNorm of the CLS row folded); float rewrite equals the ONNX within 1e-5 (results/float_check.json)"
+ },
+ "quantisation": {
+  "scheme": "post-training, int16 activations / int8 per-channel weights (TFLite 16x8, int64 bias) everywhere, except GELU, which runs in int8 islands (QUANTIZE int16->int8 before, int8->int16 after) because the Ethos-U55 runs GELU only in int8. The attention BATCH_MATMULs stay int16 and run on the Cortex-M55 (the U55 runs BATCH_MATMUL only in int8; int8 attention failed gate 1).",
+  "calibration": "real MediaPipe landmark frames: 6,000 drawn from MPIIFaceGaze, Gaze4HRI, RGBDGaze open rows and 100-Driver day and night tune rows (tools/models/gaze/gz_extract.py calib); min/max ranges of the 5,940 frames left after dropping the 1 % with the largest |feature| (gz_quant.py --calib-trim 0.99), then the range rule r8v3 (gz_quant.py --range-rule r8v3): token inputs [-8, 8]; tensors before each LayerNorm normalisation (embeddings, residual stream, centring) widened to the untrimmed range of all 6,000 frames, the variance-type tensors to at most 3 x their trimmed range; outputs a6 and e3 at 1.5 x their calibrated range. This removes the input clipping of oblique and extreme-pose frames (review fix); frames with any |feature| > 8 are gaze-invalid (cside rule b). GELU int8 island ranges: min/max of the 16x8 graph's activations on 1,000 calibration frames (gz_mixed.py).",
+  "tools": "TFLite converter (tensorflow 2.21) 16x8 mode with its calibrated ranges edited before its own quantiser (gz_quant.py --mode tfc16 --calib-trim 0.99 --range-rule r8v3), then gz_mixed.py --island gelu",
+  "qat": "not used (PTQ with mixed precision passed both gates; ARCHITECTURE section 5 allows QAT only if they fail)"
+ },
+ "graphs": {
+  "A": {
+   "file": "gaze_A_head.tflite",
+   "sha256": "e52fc6741dd98fa18c058ac4f803736a39b73818156be23105edb5bae3a3a0c9",
+   "bytes": 528744,
+   "vela_file": "gaze_A_head_vela.tflite",
+   "vela_sha256": "523a29fe6c6b7eaebc518232223fa27a9bd770181e1bf8515382c4892f3e101b",
+   "vela_bytes": 489824,
+   "inputs": [
+    {
+     "name": "head_tokens",
+     "shape": [
+      40,
+      2
+     ],
+     "dtype": "int16",
+     "scale": 0.0002441480755805969,
+     "zero_point": 0
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Identity",
+     "shape": [
+      1,
+      6
+     ],
+     "dtype": "int16",
+     "scale": 0.00019416664144955575,
+     "zero_point": 0
+    }
+   ],
+   "role": "head stream: head tokens [40, 2] -> a6 [1, 6] (rot6d input)"
+  },
+  "B": {
+   "file": "gaze_B_eye.tflite",
+   "sha256": "f39ad3d93548da3cf1b35a16e219002561445cc8529f88c4b787c274bc396423",
+   "bytes": 541328,
+   "vela_file": "gaze_B_eye_vela.tflite",
+   "vela_sha256": "231c6d3819706613d3a81a9ec26e8054634f9115a850cbef2a1658164a6377f0",
+   "vela_bytes": 536064,
+   "inputs": [
+    {
+     "name": "eye_tokens",
+     "shape": [
+      62,
+      4
+     ],
+     "dtype": "int16",
+     "scale": 0.0002441480755805969,
+     "zero_point": 0
+    },
+    {
+     "name": "head_R",
+     "shape": [
+      1,
+      9
+     ],
+     "dtype": "int16",
+     "scale": 3.051849489565939e-05,
+     "zero_point": 0
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Identity",
+     "shape": [
+      1,
+      3
+     ],
+     "dtype": "int16",
+     "scale": 0.00015840603737160563,
+     "zero_point": 0
+    }
+   ],
+   "role": "eye stream: eye tokens [62, 4] and R row-major [1, 9] -> e3 [1, 3] (eye-in-head direction before normalisation)"
+  }
+ },
+ "cside": {
+  "reference": "tools/models/gaze/cside.py (numpy float32); the C code must match it",
+  "landmarks": "478 MediaPipe landmarks in normalised form (x / W, y / H) of the full W x H frame; z is not used. Landmarks, W and H are those of the virtual upright camera (ARCHITECTURE 3.3): after the mount quarter-turn k, so for k = 1 or 3 W and H are swapped (a 640 x 480 sensor gives W = 480, H = 640); using the sensor's W and H there distorts the feature aspect. The landmarks must come from the unmirrored image (as the camera sees the driver, the orientation gaze-deploy trained on); the sensor is set unmirrored (dpv_config.h, FRAME bit 11 = 0). If a mirrored setting is ever used, un-mirror the image before the landmark model; never mirror landmark coordinates (that would swap the token sides).",
+  "token_landmarks": [
+   33,
+   7,
+   163,
+   144,
+   145,
+   153,
+   154,
+   155,
+   133,
+   173,
+   157,
+   158,
+   159,
+   160,
+   161,
+   246,
+   468,
+   469,
+   470,
+   471,
+   472,
+   70,
+   63,
+   105,
+   66,
+   107,
+   55,
+   65,
+   52,
+   53,
+   46,
+   263,
+   249,
+   390,
+   373,
+   374,
+   380,
+   381,
+   382,
+   362,
+   398,
+   384,
+   385,
+   386,
+   387,
+   388,
+   466,
+   473,
+   474,
+   475,
+   476,
+   477,
+   300,
+   293,
+   334,
+   296,
+   336,
+   285,
+   295,
+   282,
+   283,
+   276,
+   1,
+   4,
+   5,
+   6,
+   9,
+   10,
+   151,
+   152,
+   168,
+   197,
+   195,
+   2,
+   98,
+   327,
+   234,
+   454,
+   132,
+   361,
+   58,
+   288,
+   93,
+   323,
+   127,
+   356,
+   162,
+   389,
+   21,
+   251,
+   54,
+   284,
+   103,
+   332,
+   67,
+   297,
+   109,
+   338
+  ],
+  "token_groups": {
+   "right_eye": "tokens 0-15",
+   "right_iris": "16-20",
+   "right_brow": "21-30",
+   "left_eye": "31-46",
+   "left_iris": "47-51",
+   "left_brow": "52-61",
+   "rigid": "62-97"
+  },
+  "features": {
+   "formula": [
+    "p_i = (x_i * W, y_i * H) in pixels (float32; subtract before dividing)",
+    "c = (p_33 + p_263) / 2, s = |p_33 - p_263|",
+    "f[k][0:2] = (p_tok(k) - c) / s for every token k",
+    "tokens 0-30: f[k][2:4] = (p_tok(k) - c_R) / w_R with c_R = (p_33 + p_133) / 2, w_R = |p_33 - p_133|",
+    "tokens 31-61: f[k][2:4] = (p_tok(k) - c_L) / w_L with c_L = (p_263 + p_362) / 2, w_L = |p_263 - p_362|",
+    "tokens 62-97: f[k][2:4] = f[k][0:2]"
+   ],
+   "invalid": "rule a: if any used landmark is not finite, or s < 10.0 px, or w_R < 1.0 px, or w_L < 1.0 px (pixels of the virtual upright frame): no gaze this frame (FRAME flag bit 1 off)",
+   "source": "gaze-deploy gaze2/landmarks.py landmarks_to_features"
+  },
+  "gather": {
+   "head_tokens": [
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    0,
+    8,
+    31,
+    39
+   ],
+   "head_features": [
+    0,
+    1
+   ],
+   "eye_tokens": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61
+   ],
+   "eye_features": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "layout": "row-major [token][feature]"
+  },
+  "validity": [
+   "a. landmarks: every used landmark finite, s >= 10.0 px, w_R >= 1.0 px, w_L >= 1.0 px",
+   "b. features: every one of the 98 x 4 values finite and |value| <= 8.0 (the graphs' int16 input range); otherwise the inputs would saturate and the quantised model stops following the float model. Do not run the graphs.",
+   "c. after graph A: |a[0:3]| >= 1e-06 and |u| >= 1e-06 (u of rot6d)",
+   "d. after graph B: |e3| >= 1e-06 and |R e| >= 1e-06",
+   "any rule failing: gaze invalid this frame (FRAME flag bit 1 off, gaze = NaN); the engine falls back to head-only. Bit 10 (gaze model ran) is set only when the graphs ran (rules a and b passed)."
+  ],
+  "input_quantisation": "q = clamp(roundf(x / scale) + zero_point, -32768, 32767) as int16 (roundf: half away from zero)",
+  "output_dequantisation": "x = (q - zero_point) * scale",
+  "rot6d": [
+   "b1 = a[0:3] / max(|a[0:3]|, 1e-12)",
+   "u = a[3:6] - (b1 . a[3:6]) b1, b2 = u / max(|u|, 1e-12)",
+   "b3 = b1 x b2",
+   "R = [b1 b2 b3] as columns; graph B's input is R row-major: R00 R01 R02 R10 R11 R12 R20 R21 R22, i.e. (b1x b2x b3x b1y b2y b3y b1z b2z b3z)"
+  ],
+  "post": [
+   "e = e3 / max(|e3|, 1e-12)",
+   "g_ray = R e",
+   "g_ray = g_ray / max(|g_ray|, 1e-12)"
+  ],
+  "ray_to_cam": [
+   "ray = unit camera->face ray through the pixel midpoint of landmarks 33 and 263, through the lens model",
+   "a = ray, v = (a_y, -a_x, 0), [v]x = skew(v), Rn = I + [v]x + [v]x^2 / (1 + a_z)  (Rn a = (0, 0, 1))",
+   "g_cam = Rn^T g_ray, renormalised",
+   "camera frame: x right, y down, z away from the camera; looking into the camera = (0, 0, -1)"
+  ],
+  "source": "gaze-deploy gaze2/model.py (rot6d, forward_parts), gaze2/geometry.py ray_rotation, dms/system.py"
+ },
+ "golden": {
+  "file": "gaze_golden.json",
+  "sha256": "be1ddb90c3592b3e40551ca43f17caf6fead40c5444f01b3ffc46e142816b5c1",
+  "frames": 11
+ },
+ "gates": {
+  "float_rewrite": {
+   "rows": "gaze-deploy m3_compute diff rows (2000)",
+   "onnx": "/home/lurpd/DevelopmentWSL2/gaze-deploy/runs/onnx/control_s0.onnx",
+   "graph_a": "tools/models/gaze/results/graphs/gaze_A_control_s0_f32.tflite",
+   "graph_b": "tools/models/gaze/results/graphs/gaze_B_control_s0_f32.tflite",
+   "max_abs_g_vs_onnx": 2.8833746910095215e-06,
+   "mean_abs_g_vs_onnx": 2.224021051612605e-07,
+   "max_angle_deg_vs_onnx": 0.00019190466046652632,
+   "max_abs_a6_vs_torch": 2.384185791015625e-06,
+   "max_abs_e3_vs_torch": 5.841255187988281e-06,
+   "max_abs_g_torch_vs_onnx": 2.913177013397217e-06,
+   "tolerance": 1e-05,
+   "passed": true,
+   "graph_a_sha256": "38abf8e357ae5cb83e3d86ae60b937390151a132724c22f8e7e53e4164ba7ca9",
+   "graph_b_sha256": "a617fcae6ad261f1b1d34b21fadaab16dd896dfdaee4959d176f938d69522ee9"
+  },
+  "diff_2000": {
+   "n": 2000,
+   "median": 0.1419395456905191,
+   "p99": 0.6595956989404896,
+   "max": 1.5322734939935594,
+   "mean": 0.1716359873265389,
+   "gate": {
+    "median": 0.464206214261506,
+    "p99": 1.8912465079166818,
+    "passed": true,
+    "rule": "median <= dynamic-int8 median and p99 <= dynamic-int8 p99 (gaze-deploy runs/m3_compute/sensitivity.json)"
+   }
+  },
+  "scorecard": {
+   "threshold_deg": 1.0,
+   "rule": "every deviation cell with an MDD in the float card (set / camera group / direction): the quantised card has an MDD for it and MDD_quant - MDD_float < 1 deg",
+   "n_cells": 43,
+   "lost_cells": [],
+   "max_mdd_increase": 0.6858020175959041,
+   "worst_cell": "lbw/lbw/up",
+   "mean_mdd_change": 0.001308908077690499,
+   "passed_all_cells": true,
+   "n_cells_not_reported_only": 36,
+   "max_mdd_increase_not_reported_only": 0.05041206296508349,
+   "passed_not_reported_only": true,
+   "failing_cells": []
+  },
+  "tags": {
+   "diff": "results/diff_mg_r8v3.json",
+   "preds": "results/preds/diff2000_mg_r8v3.npz",
+   "compare": "results/compare_mg_r8v3.json",
+   "card": "results/card_mg_r8v3.json",
+   "stress": "results/stress_mg_r8v3.json",
+   "tag": "mg_r8v3"
+  },
+  "stress": {
+   "input_range": {
+    "A": [
+     -8.000244140625,
+     7.999999992549419
+    ],
+    "B": [
+     -8.000244140625,
+     7.999999992549419
+    ]
+   },
+   "held_out_100driver_chk": {
+    "Day_Cam1": {
+     "n": 800,
+     "clipped_pct": 0.0,
+     "invalid_pct": 0.0,
+     "valid_median": 0.1154,
+     "valid_p99": 0.4019,
+     "valid_max": 0.803
+    },
+    "Day_Cam2": {
+     "n": 800,
+     "clipped_pct": 0.25,
+     "invalid_pct": 0.25,
+     "valid_median": 0.1094,
+     "valid_p99": 0.4942,
+     "valid_max": 1.0758
+    },
+    "Day_Cam3": {
+     "n": 800,
+     "clipped_pct": 0.0,
+     "invalid_pct": 0.0,
+     "valid_median": 0.1254,
+     "valid_p99": 0.5549,
+     "valid_max": 1.0389
+    },
+    "Day_Cam4": {
+     "n": 800,
+     "clipped_pct": 0.25,
+     "invalid_pct": 0.25,
+     "valid_median": 0.1244,
+     "valid_p99": 0.4985,
+     "valid_max": 1.445
+    },
+    "Night_Cam1": {
+     "n": 800,
+     "clipped_pct": 0.0,
+     "invalid_pct": 0.0,
+     "valid_median": 0.123,
+     "valid_p99": 0.4142,
+     "valid_max": 0.6126
+    },
+    "Night_Cam2": {
+     "n": 800,
+     "clipped_pct": 0.0,
+     "invalid_pct": 0.0,
+     "valid_median": 0.1215,
+     "valid_p99": 0.6309,
+     "valid_max": 1.1699
+    },
+    "Night_Cam3": {
+     "n": 800,
+     "clipped_pct": 0.0,
+     "invalid_pct": 0.0,
+     "valid_median": 0.1265,
+     "valid_p99": 0.5237,
+     "valid_max": 0.8369
+    },
+    "Night_Cam4": {
+     "n": 441,
+     "clipped_pct": 0.0,
+     "invalid_pct": 0.0,
+     "valid_median": 0.1074,
+     "valid_p99": 0.3716,
+     "valid_max": 0.8152
+    },
+    "ALL": {
+     "n": 6041,
+     "clipped_pct": 0.066,
+     "invalid_pct": 0.066,
+     "valid_median": 0.1195,
+     "valid_p99": 0.4977,
+     "valid_max": 1.445
+    }
+   },
+   "poses": {
+    "|yaw|<=30": {
+     "n": 675,
+     "clipped_pct": 0.0,
+     "p99": 0.889,
+     "max": 1.304,
+     "deviation_err_max": 0.528
+    },
+    "|yaw|=45": {
+     "n": 270,
+     "clipped_pct": 0.0,
+     "p99": 2.478,
+     "max": 2.735,
+     "deviation_err_max": 0.449
+    },
+    "|yaw|=60": {
+     "n": 270,
+     "clipped_pct": 0.0,
+     "p99": 4.231,
+     "max": 4.753,
+     "deviation_err_max": 1.021
+    },
+    "|pitch|=40": {
+     "n": 486,
+     "clipped_pct": 0.0,
+     "p99": 3.961,
+     "max": 4.753,
+     "deviation_err_max": 1.021
+    },
+    "all": {
+     "n": 1215,
+     "clipped_pct": 0.0,
+     "p99": 2.453,
+     "max": 4.753,
+     "deviation_err_max": 1.021
+    }
+   },
+   "note": "angle to the float graphs in degrees; rows/stress_100driver.npz part chk (never calibration, diff or design-choice rows); invalid = gaze-invalid by cside rule b (|feature| > 8); not a gate"
+  }
+ },
+ "vela": {
+  "version": "ethos-u-vela 5.2.0",
+  "settings": "ethos-u55-64, Himax himax_vela.ini (My_Sys_Cfg, 400 MHz, QSPI flash x0.015625), --optimise Performance; 'flash' = weights in flash (My_Mem_Mode_Parent, the deployed layout), 'sram' = weights in SRAM too (WE2_Sram_Only, lower bound)",
+  "status": "ESTIMATE (Vela cost model; not measured on hardware)",
+  "results": {
+   "A_flash": {
+    "time_ms": 6.2771275,
+    "cycles_total": 2510851,
+    "cycles_npu": 1633342,
+    "sram_kib": 92.234375,
+    "flash_kib": 455.359375,
+    "n_cpu_ops": 4,
+    "npu_ops": 162,
+    "cpu_ops": [
+     "Passthrough MatMul_4",
+     "Passthrough MatMul_5",
+     "Passthrough MatMul_12",
+     "Passthrough MatMul_13"
+    ]
+   },
+   "A_sram": {
+    "time_ms": 2.3810874999999996,
+    "cycles_total": 952435,
+    "cycles_npu": 948595,
+    "sram_kib": 71.75,
+    "flash_kib": 0.0,
+    "n_cpu_ops": 4,
+    "npu_ops": 162,
+    "cpu_ops": [
+     "Passthrough MatMul_4",
+     "Passthrough MatMul_5",
+     "Passthrough MatMul_12",
+     "Passthrough MatMul_13"
+    ]
+   },
+   "B_flash": {
+    "time_ms": 7.998505,
+    "cycles_total": 3199402,
+    "cycles_npu": 2090071,
+    "sram_kib": 129.25,
+    "flash_kib": 500.0,
+    "n_cpu_ops": 4,
+    "npu_ops": 165,
+    "cpu_ops": [
+     "Passthrough MatMul_5",
+     "Passthrough MatMul_6",
+     "Passthrough MatMul_13",
+     "Passthrough MatMul_14"
+    ]
+   },
+   "B_sram": {
+    "time_ms": 3.888195,
+    "cycles_total": 1555278,
+    "cycles_npu": 1549230,
+    "sram_kib": 129.25,
+    "flash_kib": 0.0,
+    "n_cpu_ops": 4,
+    "npu_ops": 165,
+    "cpu_ops": [
+     "Passthrough MatMul_5",
+     "Passthrough MatMul_6",
+     "Passthrough MatMul_13",
+     "Passthrough MatMul_14"
+    ]
+   }
+  }
+ },
+ "cpu_cost_estimate": {
+  "attention_batch_matmul": {
+   "ops": "4 BATCH_MATMUL per graph (q k^T and p v of both encoder layers), int16 in/out, run by TFLM's CMSIS-NN kernel (arm_batch_matmul_s16, CMSIS-NN 7.0.0 in the Himax SDK, MVE path vmladavaq_s16)",
+   "macs": {
+    "A": 440832,
+    "B": 1064960,
+    "total": 1505792
+   },
+   "assumed_macs_per_cycle": {
+    "low": 1.0,
+    "mid": 1.5,
+    "high": 2.5
+   },
+   "ms": {
+    "best": 1.51,
+    "mid": 2.51,
+    "worst": 3.76
+   },
+   "note": "the p v product has adj_y = false, so TFLM transposes v (4 x n x 32 int16) before each call; included in the margin"
+  },
+  "npu_cpu_handover": {
+   "count_per_frame": 10,
+   "ms_each_assumed": 0.03,
+   "ms": 0.3,
+   "note": "each CPU op splits the Vela command stream; 4 CPU ops per graph give 5 NPU segments per graph"
+  },
+  "c_side": {
+   "ops": "features (98 tokens, 3 square roots), gathers, int16 quantisation of 80 + 248 + 9 inputs, rot6d, two normalisations, R e, ray_to_cam",
+   "ms": 0.02,
+   "note": "a few thousand float operations"
+  },
+  "total_cpu_ms": {
+   "best": 1.83,
+   "mid": 2.83,
+   "worst": 4.08
+  },
+  "frame_ms_npu_plus_cpu": {
+   "npu_vela_ms": 14.28,
+   "mid": 17.11,
+   "worst": 18.36
+  },
+  "status": "ESTIMATE: nothing has run on the WE2 (device not assembled). Measure on the board with the U55 PMU and SysTick."
+ },
+ "memory": {
+  "A": {
+   "vela_arena_kib_weights_in_flash": 92.234375,
+   "weights_kib": 455.359375,
+   "sram_mode_total_kib": 527.11,
+   "cpu_transposed_v_persistent_bytes": 20992
+  },
+  "B": {
+   "vela_arena_kib_weights_in_flash": 129.25,
+   "weights_kib": 500.0,
+   "sram_mode_total_kib": 629.25,
+   "cpu_transposed_v_persistent_bytes": 32768
+  },
+  "note": "Vela's sram_kib is the tensor arena only. In the 'sram' memory mode the weights (weights_kib, the flash-mode flash size) must sit in SRAM as well, so that mode needs sram_mode_total_kib. TFLM's CMSIS-NN BATCH_MATMUL (tflmtag2412 kernels/cmsis_nn/batch_matmul.cc, AllocInitTransposeTensorFromTfLiteTensor when adj_y is false) allocates a persistent copy of the transposed right-hand side for each p.v product: 2 per graph, 4 x n x 32 int16 (n = 41 in A, 64 in B), 20,992 B for A and 32,768 B for B, 53,760 B (52.5 KiB) in total, in each interpreter's persistent arena, on top of the per-op data (not estimated here). The q.k products have adj_y true and need no copy.",
+  "arena_sharing": "A and B run one after the other and never at the same time, so their non-persistent (activation) areas share the one non-persistent arena of the WE2 app (dpv_config.h: one arena shared by every model, each interpreter with its own persistent arena). Persistent arenas are separate per interpreter and hold the transposed-v copies, so the gaze persistent budget must cover at least 52.5 KiB plus op data for both graphs; dpv_config.h's DPV_PERSIST_GAZE_BYTES (64 KiB for both) is likely too small; measure it.",
+  "status": "ESTIMATE (no hardware)"
+ }
+}

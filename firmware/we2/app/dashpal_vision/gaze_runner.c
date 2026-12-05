@@ -1,0 +1,223 @@
+/* Gaze stage: see gaze_runner.h. Compile with -ffp-contract=off (it inlines nothing of dpv_gaze.c, but keeps the rule). */
+#include "gaze_runner.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "dpv_config.h"
+#include "dpv_pipe.h"
+
+#define EW_SHIFT 0.125f        /* EWMA weight */
+#define RATE_MIN_FRAMES 4u     /* frames measured before the rate may drop to every second frame */
+#define RATE_PERIOD_MAX_US 2000000u   /* longer periods (pause, stall, no frames) are not frame times */
+
+static uint32_t now(const gaze_runner_t *g)
+{
+    return g->now_us ? g->now_us(g->ctx) : 0u;
+}
+
+static int find_io(const dpv_tensor_t *t, int n, uint32_t elems)
+{
+    int i;
+    for (i = 0; i < n; ++i)
+        if (t[i].type == DPV_T_I16 && dpv_tensor_elems(&t[i]) == elems && t[i].data) return i;
+    return -1;
+}
+
+int gaze_runner_init(gaze_runner_t *g)
+{
+    const dpv_net_t *a = g->graph_a, *b = g->graph_b;
+    g->present = 0;
+    g->a_in = g->a_out = g->b_tok = g->b_R = g->b_out = -1;
+    g->every_frame = 1;
+    g->ran_last = 0;
+    g->ew_rest_us = g->ew_gaze_us = 0.0f;
+    g->n_rest = g->n_gaze = g->rate_switches = 0;
+    g->ew_per_ran_us = g->ew_per_skip_us = 0.0f;
+    g->n_per_ran = g->n_per_skip = g->hold_frames = g->no_gain_switches = g->hold_reprobes = g->hold_grown = 0;
+    g->hold_ref_us = 0.0f;
+    g->frames = g->runs = g->skipped = 0;
+    memset(g->invalid, 0, sizeof(g->invalid));
+    if (g->full_rate_us == 0u) g->full_rate_us = DPV_GAZE_FULL_RATE_US;
+    if (g->skip_max_us == 0u) g->skip_max_us = DPV_GAZE_SKIP_MAX_US;
+    if (!a || !b || !a->ready || !b->ready || !a->invoke || !b->invoke) return -1;
+    g->a_in = find_io(a->in, a->n_in, DPV_GZ_HEAD_N * 2);
+    g->a_out = find_io(a->out, a->n_out, 6);
+    g->b_tok = find_io(b->in, b->n_in, DPV_GZ_EYE_N * 4);
+    g->b_R = find_io(b->in, b->n_in, 9);
+    g->b_out = find_io(b->out, b->n_out, 3);
+    if (g->a_in < 0 || g->a_out < 0 || g->b_tok < 0 || g->b_R < 0 || g->b_out < 0 || a->n_in != 1 || b->n_in != 2) return -1;
+    g->present = 1;
+    return 0;
+}
+
+static float ew(float m, uint32_t n, float x)
+{
+    return n ? m + EW_SHIFT * (x - m) : x;
+}
+
+void gaze_runner_note_frame(gaze_runner_t *g, uint32_t period_us, uint32_t prev_gaze_us, int prev_skipped)
+{
+    float pred;
+    if (period_us == 0u || period_us > RATE_PERIOD_MAX_US || prev_gaze_us > period_us) return;
+    g->ew_rest_us = ew(g->ew_rest_us, g->n_rest, (float)(period_us - prev_gaze_us));
+    g->n_rest++;
+    if (prev_gaze_us) {
+        g->ew_gaze_us = ew(g->ew_gaze_us, g->n_gaze, (float)prev_gaze_us);
+        g->n_gaze++;
+    }
+    if (!g->every_frame) {   /* the no-gain guard's two periods */
+        if (prev_gaze_us) {
+            g->ew_per_ran_us = ew(g->ew_per_ran_us, g->n_per_ran, (float)period_us);
+            g->n_per_ran++;
+        } else if (prev_skipped) {
+            g->ew_per_skip_us = ew(g->ew_per_skip_us, g->n_per_skip, (float)period_us);
+            g->n_per_skip++;
+        }
+    }
+    pred = g->ew_rest_us + g->ew_gaze_us;
+    if (g->hold_frames) {
+        /* early end of the hold: the frame has stayed longer by more than half the gaze time than when the guard decided
+         * (for example VIEW streaming started and the frame became compute-bound), so skipping may pay off now: decide again
+         * below */
+        const int grown = DPV_GAZE_HOLD_FRAMES - g->hold_frames >= DPV_GAZE_HOLD_SETTLE &&
+                          pred > g->hold_ref_us + 0.5f * g->ew_gaze_us;
+        g->hold_grown = grown ? g->hold_grown + 1u : 0u;
+        if (g->hold_grown >= DPV_GAZE_GAIN_SAMPLES) {   /* sustained, not one long frame */
+            g->hold_frames = 0;
+            g->hold_grown = 0;
+            g->hold_reprobes++;
+        } else {
+            g->hold_frames--;
+            return;
+        }
+    }
+    if (g->n_rest < RATE_MIN_FRAMES || g->n_gaze == 0u) return;
+    /* pred is also the age of the gaze the engine holds on a skipped frame (one period that contains the gaze stage) */
+    if (g->every_frame && pred > (float)g->full_rate_us && pred <= 0.95f * (float)g->skip_max_us) {
+        g->every_frame = 0;
+        g->rate_switches++;
+        g->n_per_ran = g->n_per_skip = 0;
+    } else if (!g->every_frame && (pred <= 0.95f * (float)g->full_rate_us || pred > (float)g->skip_max_us)) {
+        g->every_frame = 1;   /* fast enough for 15 fps, or too slow for the engine's 0.25 s gaze hold */
+        g->rate_switches++;
+    } else if (!g->every_frame && g->n_per_ran >= DPV_GAZE_GAIN_SAMPLES && g->n_per_skip >= DPV_GAZE_GAIN_SAMPLES &&
+               g->ew_per_ran_us - g->ew_per_skip_us < 0.25f * g->ew_gaze_us) {
+        g->every_frame = 1;   /* skipping does not shorten the frame (capture-bound): run every frame, retry later */
+        g->rate_switches++;
+        g->no_gain_switches++;
+        g->hold_frames = DPV_GAZE_HOLD_FRAMES;
+        g->hold_grown = 0;
+        /* frame period at the decision (capture-bound: the same after gaze and after skipped frames) */
+        g->hold_ref_us = g->ew_per_ran_us > g->ew_per_skip_us ? g->ew_per_ran_us : g->ew_per_skip_us;
+    }
+}
+
+static void invalid_out(gaze_runner_t *g, gaze_result_t *out, uint8_t why)
+{
+    out->valid = 0;
+    out->why = why;
+    out->gaze_cam[0] = out->gaze_cam[1] = out->gaze_cam[2] = NAN;
+    if (why < sizeof(g->invalid) / sizeof(g->invalid[0])) g->invalid[why]++;
+}
+
+static int invoke_timed(dpv_net_t *n, uint32_t *t_us, uint32_t *cpu_us, const gaze_runner_t *g)
+{
+    const uint32_t t0 = now(g);
+    int rc;
+    n->cpu_us = 0;
+    rc = n->invoke(n);
+    *t_us = now(g) - t0;
+    *cpu_us = n->cpu_us;
+    return rc;
+}
+
+int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out)
+{
+    const uint32_t t0 = now(g);
+    dpv_net_t *a = g->graph_a, *b = g->graph_b;
+    int run;
+    memset(out, 0, sizeof(*out));
+    g->frames++;
+    if (!g->present) {
+        invalid_out(g, out, DPV_GZ_OFF);
+        return 0;
+    }
+    /* rule a, features, rule b: no graphs on failure */
+    if (!dpv_gz_landmarks_ok(lm, img_w, img_h)) {
+        invalid_out(g, out, DPV_GZ_RULE_A);
+        g->ran_last = 0;
+        out->t_us = now(g) - t0;
+        return 0;
+    }
+    dpv_gz_features(lm, img_w, img_h, g->feat);
+    if (!dpv_gz_inputs_in_range(g->feat)) {
+        invalid_out(g, out, DPV_GZ_RULE_B);
+        g->ran_last = 0;
+        out->t_us = now(g) - t0;
+        return 0;
+    }
+    if (!m || !(m->flags & MPG_M_RAY)) {
+        invalid_out(g, out, DPV_GZ_NO_RAY);
+        g->ran_last = 0;
+        out->t_us = now(g) - t0;
+        return 0;
+    }
+    /* rate: every frame, or every second face frame */
+    run = g->rate_mode == DPV_GZ_RATE_EVERY || (g->rate_mode == DPV_GZ_RATE_AUTO && g->every_frame) || !g->ran_last;
+    if (!run) {
+        g->skipped++;
+        g->ran_last = 0;
+        invalid_out(g, out, DPV_GZ_SKIPPED);
+        out->t_us = now(g) - t0;
+        return 0;
+    }
+    g->ran_last = 1;
+    g->runs++;
+    out->ran = 1;
+    dpv_gz_gather(g->feat, g->head, g->eye);
+    {   /* graph A: head tokens -> a6 */
+        dpv_tensor_t *ti = &a->in[g->a_in], *to = &a->out[g->a_out];
+        int i;
+        dpv_gz_quantize16(g->head, DPV_GZ_HEAD_N * 2, ti->scale, ti->zero_point, (int16_t *)ti->data);
+        if (invoke_timed(a, &out->t_a_us, &out->t_cpu_a_us, g) != 0) {
+            invalid_out(g, out, DPV_GZ_NET);
+            out->t_us = now(g) - t0;
+            return -1;
+        }
+        for (i = 0; i < 6; ++i) g->a6[i] = dpv_gz_dequant16(((const int16_t *)to->data)[i], to->scale, to->zero_point);
+    }
+    if (!dpv_gz_rot6d(g->a6, g->R)) {   /* rule c: graph B would get a degenerate R */
+        invalid_out(g, out, DPV_GZ_RULE_C);
+        out->t_us = now(g) - t0;
+        return 0;
+    }
+    {   /* graph B: eye tokens and R -> e3 (A's output was read above, so B may reuse its arena) */
+        dpv_tensor_t *tt = &b->in[g->b_tok], *tr = &b->in[g->b_R], *to = &b->out[g->b_out];
+        int i;
+        dpv_gz_quantize16(g->eye, DPV_GZ_EYE_N * 4, tt->scale, tt->zero_point, (int16_t *)tt->data);
+        dpv_gz_quantize16(g->R, 9, tr->scale, tr->zero_point, (int16_t *)tr->data);
+        if (invoke_timed(b, &out->t_b_us, &out->t_cpu_b_us, g) != 0) {
+            invalid_out(g, out, DPV_GZ_NET);
+            out->t_us = now(g) - t0;
+            return -1;
+        }
+        for (i = 0; i < 3; ++i) g->e3[i] = dpv_gz_dequant16(((const int16_t *)to->data)[i], to->scale, to->zero_point);
+    }
+    if (!dpv_gz_post(g->R, g->e3, g->e, g->g_ray)) {
+        invalid_out(g, out, DPV_GZ_RULE_D);
+        out->t_us = now(g) - t0;
+        return 0;
+    }
+    mpg_ray_to_cam(g->g_ray, m->ray, out->gaze_cam);
+    if (!(isfinite(out->gaze_cam[0]) && isfinite(out->gaze_cam[1]) && isfinite(out->gaze_cam[2]))) {
+        invalid_out(g, out, DPV_GZ_NO_RAY);
+        out->t_us = now(g) - t0;
+        return 0;
+    }
+    out->valid = 1;
+    out->why = DPV_GZ_OK;
+    g->invalid[DPV_GZ_OK]++;
+    out->t_us = now(g) - t0;
+    return 0;
+}

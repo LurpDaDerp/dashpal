@@ -1,0 +1,173 @@
+/*
+ * The per-frame vision pipeline (docs/rewrite/ARCHITECTURE.md sections 3 and 6): camera frame -> MediaPipe front end
+ * (mpgraph tracker, detector when needed, orientation search) -> landmark model -> face geometry -> measurements -> gaze
+ * stage -> one dp_link FRAME.
+ *
+ * Networks are reached through dpv_net_t: input and output tensors (type, shape, quantisation, data pointer) and an invoke
+ * function. On the WE2 dpv_tflm.cc fills them from the TFLM interpreters after AllocateTensors (shapes and quantisation are
+ * read from the .tflite flatbuffers at run time, nothing is hard-coded); on the host the tests fill them with numpy buffers
+ * and a callback that runs LiteRT. The crops are written straight into the model input tensors (float, or int8 with the
+ * tensor's own scale and zero point).
+ *
+ * Memory sharing on the WE2 (dpv_main.c): the camera frame sits at the top of the TFLM arena. While the frame is alive only
+ * the detector (bottom of the arena) runs. The landmark crop goes straight into the landmark input tensor when that tensor
+ * does not overlap the frame (decided at boot, lmk_stage = NULL); otherwise it goes to a staging buffer below the frame
+ * and is moved into the input tensor after the last read of the frame (crop, aiming picture, lumas). The landmark model
+ * may use the whole arena, frame region included. The frame is released (callback) after that model's Invoke; the platform
+ * then encodes the aiming picture and starts the next capture, which overlaps the measurements, the gaze stage and the
+ * link traffic of this frame.
+ */
+#ifndef DPV_PIPE_H
+#define DPV_PIPE_H
+
+#include <stdint.h>
+
+#include "dp_link.h"
+#include "dpv_acq.h"
+#include "dpv_orient.h"
+#include "dpv_view.h"
+#include "gaze_runner.h"
+#include "mpgraph.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { DPV_T_F32 = 0, DPV_T_I8 = 1, DPV_T_I16 = 2, DPV_T_U8 = 3, DPV_T_I32 = 4, DPV_T_OTHER = 15 };
+
+typedef struct {
+    uint8_t type;            /* DPV_T_* */
+    uint8_t ndims;
+    int32_t dims[4];
+    float scale;             /* int types: real = scale * (q - zero_point) */
+    int32_t zero_point;
+    void *data;
+    uint32_t bytes;
+    const char *name;        /* from the flatbuffer (may be NULL) */
+} dpv_tensor_t;
+
+#define DPV_NET_MAX_IO 4
+typedef struct dpv_net {
+    const char *name;
+    int n_in, n_out;
+    dpv_tensor_t in[DPV_NET_MAX_IO];
+    dpv_tensor_t out[DPV_NET_MAX_IO];
+    int (*invoke)(struct dpv_net *n);   /* 0 on success */
+    void *impl;
+    uint32_t cpu_us;                    /* time spent in CPU operators (not ETHOSU) during the last invoke; 0 = not measured */
+    uint8_t ready;
+} dpv_net_t;
+
+uint32_t dpv_tensor_elems(const dpv_tensor_t *t);
+
+/* A camera frame (planar I420 as written by the WE2 datapath, or any mpgraph format on the host). */
+typedef struct {
+    mpg_image_t img;         /* orient_k is overwritten by the pipeline */
+    uint32_t frame_id;
+    uint64_t t_cap_us;
+    uint32_t t_ms;           /* pipeline time base (for the tracker, orientation and view timers) */
+} dpv_camframe_t;
+
+/* Per-stage timing (track T10), for HEALTH and the 10 s timing LOG. Every stage is wall-clock time on the CPU's clock:
+ *   WAIT    capture wait: end of the previous frame's processing to this frame's start (dpv_core.c)
+ *   DET     detector Invoke(s) (more than one while the orientation search tries another quarter-turn, while a full-frame
+ *           miss is followed by an acquisition window, and on the full-frame refresh of the face window, dpv_acq.h) with
+ *           the decode, weighted NMS and projection of each; HEALTH's detector time is the mean Invoke (the model time)
+ *   CROP    CPU image work on the camera frame: detector letterbox(es), landmark crop, aiming picture, lumas, IR flag
+ *   LMK     landmark model Invoke
+ *   MEAS    landmark decode, face geometry, measurements, and the gaze stage's C side (features, quantisation, rot6d,
+ *           post, ray_to_cam)
+ *   GAZE_A  gaze graph A Invoke without its CPU operators (NPU segments and hand-overs)
+ *   MATMUL  CPU operators inside both gaze Invokes (the int16 attention BATCH_MATMULs, CMSIS-NN)
+ *   GAZE_B  gaze graph B Invoke without its CPU operators
+ *   TX      FRAME (and VIEW chunk) encoding and queueing (the UART DMA itself runs in the background)
+ *   JPEG    aiming-picture JPEG encode at the frame release (dpv_core.c core_release_frame; only while VIEW runs and a
+ *           picture was captured on this frame; on the WE2 the hardware encoder borrows the datapath, so the CPU waits)
+ *   PERIOD  frame period, start of the previous frame to the start of this one
+ * sum and max over the window, n = frames in which the stage ran. */
+enum {
+    DPV_ST_WAIT = 0, DPV_ST_DET, DPV_ST_CROP, DPV_ST_LMK, DPV_ST_MEAS, DPV_ST_GAZE_A, DPV_ST_MATMUL, DPV_ST_GAZE_B, DPV_ST_TX,
+    DPV_ST_JPEG, DPV_ST_PERIOD, DPV_ST_COUNT
+};
+typedef struct {
+    uint32_t sum_us[DPV_ST_COUNT], max_us[DPV_ST_COUNT], n[DPV_ST_COUNT];
+    uint32_t frames, gaze_ran;
+    uint32_t det_runs[4];    /* detector Invokes per window kind (DPV_WIN_FULL, _FACE, _TILE, _LAST; track T11) */
+} dpv_stage_stats_t;
+void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us);
+
+/* Model I/O problems found by dpv_pipe_check_nets (bits). */
+enum {
+    DPV_NETERR_DET_IN = 1u << 0,
+    DPV_NETERR_DET_OUT = 1u << 1,
+    DPV_NETERR_LMK_IN = 1u << 2,
+    DPV_NETERR_LMK_OUT = 1u << 3,
+    DPV_NETERR_DET_MISSING = 1u << 4,
+    DPV_NETERR_LMK_MISSING = 1u << 5
+};
+
+#define DPV_MAX_DETS 64
+
+typedef struct {
+    /* wiring */
+    dpv_net_t *det, *lmk;
+    gaze_runner_t *gaze;
+    uint32_t (*now_us)(void *ctx);
+    void (*release_frame)(void *ctx);
+    void *ctx;
+    /* configuration */
+    mpg_lens_t lens_phys;          /* physical camera, 640 x 480 */
+    mpg_measure_opts_t mopts;
+    int interp;                    /* MPG_INTERP_CV8U */
+    void *lmk_stage;               /* NULL, or a buffer of the landmark input's size outside the camera frame (dpv_main.c) */
+    uint8_t release_before_lmk;    /* 1 = the camera frame has its own buffer (qat8 build): release it (start the next
+                                    * capture) right after the last frame read, before the landmark Invoke; 0 = the frame
+                                    * shares SRAM with the arena (a16w8 build): release it after the landmark Invoke */
+    /* resolved model I/O (indices into the dpv_net_t arrays) */
+    int det_reg, det_cls, lmk_lm, lmk_presence;
+    uint32_t net_errors;           /* DPV_NETERR_* */
+    uint8_t fe_invoke_failed;      /* this frame: a detector or landmark Invoke failed (dpv_core.c sends no FRAME then) */
+    /* state */
+    mpg_tracker_t tr;
+    dpv_acq_t acq;                 /* face window and acquisition (track T11, dpv_acq.h) */
+    dpv_orient_t orient;
+    float anchors[MPG_NUM_ANCHORS][2];
+    /* scratch */
+    mpg_detection_t dets[DPV_MAX_DETS], merged[DPV_MAX_DETS], proj[DPV_MAX_DETS];
+    int idx_work[DPV_MAX_DETS];
+    float lm[MPG_NUM_LANDMARKS * 3];
+    float matrix[16];
+    /* int16 model outputs are dequantised here before decoding (mpgraph decodes float or int8 tensors) */
+    float det_reg_f[MPG_NUM_ANCHORS * MPG_DET_COORDS];
+    float det_cls_f[MPG_NUM_ANCHORS];
+    float lmk_raw_f[MPG_NUM_LANDMARKS * 3];
+    float lmk_pres_f[1];
+    mpg_measure_t meas;
+    /* statistics for HEALTH (sums since the last dpv_pipe_take_stats) */
+    uint32_t sum_det_us, n_det, sum_lmk_us, n_lmk, sum_gaze_us, n_gaze;
+    uint32_t frames, npu_errors, npu_errors_since;
+    uint8_t ir_last;
+    /* per-stage timing (10 s window, read and cleared by dpv_core.c) and the gaze rate's frame clock */
+    dpv_stage_stats_t st;
+    uint32_t t_prev_start_us, prev_gaze_us;
+    uint8_t have_prev_start, prev_gaze_skipped;
+    gaze_result_t last_gaze;       /* the last frame's gaze stage result (tests) */
+} dpv_pipe_t;
+
+void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t *gaze, uint32_t t_ms);
+/* Default physical lens: OV5647 stock module estimate (pinhole, 62 degrees diagonal at 640 x 480; T6.md). */
+void dpv_pipe_default_lens(mpg_lens_t *L);
+/* SET_LENS: pinhole fx, fy, cx, cy, k1, k2 for the 640 x 480 frame. */
+void dpv_pipe_set_lens(dpv_pipe_t *p, float fx, float fy, float cx, float cy, float k1, float k2);
+/* Check the model I/O against what the pipeline needs; resolves output roles. Returns DPV_NETERR_* bits (0 = fine). */
+uint32_t dpv_pipe_check_nets(dpv_pipe_t *p);
+void dpv_pipe_reset_tracker(dpv_pipe_t *p);
+/* Process one frame into *out (all FRAME fields). view may be NULL. Returns 0, or -1 if a network failed (out still holds
+ * a valid FRAME with what was measured). */
+int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DPV_PIPE_H */

@@ -1,0 +1,721 @@
+{
+ "generated_by": "tools/models/build_final.py",
+ "vela": "ethos-u-vela 5.2.0",
+ "accelerator": "ethos-u55-64",
+ "vela_config": "build_models_probe/himax_vela.ini",
+ "system_config": "My_Sys_Cfg",
+ "memory_mode": "My_Mem_Mode_Parent",
+ "estimates_note": "All times, cycles and SRAM figures are Vela compiler estimates on a PC; nothing ran on hardware.",
+ "models": [
+  {
+   "key": "detector",
+   "role": "BlazeFace short range 128x128, int16 activations / int8 weights (16x8) incl. heads, all on the NPU; input = pixel - 128 at 2/255 (offset folded into the first bias)",
+   "file": "face_detector_dp_a16w8_vela.tflite",
+   "sha256": "a464d57f9a6c05aaa8de3513876172d23f709c2df48789854bc4e703ab2fb3e8",
+   "bytes": 194512,
+   "pre_vela_file": "face_detector_dp_a16w8.tflite",
+   "pre_vela_sha256": "661e1882ea18239dbcf4a4de9bb8d39b049987243e4962201a36cbea9ff4396a",
+   "pre_vela_bytes": 191640,
+   "flash_offset": "0x200000",
+   "flash_addr": "0x200000",
+   "flash_end": "0x22f7d0",
+   "flash_slot_bytes": 524288,
+   "inputs": [
+    {
+     "name": "input",
+     "shape": [
+      1,
+      128,
+      128,
+      3
+     ],
+     "dtype": "int8",
+     "scale": 0.007843137718737125,
+     "zero_point": 0
+    }
+   ],
+   "outputs": [
+    {
+     "name": "regressors",
+     "shape": [
+      1,
+      896,
+      16
+     ],
+     "dtype": "int16",
+     "scale": 0.03132184222340584,
+     "zero_point": 0
+    },
+    {
+     "name": "classificators",
+     "shape": [
+      1,
+      896,
+      1
+     ],
+     "dtype": "int16",
+     "scale": 0.0030518509447574615,
+     "zero_point": 0
+    }
+   ],
+   "vela": {
+    "time_ms": 16.4132125,
+    "cycles_total": 6565285,
+    "cycles_npu": 6213284,
+    "cycles_flash": 2062336,
+    "sram_kib": 769.03,
+    "flash_kib": 178.33,
+    "npu_ops": 97,
+    "cpu_ops": 0,
+    "ethosu_custom_ops": 1,
+    "cpu_op_list": [],
+    "cycles_by_op": {
+     "Conv2D": 1684137,
+     "Add": 1603584,
+     "Pad": 1581564,
+     "DepthwiseConv2D": 1303037,
+     "MaxPool": 205626,
+     "Quantize": 98640,
+     "Concat": 88697
+    }
+   },
+   "arena_estimate_bytes": 787487,
+   "cpu_ops": [],
+   "summary_csv": "face_detector_dp_a16w8_summary_My_Sys_Cfg.csv"
+  },
+  {
+   "key": "landmarks",
+   "role": "FaceLandmarker v2 mesh 256x256, PReLU rewritten (dwmax + minmax), CLE 0.5, int16 activations / GPTQ int8 weights (16x8), all on the NPU; input = pixel - 128 at 1/255",
+   "file": "face_landmarks_v2_dp_a16w8_vela.tflite",
+   "sha256": "182823842d26f6d1439795c646eea27b58c1b4ecac73334cf91a4a37275add74",
+   "bytes": 1406096,
+   "pre_vela_file": "face_landmarks_v2_dp_a16w8.tflite",
+   "pre_vela_sha256": "34520d921c39ac884e38cea723926982b8dc5c9866ace733b8c9d11f3cf4b9ec",
+   "pre_vela_bytes": 1900632,
+   "flash_offset": "0x280000",
+   "flash_addr": "0x280000",
+   "flash_end": "0x3d7490",
+   "flash_slot_bytes": 1572864,
+   "inputs": [
+    {
+     "name": "input_12",
+     "shape": [
+      1,
+      256,
+      256,
+      3
+     ],
+     "dtype": "int8",
+     "scale": 0.003921568859368563,
+     "zero_point": -128
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Identity",
+     "shape": [
+      1,
+      1,
+      1,
+      1434
+     ],
+     "dtype": "int16",
+     "scale": 0.015625476837158203,
+     "zero_point": 0
+    },
+    {
+     "name": "Identity_1",
+     "shape": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "dtype": "int16",
+     "scale": 0.0009996620938181877,
+     "zero_point": 0
+    },
+    {
+     "name": "Identity_2",
+     "shape": [
+      1,
+      1
+     ],
+     "dtype": "int16",
+     "scale": 3.0517578125e-05,
+     "zero_point": 0
+    }
+   ],
+   "vela": {
+    "time_ms": 93.270515,
+    "cycles_total": 37308206,
+    "cycles_npu": 33568503,
+    "cycles_flash": 14361600,
+    "sram_kib": 1536.53,
+    "flash_kib": 1342.3,
+    "npu_ops": 355,
+    "cpu_ops": 0,
+    "ethosu_custom_ops": 1,
+    "cpu_op_list": [],
+    "cycles_by_op": {
+     "DepthwiseConv2D": 12327103,
+     "Conv2D": 9923362,
+     "Add": 6747648,
+     "Maximum": 4160256,
+     "Minimum": 2183680,
+     "Pad": 1064960,
+     "MaxPool": 507096,
+     "Quantize": 394027,
+     "Sigmoid": 74
+    }
+   },
+   "arena_estimate_bytes": 1573407,
+   "cpu_ops": [],
+   "summary_csv": "face_landmarks_v2_dp_a16w8_summary_My_Sys_Cfg.csv"
+  }
+ ],
+ "flash_layout_note": "Offsets and slots are the firmware's (firmware/we2/app/dashpal_vision/common_config.h, DPV_FLASH_OFF_* / DPV_FLASH_SLOT_*); this manifest copies them. Change them there first, then rebuild this manifest.",
+ "landmark_quant": {
+  "activation_range": "minmax",
+  "precision": "int16",
+  "weights": "int8 per channel, GPTQ rounding",
+  "output_range": "Identity fixed at +-512 px (scale 512/32767)",
+  "calibration": {
+   "crops_calib": 1001,
+   "calib_crops_lbw_s01_20": 235
+  },
+  "calibration_dropped_heldout_subject_rows": 85,
+  "calibration_people": "LBW subjects 01-20, 100-Driver P001-P070 (held-out: LBW 21-28, 100-Driver P071-P100)",
+  "float_graph": "face_landmarks_detector.tflite fp16->fp32, PReLU rewrite inner=dwmax stream=minmax, CLE power 0.5 (float32 rounding differences only: max 1.7e-4 px on Identity versus the original)"
+ },
+ "detector_quant": {
+  "variant": "fdc_q_int16_pctl99.99_gptq_cls100",
+  "activation_range": "pctl:99.99",
+  "weights": "int8 per channel, GPTQ rounding",
+  "classifier_range": "classificators (and the head tensors tied to it) fixed at +-100 logits, MediaPipe's clip",
+  "score_threshold_note": "score >= 0.5 is logit >= 0, i.e. q >= 0 on the int16 classificators output; q = 0 covers logits within +-0.0015 of 0"
+ },
+ "outputs_note": "Landmark outputs: Identity (1434 = 478 x (x, y, z), 256-px crop units) int16, Identity_1 presence logit int16 (apply the sigmoid on the CPU), Identity_2 tongue score (unused). Detector outputs: regressors [1,896,16] and classificators [1,896,1] (logits) int16. Real value = scale * (q - zero_point).",
+ "landmark_variants": [
+  {
+   "key": "landmarks_a16w8",
+   "status": "shipped: the firmware's landmark model (models[] entry 'landmarks')",
+   "file": "face_landmarks_v2_dp_a16w8_vela.tflite",
+   "sha256": "182823842d26f6d1439795c646eea27b58c1b4ecac73334cf91a4a37275add74",
+   "bytes": 1406096,
+   "pre_vela_file": "face_landmarks_v2_dp_a16w8.tflite",
+   "pre_vela_sha256": "34520d921c39ac884e38cea723926982b8dc5c9866ace733b8c9d11f3cf4b9ec",
+   "precision": "int16 activations, GPTQ int8 weights (16x8), heads 16x8, int16 outputs; post-training only",
+   "vela_time_ms": 93.27,
+   "arena_estimate_bytes": 1573407,
+   "sram_kib": 1536.53,
+   "cpu_ops": 0,
+   "heldout_gates": {
+    "all": {
+     "n": 552,
+     "all478_mean_px": 0.3282,
+     "eye_iris_mean_px": 0.2738,
+     "iris_rel_eye_p95_pct": 1.784,
+     "ear_rel_p95_pct": 9.89,
+     "gate_eye_iris_le_0.8px": true,
+     "gate_iris_rel_p95_le_2.7pct": true
+    },
+    "day_all": {
+     "n": 312,
+     "all478_mean_px": 0.293,
+     "eye_iris_mean_px": 0.2414,
+     "iris_rel_eye_p95_pct": 1.539,
+     "ear_rel_p95_pct": 7.67,
+     "gate_eye_iris_le_0.8px": true,
+     "gate_iris_rel_p95_le_2.7pct": true
+    },
+    "d100_night": {
+     "n": 240,
+     "all478_mean_px": 0.3739,
+     "eye_iris_mean_px": 0.3159,
+     "iris_rel_eye_p95_pct": 2.021,
+     "ear_rel_p95_pct": 11.38,
+     "gate_eye_iris_le_0.8px": true,
+     "gate_iris_rel_p95_le_2.7pct": true
+    },
+    "lbw_day": {
+     "n": 152,
+     "all478_mean_px": 0.2382,
+     "eye_iris_mean_px": 0.1693,
+     "iris_rel_eye_p95_pct": 0.805,
+     "ear_rel_p95_pct": 2.29,
+     "gate_eye_iris_le_0.8px": true,
+     "gate_iris_rel_p95_le_2.7pct": true
+    },
+    "d100_day": {
+     "n": 160,
+     "all478_mean_px": 0.345,
+     "eye_iris_mean_px": 0.3099,
+     "iris_rel_eye_p95_pct": 2.168,
+     "ear_rel_p95_pct": 10.2,
+     "gate_eye_iris_le_0.8px": true,
+     "gate_iris_rel_p95_le_2.7pct": true
+    },
+    "gaze_single_crop_check": {
+     "max_gain_change_pct": 3.13,
+     "angle_diff_mean_deg": 1.264,
+     "gate_le_5pct_indicative": true,
+     "per_direction_gain": {
+      "right": 0.9968,
+      "left": 0.9916,
+      "up": 0.9888,
+      "down": 1.0313
+     }
+    },
+    "presence_decision_flips": 4,
+    "presence_logit_abs_diff_max": 3.715,
+    "passes_gates_1_2_day_and_night": true
+   }
+  },
+  {
+   "key": "landmarks_qat8",
+   "status": "failed candidate: does not pass T1's landmark gates; kept for the record, not used by the firmware",
+   "file": "face_landmarks_v2_dp_qat8_vela.tflite",
+   "sha256": "18e2842357b73ccd3d5e78f1deacacc087c9140e00c56af4fda780831b47961f",
+   "bytes": 1293472,
+   "fits_landmark_flash_slot": true,
+   "pre_vela_file": "face_landmarks_v2_dp_qat8.tflite",
+   "pre_vela_sha256": "cc5384335178610d9fd077bc02f47337ceae908c80e5882ae5aa404ef42eedcd",
+   "pre_vela_bytes": 1845080,
+   "inputs": [
+    {
+     "name": "input_12",
+     "shape": [
+      1,
+      256,
+      256,
+      3
+     ],
+     "dtype": "int8",
+     "scale": 0.003921568859368563,
+     "zero_point": -128
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Identity",
+     "shape": [
+      1,
+      1,
+      1,
+      1434
+     ],
+     "dtype": "int16",
+     "scale": 0.015625476837158203,
+     "zero_point": 0
+    },
+    {
+     "name": "Identity_1",
+     "shape": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "dtype": "int16",
+     "scale": 0.0009199547930620611,
+     "zero_point": 0
+    },
+    {
+     "name": "Identity_2",
+     "shape": [
+      1,
+      1
+     ],
+     "dtype": "int16",
+     "scale": 3.0517578125e-05,
+     "zero_point": 0
+    }
+   ],
+   "precision": "int8 activations (per-tensor asymmetric), int8 per-channel weights, heads 16x8, int16 outputs; quantisation-aware fine-tuning of the same network against its own float outputs (tools/models/qat/)",
+   "vela_time_ms": 73.48,
+   "arena_estimate_bytes": 787005,
+   "sram_kib": 768.56,
+   "flash_kib": 1231.64,
+   "cpu_ops": 0,
+   "cpu_op_list": [],
+   "heldout_gates": {
+    "all": {
+     "n": 552,
+     "all478_mean_px": 1.5774,
+     "eye_iris_mean_px": 1.3498,
+     "iris_rel_eye_p95_pct": 6.791,
+     "ear_rel_p95_pct": 37.29,
+     "gate_eye_iris_le_0.8px": false,
+     "gate_iris_rel_p95_le_2.7pct": false
+    },
+    "day_all": {
+     "n": 312,
+     "all478_mean_px": 1.5649,
+     "eye_iris_mean_px": 1.3246,
+     "iris_rel_eye_p95_pct": 6.356,
+     "ear_rel_p95_pct": 30.03,
+     "gate_eye_iris_le_0.8px": false,
+     "gate_iris_rel_p95_le_2.7pct": false
+    },
+    "d100_night": {
+     "n": 240,
+     "all478_mean_px": 1.5938,
+     "eye_iris_mean_px": 1.3825,
+     "iris_rel_eye_p95_pct": 6.985,
+     "ear_rel_p95_pct": 44.64,
+     "gate_eye_iris_le_0.8px": false,
+     "gate_iris_rel_p95_le_2.7pct": false
+    },
+    "lbw_day": {
+     "n": 152,
+     "all478_mean_px": 1.3109,
+     "eye_iris_mean_px": 1.0508,
+     "iris_rel_eye_p95_pct": 3.881,
+     "ear_rel_p95_pct": 11.19,
+     "gate_eye_iris_le_0.8px": false,
+     "gate_iris_rel_p95_le_2.7pct": false
+    },
+    "d100_day": {
+     "n": 160,
+     "all478_mean_px": 1.8062,
+     "eye_iris_mean_px": 1.5848,
+     "iris_rel_eye_p95_pct": 9.121,
+     "ear_rel_p95_pct": 43.16,
+     "gate_eye_iris_le_0.8px": false,
+     "gate_iris_rel_p95_le_2.7pct": false
+    },
+    "gaze_single_crop_check": {
+     "max_gain_change_pct": 18.58,
+     "angle_diff_mean_deg": 4.537,
+     "gate_le_5pct_indicative": false,
+     "per_direction_gain": {
+      "right": 0.9495,
+      "left": 0.9564,
+      "up": 0.8142,
+      "down": 0.9282
+     }
+    },
+    "presence_decision_flips": 3,
+    "presence_logit_abs_diff_max": 16.319,
+    "passes_gates_1_2_day_and_night": false
+   },
+   "tflite_vs_pytorch_fakequant_val": {
+    "all478_mean_px": 1.2835912281044937,
+    "eye_iris_mean_px": 1.1277427771790438,
+    "max_px": 14.462995376288465,
+    "p99_px": 5.405267652772607,
+    "presence_max_abs": 3.1241663694381714
+   },
+   "summary_csv": "face_landmarks_v2_dp_qat8_summary_My_Sys_Cfg.csv"
+  }
+ ],
+ "landmark_variants_note": "Gates (ARCHITECTURE section 5, T1's measures) on T1's held-out crops against the float original: eye contour + iris mean <= 0.8 px at 256 px, iris-in-eye p95 <= 2.7 %, day and night separately; gate 3 (drive-level gaze scorecard) is open for both. All times and arenas are Vela 5.2 estimates (Himax settings); nothing ran on hardware.",
+ "detector_int8_comparison": {
+  "int16_shipped": {
+   "file": "face_detector_dp_a16w8.tflite",
+   "sha256": "661e1882ea18239dbcf4a4de9bb8d39b049987243e4962201a36cbea9ff4396a",
+   "same_detections_of_552": 551,
+   "roi_change_pct_face_max": 17.52,
+   "roi_change_pct_face_p95": 3.51,
+   "roi_change_pct_face_mean": 1.39,
+   "unfiltered_d100_frames": 400,
+   "unfiltered_d100_face_count_differs": 6,
+   "gate_same_faces_kept_552": false,
+   "gate_same_faces_unfiltered_400": false,
+   "gate_roi_change_lt_2pct_every_frame": false,
+   "passes_detector_gate": false,
+   "vela_time_ms": 16.41,
+   "sram_kib": 769.03,
+   "cpu_ops": 0
+  },
+  "int8_h16_clean": {
+   "file": "fdc_q_int8_h16_pctl99.99_gptq_cls100.tflite",
+   "sha256": "7c2b69e44853309c6ba38ee4cd08c3f41ee2d96b9ebcd1d0ad738da86985bbc7",
+   "same_detections_of_552": 547,
+   "roi_change_pct_face_max": 71.59,
+   "roi_change_pct_face_p95": 11.13,
+   "roi_change_pct_face_mean": 4.34,
+   "unfiltered_d100_frames": 400,
+   "unfiltered_d100_face_count_differs": 16,
+   "gate_same_faces_kept_552": false,
+   "gate_same_faces_unfiltered_400": false,
+   "gate_roi_change_lt_2pct_every_frame": false,
+   "passes_detector_gate": false,
+   "vela_time_ms": 12.0,
+   "sram_kib": 385.03,
+   "cpu_ops": 0
+  },
+  "int8_old_repo_float_heads": {
+   "file": "face_detector_int8.tflite",
+   "sha256": "2eb95beab9dfe24b2bc22ad3bb4d6f11365b4cf85bf67ec66968273ffe95612c",
+   "same_detections_of_552": 542,
+   "roi_change_pct_face_max": 25.52,
+   "roi_change_pct_face_p95": 11.42,
+   "roi_change_pct_face_mean": 4.57,
+   "unfiltered_d100_frames": 400,
+   "unfiltered_d100_face_count_differs": 20,
+   "gate_same_faces_kept_552": false,
+   "gate_same_faces_unfiltered_400": false,
+   "gate_roi_change_lt_2pct_every_frame": false,
+   "passes_detector_gate": false,
+   "vela_time_ms": 11.44,
+   "sram_kib": 385.03,
+   "cpu_ops": 12
+  }
+ },
+ "front_end_variants_e2e": {
+  "e2e_final": {
+   "det": "face_detector_dp_a16w8.tflite",
+   "mesh": "face_landmarks_v2_dp_a16w8.tflite",
+   "qdet_qmesh": {
+    "lbw": {
+     "n_frames": 152,
+     "eye_iris_mean_pct_iod": 0.372,
+     "eye_iris_p95_pct_iod": 1.064,
+     "iris_in_eye_p95_pct_pooled": 1.649,
+     "iris_in_eye_mean_pct": 0.575,
+     "iris_in_eye_p95_pct_frame_max": 2.119,
+     "ear_abs_p95": 0.013,
+     "ear_rel_p95_pct": 4.812,
+     "ear_rel_max_pct": 12.382
+    },
+    "d100_day": {
+     "n_frames": 160,
+     "eye_iris_mean_pct_iod": 0.984,
+     "eye_iris_p95_pct_iod": 3.719,
+     "iris_in_eye_p95_pct_pooled": 3.553,
+     "iris_in_eye_mean_pct": 1.494,
+     "iris_in_eye_p95_pct_frame_max": 8.039,
+     "ear_abs_p95": 0.032,
+     "ear_rel_p95_pct": 20.935,
+     "ear_rel_max_pct": 51.81
+    },
+    "d100_night": {
+     "n_frames": 239,
+     "eye_iris_mean_pct_iod": 0.913,
+     "eye_iris_p95_pct_iod": 2.768,
+     "iris_in_eye_p95_pct_pooled": 3.705,
+     "iris_in_eye_mean_pct": 1.14,
+     "iris_in_eye_p95_pct_frame_max": 5.043,
+     "ear_abs_p95": 0.026,
+     "ear_rel_p95_pct": 18.702,
+     "ear_rel_max_pct": 111.626
+    },
+    "all": {
+     "n_frames": 551,
+     "eye_iris_mean_pct_iod": 0.784,
+     "eye_iris_p95_pct_iod": 2.539,
+     "iris_in_eye_p95_pct_pooled": 3.271,
+     "iris_in_eye_mean_pct": 1.087,
+     "iris_in_eye_p95_pct_frame_max": 4.852,
+     "ear_abs_p95": 0.025,
+     "ear_rel_p95_pct": 15.917,
+     "ear_rel_max_pct": 111.626
+    }
+   }
+  },
+  "e2e_det8_a16w8": {
+   "det": "fdc_q_int8_h16_pctl99.99_gptq_cls100.tflite",
+   "mesh": "face_landmarks_v2_dp_a16w8.tflite",
+   "qdet_qmesh": {
+    "lbw": {
+     "n_frames": 152,
+     "eye_iris_mean_pct_iod": 0.609,
+     "eye_iris_p95_pct_iod": 1.887,
+     "iris_in_eye_p95_pct_pooled": 2.498,
+     "iris_in_eye_mean_pct": 0.817,
+     "iris_in_eye_p95_pct_frame_max": 3.659,
+     "ear_abs_p95": 0.019,
+     "ear_rel_p95_pct": 7.245,
+     "ear_rel_max_pct": 31.71
+    },
+    "d100_day": {
+     "n_frames": 160,
+     "eye_iris_mean_pct_iod": 1.656,
+     "eye_iris_p95_pct_iod": 6.754,
+     "iris_in_eye_p95_pct_pooled": 5.52,
+     "iris_in_eye_mean_pct": 1.756,
+     "iris_in_eye_p95_pct_frame_max": 9.173,
+     "ear_abs_p95": 0.054,
+     "ear_rel_p95_pct": 31.337,
+     "ear_rel_max_pct": 90.659
+    },
+    "d100_night": {
+     "n_frames": 237,
+     "eye_iris_mean_pct_iod": 2.386,
+     "eye_iris_p95_pct_iod": 7.708,
+     "iris_in_eye_p95_pct_pooled": 7.377,
+     "iris_in_eye_mean_pct": 2.379,
+     "iris_in_eye_p95_pct_frame_max": 11.447,
+     "ear_abs_p95": 0.056,
+     "ear_rel_p95_pct": 39.031,
+     "ear_rel_max_pct": 119.908
+    },
+    "all": {
+     "n_frames": 549,
+     "eye_iris_mean_pct_iod": 1.681,
+     "eye_iris_p95_pct_iod": 5.375,
+     "iris_in_eye_p95_pct_pooled": 5.93,
+     "iris_in_eye_mean_pct": 1.765,
+     "iris_in_eye_p95_pct_frame_max": 8.971,
+     "ear_abs_p95": 0.047,
+     "ear_rel_p95_pct": 29.843,
+     "ear_rel_max_pct": 119.908
+    }
+   }
+  },
+  "e2e_det8old_a16w8": {
+   "det": "face_detector_int8.tflite",
+   "mesh": "face_landmarks_v2_dp_a16w8.tflite",
+   "qdet_qmesh": {
+    "lbw": {
+     "n_frames": 151,
+     "eye_iris_mean_pct_iod": 0.634,
+     "eye_iris_p95_pct_iod": 2.153,
+     "iris_in_eye_p95_pct_pooled": 2.785,
+     "iris_in_eye_mean_pct": 0.923,
+     "iris_in_eye_p95_pct_frame_max": 4.861,
+     "ear_abs_p95": 0.024,
+     "ear_rel_p95_pct": 8.11,
+     "ear_rel_max_pct": 26.295
+    },
+    "d100_day": {
+     "n_frames": 160,
+     "eye_iris_mean_pct_iod": 1.683,
+     "eye_iris_p95_pct_iod": 5.777,
+     "iris_in_eye_p95_pct_pooled": 5.615,
+     "iris_in_eye_mean_pct": 2.068,
+     "iris_in_eye_p95_pct_frame_max": 10.249,
+     "ear_abs_p95": 0.06,
+     "ear_rel_p95_pct": 34.313,
+     "ear_rel_max_pct": 108.296
+    },
+    "d100_night": {
+     "n_frames": 232,
+     "eye_iris_mean_pct_iod": 2.214,
+     "eye_iris_p95_pct_iod": 6.856,
+     "iris_in_eye_p95_pct_pooled": 6.716,
+     "iris_in_eye_mean_pct": 2.134,
+     "iris_in_eye_p95_pct_frame_max": 10.745,
+     "ear_abs_p95": 0.052,
+     "ear_rel_p95_pct": 37.579,
+     "ear_rel_max_pct": 113.306
+    },
+    "all": {
+     "n_frames": 543,
+     "eye_iris_mean_pct_iod": 1.618,
+     "eye_iris_p95_pct_iod": 5.304,
+     "iris_in_eye_p95_pct_pooled": 5.59,
+     "iris_in_eye_mean_pct": 1.778,
+     "iris_in_eye_p95_pct_frame_max": 9.027,
+     "ear_abs_p95": 0.048,
+     "ear_rel_p95_pct": 30.685,
+     "ear_rel_max_pct": 113.306
+    }
+   }
+  },
+  "e2e_detint16_qat8a": {
+   "det": "face_detector_dp_a16w8.tflite",
+   "mesh": "qat8.tflite",
+   "qdet_qmesh": {
+    "lbw": {
+     "n_frames": 152,
+     "eye_iris_mean_pct_iod": 1.046,
+     "eye_iris_p95_pct_iod": 2.576,
+     "iris_in_eye_p95_pct_pooled": 4.182,
+     "iris_in_eye_mean_pct": 1.562,
+     "iris_in_eye_p95_pct_frame_max": 6.05,
+     "ear_abs_p95": 0.037,
+     "ear_rel_p95_pct": 11.979,
+     "ear_rel_max_pct": 124.218
+    },
+    "d100_day": {
+     "n_frames": 160,
+     "eye_iris_mean_pct_iod": 2.082,
+     "eye_iris_p95_pct_iod": 6.302,
+     "iris_in_eye_p95_pct_pooled": 9.298,
+     "iris_in_eye_mean_pct": 4.204,
+     "iris_in_eye_p95_pct_frame_max": 18.522,
+     "ear_abs_p95": 0.066,
+     "ear_rel_p95_pct": 41.672,
+     "ear_rel_max_pct": 103.607
+    },
+    "d100_night": {
+     "n_frames": 239,
+     "eye_iris_mean_pct_iod": 1.864,
+     "eye_iris_p95_pct_iod": 4.973,
+     "iris_in_eye_p95_pct_pooled": 7.624,
+     "iris_in_eye_mean_pct": 2.499,
+     "iris_in_eye_p95_pct_frame_max": 13.15,
+     "ear_abs_p95": 0.058,
+     "ear_rel_p95_pct": 41.015,
+     "ear_rel_max_pct": 430.782
+    },
+    "all": {
+     "n_frames": 551,
+     "eye_iris_mean_pct_iod": 1.702,
+     "eye_iris_p95_pct_iod": 4.801,
+     "iris_in_eye_p95_pct_pooled": 7.195,
+     "iris_in_eye_mean_pct": 2.735,
+     "iris_in_eye_p95_pct_frame_max": 12.485,
+     "ear_abs_p95": 0.054,
+     "ear_rel_p95_pct": 37.506,
+     "ear_rel_max_pct": 430.782
+    }
+   }
+  },
+  "e2e_detint8_qat8a": {
+   "det": "fdc_q_int8_h16_pctl99.99_gptq_cls100.tflite",
+   "mesh": "qat8.tflite",
+   "qdet_qmesh": {
+    "lbw": {
+     "n_frames": 152,
+     "eye_iris_mean_pct_iod": 1.214,
+     "eye_iris_p95_pct_iod": 3.404,
+     "iris_in_eye_p95_pct_pooled": 4.484,
+     "iris_in_eye_mean_pct": 1.624,
+     "iris_in_eye_p95_pct_frame_max": 6.287,
+     "ear_abs_p95": 0.035,
+     "ear_rel_p95_pct": 12.637,
+     "ear_rel_max_pct": 44.038
+    },
+    "d100_day": {
+     "n_frames": 160,
+     "eye_iris_mean_pct_iod": 2.586,
+     "eye_iris_p95_pct_iod": 8.493,
+     "iris_in_eye_p95_pct_pooled": 9.251,
+     "iris_in_eye_mean_pct": 4.323,
+     "iris_in_eye_p95_pct_frame_max": 15.961,
+     "ear_abs_p95": 0.083,
+     "ear_rel_p95_pct": 43.64,
+     "ear_rel_max_pct": 148.891
+    },
+    "d100_night": {
+     "n_frames": 237,
+     "eye_iris_mean_pct_iod": 2.836,
+     "eye_iris_p95_pct_iod": 8.696,
+     "iris_in_eye_p95_pct_pooled": 9.338,
+     "iris_in_eye_mean_pct": 3.112,
+     "iris_in_eye_p95_pct_frame_max": 13.662,
+     "ear_abs_p95": 0.068,
+     "ear_rel_p95_pct": 59.408,
+     "ear_rel_max_pct": 881.687
+    },
+    "all": {
+     "n_frames": 549,
+     "eye_iris_mean_pct_iod": 2.314,
+     "eye_iris_p95_pct_iod": 6.7,
+     "iris_in_eye_p95_pct_pooled": 8.151,
+     "iris_in_eye_mean_pct": 3.053,
+     "iris_in_eye_p95_pct_frame_max": 12.528,
+     "ear_abs_p95": 0.067,
+     "ear_rel_p95_pct": 43.551,
+     "ear_rel_max_pct": 881.687
+    }
+   }
+  }
+ },
+ "landmark_recommendation": "Keep the shipped a16w8 landmark model and the int16 detector. The QAT int8 landmark candidate (qat8) fails T1's gates on the held-out crops (eye + iris 1.35 px against 0.8 px; iris-in-eye p95 6.8 % against 2.7 %; day 1.33 px / 6.4 %, night 1.38 px / 7.0 %; single-crop gaze gain change 18.6 % against 3.1 % for a16w8; largest presence-logit change 16.3 against 3.7). It would save about 20 ms (Vela estimate 73.5 against 93.3 ms) and halve the arena (768.6 against 1536.5 KiB), which would let the camera frame live outside the arena, but it loses the eye detail the product needs. The int8 detector saves 4.4 ms and 384 KiB (Vela estimates) but roughly doubles the front-end iris-in-eye error with a16w8 (pooled p95 5.9 % against 3.3 %) and finds different faces on 16 of 400 unfiltered frames (int16: 6). The int16 detector is kept as the least bad option: it also fails its own ARCHITECTURE section 5 gate (ROI change max 17.5 %, p95 3.5 % against < 2 %; 6 of 400 unfiltered frames differ; T1 open issue 3). Track T9, docs/rewrite/tracks/T9.md.",
+ "detector_gate_note": "ARCHITECTURE section 5 detector gate: the same faces as the float detector, and an ROI change below 2 % of face size. It is checked here on every frame: same faces on all 552 kept held-out frames and on all 400 unfiltered held-out 100-Driver frames (with the shipped a16w8 landmark model in the front end), and the largest ROI change below 2 %. All three detectors fail it, the shipped int16 detector included (T1 open issue 3); int16 is kept as the least bad."
+}

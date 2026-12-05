@@ -1,0 +1,643 @@
+/* The per-frame vision pipeline: see dpv_pipe.h. */
+#include "dpv_pipe.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "dpv_config.h"
+
+#define DPV_NMS_IOU 0.5f   /* MediaPipe min_suppression_threshold (note F section 2) */
+
+uint32_t dpv_tensor_elems(const dpv_tensor_t *t)
+{
+    uint32_t n = 1;
+    int i;
+    for (i = 0; i < t->ndims && i < 4; ++i) n *= (uint32_t)(t->dims[i] > 0 ? t->dims[i] : 0);
+    return n;
+}
+
+void dpv_pipe_default_lens(mpg_lens_t *L)
+{
+    static const float k0[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    /* Estimate until the module is calibrated: Seeed's OV5647-62 camera (62 degrees field of view), read as diagonal,
+     * binned to 640 x 480, pinhole without distortion. SET_LENS from the XIAO replaces it. */
+    mpg_lens_from_fov(L, MPG_LENS_PINHOLE, 62.0f, DPV_CAM_W, DPV_CAM_H, k0);
+}
+
+void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t *gaze, uint32_t t_ms)
+{
+    mpg_track_opts_t to;
+    memset(p, 0, sizeof(*p));
+    p->det = det;
+    p->lmk = lmk;
+    p->gaze = gaze;
+    p->interp = MPG_INTERP_CV8U;
+    mpg_measure_default_opts(&p->mopts);
+    dpv_pipe_default_lens(&p->lens_phys);
+    mpg_track_default_opts(&to);
+    to.det_refresh_ms = DPV_DET_EVERY_FRAME ? 0u : DPV_DET_REFRESH_MS;
+    to.det_every_frame = DPV_DET_EVERY_FRAME;
+    mpg_track_init(&p->tr, &to);
+    dpv_acq_init(&p->acq, DPV_ACQ_ZOOM);
+    dpv_orient_init(&p->orient, t_ms);
+    mpg_anchors_blazeface_short(p->anchors);
+    p->det_reg = p->det_cls = p->lmk_lm = p->lmk_presence = -1;
+    p->net_errors = DPV_NETERR_DET_MISSING | DPV_NETERR_LMK_MISSING;   /* until dpv_pipe_check_nets passes */
+    p->release_before_lmk = DPV_FRAME_IN_ARENA ? 0u : 1u;
+}
+
+void dpv_pipe_set_lens(dpv_pipe_t *p, float fx, float fy, float cx, float cy, float k1, float k2)
+{
+    mpg_lens_t *L = &p->lens_phys;
+    memset(L, 0, sizeof(*L));
+    L->model = MPG_LENS_PINHOLE;
+    L->width = DPV_CAM_W;
+    L->height = DPV_CAM_H;
+    L->fx = fx;
+    L->fy = fy;
+    L->cx = cx;
+    L->cy = cy;
+    L->k[0] = k1;
+    L->k[1] = k2;
+    mpg_lens_finish(L);
+}
+
+void dpv_pipe_reset_tracker(dpv_pipe_t *p)
+{
+    mpg_track_reset(&p->tr);
+    dpv_acq_reset(&p->acq);
+}
+
+/* The largest of the n detections in p->proj that passes the tracker's score floor (the choice mpg_track_detections
+ * makes); 1 and *out if there is one. */
+static int pick_largest(const dpv_pipe_t *p, int n, int vw, int vh, mpg_detection_t *out)
+{
+    int i, k = -1;
+    float best = -1.0f;
+    for (i = 0; i < n; ++i) {
+        const mpg_detection_t *d = &p->proj[i];
+        float a;
+        if (!(d->score >= p->tr.opt.min_det_score)) continue;
+        a = (d->xmax - d->xmin) * (float)vw * (d->ymax - d->ymin) * (float)vh;
+        if (a > best) {
+            best = a;
+            k = i;
+        }
+    }
+    if (k < 0) return 0;
+    *out = p->proj[k];
+    return 1;
+}
+
+static int is_q8_or_f32(const dpv_tensor_t *t)
+{
+    return t->type == DPV_T_F32 || t->type == DPV_T_I8;
+}
+
+/* outputs may also be int16 (track T1's 16x8 models): dequantised into the pipeline's float scratch before decoding */
+static int is_output_ok(const dpv_tensor_t *t)
+{
+    return t->type == DPV_T_F32 || t->type == DPV_T_I8 || t->type == DPV_T_I16;
+}
+
+static int name_has(const char *s, const char *sub)
+{
+    return s && strstr(s, sub) != NULL;
+}
+
+uint32_t dpv_pipe_check_nets(dpv_pipe_t *p)
+{
+    uint32_t e = 0;
+    int i;
+    p->det_reg = p->det_cls = p->lmk_lm = p->lmk_presence = -1;
+    if (!p->det || !p->det->ready) {
+        e |= DPV_NETERR_DET_MISSING;
+    } else {
+        const dpv_net_t *n = p->det;
+        if (n->n_in < 1 || !is_q8_or_f32(&n->in[0]) || dpv_tensor_elems(&n->in[0]) != MPG_DET_SIZE * MPG_DET_SIZE * 3u)
+            e |= DPV_NETERR_DET_IN;
+        for (i = 0; i < n->n_out; ++i) {
+            const uint32_t el = dpv_tensor_elems(&n->out[i]);
+            if (!is_output_ok(&n->out[i])) continue;
+            if (el == MPG_NUM_ANCHORS * MPG_DET_COORDS && p->det_reg < 0) p->det_reg = i;
+            else if (el == MPG_NUM_ANCHORS && p->det_cls < 0) p->det_cls = i;
+        }
+        if (p->det_reg < 0 || p->det_cls < 0) e |= DPV_NETERR_DET_OUT;
+    }
+    if (!p->lmk || !p->lmk->ready) {
+        e |= DPV_NETERR_LMK_MISSING;
+    } else {
+        const dpv_net_t *n = p->lmk;
+        if (n->n_in < 1 || !is_q8_or_f32(&n->in[0]) || dpv_tensor_elems(&n->in[0]) != MPG_LMK_SIZE * MPG_LMK_SIZE * 3u)
+            e |= DPV_NETERR_LMK_IN;
+        /* landmarks: the 1434-value output; presence: the 1-value output named Identity_1 (MediaPipe's presence logit),
+         * else the first 1-value output after the landmarks (keep the stock output order: landmarks, presence, tongue) */
+        for (i = 0; i < n->n_out; ++i)
+            if (is_output_ok(&n->out[i]) && dpv_tensor_elems(&n->out[i]) == MPG_NUM_LANDMARKS * 3u) {
+                p->lmk_lm = i;
+                break;
+            }
+        for (i = 0; i < n->n_out; ++i)
+            if (is_output_ok(&n->out[i]) && dpv_tensor_elems(&n->out[i]) == 1u && name_has(n->out[i].name, "Identity_1")) {
+                p->lmk_presence = i;
+                break;
+            }
+        if (p->lmk_presence < 0)
+            for (i = 0; i < n->n_out; ++i)
+                if (i != p->lmk_lm && is_output_ok(&n->out[i]) && dpv_tensor_elems(&n->out[i]) == 1u) {
+                    p->lmk_presence = i;
+                    break;
+                }
+        if (p->lmk_lm < 0 || p->lmk_presence < 0) e |= DPV_NETERR_LMK_OUT;
+    }
+    p->net_errors = e;
+    return e;
+}
+
+/* A network output as an mpgraph tensor. int16 outputs are dequantised into scratch (n floats) first. With copy = 1 every
+ * type is moved into scratch, so the result no longer points into the arena: int8 is dequantised with the expression
+ * mpgraph itself uses (mpg_tensor_at: scale * (q - zero_point)), so the decoded values are the same bit for bit. */
+static mpg_tensor_t as_mpg_copy(const dpv_tensor_t *t, float *scratch, uint32_t n, int copy)
+{
+    mpg_tensor_t m;
+    m.f = NULL;
+    m.q = NULL;
+    m.scale = t->scale;
+    m.zero_point = t->zero_point;
+    if (t->type == DPV_T_F32) {
+        if (copy) {
+            memcpy(scratch, t->data, n * sizeof(float));
+            m.f = scratch;
+        } else {
+            m.f = (const float *)t->data;
+        }
+    } else if (t->type == DPV_T_I8) {
+        if (copy) {
+            const int8_t *q = (const int8_t *)t->data;
+            uint32_t i;
+            for (i = 0; i < n; ++i) scratch[i] = t->scale * (float)((int32_t)q[i] - t->zero_point);
+            m.f = scratch;
+        } else {
+            m.q = (const int8_t *)t->data;
+        }
+    } else {
+        const int16_t *q = (const int16_t *)t->data;
+        uint32_t i;
+        for (i = 0; i < n; ++i) scratch[i] = t->scale * (float)((int32_t)q[i] - t->zero_point);
+        m.f = scratch;
+    }
+    return m;
+}
+
+static mpg_tensor_t as_mpg(const dpv_tensor_t *t, float *scratch, uint32_t n)
+{
+    return as_mpg_copy(t, scratch, n, 0);
+}
+
+/* Detector input. MediaPipe feeds pixel / 127.5 - 1. A model quantised at scale 2/255 with zero point 0 lands every pixel
+ * on a rounding tie (pixel - 127.5); track T1's detector is calibrated for int8 = pixel - 128 with the half-step folded
+ * into its first bias (models_manifest.json, "input = pixel - 128 at 2/255"), so that mapping is written exactly here. */
+static int detector_input(const dpv_pipe_t *p, const mpg_image_t *img, const dpv_tensor_t *ti, const mpg_roi_t *win,
+                          mpg_roi_t *lb)
+{
+    int vw, vh;
+    mpg_image_virtual_size(img, &vw, &vh);
+    *lb = win ? *win : mpg_letterbox_roi(vw, vh);   /* track T11: a face or acquisition window instead of the letterbox */
+    if (ti->type == DPV_T_I8 && ti->zero_point == 0 && fabsf(ti->scale - 2.0f / 255.0f) < 1e-7f) {
+        mpg_warp_opts_t o;
+        o.border = MPG_BORDER_ZERO;
+        o.interp = p->interp;
+        o.out_type = MPG_OUT_INT8;
+        o.q_scale = 1.0f;
+        o.q_zero_point = 0;
+        o.alpha = 1.0f;     /* value = pixel - 128, exact for the 8-bit warp's integer output */
+        o.beta = -128.0f;
+        return mpg_warp(img, lb, MPG_DET_SIZE, MPG_DET_SIZE, &o, ti->data);
+    }
+    {   /* MediaPipe's [-1, 1] input (float, or int8 with the tensor's own quantisation), as mpg_warp_detector_input */
+        mpg_warp_opts_t o;
+        o.border = MPG_BORDER_ZERO;
+        o.interp = p->interp;
+        o.out_type = ti->type == DPV_T_I8 ? MPG_OUT_INT8 : MPG_OUT_FLOAT;
+        o.alpha = 1.0f / 127.5f;
+        o.beta = -1.0f;
+        o.q_scale = ti->type == DPV_T_I8 ? ti->scale : 0.0f;
+        o.q_zero_point = ti->zero_point;
+        return mpg_warp(img, lb, MPG_DET_SIZE, MPG_DET_SIZE, &o, ti->data);
+    }
+}
+
+static uint32_t now(const dpv_pipe_t *p)
+{
+    return p->now_us ? p->now_us(p->ctx) : 0u;
+}
+
+/* Detector on img (its orient_k), on the whole frame (win = NULL, letterbox) or on a square window (track T11, dpv_acq.h):
+ * writes projected, image-normalised detections to p->proj; returns their number (>= 0) or -1 if the network failed.
+ * *best gets the highest score. The letterbox time is added to *t_crop, the Invoke to *t_det. kind (DPV_WIN_*) is counted. */
+static int run_detector(dpv_pipe_t *p, const mpg_image_t *img, const mpg_roi_t *win, int kind, float *best, uint32_t *t_crop,
+                        uint32_t *t_det)
+{
+    dpv_net_t *n = p->det;
+    const dpv_tensor_t *ti = &n->in[0];
+    mpg_roi_t lb;
+    mpg_tensor_t reg, cls;
+    int vw, vh, nd, nm, i, wrc;
+    uint32_t t0, t1;
+    *best = NAN;
+    mpg_image_virtual_size(img, &vw, &vh);
+    p->acq.runs[kind & 3]++;
+    p->st.det_runs[kind & 3]++;
+    t0 = now(p);
+    wrc = detector_input(p, img, ti, win, &lb);
+    t1 = now(p);
+    *t_crop += t1 - t0;
+    if (wrc != MPG_OK) return -1;
+    if (n->invoke(n) != 0) {
+        p->npu_errors++;
+        p->npu_errors_since++;
+        p->fe_invoke_failed = 1;
+        return -1;
+    }
+    t0 = now(p);
+    p->sum_det_us += t0 - t1;   /* HEALTH: the detector model's Invoke */
+    p->n_det++;
+    reg = as_mpg(&n->out[p->det_reg], p->det_reg_f, MPG_NUM_ANCHORS * MPG_DET_COORDS);
+    cls = as_mpg(&n->out[p->det_cls], p->det_cls_f, MPG_NUM_ANCHORS);
+    nd = mpg_detector_decode(&reg, &cls, (const float(*)[2])p->anchors, p->tr.opt.min_det_score, p->dets, DPV_MAX_DETS);
+    if (nd <= 0) {
+        *t_det += now(p) - t1;   /* timing stage DET: Invoke + decode, NMS and projection */
+        return 0;
+    }
+    nm = mpg_nms_weighted(p->dets, nd, DPV_NMS_IOU, p->idx_work, p->merged, DPV_MAX_DETS);
+    for (i = 0; i < nm; ++i) {
+        mpg_detection_project(&p->merged[i], &lb, vw, vh, &p->proj[i]);
+        if (!(p->proj[i].score <= *best)) *best = p->proj[i].score;   /* NaN-safe max */
+    }
+    *t_det += now(p) - t1;
+    return nm;
+}
+
+/* Mean |U - 128| + |V - 128| over the chroma planes (every 4th sample): low = near-monochrome = infrared-lit scene. */
+static int ir_scene(const mpg_image_t *img)
+{
+    uint32_t sum = 0, n = 0;
+    int x, y, cw, ch;
+    if (img->fmt != MPG_FMT_YUV420) return img->fmt == MPG_FMT_GRAY8;
+    cw = img->w / 2;
+    ch = img->h / 2;
+    for (y = 0; y < ch; y += 4) {
+        const uint8_t *u = img->u + (long)y * img->stride_uv;
+        const uint8_t *v = img->v + (long)y * img->stride_uv;
+        for (x = 0; x < cw; x += 4) {
+            const int du = (int)u[x * img->uv_step] - 128, dv = (int)v[x * img->uv_step] - 128;
+            sum += (uint32_t)(du < 0 ? -du : du) + (uint32_t)(dv < 0 ? -dv : dv);
+            ++n;
+        }
+    }
+    return n && (float)sum / (float)n < DPV_IR_CHROMA_MAX;
+}
+
+static uint8_t to_u8(float v)
+{
+    if (!(v >= 0.0f)) return 0;   /* NaN or negative */
+    if (v >= 255.0f) return 255;
+    return (uint8_t)(v + 0.5f);
+}
+
+static void frame_defaults(dp_frame_t *o)
+{
+    int i;
+    const float nanv = NAN;
+    memset(o, 0, sizeof(*o));
+    for (i = 0; i < 3; ++i) o->gaze[i] = o->ray[i] = o->head_ypr_deg[i] = nanv;
+    for (i = 0; i < 9; ++i) o->head_R[i] = nanv;
+    o->lid[0] = o->lid[1] = nanv;
+    o->resid = o->r_drowsy = o->head_pitch_deg = nanv;
+    for (i = 0; i < 4; ++i) o->face_box[i] = o->lm_box[i] = nanv;
+    o->eye_px[0] = o->eye_px[1] = nanv;
+    o->iod_px = o->mar = o->presence = o->det_score = nanv;
+}
+
+void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us)
+{
+    s->sum_us[stage] += us;
+    s->n[stage]++;
+    if (us > s->max_us[stage]) s->max_us[stage] = us;
+}
+
+/* Everything the pipeline reads from the camera frame besides the crops: aiming picture, scene luma, IR flag. */
+static void frame_reads(dpv_pipe_t *p, const mpg_image_t *img, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out,
+                        int vw, int vh)
+{
+    if (view && dpv_view_want(view, f->t_ms)) dpv_view_capture(view, img, f->frame_id, f->t_ms);
+    out->scene_luma = to_u8(mpg_luma_mean(img, 0.0f, 0.0f, (float)vw, (float)vh, 8));
+    p->ir_last = (uint8_t)ir_scene(img);
+}
+
+/* Copy the measurements into the FRAME fields. */
+static uint16_t frame_from_measure(const mpg_measure_t *m, dp_frame_t *out)
+{
+    uint16_t flags = DP_FF_FACE;
+    int i;
+    if (m->flags & MPG_M_HEAD_R) {
+        flags |= DP_FF_HEAD_R;
+        for (i = 0; i < 9; ++i) out->head_R[i] = m->head_R[i];
+        for (i = 0; i < 3; ++i) out->head_ypr_deg[i] = m->head_ypr_deg[i];
+    }
+    if (m->flags & MPG_M_RAY)
+        for (i = 0; i < 3; ++i) out->ray[i] = m->ray[i];
+    if (m->eye_ok[0]) flags |= DP_FF_EYE_OK_R;
+    if (m->eye_ok[1]) flags |= DP_FF_EYE_OK_L;
+    if (m->flags & MPG_M_LID) {
+        flags |= DP_FF_LID;
+        out->lid[0] = m->lid[0];
+        out->lid[1] = m->lid[1];
+    }
+    if (m->flags & MPG_M_R_DROWSY) {
+        flags |= DP_FF_R_DROWSY;
+        out->r_drowsy = m->r_drowsy;
+    }
+    if (m->flags & MPG_M_HEAD_PITCH) {
+        flags |= DP_FF_HEAD_PITCH;
+        out->head_pitch_deg = m->head_pitch_deg;
+    }
+    out->resid = m->resid;
+    for (i = 0; i < 4; ++i) {
+        out->face_box[i] = m->face_box[i];
+        out->lm_box[i] = m->lm_box[i];
+    }
+    out->eye_px[0] = m->eye_px[0];
+    out->eye_px[1] = m->eye_px[1];
+    out->iod_px = m->iod_px;
+    out->mar = m->mar;
+    return flags;
+}
+
+int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out)
+{
+    mpg_image_t img = f->img;
+    const uint32_t t_ms = f->t_ms;
+    const uint32_t t_start = now(p);
+    uint32_t t0, t_crop = 0, t_det = 0;
+    int vw, vh, rc = 0, released = 0, face = 0, det_ran = 0, det_src = DPV_WIN_FULL;
+    int had_track;
+    float det_best = NAN, face_luma = NAN;
+    uint16_t flags = 0;
+
+    frame_defaults(out);
+    out->frame_id = f->frame_id;
+    out->t_cap_us = f->t_cap_us;
+    p->frames++;
+    p->st.frames++;
+    memset(&p->last_gaze, 0, sizeof(p->last_gaze));
+    /* frame clock: the period since the previous frame's start feeds the gaze rate decision and the timing statistics */
+    if (p->have_prev_start) {
+        const uint32_t period = t_start - p->t_prev_start_us;
+        dpv_stage_add(&p->st, DPV_ST_PERIOD, period);
+        if (p->gaze) gaze_runner_note_frame(p->gaze, period, p->prev_gaze_us, p->prev_gaze_skipped);
+    }
+    p->t_prev_start_us = t_start;
+    p->have_prev_start = 1;
+    p->prev_gaze_us = 0;
+    p->prev_gaze_skipped = 0;
+    img.orient_k = p->orient.k;
+    mpg_image_virtual_size(&img, &vw, &vh);
+
+    had_track = p->tr.has_roi;
+    p->fe_invoke_failed = 0;
+    if (p->net_errors == 0) {
+        /* ---- detector: every frame (DPV_DET_EVERY_FRAME), or no track / lost track / refresh; orientation search ---- */
+        if (mpg_track_need_detector(&p->tr, t_ms)) {
+            mpg_roi_t win;
+            int n;
+            det_ran = 1;
+            if (p->acq.enabled && p->tr.has_roi && dpv_acq_face_window(&p->acq, &p->tr.roi, vw, vh, &win)) {
+                /* track T11: a small tracked face, detector on its face window; the full frame as well every
+                 * DPV_ACQ_REFRESH_MS, whose largest face wins when it is another, larger face */
+                mpg_detection_t wbest;
+                int has_w;
+                n = run_detector(p, &img, &win, DPV_WIN_FACE, &det_best, &t_crop, &t_det);
+                if (n < 0) {
+                    rc = -1;
+                    n = 0;
+                }
+                has_w = pick_largest(p, n, vw, vh, &wbest);
+                det_src = DPV_WIN_FACE;
+                if (dpv_acq_refresh_due(&p->acq, t_ms)) {
+                    float best_f = NAN;
+                    mpg_detection_t fbest;
+                    int nf = run_detector(p, &img, NULL, DPV_WIN_FULL, &best_f, &t_crop, &t_det);
+                    if (nf < 0) rc = -1;
+                    if (pick_largest(p, nf, vw, vh, &fbest) && dpv_acq_switch(&fbest, has_w ? &wbest : NULL, &p->tr.roi, vw, vh)) {
+                        wbest = fbest;
+                        has_w = 1;
+                        det_best = best_f;
+                        det_src = DPV_WIN_FULL;
+                    }
+                }
+                n = has_w;
+                if (has_w) p->proj[0] = wbest;
+            } else {
+                const int tracking = p->tr.has_roi;
+                n = run_detector(p, &img, NULL, DPV_WIN_FULL, &det_best, &t_crop, &t_det);
+                if (n < 0) {
+                    rc = -1;
+                    n = 0;
+                }
+                det_src = DPV_WIN_FULL;
+                if (n == 0 && !tracking && p->acq.enabled) {
+                    /* track T11: no face in the full frame and no track: acquisition windows (last place, then the tile
+                     * cycle), DPV_ACQ_TILES_PER_MISS per frame */
+                    int k;
+                    for (k = 0; k < DPV_ACQ_TILES_PER_MISS && n == 0; ++k) {
+                        float best_t = NAN;
+                        const int kind = dpv_acq_next(&p->acq, vw, vh, t_ms, &win);
+                        int nt = run_detector(p, &img, &win, kind, &best_t, &t_crop, &t_det);
+                        if (nt < 0) {
+                            rc = -1;
+                        } else if (nt > 0) {
+                            int i, m = 0;   /* driver-size rule (dpv_acq.h): drop faces much smaller than the driver */
+                            best_t = NAN;
+                            for (i = 0; i < nt; ++i)
+                                if (dpv_acq_size_ok(&p->acq, &p->proj[i], vw, vh, t_ms)) {
+                                    p->proj[m] = p->proj[i];
+                                    if (!(p->proj[m].score <= best_t)) best_t = p->proj[m].score;
+                                    ++m;
+                                }
+                            nt = m;
+                        }
+                        if (nt > 0) {
+                            n = nt;
+                            det_best = best_t;
+                            det_src = kind;
+                        }
+                    }
+                }
+            }
+            if (n == 0 && dpv_orient_searching(&p->orient, t_ms)) {
+                mpg_image_t alt = img;
+                float best2 = NAN;
+                int n2;
+                alt.orient_k = dpv_orient_next_alternative(&p->orient);
+                n2 = run_detector(p, &alt, NULL, DPV_WIN_FULL, &best2, &t_crop, &t_det);
+                if (n2 > 0) {
+                    dpv_orient_switch(&p->orient, (uint8_t)alt.orient_k, t_ms);
+                    mpg_track_reset(&p->tr);
+                    dpv_acq_reset(&p->acq);
+                    det_src = DPV_WIN_FULL;
+                    img = alt;
+                    mpg_image_virtual_size(&img, &vw, &vh);
+                    n = n2;
+                    det_best = best2;
+                } else if (n2 < 0) {
+                    rc = -1;
+                }
+            }
+            /* a hit sets the ROI from the largest detection; a miss keeps the tracked ROI of the previous landmarks */
+            mpg_track_detections(&p->tr, p->proj, n, vw, vh, t_ms);
+        }
+
+        /* ---- landmark model on the detected (or, on a detector miss, tracked) ROI ---- */
+        if (p->tr.has_roi) {
+            dpv_net_t *n = p->lmk;
+            const dpv_tensor_t *ti = &n->in[0];
+            const mpg_roi_t roi = p->tr.roi;
+            int inv;
+            t0 = now(p);
+            /* with a staging buffer (a16w8 build: the camera frame shares SRAM with the arena) the crop goes there first and
+             * is moved into the input tensor once the frame is no longer needed */
+            mpg_warp_landmark_input(&img, &roi, p->interp, ti->type == DPV_T_I8 ? ti->scale : 0.0f, ti->zero_point,
+                                    p->lmk_stage ? p->lmk_stage : ti->data);
+            /* face luma over the central part of the ROI (the ROI is 1.5 x the face, so +-w/3 is about the face box) */
+            face_luma = mpg_luma_mean(&img, roi.cx - roi.w / 3.0f, roi.cy - roi.h / 3.0f, roi.cx + roi.w / 3.0f,
+                                      roi.cy + roi.h / 3.0f, 4);
+            frame_reads(p, &img, f, view, out, vw, vh);
+            if (p->lmk_stage) memmove(ti->data, p->lmk_stage, ti->bytes);
+            t_crop += now(p) - t0;
+            /* the camera frame is dead from here on */
+            if (p->release_before_lmk) {   /* own frame buffer: the next capture overlaps the landmark model */
+                if (p->release_frame) p->release_frame(p->ctx);
+                released = 1;
+            }
+            t0 = now(p);
+            inv = n->invoke(n);
+            {
+                const uint32_t t_lmk = now(p) - t0;
+                mpg_tensor_t raw, pl;
+                memset(&raw, 0, sizeof(raw));
+                memset(&pl, 0, sizeof(pl));
+                /* a16w8: the landmark outputs may lie anywhere in the arena, frame region included. They are moved out of
+                 * the arena (dequantised into the pipeline's scratch) before the frame is released, because the release
+                 * starts the next capture, whose DMA writes the frame region. */
+                if (inv == 0) {
+                    raw = as_mpg_copy(&n->out[p->lmk_lm], p->lmk_raw_f, MPG_NUM_LANDMARKS * 3u, !released);
+                    pl = as_mpg_copy(&n->out[p->lmk_presence], p->lmk_pres_f, 1u, !released);
+                }
+                /* a16w8: the landmark model is done with the arena, the next capture may now overwrite the frame region */
+                if (!released) {
+                    if (p->release_frame) p->release_frame(p->ctx);
+                    released = 1;
+                }
+                if (inv != 0) {
+                    p->npu_errors++;
+                    p->npu_errors_since++;
+                    p->fe_invoke_failed = 1;
+                    rc = -1;
+                    mpg_track_reset(&p->tr);
+                } else {
+                    float presence = NAN;
+                    uint32_t t_meas = 0;
+                    p->sum_lmk_us += t_lmk;
+                    p->n_lmk++;
+                    dpv_stage_add(&p->st, DPV_ST_LMK, t_lmk);
+                    t0 = now(p);
+                    mpg_landmarks_decode(&raw, &pl, &roi, vw, vh, p->lm, &presence);
+                    out->presence = presence;
+                    const int kept = mpg_track_landmarks(&p->tr, p->lm, presence, vw, vh);
+                    if (kept && !had_track) dpv_acq_found(&p->acq, det_src == DPV_WIN_FULL, t_ms);
+                    if (!kept && had_track) dpv_acq_lost(&p->acq, &roi, t_ms);
+                    if (kept) dpv_acq_tracked(&p->acq, &p->tr.roi, t_ms);
+                    if (kept) {
+                        const int knew = dpv_orient_roll(&p->orient, p->tr.roi.rotation, t_ms);
+                        mpg_lens_t lv;
+                        const float *mat;
+                        if (knew >= 0) {   /* sideways face: the next frame runs upright at the corrected quarter-turn */
+                            dpv_orient_switch(&p->orient, (uint8_t)knew, t_ms);
+                            mpg_track_reset(&p->tr);
+                            dpv_acq_reset(&p->acq);
+                        }
+                        mat = mpg_face_geometry(p->lm, vw, vh, p->matrix) == MPG_OK ? p->matrix : NULL;
+                        mpg_lens_to_virtual(&p->lens_phys, (int)img.orient_k, &lv);
+                        if (mpg_measure(p->lm, vw, vh, mat, &lv, &p->mopts, &p->meas) == MPG_OK) {
+                            gaze_result_t gr;
+                            face = 1;
+                            flags |= frame_from_measure(&p->meas, out);
+                            t_meas += now(p) - t0;
+                            if (p->gaze) {
+                                const int grc = gaze_runner_run(p->gaze, p->lm, vw, vh, &p->meas, &gr);
+                                p->last_gaze = gr;
+                                p->prev_gaze_skipped = gr.why == DPV_GZ_SKIPPED;
+                                if (grc != 0) {
+                                    p->npu_errors++;
+                                    p->npu_errors_since++;
+                                    rc = -1;
+                                }
+                                /* C side of the gaze stage counts as measurement time; the Invokes are their own stages */
+                                t_meas += gr.t_us - gr.t_a_us - gr.t_b_us;
+                                /* bit 10: the gaze stage decided this frame (ran, or judged the gaze unreadable); only a
+                                 * frame the rate skipped has bits 10 and 1 clear (LINK_PROTOCOL.md, gaze_runner.h) */
+                                if (gr.why != DPV_GZ_SKIPPED) flags |= DP_FF_GAZE_RAN;
+                                if (gr.ran) {
+                                    const uint32_t ca = gr.t_cpu_a_us < gr.t_a_us ? gr.t_cpu_a_us : gr.t_a_us;
+                                    const uint32_t cb = gr.t_cpu_b_us < gr.t_b_us ? gr.t_cpu_b_us : gr.t_b_us;
+                                    p->sum_gaze_us += gr.t_us;
+                                    p->n_gaze++;
+                                    p->prev_gaze_us = gr.t_us;
+                                    p->st.gaze_ran++;
+                                    dpv_stage_add(&p->st, DPV_ST_GAZE_A, gr.t_a_us - ca);
+                                    if (gr.t_b_us) dpv_stage_add(&p->st, DPV_ST_GAZE_B, gr.t_b_us - cb);
+                                    dpv_stage_add(&p->st, DPV_ST_MATMUL, ca + cb);
+                                }
+                                if (gr.valid) {
+                                    int i;
+                                    flags |= DP_FF_GAZE;
+                                    for (i = 0; i < 3; ++i) out->gaze[i] = gr.gaze_cam[i];
+                                }
+                            }
+                        } else {
+                            t_meas += now(p) - t0;
+                        }
+                    } else {
+                        t_meas += now(p) - t0;
+                    }
+                    dpv_stage_add(&p->st, DPV_ST_MEAS, t_meas);
+                }
+            }
+        }
+    }
+    if (!released) {
+        t0 = now(p);
+        frame_reads(p, &img, f, view, out, vw, vh);
+        t_crop += now(p) - t0;
+        if (p->release_frame) p->release_frame(p->ctx);
+    }
+    if (det_ran) dpv_stage_add(&p->st, DPV_ST_DET, t_det);
+    dpv_stage_add(&p->st, DPV_ST_CROP, t_crop);
+    dpv_orient_report(&p->orient, face, t_ms);
+
+    if (det_ran) flags |= DP_FF_DET_RAN;
+    if (p->ir_last) flags |= DP_FF_IR;
+    if (DPV_IMAGE_MIRRORED) flags |= DP_FF_MIRRORED;
+    out->flags = flags;
+    out->det_score = det_ran ? det_best : NAN;
+    out->face_luma = face ? to_u8(face_luma) : 0;
+    out->orient_k = (uint8_t)img.orient_k;
+    out->img_w = (uint16_t)vw;
+    out->img_h = (uint16_t)vh;
+    {
+        const uint32_t ms = (now(p) - t_start + 500u) / 1000u;
+        out->proc_ms = (uint16_t)(ms > 65535u ? 65535u : ms);
+    }
+    return rc;
+}
