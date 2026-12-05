@@ -37,7 +37,6 @@ typedef struct {
     uint32_t px_fill;     /* groups wholly outside a zero border, filled with the constant (MPG_WARP_FILL=1) */
     uint32_t px_scalar;   /* warp_px, any branch */
     uint32_t px_border;   /* of those: the float border branch of the plane-wise YUV path */
-    uint32_t px_store;    /* Helium pixels written by the contiguous int8 group store (an offset table, MPG_WARP_FILL=1) */
 } mpg_warp_stats_t;
 #if defined(MPG_WARP_STATS) && MPG_WARP_STATS
 extern mpg_warp_stats_t mpg_warp_stats;

@@ -210,8 +210,6 @@ static inline mve_pred16_t vcmpltq_n_s32(int32x4_t a, int32_t b)
         if (a.v[i] < b) p = (mve_pred16_t)(p | (0xFu << (4 * i)));
     return p;
 }
-MPG_SHIM_MAP2(int32x4_t, vorrq_s32, a.v[i] | b.v[i])
-#define vgetq_lane_s32(a, n) ((a).v[(n)])
 /* VPSEL: lanes with the predicate from a, the others from b */
 static inline int32x4_t vpselq_s32(int32x4_t a, int32x4_t b, mve_pred16_t p)
 {

@@ -105,7 +105,7 @@ def test_mve_detector_and_landmark_inputs(libs):
 
 class Stats(C.Structure):
     _fields_ = [("calls", C.c_uint32), ("px_vec", C.c_uint32), ("px_fill", C.c_uint32), ("px_scalar", C.c_uint32),
-                ("px_border", C.c_uint32), ("px_store", C.c_uint32)]
+                ("px_border", C.c_uint32)]
 
 
 def test_fill_covers_the_letterbox_and_counts_every_pixel():
@@ -155,5 +155,4 @@ def test_random_crops_byte_identical_to_the_scalar_twin():
             b = _warp(Lf, img, roi, n, n, M.BORDER_REPLICATE, M.OUT_INT8, 1 / 255.0, 0.0, 1 / 255.0, -128)
         assert np.array_equal(a, b), (i, roi, n)
     assert st.px_scalar == 0                    # no scalar pixel left in the landmark crop
-    assert st.px_store > st.px_vec // 2         # the int8 landmark crops (6 in 7) took the contiguous store
     print(f"1200 random crops byte-identical; Helium px {st.px_vec}, scalar {st.px_scalar}")

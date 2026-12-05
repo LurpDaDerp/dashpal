@@ -205,7 +205,6 @@ typedef struct {
     const int8_t *lut8;
     int fill_ok;              /* MPG_WARP_FILL: zero border, so a wholly outside pixel is the constant below */
     int edge_vec;             /* MPG_WARP_FILL: replicate border, so edge groups go to mve_yuv_edge4 */
-    int lut_off;              /* MPG_WARP_FILL: int8 table lut8[i] = lut8[0] + i (contiguous group store) */
     int8_t fill8;
     float fillf;
 } warp_ctx_t;
@@ -419,38 +418,6 @@ static inline int32x4_t mla_s32(int32x4_t a, int32x4_t b, int32x4_t c)
     return vaddq_s32(a, vmulq_s32(b, c));
 }
 
-#if MPG_WARP_FILL
-/* The 4 pixels' 0..255 values to the tensor. An int8 table that is an offset (c->lut_off: lut8[i] = lut8[0] + i, the
- * landmark crop's i - 128) is applied as an add and the 12 bytes (r g b of 4 consecutive pixels) are written as three
- * 32-bit words; any other table by gathers and scatters as before. The same bytes either way. */
-static inline void put_group4(const warp_ctx_t *c, int32x4_t r, int32x4_t g, int32x4_t b, uint32x4_t obase, void *out)
-{
-    if (c->lut_off) {
-        const int32x4_t m = vdupq_n_s32(0xFF), k = vdupq_n_s32((int32_t)c->lut8[0]);
-        const int32x4_t px = vorrq_s32(vorrq_s32(vandq_s32(vaddq_s32(r, k), m), vshlq_n_s32(vandq_s32(vaddq_s32(g, k), m), 8)),
-                                       vshlq_n_s32(vandq_s32(vaddq_s32(b, k), m), 16));
-        const uint32_t p0 = (uint32_t)vgetq_lane_s32(px, 0), p1 = (uint32_t)vgetq_lane_s32(px, 1);
-        const uint32_t p2 = (uint32_t)vgetq_lane_s32(px, 2), p3 = (uint32_t)vgetq_lane_s32(px, 3);
-        const uint32_t w[3] = {p0 | (p1 << 24), (p1 >> 8) | (p2 << 16), (p2 >> 16) | (p3 << 8)};   /* little-endian bytes */
-        memcpy((int8_t *)out + vgetq_lane_s32(vreinterpretq_s32_u32(obase), 0), w, sizeof(w));
-        WSTAT(px_store, 4);
-        return;
-    }
-    const uint32x4_t rr = vreinterpretq_u32_s32(r), gg = vreinterpretq_u32_s32(g), bb = vreinterpretq_u32_s32(b);
-    if (c->o->out_type == MPG_OUT_INT8) {
-        int8_t *q8 = (int8_t *)out;
-        vstrbq_scatter_offset_s32(q8, obase, vldrbq_gather_offset_s32(c->lut8, rr));
-        vstrbq_scatter_offset_s32(q8, vaddq_n_u32(obase, 1u), vldrbq_gather_offset_s32(c->lut8, gg));
-        vstrbq_scatter_offset_s32(q8, vaddq_n_u32(obase, 2u), vldrbq_gather_offset_s32(c->lut8, bb));
-    } else {
-        float *qf = (float *)out;
-        vstrwq_scatter_shifted_offset_f32(qf, obase, vldrwq_gather_shifted_offset_f32(c->lutf, rr));
-        vstrwq_scatter_shifted_offset_f32(qf, vaddq_n_u32(obase, 1u), vldrwq_gather_shifted_offset_f32(c->lutf, gg));
-        vstrwq_scatter_shifted_offset_f32(qf, vaddq_n_u32(obase, 2u), vldrwq_gather_shifted_offset_f32(c->lutf, bb));
-    }
-}
-#endif
-
 /* Four tensor pixels on the integer plane-wise YUV path (warp_px, the yuv_fast && CV8U interior branch), lane for lane the
  * same integer arithmetic. X, Y: the pixels' coordinates in 1/32 physical pixel (already rounded); obase: their output
  * element index (v ow + u) 3. Returns 0, writing nothing, when a lane's 2 x 2 luma taps are not all inside the frame (the
@@ -521,12 +488,6 @@ static MPG_MVE_INLINE int mve_yuv_group4(const warp_ctx_t *c, int32x4_t X, int32
         b20 = vmlaq_n_s32(y20, U6, 29032);
     }
     const int32x4_t c255 = vdupq_n_s32(255);
-#if MPG_WARP_FILL
-    (void)int8_out;
-    put_group4(c, vminq_s32(vmaxq_s32(vrshrq_n_s32(r20, 20), zero), c255), vminq_s32(vmaxq_s32(vrshrq_n_s32(g20, 20), zero), c255),
-               vminq_s32(vmaxq_s32(vrshrq_n_s32(b20, 20), zero), c255), obase, out);
-    return 1;
-#endif
     const uint32x4_t rr = vreinterpretq_u32_s32(vminq_s32(vmaxq_s32(vrshrq_n_s32(r20, 20), zero), c255));
     const uint32x4_t gg = vreinterpretq_u32_s32(vminq_s32(vmaxq_s32(vrshrq_n_s32(g20, 20), zero), c255));
     const uint32x4_t bb = vreinterpretq_u32_s32(vminq_s32(vmaxq_s32(vrshrq_n_s32(b20, 20), zero), c255));
@@ -582,7 +543,7 @@ static void tap_span(int64_t a, int64_t step, int hi, int n, int *u0, int *u1)
 static MPG_MVE_INLINE void mve_yuv_edge4(const warp_ctx_t *c, int32x4_t X, int32x4_t Y, uint32x4_t obase, void *out)
 {
     const mpg_image_t *img = c->img;
-    const int limited = img->yuv_matrix == MPG_YUV_BT601_LIMITED;
+    const int int8_out = c->o->out_type == MPG_OUT_INT8, limited = img->yuv_matrix == MPG_YUV_BT601_LIMITED;
     const int32x4_t x0 = vshrq_n_s32(X, 5), y0 = vshrq_n_s32(Y, 5);
     const mve_pred16_t in = (mve_pred16_t)(vcmpgeq_n_s32(x0, 0) & vcmpltq_n_s32(x0, img->w - 1) & vcmpgeq_n_s32(y0, 0) &
                                            vcmpltq_n_s32(y0, img->h - 1));
@@ -662,7 +623,18 @@ static MPG_MVE_INLINE void mve_yuv_edge4(const warp_ctx_t *c, int32x4_t X, int32
         gi = vpselq_s32(gi, vcvtnq_s32_f32(vminnmq_f32(vmaxnmq_f32(gf, f0), f255)), in);
         bi = vpselq_s32(bi, vcvtnq_s32_f32(vminnmq_f32(vmaxnmq_f32(bf, f0), f255)), in);
     }
-    put_group4(c, ri, gi, bi, obase, out);
+    const uint32x4_t rr = vreinterpretq_u32_s32(ri), gg = vreinterpretq_u32_s32(gi), bb = vreinterpretq_u32_s32(bi);
+    if (int8_out) {
+        int8_t *q8 = (int8_t *)out;
+        vstrbq_scatter_offset_s32(q8, obase, vldrbq_gather_offset_s32(c->lut8, rr));
+        vstrbq_scatter_offset_s32(q8, vaddq_n_u32(obase, 1u), vldrbq_gather_offset_s32(c->lut8, gg));
+        vstrbq_scatter_offset_s32(q8, vaddq_n_u32(obase, 2u), vldrbq_gather_offset_s32(c->lut8, bb));
+    } else {
+        float *qf = (float *)out;
+        vstrwq_scatter_shifted_offset_f32(qf, obase, vldrwq_gather_shifted_offset_f32(c->lutf, rr));
+        vstrwq_scatter_shifted_offset_f32(qf, vaddq_n_u32(obase, 1u), vldrwq_gather_shifted_offset_f32(c->lutf, gg));
+        vstrwq_scatter_shifted_offset_f32(qf, vaddq_n_u32(obase, 2u), vldrwq_gather_shifted_offset_f32(c->lutf, bb));
+    }
 }
 #endif
 
@@ -842,15 +814,10 @@ int mpg_warp(const mpg_image_t *img, const mpg_roi_t *roi, int ow, int oh, const
     cx.lut8 = lut8;
     cx.fill_ok = 0;
     cx.edge_vec = 0;
-    cx.lut_off = 0;
     cx.fill8 = 0;
     cx.fillf = 0.0f;
 #if MPG_WARP_FILL
     cx.edge_vec = o->border == MPG_BORDER_REPLICATE;
-    if (u8 && o->out_type == MPG_OUT_INT8) {   /* is the table an offset? (checked, not assumed) */
-        cx.lut_off = 1;
-        for (int i = 1; i < 256 && cx.lut_off; ++i) cx.lut_off = (int)lut8[i] == (int)lut8[0] + i;
-    }
     if (o->border == MPG_BORDER_ZERO) {   /* the value warp_px stores for a pixel with no tap inside the frame */
         cx.fill_ok = 1;
         if (o->out_type == MPG_OUT_INT8) store(o, &cx.fill8, 0, 0.0f);
