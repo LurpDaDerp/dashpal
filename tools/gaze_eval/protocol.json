@@ -1074,7 +1074,7 @@
   {
    "id": 1,
    "doc_section": "10",
-   "ship_tiebreak": "within A8 tier, lowest mean(SJTU LOCO, LODO) among candidates meeting 6.3 on LBW and MPII val and the 0.3 guard",
+   "ship_tiebreak": "superseded by amendment 2",
    "pitch_read": {
     "sets": [
      "mpiifacegaze",
@@ -1103,6 +1103,20 @@
     90,
     120
    ]
+  },
+  {
+   "id": 2,
+   "doc_section": "11",
+   "replaces": "10.1",
+   "qualifies": "device-path validation <= 6.3 on LBW and MPII, and LOCO, LODO each <= shipped + 0.3",
+   "reads_pitch": "pooled pitch gain on held-out LOCO cameras >= 0.5",
+   "ship_order": [
+    "landmark-only arms that qualify AND read pitch: lowest mean(LOCO, LODO)",
+    "all arms that qualify: lowest mean(LOCO, LODO); flag if it does not read pitch",
+    "none qualifies: lowest validation mean among arms that read pitch; report the miss",
+    "none qualifies and none reads pitch: lowest validation mean; report both misses"
+   ],
+   "fps_rule": "12 fps applies to the chosen arm; tell the orchestrator before falling back"
   }
  ]
 }

@@ -251,3 +251,29 @@ before any device-path work on it.
 
 **10.5 Face-size sweep (reported as sensitivity; nothing is chosen from it).** Landmark-only and patch models are evaluated on
 float caches with images resampled so that the outer-corner IOD is 45, 60, 90 and 120 px, on validation subjects.
+
+## 11. Amendment 2 (orchestrator; committed before any model is fitted). Replaces 10.1
+
+Reason: the user's requirement is true error at every mount. A model that knows only LBW's camera position must not ship ahead
+of one that reads pitch, even if both pass the number.
+
+Terms:
+- **qualifies:** device-path validation error ≤ 6.3° on both LBW and MPIIFaceGaze validation, AND the 0.3° guard on LOCO and on
+  LODO (section 7);
+- **reads pitch:** pooled pitch gain on held-out LOCO cameras ≥ 0.5 (10.2);
+- **mount-generalisation error:** the mean of the LOCO and LODO aggregates (10.1).
+
+The ship decision is taken in this order. The first step that selects an arm ends it:
+
+1. **Landmark-only tier.** Among the landmark-only arms (a)-(c) that both qualify and read pitch, ship the one with the lowest
+   mount-generalisation error.
+2. **One pool.** Otherwise, among all arms (landmark-only and hybrid) that qualify, ship the one with the lowest
+   mount-generalisation error. If it does not read pitch, the report says "does not read pitch across mounts" next to its
+   headline.
+3. **Miss, pitch read.** If no arm qualifies, ship the arm with the lowest validation mean among those that read pitch, and
+   report the miss.
+4. **Miss, no pitch.** If no arm qualifies and none reads pitch, ship the arm with the lowest validation mean, and report both
+   misses.
+
+Frame rate: the 12 fps test applies to whichever arm is chosen. If the chosen arm cannot run at 12 fps on the board, the
+orchestrator is told before any fallback to the next arm is taken.
