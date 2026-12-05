@@ -159,3 +159,14 @@ def test_timing_parse_histograms_and_windows():
     assert r["n"] == 120 and r["stages"]["lmk"] == 42.4 and r["pmax_ms"] == 90.1 and r["dw"] == [120, 0, 0]
     rep = IF.timing_report([(5.0, r), (15.0, r), (25.0, dict(r, fps=11.0)), (30.0, r)], fh, 30)
     assert rep["fps_full_windows"] == dict(n=2, median=11.5, min=11.0, max=12.0) and "lmk" in rep["stages_ms"]
+
+
+def test_timing_quantile_in_the_overflow_bin_is_not_a_number():
+    lines = ["fh frames=10 staged=10", "fh per n=10 p50=512000 p95=512000 max=600000 bin=500 ovf=6 ceil=511500",
+             "fh per b 300:4,1023:6", "fh end"]
+    fh = IF.parse_fh(lines)
+    assert fh["per"]["ms"]["p50"] == ">= 511.5" and fh["per"]["ms"]["over_ceiling"] == 6 and fh["per"]["ms"]["max"] == 600.0
+    lines[1] = "fh per n=10 p50=150500 p95=512000 max=600000 bin=500 ovf=1 ceil=511500"
+    lines[2] = "fh per b 300:9,1023:1"
+    fh = IF.parse_fh(lines)
+    assert fh["per"]["ms"]["p50"] == 150.5 and fh["per"]["ms"]["p99"] == ">= 511.5"

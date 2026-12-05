@@ -113,15 +113,15 @@ typedef struct {
 void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us);
 
 /* Console builds: per-frame histograms over a frun (dpv_console.h), for the median / p95 / worst the 10 s tim means cannot
- * give. per: the frame period (start to start) in 0.25 ms bins up to 128 ms; st: each stage's time per frame (the frame's
- * share of the stage sums between two frame starts, so TX and JPEG of the frame before count) in 1 ms bins up to 128 ms;
- * the last bin of each holds everything longer, the exact maxima are kept. The first frame after the start and a frame
+ * give. per: the frame period (start to start) in 0.5 ms bins up to 512 ms; st: each stage's time per frame (the frame's
+ * share of the stage sums between two frame starts, so TX and JPEG of the frame before count) in 1 ms bins up to 256 ms;
+ * the last bin of each holds everything at or above that ceiling (printed as ovf=), the exact maxima are kept. The first frame after the start and a frame
  * whose stage sums were cleared by the 10 s timing line are left out of st (n_st); counts saturate at 65535. */
 #if defined(DPV_CONSOLE) && DPV_CONSOLE
 #define DPV_RUN_HIST 1
-#define DPV_RH_PER_BINS 512
-#define DPV_RH_PER_BIN_US 250u
-#define DPV_RH_ST_BINS 128
+#define DPV_RH_PER_BINS 1024
+#define DPV_RH_PER_BIN_US 500u
+#define DPV_RH_ST_BINS 256
 #define DPV_RH_ST_BIN_US 1000u
 typedef struct {
     uint8_t on, have_snap;

@@ -649,9 +649,9 @@ static void rh_print(const char *name, const uint16_t *b, int nb, uint32_t bin_u
     uint32_t n = 0;
     int i, m = 0, len = 0;
     for (i = 0; i < nb; ++i) n += b[i];
-    xprintf("fh %s n=%lu p50=%lu p95=%lu max=%lu bin=%lu\r\n", name, (unsigned long)n,
+    xprintf("fh %s n=%lu p50=%lu p95=%lu max=%lu bin=%lu ovf=%u ceil=%lu\r\n", name, (unsigned long)n,
             (unsigned long)rh_quant(b, nb, bin_us, n, 1u, 2u), (unsigned long)rh_quant(b, nb, bin_us, n, 95u, 100u),
-            (unsigned long)mx, (unsigned long)bin_us);
+            (unsigned long)mx, (unsigned long)bin_us, (unsigned)b[nb - 1], (unsigned long)(nb - 1) * bin_us);
     for (i = 0; i < nb; ++i) {
         if (!b[i]) continue;
         if (m == 0) {

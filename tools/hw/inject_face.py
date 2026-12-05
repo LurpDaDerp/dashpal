@@ -166,13 +166,16 @@ def parse_tim(line: str) -> dict | None:
     return out
 
 
-def hist_quant(bins: dict[int, int], bin_us: int, q: float) -> float:
-    """Quantile in ms from a histogram (upper edge of the bin where the count reaches it, as the board computes it)."""
+def hist_quant(bins: dict[int, int], bin_us: int, q: float, ceil_us: int | None = None) -> float | str:
+    """Quantile in ms from a histogram (upper edge of the bin where the count reaches it, as the board computes it). A
+    quantile in the overflow bin (at or above ceil_us) is the string ">= <ceiling ms>", never a number."""
     n = sum(bins.values())
     need, acc = max(1, int(np.ceil(n * q - 1e-9))), 0
     for i in sorted(bins):
         acc += bins[i]
         if acc >= need:
+            if ceil_us is not None and i * bin_us >= ceil_us:
+                return f">= {ceil_us / 1000.0:g}"
             return (i + 1) * bin_us / 1000.0
     return float("nan")
 
@@ -200,8 +203,10 @@ def parse_fh(lines: list[str]) -> dict:
         b = v.setdefault("bins", {})
         if sum(b.values()) != v.get("n", -1):
             raise ValueError(f"fh {name}: bins sum {sum(b.values())}, board n {v.get('n')}")
-        v["ms"] = dict(p50=hist_quant(b, v["bin"], 0.5), p95=hist_quant(b, v["bin"], 0.95),
-                       p99=hist_quant(b, v["bin"], 0.99), max=v["max"] / 1000.0) if b else None
+        c = v.get("ceil")
+        v["ms"] = dict(p50=hist_quant(b, v["bin"], 0.5, c), p95=hist_quant(b, v["bin"], 0.95, c),
+                       p99=hist_quant(b, v["bin"], 0.99, c), max=v["max"] / 1000.0,
+                       over_ceiling=v.get("ovf"), ceiling=None if c is None else c / 1000.0) if b else None
     return out
 
 
@@ -579,7 +584,7 @@ def cmd_timing(a) -> int:
             print(f"frames {rep['frames_histogram']}, fps (full 10 s windows) median {rep['fps_full_windows']['median']} "
                   f"min {rep['fps_full_windows']['min']}; period ms p50 {pm.get('p50')} p95 {pm.get('p95')} max {pm.get('max')}")
             for k, v in rep["stages_ms"].items():
-                print(f"  {k:5s} p50 {v['p50']:6.1f}  p95 {v['p95']:6.1f}  max {v['max']:6.1f} ms")
+                print(f"  {k:5s} p50 {v['p50']}  p95 {v['p95']}  max {v['max']} ms")
         except Exception as e:  # noqa: BLE001
             result = f"stopped: {e}"
             print(result, file=sys.stderr)

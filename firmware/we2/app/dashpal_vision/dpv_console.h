@@ -24,7 +24,7 @@
  *                            up to <max> while no face is found; then the result lines (inj ...) and the settings back
  *   frun <seconds>           the injected frame replaces every camera frame for that long (0 stops): timing runs; at the end
  *                            "frun off", then the per-frame histograms (dpv_pipe.h dpv_run_hist_t): "fh <name> n=<frames>
- *                            p50=<us> p95=<us> max=<us> bin=<us>" and "fh <name> b <bin>:<count>,..." (nonzero bins, 64 a
+ *                            p50=<us> p95=<us> max=<us> bin=<us> ovf=<frames at or above the ceiling> ceil=<us>" and "fh <name> b <bin>:<count>,..." (nonzero bins, 64 a
  *                            line) for per (the frame period) and each stage, then "fh end"
  *   fdump                    after an injected still: the landmark model's input tensor (the crop the Invoke read) and its raw
  *                            outputs, as "inj ti <off> <hex> <crc32>" lines of 1024 bytes after an "inj ti src=<tensor|stage|none>
