@@ -1,0 +1,1355 @@
+{
+ "what": "DRY RUN on validation subjects (no sealed row): the sealed scoring #1 code path for configuration C",
+ "configuration": {
+  "name": "C",
+  "graphs": "shipped control_s0 (firmware gaze_A / gaze_B int16)",
+  "front_end": "association + refresh fix",
+  "lib": "build_models/gaze/devpath/pool_k/lib/lib_assoc_rf_b49e5d4e1c41.so",
+  "lib_sha256": "b49e5d4e1c413ad1c5a4e575c7070307bb92520eb6623d24deb5838df8ada2e1",
+  "same_rows_as": {
+   "lib": "build_orch/scratch/firmware/front/lib_c_e960939.so",
+   "sha256": "184c236b03214f3ef2ed46a30236d4a593f7cb3228043d6bcb672f1635e3eb96",
+   "commit": "e960939",
+   "by": "firmware agent"
+  }
+ },
+ "reference_lines": {
+  "a_old_front_end": {
+   "lib": "build_models/gaze/devpath/pool_k/lib/lib_hhyb_3eff811ac911.so",
+   "sha256": "3eff811ac911207f08030290fe125dace6bfd79a337918bcea03fc7e1a1b24ea",
+   "source": "build_orch/scratch/firmware/front/lib_hhyb.so",
+   "note": "shipped graphs on the H_hyb front end; host only; nothing decided"
+  },
+  "b_v9": {
+   "weights": "build_models/gaze/arms/ridge_v9_c.npz",
+   "sha256": "8f8527df7e935c54b086bc21316828fdd820ea533debcd210d4fe45b78d38410",
+   "note": "V9 ship fit on C's features; host only; nothing decided"
+  }
+ },
+ "labels": {
+  "device": "host device-path",
+  "float": "host float"
+ },
+ "procs": 6,
+ "sets": {
+  "lbw": {
+   "subjects": [
+    "10"
+   ],
+   "rows": 4209,
+   "train_pitch_mean_deg": 3.2385293724937427,
+   "paths": {
+    "device": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 7.676438424766794,
+      "frame_mean": 7.676438424766794,
+      "median": 5.950088749648736,
+      "p90": 14.668794290307357,
+      "ci95_subject_bootstrap": [
+       7.676438424766794,
+       7.676438424766794
+      ],
+      "per_subject": {
+       "10": 7.676438424766794
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 7.704659094317153,
+      "frame_mean": 7.704659094317153,
+      "median": 5.956073584351089,
+      "p90": 14.735678412019565,
+      "ci95_subject_bootstrap": [
+       7.704659094317153,
+       7.704659094317153
+      ],
+      "per_subject": {
+       "10": 7.704659094317153
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -1.2637293946560182,
+     "pitch_bias": 0.7945416126558824,
+     "pitch_gain": -0.0016418598427635329,
+     "pitch_r": -0.0034938665589720305,
+     "n": 4203,
+     "pitch_sd_label": 5.1230164021488065,
+     "pitch_sd_pred": 2.4074402277637503,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.262882669832608
+     },
+     "label": "host device-path"
+    },
+    "device_annot": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 7.629068777388928,
+      "frame_mean": 7.629068777388928,
+      "median": 5.844530475103266,
+      "p90": 14.746799530824086,
+      "ci95_subject_bootstrap": [
+       7.629068777388928,
+       7.629068777388928
+      ],
+      "per_subject": {
+       "10": 7.629068777388928
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 7.657356973165056,
+      "frame_mean": 7.657356973165056,
+      "median": 5.851986796168318,
+      "p90": 14.758306449523873,
+      "ci95_subject_bootstrap": [
+       7.657356973165056,
+       7.657356973165056
+      ],
+      "per_subject": {
+       "10": 7.657356973165056
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -1.2474612026886625,
+     "pitch_bias": 0.485246773679485,
+     "pitch_gain": 0.0020276688613140004,
+     "pitch_r": 0.004318171257651506,
+     "n": 4203,
+     "pitch_sd_label": 5.1230164021488065,
+     "pitch_sd_pred": 2.405597234299228,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.274498511719681
+     },
+     "label": "host device-path (stage swap: annotated ray)"
+    },
+    "quant_float": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 9.199521938424654,
+      "frame_mean": 9.199521938424654,
+      "median": 7.987726556029484,
+      "p90": 15.749109403329095,
+      "ci95_subject_bootstrap": [
+       9.199521938424654,
+       9.199521938424654
+      ],
+      "per_subject": {
+       "10": 9.199521938424654
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 9.217390679413676,
+      "frame_mean": 9.217390679413676,
+      "median": 7.990657532162152,
+      "p90": 15.764420903455171,
+      "ci95_subject_bootstrap": [
+       9.217390679413676,
+       9.217390679413676
+      ],
+      "per_subject": {
+       "10": 9.217390679413676
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -0.8834116004214817,
+     "pitch_bias": 4.222618747011727,
+     "pitch_gain": -0.005740973093012807,
+     "pitch_r": -0.009868806767167622,
+     "n": 4203,
+     "pitch_sd_label": 5.124392167930032,
+     "pitch_sd_pred": 2.9810085705603595,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.465130652411969
+     },
+     "label": "host device-path gaze stage on float landmarks (stage swap)"
+    },
+    "float": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 9.194621100775862,
+      "frame_mean": 9.194621100775862,
+      "median": 7.947254523842185,
+      "p90": 15.727769480045849,
+      "ci95_subject_bootstrap": [
+       9.194621100775862,
+       9.194621100775862
+      ],
+      "per_subject": {
+       "10": 9.194621100775862
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 9.21249682799104,
+      "frame_mean": 9.21249682799104,
+      "median": 7.954358067139249,
+      "p90": 15.758192501110544,
+      "ci95_subject_bootstrap": [
+       9.21249682799104,
+       9.21249682799104
+      ],
+      "per_subject": {
+       "10": 9.21249682799104
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -0.8738195611463406,
+     "pitch_bias": 4.207240222795723,
+     "pitch_gain": -0.0028710581638625257,
+     "pitch_r": -0.0049245507447860685,
+     "n": 4203,
+     "pitch_sd_label": 5.124392167930032,
+     "pitch_sd_pred": 2.98756754291658,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.4719346386052194
+     },
+     "label": "host float"
+    }
+   },
+   "loss_decomposition_common_rows": {
+    "rows": 4202,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
+    "device": 7.67687064321463,
+    "device_annot": 7.629538093752807,
+    "quant_float": 9.199407617313778,
+    "float": 9.19447487570932,
+    "delta_quantisation": 0.004932741604458002,
+    "delta_front_end": -1.5225369740991477,
+    "delta_total": -1.5176042324946897
+   },
+   "stage_bias_check": {
+    "yaw_bias": {
+     "quantisation": -0.009592039275141073,
+     "front_end": -0.3803177942345365,
+     "device_ray_vs_annotated": -0.01626819196735574
+    },
+    "pitch_bias": {
+     "quantisation": 0.015378524216004053,
+     "front_end": -3.4280771343558447,
+     "device_ray_vs_annotated": 0.3092948389763974
+    },
+    "cancelling_axes": [],
+    "headline_invalid": false
+   },
+   "head_eye_split": "no ground-truth head in this set (the head/eye split is not measurable)",
+   "device_vs_published_label": {
+    "subject_mean": 7.676410243242692,
+    "all_frames_subject_mean": 7.704630964242668
+   },
+   "device_diagnostics": {
+    "face_share": 0.9985744832501782,
+    "track_drop_share": 0.0,
+    "found_any_feed_share": 0.9985744832501782,
+    "gaze_ran_share": 0.9985744832501782,
+    "why_counts": {
+     "0": 4209
+    },
+    "iod_px_median": 92.11946868896484,
+    "feeds_mean": 3.0073651698740793,
+    "shifted_share": 0.0,
+    "box_src": {
+     "annotated_eye": 6,
+     "float_landmarks": 4203
+    }
+   },
+   "calibrated_no_labels": {
+    "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline; decomposition lines use labels",
+    "headline": 7.676438424766794,
+    "offset_magnitude": 1.4927519409330796,
+    "offset_yaw_abs": 1.2637293946560182,
+    "offset_pitch_abs": 0.7945416126558824,
+    "spread_oracle": 7.4279363989184795,
+    "relative_no_labels": 7.419441739711401,
+    "rows": 4203,
+    "subjects": 1
+   },
+   "reference_v9": {
+    "label": "host device-path; V9 (amendment 7) ship fit on C's landmark features; reference only, nothing is decided from it",
+    "labelled": 4209,
+    "valid": 4203,
+    "valid_share": 0.9985744832501782,
+    "pitch_gain": 0.08583483472367828,
+    "pitch_r": 0.15375200717150436,
+    "yaw_bias": -1.8951048341493604,
+    "pitch_bias": 2.2452030485441883,
+    "valid_frames": {
+     "subject_mean": 7.6492604891890075,
+     "frame_mean": 7.6492604891890075,
+     "median": 6.456763018464706,
+     "p90": 13.678025262744255,
+     "ci95_subject_bootstrap": [
+      7.6492604891890075,
+      7.6492604891890075
+     ],
+     "per_subject": {
+      "10": 7.6492604891890075
+     },
+     "n_frames": 4203,
+     "n_subjects": 1
+    },
+    "all_frames": {
+     "subject_mean": 7.677519901341758,
+     "frame_mean": 7.677519901341758,
+     "median": 6.457036873814164,
+     "p90": 13.710128775871125,
+     "ci95_subject_bootstrap": [
+      7.677519901341758,
+      7.677519901341758
+     ],
+     "per_subject": {
+      "10": 7.677519901341758
+     },
+     "n_frames": 4209,
+     "n_subjects": 1
+    },
+    "calibrated_no_labels": {
+     "headline": 7.6492604891890075,
+     "offset_magnitude": 2.9380876538334237,
+     "offset_yaw_abs": 1.8951048341493604,
+     "offset_pitch_abs": 2.2452030485441883,
+     "spread_oracle": 6.877000112938472,
+     "relative_no_labels": 6.867163519531291,
+     "rows": 4203,
+     "subjects": 1
+    }
+   }
+  },
+  "mpiifacegaze": {
+   "subjects": [
+    "p13"
+   ],
+   "rows": 1498,
+   "train_pitch_mean_deg": -11.738671150218869,
+   "paths": {
+    "device": {
+     "labelled": 1498,
+     "valid": 1498,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 7.890218986653469,
+      "frame_mean": 7.890218986653469,
+      "median": 7.367513346018468,
+      "p90": 13.964002878047962,
+      "ci95_subject_bootstrap": [
+       7.890218986653469,
+       7.890218986653469
+      ],
+      "per_subject": {
+       "p13": 7.890218986653469
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 7.890218986653469,
+      "frame_mean": 7.890218986653469,
+      "median": 7.367513346018468,
+      "p90": 13.964002878047962,
+      "ci95_subject_bootstrap": [
+       7.890218986653469,
+       7.890218986653469
+      ],
+      "per_subject": {
+       "p13": 7.890218986653469
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.4895322656517083,
+     "pitch_bias": 5.538369236946998,
+     "pitch_gain": 0.5795310000102166,
+     "pitch_r": 0.8022964955794848,
+     "n": 1498,
+     "pitch_sd_label": 8.918016413744006,
+     "pitch_sd_pred": 6.441841636902128,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.89038317323695
+     },
+     "label": "host device-path"
+    },
+    "device_annot": {
+     "labelled": 1498,
+     "valid": 1498,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 7.960235371352841,
+      "frame_mean": 7.960235371352841,
+      "median": 7.398703113645092,
+      "p90": 14.056523502320465,
+      "ci95_subject_bootstrap": [
+       7.960235371352841,
+       7.960235371352841
+      ],
+      "per_subject": {
+       "p13": 7.960235371352841
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 7.960235371352841,
+      "frame_mean": 7.960235371352841,
+      "median": 7.398703113645092,
+      "p90": 14.056523502320465,
+      "ci95_subject_bootstrap": [
+       7.960235371352841,
+       7.960235371352841
+      ],
+      "per_subject": {
+       "p13": 7.960235371352841
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.431821719765435,
+     "pitch_bias": 5.61176677214676,
+     "pitch_gain": 0.5790080729461365,
+     "pitch_r": 0.8027660936115197,
+     "n": 1498,
+     "pitch_sd_label": 8.918016413744006,
+     "pitch_sd_pred": 6.432264067100397,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.916299544274919
+     },
+     "label": "host device-path (stage swap: annotated ray)"
+    },
+    "quant_float": {
+     "labelled": 1498,
+     "valid": 1497,
+     "valid_share": 0.9993324432576769,
+     "valid_frames": {
+      "subject_mean": 8.198399239095634,
+      "frame_mean": 8.198399239095634,
+      "median": 7.555748889234333,
+      "p90": 14.350657875956202,
+      "ci95_subject_bootstrap": [
+       8.198399239095634,
+       8.198399239095634
+      ],
+      "per_subject": {
+       "p13": 8.198399239095634
+      },
+      "n_frames": 1497,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.210757239666153,
+      "frame_mean": 8.210757239666153,
+      "median": 7.5799300212586616,
+      "p90": 14.379199850592457,
+      "ci95_subject_bootstrap": [
+       8.210757239666153,
+       8.210757239666153
+      ],
+      "per_subject": {
+       "p13": 8.210757239666153
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.80625912347969,
+     "pitch_bias": 6.205473569638277,
+     "pitch_gain": 0.5835795570855788,
+     "pitch_r": 0.7971843554105819,
+     "n": 1497,
+     "pitch_sd_label": 8.912076636353731,
+     "pitch_sd_pred": 6.524094082951955,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.796188872969323
+     },
+     "label": "host device-path gaze stage on float landmarks (stage swap)"
+    },
+    "float": {
+     "labelled": 1498,
+     "valid": 1497,
+     "valid_share": 0.9993324432576769,
+     "valid_frames": {
+      "subject_mean": 8.197150478807457,
+      "frame_mean": 8.197150478807457,
+      "median": 7.598778167763108,
+      "p90": 14.38654812283592,
+      "ci95_subject_bootstrap": [
+       8.197150478807457,
+       8.197150478807457
+      ],
+      "per_subject": {
+       "p13": 8.197150478807457
+      },
+      "n_frames": 1497,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.209509312996325,
+      "frame_mean": 8.209509312996325,
+      "median": 7.603682892425633,
+      "p90": 14.417368132597838,
+      "ci95_subject_bootstrap": [
+       8.209509312996325,
+       8.209509312996325
+      ],
+      "per_subject": {
+       "p13": 8.209509312996325
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.7438014009530634,
+     "pitch_bias": 6.21989217532853,
+     "pitch_gain": 0.5827913406796108,
+     "pitch_r": 0.7965387748453713,
+     "n": 1497,
+     "pitch_sd_label": 8.912076636353731,
+     "pitch_sd_pred": 6.520562783837231,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.782158186935602
+     },
+     "label": "host float"
+    }
+   },
+   "loss_decomposition_common_rows": {
+    "rows": 1497,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
+    "device": 7.883299101458695,
+    "device_annot": 7.953352424339901,
+    "quant_float": 8.198399239095634,
+    "float": 8.197150478807457,
+    "delta_quantisation": 0.0012487602881776638,
+    "delta_front_end": -0.31510013763693934,
+    "delta_total": -0.3138513773487617
+   },
+   "stage_bias_check": {
+    "yaw_bias": {
+     "quantisation": 0.062457722526626736,
+     "front_end": -0.3167268578279818,
+     "device_ray_vs_annotated": 0.05771054588627322,
+     "head": 2.4424823694306346,
+     "eye_in_head": -1.4065826446187593
+    },
+    "pitch_bias": {
+     "quantisation": -0.01441860569025355,
+     "front_end": -0.6671043326912782,
+     "device_ray_vs_annotated": -0.07339753519976178,
+     "head": -6.819929980563929,
+     "eye_in_head": 12.188093557295819
+    },
+    "cancelling_axes": [
+     "pitch_bias (head vs eye-in-head)"
+    ],
+    "headline_invalid": true
+   },
+   "head_eye_split": {
+    "convention": {
+     "sign_diag": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "mean_trace": 2.883768078035916,
+     "rows": 1498
+    },
+    "rows": 1498,
+    "head_yaw_bias": 2.4424823694306346,
+    "head_pitch_bias": -6.819929980563929,
+    "head_forward_err_mean": 14.849006822052853,
+    "eye_in_head_yaw_bias": -1.4065826446187593,
+    "eye_in_head_pitch_bias": 12.188093557295819,
+    "eye_in_head_err_mean": 18.23158627751347,
+    "swap_truth_head": {
+     "subject_mean": 18.23158627751347,
+     "yaw_bias": -0.8890725074933135,
+     "pitch_bias": 12.324586445436541,
+     "pitch_gain": 0.5017636195745769
+    },
+    "label": "host device-path; head truth: x_head_R_annot (noisy 6-point PnP)"
+   },
+   "device_vs_published_label": {
+    "subject_mean": 6.758895132041981,
+    "all_frames_subject_mean": 6.758895132041981
+   },
+   "device_diagnostics": {
+    "face_share": 1.0,
+    "track_drop_share": 0.0,
+    "found_any_feed_share": 1.0,
+    "gaze_ran_share": 1.0,
+    "why_counts": {
+     "0": 1498
+    },
+    "iod_px_median": 127.67799377441406,
+    "feeds_mean": 3.0,
+    "shifted_share": 0.3991989319092123,
+    "box_src": {
+     "annotated_eye": 1,
+     "float_landmarks": 1497
+    }
+   },
+   "calibrated_no_labels": {
+    "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline; decomposition lines use labels",
+    "headline": 7.890218986653469,
+    "offset_magnitude": 5.735175688257369,
+    "offset_yaw_abs": 1.4895322656517083,
+    "offset_pitch_abs": 5.538369236946998,
+    "spread_oracle": 6.065338462894037,
+    "relative_no_labels": 6.181974842857866,
+    "rows": 1498,
+    "subjects": 1
+   },
+   "reference_v9": {
+    "label": "host device-path; V9 (amendment 7) ship fit on C's landmark features; reference only, nothing is decided from it",
+    "labelled": 1498,
+    "valid": 1498,
+    "valid_share": 1.0,
+    "pitch_gain": 0.6689929206387268,
+    "pitch_r": 0.8776702031652338,
+    "yaw_bias": 1.9674135836749604,
+    "pitch_bias": 0.7633772965784291,
+    "valid_frames": {
+     "subject_mean": 5.1381532948924855,
+     "frame_mean": 5.1381532948924855,
+     "median": 4.7855706543999155,
+     "p90": 8.860407937943569,
+     "ci95_subject_bootstrap": [
+      5.1381532948924855,
+      5.1381532948924855
+     ],
+     "per_subject": {
+      "p13": 5.1381532948924855
+     },
+     "n_frames": 1498,
+     "n_subjects": 1
+    },
+    "all_frames": {
+     "subject_mean": 5.1381532948924855,
+     "frame_mean": 5.1381532948924855,
+     "median": 4.7855706543999155,
+     "p90": 8.860407937943569,
+     "ci95_subject_bootstrap": [
+      5.1381532948924855,
+      5.1381532948924855
+     ],
+     "per_subject": {
+      "p13": 5.1381532948924855
+     },
+     "n_frames": 1498,
+     "n_subjects": 1
+    },
+    "calibrated_no_labels": {
+     "headline": 5.1381532948924855,
+     "offset_magnitude": 2.1103225123568534,
+     "offset_yaw_abs": 1.9674135836749604,
+     "offset_pitch_abs": 0.7633772965784291,
+     "spread_oracle": 4.76714340225204,
+     "relative_no_labels": 4.858605233234276,
+     "rows": 1498,
+     "subjects": 1
+    }
+   }
+  }
+ },
+ "float_only_sets": {
+  "mobilepog": {
+   "labelled": 3165,
+   "valid": 3165,
+   "valid_share": 1.0,
+   "valid_frames": {
+    "subject_mean": 12.637479098395394,
+    "frame_mean": 12.637479098395394,
+    "median": 11.020499559599541,
+    "p90": 23.71861935573374,
+    "ci95_subject_bootstrap": [
+     12.637479098395394,
+     12.637479098395394
+    ],
+    "per_subject": {
+     "s01": 12.637479098395394
+    },
+    "n_frames": 3165,
+    "n_subjects": 1
+   },
+   "all_frames": {
+    "subject_mean": 12.637479098395394,
+    "frame_mean": 12.637479098395394,
+    "median": 11.020499559599541,
+    "p90": 23.71861935573374,
+    "ci95_subject_bootstrap": [
+     12.637479098395394,
+     12.637479098395394
+    ],
+    "per_subject": {
+     "s01": 12.637479098395394
+    },
+    "n_frames": 3165,
+    "n_subjects": 1
+   },
+   "yaw_bias": -1.145085529241212,
+   "pitch_bias": 1.9300195831364697,
+   "pitch_gain": 0.2362645170635327,
+   "pitch_r": 0.2653144401203976,
+   "n": 3165,
+   "pitch_sd_label": 9.782792436146062,
+   "pitch_sd_pred": 8.711650709286562,
+   "label": "host float (shipped model control_s0 float ONNX on the record's float MediaPipe landmarks; no device path: no image adapter)",
+   "rows": 3165,
+   "subjects": [
+    "s01"
+   ]
+  }
+ },
+ "reference_a_old_front_end": {
+  "lbw": {
+   "subjects": [
+    "10"
+   ],
+   "rows": 4209,
+   "train_pitch_mean_deg": 3.2385293724937427,
+   "paths": {
+    "device": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 9.403320230989236,
+      "frame_mean": 9.403320230989236,
+      "median": 8.080500363240422,
+      "p90": 16.427503546155336,
+      "ci95_subject_bootstrap": [
+       9.403320230989236,
+       9.403320230989236
+      ],
+      "per_subject": {
+       "10": 9.403320230989236
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 9.42907920159986,
+      "frame_mean": 9.42907920159986,
+      "median": 8.083363540197395,
+      "p90": 16.48188343355124,
+      "ci95_subject_bootstrap": [
+       9.42907920159986,
+       9.42907920159986
+      ],
+      "per_subject": {
+       "10": 9.42907920159986
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -1.5187862556177385,
+     "pitch_bias": 4.140973084098295,
+     "pitch_gain": -0.0614740965601224,
+     "pitch_r": -0.09892387641892104,
+     "n": 4203,
+     "pitch_sd_label": 5.1230164021488065,
+     "pitch_sd_pred": 3.183587384415835,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.5311329442376875
+     },
+     "label": "host device-path"
+    },
+    "device_annot": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 9.247646429332486,
+      "frame_mean": 9.247646429332486,
+      "median": 7.874686611540648,
+      "p90": 16.31417503124822,
+      "ci95_subject_bootstrap": [
+       9.247646429332486,
+       9.247646429332486
+      ],
+      "per_subject": {
+       "10": 9.247646429332486
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 9.273627315554883,
+      "frame_mean": 9.273627315554883,
+      "median": 7.879113827766998,
+      "p90": 16.34568771481575,
+      "ci95_subject_bootstrap": [
+       9.273627315554883,
+       9.273627315554883
+      ],
+      "per_subject": {
+       "10": 9.273627315554883
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -1.5112273361745778,
+     "pitch_bias": 3.800349087751662,
+     "pitch_gain": -0.05860984485229603,
+     "pitch_r": -0.09472598047404537,
+     "n": 4203,
+     "pitch_sd_label": 5.1230164021488065,
+     "pitch_sd_pred": 3.1697660452084766,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.545678756902802
+     },
+     "label": "host device-path (stage swap: annotated ray)"
+    },
+    "quant_float": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 9.199521938424654,
+      "frame_mean": 9.199521938424654,
+      "median": 7.987726556029484,
+      "p90": 15.749109403329095,
+      "ci95_subject_bootstrap": [
+       9.199521938424654,
+       9.199521938424654
+      ],
+      "per_subject": {
+       "10": 9.199521938424654
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 9.217390679413676,
+      "frame_mean": 9.217390679413676,
+      "median": 7.990657532162152,
+      "p90": 15.764420903455171,
+      "ci95_subject_bootstrap": [
+       9.217390679413676,
+       9.217390679413676
+      ],
+      "per_subject": {
+       "10": 9.217390679413676
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -0.8834116004214817,
+     "pitch_bias": 4.222618747011727,
+     "pitch_gain": -0.005740973093012807,
+     "pitch_r": -0.009868806767167622,
+     "n": 4203,
+     "pitch_sd_label": 5.124392167930032,
+     "pitch_sd_pred": 2.9810085705603595,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.465130652411969
+     },
+     "label": "host device-path gaze stage on float landmarks (stage swap)"
+    },
+    "float": {
+     "labelled": 4209,
+     "valid": 4203,
+     "valid_share": 0.9985744832501782,
+     "valid_frames": {
+      "subject_mean": 9.194621100775862,
+      "frame_mean": 9.194621100775862,
+      "median": 7.947254523842185,
+      "p90": 15.727769480045849,
+      "ci95_subject_bootstrap": [
+       9.194621100775862,
+       9.194621100775862
+      ],
+      "per_subject": {
+       "10": 9.194621100775862
+      },
+      "n_frames": 4203,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 9.21249682799104,
+      "frame_mean": 9.21249682799104,
+      "median": 7.954358067139249,
+      "p90": 15.758192501110544,
+      "ci95_subject_bootstrap": [
+       9.21249682799104,
+       9.21249682799104
+      ],
+      "per_subject": {
+       "10": 9.21249682799104
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": -0.8738195611463406,
+     "pitch_bias": 4.207240222795723,
+     "pitch_gain": -0.0028710581638625257,
+     "pitch_r": -0.0049245507447860685,
+     "n": 4203,
+     "pitch_sd_label": 5.124392167930032,
+     "pitch_sd_pred": 2.98756754291658,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 7.4719346386052194
+     },
+     "label": "host float"
+    }
+   },
+   "loss_decomposition_common_rows": {
+    "rows": 4202,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
+    "device": 9.403353115528857,
+    "device_annot": 9.247704188751994,
+    "quant_float": 9.199407617313778,
+    "float": 9.19447487570932,
+    "delta_quantisation": 0.004932741604458002,
+    "delta_front_end": 0.203945498215079,
+    "delta_total": 0.20887823981953701
+   },
+   "stage_bias_check": {
+    "yaw_bias": {
+     "quantisation": -0.009592039275141073,
+     "front_end": -0.6353746551962568,
+     "device_ray_vs_annotated": -0.007558919443160672
+    },
+    "pitch_bias": {
+     "quantisation": 0.015378524216004053,
+     "front_end": -0.08164566291343167,
+     "device_ray_vs_annotated": 0.3406239963466331
+    },
+    "cancelling_axes": [],
+    "headline_invalid": false
+   },
+   "head_eye_split": "no ground-truth head in this set (the head/eye split is not measurable)",
+   "device_vs_published_label": {
+    "subject_mean": 9.403302451946704,
+    "all_frames_subject_mean": 9.429061459178033
+   },
+   "device_diagnostics": {
+    "face_share": 0.9985744832501782,
+    "track_drop_share": 0.0,
+    "found_any_feed_share": 0.9985744832501782,
+    "gaze_ran_share": 0.9985744832501782,
+    "why_counts": {
+     "0": 4209
+    },
+    "iod_px_median": 92.82083129882812,
+    "feeds_mean": 3.007127583749109,
+    "shifted_share": 0.0,
+    "box_src": {
+     "annotated_eye": 6,
+     "float_landmarks": 4203
+    }
+   },
+   "calibrated_no_labels": {
+    "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline; decomposition lines use labels",
+    "headline": 9.403320230989236,
+    "offset_magnitude": 4.410710801387901,
+    "offset_yaw_abs": 1.5187862556177385,
+    "offset_pitch_abs": 4.140973084098295,
+    "spread_oracle": 8.088686448030417,
+    "relative_no_labels": 8.085683362847053,
+    "rows": 4203,
+    "subjects": 1
+   },
+   "label": "REFERENCE (host only, nothing decided): shipped graphs on the old H_hyb front end"
+  },
+  "mpiifacegaze": {
+   "subjects": [
+    "p13"
+   ],
+   "rows": 1498,
+   "train_pitch_mean_deg": -11.738671150218869,
+   "paths": {
+    "device": {
+     "labelled": 1498,
+     "valid": 1498,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 8.073026339407239,
+      "frame_mean": 8.073026339407239,
+      "median": 7.420534350341592,
+      "p90": 14.227366440213764,
+      "ci95_subject_bootstrap": [
+       8.073026339407239,
+       8.073026339407239
+      ],
+      "per_subject": {
+       "p13": 8.073026339407239
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.073026339407239,
+      "frame_mean": 8.073026339407239,
+      "median": 7.420534350341592,
+      "p90": 14.227366440213764,
+      "ci95_subject_bootstrap": [
+       8.073026339407239,
+       8.073026339407239
+      ],
+      "per_subject": {
+       "p13": 8.073026339407239
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.6511637753616162,
+     "pitch_bias": 6.049270194780318,
+     "pitch_gain": 0.5794235528955393,
+     "pitch_r": 0.8063297309018744,
+     "n": 1498,
+     "pitch_sd_label": 8.918016413744006,
+     "pitch_sd_pred": 6.408431386317224,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.822129458299479
+     },
+     "label": "host device-path"
+    },
+    "device_annot": {
+     "labelled": 1498,
+     "valid": 1498,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 8.136900652008789,
+      "frame_mean": 8.136900652008789,
+      "median": 7.489730134227832,
+      "p90": 14.304877964001014,
+      "ci95_subject_bootstrap": [
+       8.136900652008789,
+       8.136900652008789
+      ],
+      "per_subject": {
+       "p13": 8.136900652008789
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.136900652008789,
+      "frame_mean": 8.136900652008789,
+      "median": 7.489730134227832,
+      "p90": 14.304877964001014,
+      "ci95_subject_bootstrap": [
+       8.136900652008789,
+       8.136900652008789
+      ],
+      "per_subject": {
+       "p13": 8.136900652008789
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.5741266954261788,
+     "pitch_bias": 6.115363927851055,
+     "pitch_gain": 0.5780403610508869,
+     "pitch_r": 0.8064315748463111,
+     "n": 1498,
+     "pitch_sd_label": 8.918016413744006,
+     "pitch_sd_pred": 6.392325881635713,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.841743972897792
+     },
+     "label": "host device-path (stage swap: annotated ray)"
+    },
+    "quant_float": {
+     "labelled": 1498,
+     "valid": 1497,
+     "valid_share": 0.9993324432576769,
+     "valid_frames": {
+      "subject_mean": 8.198399239095634,
+      "frame_mean": 8.198399239095634,
+      "median": 7.555748889234333,
+      "p90": 14.350657875956202,
+      "ci95_subject_bootstrap": [
+       8.198399239095634,
+       8.198399239095634
+      ],
+      "per_subject": {
+       "p13": 8.198399239095634
+      },
+      "n_frames": 1497,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.210757239666153,
+      "frame_mean": 8.210757239666153,
+      "median": 7.5799300212586616,
+      "p90": 14.379199850592457,
+      "ci95_subject_bootstrap": [
+       8.210757239666153,
+       8.210757239666153
+      ],
+      "per_subject": {
+       "p13": 8.210757239666153
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.80625912347969,
+     "pitch_bias": 6.205473569638277,
+     "pitch_gain": 0.5835795570855788,
+     "pitch_r": 0.7971843554105819,
+     "n": 1497,
+     "pitch_sd_label": 8.912076636353731,
+     "pitch_sd_pred": 6.524094082951955,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.796188872969323
+     },
+     "label": "host device-path gaze stage on float landmarks (stage swap)"
+    },
+    "float": {
+     "labelled": 1498,
+     "valid": 1497,
+     "valid_share": 0.9993324432576769,
+     "valid_frames": {
+      "subject_mean": 8.197150478807457,
+      "frame_mean": 8.197150478807457,
+      "median": 7.598778167763108,
+      "p90": 14.38654812283592,
+      "ci95_subject_bootstrap": [
+       8.197150478807457,
+       8.197150478807457
+      ],
+      "per_subject": {
+       "p13": 8.197150478807457
+      },
+      "n_frames": 1497,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.209509312996325,
+      "frame_mean": 8.209509312996325,
+      "median": 7.603682892425633,
+      "p90": 14.417368132597838,
+      "ci95_subject_bootstrap": [
+       8.209509312996325,
+       8.209509312996325
+      ],
+      "per_subject": {
+       "p13": 8.209509312996325
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.7438014009530634,
+     "pitch_bias": 6.21989217532853,
+     "pitch_gain": 0.5827913406796108,
+     "pitch_r": 0.7965387748453713,
+     "n": 1497,
+     "pitch_sd_label": 8.912076636353731,
+     "pitch_sd_pred": 6.520562783837231,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.782158186935602
+     },
+     "label": "host float"
+    }
+   },
+   "loss_decomposition_common_rows": {
+    "rows": 1497,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
+    "device": 8.066813718382534,
+    "device_annot": 8.130479911725875,
+    "quant_float": 8.198399239095634,
+    "float": 8.197150478807457,
+    "delta_quantisation": 0.0012487602881776638,
+    "delta_front_end": -0.13158552071310048,
+    "delta_total": -0.13033676042492282
+   },
+   "stage_bias_check": {
+    "yaw_bias": {
+     "quantisation": 0.062457722526626736,
+     "front_end": -0.1550953481180739,
+     "device_ray_vs_annotated": 0.0770370799354374,
+     "head": 2.3705948161471038,
+     "eye_in_head": -1.224903673373983
+    },
+    "pitch_bias": {
+     "quantisation": -0.01441860569025355,
+     "front_end": -0.15620337485795854,
+     "device_ray_vs_annotated": -0.06609373307073696,
+     "head": -6.84559091739298,
+     "eye_in_head": 12.761983797468835
+    },
+    "cancelling_axes": [
+     "pitch_bias (head vs eye-in-head)"
+    ],
+    "headline_invalid": true
+   },
+   "head_eye_split": {
+    "convention": {
+     "sign_diag": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "mean_trace": 2.883768078035916,
+     "rows": 1498
+    },
+    "rows": 1498,
+    "head_yaw_bias": 2.3705948161471038,
+    "head_pitch_bias": -6.84559091739298,
+    "head_forward_err_mean": 14.900460695119673,
+    "eye_in_head_yaw_bias": -1.224903673373983,
+    "eye_in_head_pitch_bias": 12.761983797468835,
+    "eye_in_head_err_mean": 18.69678943312308,
+    "swap_truth_head": {
+     "subject_mean": 18.69678943312308,
+     "yaw_bias": -0.665357321443444,
+     "pitch_bias": 12.871646599218133,
+     "pitch_gain": 0.5047700411839141
+    },
+    "label": "host device-path; head truth: x_head_R_annot (noisy 6-point PnP)"
+   },
+   "device_vs_published_label": {
+    "subject_mean": 6.804571587837883,
+    "all_frames_subject_mean": 6.804571587837883
+   },
+   "device_diagnostics": {
+    "face_share": 1.0,
+    "track_drop_share": 0.0,
+    "found_any_feed_share": 1.0,
+    "gaze_ran_share": 1.0,
+    "why_counts": {
+     "0": 1498
+    },
+    "iod_px_median": 127.388916015625,
+    "feeds_mean": 3.0,
+    "shifted_share": 0.3991989319092123,
+    "box_src": {
+     "annotated_eye": 1,
+     "float_landmarks": 1497
+    }
+   },
+   "calibrated_no_labels": {
+    "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline; decomposition lines use labels",
+    "headline": 8.073026339407239,
+    "offset_magnitude": 6.27056709576765,
+    "offset_yaw_abs": 1.6511637753616162,
+    "offset_pitch_abs": 6.049270194780318,
+    "spread_oracle": 5.920943832390519,
+    "relative_no_labels": 6.031959490236682,
+    "rows": 1498,
+    "subjects": 1
+   },
+   "label": "REFERENCE (host only, nothing decided): shipped graphs on the old H_hyb front end"
+  }
+ },
+ "git_commit": "177b31d451205f6a7093dff881af6e685877e4aa",
+ "seconds_headline": 450.1,
+ "seconds_total": 921.3,
+ "dry_checks": {
+  "lbw:dryval_c_vs_shipped_assoc_rf": {
+   "rows": 4209,
+   "same_row_index": true,
+   "flags_equal_share": 1.0,
+   "max_gaze_angle_deg": 0.0,
+   "per_subject_new": {
+    "10": 7.676438424766794
+   },
+   "per_subject_earlier": {
+    "10": 7.676438424766794
+   }
+  },
+  "lbw:dryval_ref_hhyb_vs_shipped": {
+   "rows": 4209,
+   "same_row_index": true,
+   "flags_equal_share": 1.0,
+   "max_gaze_angle_deg": 0.0,
+   "per_subject_new": {
+    "10": 9.403320230989236
+   },
+   "per_subject_earlier": {
+    "10": 9.403320230989236
+   }
+  },
+  "lbw:v9_on_c_vs_on_shipped_assoc_rf": {
+   "rows": 4203,
+   "valid_equal": true,
+   "max_angle_deg": 0.0
+  },
+  "mpiifacegaze:dryval_c_vs_shipped_assoc_rf": {
+   "rows": 1498,
+   "same_row_index": true,
+   "flags_equal_share": 1.0,
+   "max_gaze_angle_deg": 0.0,
+   "per_subject_new": {
+    "p13": 7.890218986653469
+   },
+   "per_subject_earlier": {
+    "p13": 7.890218986653469
+   }
+  },
+  "mpiifacegaze:dryval_ref_hhyb_vs_shipped": {
+   "rows": 1498,
+   "same_row_index": true,
+   "flags_equal_share": 1.0,
+   "max_gaze_angle_deg": 0.0,
+   "per_subject_new": {
+    "p13": 8.073026339407239
+   },
+   "per_subject_earlier": {
+    "p13": 8.073026339407239
+   }
+  },
+  "mpiifacegaze:v9_on_c_vs_on_shipped_assoc_rf": {
+   "rows": 1498,
+   "valid_equal": true,
+   "max_angle_deg": 0.0
+  },
+  "mobilepog:float_vs_score_float": {
+   "rows": 3165,
+   "compared": 3165,
+   "valid_here": 3165,
+   "valid_in_score_float": 3165,
+   "max_angle_deg": 1.547379202708886e-06
+  }
+ }
+}
