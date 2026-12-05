@@ -120,16 +120,26 @@ def cmd_throughput(args):
     print(json.dumps(out["rows"]), json.dumps(out["projection"]))
 
 
+def tagged_variant(tag="", lib=""):
+    """The shipped front end, or a firmware change (tag) through its own host library (a copy) with its own caches."""
+    from tools.gaze_eval import devpath as D
+    v = dict(D.SHIPPED, name="shipped" + (f"_{tag}" if tag else ""))
+    if lib:
+        v["lib"] = str(Path(lib).resolve())
+    return v
+
+
 def cmd_devpath(args):
     from tools.gaze_eval import devpath as D
     p = load_protocol()
+    variant = tagged_variant(args.tag, args.lib)
     for set_name in args.set:
         part = args.part
         if part == "sealed":
             raise SystemExit("devpath never runs sealed subjects; use the `sealed` command")
         subs = args.subjects or p["sets"][set_name]["subjects"][part]
         for sub in subs:
-            D.run_subject(set_name, sub, D.SHIPPED, procs=args.procs, overwrite=args.overwrite,
+            D.run_subject(set_name, sub, variant, procs=args.procs, overwrite=args.overwrite,
                           log=lambda m: print(m, flush=True))
 
 
@@ -204,7 +214,10 @@ def score_set_cache(set_name, subjects, variant="shipped", p=None):
     res["device_vs_published_label"] = dict(subject_mean=lp["valid_frames"].get("subject_mean"),
                                             all_frames_subject_mean=lp["all_frames"].get("subject_mean"))
     flags = c["flags"].astype(int)
-    res["device_diagnostics"] = dict(face_share=float(((flags & 1) > 0).mean()), gaze_ran_share=float(((flags & 0x400) > 0).mean()),
+    found = c["face_feed"].astype(int) > 0
+    res["device_diagnostics"] = dict(face_share=float(((flags & 1) > 0).mean()),
+                                     track_drop_share=float((found & ((flags & 1) == 0)).mean()),   # found at a feed, lost by the last
+                                     found_any_feed_share=float(found.mean()), gaze_ran_share=float(((flags & 0x400) > 0).mean()),
                                      why_counts={str(k): int(v) for k, v in zip(*np.unique(c["why"], return_counts=True))},
                                      iod_px_median=float(np.nanmedian(np.where((flags & 1) > 0, c["iod_px"], np.nan))),
                                      feeds_mean=float(c["feeds"].mean()), shifted_share=float((np.abs(c["shift"]).sum(1) > 0).mean()),
@@ -217,6 +230,7 @@ def score_set_cache(set_name, subjects, variant="shipped", p=None):
 def cmd_baseline(args):
     from tools.gaze_eval import devpath as D
     p = load_protocol()
+    vname = tagged_variant(args.tag)["name"]
     out = dict(what="Baseline: the shipped model (control_s0, firmware gaze_A/gaze_B int16 graphs on the device path; float ONNX on the "
                     "float path) on the VALIDATION subjects of every set processed. Absolute error, no offsets (PROTOCOL 5, 6).",
                labels={"device": "host device-path", "float": "host float"}, protocol="docs/gaze_eval/PROTOCOL.md (A0 + amendments 1, 2)",
@@ -224,11 +238,11 @@ def cmd_baseline(args):
                lbw_K=A.lbw_K(p).tolist(), sets={}, missing={})
     for set_name in args.set:
         subs = p["sets"][set_name]["subjects"]["validation"]
-        miss = [s for s in subs if not D.cache_path("shipped", set_name, s).exists()]
+        miss = [s for s in subs if not D.cache_path(vname, set_name, s).exists()]
         if miss:
             out["missing"][set_name] = miss
             continue
-        out["sets"][set_name] = score_set_cache(set_name, subs, p=p)
+        out["sets"][set_name] = score_set_cache(set_name, subs, variant=vname, p=p)
         r = out["sets"][set_name]["paths"]
         print(set_name, {k: (round(v["valid_frames"].get("subject_mean", float("nan")), 3), round(v["valid_share"], 3),
                              round(v["all_frames"].get("subject_mean", float("nan")), 3)) for k, v in r.items()}, flush=True)
@@ -237,7 +251,9 @@ def cmd_baseline(args):
         out["validation_mean_device"] = S.validation_mean(out["sets"]["lbw"]["paths"]["device"]["valid_frames"]["subject_mean"],
                                                           out["sets"]["mpiifacegaze"]["paths"]["device"]["valid_frames"]["subject_mean"])
     M1.mkdir(parents=True, exist_ok=True)
-    (M1 / "baseline_dev.json").write_text(json.dumps(out, indent=1) + "\n")
+    if args.tag:
+        out["front_end"] = args.tag
+    (M1 / ("baseline_dev" + (f"_{args.tag}" if args.tag else "") + ".json")).write_text(json.dumps(out, indent=1) + "\n")
 
 
 SEALED_OUT = M1 / "sealed" / "baseline_sealed_run1.json"
@@ -567,8 +583,11 @@ def main(argv=None):
     dv.add_argument("--subjects", nargs="*")
     dv.add_argument("--procs", type=int, default=8)
     dv.add_argument("--overwrite", action="store_true")
+    dv.add_argument("--tag", default="", help="front-end change: caches shipped_<tag> (results: baseline --tag)")
+    dv.add_argument("--lib", default="", help="that build's host library (a copy)")
     b = sub.add_parser("baseline")
     b.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze", "columbia", "ivgaze"])
+    b.add_argument("--tag", default="", help="score the shipped_<tag> caches into results/m1/baseline_dev_<tag>.json")
     se = sub.add_parser("sealed")
     se.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze"])
     se.add_argument("--procs", type=int, default=8)
