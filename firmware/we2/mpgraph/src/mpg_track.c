@@ -9,6 +9,7 @@ void mpg_track_default_opts(mpg_track_opts_t *o)
     o->min_det_score = 0.5f;
     o->det_refresh_ms = 1000u;
     o->det_every_frame = 0;
+    o->assoc_iou = 0.0f;
 }
 
 void mpg_track_init(mpg_tracker_t *tr, const mpg_track_opts_t *o)
@@ -44,6 +45,7 @@ static int roi_ok(const mpg_roi_t *r)
 
 int mpg_track_detections(mpg_tracker_t *tr, const mpg_detection_t *dets, int n, int img_w, int img_h, uint32_t t_ms)
 {
+    const int from_landmarks = tr->has_roi && !tr->roi_from_detector;   /* the previous frame's landmarks set the ROI */
     tr->det_ever = 1;
     tr->t_last_det_ms = t_ms;
     tr->roi_from_detector = 0;
@@ -61,7 +63,9 @@ int mpg_track_detections(mpg_tracker_t *tr, const mpg_detection_t *dets, int n, 
     }
     if (k >= 0) {
         const mpg_roi_t r = mpg_roi_from_detection(&dets[k], img_w, img_h);
-        if (roi_ok(&r)) {
+        if (roi_ok(&r) && from_landmarks && tr->opt.assoc_iou > 0.0f && mpg_roi_iou(&r, &tr->roi) > tr->opt.assoc_iou) {
+            tr->det_score = dets[k].score;   /* the detector sees the tracked face: the landmark ROI stays (association) */
+        } else if (roi_ok(&r)) {
             tr->roi = r;
             tr->has_roi = 1;
             tr->roi_from_detector = 1;

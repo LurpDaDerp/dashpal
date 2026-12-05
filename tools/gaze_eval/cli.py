@@ -480,11 +480,17 @@ FARSEAT_STRIDE = {"f3": {"lbw": 4, "mpiifacegaze": 1}, "f8": {"lbw": 8, "mpiifac
 FARSEAT_FEEDS = {"f3": (3, 8), "f8": (8, 8)}
 
 
-def farseat_variant(set_name, iod, recipe):
+def farseat_variant(set_name, iod, recipe, tag="", lib=""):
+    """tag: a firmware change measured against the same rows (its own caches); lib: that build's host library (default: the
+    tree's build_we2app/libdpv_host.so)."""
     from tools.gaze_eval import devpath as D
     st = FARSEAT_STRIDE[recipe][set_name]
     f, fm = FARSEAT_FEEDS[recipe]
-    return dict(D.SHIPPED, name=f"shipped_iod{iod}_{recipe}_s{st}", iod=iod, stride=st, feeds=f, feeds_max=fm)
+    v = dict(D.SHIPPED, name=f"shipped_iod{iod}_{recipe}_s{st}" + (f"_{tag}" if tag else ""), iod=iod, stride=st, feeds=f,
+             feeds_max=fm)
+    if lib:
+        v["lib"] = str(Path(lib).resolve())
+    return v
 
 
 def cmd_farseat(args):
@@ -498,17 +504,19 @@ def cmd_farseat(args):
         for recipe in args.recipes:
             for iod in args.iods:
                 for set_name in args.set:
-                    v = farseat_variant(set_name, iod, recipe)
+                    v = farseat_variant(set_name, iod, recipe, args.tag, args.lib)
                     for sub in p["sets"][set_name]["subjects"]["validation"]:
                         D.run_subject(set_name, sub, v, procs=args.procs, log=lambda m: print(v["name"], m, flush=True))
     out = dict(what=cmd_farseat.__doc__.strip(), label="host device-path", strides=FARSEAT_STRIDE, sets={})
+    if args.tag:
+        out["tag"] = args.tag
     for set_name in args.set:
         subs = p["sets"][set_name]["subjects"]["validation"]
         out["sets"][set_name] = {}
         for iod in args.iods:
             r_iod, caches = {}, {}
             for recipe in args.recipes:
-                v = farseat_variant(set_name, iod, recipe)
+                v = farseat_variant(set_name, iod, recipe, args.tag, args.lib)
                 if not all(D.cache_path(v["name"], set_name, s).exists() for s in subs):
                     continue
                 c = D.load_cache(v["name"], set_name, subs)
@@ -542,7 +550,7 @@ def cmd_farseat(args):
             print(set_name, iod, {k: (round(v.get("face_found_share", 0), 3), round(v.get("error_valid_subject_mean") or float("nan"), 2))
                                   for k, v in r_iod.items() if k in ("f3", "f8")}, flush=True)
     M1.mkdir(parents=True, exist_ok=True)
-    (M1 / "farseat.json").write_text(json.dumps(out, indent=1) + "\n")
+    (M1 / (f"farseat_{args.tag}.json" if args.tag else "farseat.json")).write_text(json.dumps(out, indent=1) + "\n")
 
 
 def main(argv=None):
@@ -577,6 +585,8 @@ def main(argv=None):
     fs.add_argument("--recipes", nargs="+", default=["f3", "f8"])
     fs.add_argument("--procs", type=int, default=8)
     fs.add_argument("--run", action="store_true")
+    fs.add_argument("--tag", default="", help="firmware change name: separate caches and results/m1/farseat_<tag>.json")
+    fs.add_argument("--lib", default="", help="host library of that build (a copy, so rebuilding the tree does not change it)")
     args = ap.parse_args(argv)
     {"farseat": cmd_farseat, "crop-side": cmd_crop_side, "sweep": cmd_sweep, "lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
      "sealed": cmd_sealed}[args.cmd](args)

@@ -325,6 +325,11 @@ typedef struct {
     int det_every_frame;         /* 1 = run the detector on every frame and use its ROI whenever it finds a face, the tracked
                                   * ROI only on a miss: gaze-deploy's validated front end (H_hyb, MediaPipe VIDEO mode with
                                   * num_faces 2) and the fallback of ARCHITECTURE.md 3.2. Overrides det_refresh_ms. */
+    float assoc_iou;             /* > 0: MediaPipe's AssociationNormRectCalculator (face_landmark_front, min_similarity_threshold
+                                  * 0.5): while the ROI comes from the previous frame's landmarks, a detection whose ROI
+                                  * overlaps it by IoU > assoc_iou (rotation ignored, as MediaPipe's ToRectangle) does not
+                                  * replace it; a detection elsewhere still re-anchors. 0 (default): every detection replaces
+                                  * the ROI. */
 } mpg_track_opts_t;
 
 typedef struct {

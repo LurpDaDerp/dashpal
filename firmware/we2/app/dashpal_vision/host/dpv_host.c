@@ -467,6 +467,12 @@ void dpvh_gz_tables(int32_t *out)
 
 /* ---- front end and memory plan switches (track T10) ---- */
 /* Detector on every frame (1, the default) or the tracker with a det_refresh_ms refresh (0). */
+/* MediaPipe's association threshold (mpg_track_opts_t.assoc_iou; 0 = off, the build default DPV_TRACK_ASSOC_IOU) */
+void dpvh_track_assoc(float iou);
+void dpvh_track_assoc(float iou)
+{
+    H.pipe.tr.opt.assoc_iou = iou;
+}
 void dpvh_det_every_frame(int on, uint32_t refresh_ms);
 void dpvh_det_every_frame(int on, uint32_t refresh_ms)
 {

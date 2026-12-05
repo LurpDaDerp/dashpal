@@ -102,7 +102,8 @@ class Measure(C.Structure):
 
 
 class TrackOpts(C.Structure):
-    _fields_ = [("min_presence", C.c_float), ("min_det_score", C.c_float), ("det_refresh_ms", C.c_uint32), ("det_every_frame", C.c_int)]
+    _fields_ = [("min_presence", C.c_float), ("min_det_score", C.c_float), ("det_refresh_ms", C.c_uint32), ("det_every_frame", C.c_int),
+                ("assoc_iou", C.c_float)]
 
 
 class Tracker(C.Structure):

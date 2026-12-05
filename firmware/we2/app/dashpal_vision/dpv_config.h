@@ -151,6 +151,11 @@
 #define DPV_HELLO_PERIOD_MS 1000u      /* HELLO every 1 s until a CONTROL arrives */
 #define DPV_HEALTH_PERIOD_MS 1000u     /* HEALTH at 1 Hz */
 #define DPV_RX_IDLE_US 2000u           /* quiet-line rule (LINK_PROTOCOL.md section 4) */
+#ifndef DPV_TRACK_ASSOC_IOU
+#define DPV_TRACK_ASSOC_IOU 0.0f   /* MediaPipe's association (build option, -DDPV_TRACK_ASSOC_IOU=0.5f): a detection
+                                   * overlapping the landmark ROI by IoU > that keeps the ROI (mpg_track_opts_t.assoc_iou);
+                                   * 0 (default) = the detection always wins, the validated H_hyb front end */
+#endif
 #ifndef DPV_DET_EVERY_FRAME
 #define DPV_DET_EVERY_FRAME 1          /* detector on every frame, its ROI whenever it finds a face, the tracking ROI only on a
                                         * miss (det_refresh_ms = 0): gaze-deploy's validated H_hyb front end, track T1's

@@ -37,6 +37,7 @@ void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t 
     mpg_track_default_opts(&to);
     to.det_refresh_ms = DPV_DET_EVERY_FRAME ? 0u : DPV_DET_REFRESH_MS;
     to.det_every_frame = DPV_DET_EVERY_FRAME;
+    to.assoc_iou = DPV_TRACK_ASSOC_IOU;
     mpg_track_init(&p->tr, &to);
     dpv_acq_init(&p->acq, DPV_ACQ_ZOOM);
     dpv_orient_init(&p->orient, t_ms);
