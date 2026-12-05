@@ -205,10 +205,11 @@ class Arming(unittest.TestCase):
         ev = closure(DrowsyMonitor(C.reference_mode()["drowsy"]), 1.1, warm_s=5.0)
         self.assertIn("microsleep", kinds(ev))
 
-    def test_armed_at_exactly_150_samples(self):
+    def test_armed_at_exactly_151_samples(self):
+        # samples spanning arm_level_s (30 s): 150 intervals of 0.2 s, 151 samples
         m = monitor()
-        self.assertEqual(m.arm_n, 150)
-        t, _, st = self._feed(m, 0.0, 149, OPEN)
+        self.assertEqual(m.arm_n, 151)
+        t, _, st = self._feed(m, 0.0, 150, OPEN)
         self.assertFalse(st.armed)
         t, _, st = self._feed(m, t, 1, OPEN)
         self.assertTrue(st.armed)
@@ -216,11 +217,11 @@ class Arming(unittest.TestCase):
     def test_closure_open_at_arming_alerts_on_the_arming_frame(self):
         m = monitor()
         t, _, _ = self._feed(m, 0.0, 140, OPEN)             # 140 samples
-        t, ev, _ = self._feed(m, t, 12, SHUT)                # closed samples count too: armed at the 10th closed frame
+        t, ev, _ = self._feed(m, t, 12, SHUT)                # closed samples count too: armed at the 11th closed frame
         ms = [e for e in ev if e.kind == "microsleep"]
         self.assertEqual(len(ms), 1)
-        self.assertAlmostEqual(ms[0].t, round(140 * 0.2 + 10 * 0.2, 6))
-        self.assertAlmostEqual(ms[0].duration, 1.9, places=6)    # onset half-way before the first closed frame
+        self.assertAlmostEqual(ms[0].t, round(140 * 0.2 + 11 * 0.2, 6))
+        self.assertAlmostEqual(ms[0].duration, 2.1, places=6)    # onset half-way before the first closed frame
 
     def test_window_ageing_disarms(self):
         # the level's window keeps 120 s: after 100 s without eye data only 20 s of samples are left
@@ -269,10 +270,12 @@ class Arming(unittest.TestCase):
         self.assertEqual(max(o.critical_level for o in outs), 0)
 
     def test_engine_arms_after_30s_of_eye_data(self):
-        d = calibrated_driver(warm_s=10.0, segs=[Seg(30.0), Seg(5.0, closed=True), Seg(3)])
+        # pinned at 12 fps, the board's expected tracked rate: 151 samples on the 0.2 s grid = the first frame (1/12 s) + 30 s,
+        # within one frame
+        d = calibrated_driver(warm_s=10.0, fps=12.0, segs=[Seg(30.0), Seg(5.0, closed=True), Seg(3)])
         outs = run(Engine(), d.frames())
         first = next(o.t for o in outs if o.drowsy_armed)
-        self.assertTrue(29.8 <= first <= 30.0, first)       # sample 150: the first frame (1/15 s) + 149 x 0.2 s
+        self.assertTrue(1 / 12 + 30.0 - 1e-6 <= first <= 1 / 12 + 30.0 + 1 / 12 + 1e-6, first)
         self.assertEqual([e.type for e in events(outs) if e.tier == 3][:2], ["MICROSLEEP", "SLEEP"])
 
     def test_engine_driver_change_rearms(self):

@@ -31,6 +31,12 @@ DashPal rules at the engine level (each behind a config switch; reference_mode s
   drowsy.look_down_max_age_s of a readable gaze the decision layer judged off-road keeps that gaze's deviation until the
   eyes reopen (a blink inside an eyes-only glance does not end the glance). A closure after a downward look keeps the
   look-down rule (zone 'down').
+- unreadable eyes after a downward look (drowsy.look_down_unreadable): a face frame with no readable eye and no closure
+  episode open, within drowsy.look_down_max_age_s of a readable gaze below the down boundary, starts a run that counts as
+  off-road 'down' until a readable gaze returns or the face is lost (lids over the iris on a look at the lap, EAR still
+  open). Blinks and closures are closure episodes and never start it; a closure that begins inside the run is a look-down
+  closure (MICROSLEEP / SLEEP suspended, the 6 s eyes-closed UNRESPONSIVE not).
+- return to the road (alerts.return_min_s) timed from half-way between the last off-road and the first on-road frame.
 
 Time rule at the engine boundary (the C twin does the same): a FRAME (or no_data slot) whose time is not finite, or not
 later than the last accepted one, is dropped before it touches any state; the output repeats the last state with no
@@ -142,6 +148,9 @@ class Engine:
         self.last_gaze_off = None        # (t, dev_yaw, dev_pitch) of the last readable-gaze frame, if the decision judged it off-road
         self.ds_closed_prev = False
         self.closure_hold = None         # (dev_yaw, dev_pitch) held through the current closure episode
+        self.down_run = False            # inside an unreadable-eye run that began right after a downward look (drowsy.look_down_unreadable)
+        self.t_run_prev = None           # time of the previous frame through the pipeline, and whether it was off-road
+        self.off_prev = False
 
     def force_recalibration(self, t):
         """Button hold, console, app COMMAND 2, end of an aiming stream: the attentive centre is learned again, and (with
@@ -152,6 +161,7 @@ class Engine:
         self.dec.reset()
         self.alerts.reset()
         self.aim.reset()
+        self.down_run = False
         self.pending_events.append(Event("CALIBRATION_RESET", t, t))
 
     def _frame_changed(self, t):
@@ -164,6 +174,7 @@ class Engine:
         self.last_gaze = (math.nan, math.nan)
         self.last_gaze_off = None
         self.closure_hold = None
+        self.down_run = False
         self.pending_events.append(Event("CALIBRATION_RESET", t, t))
 
     def _learn_gate(self, t, v):
@@ -321,11 +332,20 @@ class Engine:
         dc = c["drowsy"]
         look_down = (math.isfinite(self.last_gaze[0]) and t - self.last_gaze[0] <= dc["look_down_max_age_s"] + 1e-9
                      and self.last_gaze[1] < -b_down)
+        # unreadable-eye downward fallback: a readable gaze or a frame without a face ends the run; a closure that begins
+        # inside the run is a look-down closure (the driver is still taken to be looking down)
+        if o.gaze_ok or o.level != "head":
+            self.down_run = False
+        look_cue = look_down or self.down_run
         head_down = math.isfinite(o.head_pitch) and o.head_pitch < -c["decision"]["head_deg"][3]
         yaw_cam = frame.head_yaw_cam() if face else math.nan
         non_frontal = face and math.isfinite(yaw_cam) and abs(yaw_cam) > dc["non_frontal_yaw_deg"]
         rd = frame.r_drowsy_val() if face else None
-        ds = self.drowsy.step(t, rd, look_down_at_onset=look_down, head_down=head_down, non_frontal=non_frontal, face=face)
+        ds = self.drowsy.step(t, rd, look_down_at_onset=look_cue, head_down=head_down, non_frontal=non_frontal, face=face)
+        # the run starts on a face frame with no readable eye and no closure episode open (blinks and closures are episodes:
+        # they belong to the closure path), within look_down_max_age_s of a readable gaze below the down boundary
+        if (dc.get("look_down_unreadable", False) and not self.down_run and o.level == "head" and not ds.closed and look_down):
+            self.down_run = True
         pc = ds.perclos.get(c["alerts"]["perclos_window_s"], math.nan)
         # 3. decision (a closure that began right after a downward look, with no readable gaze, is eyes off the road: down;
         # one that began right after another off-road gaze keeps that gaze until the eyes reopen)
@@ -336,7 +356,7 @@ class Engine:
         elif not ds.closed:
             self.closure_hold = None
         self.ds_closed_prev = bool(ds.closed)
-        force_down = bool(ds.lookdown_closure and o.level == "head")
+        force_down = bool((ds.lookdown_closure or self.down_run) and o.level == "head")
         lvl, dy, dp = o.level, o.dev_yaw, o.dev_pitch
         if not force_down and self.closure_hold is not None and o.level == "head":
             lvl, dy, dp = "both", self.closure_hold[0], self.closure_hold[1]
@@ -419,9 +439,12 @@ class Engine:
             raw.append(Event("CAMERA_AIM", t, r_aim[1], value=r_aim[2], detail=r_aim[3], audible=True))
         # 8. adapter
         if d.offroad is False:
-            self.onroad_since = t if self.onroad_since is None else self.onroad_since
+            if self.onroad_since is None:
+                # the return starts half-way between the last off-road frame and this one (no frame-rate bias)
+                self.onroad_since = 0.5 * (self.t_run_prev + t) if (self.off_prev and self.t_run_prev is not None) else t
         elif d.offroad is True or detected is not None:
             self.onroad_since = None if d.offroad is not False else self.onroad_since
+        self.t_run_prev, self.off_prev = t, d.offroad is True
         rmin = c["alerts"].get("return_min_s", 0.0)
         sustained = self.onroad_since is not None and t - self.onroad_since >= rmin - 1e-9
         eyes_open = face and not ds.closed

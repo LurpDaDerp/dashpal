@@ -34,7 +34,7 @@ void rt_reset(dms_engine_t *e)
            offsetof(runtime_t, hcal) - (offsetof(runtime_t, cal) + sizeof r->cal));
     memset((char *)r + offsetof(runtime_t, hcal) + sizeof r->hcal, 0,
            sizeof *r - (offsetof(runtime_t, hcal) + sizeof r->hcal));
-    r->t_update = r->t_sample = -INFINITY;
+    r->t_update = r->t_sample = r->t_due = -INFINITY;
     calib_reset(e, &r->cal);
     calib_reset(e, &r->hcal);
 }
@@ -150,9 +150,16 @@ static void rt_feed(dms_engine_t *e, double t, const double *g, const double *R,
     if (R) head_fwd(R, hv);
     calib_step(e, &r->cal, t, g, R ? hv : NULL, r->has_ray ? r->ray : NULL, 1);
     double gate = isnan(c->centre_gate_deg) ? c->threshold_deg : c->centre_gate_deg;
-    if (g && t - r->t_sample >= c->sample_dt_s - EPS_T && (!r->calibrated || !r->has_centre || g_ang_deg(g, r->centre) <= gate)) {
+    /* runtime.sample_grid: samples due on a sample_dt_s grid (restarted at the frame after a gap of a whole period or more);
+     * off (the reference): sample_dt_s since the last sample */
+    int due = c->sample_grid ? (t >= r->t_due - EPS_T) : (t - r->t_sample >= c->sample_dt_s - EPS_T);
+    if (g && due && (!r->calibrated || !r->has_centre || g_ang_deg(g, r->centre) <= gate)) {
         ring_push3(e, &r->b_head, &r->b_n, DMS_CAP_RT_BUF, r->b_t, r->b_g, t, g);
         r->t_sample = t;
+        {
+            double nxt = r->t_due + c->sample_dt_s;
+            r->t_due = nxt > t + EPS_T ? nxt : t + c->sample_dt_s;
+        }
         if (R) {
             ring_push3(e, &r->h_head, &r->h_n, DMS_CAP_RT_BUF, r->h_t, r->h_g, t, hv);
             int q = (r->h_head + r->h_n - 1) % DMS_CAP_RT_BUF;

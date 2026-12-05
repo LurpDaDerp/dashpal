@@ -54,7 +54,9 @@ void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int off
         }
         if (offroad == 0) {
             if (!a->has_on_since) {
-                a->on_since = t;
+                /* the return starts half-way between the last off-road frame and this one, never before the distraction */
+                double half = (a->off_last && a->has_t_last) ? 0.5 * (a->t_last + t) : t;
+                a->on_since = a->dist_on >= half ? a->dist_on : half;
                 a->has_on_since = 1;
             }
             if (t - a->on_since >= c->return_min_s - 1e-9) a->returned = 1;
@@ -109,6 +111,9 @@ void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int off
     o->state = nw;
     o->urgency = URGENCY[nw];
     o->degraded = a->has_head_since && t - a->head_since >= c->degraded_s - 1e-9;
+    a->t_last = t;
+    a->has_t_last = 1;
+    a->off_last = (uint8_t)(offroad == 1);
     o->distraction_unresponsive = (uint8_t)dist_unresp;
 }
 

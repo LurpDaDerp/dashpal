@@ -25,12 +25,12 @@ for event.
 
 Arming (DashPal, config 'drowsy.arm_level_s'): the closure alerts (MICROSLEEP, SLEEP and the eyes-closed UNRESPONSIVE, all
 measured against the open level) are armed only while the open level rests on at least arm_level_s of usable EAR samples,
-that is while its window holds at least ceil(arm_level_s / sample_dt_s) samples (150 for 30 s at one sample per 0.2 s; at
-frame rates where 0.2 s is not a whole number of frames the samples are spaced by whole frames, so it takes a little
-longer: 40 s of usable eye data at 7.5 fps). While not armed the timers emit nothing, so the alert machine never enters a
-closure state; a closure that is still open when the monitor becomes armed alerts on that frame with its whole counted
-length. Closure episodes, blinks, the eyes_closed flag and PERCLOS keep running (PERCLOS and the advisory keep their own
-data rule: 30 s of usable data in the 60 s window). Null = always armed (the reference).
+that is while its window holds samples spanning arm_level_s: ceil(arm_level_s / sample_dt_s) + 1 samples (151 for 30 s at
+one sample per 0.2 s). With the grid sampler (config 'drowsy.sample_grid') the samples are due every 0.2 s on a fixed grid,
+so this is 30 s of usable eye data at any frame rate (within one frame). While not armed the timers emit nothing, so the
+alert machine never enters a closure state; a closure that is still open when the monitor becomes armed alerts on that
+frame with its whole counted length. Closure episodes, blinks, the eyes_closed flag and PERCLOS keep running (PERCLOS and
+the advisory keep their own data rule: 30 s of usable data in the 60 s window). Null = always armed (the reference).
 
 Gap bridge (DashPal, config 'drowsy.gap_bridge_s'): the reference's 0.5 s gap_reset_s was set at 15 fps, where it takes 7
 lost frames; at the device's estimated 5 fps two lost frames (a missed face, two FRAMEs lost on the link) exceed it, and
@@ -76,16 +76,23 @@ class DState:
 
 
 class RunningQuantile:
-    def __init__(self, window_s, sample_dt_s, q, min_samples):
-        self.window_s, self.sample_dt_s, self.q, self.min_samples = window_s, sample_dt_s, q, min_samples
+    """grid true: samples are due on a sample_dt_s grid (next due = last due + sample_dt_s; after a gap of a whole period or
+    more the grid restarts at the frame), so the mean spacing is sample_dt_s at any frame rate. grid false (the reference):
+    a sample when at least sample_dt_s has passed since the last one, so the spacing rounds up to whole frames."""
+    def __init__(self, window_s, sample_dt_s, q, min_samples, grid=False):
+        self.window_s, self.sample_dt_s, self.q, self.min_samples, self.grid = window_s, sample_dt_s, q, min_samples, grid
         self.t, self.v = deque(), deque()
         self.t_last = -math.inf
+        self.t_due = -math.inf
 
     def add(self, t, v):
-        if math.isfinite(v) and t - self.t_last >= self.sample_dt_s - 1e-9:
+        due = (t >= self.t_due - 1e-9) if self.grid else (t - self.t_last >= self.sample_dt_s - 1e-9)
+        if math.isfinite(v) and due:
             self.t.append(t)
             self.v.append(v)
             self.t_last = t
+            nxt = self.t_due + self.sample_dt_s
+            self.t_due = nxt if nxt > t + 1e-9 else t + self.sample_dt_s
         while self.t and self.t[0] < t - self.window_s:
             self.t.popleft()
             self.v.popleft()
@@ -94,6 +101,7 @@ class RunningQuantile:
         self.t.clear()
         self.v.clear()
         self.t_last = -math.inf
+        self.t_due = -math.inf
 
     def value(self):
         if len(self.v) < self.min_samples:
@@ -109,7 +117,7 @@ class DrowsyMonitor:
         self.cfg = dict(cfg)
         c = self.cfg
         self.thr = {"microsleep": c["microsleep_s"], "sleep": c["sleep_s"], "unresponsive": c["unresponsive_s"]}
-        self.level = RunningQuantile(c["window_s"], c["sample_dt_s"], c["q"], c["min_samples"])
+        self.level = RunningQuantile(c["window_s"], c["sample_dt_s"], c["q"], c["min_samples"], bool(c.get("sample_grid", False)))
         self.closed = False
         self.onset = math.nan
         self.t_prev = math.nan
@@ -127,7 +135,8 @@ class DrowsyMonitor:
         br = c.get("gap_bridge_s")
         self.bridge_s = max(c["gap_reset_s"], br) if br is not None and math.isfinite(br) else c["gap_reset_s"]
         arm = c.get("arm_level_s")
-        self.arm_n = None if arm is None or not math.isfinite(arm) else int(math.ceil(arm / c["sample_dt_s"] - 1e-9))
+        # samples spanning arm_level_s: ceil(arm_level_s / sample_dt_s) intervals, one more sample than intervals
+        self.arm_n = None if arm is None or not math.isfinite(arm) else int(math.ceil(arm / c["sample_dt_s"] - 1e-9)) + 1
 
     def armed(self):
         """Closure alerts armed: the open level's window holds enough samples (always, when arming is off)."""

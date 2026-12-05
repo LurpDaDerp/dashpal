@@ -82,6 +82,8 @@ void dms_engine_reset(dms_engine_t *e)
     e->limited = e->has_onroad_since = e->has_last_out = e->last_in_view = 0;
     e->good_run = 0.0;
     e->last_gaze_t = e->last_gaze_p = NAN;
+    e->down_run = e->off_prev = e->has_t_run_prev = 0;
+    e->t_run_prev = 0.0;
     e->learn_open = e->has_t_learn = e->has_orient_k = e->orient_k = e->has_last_gaze_off = e->ds_closed_prev = e->has_closure_hold = 0;
     e->learn_low_s = 0.0;
     e->n_pending = 0;
@@ -117,6 +119,7 @@ void dms_engine_recalibrate(dms_engine_t *e, double t)
     dec_reset(e);
     al_reset(e);
     aim_reset(e);
+    e->down_run = 0;
     dms_event_t ev;
     ev_make(&ev, DMS_EV_CALIBRATION_RESET, t, t, 0.0, DMS_DETAIL_NONE, 0);
     pend(e, &ev);
@@ -134,6 +137,7 @@ static void frame_changed(dms_engine_t *e, double t)
     e->last_gaze_t = e->last_gaze_p = NAN;
     e->has_last_gaze_off = 0;
     e->has_closure_hold = 0;
+    e->down_run = 0;
     dms_event_t ev;
     ev_make(&ev, DMS_EV_CALIBRATION_RESET, t, t, 0.0, DMS_DETAIL_NONE, 0);
     pend(e, &ev);
@@ -458,6 +462,10 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     double b[4];
     dec_gaze_bounds(e, b);
     int look_down = isfinite(e->last_gaze_t) && t - e->last_gaze_t <= c->drowsy.look_down_max_age_s + 1e-9 && e->last_gaze_p < -b[3];
+    /* unreadable-eye downward fallback: a readable gaze or a frame without a face ends the run; a closure that begins inside
+     * the run is a look-down closure */
+    if (o.gaze_ok || o.level != DMS_LEVEL_HEAD) e->down_run = 0;
+    int look_cue = look_down || e->down_run;
     int head_down = isfinite(o.head_pitch) && o.head_pitch < -c->decision.head_deg[3];
     double yaw_cam = face ? head_yaw_cam(f) : NAN;
     int non_frontal = face && isfinite(yaw_cam) && fabs(yaw_cam) > c->drowsy.non_frontal_yaw_deg;
@@ -468,7 +476,10 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
         has_rd = 1;
     }
     dr_out_t ds;
-    dr_step(e, t, rd, look_down, head_down, non_frontal, face, &ds);
+    dr_step(e, t, rd, look_cue, head_down, non_frontal, face, &ds);
+    /* the run starts on a face frame with no readable eye and no closure episode open (blinks and closures belong to the
+     * closure path), within look_down_max_age_s of a readable gaze below the down boundary */
+    if (c->drowsy.look_down_unreadable && !e->down_run && o.level == DMS_LEVEL_HEAD && !ds.closed && look_down) e->down_run = 1;
     double pc = perclos_at(e, &ds, c->alerts.perclos_window_s);
     /* 3. decision (a closure after a downward look is 'down'; one after another off-road gaze keeps that gaze) */
     if (ds.closed && !e->ds_closed_prev) {
@@ -482,7 +493,7 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
         e->has_closure_hold = 0;
     }
     e->ds_closed_prev = ds.closed ? 1 : 0;
-    uint8_t force_down = (uint8_t)(ds.lookdown_closure && o.level == DMS_LEVEL_HEAD);
+    uint8_t force_down = (uint8_t)((ds.lookdown_closure || e->down_run) && o.level == DMS_LEVEL_HEAD);
     int lvl = o.level;
     double dyv = o.dev_yaw, dpv = o.dev_pitch;
     if (!force_down && e->has_closure_hold && o.level == DMS_LEVEL_HEAD) {
@@ -588,12 +599,16 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     /* 8. adapter */
     if (d.offroad == 0) {
         if (!e->has_onroad_since) {
-            e->onroad_since = t;
+            /* the return starts half-way between the last off-road frame and this one (no frame-rate bias) */
+            e->onroad_since = (e->off_prev && e->has_t_run_prev) ? 0.5 * (e->t_run_prev + t) : t;
             e->has_onroad_since = 1;
         }
     } else if (d.offroad == 1 || detected >= 0) {
         e->has_onroad_since = 0;
     }
+    e->t_run_prev = t;
+    e->has_t_run_prev = 1;
+    e->off_prev = (uint8_t)(d.offroad == 1);
     double rmin = c->alerts.return_min_s;
     int sustained = e->has_onroad_since && t - e->onroad_since >= rmin - 1e-9;
     int eyes_open = face && !ds.closed;

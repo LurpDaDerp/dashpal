@@ -9,9 +9,15 @@ Measured (docs/THRESHOLDS.md): closure alerts land exactly on the rule; LONG_GLA
 because the 3-frame gaze median (guard.median_frames) needs two off-road frames before the decision layer sees the glance.
 That frame is 125 ms at 8 fps and 33 ms at 30 fps.
 
-The arming test pins a known frame-rate dependence: the open-eye level samples EAR at most once per drowsy.sample_dt_s
-(0.2 s) since the last sample, so at 8, 12 and 16 fps the samples are 0.25 s apart and the 150 samples of the arming rule take
-37.5 s instead of 30 s. A time-based fix must update this test and the document.
+Time rules made frame-rate independent (each lands within one frame period of its stated time at every rate, and within
+the longest frame gap with drops):
+- the open-eye level sampler takes EAR samples on a 0.2 s grid (drowsy.sample_grid), so the closure alerts arm 30 s after
+  the first frame with eye data (ceil(arm_level_s / sample_dt_s) + 1 = 151 samples, 150 intervals of 0.2 s) and the open
+  level exists after min_samples samples (1.8 s) at any rate; the runtime's centre / head / lid sampler does the same
+  (runtime.sample_grid; lid_min_samples);
+- the return to the road after a distraction warning (alerts.return_min_s 0.3 s) is timed from half-way between the last
+  off-road and the first on-road frame, so the warning sound stops 0.3 s after the return at any rate;
+- the critical clear (adapter.critical_clear_s 1 s of open eyes on the road) counts its first good frame from half-way.
 """
 from __future__ import annotations
 
@@ -24,10 +30,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import dms_engine_c as DC  # noqa: E402
+from dms import events as E  # noqa: E402
 from engine4_synth import Seg, calibrated_driver, events, run  # noqa: E402
 
 RATES = (8.0, 12.0, 16.0, 30.0)
-WARM_S = 45.0          # longer than the slowest arming (37.5 s) and the 30 s calibration
+WARM_S = 45.0          # longer than the arming (30 s) and the 30 s calibration
 EPS = 1e-6
 
 
@@ -103,19 +110,79 @@ class FrameRateTiming(unittest.TestCase):
         self._glance(12.0, math.nan, 3.5, drop_every=5)
         self._closure(12.0, drop_every=5)
 
+    def _streams_with_drops(self, seg, speed=math.nan):
+        out = [(fps, _stream(fps, seg, speed)) for fps in RATES]
+        out.append((12.0, _stream(12.0, seg, speed, drop_every=5)))
+        return out
+
     def test_arming_time_by_rate(self):
-        """Known frame-rate dependence (not a requirement): arming after 150 level samples spaced by whole frames."""
-        for fps in RATES:
-            with self.subTest(fps=fps):
-                st = _stream(fps, Seg(1.0))
+        """The closure alerts arm 30 s (drowsy.arm_level_s) after the first frame with eye data, within one frame period."""
+        for fps, st in self._streams_with_drops(Seg(1.0)):
+            with self.subTest(fps=fps, n=len(st)):
                 eng = DC.DualEngine()
                 outs = run(eng, st)
                 self.assertEqual(eng.mismatches, [])
                 t_arm = next(o.t for o in outs if o.drowsy_armed)
-                spacing = math.ceil(0.2 * fps - 1e-6) / fps
-                expect = st[0][0].t + 149 * spacing
-                self.assertAlmostEqual(t_arm, expect, delta=1.0 / fps + EPS)
+                late = t_arm - (st[0][0].t + 30.0)
+                self.assertGreaterEqual(late, -EPS)
+                self.assertLessEqual(late, _max_gap(st) + EPS)
 
+    def test_open_level_and_sampler_density(self):
+        """The open level exists after drowsy.min_samples (10) samples = 1.8 s of eye data, and both samplers (open-eye level,
+        runtime centre / head / lid buffers) hold one sample per 0.2 s at every rate."""
+        for fps, st in self._streams_with_drops(Seg(1.0)):
+            with self.subTest(fps=fps, n=len(st)):
+                eng = DC.DualEngine()
+                outs = run(eng, st)
+                self.assertEqual(eng.mismatches, [])
+                t0 = st[0][0].t
+                t_lev = next(o.t for o in outs if math.isfinite(o.eye_openness))
+                late = t_lev - (t0 + 9 * 0.2)
+                self.assertGreaterEqual(late, -EPS)
+                self.assertLessEqual(late, _max_gap(st) + EPS)
+                t_end = st[-1][0].t
+                lv = eng.py.drowsy.level.t
+                span = t_end - max(t0, t_end - eng.py.cfg["drowsy"]["window_s"])
+                self.assertLessEqual(abs(len(lv) - (span / 0.2 + 1)), 1.0 + EPS, len(lv))
+                rt = eng.py.rt
+                self.assertLessEqual(abs(len(rt.lbuf_t) - ((t_end - t0) / 0.2 + 1)), 1.0 + EPS, len(rt.lbuf_t))
+                self.assertEqual(len(rt.lbuf_t), len(rt.buf_t))
+
+    def test_return_ends_warning_sound(self):
+        """After a LONG_GLANCE the warning sound stops once the gaze has been back on the road for alerts.return_min_s
+        (0.3 s), timed from half-way between the decision layer's last off-road and first on-road frame: within one frame
+        period of that instant + 0.3 s. (The decision layer itself sees the return one raw frame late, through the guard's
+        3-frame median: F1, left as it is.)"""
+        for fps, st in self._streams_with_drops(Seg(5.0, yaw=40.0)):
+            with self.subTest(fps=fps, n=len(st)):
+                eng = DC.DualEngine()
+                outs = run(eng, st)
+                self.assertEqual(eng.mismatches, [])
+                self.assertTrue(events(outs, "LONG_GLANCE"))
+                t1 = _first_after(st, WARM_S + 5.0)
+                self.assertEqual(next(o for o in outs if o.t >= t1 - EPS).sound, E.SOUND_WARNING)
+                t_off = next(o.t for o in outs if o.t >= t1 - EPS and o.sound != E.SOUND_WARNING)
+                # the decision layer's first on-road frame (one raw frame after t1: the guard's median, F1) and the frame before
+                k = next(i for i, o in enumerate(outs) if o.t >= t1 - EPS and o.offroad is False)
+                t_half = 0.5 * (outs[k - 1].t + outs[k].t)
+                late = t_off - (t_half + 0.3)
+                self.assertGreaterEqual(late, -EPS, late)
+                self.assertLessEqual(late, _max_gap(st) + EPS, late)
+
+    def test_critical_clear(self):
+        """SLEEP (critical) clears after adapter.critical_clear_s (1 s) of open eyes on the road, counted from half-way before
+        the first good frame: within one frame period of the first open frame + 1 s (+ the guard's frame, F1)."""
+        for fps, st in self._streams_with_drops(Seg(4.0, closed=True)):
+            with self.subTest(fps=fps, n=len(st)):
+                eng = DC.DualEngine()
+                outs = run(eng, st)
+                self.assertEqual(eng.mismatches, [])
+                self.assertTrue(events(outs, "SLEEP"))
+                t1 = _first_after(st, WARM_S + 4.0)
+                t_clr = next(o.t for o in outs if o.t >= t1 - EPS and o.critical_level == 0)
+                late = t_clr - (t1 + 1.0)
+                self.assertGreaterEqual(late, -_max_gap(st) / 2 - EPS, late)
+                self.assertLessEqual(late, _max_gap(st) + EPS, late)
 
 if __name__ == "__main__":
     unittest.main()

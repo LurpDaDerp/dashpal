@@ -122,6 +122,7 @@ typedef struct {
     double centre[3], Qc[9], hcentre[3], Qh[9], R_rest[9];
     double phi_g, phi_h, lid_level[2];
     double t_update, t_sample, data_time;
+    double t_due;                       /* next sample due on the sample_dt_s grid (runtime.sample_grid) */
     uint8_t calibrated;
     uint8_t has_t_last, has_t_data, has_prev_face, has_off_on, has_lost_on, lost_alert, lost_off, lost_done, has_lost_tl, has_t_face;
     double t_last, t_data, prev_face, off_on, lost_on, lost_tl, t_face;
@@ -203,6 +204,7 @@ typedef struct {
     int q_head, q_n;
     double q_t[DMS_CAP_DROWSY_LEVEL], q_v[DMS_CAP_DROWSY_LEVEL], q_sorted[DMS_CAP_DROWSY_LEVEL];
     double q_t_last;
+    double q_t_due;                     /* next level sample due on the sample_dt_s grid (drowsy.sample_grid) */
     uint8_t closed;
     double onset, t_prev, prev_closed_t;
     uint8_t flags;             /* bit 0 microsleep, 1 sleep, 2 unresponsive */
@@ -241,6 +243,8 @@ typedef struct {
     int closure_stage;          /* -1 none */
     uint8_t face_lost, has_dist_on, returned, has_head_since, has_on_since;
     double dist_on, head_since, on_since;
+    uint8_t has_t_last, off_last;       /* previous step's time and off-road state (half-way return start) */
+    double t_last;
 } alerts_t;
 
 typedef struct {
@@ -273,6 +277,7 @@ typedef struct {
     int move_readings;
     uint8_t critical, distraction_warning, dist_unresp_prev, absent_moving, has_last_voiced;
     double critical_start, clear_run, critical_pending, warning_start, last_glance_t, absent_s;
+    uint8_t ok_prev;                    /* previous step's 'ok' (half-way critical clear) */
     uint8_t adv_has[DMS_EV_COUNT];
     double adv_t[DMS_EV_COUNT];
     dms_event_t last_voiced;
@@ -297,6 +302,8 @@ struct dms_engine {
         last_in_view;
     double t_prev, t_frame, t_last_in, t_start, t_paused, gaze_hold_t, gaze_hold[3], good_run, onroad_since;
     double last_gaze_t, last_gaze_p;
+    uint8_t down_run, off_prev, has_t_run_prev; /* unreadable-eye downward run; previous frame off-road (half-way return) */
+    double t_run_prev;
     /* learning gate (runtime.learn_gate_*), mount quarter-turn, off-road hold through a closure (dms Engine) */
     uint8_t learn_open, has_t_learn, has_orient_k, orient_k, has_last_gaze_off, ds_closed_prev, has_closure_hold;
     double learn_low_s, t_learn, last_gaze_off_t, last_gaze_off_y, last_gaze_off_p, closure_hold_y, closure_hold_p;

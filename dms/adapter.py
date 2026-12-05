@@ -63,6 +63,7 @@ class Adapter:
         self.critical = False
         self.critical_start = 0.0
         self.clear_run = 0.0
+        self.ok_prev = False          # the previous step's 'ok' (eyes open and on the road): the half-way critical clear
         self.critical_pending = math.nan
         self.distraction_warning = False
         self.warning_start = 0.0
@@ -214,7 +215,8 @@ class Adapter:
             self.absent_moving = False
         face_gone_s = 0.0 if self.absent_moving else self.absent_s
         if self.critical:
-            self.clear_run = self.clear_run + dt if ok else 0.0
+            # the first good frame counts from half-way after the last bad one (no frame-rate bias)
+            self.clear_run = self.clear_run + (dt if self.ok_prev else 0.5 * dt) if ok else 0.0
             if self.clear_run >= c["critical_clear_s"] - 1e-9:
                 self.critical = False
                 self.critical_pending = math.nan
@@ -223,6 +225,7 @@ class Adapter:
                 self.critical_pending = math.nan
                 self.distraction_warning = False
                 extra.append(Event("CRITICAL_STAND_DOWN", t, t - face_gone_s, value=face_gone_s, detail="face_gone"))
+        self.ok_prev = ok
         # the no-face sound with its restart quiet time
         if want_nf and not self.nf_on and t < self.nf_quiet_until:
             want_nf = False

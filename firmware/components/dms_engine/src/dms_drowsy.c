@@ -1,6 +1,6 @@
 /* Drowsiness from eye openness (dms/drowsy.py): closure episodes with microsleep / sleep / unresponsive timers and the
  * look-down, head-down and non-frontal suspension, blinks, blink rate, PERCLOS. The timers are armed only while the open
- * level's window holds ceil(arm_level_s / sample_dt_s) samples; a face after relearn_gap_s without one re-learns the level. */
+ * level's window holds ceil(arm_level_s / sample_dt_s) + 1 samples; a face after relearn_gap_s without one re-learns the level. */
 #include "dms_internal.h"
 
 static const dms_cfg_drowsy_t *DR(const dms_engine_t *e) { return &e->c.drowsy; }
@@ -9,7 +9,7 @@ void dr_reset(dms_engine_t *e)
 {
     drowsy_t *d = &e->dr;
     memset(d, 0, sizeof *d);
-    d->q_t_last = -INFINITY;
+    d->q_t_last = d->q_t_due = -INFINITY;
     d->onset = d->t_prev = d->prev_closed_t = d->t_first = d->last_t_ep = d->t_face = NAN;
 }
 
@@ -18,7 +18,9 @@ static void q_add(dms_engine_t *e, double t, double v)
 {
     drowsy_t *d = &e->dr;
     const dms_cfg_drowsy_t *c = DR(e);
-    if (isfinite(v) && t - d->q_t_last >= c->sample_dt_s - 1e-9) {
+    /* drowsy.sample_grid: due on a sample_dt_s grid; off (the reference): sample_dt_s since the last sample */
+    int due = c->sample_grid ? (t >= d->q_t_due - 1e-9) : (t - d->q_t_last >= c->sample_dt_s - 1e-9);
+    if (isfinite(v) && due) {
         if (d->q_n >= DMS_CAP_DROWSY_LEVEL) {
             /* drop the oldest (never expected with the generated capacity) */
             double old = d->q_v[d->q_head];
@@ -40,6 +42,8 @@ static void q_add(dms_engine_t *e, double t, double v)
         d->q_sorted[i] = v;
         d->q_n++;
         d->q_t_last = t;
+        double nxt = d->q_t_due + c->sample_dt_s;
+        d->q_t_due = nxt > t + 1e-9 ? nxt : t + c->sample_dt_s;
     }
     while (d->q_n && d->q_t[d->q_head] < t - c->window_s) {
         double old = d->q_v[d->q_head];
@@ -69,7 +73,8 @@ static int armed(const dms_engine_t *e)
 {
     double arm = DR(e)->arm_level_s;
     if (!isfinite(arm)) return 1;
-    return e->dr.q_n >= (int)ceil(arm / DR(e)->sample_dt_s - 1e-9);
+    /* samples spanning arm_level_s: ceil(arm_level_s / sample_dt_s) intervals, one more sample than intervals */
+    return e->dr.q_n >= (int)ceil(arm / DR(e)->sample_dt_s - 1e-9) + 1;
 }
 
 /* ---- episodes */
@@ -205,7 +210,7 @@ void dr_relearn(dms_engine_t *e, dr_out_t *o)
     }
     if (d->closed && isfinite(d->prev_closed_t)) end_episode(e, d->prev_closed_t, o, DR_CLOSURE_RESET);
     d->q_head = d->q_n = 0;
-    d->q_t_last = -INFINITY;
+    d->q_t_last = d->q_t_due = -INFINITY;
 }
 
 void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, int non_frontal, int face, dr_out_t *o)

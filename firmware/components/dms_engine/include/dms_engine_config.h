@@ -85,6 +85,7 @@ typedef struct {
     double lid_closed_frac;
     double lid_q;
     int32_t lid_min_samples;
+    uint8_t sample_grid;
     uint8_t roll_comp;
     uint8_t head_fallback;
     double head_fallback_handover_s;
@@ -194,6 +195,8 @@ typedef struct {
     uint8_t unresponsive_suspended;
     uint8_t perclos_skip_suspended;
     double look_down_max_age_s;
+    uint8_t look_down_unreadable;
+    uint8_t sample_grid;
     double arm_level_s;
     double relearn_gap_s;
     uint8_t relearn_on_recalibration;

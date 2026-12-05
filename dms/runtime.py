@@ -94,6 +94,7 @@ class Runtime:
         self.phi_g = self.phi_h = 0.0
         self.lid_level = None
         self.t_update = self.t_sample = -math.inf
+        self.t_due = -math.inf            # next sample due on the sample_dt_s grid (runtime.sample_grid)
         self.data_time, self.calibrated = 0.0, False
         self.t_last = self.t_data = None
         self.prev = {}
@@ -137,11 +138,15 @@ class Runtime:
         self._cal_ev.extend(cs.events)
         c = self.c
         gate = c["threshold_deg"] if c.get("centre_gate_deg") is None else c["centre_gate_deg"]
-        if g is not None and t - self.t_sample >= c["sample_dt_s"] - EPS_T and (not self.calibrated or self.centre is None
-                                                                               or G.ang_deg(g, self.centre) <= gate):
+        # runtime.sample_grid: samples due on a sample_dt_s grid (one per 0.2 s on average at any frame rate; the grid restarts
+        # at the frame after a gap of a whole period or more); off (the reference): sample_dt_s since the last sample
+        due = (t >= self.t_due - EPS_T) if c.get("sample_grid", False) else (t - self.t_sample >= c["sample_dt_s"] - EPS_T)
+        if g is not None and due and (not self.calibrated or self.centre is None or G.ang_deg(g, self.centre) <= gate):
             self.buf_t.append(t)
             self.buf_g.append(g)
             self.t_sample = t
+            nxt = self.t_due + c["sample_dt_s"]
+            self.t_due = nxt if nxt > t + EPS_T else t + c["sample_dt_s"]
             if R is not None:
                 self.hbuf_t.append(t)
                 self.hbuf_g.append(R @ FWD)

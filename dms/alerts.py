@@ -42,6 +42,8 @@ class AlertMachine:
         self.returned = False
         self.head_since = None
         self.on_since = None
+        self.t_last = None            # previous step's time, and whether it was off-road (the half-way return start)
+        self.off_last = False
 
     def step(self, t, calibrated, distraction_active=(), offroad=None, drowsy_events=(), closed=False, face_events=(), level="both",
              perclos=math.nan) -> AlertOut:
@@ -70,7 +72,10 @@ class AlertMachine:
                 self.dist_on, self.returned = t, False
                 self.on_since = None          # a return is timed from inside this distraction only
             if offroad is False:
-                self.on_since = t if self.on_since is None else self.on_since
+                if self.on_since is None:
+                    # the return starts half-way between the last off-road frame and this one, never before the distraction
+                    half = 0.5 * (self.t_last + t) if (self.off_last and self.t_last is not None) else t
+                    self.on_since = max(self.dist_on, half)
                 if t - self.on_since >= c.get("return_min_s", 0.0) - 1e-9:
                     self.returned = True
             elif offroad is True:
@@ -108,4 +113,5 @@ class AlertMachine:
         elif level in ("both", "one"):
             self.head_since = None
         degraded = self.head_since is not None and t - self.head_since >= c["degraded_s"] - 1e-9
+        self.t_last, self.off_last = t, offroad is True
         return AlertOut(t, new, URGENCY[new], tuple(sorted(active, key=PRIORITY.get, reverse=True)), degraded, ev, dist_unresp)

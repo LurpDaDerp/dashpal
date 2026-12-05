@@ -232,7 +232,8 @@ int ad_step(dms_engine_t *e, double t, double dt, const ad_in_t *in, dms_event_t
     }
     double face_gone_s = a->absent_moving ? 0.0 : a->absent_s;
     if (a->critical) {
-        a->clear_run = ok ? a->clear_run + dt : 0.0;
+        /* the first good frame counts from half-way after the last bad one (no frame-rate bias) */
+        a->clear_run = ok ? a->clear_run + (a->ok_prev ? dt : 0.5 * dt) : 0.0;
         if (a->clear_run >= c->critical_clear_s - 1e-9) {
             a->critical = 0;
             a->critical_pending = NAN;
@@ -245,6 +246,7 @@ int ad_step(dms_engine_t *e, double t, double dt, const ad_in_t *in, dms_event_t
             n = push(evs, n, cap, &ev, lost);
         }
     }
+    a->ok_prev = (uint8_t)(ok ? 1 : 0);
     if (want_nf && !a->nf_on && t < a->nf_quiet_until) want_nf = 0;
     if (a->nf_on && !want_nf) a->nf_quiet_until = t + c->no_face_restart_s;
     a->nf_on = (uint8_t)want_nf;
