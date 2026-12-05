@@ -102,12 +102,15 @@ SD_STAGES = ("y", "uv", "det_in", "det_out", "lmk_in", "lmk_out", "lm", "meas", 
 
 
 def parse_sd(line: str) -> dict:
-    """One "inj sd" line (fdbg 1): stage -> [crc32, bytes, calls]."""
+    """One "inj sd" line (fdbg 1): stage -> [crc32, bytes, calls]. A garbled line (a stage missing, a field that is not a
+    number) raises ValueError."""
     out = {}
     for kv in line.split()[2:]:
         k, _, v = kv.partition("=")
         c, b, n = v.split("/")
         out[k] = [int(c, 16), int(b), int(n)]
+    if set(out) != set(SD_STAGES):
+        raise ValueError(f"garbled inj sd line: stages {sorted(out)}")
     return out
 
 
@@ -126,6 +129,7 @@ class Console:
     def __init__(self, ser, log=None, timeout_s: float = 10.0):
         self.ser, self.log, self.timeout_s = ser, log, timeout_s
         self.other: list[str] = []      # lines that are not replies (tim, LOG text): kept for the log
+        self.in_still = False           # between "fstill on" and "inj end"
 
     def write(self, line: str) -> None:
         self.ser.write(line.encode("ascii"))
@@ -188,6 +192,7 @@ class Console:
         r = self.wait_for(("fstill on", "fstill err"))
         if r != "fstill on":
             raise RuntimeError(r)
+        self.in_still = True
         got, sds = [], []
         t0 = time.monotonic()
         while time.monotonic() - t0 < 30.0:
@@ -199,13 +204,58 @@ class Console:
             elif s.startswith("inj"):
                 got.append(s)
                 if s.startswith("inj end"):
+                    self.in_still = False
                     r = parse_inj(got)
+                    if r["face"] and not r.get("lm_crc_ok"):
+                        raise ValueError("landmark lines garbled (lm crc differs)")
                     if sds:
                         r["sd"] = sds
                     return r
             else:
                 self.other.append(s)
         raise TimeoutError("no inj end within 30 s")
+
+    def drain(self, max_s: float = 35.0) -> int:
+        """After a failed still: read to the end of a still in progress ("inj end"), then until the line is quiet (two read
+        timeouts), so the next command starts clean. Returns the lines dropped."""
+        n, quiet, t0 = 0, 0, time.monotonic()
+        while time.monotonic() - t0 < max_s:
+            s = self.read()
+            if s is None:
+                if not self.in_still:
+                    quiet += 1
+                    if quiet >= 2:
+                        break
+                continue
+            quiet = 0
+            n += 1
+            if s.startswith("inj end"):
+                self.in_still = False
+        self.in_still = False
+        return n
+
+
+RETRY_ERRORS = (ValueError, IndexError, KeyError, RuntimeError, TimeoutError)
+
+
+def send_still(con: Console, y: np.ndarray, lens, retries: int = 3, note=print) -> tuple[dict, int, int]:
+    """Loads one still and runs it (fstill). A reply that fails to parse, a refused or garbled transfer, or a timeout resends
+    the whole still, up to `retries` more times, each logged (note() and the console log); then the error is raised.
+    Returns (result, resent chunks, attempts)."""
+    for attempt in range(1, retries + 2):
+        try:
+            resent = con.load(y)
+            r = con.still(lens)
+            return r, resent, attempt
+        except RETRY_ERRORS as e:
+            if attempt > retries:
+                raise
+            dropped = con.drain()
+            msg = f"inject_face: attempt {attempt} failed ({type(e).__name__}: {e}); {dropped} lines drained; resending the still"
+            note(msg)
+            if con.log:
+                con.log.write("# " + msg + "\n")
+    raise AssertionError("unreachable")
 
 
 def open_port(a):
@@ -332,12 +382,11 @@ def cmd_send(a) -> int:
                 if con.wait_for(("fdbg ",)) != "fdbg on":
                     raise RuntimeError("fdbg not available on this image")
             for i in range(n):
-                resent = con.load(z["y"][i])
-                r = con.still(z["lens"][i])
-                r.update(index=i, resent=resent)
+                r, resent, attempts = send_still(con, z["y"][i], z["lens"][i], note=lambda m, i=i: print(f"{i}: {m}"))
+                r.update(index=i, resent=resent, attempts=attempts)
                 out.write(json.dumps(r) + "\n")
                 out.flush()
-                print(f"{i}: face={r['face']} n={r.get('n')} resent={resent}")
+                print(f"{i}: face={r['face']} n={r.get('n')} resent={resent} attempts={attempts}")
         except Exception as e:  # noqa: BLE001  (logged and reported)
             result = f"stopped: {e}"
             print(result, file=sys.stderr)
