@@ -112,6 +112,40 @@ def test_default_build_has_no_console():
     assert "con_fclk_set(" not in main.split("static void console_init(void)")[1].split("static void console_poll")[0]
 
 
+def test_camera_state_line_in_lines_and_microseconds(exe):
+    out = talk(exe, "cam\n")
+    # the board's boot values: VTS 1968, AEC 60 Hz maximum 0x3d80 = 984 lines (1/16 line), exposure 984 lines = 31.2 ms
+    assert out[0] == ("cam vts=1968 hts=2700 frame_us=62482 aec60=0x3d80/984 aec50=0x0e40/228 aec_max_us=31241 night=0 "
+                      "expo=0x03d80/984/31241 gain_x16=32 luma=77 frames=100 changed=0x0")
+
+
+def test_camera_switches_one_change_each_with_readback(exe):
+    out = talk(exe, "cam vts 984\ncam aec 980\ncam night 1\ncam\n!advance 3000\ncam restore\ncam\n")
+    assert out[0].startswith("cam vts vts=984 ") and out[0].endswith("changed=0x1")
+    assert out[1].startswith("cam aec ") and "aec60=0x3d40/980 aec50=0x3d40/980" in out[1] and out[1].endswith("changed=0x3")
+    assert out[2].startswith("cam night ") and "night=1" in out[2] and out[2].endswith("changed=0x7")
+    assert out[4].startswith("cam settled ")                           # the state again once frames came under it
+    assert out[5] == "cam restored"
+    assert "vts=1968 " in out[-1] and "aec60=0x3d80/984 aec50=0x0e40/228" in out[-1] and "night=0" in out[-1]
+    assert out[-1].endswith("changed=0x0")
+
+
+def test_camera_switch_ranges_and_failed_readback(exe):
+    out = talk(exe, "cam vts 900\ncam vts 2000\ncam aec 1966\ncam aec 3\ncam night 2\ncam fps 32\n")
+    assert out == ["cam err range vts 984..1968", "cam err range vts 984..1968", "cam err range aec 4..vts-4",
+                   "cam err range aec 4..vts-4", "cam err usage", "cam err usage"]
+    out = talk(exe, "!camlock 380f\ncam vts 984\n")
+    assert out[0] == "cam err readback: restored" and "vts=1968 " in out[1] and out[1].endswith("changed=0x0")
+
+
+def test_camera_boot_line_from_the_console(exe):
+    main = (APP / "dpv_main.c").read_text()
+    init = main.split("static void console_init(void)")[1].split("static void console_poll")[0]
+    assert 'dpv_console_line(&g_con, "cam");' in init and "dpv_console_poll(&g_con);" in main
+    # the switches are console commands only: nothing at boot writes the sensor in a console build
+    assert "cam_wr(" not in init
+
+
 # ------------------------------------------------------------------------------------------------ sender loopback
 class Loop:
     """A serial-like pipe to console_host: a still's camera frames are played after "fstill on" (face from the 2nd), and

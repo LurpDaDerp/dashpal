@@ -238,7 +238,7 @@ int dpv_cam_dp_setup(int inp_init)
     return 0;
 }
 
-#if (defined(DPV_L0_PROBE) && DPV_L0_PROBE) || (defined(DPV_FAST_FRAME) && DPV_FAST_FRAME)
+#if (defined(DPV_L0_PROBE) && DPV_L0_PROBE) || (defined(DPV_FAST_FRAME) && DPV_FAST_FRAME) || (defined(DPV_CONSOLE) && DPV_CONSOLE)
 int dpv_cam_reg_read(uint16_t addr, uint8_t *val)
 {
     return hx_drv_cis_get_reg(addr, val) == HX_CIS_NO_ERROR ? 0 : -1;

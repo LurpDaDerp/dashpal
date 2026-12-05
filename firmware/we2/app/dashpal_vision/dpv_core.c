@@ -522,16 +522,21 @@ int dpv_core_poll(dpv_core_t *c)
     /* stall watchdog */
     if (c->running && (uint32_t)(t - c->t_last_frame_ms) >= DPV_STALL_MS) {
         const int gave_up = c->stall_restarts >= DPV_STALL_RESTARTS;
+        /* the chip reset only helps a camera that worked this boot: one that never gave a frame since boot (a sensor or
+         * datapath setting it does not take) would fail the same way after every reset, a reboot loop */
+        const int may_reset = c->wdt_reset_allowed && c->frames_processed > 0u;
         c->err_events |= DPV_ERR_CAM_STALL;
-        if ((uint32_t)(t - c->t_last_restart_ms) >= (gave_up && !c->wdt_reset_allowed ? DPV_STALL_SLOW_RETRY_MS : DPV_STALL_MS)) {
+        if ((uint32_t)(t - c->t_last_restart_ms) >= (gave_up && !may_reset ? DPV_STALL_SLOW_RETRY_MS : DPV_STALL_MS)) {
             c->t_last_restart_ms = t;
-            if (gave_up && c->wdt_reset_allowed) {
+            if (gave_up && may_reset) {
                 c->stall_restarts++;
                 c->wdt_feed = 0;   /* let the hardware watchdog reset the chip (once: see wdt_reset_allowed) */
             } else {
                 if (gave_up) {
                     /* the watchdog reset was already tried: stay up, report the camera as failed, retry slowly */
-                    if (c->stall_restarts == DPV_STALL_RESTARTS) dpv_core_log(c, "camera dead after a watchdog reset: staying up");
+                    if (c->stall_restarts == DPV_STALL_RESTARTS)
+                        dpv_core_log(c, c->wdt_reset_allowed ? "camera gave no frame since boot: staying up"
+                                                             : "camera dead after a watchdog reset: staying up");
                     c->err_state |= DPV_ERR_CAM_INIT;
                 } else {
                     dpv_core_log(c, "camera stall: restarting the datapath");

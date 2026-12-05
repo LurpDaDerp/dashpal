@@ -24,6 +24,7 @@
 #include "dpv_config.h"
 #include "dpv_core.h"
 #include "dpv_l0_probe.h"
+#include "dpv_mark.h"
 #include "dpv_models.h"
 #include "dpv_models_info.h"
 #include "dpv_pipe.h"
@@ -541,6 +542,25 @@ static void con_still_end(void *ctx, int frames, int face_at)
     dpv_pipe_reset_tracker(&g_pipe);
 }
 
+static int con_cam_rd(void *ctx, uint16_t reg, uint8_t *v)
+{
+    (void)ctx;
+    return dpv_cam_reg_read(reg, v);
+}
+
+static int con_cam_wr(void *ctx, uint16_t reg, uint8_t v)
+{
+    (void)ctx;
+    return dpv_cam_reg_write(reg, v);
+}
+
+static void con_cam_stats(void *ctx, uint32_t *luma, uint32_t *frames)
+{
+    (void)ctx;
+    *luma = g_core.last_fr.scene_luma;
+    *frames = g_core.frames_processed;
+}
+
 static void console_init(void)
 {
     dpv_console_env_t env;
@@ -559,6 +579,9 @@ static void console_init(void)
     env.run = con_run;
     env.still_begin = con_still_begin;
     env.still_end = con_still_end;
+    env.cam_rd = con_cam_rd;
+    env.cam_wr = con_cam_wr;
+    env.cam_stats = con_cam_stats;
     dpv_console_init(&g_con, &env);
     memset((void *)DPV_CON_Y_ADDR, 0, DPV_FRAME_Y_BYTES);
     s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);
@@ -569,6 +592,7 @@ static void console_init(void)
     }
     xprintf("console ready (help): y=0x%08lx ring=0x%08lx clk_boot=%d\r\n", (unsigned long)DPV_CON_Y_ADDR,
             (unsigned long)DPV_CON_RING_ADDR, s_clk_boot_ok);
+    dpv_console_line(&g_con, "cam");   /* the sensor as booted: exposure, gain, frame length (luma once frames come) */
 }
 
 static void console_poll(void)
@@ -585,6 +609,7 @@ static void console_poll(void)
         dpv_console_feed(&g_con, chunk, n);
         hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
     }
+    dpv_console_poll(&g_con);
     if (s_con_drops != drops_seen) {
         drops_seen = s_con_drops;
         xprintf("console: receive ring full, %lu bytes dropped\r\n", (unsigned long)drops_seen);
@@ -618,12 +643,49 @@ void pinmux_init(void)
  * something else after a power cycle. */
 #define DPV_MARK_RUN 0x44505652u     /* "DPVR" */
 #define DPV_MARK_STALL 0x44505753u   /* "DPWS" */
+#define DPV_MARK_RAM_MAGIC 0x4D41524Bu   /* "MARK" */
+
+/* the DTCM copy (dpv_mark.h) */
+static volatile struct {
+    uint32_t magic, v, nv;
+} s_mark_ram __attribute__((section(".noinit")));
+
+void dpv_mark_set(uint32_t v)
+{
+    hx_drv_swreg_aon_set_appused1(v);
+    s_mark_ram.v = v;
+    s_mark_ram.nv = ~v;
+    s_mark_ram.magic = DPV_MARK_RAM_MAGIC;
+    __DSB();
+}
+
+uint32_t dpv_mark_get(int *src)
+{
+    uint32_t a = 0;
+    hx_drv_swreg_aon_get_appused1(&a);
+    if (a != 0u) {
+        *src = DPV_MARK_SRC_AON;
+        return a;
+    }
+    if (s_mark_ram.magic == DPV_MARK_RAM_MAGIC && s_mark_ram.nv == ~s_mark_ram.v && s_mark_ram.v != 0u) {
+        *src = DPV_MARK_SRC_RAM;
+        return s_mark_ram.v;
+    }
+    *src = DPV_MARK_SRC_NONE;
+    return 0;
+}
+
+const char *dpv_mark_src_name(int src)
+{
+    return src == DPV_MARK_SRC_AON ? "aon" : src == DPV_MARK_SRC_RAM ? "ram" : "none";
+}
 
 static uint32_t reset_cause_at_boot(void)
 {
-    uint32_t mark = 0;
-    hx_drv_swreg_aon_get_appused1(&mark);
-    hx_drv_swreg_aon_set_appused1(DPV_MARK_RUN);
+    int src = DPV_MARK_SRC_NONE;
+    const uint32_t mark = dpv_mark_get(&src);
+    xprintf("boot mark=0x%08lx src=%s\r\n", (unsigned long)mark, dpv_mark_src_name(src));
+    dpv_mark_set(DPV_MARK_RUN);
     if (mark == DPV_MARK_STALL) return DPV_ERR_WDT_RESET;
     if (mark == DPV_MARK_RUN) return DPV_ERR_RESET_RUNNING;
     return 0;
@@ -960,12 +1022,12 @@ int app_main(void)
         }
         if (uart1_rx_service(dpv_core_ms(&g_core))) dpv_core_event(&g_core, DPV_ERR_RX_REARM);
         if (dpv_core_poll(&g_core)) {
-            if (starving) hx_drv_swreg_aon_set_appused1(DPV_MARK_RUN);   /* a frame came back before the reset */
+            if (starving) dpv_mark_set(DPV_MARK_RUN);   /* a frame came back before the reset */
             starving = 0;
             hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
         } else if (!starving) {
             starving = 1;
-            hx_drv_swreg_aon_set_appused1(DPV_MARK_STALL);   /* the coming reset is the stall watchdog's */
+            dpv_mark_set(DPV_MARK_STALL);   /* the coming reset is the stall watchdog's */
         }
         plat_tx_kick(NULL);
 #if DPV_CONSOLE

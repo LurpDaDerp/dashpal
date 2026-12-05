@@ -243,6 +243,147 @@ static void cmd_fclk(dpv_console_t *c, char *tok[], int n)
     say(c, "fclk err usage");
 }
 
+/* ---------------------------------------------------------------------------------------------- camera switches */
+static const uint16_t k_cam_regs[7] = {0x380E, 0x380F, 0x3A02, 0x3A03, 0x3A14, 0x3A15, 0x3A00};
+
+static int cam_rd16(dpv_console_t *c, uint16_t r, uint32_t *v)
+{
+    uint8_t a = 0, b = 0;
+    if (c->env.cam_rd(c->env.ctx, r, &a) != 0 || c->env.cam_rd(c->env.ctx, (uint16_t)(r + 1u), &b) != 0) return -1;
+    *v = ((uint32_t)a << 8) | b;
+    return 0;
+}
+
+static int cam_wr16(dpv_console_t *c, uint16_t r, uint32_t v)
+{
+    return (c->env.cam_wr(c->env.ctx, r, (uint8_t)(v >> 8)) | c->env.cam_wr(c->env.ctx, (uint16_t)(r + 1u), (uint8_t)v)) ? -1 : 0;
+}
+
+static void cam_state(dpv_console_t *c, const char *what)
+{
+    char out[300];
+    uint32_t vts = 0, hts = 0, a60 = 0, a50 = 0, e_hi = 0, e_lo = 0, g = 0, luma = 0, frames = 0, expo, expo_us;
+    uint8_t a00 = 0;
+    int ok = cam_rd16(c, 0x380E, &vts) == 0 && cam_rd16(c, 0x380C, &hts) == 0 && cam_rd16(c, 0x3A02, &a60) == 0 &&
+             cam_rd16(c, 0x3A14, &a50) == 0 && c->env.cam_rd(c->env.ctx, 0x3A00, &a00) == 0 && cam_rd16(c, 0x3500, &e_hi) == 0 &&
+             cam_rd16(c, 0x3502, &e_lo) == 0 && cam_rd16(c, 0x350A, &g) == 0;
+    if (!ok) {
+        say(c, "cam err read");
+        return;
+    }
+    expo = ((e_hi & 0x0F00u) << 8) | ((e_hi & 0xFFu) << 8) | ((e_lo >> 8) & 0xFFu);   /* 0x3500[3:0] 0x3501 0x3502: 1/16 line */
+    expo_us = (uint32_t)(((uint64_t)expo * DPV_CAM_LINE_NS) / 16000u);
+    if (c->env.cam_stats) c->env.cam_stats(c->env.ctx, &luma, &frames);
+    snprintf(out, sizeof(out),
+             "cam%s%s vts=%lu hts=%lu frame_us=%lu aec60=0x%04lx/%lu aec50=0x%04lx/%lu aec_max_us=%lu night=%d expo=0x%05lx/%lu/%lu "
+             "gain_x16=%lu luma=%lu frames=%lu changed=0x%x",
+             what[0] ? " " : "", what, (unsigned long)vts, (unsigned long)hts,
+             (unsigned long)(((uint64_t)vts * DPV_CAM_LINE_NS) / 1000u), (unsigned long)a60, (unsigned long)(a60 / 16u),
+             (unsigned long)a50, (unsigned long)(a50 / 16u), (unsigned long)(((uint64_t)a60 * DPV_CAM_LINE_NS) / 16000u),
+             (a00 >> 2) & 1, (unsigned long)expo, (unsigned long)(expo / 16u), (unsigned long)expo_us, (unsigned long)(g & 0x3FFu),
+             (unsigned long)luma, (unsigned long)frames, c->cam_changed);
+    say(c, out);
+}
+
+void dpv_console_poll(dpv_console_t *c)
+{
+    if (c->cam_report && (int32_t)(now(c) - c->cam_report_ms) >= 0) {
+        c->cam_report = 0;
+        if (c->env.cam_rd) cam_state(c, "settled");
+    }
+}
+
+static void cam_due(dpv_console_t *c)
+{
+    c->cam_report = 1;
+    c->cam_report_ms = now(c) + DPV_CAM_SETTLE_MS;
+}
+
+static int cam_save(dpv_console_t *c)
+{
+    int i;
+    if (c->cam_saved) return 0;
+    for (i = 0; i < 7; ++i)
+        if (c->env.cam_rd(c->env.ctx, k_cam_regs[i], &c->cam_boot[i]) != 0) return -1;
+    c->cam_saved = 1;
+    return 0;
+}
+
+static int cam_restore(dpv_console_t *c)
+{
+    int i, rc = 0;
+    if (!c->cam_saved) return 0;
+    for (i = 0; i < 7; ++i) rc |= c->env.cam_wr(c->env.ctx, k_cam_regs[i], c->cam_boot[i]);
+    if (rc == 0) c->cam_changed = 0;
+    return rc ? -1 : 0;
+}
+
+static void cmd_cam(dpv_console_t *c, char *tok[], int n)
+{
+    uint32_t v = 0, vts = 0, back = 0, back2 = 0;
+    uint8_t a00 = 0, b = 0;
+    int bad = 0;
+    if (!c->env.cam_rd || !c->env.cam_wr) {
+        say(c, "cam unavailable");
+        return;
+    }
+    if (n == 1) {
+        cam_state(c, "");
+        if (!c->cam_saved && !c->cam_report_ms) cam_due(c);   /* the first one (boot): again once frames have come */
+        return;
+    }
+    if (n == 2 && strcmp(tok[1], "restore") == 0) {
+        say(c, cam_restore(c) == 0 ? "cam restored" : "cam err restore");
+        cam_state(c, "restore");
+        cam_due(c);
+        return;
+    }
+    if (n != 3 || parse_u32(tok[2], 0, &v) != 0) {
+        say(c, "cam err usage");
+        return;
+    }
+    if (cam_save(c) != 0 || cam_rd16(c, 0x380E, &vts) != 0) {
+        say(c, "cam err read");
+        return;
+    }
+    if (strcmp(tok[1], "vts") == 0) {
+        if (v < 984u || v > 1968u) {
+            say(c, "cam err range vts 984..1968");
+            return;
+        }
+        bad = cam_wr16(c, 0x380E, v) != 0 || cam_rd16(c, 0x380E, &back) != 0 || back != v;
+        if (!bad) c->cam_changed |= 1u;
+    } else if (strcmp(tok[1], "aec") == 0) {
+        if (v < 4u || v + 4u > vts) {
+            say(c, "cam err range aec 4..vts-4");
+            return;
+        }
+        bad = cam_wr16(c, 0x3A02, v * 16u) != 0 || cam_wr16(c, 0x3A14, v * 16u) != 0 || cam_rd16(c, 0x3A02, &back) != 0 ||
+              cam_rd16(c, 0x3A14, &back2) != 0 || back != v * 16u || back2 != v * 16u;
+        if (!bad) c->cam_changed |= 2u;
+    } else if (strcmp(tok[1], "night") == 0) {
+        if (v > 1u || c->env.cam_rd(c->env.ctx, 0x3A00, &a00) != 0) {
+            say(c, "cam err usage");
+            return;
+        }
+        a00 = (uint8_t)(v ? (a00 | 0x04u) : (a00 & ~0x04u));
+        bad = c->env.cam_wr(c->env.ctx, 0x3A00, a00) != 0 || c->env.cam_rd(c->env.ctx, 0x3A00, &b) != 0 || b != a00;
+        if (!bad) c->cam_changed |= 4u;
+    } else {
+        say(c, "cam err usage");
+        return;
+    }
+    if (bad) {   /* the sensor did not take it: back to the boot values at once */
+        (void)cam_restore(c);
+        say(c, "cam err readback: restored");
+        cam_state(c, "restore");
+        cam_due(c);
+        return;
+    }
+    cam_state(c, tok[1]);
+    cam_due(c);
+}
+
 void dpv_console_line(dpv_console_t *c, const char *line)
 {
     char buf[DPV_CON_LINE_MAX + 1];
@@ -280,11 +421,13 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         }
     } else if (strcmp(tok[0], "fclk") == 0) {
         cmd_fclk(c, tok, n);
+    } else if (strcmp(tok[0], "cam") == 0) {
+        cmd_cam(c, tok, n);
     } else if (strcmp(tok[0], "run") == 0) {
         say(c, c->env.run && c->env.run(c->env.ctx) == 0 ? "run ok" : "run err");
     } else if (strcmp(tok[0], "help") == 0) {
         say(c, "commands: run | fclk [bench|arm|set <src> <div> [spi_hz]|restore] | fl <off> <hex> <crc32> | fsum | "
-               "fstill <feeds> <max> <6 x f32 hex> | frun <s>");
+               "fstill <feeds> <max> <6 x f32 hex> | frun <s> | cam [vts <l>|aec <l>|night <0|1>|restore]");
     } else {
         say(c, "err unknown command");
     }

@@ -1,5 +1,6 @@
 /* L0 probe: see dpv_l0_probe.h. Pure parts first (host-tested), device parts only in DPV_L0_PROBE=1 builds. */
 #include "dpv_l0_probe.h"
+#include "dpv_mark.h"
 
 #include <string.h>
 
@@ -72,12 +73,12 @@ static void feed(void)
 
 void dpv_l0_boot_check(void)
 {
-    uint32_t mark = 0;
-    hx_drv_swreg_aon_get_appused1(&mark);
+    int src = DPV_MARK_SRC_NONE;
+    const uint32_t mark = dpv_mark_get(&src);
     s_hung_last_boot = (mark == L0_MARK_SRAM);
     s_boot_mark = mark;
-    xprintf("l0 begin fw=%d.%d.%d n=%lu frames=%lu\r\n", DPV_FW_MAJOR, DPV_FW_MINOR, DPV_FW_PATCH, (unsigned long)DPV_L0_N_INVOKE,
-            (unsigned long)DPV_L0_N_FRAMES);
+    xprintf("l0 begin fw=%d.%d.%d n=%lu frames=%lu mark=0x%08lx mark_src=%s\r\n", DPV_FW_MAJOR, DPV_FW_MINOR, DPV_FW_PATCH,
+            (unsigned long)DPV_L0_N_INVOKE, (unsigned long)DPV_L0_N_FRAMES, (unsigned long)mark, dpv_mark_src_name(src));
 }
 
 static void print_stats(const char *what, const dpv_l0_stats_t *st, uint32_t fail)
@@ -128,7 +129,7 @@ void dpv_l0_sram_model(dpv_net_t *net, uint32_t flash_addr, uint32_t bytes, uint
     int rc;
     char what[80];
     if (s_hung_last_boot) {   /* the previous boot reset during this run: not again (no reset loop) */
-        hx_drv_swreg_aon_set_appused1(0u);
+        dpv_mark_set(0u);
         xprintf("l0 model=detector src=sram status=hung_last_boot reason=watchdog_during_sram_run\r\n");
         return;
     }
@@ -143,7 +144,7 @@ void dpv_l0_sram_model(dpv_net_t *net, uint32_t flash_addr, uint32_t bytes, uint
         return;
     }
     feed();
-    hx_drv_swreg_aon_set_appused1(L0_MARK_SRAM);
+    dpv_mark_set(L0_MARK_SRAM);
     rc = dpv_tflm_load(DPV_MODEL_DET, DPV_L0_SRAM2_ADDR, pers, pers_bytes, net);
     if (rc != DPV_TFLM_OK) {
         xprintf("l0 model=detector src=sram status=load_failed reason=rc_%d\r\n", rc);
@@ -152,7 +153,7 @@ void dpv_l0_sram_model(dpv_net_t *net, uint32_t flash_addr, uint32_t bytes, uint
         xsprintf(what, "l0 model=detector src=sram addr=0x%08lx bytes=%lu", (unsigned long)DPV_L0_SRAM2_ADDR, (unsigned long)bytes);
         print_stats(what, &st, fail);
     }
-    hx_drv_swreg_aon_set_appused1(0x44505652u);   /* DPV_MARK_RUN (dpv_main.c) */
+    dpv_mark_set(0x44505652u);   /* DPV_MARK_RUN (dpv_main.c) */
     rc = dpv_tflm_load(DPV_MODEL_DET, flash_addr, pers, pers_bytes, net);   /* the pipeline runs the detector from flash */
     xprintf("l0 model=detector src=flash reload rc=%d\r\n", rc);
 }
@@ -182,7 +183,7 @@ static uint32_t s_cand_mask;   /* runs not to do again (see above) */
 
 static void cand_mark(uint32_t run_plus_one)
 {
-    hx_drv_swreg_aon_set_appused1(L0_CAND_TAG | (run_plus_one << L0_CAND_RUN_SHIFT) | s_cand_mask);
+    dpv_mark_set(L0_CAND_TAG | (run_plus_one << L0_CAND_RUN_SHIFT) | s_cand_mask);
 }
 
 static int part_ok(const dpv_l0_part_t *p, const char **why)
@@ -473,7 +474,7 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
         rc = dpv_tflm_load(slot[k], DPV_XIP_BASE + DPV_MODEL_INFO[slot[k]].flash_off, pers[k], pers_bytes[k], &nets[slot[k]]);
         xprintf("l0 cand reload slot=%d rc=%d\r\n", slot[k], rc);
     }
-    hx_drv_swreg_aon_set_appused1(0x44505652u);   /* DPV_MARK_RUN (dpv_main.c): the stage ended */
+    dpv_mark_set(0x44505652u);   /* DPV_MARK_RUN (dpv_main.c): the stage ended */
     xprintf("l0 cand end\r\n");
 }
 #endif

@@ -64,7 +64,7 @@ int dpv_cam_jpeg(uint32_t src_addr, int w, int h, int q, uint8_t *out, uint32_t 
  * at another address, Y plane only (HW5x5 YUV400) when y_only; dpv_cam_dp_setup(0) puts the normal datapath back. */
 int dpv_cam_dp_setup_at(uint32_t wdma3_addr, int y_only);
 #endif
-#if (defined(DPV_L0_PROBE) && DPV_L0_PROBE) || (defined(DPV_FAST_FRAME) && DPV_FAST_FRAME)
+#if (defined(DPV_L0_PROBE) && DPV_L0_PROBE) || (defined(DPV_FAST_FRAME) && DPV_FAST_FRAME) || (defined(DPV_CONSOLE) && DPV_CONSOLE)
 /* sensor register access over I2C (L0 probe; the 32 fps settings of the DPV_FAST_FRAME build) */
 int dpv_cam_reg_read(uint16_t addr, uint8_t *val);
 int dpv_cam_reg_write(uint16_t addr, uint8_t val);

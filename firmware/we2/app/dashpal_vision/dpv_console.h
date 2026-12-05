@@ -23,6 +23,15 @@
  *                            off, gaze on every frame; the injected frame replaces the next camera frames, <feeds> of them,
  *                            up to <max> while no face is found; then the result lines (inj ...) and the settings back
  *   frun <seconds>           the injected frame replaces every camera frame for that long (0 stops): timing runs
+ *   cam                      sensor state: "cam vts= hts= aec60=<raw>/<lines> aec50= night= expo=<raw>/<lines>/<us> gain=<x16>
+ *                            luma= frames= changed=" (OV5647: exposure and the AEC maxima in 1/16 line, the Linux ov5647
+ *                            driver's unit; line time DPV_CAM_LINE_NS, measured; luma = the last frame's scene mean)
+ *   cam vts <lines>          one change: frame length (984..1968; 984 = 32 fps, 1968 = the boot value, 16 fps)
+ *   cam aec <lines>          one change: AEC maximum exposure, 60 and 50 Hz, in lines (4..vts-4; written x16)
+ *   cam night <0|1>          one change: AEC night mode (0x3A00 bit 2, frame extension)
+ *   cam restore              the values the board booted with
+ *                            Every change reads the registers back and prints the state line; a readback that differs
+ *                            restores the boot values at once. Nothing is kept: a reset boots the good configuration.
  */
 #ifndef DPV_CONSOLE_H
 #define DPV_CONSOLE_H
@@ -35,6 +44,8 @@ extern "C" {
 
 #define DPV_CON_LINE_MAX 2200u
 #define DPV_CON_ARM_MS 10000u
+#define DPV_CAM_SETTLE_MS 3000u
+#define DPV_CAM_LINE_NS 31749u   /* OV5647 line time at the boot HTS: 62482 us / 1968 lines = 31241 us / 984 (L0 probe) */
 
 typedef struct {
     void *ctx;
@@ -52,6 +63,10 @@ typedef struct {
     /* injection */
     void (*still_begin)(void *ctx, const float lens[6]);
     void (*still_end)(void *ctx, int frames, int face_at);   /* prints the result and restores the settings */
+    /* camera sensor (NULL: "cam unavailable") */
+    int (*cam_rd)(void *ctx, uint16_t reg, uint8_t *v);   /* 0 on success */
+    int (*cam_wr)(void *ctx, uint16_t reg, uint8_t v);
+    void (*cam_stats)(void *ctx, uint32_t *luma, uint32_t *frames);
 } dpv_console_env_t;
 
 typedef struct {
@@ -67,12 +82,19 @@ typedef struct {
     int still_feeds, still_max, still_n, still_face_at;
     uint32_t run_until_ms;
     uint32_t loads_ok, loads_bad;
+    /* camera switches */
+    uint8_t cam_saved, cam_changed;   /* changed: bit 0 vts, 1 aec, 2 night */
+    uint8_t cam_boot[7];              /* 0x380E/F, 0x3A02/03, 0x3A14/15, 0x3A00 as booted */
+    uint8_t cam_report;               /* a "cam settled" line is due at cam_report_ms (frames under the new setting) */
+    uint32_t cam_report_ms;
 } dpv_console_t;
 
 void dpv_console_init(dpv_console_t *c, const dpv_console_env_t *env);
 /* feed received bytes (main loop, from the receive ring); complete lines run at once */
 void dpv_console_feed(dpv_console_t *c, const uint8_t *p, uint32_t n);
 void dpv_console_line(dpv_console_t *c, const char *line);
+/* main loop: prints the "cam settled" state line DPV_CAM_SETTLE_MS after boot and after every camera switch */
+void dpv_console_poll(dpv_console_t *c);
 /* 1 when the next camera frame must be replaced by the injected one */
 int dpv_console_inject(dpv_console_t *c);
 /* after a frame that was injected: face = the frame had DP_FF_FACE */

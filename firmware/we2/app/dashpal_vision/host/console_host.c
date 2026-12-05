@@ -5,6 +5,7 @@
  *   !frame <face 0|1>   one camera frame: when the console injects, it counts as an injected frame
  *   !advance <ms>       the clock moves on
  *   !hash <0|1>         what the landmark model's re-hash reports after a clock change
+ *   !camlock <reg hex>  the stub sensor ignores writes to that register (a readback that differs)
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,26 @@ static uint8_t Y[640 * 480];
 static uint32_t T_MS = 1000;
 static int HASH_OK = 1;
 static uint32_t SRC = 1, DIV = 0;
+static uint8_t REG[0x10000];   /* stub OV5647: the boot values the board printed */
+static int LOCK = -1;
+static int cam_rd(void *ctx, uint16_t r, uint8_t *v)
+{
+    (void)ctx;
+    *v = REG[r];
+    return 0;
+}
+static int cam_wr(void *ctx, uint16_t r, uint8_t v)
+{
+    (void)ctx;
+    if ((int)r != LOCK) REG[r] = v;
+    return 0;
+}
+static void cam_stats(void *ctx, uint32_t *luma, uint32_t *frames)
+{
+    (void)ctx;
+    *luma = 77u;
+    *frames = 100u;
+}
 
 static void pr(void *ctx, const char *s)
 {
@@ -101,6 +122,12 @@ int main(void)
     e.run = run;
     e.still_begin = sbegin;
     e.still_end = send_;
+    e.cam_rd = cam_rd;
+    e.cam_wr = cam_wr;
+    e.cam_stats = cam_stats;
+    REG[0x380C] = 0x0A; REG[0x380D] = 0x8C; REG[0x380E] = 0x07; REG[0x380F] = 0xB0;
+    REG[0x3A02] = 0x3D; REG[0x3A03] = 0x80; REG[0x3A14] = 0x0E; REG[0x3A15] = 0x40; REG[0x3A00] = 0x78;
+    REG[0x3500] = 0x00; REG[0x3501] = 0x3D; REG[0x3502] = 0x80; REG[0x350A] = 0x00; REG[0x350B] = 0x20;
     dpv_console_init(&c, &e);
     while (fgets(line, sizeof(line), stdin)) {
         if (line[0] == '!') {
@@ -116,7 +143,10 @@ int main(void)
                 T_MS += (uint32_t)v;
             } else if (sscanf(line, "!hash %d", &v) == 1) {
                 HASH_OK = v;
+            } else if (sscanf(line, "!camlock %x", &v) == 1) {
+                LOCK = v;
             }
+            dpv_console_poll(&c);
             fflush(stdout);
             continue;
         }

@@ -238,6 +238,25 @@ def test_stall_watchdog_restarts_the_camera_then_lets_the_chip_reset():
     assert s.state()["camera_restarts"] == before
 
 
+def test_a_camera_that_never_gave_a_frame_does_not_reboot_the_chip():
+    """No frame since boot (a sensor or datapath setting the camera does not take): restarts, then the camera is reported
+    failed in HEALTH and retried slowly, but the hardware watchdog stays fed, so the chip does not reboot in a loop."""
+    s = Sim()
+    s.start()
+    s.take()
+    feeds, pk = [], []
+    for _ in range(300):                    # 30 s
+        s.advance(100)
+        feeds.append(s.poll())
+        pk += s.take()
+    assert all(f == 1 for f in feeds)
+    assert s.state()["camera_restarts"] == 3 + 2    # 3 at 1 s, then every 10 s
+    hs = [m for t, _, m in pk if t == L.T_HEALTH]
+    assert hs[-1].err_flags & ERR["CAM_INIT"]
+    logs = [m.text for t, _, m in pk if t == L.T_LOG]
+    assert any((x if isinstance(x, str) else x.decode()).startswith("camera gave no frame since boot") for x in logs)
+
+
 def test_frames_without_models_still_produce_frame_messages():
     """With no usable models (they are flashed separately), every camera frame still gives a FRAME (face not found,
     every float NaN), so the XIAO sees a live camera, and HEALTH reports the model error."""
