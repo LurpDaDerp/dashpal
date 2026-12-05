@@ -12,6 +12,7 @@ compiler, the mbedTLS tree or the cryptography package."""
 from __future__ import annotations
 
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -35,6 +36,9 @@ _BUILT: list[Path] = []
 
 def build() -> Path:
     if _BUILT:
+        return _BUILT[0]
+    if os.environ.get("BLE_GATT_HOST_BIN"):   # another build of the harness (e.g. over an older ble_gatt.c: before/after a fix)
+        _BUILT.append(Path(os.environ["BLE_GATT_HOST_BIN"]))
         return _BUILT[0]
     if not shutil.which("bash") or not (shutil.which("cc") or shutil.which("gcc")):
         raise unittest.SkipTest("no bash or C compiler")
@@ -398,3 +402,346 @@ class Glue(Base):
         h = self.host()
         out = h.setup(1, phone(16, False))
         self.assertTrue(any(x.startswith("NVS set 0 lock=1") for x in out))
+
+
+# ---- the stuck-state candidates (build_orch/map/ble-app.md) ---------------------------------------------------------
+
+def bad_frames(h: Host, c: int, n: int) -> None:
+    """n RX writes that do not open (the 32nd bad frame ends the link: the host task decides it)"""
+    h.send(*[f"RX {c} {(bytes([i]) * 30).hex()}" for i in range(n)])
+
+
+class StuckStates(Base):
+    """One test (or more) per candidate.  Verdicts: 1 STUCK (fixed), 2 PRODUCT DECISION (pinned), 3 STUCK (fixed),
+    4 PRODUCT DECISION (Glue.test_start_failures_leave_bluetooth_off), 5 STUCK (fixed), 6 PRODUCT DECISION (pinned),
+    7 NOT STUCK (bounded at 10 min), 8 STUCK (fixed: the disconnect race, a full queue, a failed NVS write),
+    9 NOT STUCK (Glue.test_unauthenticated_link_ends_after_5_s), 10 NOT STUCK (latency; Glue.test_save_records_writes_under_the_lock)."""
+
+    # 1: a terminate that fails is never retried
+    def test_c1_a_failed_terminate_is_retried(self):
+        h = self.host(phones=[phone(20)])
+        h.send("C 1", "R", "TERMFAIL 1 524")                      # an HCI error (0x20c): nothing sent, no DISCONNECT will come
+        self.assertEqual(term_calls(h.send("T 6000", "R"), 1), [HCI_CMD_DISALLOWED])
+        out = h.send("T 9000")
+        self.assertIn(0, term_calls(out, 1))
+        self.assertIn("DISC 1 216", out)
+        _, fk = h.stat()
+        self.assertEqual((fk["conns"], fk["glue_conns"]), ([], 0))
+
+    def test_c1_two_stuck_strangers_do_not_end_advertising(self):
+        h = self.host(phones=[phone(21)])
+        h.send("C 1", "R", "C 2", "R", "TERMFAIL 2 524", "T 6000", "R")
+        h.send("T 10000")
+        _, fk = h.stat()
+        self.assertEqual(fk["conns"], [])
+        self.assertAdvertising(h)
+
+    def test_c1_a_terminate_in_progress_is_not_repeated_often(self):
+        h = self.host(phones=[phone(22)])
+        h.send("C 1", "R", "TERMDELAY 7000")                       # the phone is gone: the controller waits it out
+        out = h.send("T 6000", "R") + h.send("T 13100")
+        calls = term_calls(out, 1)
+        self.assertEqual(calls[0], 0)
+        self.assertTrue(set(calls[1:]) <= {BLE_HS_EALREADY} and len(calls) <= 5, calls)
+        self.assertIn("DISC 1 216", out)
+
+    def test_c1_a_terminate_dropped_by_a_full_queue(self):
+        a = phone(23)
+        h = self.host(phones=[a])
+        h.up(1, a)
+        h.send("STALL 1", "QFILL")
+        bad_frames(h, 1, 32)
+        out = h.send("STALL 0", "T +3000")
+        self.assertIn(0, term_calls(out, 1))
+        _, fk = h.stat()
+        self.assertEqual(fk["conns"], [])
+
+    def test_c1_a_terminate_for_an_old_handle_spares_the_new_link(self):
+        a = phone(24)
+        h = self.host(phones=[a])
+        h.up(1, a)
+        h.send("STALL 1")
+        bad_frames(h, 1, 32)                                       # terminate decided, not yet sent
+        h.send("D 1 213", "C 1")                                   # gone; a new phone gets the same handle
+        out = h.send("STALL 0", "R", "T +1000")
+        self.assertEqual(term_calls(out, 1), [])
+        _, fk = h.stat()
+        self.assertEqual(fk["conns"], [1])
+
+    # 2: the pairing window with two links up (product decision: pinned as it is)
+    def test_c2_two_links_block_pairing_pinned(self):
+        a, b = phone(25), phone(26)
+        h = self.host(phones=[a, b])
+        h.up(1, a)
+        h.up(2, b)
+        h.send("PRESS5", "T +200")
+        st, fk = h.stat()
+        self.assertEqual((st["window_open"], st["adv"], fk["adv"]), (1, "00f2", 0))   # open, and nobody can see it
+        self.assertIn("CONN 3 refused", " ".join(h.send("C 3")))
+        h.rx(1, ADD_PHONE)                                         # COMMAND 3 from a phone: the same
+        self.assertEqual(h.stat()[1]["adv"], 0)
+
+    # 3: on_sync without an identity address
+    def test_c3_a_failed_sync_is_retried(self):
+        h = self.host("--no-sync")
+        h.send("ADDRFAIL 1", "SYNC", "T +1500")
+        st, fk = h.stat()
+        self.assertEqual(st["state"], "running")
+        self.assertEqual(fk["adv"], 1)
+
+    def test_c3_after_a_host_reset(self):
+        h = self.host()
+        h.send("ADDRFAIL 2", "RESET 12", "T +3000")
+        self.assertAdvertising(h, "00f0")
+
+    # 5: the pairing worker
+    def test_c5_worker_without_memory_comes_back(self):
+        h = self.host("--callocfail", "1")
+        self.assertIn("TASK ble_auth deleted", h.boot)
+        h.send("C 1", "MTU 1 247", "R")
+        self.assertEqual(h.pair(1, phone(27, False)), "R_NOT_NOW")
+        h.send("D 1 213", "T +11000")
+        _, fk = h.stat()
+        self.assertEqual((fk["worker_task"], fk["worker_ok"]), (1, 1))
+        h.send("C 2", "MTU 2 247", "R")
+        self.assertEqual(h.pair(2, phone(28, False)), "R_OK")
+
+    def test_c5_worker_not_created_comes_back(self):
+        h = self.host("--taskfail", "ble_auth:1")
+        self.assertIn("TASK ble_auth failed", h.boot)
+        h.send("T +11000")
+        h.send("C 1", "MTU 1 247", "R")
+        self.assertEqual(h.pair(1, phone(29, False)), "R_OK")
+
+    # 6: the last phone forgets itself after the boot window (product decision: pinned as it is)
+    def test_c6_last_phone_forgets_itself_pinned(self):
+        a = phone(30)
+        h = self.host(phones=[a])
+        h.send("T 700000")
+        h.up(1, a)
+        h.rx(1, FORGET)
+        h.send("T +2000")
+        st, fk = h.stat()
+        self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (0, 0, "0001"))   # 0 phones, nobody can pair
+
+    # 7: NVS fails at the commit
+    def test_c7_store_failure_holds_at_most_10_minutes(self):
+        h = self.host()
+        a = phone(31, False)
+        h.setup(1, a, commit=False)
+        out = h.send("NVSFAIL commit -1") + h.rx(1, DONE)
+        self.assertIn({"op": 8, "code": 8, "bond_count": 0}, [f for n, f in h.tx(out, 1) if n == "SETUP_RESULT"])
+        st, _ = h.stat()
+        self.assertEqual(st["hold"]["live"], 1)
+        out = h.send("T +600500")
+        self.assertIn("LOG W setup undone (10 minutes passed)", out)
+        st, _ = h.stat()
+        self.assertEqual((st["hold"]["live"], st["phones"]), (0, 0))
+
+    # 8: a forget that is lost
+    def _two(self):
+        a, b = phone(32), phone(33)
+        h = self.host(phones=[a, b])
+        h.up(1, a)
+        return h, a, b
+
+    def _records(self) -> int:
+        return self.nvs.read_bytes()[1] if self.nvs.exists() else 0
+
+    def test_c8_forget_then_disconnect_before_the_link_task_runs(self):
+        h, a, b = self._two()
+        h.rx(1, FORGET, run=False)
+        h.send("D 1 213", "R")
+        self.assertEqual(self._records(), 1)
+        h.close()
+        h2 = self.host()
+        h2.send("C 1", "MTU 1 247", "R")
+        self.assertEqual(h2.session(1, a), "R_UNKNOWN_PHONE")
+
+    def test_c8_forget_with_a_full_queue(self):
+        h, a, b = self._two()
+        h.send("STALL 1", "QFILL")
+        h.rx(1, FORGET, run=False)
+        out = h.send("STALL 0", "R", "T +500")
+        self.assertEqual(self._records(), 1)
+        self.assertIn(0, term_calls(out, 1))
+
+    def test_c8_forget_with_a_failed_nvs_write(self):
+        h, a, b = self._two()
+        h.send("NVSFAIL commit 1")
+        h.rx(1, FORGET)
+        self.assertEqual(self._records(), 2)                        # not stored yet
+        h.send("T +6000")
+        self.assertEqual(self._records(), 1)                        # stored on a retry
+
+    # the global controls (button, console, stop) dropped by a full queue
+    def test_controls_survive_a_full_queue(self):
+        a = phone(34)
+        h = self.host(phones=[a])
+        h.send("T 700000")
+        h.send("STALL 1", "QFILL", "PRESS5", "STALL 0", "T +200")
+        self.assertEqual(h.stat()[0]["window_open"], 1)
+        h.up(1, a)
+        h.send("STALL 1", "QFILL", "PRESS10", "STALL 0", "T +200")
+        st, _ = h.stat()
+        self.assertEqual((st["phones"], st["window_open"]), (0, 1))
+        self.assertFalse(self.nvs.exists())
+
+    def test_stop_with_a_full_queue(self):
+        h = self.host()
+        out = h.send("QFILL", "STOP")
+        self.assertIn("STOPPED stopped", out)
+
+    # observability
+    def test_status_reports_what_the_radio_does(self):
+        a, b = phone(35), phone(36)
+        h = self.host(phones=[a, b])
+        st, _ = h.stat()
+        self.assertEqual((st["synced"], st["adv_active"], st["worker_ok"], st["nvs_fail"]), (1, 1, 1, 0))
+        h.up(1, a)
+        h.up(2, b)
+        st, _ = h.stat()
+        self.assertEqual((st["adv"], st["adv_active"]), ("0001", 0))   # adv: what it would advertise; adv_active: whether it does
+        h.send("NVSFAIL commit 1")
+        h.rx(1, FORGET)
+        st, _ = h.stat()
+        self.assertEqual(st["nvs_fail"], 1)
+        h.send("RESET 12 nosync")
+        st, _ = h.stat()
+        self.assertEqual((st["synced"], st["adv_active"]), (0, 0))
+
+
+class Fuzz(Base):
+    """random event sequences; after each step and a 2.5 s settle: no deadlock, the glue's links are the controller's,
+    advertising runs whenever the host is synced and a connection is free, and no stranger stays connected past its
+    deadline (30 s in an open window), the settle and a slow controller's disconnect"""
+
+    def run_seed(self, seed: int, steps: int = 150) -> None:
+        r = random.Random(seed)
+        h = self.host(phones=[phone(40)])
+        since: dict[int, int] = {}
+        ops = ["C", "C", "C", "D", "T", "T", "TERMFAIL", "ADVFAIL", "RESET", "NTFFAIL", "MBUF", "PRESS5", "QFILL", "NVS", "ADDR",
+               "TERMDELAY"]
+        for i in range(steps):
+            op = r.choice(ops)
+            hh = r.randint(1, 4)
+            cmd = {"C": [f"C {hh}"], "D": [f"D {hh} {r.choice(REASONS):x}"], "T": [f"T +{r.randint(10, 6000)}"],
+                   "TERMFAIL": [f"TERMFAIL {r.randint(1, 3)} {r.choice([524, 6, 30])}"], "ADVFAIL": [f"ADVFAIL {r.randint(1, 3)} 6"],
+                   "RESET": ["RESET 12"], "NTFFAIL": [f"NTFFAIL {hh} 2"], "MBUF": [f"MBUF {r.choice([0, -1])}"], "PRESS5": ["PRESS5"],
+                   "QFILL": ["QFILL"], "NVS": ["NVSFAIL commit 1"], "ADDR": ["ADDRFAIL 1", "RESET 12"],
+                   "TERMDELAY": [f"TERMDELAY {r.choice([0, 0, 2000, 8000])}"]}[op]
+            out = h.send(*cmd, "R", "T +2500", "MBUF -1")
+            st, fk = h.stat()
+            now = fk["now_ms"]
+            for ln in out:
+                p = ln.split()
+                if p[0] == "CONN" and len(p) == 2:
+                    since[int(p[1])] = now
+                if p[0] == "DISC":
+                    since.pop(int(p[1]), None)
+            ctx = (seed, i, cmd, fk)
+            self.assertEqual(fk["glue_conns"], len(fk["conns"]), ctx)
+            self.assertEqual(sorted(since), sorted(fk["conns"]), ctx)
+            if fk["synced"] and len(fk["conns"]) < 2:
+                self.assertEqual(fk["adv"], 1, ctx)
+            for t in since.values():
+                self.assertLess(now - t, 31000 + 2600 + 8000 + 2100, ctx)
+
+    def test_fuzz(self):
+        for seed in range(6):
+            with self.subTest(seed=seed):
+                self.run_seed(seed)
+
+
+def state_frame(boot: int = 0x9E3779B9) -> bytes:
+    return frame("STATE", flags=0x05, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=boot, ack_seq=0)
+
+
+def ntf_times(lines: list[str], c: int) -> list[int]:
+    """the clock (ms, from the CLOCK lines the caller interleaves) of each TX notification to c"""
+    t, out = 0, []
+    for ln in lines:
+        if ln.startswith("CLOCK "):
+            t = int(ln.split()[1])
+        elif ln.startswith(f"NTF {c} tx"):
+            out.append(t)
+    return out
+
+
+class AppQuestions(Base):
+    """the phone app's questions (coordinator, M4): what a session guarantees, the unauthenticated deadline, a silent phone"""
+
+    def _clocked(self, h: Host, cmds: list[str]) -> list[str]:
+        out = []
+        for c in cmds:
+            o = h.send(c, "STAT")
+            now = json.loads([x for x in o if x.startswith("FAKE ")][0][5:])["now_ms"]
+            out += [x for x in o if not x.startswith(("STAT ", "FAKE "))] + [f"CLOCK {now}"]
+        return out
+
+    def test_hello_is_answered_at_once(self):
+        a = phone(50)
+        h = self.host(phones=[a])
+        h.send("C 1", "MTU 1 247", "R")
+        self.assertEqual(h.session(1, a), "R_OK")
+        out = h.rx(1, HELLO)                                       # one ble_link turn, no clock movement
+        self.assertEqual([n for n, f in h.tx(out, 1)][:2], ["HELLO", "STATUS"])
+
+    def test_status_every_2_s_while_the_phone_sends_state(self):
+        a = phone(51)
+        h = self.host(phones=[a])
+        h.up(1, a)
+        cmds = []
+        for _ in range(20):                                         # STATE every 1 s for 20 s, the clock in 100 ms steps
+            cmds += [f"RX {1} {a.sealer.seal(state_frame()).hex()}"] + ["T +100"] * 10
+        t = ntf_times(self._clocked(h, cmds), 1)
+        gaps = [b - x for x, b in zip(t, t[1:])]
+        self.assertLessEqual(max(gaps), 2100, gaps)                 # STATUS every BLE_STATUS_PERIOD_MS (2 s) while STATE is fresh
+
+    def test_a_quiet_session_has_no_heartbeat(self):
+        a = phone(52)
+        h = self.host(phones=[a])
+        h.up(1, a)
+        h.rx(1, state_frame())
+        t0 = h.stat()[1]["now_ms"]
+        t = ntf_times(self._clocked(h, ["T +500"] * 120), 1)        # no STATE for 60 s
+        t = [x for x in t if x >= t0]
+        self.assertGreaterEqual(len(t), 3, t)                       # STATUS every 2 s while the STATE is fresh ...
+        self.assertLessEqual(max(t), t0 + 10500, t)                 # ... and nothing once it is 10 s old
+
+    def test_c11_silent_authenticated_links_hold_both_slots_pinned(self):
+        """candidate 11 (new, STUCK, app-observable fix proposed, not made): two authenticated phones that go silent keep
+        both connections while the radio link lives: advertising stays off, no third phone can connect"""
+        a, b = phone(53), phone(54)
+        h = self.host(phones=[a, b])
+        h.up(1, a)
+        h.up(2, b)
+        h.send("T +3600000")
+        st, fk = h.stat()
+        self.assertEqual((sorted(fk["conns"]), fk["adv"]), ([1, 2], 0))
+        self.assertIn("CONN 3 refused", " ".join(h.send("C 3")))
+
+    def test_the_deadline_counts_from_the_connect_event(self):
+        """5 s from BLE_GAP_EVENT_CONNECT (no encryption, a subscribe changes nothing); a SESSION_REQ accepted before it
+        moves it to 10 s from the connect"""
+        a = phone(55)
+        h = self.host(phones=[a])
+        h.send("T 700000", "C 1", "MTU 1 247", "SUB 1 1", "T +4900")
+        req, np = a.session_req(MAC, h.info(1)["nc"])
+        h.aw(1, req)
+        resp = h.ar(1)
+        h.send("T +4900")                                          # 9.8 s after the connect
+        fin, keys = a.session_fin(MAC, np, resp)
+        h.aw(1, fin)
+        self.assertEqual(dp.R3_NAME[h.ar(1)[2]], "R_OK")
+        h.send("R")
+        params = [x for x in h.lines if x.startswith("PARAMS 1")]
+        self.assertEqual(len(params), 1)                           # the parameter request comes only with the first session
+
+    def test_no_parameter_request_before_the_session(self):
+        a = phone(56)
+        h = self.host(phones=[a])
+        h.send("C 1", "MTU 1 247", "T +4000")
+        self.assertFalse([x for x in h.lines if x.startswith("PARAMS")])
+        out = h.send("T +1100")
+        self.assertIn("DISC 1 216", out)

@@ -219,9 +219,9 @@ class Console(unittest.TestCase):
         self.assertLess(unpair.index("alerts_play_system(SOUND_SYSTEM);"), unpair.index("ble_gatt_unpair_all();"))
         self.assertIn("ble_gatt_selftest_json(js, sizeof js);", ser)
         src = read("ble_gatt.c")
-        self.assertIn("post(M_OPEN_WINDOW, 0, BLE_WSRC_BUTTON);", function_body(src, "void ble_gatt_open_window("))   # 5 presses
-        self.assertIn("post(M_OPEN_WINDOW, 0, BLE_WSRC_CONSOLE);", function_body(src, "void ble_gatt_console_pair("))
-        self.assertRegex(function_body(src, "void ble_gatt_unpair_all("), r"post\(M_UNPAIR_ALL, 0, 0\);\s*post\(M_OPEN_WINDOW, 0, BLE_WSRC_CONSOLE\);")
+        self.assertIn("pend_open(BLE_WSRC_BUTTON);", function_body(src, "void ble_gatt_open_window("))   # 5 presses
+        self.assertIn("pend_open(BLE_WSRC_CONSOLE);", function_body(src, "void ble_gatt_console_pair("))
+        self.assertRegex(function_body(src, "void ble_gatt_unpair_all("), r"pend\(P_UNPAIR\);\s*pend_open\(BLE_WSRC_CONSOLE\);")
 
     def test_no_text_speaks_of_bluetooth_bonds(self):
         """the link has no OS bond: nothing tells a driver to forget DashPal in the phone's Bluetooth settings"""
@@ -274,14 +274,15 @@ class RecoveryGesture(unittest.TestCase):
         self.assertIn("alerts_set_wipe_hook(ble_gatt_wipe_and_open);", main)
         src = read("ble_gatt.c")
         body = function_body(src, "void ble_gatt_wipe_and_open(")
-        self.assertRegex(body, r"if \(s_state != ST_RUNNING\) return;\s*post\(M_UNPAIR_ALL, 0, 0\);\s*post\(M_OPEN_WINDOW, 0, BLE_WSRC_BUTTON\);")
-        handle = function_body(src, "static void handle(")
-        unpair = case_body(handle, "case M_UNPAIR_ALL:")
-        self.assertLess(unpair.index("ble_auth_forget_all(s_A, now_ms());"), unpair.index("ble_gap_terminate("))
+        self.assertRegex(body, r"if \(s_state != ST_RUNNING\) return;\s*pend\(P_UNPAIR\);[^\n]*\n\s*pend_open\(BLE_WSRC_BUTTON\);")
+        # the ble_link task (tests/test_ble_gatt_host.py runs it): unpair before open, every link's terminate flagged
+        pending = function_body(src, "static void service_pending(")
+        unpair = pending[pending.index("if (p & P_UNPAIR)"):pending.index("if (p & P_OPEN)")]
+        self.assertLess(unpair.index("ble_auth_forget_all(s_A, now_ms());"), unpair.index("s_conns[i].term_want = true;"))
         self.assertIn("erase_ns(PAIR_NVS_NS);", unpair)
         self.assertIn("erase_ns(OLD_BOND_NVS_NS);", unpair)
-        self.assertIn("ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS, m->arg);", case_body(handle, "case M_OPEN_WINDOW:"))
-        self.assertIn("ble_auth_forget(s_A, now_ms(), m->conn);", case_body(handle, "case M_FORGET:"))
+        self.assertIn("ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS, s_open_src);", pending[pending.index("if (p & P_OPEN)"):])
+        self.assertIn("ble_auth_forget(s_A, now, c->conn);", function_body(src, "static void service_conns("))
 
 
 class SelfTest(unittest.TestCase):

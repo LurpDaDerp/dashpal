@@ -40,7 +40,8 @@
  *
  * Arguments: --nvs PATH (the fake NVS file; created by --phone when missing), --phone 16HEX:64HEX (up to 4), --boot-id HEX,
  * --seed HEX, --t0 MS (uptime at start, default 1000), --heap-before N / --heap-after N (internal RAM the start sees),
- * --nimble-init-rc N, --no-start, --no-sync. */
+ * --nimble-init-rc N, --callocfail N (heap_caps_calloc after the prepare: the worker's buffers), --taskfail NAME:N,
+ * --no-start, --no-sync. */
 #define _GNU_SOURCE 1
 #include <setjmp.h>
 #include <stdarg.h>
@@ -275,6 +276,8 @@ void vTaskDelete(TaskHandle_t t)
     printf("TASK %s deleted\n", k->name);
     if (k == g_starting || (!t && g_starting)) longjmp(g_task_jmp, 2);   /* vTaskDelete(NULL) does not return */
 }
+
+void vTaskDeleteWithCaps(TaskHandle_t t) { vTaskDelete(t); }
 
 void vTaskDelay(TickType_t ticks) { g_now_us += (int64_t)ticks * 1000; }
 
@@ -1093,7 +1096,7 @@ static int seed_phones(char **ph, int n)
 int main(int argc, char **argv)
 {
     char *phones[BLE_AUTH_MAX_PHONES];
-    int n_phones = 0, start = 1, sync = 1;
+    int n_phones = 0, start = 1, sync = 1, calloc_fail_at_start = 0;
     uint32_t boot_id = 0x9e3779b9u;
     int64_t t0_ms = 1000;
     snprintf(g_nvs_path, sizeof g_nvs_path, "ble_gatt_host.nvs");
@@ -1111,6 +1114,14 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--heap-before")) { g_heap_before = strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(a, "--heap-after")) { g_heap_after = strtoul(v, NULL, 10); ++i; }
         else if (!strcmp(a, "--nimble-init-rc")) { g_nimble_init_rc = (esp_err_t)strtol(v, NULL, 0); ++i; }
+        else if (!strcmp(a, "--callocfail")) { calloc_fail_at_start = atoi(v); ++i; }
+        else if (!strcmp(a, "--taskfail")) {   /* NAME:N, as TASKFAIL, from the start */
+            const char *colon = strchr(v, ':');
+            if (!colon || colon - v >= (long)sizeof g_taskfail_name) { fprintf(stderr, "--taskfail NAME:N\n"); return 2; }
+            memcpy(g_taskfail_name, v, (size_t)(colon - v));
+            g_taskfail_n = atoi(colon + 1);
+            ++i;
+        }
         else { fprintf(stderr, "unknown %s\n", a); return 2; }
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1120,6 +1131,7 @@ int main(int argc, char **argv)
     const ble_gatt_config_t cfg = {boot_id, 750, 1};
     const int prc = ble_gatt_prepare(&cfg);
     printf("PREPARE %d %s\n", prc, ble_gatt_state());
+    g_calloc_fail = calloc_fail_at_start;   /* after the prepare: the start's tasks see it */
     if (start) {
         const int src = ble_gatt_start(APP_BLE_INTERNAL_BUDGET, APP_BLE_INTERNAL_FLOOR);
         printf("START %d %s %s\n", src, ble_gatt_state(), ble_gatt_reason());
