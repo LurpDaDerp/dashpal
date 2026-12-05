@@ -161,10 +161,11 @@ def stage_bias_check(scores):
 def common_rows_block(paths, label, subject):
     """Subject-mean error of every path on the rows valid in all of them (the like-for-like loss decomposition)."""
     labelled = np.isfinite(label).all(1)
+    paths = {k: (g, v) for k, (g, v) in paths.items() if (v & np.isfinite(g).all(1)).any()}   # a path with no valid row is left out
     common = labelled.copy()
     for g, v in paths.values():
         common &= v & np.isfinite(g).all(1)
-    out = dict(rows=int(common.sum()))
+    out = dict(rows=int(common.sum()), paths=sorted(paths))
     for k, (g, _) in paths.items():
         e = np.full(len(label), np.nan)
         e[common] = G.ang_err(g[common], label[common])
