@@ -157,7 +157,7 @@ def main():
         idx = np.flatnonzero(te)
         pred[kd][idx] = AB.to_cam(AB.g_ray(pool, W, dm["F"][idx], dm["H"][idx]), dm["ray"][idx])
         print(fname, "lambda", lam, flush=True)
-    np.savez(OUT / "W_ridge_v8.npz", **Ws, lambdas=json.dumps(lams))
+    np.savez(OUT / "W_ridge_v8.npz", **Ws, lambdas=json.dumps(lams), mu=pool.mu.numpy(), sd=pool.sd.numpy())
     np.savez(OUT / "preds_v8.npz", **{k: v.astype(np.float32) for k, v in pred.items()}, kind=kind)
     ship = np.full((n, 3), np.nan)
     for s in D.TRAIN_SETS:
