@@ -914,6 +914,9 @@ int app_main(void)
     g_gaze.now_us = pipe_now_us;
     g_gaze.rate_mode = DPV_GZ_RATE_AUTO;
     if (gaze_runner_init(&g_gaze) != 0) xprintf("gaze stage off (graphs missing or I/O not as in gaze_manifest.json)\r\n");
+#if DPV_GAZE_RIDGE
+    xprintf("gaze head: %s, C float; gaze graphs not run\r\n", gaze_runner_head_name());
+#endif
     dpv_pipe_init(&g_pipe, &g_net[DPV_MODEL_DET], &g_net[DPV_MODEL_LMK], &g_gaze, (uint32_t)(now_us64() / 1000u));
     g_pipe.now_us = pipe_now_us;
     g_pipe.lmk_stage = g_pipe_stage;

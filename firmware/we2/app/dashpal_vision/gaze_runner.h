@@ -13,6 +13,10 @@
  * (its input R would be degenerate). Besides rules a-d the stage needs the camera->face ray (mpg_measure MPG_M_RAY) for
  * ray_to_cam; without it the graphs are not run and the gaze is invalid.
  *
+ * DPV_GAZE_RIDGE=1 (dpv_config.h): the landmark ridge head (dpv_gaze_ridge.h) replaces graphs A and B: after rules a and b
+ * and the rate, g_ray = ridge(features, Rn(ray) head_R) (head_R missing: why DPV_GZ_RULE_C; a non-finite or zero output:
+ * DPV_GZ_RULE_D), then ray_to_cam as above. The stage is present without graphs; t_a_us holds the head's time.
+ *
  * Rate (ARCHITECTURE section 3.5, track T10): every frame when the measured frame time allows 15 fps, otherwise every second
  * frame. The decision uses measured times only: gaze_runner_note_frame is called once per processed frame with the frame's
  * period (start of the previous frame to the start of this one, so it holds the capture wait too) and the gaze time spent in
@@ -116,6 +120,8 @@ typedef struct {
  * state. Returns 0 if the stage can run (present = 1), -1 otherwise (present = 0, gaze always invalid). Set graph_a,
  * graph_b, now_us and ctx first. */
 int gaze_runner_init(gaze_runner_t *g);
+/* The gaze head this build runs ("graphs A and B", or "ridge <arm> (weights <sha>)" with DPV_GAZE_RIDGE=1). */
+const char *gaze_runner_head_name(void);
 /* Measured frame time (see the header comment): period_us from the previous frame's start to this one's, prev_gaze_us the
  * gaze time spent in the previous frame (0 if its graphs did not run), prev_skipped 1 if the rate skipped the previous
  * frame's graphs. */

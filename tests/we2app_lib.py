@@ -12,6 +12,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import ctypes as C  # noqa: E402
+import os  # noqa: E402
 import subprocess  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -21,7 +22,8 @@ from dms import dp_link as L  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "firmware" / "we2" / "app" / "dashpal_vision"
-BUILD = ROOT / "build_we2app"
+# DPV_HOST_BUILD: build and load the host library in another folder (never rebuild a library devpath jobs use in place)
+BUILD = Path(os.environ["DPV_HOST_BUILD"]).resolve() if os.environ.get("DPV_HOST_BUILD") else ROOT / "build_we2app"
 SO = BUILD / "libdpv_host.so"
 
 T_F32, T_I8, T_I16 = 0, 1, 2
@@ -50,7 +52,7 @@ JPEG_CB = C.CFUNCTYPE(C.c_int, C.POINTER(C.c_uint8), C.c_int, C.c_int, C.c_int, 
 
 
 def build() -> None:
-    subprocess.run(["make", "-s", "-C", str(APP / "host"), "lib"], check=True)
+    subprocess.run(["make", "-s", "-C", str(APP / "host"), "lib", f"OUT={BUILD}"], check=True)
 
 
 _lib = None

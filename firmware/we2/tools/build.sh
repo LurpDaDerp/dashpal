@@ -24,6 +24,8 @@
 #                    the part files first (tools/we2/check_l0_cand.py) and stops on a mismatch.
 #   DPV_CROP_PROF=1  crop profile (track L, item 3): -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1, a "crp boot" line (cache and MPU
 #                    state) and two "crp" lines after each "tim" line; products tagged _cp.
+#   DPV_GAZE_RIDGE=1 the ridge gaze head in C (dpv_gaze_ridge.c, weights app/dashpal_vision/dpv_gaze_ridge_w.h from
+#                    tools/we2/ridge_weights.py <arm>) instead of the int8 gaze graphs; products tagged _rg.
 #   DPV_FAST_CROP=1  the fast crop (-DMPG_WARP_FILL=1): the letterbox fill, and the landmark crop with no scalar pixel (inside
 #                    span on Helium without a test, exact vector edge groups), byte-identical to the host twin; mpgraph is
 #                    compiled without FP contraction (as the twin); tag _fc.
@@ -70,6 +72,10 @@ OPT_TAG=""
 if [ "${DPV_FAST_CROP:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DMPG_WARP_FILL=1"
   OPT_TAG="${OPT_TAG}_fc"
+fi
+if [ "${DPV_GAZE_RIDGE:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_GAZE_RIDGE=1"
+  OPT_TAG="${OPT_TAG}_rg"
 fi
 if [ "${DPV_FAST_FRAME:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_FAST_FRAME=1 -DDPV_FRAME_SPLIT=1 -DDPV_SENSOR_32FPS=1 -DDPV_TIM_AGE=1 -DDPV_AIM_LEAN=1"

@@ -154,6 +154,11 @@
 #define DPV_HELLO_PERIOD_MS 1000u      /* HELLO every 1 s until a CONTROL arrives */
 #define DPV_HEALTH_PERIOD_MS 1000u     /* HEALTH at 1 Hz */
 #define DPV_RX_IDLE_US 2000u           /* quiet-line rule (LINK_PROTOCOL.md section 4) */
+#ifndef DPV_GAZE_RIDGE
+#define DPV_GAZE_RIDGE 0               /* 1: the gaze stage runs the landmark ridge head in C float (dpv_gaze_ridge.c, weights
+                                        * dpv_gaze_ridge_w.h from tools/we2/ridge_weights.py) instead of the int8 graphs A and
+                                        * B; rules a and b, the rate and ray_to_cam stay; the graphs are neither needed nor run */
+#endif
 #ifndef DPV_TRACK_ASSOC_IOU
 #define DPV_TRACK_ASSOC_IOU 0.0f   /* MediaPipe's association (build option, -DDPV_TRACK_ASSOC_IOU=0.5f): a detection
                                    * overlapping the landmark ROI by IoU > that keeps the ROI (mpg_track_opts_t.assoc_iou);
