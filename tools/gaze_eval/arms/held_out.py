@@ -6,6 +6,15 @@
    LBW-held-out folds of V6 and hybrid v1) for shipped, ridge V6 and hybrid v1, each as subject-mean error, pitch gain and LBW
    pitch-to-mean. Shipped is the same model in both columns (it is not refitted), scored on the same rows as each arm.
    LBW pitch-to-mean with LBW held out uses the mean label pitch of that fold's training rows (no LBW row exists there).
+3. Decomposition of each CV and held-out figure (no fitting):
+   - offset: per subject, the mean signed yaw and pitch error; reported as the mean over subjects of its magnitude
+     sqrt(dyaw^2 + dpitch^2), plus yaw and pitch separately;
+   - spread: subject-mean angular error after removing that subject's own mean signed yaw / pitch error (uses labels; an oracle,
+     for decomposition only);
+   - relative ("after the device's own calibration, no labels"): predicted yaw / pitch relative to the subject's median
+     prediction against label yaw / pitch relative to the subject's median label, both turned back into directions; subject-mean
+     angular error. No label enters the device side; the label side is centred on its own median only to define relative truth.
+     Kept apart from the headline. LBW's narrow pitch range (about +-6 deg within a driver) limits what it shows there.
 Writes tools/models/gaze/results/a3/held_out.json.
 """
 from __future__ import annotations
@@ -33,6 +42,33 @@ def _block(pred, lab, sub, tpm=None):
         y, _ = G.yaw_pitch_deg(pred[ok])
         out["pitch_to_mean"] = S.error_block(G.ang_err(G.vec_from_yaw_pitch(y, np.full_like(y, tpm)), lab[ok]), sub[ok])["subject_mean"]
     return out
+
+
+def decompose(pred, lab, sub):
+    ok = np.isfinite(pred).all(1) & np.isfinite(lab).all(1)
+    pred, lab, sub = pred[ok], lab[ok], np.asarray(sub)[ok].astype(str)
+    yp, pp = G.yaw_pitch_deg(pred)
+    yl, pl = G.yaw_pitch_deg(lab)
+    dy, dp = yp - yl, pp - pl
+    ycor, pcor = yp.copy(), pp.copy()
+    yr_p, pr_p, yr_l, pr_l = (np.zeros_like(yp) for _ in range(4))
+    offs = []
+    for u in np.unique(sub):
+        m = sub == u
+        oy, op = dy[m].mean(), dp[m].mean()
+        offs.append((oy, op))
+        ycor[m] -= oy
+        pcor[m] -= op
+        yr_p[m], pr_p[m] = yp[m] - np.median(yp[m]), pp[m] - np.median(pp[m])
+        yr_l[m], pr_l[m] = yl[m] - np.median(yl[m]), pl[m] - np.median(pl[m])
+    offs = np.array(offs)
+    eb = lambda e: S.error_block(e, sub)["subject_mean"]  # noqa: E731
+    return dict(headline=eb(G.ang_err(pred, lab)),
+                offset_magnitude=float(np.hypot(offs[:, 0], offs[:, 1]).mean()),
+                offset_yaw_abs=float(np.abs(offs[:, 0]).mean()), offset_pitch_abs=float(np.abs(offs[:, 1]).mean()),
+                spread_oracle=eb(G.ang_err(G.vec_from_yaw_pitch(ycor, pcor), lab)),
+                relative_no_labels=eb(G.ang_err(G.vec_from_yaw_pitch(yr_p, pr_p), G.vec_from_yaw_pitch(yr_l, pr_l))),
+                rows=int(ok.sum()), subjects=int(len(offs)))
 
 
 def main():
@@ -79,7 +115,27 @@ def main():
                 row[nm].update(held_out=a["lodo"][s]["subject_mean"], held_out_pitch_gain=a["lodo"][s]["pitch_gain"])
                 row[f"shipped_held_out_rows_{nm}"] = sh["lodo"][s]["subject_mean"]
         table[s] = row
+    dec = {}
+    files = {"ridge_v6": ("preds_ridge_v6.npz", "preds_ridge_v6_lodo_lbw.npz"), "hybrid_v1": ("preds_arm_d.npz", "preds_arm_d_lodo_lbw.npz")}
+    for nm, (fcv, flbw) in files.items():
+        zc, zl = np.load(OUT / fcv), np.load(OUT / flbw)
+        for s in D.TRAIN_SETS:
+            m = d["set"] == s
+            row = dec.setdefault(s, {})
+            row[f"{nm}_cv"] = decompose(zc["cv"][m].astype(np.float64), lab[m], d["subject"][m])
+            ho = zl["cv"] if s == "lbw" else (zc["lodo"] if np.isfinite(zc["lodo"][m]).any() else None)
+            if ho is not None:
+                row[f"{nm}_held_out"] = decompose(ho[m].astype(np.float64), lab[m], d["subject"][m])
+    for s in D.TRAIN_SETS:
+        m = d["set"] == s
+        dec[s]["shipped"] = decompose(ship[m], lab[m], d["subject"][m])
     res = dict(what=__doc__.split("\n")[0], label="host float", lbw_held_out=lbw_out,
+               calibration_decomposition=dict(
+                   label="host float; 'relative_no_labels' = after the device's own calibration, no labels (kept apart from the "
+                         "headline); 'spread_oracle' uses labels (decomposition only)",
+                   note="shipped is not refitted, so its single line serves both CV and held out; LBW's within-driver pitch range is "
+                        "about +-6 deg, which limits what the relative line shows there",
+                   sets=dec),
                lbw_held_out_pitch_to_mean_reference=f"mean label pitch of the training rows (no LBW): {tpm_out:.2f} deg",
                lbw_cv_pitch_to_mean=dict(ridge_v6=raw["arms"]["ridge_v6"]["cv"]["lbw"]["subject_mean_with_pitch_set_to_training_mean"],
                                          hybrid_v1=raw["arms"]["arm_d"]["cv"]["lbw"]["subject_mean_with_pitch_set_to_training_mean"],

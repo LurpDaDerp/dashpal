@@ -27,6 +27,356 @@
    "pitch_to_mean": 16.959279596051047
   }
  },
+ "calibration_decomposition": {
+  "label": "host float; 'relative_no_labels' = after the device's own calibration, no labels (kept apart from the headline); 'spread_oracle' uses labels (decomposition only)",
+  "note": "shipped is not refitted, so its single line serves both CV and held out; LBW's within-driver pitch range is about +-6 deg, which limits what the relative line shows there",
+  "sets": {
+   "lbw": {
+    "ridge_v6_cv": {
+     "headline": 6.587985657840887,
+     "offset_magnitude": 2.2518417432104214,
+     "offset_yaw_abs": 1.1469731897791988,
+     "offset_pitch_abs": 1.7856151227885038,
+     "spread_oracle": 6.050314332713979,
+     "relative_no_labels": 6.050932904734278,
+     "rows": 77196,
+     "subjects": 18
+    },
+    "ridge_v6_held_out": {
+     "headline": 7.009676707430652,
+     "offset_magnitude": 2.4315464352195066,
+     "offset_yaw_abs": 1.0758794385113644,
+     "offset_pitch_abs": 1.9292372054416909,
+     "spread_oracle": 6.413347247380129,
+     "relative_no_labels": 6.400955675957577,
+     "rows": 77196,
+     "subjects": 18
+    },
+    "hybrid_v1_cv": {
+     "headline": 5.951351175898725,
+     "offset_magnitude": 1.9539506815558292,
+     "offset_yaw_abs": 0.9551208159249241,
+     "offset_pitch_abs": 1.6050856390683117,
+     "spread_oracle": 5.505352791840424,
+     "relative_no_labels": 5.52718860487248,
+     "rows": 77196,
+     "subjects": 18
+    },
+    "hybrid_v1_held_out": {
+     "headline": 7.18141553639416,
+     "offset_magnitude": 2.776494281159386,
+     "offset_yaw_abs": 1.3068122137619167,
+     "offset_pitch_abs": 2.112009277037856,
+     "spread_oracle": 6.5639084599247886,
+     "relative_no_labels": 6.5385539751263675,
+     "rows": 77196,
+     "subjects": 18
+    },
+    "shipped": {
+     "headline": 7.055003814121485,
+     "offset_magnitude": 2.4682618680227257,
+     "offset_yaw_abs": 0.8824676284500514,
+     "offset_pitch_abs": 2.1141823100737627,
+     "spread_oracle": 6.469660983795838,
+     "relative_no_labels": 6.480001905582201,
+     "rows": 77196,
+     "subjects": 18
+    }
+   },
+   "mpiifacegaze": {
+    "ridge_v6_cv": {
+     "headline": 6.2225921503914785,
+     "offset_magnitude": 3.404556792325952,
+     "offset_yaw_abs": 1.5608852549543815,
+     "offset_pitch_abs": 2.6020897378865575,
+     "spread_oracle": 5.073185427637279,
+     "relative_no_labels": 5.142242273134017,
+     "rows": 25192,
+     "subjects": 10
+    },
+    "ridge_v6_held_out": {
+     "headline": 6.613854243059642,
+     "offset_magnitude": 3.744621155506826,
+     "offset_yaw_abs": 1.6433194201230492,
+     "offset_pitch_abs": 3.085342676818914,
+     "spread_oracle": 5.274185258980423,
+     "relative_no_labels": 5.34232492939266,
+     "rows": 25192,
+     "subjects": 10
+    },
+    "hybrid_v1_cv": {
+     "headline": 6.787078238580835,
+     "offset_magnitude": 4.507684289209949,
+     "offset_yaw_abs": 1.5196583520846392,
+     "offset_pitch_abs": 3.84491816481453,
+     "spread_oracle": 5.149166787497754,
+     "relative_no_labels": 5.242990964799932,
+     "rows": 25192,
+     "subjects": 10
+    },
+    "hybrid_v1_held_out": {
+     "headline": 9.448587144564598,
+     "offset_magnitude": 7.136731066815554,
+     "offset_yaw_abs": 1.637814580069707,
+     "offset_pitch_abs": 6.790650099986358,
+     "spread_oracle": 6.401440705166506,
+     "relative_no_labels": 6.528223481091824,
+     "rows": 25192,
+     "subjects": 10
+    },
+    "shipped": {
+     "headline": 9.100043253821337,
+     "offset_magnitude": 6.777568498051108,
+     "offset_yaw_abs": 1.8463959009583353,
+     "offset_pitch_abs": 6.439906899274225,
+     "spread_oracle": 6.202760457882804,
+     "relative_no_labels": 6.288752841237899,
+     "rows": 25192,
+     "subjects": 10
+    }
+   },
+   "sjtugaze": {
+    "ridge_v6_cv": {
+     "headline": 7.279118366685422,
+     "offset_magnitude": 4.614356251850389,
+     "offset_yaw_abs": 1.947215986692283,
+     "offset_pitch_abs": 3.6515267373571043,
+     "spread_oracle": 5.768171612258925,
+     "relative_no_labels": 5.860172338614357,
+     "rows": 87527,
+     "subjects": 10
+    },
+    "ridge_v6_held_out": {
+     "headline": 10.302500003149493,
+     "offset_magnitude": 8.478321491572851,
+     "offset_yaw_abs": 2.2304039575595302,
+     "offset_pitch_abs": 7.969302596401624,
+     "spread_oracle": 5.840578650868243,
+     "relative_no_labels": 5.9875173268733795,
+     "rows": 87527,
+     "subjects": 10
+    },
+    "hybrid_v1_cv": {
+     "headline": 5.727911143977634,
+     "offset_magnitude": 2.902629021530088,
+     "offset_yaw_abs": 1.8967950741311608,
+     "offset_pitch_abs": 1.8211780802917157,
+     "spread_oracle": 4.951846820834481,
+     "relative_no_labels": 5.016270579956923,
+     "rows": 87527,
+     "subjects": 10
+    },
+    "hybrid_v1_held_out": {
+     "headline": 8.653225695065178,
+     "offset_magnitude": 4.295590133443835,
+     "offset_yaw_abs": 2.262463029613969,
+     "offset_pitch_abs": 3.441801318676948,
+     "spread_oracle": 7.628181678272982,
+     "relative_no_labels": 7.696981959495062,
+     "rows": 87527,
+     "subjects": 10
+    },
+    "shipped": {
+     "headline": 9.24552649122054,
+     "offset_magnitude": 5.15892285320882,
+     "offset_yaw_abs": 2.356851521929399,
+     "offset_pitch_abs": 4.481217897225617,
+     "spread_oracle": 7.232248760191354,
+     "relative_no_labels": 7.36629982155105,
+     "rows": 87527,
+     "subjects": 10
+    }
+   },
+   "columbia": {
+    "ridge_v6_cv": {
+     "headline": 8.184364804531626,
+     "offset_magnitude": 6.044741331713678,
+     "offset_yaw_abs": 1.220116913960756,
+     "offset_pitch_abs": 5.590509993103406,
+     "spread_oracle": 5.694951370578897,
+     "relative_no_labels": 5.738311142116207,
+     "rows": 840,
+     "subjects": 8
+    },
+    "hybrid_v1_cv": {
+     "headline": 6.6547897949099095,
+     "offset_magnitude": 4.341249349119037,
+     "offset_yaw_abs": 1.1737050008389194,
+     "offset_pitch_abs": 3.9734548099021647,
+     "spread_oracle": 4.976295250024782,
+     "relative_no_labels": 5.059323322361285,
+     "rows": 840,
+     "subjects": 8
+    },
+    "shipped": {
+     "headline": 8.355663048234296,
+     "offset_magnitude": 3.539054124746133,
+     "offset_yaw_abs": 0.6543551769253879,
+     "offset_pitch_abs": 3.4366150277688483,
+     "spread_oracle": 7.635634771075905,
+     "relative_no_labels": 7.66000563631313,
+     "rows": 840,
+     "subjects": 8
+    }
+   },
+   "mobilepog": {
+    "ridge_v6_cv": {
+     "headline": 7.610286243055123,
+     "offset_magnitude": 3.8305683307544993,
+     "offset_yaw_abs": 1.4946206949162648,
+     "offset_pitch_abs": 3.2353560023803243,
+     "spread_oracle": 6.623508812544259,
+     "relative_no_labels": 6.675501290906509,
+     "rows": 86543,
+     "subjects": 27
+    },
+    "ridge_v6_held_out": {
+     "headline": 9.35062408347383,
+     "offset_magnitude": 5.82437014627622,
+     "offset_yaw_abs": 1.5835488629125667,
+     "offset_pitch_abs": 5.393385869004976,
+     "spread_oracle": 7.477283377724778,
+     "relative_no_labels": 7.533375266376987,
+     "rows": 86543,
+     "subjects": 27
+    },
+    "hybrid_v1_cv": {
+     "headline": 7.120195977909246,
+     "offset_magnitude": 3.439971423669024,
+     "offset_yaw_abs": 1.355968011132253,
+     "offset_pitch_abs": 2.866259751333319,
+     "spread_oracle": 6.149257797144567,
+     "relative_no_labels": 6.209464610883692,
+     "rows": 86543,
+     "subjects": 27
+    },
+    "hybrid_v1_held_out": {
+     "headline": 9.23494700814331,
+     "offset_magnitude": 5.556002270082162,
+     "offset_yaw_abs": 1.3878921371305373,
+     "offset_pitch_abs": 5.182228469461769,
+     "spread_oracle": 7.535663161281415,
+     "relative_no_labels": 7.58744115480336,
+     "rows": 86543,
+     "subjects": 27
+    },
+    "shipped": {
+     "headline": 10.119984344805678,
+     "offset_magnitude": 3.5107482624149817,
+     "offset_yaw_abs": 1.720068251795407,
+     "offset_pitch_abs": 2.8355692964335657,
+     "spread_oracle": 9.527744409127589,
+     "relative_no_labels": 9.563094744177228,
+     "rows": 86543,
+     "subjects": 27
+    }
+   },
+   "gaze4hri": {
+    "ridge_v6_cv": {
+     "headline": 9.20810593562289,
+     "offset_magnitude": 4.030970586675021,
+     "offset_yaw_abs": 1.5459502310241502,
+     "offset_pitch_abs": 3.4349349439558705,
+     "spread_oracle": 8.303031118650344,
+     "relative_no_labels": 9.361696820429524,
+     "rows": 185942,
+     "subjects": 44
+    },
+    "ridge_v6_held_out": {
+     "headline": 19.990017167905492,
+     "offset_magnitude": 12.292605479040496,
+     "offset_yaw_abs": 1.8471343528366029,
+     "offset_pitch_abs": 12.070534477414732,
+     "spread_oracle": 17.02521586164339,
+     "relative_no_labels": 18.66505704186305,
+     "rows": 185942,
+     "subjects": 44
+    },
+    "hybrid_v1_cv": {
+     "headline": 7.598404757264723,
+     "offset_magnitude": 3.738410014917896,
+     "offset_yaw_abs": 1.5780177238301918,
+     "offset_pitch_abs": 3.080137468652846,
+     "spread_oracle": 6.911389099004609,
+     "relative_no_labels": 7.8023930242015584,
+     "rows": 185942,
+     "subjects": 44
+    },
+    "hybrid_v1_held_out": {
+     "headline": 20.984889267862627,
+     "offset_magnitude": 11.497233244340674,
+     "offset_yaw_abs": 1.9056648063391657,
+     "offset_pitch_abs": 11.248770638418335,
+     "spread_oracle": 18.33780751533342,
+     "relative_no_labels": 20.641144007522,
+     "rows": 185942,
+     "subjects": 44
+    },
+    "shipped": {
+     "headline": 14.514399154074589,
+     "offset_magnitude": 9.98188459539355,
+     "offset_yaw_abs": 1.5038931796174864,
+     "offset_pitch_abs": 9.785115234769528,
+     "spread_oracle": 10.854357105907638,
+     "relative_no_labels": 11.997405942184354,
+     "rows": 185942,
+     "subjects": 44
+    }
+   },
+   "rgbdgaze": {
+    "ridge_v6_cv": {
+     "headline": 5.49107938106811,
+     "offset_magnitude": 3.2725493182116936,
+     "offset_yaw_abs": 1.0977506478442636,
+     "offset_pitch_abs": 2.931610130397108,
+     "spread_oracle": 4.494768481776114,
+     "relative_no_labels": 4.509247241046084,
+     "rows": 133717,
+     "subjects": 35
+    },
+    "ridge_v6_held_out": {
+     "headline": 6.431691123383144,
+     "offset_magnitude": 4.474205821834919,
+     "offset_yaw_abs": 1.7342828209163892,
+     "offset_pitch_abs": 3.7846024695005553,
+     "spread_oracle": 4.675112308251286,
+     "relative_no_labels": 4.687695223560447,
+     "rows": 133717,
+     "subjects": 35
+    },
+    "hybrid_v1_cv": {
+     "headline": 5.215952375630688,
+     "offset_magnitude": 2.92730309180848,
+     "offset_yaw_abs": 0.8820998292938675,
+     "offset_pitch_abs": 2.7101696441797447,
+     "spread_oracle": 4.328799635456401,
+     "relative_no_labels": 4.35534858360196,
+     "rows": 133717,
+     "subjects": 35
+    },
+    "hybrid_v1_held_out": {
+     "headline": 6.427076910632057,
+     "offset_magnitude": 3.6455213887839237,
+     "offset_yaw_abs": 1.2181143744331593,
+     "offset_pitch_abs": 3.200839834593827,
+     "spread_oracle": 5.230199183542305,
+     "relative_no_labels": 5.266478156932151,
+     "rows": 133717,
+     "subjects": 35
+    },
+    "shipped": {
+     "headline": 10.500630886272582,
+     "offset_magnitude": 9.145387109731692,
+     "offset_yaw_abs": 1.5172612715890397,
+     "offset_pitch_abs": 8.919874974958184,
+     "spread_oracle": 6.118227985517103,
+     "relative_no_labels": 6.141240129414432,
+     "rows": 133717,
+     "subjects": 35
+    }
+   }
+  }
+ },
  "lbw_held_out_pitch_to_mean_reference": "mean label pitch of the training rows (no LBW): -12.29 deg",
  "lbw_cv_pitch_to_mean": {
   "ridge_v6": 6.014702497927626,
