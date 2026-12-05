@@ -163,6 +163,9 @@ def parse_tim(line: str) -> dict | None:
                gz=int(m[5]))
     if m[6] is not None:
         out["dw"] = [int(m[6]), int(m[7]), int(m[8])]
+    sk = re.search(r" sk=(\d+)", line)       # DPV_TIM_AGE builds: frames whose gaze graphs the rate skipped
+    if sk:
+        out["sk"] = int(sk[1])
     return out
 
 
@@ -221,6 +224,9 @@ def timing_report(tims: list[tuple[float, dict]], fh: dict, seconds: int) -> dic
                                      min=min((w["fps"] for w in full), default=None),
                                      max=max((w["fps"] for w in full), default=None)),
                frames_in_full_windows=sum(w["n"] for w in full),
+               gaze_ran_in_full_windows=sum(w["gz"] for w in full),
+               gaze_not_run_in_full_windows=sum(w["n"] - w["gz"] for w in full),   # with a face on every frame: rate skips
+               gaze_skipped_sk_in_full_windows=(sum(w["sk"] for w in full) if full and all("sk" in w for w in full) else None),
                period_ms=fh.get("per", {}).get("ms"),
                stages_ms={k: v["ms"] for k, v in fh.items() if isinstance(v, dict) and k != "per" and v.get("n")},
                stage_means_ms_full_windows={k: float(np.mean([w["stages"][k] for w in full if k in w["stages"]]))

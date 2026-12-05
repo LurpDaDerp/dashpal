@@ -159,6 +159,11 @@ def test_timing_parse_histograms_and_windows():
     assert r["n"] == 120 and r["stages"]["lmk"] == 42.4 and r["pmax_ms"] == 90.1 and r["dw"] == [120, 0, 0]
     rep = IF.timing_report([(5.0, r), (15.0, r), (25.0, dict(r, fps=11.0)), (30.0, r)], fh, 30)
     assert rep["fps_full_windows"] == dict(n=2, median=11.5, min=11.0, max=12.0) and "lmk" in rep["stages_ms"]
+    assert rep["gaze_not_run_in_full_windows"] == 0 and rep["gaze_skipped_sk_in_full_windows"] is None
+    r2 = IF.parse_tim(t.replace("gz=120", "gz=60") + " age=12/30 sk=60")
+    assert r2["sk"] == 60
+    rep = IF.timing_report([(5.0, r2), (15.0, r2), (25.0, r2), (30.0, r2)], fh, 30)
+    assert rep["gaze_not_run_in_full_windows"] == 120 and rep["gaze_skipped_sk_in_full_windows"] == 120
 
 
 def test_timing_quantile_in_the_overflow_bin_is_not_a_number():

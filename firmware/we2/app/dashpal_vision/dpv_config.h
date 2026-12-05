@@ -160,9 +160,9 @@
                                         * B; rules a and b, the rate and ray_to_cam stay; the graphs are neither needed nor run */
 #endif
 #ifndef DPV_TRACK_ASSOC_IOU
-#define DPV_TRACK_ASSOC_IOU 0.0f   /* MediaPipe's association (build option, -DDPV_TRACK_ASSOC_IOU=0.5f): a detection
-                                   * overlapping the landmark ROI by IoU > that keeps the ROI (mpg_track_opts_t.assoc_iou);
-                                   * 0 (default) = the detection always wins, the validated H_hyb front end */
+#define DPV_TRACK_ASSOC_IOU 0.5f   /* MediaPipe's association (mpg_track_opts_t.assoc_iou): a detection overlapping the
+                                   * landmark ROI by IoU > 0.5 keeps the landmarks' ROI, otherwise the detection's ROI is
+                                   * taken; -DDPV_TRACK_ASSOC_IOU=0.0f = the detection always wins (H_hyb) */
 #endif
 #ifndef DPV_DET_EVERY_FRAME
 #define DPV_DET_EVERY_FRAME 1          /* detector on every frame, its ROI whenever it finds a face, the tracking ROI only on a

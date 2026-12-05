@@ -28,9 +28,9 @@ def sim():
     return D._W
 
 
-def test_association_is_a_build_option_off_by_default():
+def test_association_is_on_by_default():
     cfg = (ROOT / "firmware/we2/app/dashpal_vision/dpv_config.h").read_text()
-    assert "#define DPV_TRACK_ASSOC_IOU 0.0f" in cfg and "#ifndef DPV_TRACK_ASSOC_IOU" in cfg
+    assert "#define DPV_TRACK_ASSOC_IOU 0.5f" in cfg and "#ifndef DPV_TRACK_ASSOC_IOU" in cfg
     assert "to.assoc_iou = DPV_TRACK_ASSOC_IOU;" in (ROOT / "firmware/we2/app/dashpal_vision/dpv_pipe.c").read_text()
 
 
