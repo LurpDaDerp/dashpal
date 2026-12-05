@@ -47,6 +47,11 @@ VARIANTS = {
 }
 
 
+# variants whose per-row predictions and per-fold weights are kept: V6 is the frozen base of hybrid v2 (arm_d --v2) and a ranked
+# candidate (score.py picks up preds_ridge_v6.npz; Vela graph "linear")
+SAVE = {"V6_V1_lambda_ext": "ridge_v6"}
+
+
 def set_variant(v):
     for k, x in v.items():
         if not k.startswith("_"):
@@ -169,10 +174,11 @@ def main(only=None):
         n = len(lab)
         pred = {k: np.full((n, 3), np.nan) for k in ("cv", "loco", "lodo")}
         gr_cv = np.full((n, 3), np.nan)
-        Ws, lams = {}, {}
+        Ws, lams, Wall = {}, {}, {}
         for fname, (tr, te) in fl.items():
             W, lam = fit_inner(pool, d, tr, lams=v.get("_lams", LAMS))
             lams[fname] = lam
+            Wall[fname] = W
             kind = "cv" if fname.startswith("cv") else fname.split("_")[0]
             idx = np.flatnonzero(te)
             gr = g_ray(pool, W, d["F"][idx], d["H"][idx])
@@ -180,6 +186,10 @@ def main(only=None):
             if kind == "cv":
                 Ws[int(fname[2:])] = W
                 gr_cv[idx] = gr
+        if name in SAVE:
+            np.savez(D.WT / f"build_models/gaze/arms/preds_{SAVE[name]}.npz", **{k: x.astype(np.float32) for k, x in pred.items()})
+            np.savez(D.WT / f"build_models/gaze/arms/W_{SAVE[name]}.npz", **{f: Wf.numpy() for f, Wf in Wall.items()},
+                     lambdas=json.dumps(lams))
         a, sh = AS.score_arm({k: v.astype(np.float32) for k, v in pred.items()}, d, ship)
         sweep = {}
         for s in ("lbw", "mpiifacegaze"):

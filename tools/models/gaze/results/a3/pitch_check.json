@@ -1,0 +1,112 @@
+{
+ "what": "LBW pitch checks (orchestrator request after the hybrid v1 partial). Existing predictions only, no fitting.",
+ "label": "host float",
+ "pitch_convention": "asin(-g_y), camera frame, negative = down",
+ "spread": {
+  "lbw": {
+   "frames": 77196,
+   "subjects": 18,
+   "sd": 3.8467253470796265,
+   "p5": -3.111112209005353,
+   "p95": 9.422462802371772,
+   "within_driver_sd": 3.6928917883028674,
+   "within_p5": -6.089963094849368,
+   "within_p95": 5.901825388919171
+  },
+  "mpiifacegaze": {
+   "frames": 25192,
+   "subjects": 10,
+   "sd": 8.437284603136707,
+   "p5": -27.15988298905834,
+   "p95": 0.9093141980073123,
+   "within_driver_sd": 7.3499407499174465,
+   "within_p5": -11.975347303292647,
+   "within_p95": 11.616129733652096
+  },
+  "sjtugaze": {
+   "frames": 87527,
+   "subjects": 10,
+   "sd": 9.161471538090911,
+   "p5": -14.092717523722857,
+   "p95": 17.115645879719793,
+   "within_driver_sd": 8.96659320205448,
+   "within_p5": -14.22278676130842,
+   "within_p95": 16.410679351198333
+  },
+  "columbia": {
+   "frames": 5880,
+   "subjects": 56,
+   "sd": 8.144652936018229,
+   "p5": -10.563301440082837,
+   "p95": 10.164864726256612,
+   "within_driver_sd": 8.135673368455048,
+   "within_p5": -10.052679467898502,
+   "within_p95": 10.058732063190913
+  },
+  "mobilepog": {
+   "frames": 86543,
+   "subjects": 27,
+   "sd": 8.39578864042509,
+   "p5": -16.739802853462255,
+   "p95": 11.201337772611334,
+   "within_driver_sd": 7.921098047923276,
+   "within_p5": -12.918937468075665,
+   "within_p95": 13.231415080443021
+  },
+  "gaze4hri": {
+   "frames": 185942,
+   "subjects": 44,
+   "sd": 15.90847773322131,
+   "p5": -55.781819050745995,
+   "p95": 2.356999425005682,
+   "within_driver_sd": 15.49744053960978,
+   "within_p5": -28.48777150627824,
+   "within_p95": 31.43552410143358
+  },
+  "rgbdgaze": {
+   "frames": 133717,
+   "subjects": 35,
+   "sd": 7.665879400530675,
+   "p5": -17.032169111712754,
+   "p95": 7.881404551481243,
+   "within_driver_sd": 7.050729343049154,
+   "within_p5": -12.146118090199346,
+   "within_p95": 10.672606290744302
+  }
+ },
+ "lbw_bins": {
+  "lt_-15": {
+   "frames": 0,
+   "drivers": 0,
+   "mean_label_rel": NaN,
+   "mean_pred_rel_shipped": NaN,
+   "mean_pred_rel_hybrid_v1": NaN
+  },
+  "-15_to_-5": {
+   "frames": 6265,
+   "drivers": 18,
+   "mean_label_rel": -6.927786000488068,
+   "mean_pred_rel_shipped": -0.7091250775748209,
+   "mean_pred_rel_hybrid_v1": -1.0616448573520292
+  },
+  "-5_to_5": {
+   "frames": 65432,
+   "drivers": 18,
+   "mean_label_rel": 0.0172436550685975,
+   "mean_pred_rel_shipped": 0.000690968726418282,
+   "mean_pred_rel_hybrid_v1": 0.03039353073263188
+  },
+  "gt_5": {
+   "frames": 5499,
+   "drivers": 18,
+   "mean_label_rel": 7.687632743154987,
+   "mean_pred_rel_shipped": 0.7996830597016285,
+   "mean_pred_rel_hybrid_v1": 0.8478806198241289
+  }
+ },
+ "lbw_rows": 77196,
+ "models": [
+  "hybrid_v1",
+  "shipped"
+ ]
+}

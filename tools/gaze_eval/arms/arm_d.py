@@ -93,6 +93,43 @@ class Hybrid(nn.Module):
         return sum(p.numel() for p in self.parameters())
 
 
+class HybridV2(nn.Module):
+    """Hybrid v2 (variant_log.json, the one repair): frozen ridge V6 base plus a patch correction.
+    g = unit(g_ridge + has * c), c = mean over eyes of Rn(ray) R_n^T c_n (c_n from the shared eye branch, in that eye's normalised frame, with the
+    landmark hidden beside it). The correction head starts at zero; without a usable patch (has = 0) g IS ridge V6 exactly."""
+
+    def __init__(self, W):
+        super().__init__()
+        self.register_buffer("W", W)                       # (402, 3) ridge V6 of this training fold, frozen
+        self.lm = nn.Sequential(nn.Linear(401, LM_W), nn.ReLU(), nn.Linear(LM_W, LM_W), nn.ReLU())
+        self.eye = EyeNet()
+        with torch.no_grad():
+            self.eye.head.weight.zero_()
+            self.eye.head.bias.zero_()
+
+    def forward(self, x, patches, Rn, ray, has):
+        g0 = Fn.normalize(torch.cat([x, torch.ones(len(x), 1, device=x.device)], 1) @ self.W, dim=-1)
+        h = self.lm(x)
+        B = len(x)
+        pr = patches[:, 0:1]
+        pl = torch.flip(patches[:, 1:2], dims=[3])
+        hh = torch.cat([h, h], 0)
+        y = torch.cat([pr, pl], 0)
+        for c in self.eye.convs:
+            y = Fn.relu(c(y))
+        cn = self.eye.head(torch.cat([y.mean((2, 3)), hh], 1))          # unnormalised correction, normalised eye frame
+        flipx = torch.tensor([-1.0, 1.0, 1.0], device=x.device)
+        cn = torch.stack([cn[:B], cn[B:] * flipx], 1)
+        Rr = M.ray_rot_t(ray)
+        ce = (Rr[:, None] @ Rn.transpose(-1, -2) @ cn[..., None])[..., 0] * has.float()[:, None, None]
+        g = Fn.normalize(g0 + ce.mean(1), dim=-1)
+        g_eyes = Fn.normalize(g0[:, None] + ce, dim=-1)
+        return g, g0, g_eyes
+
+    def n_params(self):
+        return sum(p.numel() for p in self.parameters())
+
+
 DEV_IOD = {"lbw": 91.0, "mpiifacegaze": 122.0, "sjtugaze": 38.9, "columbia": 27.1}   # device-scale IOD medians (M1 baseline_dev)
 JIT_PX, JIT_SCALE, JIT_ROT_DEG = 1.5, 0.03, 2.0   # alignment jitter in patch px (design choice: eye-token landmark rms 0.011-0.028
                                                   # IOD units at IOD 120-45 px, results/a3/noise.json, x IOD_REF 91 px = 1-2.5 px)
@@ -103,7 +140,7 @@ def _patch_tensor(Pt, j, gen, augment, iod_dev=None, mask=False):
     target IOD u ~ log-uniform(40, 120) px (area down-sample by u / IOD_REF then bilinear up, only when u is below the row's own
     device IOD and IOD_REF), Gaussian noise SD U(0, 0.03), brightness gain U(0.7, 1.3) and offset U(-0.1, 0.1).
     mask: the glasses check, everything outside the central 40 x 18 px eye box set to the patch mean."""
-    p = Pt[j].float() / 255.0 - 0.5
+    p = Pt[j.to(Pt.device)].to(j.device).float() / 255.0 - 0.5
     B = len(j)
     p = p.reshape(B * 2, 1, PT.PATCH_H, PT.PATCH_W)
     dev = p.device
@@ -135,11 +172,14 @@ def _patch_tensor(Pt, j, gen, augment, iod_dev=None, mask=False):
     return p.reshape(B, 2, PT.PATCH_H, PT.PATCH_W)
 
 
-def train_d(pool, Pt, Rnt, hast, iodt, train_mask, steps=STEPS, batch=BATCH, seed=D.SEED, log=None):
+V2_WD = 0.05               # v2 correction branch weight decay (design choice: keep the correction small, orchestrator)
+
+
+def train_d(pool, Pt, Rnt, hast, iodt, train_mask, steps=STEPS, batch=BATCH, seed=D.SEED, log=None, W=None):
     dev = pool.dev
     torch.manual_seed(seed)
-    net = Hybrid().to(dev)
-    opt = torch.optim.AdamW(net.parameters(), lr=LR, weight_decay=1e-4)
+    net = (Hybrid() if W is None else HybridV2(W)).to(dev)
+    opt = torch.optim.AdamW(net.parameters(), lr=LR, weight_decay=1e-4 if W is None else V2_WD)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=LR, total_steps=steps, pct_start=0.05)
     smp = M.Sampler(pool, train_mask, seed, dev)
     for step in range(steps):
@@ -148,6 +188,16 @@ def train_d(pool, Pt, Rnt, hast, iodt, train_mask, steps=STEPS, batch=BATCH, see
         has = hast[j] & (torch.rand(len(j), generator=smp.gen, device=dev) >= P_DROP)
         p = _patch_tensor(Pt, j, smp.gen, True, iodt[j])
         Rn = Rnt[j]
+        if W is not None:                # v2: g and each eye's corrected output against the label (ray frame)
+            g, _, ge = net(x, p, Rn, ray, has)
+            loss = (1 - (g * y).sum(1)).mean() + 0.5 * (1 - (ge * y[:, None]).sum(-1)).mean()
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            opt.step()
+            sched.step()
+            if log and (step + 1) % 1000 == 0:
+                log(f"  step {step + 1}/{steps} loss {loss.item():.5f}")
+            continue
         g, g_lm, gn = net(x, p, Rn, ray, has)
         tgt_n = (Rn @ gcam[:, None, :, None])[..., 0]
         eye_loss = ((1 - (gn * tgt_n).sum(-1)).mean(1) * hast[j].float()).sum() / hast[j].float().sum().clamp_min(1)
@@ -181,9 +231,15 @@ def main(argv=None):
     ap.add_argument("--focal-jitter", type=float, default=0.0)      # V1 fix (arms/ablate.py): no label-only focal jitter
     ap.add_argument("--head-noise-mode", default="add")
     ap.add_argument("--batch", type=int, default=BATCH)
+    ap.add_argument("--v2", action="store_true")                     # hybrid v2: frozen ridge V6 base + patch correction
+    ap.add_argument("--device", default="")
+    ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--lodo-lbw", action="store_true")   # glasses check: one extra fold with every LBW subject held out (not part of
+                                                         # the LODO aggregate; own file, full / mask / no-patch predictions on LBW)
     a = ap.parse_args(argv)
+    torch.set_num_threads(a.threads)
     M.FOCAL_JITTER, M.HEAD_NOISE_MODE = a.focal_jitter, a.head_noise_mode
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
     d, _ = D.load_pool()
     D.check_pool(d, load_protocol())
     P, Rn, has = PT.load_for_pool(d)
@@ -195,29 +251,34 @@ def main(argv=None):
     iod_dev = np.array([d["iod"][i] * DEV_IOD[s] / med_native[s] if s in DEV_IOD else 0.0 for i, s in enumerate(d["set"])], np.float32)
     iodt = torch.as_tensor(iod_dev, device=dev)
     fl = folds(d)
+    if a.lodo_lbw:
+        fl = {"lodo_lbw": (d["set"] != "lbw", d["set"] == "lbw")}
     if a.only:
         fl = {k: v for k, v in fl.items() if k in a.only.split(",")}
-    path = OUT / ("preds_arm_d.npz" if dev == "cuda" else "smoke_arm_d.npz")
+    sfx = "_lodo_lbw" if a.lodo_lbw else ""
+    path = OUT / (f"preds_arm_d2{sfx}.npz" if a.v2 else f"preds_arm_d{sfx}.npz" if a.lodo_lbw else "preds_arm_d.npz" if dev == "cuda" else "smoke_arm_d.npz")
+    Wz = np.load(OUT / "W_ridge_v6.npz") if a.v2 else None
     n = len(d["F"])
     keys = ("cv", "loco", "lodo", "cv_mask", "cv_none")
     pr = dict(np.load(path)) if path.exists() else {k: np.full((n, 3), np.nan, np.float32) for k in keys}
-    meta = dict(steps=a.steps, batch=a.batch, focal_jitter=a.focal_jitter, head_noise_mode=a.head_noise_mode, rows_with_patches={s: int(has[d["set"] == s].sum()) for s in D.TRAIN_SETS}, folds={})
+    meta = dict(variant="v2" if a.v2 else "v1", device=dev, steps=a.steps, batch=a.batch, focal_jitter=a.focal_jitter, head_noise_mode=a.head_noise_mode, rows_with_patches={s: int(has[d["set"] == s].sum()) for s in D.TRAIN_SETS}, folds={})
     for fname, (tr, te) in fl.items():
         t0 = time.time()
-        net = train_d(pool, Pt, Rnt, hast, iodt, tr, steps=a.steps, batch=a.batch, log=lambda m: print(fname, m, flush=True))
-        kind = "cv" if fname.startswith("cv") else fname.split("_")[0]
+        W = torch.as_tensor(Wz[fname], device=dev) if a.v2 else None
+        net = train_d(pool, Pt, Rnt, hast, iodt, tr, steps=a.steps, batch=a.batch, log=lambda m: print(fname, m, flush=True), W=W)
+        kind = "cv" if fname.startswith("cv") or a.lodo_lbw else fname.split("_")[0]
         pr[kind][te] = predict_d(net, pool, Pt, Rnt, hast, np.flatnonzero(te))
-        if kind == "cv":                 # glasses check and landmark-path-only line, LBW and MPIIFaceGaze rows
+        if kind == "cv" or a.lodo_lbw:   # glasses check and landmark-path-only line, LBW and MPIIFaceGaze rows
             sel = np.flatnonzero(te & np.isin(d["set"], ["lbw", "mpiifacegaze"]))
             pr["cv_mask"][sel] = predict_d(net, pool, Pt, Rnt, hast, sel, "mask")
             pr["cv_none"][sel] = predict_d(net, pool, Pt, Rnt, hast, sel, "none")
-        if fname == "cv0":
-            torch.save(net.state_dict(), OUT / "model_arm_d_cv0.pt")
+        if fname == "cv0" and not a.lodo_lbw:
+            torch.save(net.state_dict(), OUT / ("model_arm_d2_cv0.pt" if a.v2 else "model_arm_d_cv0.pt"))
             meta["params"] = net.n_params()
         meta["folds"][fname] = dict(train_rows=int(tr.sum()), test_rows=int(te.sum()), seconds=round(time.time() - t0, 1))
         print(fname, meta["folds"][fname], flush=True)
         np.savez(path, **pr)
-    (OUT / "run_arm_d_meta.json").write_text(json.dumps(meta, indent=1))
+        (OUT / (f"run_arm_d2{sfx}_meta.json" if a.v2 else f"run_arm_d{sfx}_meta.json")).write_text(json.dumps(meta, indent=1))
 
 
 if __name__ == "__main__":
