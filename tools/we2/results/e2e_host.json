@@ -1,0 +1,1576 @@
+{
+ "about": "tools/we2/e2e_host.py: WE2 host build (integer models via LiteRT) vs the Python reference of the same pipeline (REFQ) and gaze-deploy's float inputs() (FLOAT) on the same frames. Not a gate; no ground truth used.",
+ "sequence": "LBW Subject21_1_data frames 0..149 (800x800 -> 480x480, padded to 640x480)",
+ "lens": {
+  "model": "pinhole",
+  "fx": 665.7117919921875,
+  "fy": 665.7117919921875,
+  "cx": 320.0,
+  "cy": 240.0
+ },
+ "frames": 150,
+ "we2_face": 147,
+ "we2_gaze_valid": 147,
+ "refq_face": 147,
+ "float_face": 148,
+ "compared": 147,
+ "face_size": {
+  "note": "inter-ocular distance of the WE2 FRAMEs (iod_px, in the 640 x 480 frame); a dashcam mount gives roughly 40 to 60 px (arithmetic estimate for a 62-degree lens), so these faces are much larger",
+  "iod_px_median": 78.17786407470703,
+  "iod_px_min": 73.27069091796875,
+  "iod_px_max": 86.38693237304688
+ },
+ "differences": {
+  "gaze_we2_refq": {
+   "n": 147,
+   "median": 0.47717955843868093,
+   "p95": 1.861891593261353,
+   "max": 2.455605402966265
+  },
+  "gaze_we2_float": {
+   "n": 147,
+   "median": 1.7467587680917676,
+   "p95": 4.610924709209912,
+   "max": 9.298408922562986
+  },
+  "gaze_refq_float": {
+   "n": 147,
+   "median": 1.7566433987408347,
+   "p95": 4.834390692004996,
+   "max": 8.223196519183109
+  },
+  "head_we2_refq": {
+   "n": 147,
+   "median": 0.2137190712288373,
+   "p95": 0.45479362824218905,
+   "max": 0.7888577055975686
+  },
+  "head_we2_float": {
+   "n": 147,
+   "median": 0.5976207209941485,
+   "p95": 1.2560209902271164,
+   "max": 1.7174123885761463
+  },
+  "lid_we2_refq": {
+   "n": 294,
+   "median": 0.0015914869287790567,
+   "p95": 0.005024979851348854,
+   "max": 0.007270381394191172
+  },
+  "lid_we2_float": {
+   "n": 294,
+   "median": 0.004640907536981348,
+   "p95": 0.017405233399757598,
+   "max": 0.031012105549159952
+  },
+  "lm_eye_iris_px_we2_refq": {
+   "n": 147,
+   "median": 0.24776458740234375,
+   "p95": 0.5511474609374999,
+   "max": 0.8476781845092773
+  },
+  "lm_eye_iris_px_we2_float": {
+   "n": 147,
+   "median": 0.8560943603515625,
+   "p95": 1.5642871856689453,
+   "max": 5.370841026306152
+  },
+  "gaze_we2exact_refq": {
+   "n": 147,
+   "median": 0.24831179036893997,
+   "p95": 0.8502861244259435,
+   "max": 2.0122581048224806
+  },
+  "lm_eye_iris_px_we2exact_refq": {
+   "n": 147,
+   "median": 0.11195182800292969,
+   "p95": 0.246610641479492,
+   "max": 0.5241107940673828
+  }
+ },
+ "deviation": {
+  "we2": {
+   "yaw": {
+    "std": 6.111438647633159,
+    "p5": -7.167252606637287,
+    "p95": 10.140740795903515
+   },
+   "pitch": {
+    "std": 3.368879741090615,
+    "p5": -7.6681945088661765,
+    "p95": 3.8936005677086265
+   }
+  },
+  "refq": {
+   "yaw": {
+    "std": 6.1234505890012985,
+    "p5": -7.619727723313298,
+    "p95": 10.173291006994942
+   },
+   "pitch": {
+    "std": 3.2898745176385056,
+    "p5": -7.324197681805879,
+    "p95": 3.8333785685242527
+   }
+  },
+  "float": {
+   "yaw": {
+    "std": 6.743389271722837,
+    "p5": -8.750282185304627,
+    "p95": 10.96093129830869
+   },
+   "pitch": {
+    "std": 3.304876712867274,
+    "p5": -6.8094055123778645,
+    "p95": 3.7963075990584194
+   }
+  },
+  "gain_vs_float": {
+   "we2": {
+    "right": {
+     "n": 62,
+     "ols": 0.9423243244141977,
+     "reverse": 1.0266215342908038,
+     "geo_mean": 0.9835702535811303,
+     "tls": 0.9828573850007329,
+     "gain": 0.9423243244141977,
+     "ols_select_self": 0.9606923512068598,
+     "pct_ratio": 0.9251714585117659
+    },
+    "left": {
+     "n": 65,
+     "ols": 0.7763475338251491,
+     "reverse": 0.8512885265973255,
+     "geo_mean": 0.8129549484427033,
+     "tls": 0.8051736771361011,
+     "gain": 0.7763475338251491,
+     "ols_select_self": 0.7862073817443092,
+     "pct_ratio": 0.8190881682277735
+    },
+    "yaw_corr": 0.9497814868677535,
+    "yaw_std_ratio": 0.9062859048135266,
+    "up": {
+     "n": 49,
+     "ols": 0.927357044824976,
+     "reverse": 1.0978466570048941,
+     "geo_mean": 1.0090073495822702,
+     "tls": 1.0098042641888443,
+     "gain": 0.927357044824976,
+     "ols_select_self": 0.9841293347149862,
+     "pct_ratio": 1.0256283154384904
+    },
+    "down": {
+     "n": 56,
+     "ols": 0.9084917954363613,
+     "reverse": 1.0800423559062005,
+     "geo_mean": 0.9905602551407671,
+     "tls": 0.9897119473002384,
+     "gain": 0.9084917954363613,
+     "ols_select_self": 0.9544329193472145,
+     "pct_ratio": 1.1261180575789238
+    },
+    "pitch_corr": 0.9067638832874102,
+    "pitch_std_ratio": 1.019366237770429
+   },
+   "refq": {
+    "right": {
+     "n": 62,
+     "ols": 0.9023119952404854,
+     "reverse": 0.9914533825308776,
+     "geo_mean": 0.9458331141270983,
+     "tls": 0.9432987776546381,
+     "gain": 0.9023119952404854,
+     "ols_select_self": 0.9267177677517914,
+     "pct_ratio": 0.9281411159437444
+    },
+    "left": {
+     "n": 65,
+     "ols": 0.822875789173692,
+     "reverse": 0.8966028195737034,
+     "geo_mean": 0.858948632184759,
+     "tls": 0.8532887748620064,
+     "gain": 0.822875789173692,
+     "ols_select_self": 0.8320927321561353,
+     "pct_ratio": 0.870797942506357
+    },
+    "yaw_corr": 0.9505410920788053,
+    "yaw_std_ratio": 0.9080671962211736,
+    "up": {
+     "n": 49,
+     "ols": 0.8812199686362896,
+     "reverse": 1.0612624375764255,
+     "geo_mean": 0.9670603145388451,
+     "tls": 0.9639115642689546,
+     "gain": 0.8812199686362896,
+     "ols_select_self": 0.9297121849340182,
+     "pct_ratio": 1.0097650067858115
+    },
+    "down": {
+     "n": 56,
+     "ols": 0.8981657263757761,
+     "reverse": 1.0571641918239474,
+     "geo_mean": 0.9744273416976845,
+     "tls": 0.9722869132736188,
+     "gain": 0.8981657263757761,
+     "ols_select_self": 0.9313745109072951,
+     "pct_ratio": 1.0756001634051968
+    },
+    "pitch_corr": 0.9077932880136987,
+    "pitch_std_ratio": 0.995460588538641
+   }
+  }
+ },
+ "seconds": 125.1,
+ "rows": [
+  {
+   "name": "00000562_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000580_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000583_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000586_face.png",
+   "face": false,
+   "gaze_ran": false,
+   "gaze_valid": false,
+   "det_ran": true,
+   "refq": false,
+   "float": false
+  },
+  {
+   "name": "00000592_face.png",
+   "face": false,
+   "gaze_ran": false,
+   "gaze_valid": false,
+   "det_ran": true,
+   "refq": false,
+   "float": true
+  },
+  {
+   "name": "00000610_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000616_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000619_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000622_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000637_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000640_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000700_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000823_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000829_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000835_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000838_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000841_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000853_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000871_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000874_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000877_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000880_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000883_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000886_face.png",
+   "face": false,
+   "gaze_ran": false,
+   "gaze_valid": false,
+   "det_ran": true,
+   "refq": false,
+   "float": false
+  },
+  {
+   "name": "00000895_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000898_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000934_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000937_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000940_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000943_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000946_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000949_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000952_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000955_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000958_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000961_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000964_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000967_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000970_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000973_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000976_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000979_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000985_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000991_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00000994_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001000_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001003_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001006_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001012_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001015_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001018_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001021_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001024_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001027_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001030_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001033_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001042_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001045_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001057_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001060_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001063_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001066_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001069_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001072_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001075_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001078_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001081_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001084_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001087_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001093_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001096_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001099_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001102_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001105_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001108_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001111_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001114_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001117_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001120_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001123_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001126_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001129_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001132_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001138_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001144_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001147_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001168_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001177_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001189_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001192_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001207_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001216_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001426_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001429_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001432_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001435_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001438_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001441_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001444_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001459_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001462_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001471_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001474_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001561_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001684_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001744_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001747_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001768_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001771_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001795_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001867_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001888_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001894_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00001975_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002035_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002059_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002065_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002119_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002122_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002137_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002140_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002143_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002149_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002152_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002155_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002161_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002164_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002176_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002182_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002188_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002194_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002197_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002200_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002203_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002209_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002227_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002251_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002254_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002278_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002287_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002326_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002341_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002344_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002347_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002350_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002353_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002356_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002359_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002362_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  },
+  {
+   "name": "00002365_face.png",
+   "face": true,
+   "gaze_ran": true,
+   "gaze_valid": true,
+   "det_ran": true,
+   "refq": true,
+   "float": true
+  }
+ ]
+}

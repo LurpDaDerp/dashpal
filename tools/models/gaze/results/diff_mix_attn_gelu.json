@@ -1,0 +1,39 @@
+{
+ "n": 2000,
+ "median": 0.5519017002804384,
+ "p99": 2.290048134945488,
+ "max": 5.355886984756636,
+ "mean": 0.6410712227947044,
+ "per_set": {
+  "sjtugaze__g2rec.npz": {
+   "median": 0.5461383219344063,
+   "p99": 1.4318808141332393
+  },
+  "mobilepog__g2rec.npz": {
+   "median": 0.5399075435891698,
+   "p99": 1.7531138368223604
+  },
+  "lbw__g2rec.npz": {
+   "median": 0.5248549252835844,
+   "p99": 1.7338561485932762
+  },
+  "ivgaze__g2rec.npz": {
+   "median": 0.7090466420766779,
+   "p99": 3.260638879589115
+  },
+  "100driver__mp122_img__Day_Cam1.npz": {
+   "median": 0.48203191633965076,
+   "p99": 2.3146194116986485
+  }
+ },
+ "gate": {
+  "median": 0.464206214261506,
+  "p99": 1.8912465079166818,
+  "passed": false,
+  "rule": "median <= dynamic-int8 median and p99 <= dynamic-int8 p99 (gaze-deploy runs/m3_compute/sensitivity.json)"
+ },
+ "tag": "mix_attn_gelu",
+ "graph_a": "/home/lurpd/dev/dashpal/build_models/gaze/quant/gaze_A_mix_attn_gelu.tflite",
+ "graph_b": "/home/lurpd/dev/dashpal/build_models/gaze/quant/gaze_B_mix_attn_gelu.tflite",
+ "reference": "float = gaze-deploy control_s0.onnx on the same rows"
+}

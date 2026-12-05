@@ -1,0 +1,257 @@
+{
+ "status": "ESTIMATE (Vela + CPU cost models + assumed 30 fps capture; not measured)",
+ "stages_ms": {
+  "det_letterbox": [
+   2.9,
+   5.4
+  ],
+  "det_npu": [
+   16.4132125,
+   16.4132125
+  ],
+  "det_post": [
+   0.12,
+   1.18
+  ],
+  "lmk_crop": [
+   12.0,
+   22.4
+  ],
+  "lmk_npu_a16w8": [
+   93.270515,
+   93.270515
+  ],
+  "lmk_npu_qat8": [
+   73.4,
+   73.4
+  ],
+  "meas": [
+   3.05,
+   6.04
+  ],
+  "gaze_npu_a": [
+   6.2771275,
+   6.2771275
+  ],
+  "gaze_npu_b": [
+   7.998505,
+   7.998505
+  ],
+  "gaze_cpu_matmul": [
+   1.51,
+   3.76
+  ],
+  "gaze_handover_cside": [
+   0.32,
+   0.32
+  ],
+  "tx": [
+   0.05,
+   0.1
+  ],
+  "capture": [
+   33.333333333333336,
+   66.66666666666667
+  ]
+ },
+ "frames": {
+  "a16w8/every/low": {
+   "det": 19.4332125,
+   "crop": 12.0,
+   "lmk": 93.270515,
+   "meas": 3.05,
+   "gaze": 16.1056325,
+   "gaze_per_frame": 16.1056325,
+   "tx": 0.05,
+   "capture": 33.333333333333336,
+   "period_ms": 158.03706083333333,
+   "fps": 6.327629701077552,
+   "bound": "capture",
+   "det_runs_per_frame": 1.0
+  },
+  "a16w8/every/high": {
+   "det": 22.9932125,
+   "crop": 22.4,
+   "lmk": 93.270515,
+   "meas": 6.04,
+   "gaze": 18.3556325,
+   "gaze_per_frame": 18.3556325,
+   "tx": 0.1,
+   "capture": 66.66666666666667,
+   "period_ms": 205.33039416666668,
+   "fps": 4.870199582767566,
+   "bound": "capture",
+   "det_runs_per_frame": 1.0
+  },
+  "a16w8/half/low": {
+   "det": 19.4332125,
+   "crop": 12.0,
+   "lmk": 93.270515,
+   "meas": 3.05,
+   "gaze": 16.1056325,
+   "gaze_per_frame": 8.05281625,
+   "tx": 0.05,
+   "capture": 33.333333333333336,
+   "period_ms": 158.03706083333333,
+   "fps": 6.327629701077552,
+   "bound": "capture",
+   "det_runs_per_frame": 1.0
+  },
+  "a16w8/half/high": {
+   "det": 22.9932125,
+   "crop": 22.4,
+   "lmk": 93.270515,
+   "meas": 6.04,
+   "gaze": 18.3556325,
+   "gaze_per_frame": 9.17781625,
+   "tx": 0.1,
+   "capture": 66.66666666666667,
+   "period_ms": 205.33039416666668,
+   "fps": 4.870199582767566,
+   "bound": "capture",
+   "det_runs_per_frame": 1.0
+  },
+  "qat8/every/low": {
+   "det": 19.4332125,
+   "crop": 12.0,
+   "lmk": 73.4,
+   "meas": 3.05,
+   "gaze": 16.1056325,
+   "gaze_per_frame": 16.1056325,
+   "tx": 0.05,
+   "capture": 33.333333333333336,
+   "period_ms": 124.03884500000001,
+   "fps": 8.061990580450825,
+   "bound": "CPU/NPU",
+   "det_runs_per_frame": 1.0
+  },
+  "qat8/every/high": {
+   "det": 22.9932125,
+   "crop": 22.4,
+   "lmk": 73.4,
+   "meas": 6.04,
+   "gaze": 18.3556325,
+   "gaze_per_frame": 18.3556325,
+   "tx": 0.1,
+   "capture": 66.66666666666667,
+   "period_ms": 143.288845,
+   "fps": 6.978910326201596,
+   "bound": "CPU/NPU",
+   "det_runs_per_frame": 1.0
+  },
+  "qat8/half/low": {
+   "det": 19.4332125,
+   "crop": 12.0,
+   "lmk": 73.4,
+   "meas": 3.05,
+   "gaze": 16.1056325,
+   "gaze_per_frame": 8.05281625,
+   "tx": 0.05,
+   "capture": 33.333333333333336,
+   "period_ms": 115.98602875,
+   "fps": 8.62172807170967,
+   "bound": "CPU/NPU",
+   "det_runs_per_frame": 1.0
+  },
+  "qat8/half/high": {
+   "det": 22.9932125,
+   "crop": 22.4,
+   "lmk": 73.4,
+   "meas": 6.04,
+   "gaze": 18.3556325,
+   "gaze_per_frame": 9.17781625,
+   "tx": 0.1,
+   "capture": 66.66666666666667,
+   "period_ms": 134.11102875,
+   "fps": 7.4565083074869785,
+   "bound": "CPU/NPU",
+   "det_runs_per_frame": 1.0
+  }
+ },
+ "t11": {
+  "a16w8/small face, face window/low": {
+   "det": 22.565245753828307,
+   "crop": 12.0,
+   "lmk": 93.270515,
+   "meas": 3.05,
+   "gaze": 16.1056325,
+   "gaze_per_frame": 16.1056325,
+   "tx": 0.05,
+   "capture": 33.333333333333336,
+   "period_ms": 161.16909408716165,
+   "fps": 6.2046635284752005,
+   "bound": "capture",
+   "det_runs_per_frame": 1.1611690940871617
+  },
+  "a16w8/small face, face window/high": {
+   "det": 27.825528351012373,
+   "crop": 22.4,
+   "lmk": 93.270515,
+   "meas": 6.04,
+   "gaze": 18.3556325,
+   "gaze_per_frame": 18.3556325,
+   "tx": 0.1,
+   "capture": 66.66666666666667,
+   "period_ms": 210.16271001767905,
+   "fps": 4.75821804884358,
+   "bound": "capture",
+   "det_runs_per_frame": 1.210162710017679
+  },
+  "qat8/small face, face window/low": {
+   "det": 21.891457327244428,
+   "crop": 12.0,
+   "lmk": 73.4,
+   "meas": 3.05,
+   "gaze": 16.1056325,
+   "gaze_per_frame": 16.1056325,
+   "tx": 0.05,
+   "capture": 33.333333333333336,
+   "period_ms": 126.49708982724444,
+   "fps": 7.905320204327926,
+   "bound": "CPU/NPU",
+   "det_runs_per_frame": 1.1264970898272444
+  },
+  "qat8/small face, face window/high": {
+   "det": 26.365421274920678,
+   "crop": 22.4,
+   "lmk": 73.4,
+   "meas": 6.04,
+   "gaze": 18.3556325,
+   "gaze_per_frame": 18.3556325,
+   "tx": 0.1,
+   "capture": 66.66666666666667,
+   "period_ms": 146.66105377492067,
+   "fps": 6.818442758052799,
+   "bound": "CPU/NPU",
+   "det_runs_per_frame": 1.1466610537749207
+  },
+  "no face/acquisition/low": {
+   "det_runs_per_frame": 3.0,
+   "det": 58.2996375,
+   "capture": 33.333333333333336,
+   "period_ms": 91.68297083333334,
+   "fps": 10.907150923565275
+  },
+  "no face/acquisition + orientation search/low": {
+   "det_runs_per_frame": 4.0,
+   "det": 77.73285,
+   "capture": 33.333333333333336,
+   "period_ms": 111.11618333333334,
+   "fps": 8.999589168754445
+  },
+  "no face/acquisition/high": {
+   "det_runs_per_frame": 3.0,
+   "det": 68.9796375,
+   "capture": 66.66666666666667,
+   "period_ms": 135.74630416666668,
+   "fps": 7.366683064698538
+  },
+  "no face/acquisition + orientation search/high": {
+   "det_runs_per_frame": 4.0,
+   "det": 91.97285,
+   "capture": 66.66666666666667,
+   "period_ms": 158.73951666666665,
+   "fps": 6.2996286053955695
+  }
+ }
+}

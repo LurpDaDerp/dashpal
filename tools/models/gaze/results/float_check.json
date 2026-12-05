@@ -1,0 +1,14 @@
+{
+ "rows": "gaze-deploy m3_compute diff rows (2000)",
+ "onnx": "/home/lurpd/DevelopmentWSL2/gaze-deploy/runs/onnx/control_s0.onnx",
+ "graph_a": "/home/lurpd/dev/dashpal/build_models/gaze/graphs/gaze_A_control_s0_f32.tflite",
+ "graph_b": "/home/lurpd/dev/dashpal/build_models/gaze/graphs/gaze_B_control_s0_f32.tflite",
+ "max_abs_g_vs_onnx": 2.8833746910095215e-06,
+ "mean_abs_g_vs_onnx": 2.224021051612605e-07,
+ "max_angle_deg_vs_onnx": 0.00019190466046652632,
+ "max_abs_a6_vs_torch": 2.384185791015625e-06,
+ "max_abs_e3_vs_torch": 5.841255187988281e-06,
+ "max_abs_g_torch_vs_onnx": 2.913177013397217e-06,
+ "tolerance": 1e-05,
+ "passed": true
+}

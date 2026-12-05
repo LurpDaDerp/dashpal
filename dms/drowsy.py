@@ -1,0 +1,263 @@
+"""Drowsiness from eye openness: closure episodes with microsleep / sleep / unresponsive timers, blinks, blink rate, PERCLOS.
+
+Ported from the reference drowsiness monitor (gaze-deploy dms/drowsy.py, 'mean' eye combine, one episode, the EAR source
+'drowsy_no_blend' because the device runs no blendshape model). Raw openness r per frame (mean EAR; NaN = no eye data). The
+driver's own open level is the running q-quantile (0.7) of r over window_s (120 s), one sample per sample_dt_s. Relative
+closure z = 1 - r / level. An episode starts at z >= close_on and ends at z < close_off; onset and end are placed half-way
+between frames. A gap without eye data longer than gap_reset_s ends the episode ('closure_reset'). PERCLOS = share of usable
+time with z >= perclos_z per window, each frame weighted until the next (capped max_frame_dt_s).
+
+DashPal adaptation (config 'drowsy'): the MICROSLEEP and SLEEP timers are suspended
+- for the whole episode when the last readable gaze before the episode was below the down boundary (look_down_at_onset);
+- on every frame where the head is pitched down past the head down boundary (head_down), when the head was already down
+  at the episode's onset (a look at the lap; 'head_down_onset_only'). A head that drops during a closure that began with
+  the head up is a nod, the classic sign of falling asleep, and does not suspend anything. head_down_onset_only false =
+  every head-down frame suspends;
+- on every frame where the face is not frontal enough to read both eyes (non_frontal: head yaw against the camera, decided
+  by the caller; never the eye-readable flags, which also drop when the lids cross during a real closure).
+A suspended frame interval does not count toward the microsleep / sleep timers. The 6 s eyes-closed UNRESPONSIVE timer
+counts the whole closure and is never suspended (unresponsive_suspended false): six seconds of closed eyes are unresponsive
+whatever the head does, so a look-down or a slumped head can never hide a long closure. The engine also treats a closure
+that began right after a downward look as eyes off the road ('down') for the distraction timers (state.lookdown_closure).
+Frames whose closure would be suspended (head down, non-frontal, or inside a look-down episode) are left out of PERCLOS:
+their low EAR comes from the pose, not from the lids. With the suspension switches off the monitor is the reference, event
+for event.
+
+Arming (DashPal, config 'drowsy.arm_level_s'): the closure alerts (MICROSLEEP, SLEEP and the eyes-closed UNRESPONSIVE, all
+measured against the open level) are armed only while the open level rests on at least arm_level_s of usable EAR samples,
+that is while its window holds at least ceil(arm_level_s / sample_dt_s) samples (150 for 30 s at one sample per 0.2 s; at
+frame rates where 0.2 s is not a whole number of frames the samples are spaced by whole frames, so it takes a little
+longer: 40 s of usable eye data at 7.5 fps). While not armed the timers emit nothing, so the alert machine never enters a
+closure state; a closure that is still open when the monitor becomes armed alerts on that frame with its whole counted
+length. Closure episodes, blinks, the eyes_closed flag and PERCLOS keep running (PERCLOS and the advisory keep their own
+data rule: 30 s of usable data in the 60 s window). Null = always armed (the reference).
+
+Gap bridge (DashPal, config 'drowsy.gap_bridge_s'): the reference's 0.5 s gap_reset_s was set at 15 fps, where it takes 7
+lost frames; at the device's estimated 5 fps two lost frames (a missed face, two FRAMEs lost on the link) exceed it, and
+every closure timer would restart. A gap without eye data longer than gap_reset_s but no longer than gap_bridge_s (1.0 s)
+keeps the episode open when the next frame with eye data is still closed (z >= close_off); the gap then counts as closed
+time for every timer. If that frame is open, or the gap is longer than gap_bridge_s, the episode ends with
+'closure_reset' at its last closed frame, as in the reference. Null = the reference (no bridge).
+
+Re-learning (config 'drowsy.relearn_gap_s'): when a face comes back after at least relearn_gap_s with no face (a driver or
+seat change), the open level is learned again from nothing, and with it the arming: an open episode is first closed with
+'closure_reset'. relearn() does the same on demand (the engine calls it on a forced recalibration when
+'drowsy.relearn_on_recalibration' is set). Null / false = never (the reference).
+"""
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+@dataclass
+class DEvent:
+    kind: str          # blink, microsleep, sleep, unresponsive, closure_end, closure_reset
+    t: float
+    onset: float
+    duration: float    # counted (unsuspended) closure seconds for timer events; wall duration for blink / end / reset
+
+
+@dataclass
+class DState:
+    z: float = math.nan
+    closed: bool = False
+    level: float = math.nan
+    blink_rate_per_min: float = math.nan
+    perclos: dict = field(default_factory=dict)
+    events: list = field(default_factory=list)
+    counted_s: float = 0.0
+    suspended: bool = False
+    lookdown_closure: bool = False    # inside a closure episode that began right after a downward look
+    armed: bool = True                # closure alerts armed (the open level rests on enough samples)
+
+
+class RunningQuantile:
+    def __init__(self, window_s, sample_dt_s, q, min_samples):
+        self.window_s, self.sample_dt_s, self.q, self.min_samples = window_s, sample_dt_s, q, min_samples
+        self.t, self.v = deque(), deque()
+        self.t_last = -math.inf
+
+    def add(self, t, v):
+        if math.isfinite(v) and t - self.t_last >= self.sample_dt_s - 1e-9:
+            self.t.append(t)
+            self.v.append(v)
+            self.t_last = t
+        while self.t and self.t[0] < t - self.window_s:
+            self.t.popleft()
+            self.v.popleft()
+
+    def clear(self):
+        self.t.clear()
+        self.v.clear()
+        self.t_last = -math.inf
+
+    def value(self):
+        if len(self.v) < self.min_samples:
+            return math.nan
+        return float(np.quantile(np.fromiter(self.v, float), self.q))
+
+
+TIMERS = ("microsleep", "sleep", "unresponsive")
+
+
+class DrowsyMonitor:
+    def __init__(self, cfg: dict):
+        self.cfg = dict(cfg)
+        c = self.cfg
+        self.thr = {"microsleep": c["microsleep_s"], "sleep": c["sleep_s"], "unresponsive": c["unresponsive_s"]}
+        self.level = RunningQuantile(c["window_s"], c["sample_dt_s"], c["q"], c["min_samples"])
+        self.closed = False
+        self.onset = math.nan
+        self.t_prev = math.nan
+        self.prev_closed_t = math.nan
+        self.flags = set()
+        self.blinks = deque()
+        self.pending = None
+        self.win = {w: [deque(), 0.0, 0.0] for w in c["perclos_windows_s"]}
+        self.t_first = math.nan
+        self.susp_s = 0.0             # suspended seconds inside the open episode
+        self.ep_lookdown = False      # the episode started right after a downward look
+        self.ep_headdown = False      # the head was pitched down past the down boundary at the episode's onset
+        self.last_t_ep = math.nan     # last frame time accounted in the episode's suspension sum
+        self.t_face = math.nan        # last frame with a face (the re-learning gap)
+        br = c.get("gap_bridge_s")
+        self.bridge_s = max(c["gap_reset_s"], br) if br is not None and math.isfinite(br) else c["gap_reset_s"]
+        arm = c.get("arm_level_s")
+        self.arm_n = None if arm is None or not math.isfinite(arm) else int(math.ceil(arm / c["sample_dt_s"] - 1e-9))
+
+    def armed(self):
+        """Closure alerts armed: the open level's window holds enough samples (always, when arming is off)."""
+        return self.arm_n is None or len(self.level.v) >= self.arm_n
+
+    def relearn(self, ev=None):
+        """Forget the open level (new driver or seat): an open episode ends with 'closure_reset' at its last closed frame."""
+        ev = ev if ev is not None else []
+        if self.closed and math.isfinite(self.prev_closed_t):
+            self._end_episode(self.prev_closed_t, ev, "closure_reset")
+        self.level.clear()
+        return ev
+
+    def _counted(self, t):
+        return (t - self.onset) - self.susp_s
+
+    def _timer_s(self, k, wall, counted):
+        return wall if (k == "unresponsive" and not self.cfg.get("unresponsive_suspended", True)) else counted
+
+    def _end_episode(self, t_end, ev, kind="closure_end"):
+        dur = t_end - self.onset
+        cnt = dur - self.susp_s
+        if kind == "closure_end" and cnt < self.cfg["microsleep_s"] and dur < self.cfg["microsleep_s"]:
+            ev.append(DEvent("blink", t_end, self.onset, dur))
+            self.blinks.append(t_end)
+        elif kind == "closure_end" and self.armed():
+            for k in TIMERS:
+                d = self._timer_s(k, dur, cnt)
+                if d >= self.thr[k] and k not in self.flags:
+                    self.flags.add(k)
+                    ev.append(DEvent(k, t_end, self.onset, d))
+        ev.append(DEvent(kind, t_end, self.onset, dur))
+        self.closed = False
+        self.onset = math.nan
+        self.flags = set()
+        self.susp_s = 0.0
+        self.ep_lookdown = False
+        self.ep_headdown = False
+        self.last_t_ep = math.nan
+
+    def _frame(self, t, use, clo):
+        if self.pending is not None:
+            tf, u0, c0 = self.pending
+            dt = min(max(t - tf, 0.0), self.cfg["max_frame_dt_s"])
+            for w, W in self.win.items():
+                W[0].append((tf, dt, u0, c0))
+                if u0:
+                    W[1] += dt
+                    W[2] += dt * c0
+        for w, W in self.win.items():
+            while W[0] and W[0][0][0] < t - w:
+                tf, dt, u0, c0 = W[0].popleft()
+                if u0:
+                    W[1] -= dt
+                    W[2] -= dt * c0
+        self.pending = (t, use, clo)
+
+    def _perclos(self, t):
+        return {w: (W[2] / W[1] if W[1] >= self.cfg["min_usable_frac"] * w else math.nan) for w, W in self.win.items()}
+
+    def step(self, t, r, look_down_at_onset=False, head_down=False, non_frontal=False, face=True) -> DState:
+        """One frame. r: raw openness (None / NaN = no eye data). look_down_at_onset: the last readable gaze before now was below
+        the down boundary (used when an episode starts on this frame). head_down / non_frontal: suspension cues of this frame.
+        face: this frame has a face (a face after relearn_gap_s without one re-learns the open level)."""
+        c = self.cfg
+        ev = []
+        r = float(r) if r is not None else math.nan
+        usable = math.isfinite(r)
+        if face:
+            gap = c.get("relearn_gap_s")
+            if gap is not None and math.isfinite(gap) and math.isfinite(self.t_face) and t - self.t_face >= gap - 1e-9:
+                self.relearn(ev)
+            self.t_face = t
+        while self.blinks and self.blinks[0] < t - c["rate_window_s"]:
+            self.blinks.popleft()
+        if not math.isfinite(self.t_first):
+            self.t_first = t
+        st = DState()
+        hd_ok = not c.get("head_down_onset_only", False) or not self.closed or self.ep_headdown
+        susp_now = (c["suspend_head_down"] and head_down and hd_ok) or (c["suspend_non_frontal"] and non_frontal)
+        if not usable:
+            if self.closed and math.isfinite(self.prev_closed_t) and t - self.prev_closed_t > self.bridge_s:
+                self._end_episode(self.prev_closed_t, ev, "closure_reset")
+            self._frame(t, False, 0.0)
+            self.level.add(t, math.nan)        # ages the window only (the level's value is unchanged), so 'armed' is current
+            st.armed = self.armed()
+            st.lookdown_closure = bool(self.closed and self.ep_lookdown)
+            st.closed, st.events = self.closed, ev
+            st.perclos = self._perclos(t)
+            return st
+        self.level.add(t, r)
+        lev = self.level.value()
+        armed = self.armed()
+        z = 1.0 - r / lev if (math.isfinite(lev) and lev > 0) else math.nan
+        on, off = c["close_on"], c["close_off"]
+        if math.isfinite(z):
+            if self.closed and math.isfinite(self.prev_closed_t) and t - self.prev_closed_t > c["gap_reset_s"]:
+                # a gap without eye data inside the episode: bridged only up to bridge_s and only when the eyes are still closed
+                if t - self.prev_closed_t > self.bridge_s or z < off:
+                    self._end_episode(self.prev_closed_t, ev, "closure_reset")
+            if not self.closed and z >= on:
+                tp = self.t_prev if (math.isfinite(self.t_prev) and t - self.t_prev <= c["gap_reset_s"]) else t
+                self.closed, self.onset = True, 0.5 * (tp + t)
+                self.susp_s = 0.0
+                self.last_t_ep = self.onset
+                self.ep_lookdown = bool(c["suspend_look_down"] and look_down_at_onset)
+                self.ep_headdown = bool(head_down)
+            elif self.closed and z < off:
+                self._end_episode(0.5 * (self.prev_closed_t + t), ev)
+            if self.closed:
+                # suspension: the interval since the last accounted instant counts as suspended when this frame is
+                if self.ep_lookdown or susp_now:
+                    self.susp_s += max(0.0, t - self.last_t_ep)
+                self.last_t_ep = t
+                self.prev_closed_t = t
+                cnt, wall = self._counted(t), t - self.onset
+                for k in TIMERS:
+                    d = self._timer_s(k, wall, cnt)
+                    if armed and d >= self.thr[k] and k not in self.flags:
+                        self.flags.add(k)
+                        ev.append(DEvent(k, t, self.onset, d))
+            self.t_prev = t
+        pose_excluded = c.get("perclos_skip_suspended", False) and (susp_now or (self.closed and self.ep_lookdown))
+        self._frame(t, math.isfinite(z) and not pose_excluded, float(math.isfinite(z) and z >= c["perclos_z"]))
+        st.z, st.closed, st.level, st.events = z, self.closed, lev, ev
+        st.armed = armed
+        st.lookdown_closure = bool(self.closed and self.ep_lookdown)
+        st.counted_s = self._counted(t) if self.closed else 0.0
+        st.suspended = bool(self.closed and (self.ep_lookdown or susp_now))
+        span = min(c["rate_window_s"], t - self.t_first)
+        st.blink_rate_per_min = len(self.blinks) / span * 60.0 if span >= c["min_usable_frac"] * c["rate_window_s"] else math.nan
+        st.perclos = self._perclos(t)
+        return st
