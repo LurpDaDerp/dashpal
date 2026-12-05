@@ -217,10 +217,15 @@ def plan_rows(d, i_rows=None, iod=None):
         lm = d["lm"][i]
         box_src = "none"
         lm_dev = ray_fl = None
+        unplaceable = False
         if np.isfinite(lm[:, :2]).all():
             px = G.undistort_px(lm[:, :2].astype(np.float64) * [w, h], K, dist)
-            box = G.face_box(sim.apply(px))
-            box_src = "float_landmarks"
+            pts = np.asarray(sim.apply(px), np.float64).reshape(-1, 2)
+            if np.isfinite(pts).all(1).any():
+                box = G.face_box(pts)
+                box_src = "float_landmarks"
+            else:                # PROTOCOL erratum (section 9a): no landmark point can be placed -> counted as no face
+                box, box_src, unplaceable = None, "unplaceable", True
         elif np.isfinite(d["eye_mm"][i]).all() and d.get("flags", {}).get("ray_policy") != "annot":
             Z = float(d["eye_mm"][i][2])
             c = G.project(d["eye_mm"][i][None], sim.device_K(K))[0]
@@ -237,7 +242,7 @@ def plan_rows(d, i_rows=None, iod=None):
             mid = 0.5 * (lm_dev[33, :2] + lm_dev[263, :2]).astype(np.float64) * [G.DEV_W, G.DEV_H]
             ray_fl = G.mpg_pixel_ray(mid, lens)[0].astype(np.float32)
         jobs.append(dict(set=d["set"], src=str(d["src"][i]), K=K, dist=dist, sim=sim.as_tuple(), lens=lens, lm_dev=lm_dev,
-                         ray_fl_dev=ray_fl, skip=not np.isfinite(lens).all()))
+                         ray_fl_dev=ray_fl, skip=unplaceable or not np.isfinite(lens).all()))
         meta.append(dict(sim=sim.as_tuple(), shift=(dx, dy), lens=lens, box_src=box_src))
     return jobs, meta
 

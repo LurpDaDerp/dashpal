@@ -33,7 +33,8 @@ def test_log_row_names_c_and_references(tmp_path):
                  SC.SHA_C_E960939[:12], "lib_hhyb.so", SC.SHA_H[:12], "ridge_v9_c.npz", "float", "lbw, ivgaze, mobilepog"):
         assert part in row, part
     doc = tmp_path / "P.md"
-    doc.write_text((ROOT / "docs/gaze_eval/PROTOCOL.md").read_text())
+    text = (ROOT / "docs/gaze_eval/PROTOCOL.md").read_text()      # the real file now logs row #1: start from a copy without it
+    doc.write_text("\n".join(ln for ln in text.split("\n") if not ln.startswith("| 1 |")))
     assert not SC.logged_once(doc.read_text())
     cli.append_sealed_log(row, doc)
     assert SC.logged_once(doc.read_text())

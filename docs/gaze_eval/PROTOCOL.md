@@ -214,6 +214,18 @@ appends one row here **before** its numbers are used.
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-05 | e960939 (front end); scoring code ca6db3f | C: shipped gaze graphs control_s0 (firmware gaze_A/gaze_B) on the association + refresh-fix front end, host lib `lib_assoc_rf_b49e5d4e1c41.so` (sha256 b49e5d4e1c41, same rows as `lib_c_e960939.so` sha256 184c236b0321), host device path; shipped model float path only for mobilepog, rgbdgaze, gaze4hri (no image adapter). Reference lines, host only, nothing decided from them: (a) shipped graphs on the old H_hyb front end (`lib_hhyb.so` sha256 3eff811ac911); (b) V9 ship fit (`ridge_v9_c.npz`) on C's features | lbw, mpiifacegaze, sjtugaze, ivgaze, mobilepog, rgbdgaze, gaze4hri | `tools/models/gaze/results/m1/sealed/sealed1_c.json` | dashpal-impl |
 
+### 9a. Erratum to sealed scoring #1 (dashpal-impl, on dashpal-2c's direction; committed before the run resumes)
+
+Sealed scoring #1 of configuration C stopped after LBW with an error in `devpath.plan_rows`: a row whose float landmarks are
+finite but none of whose points can be placed in the device frame after undistortion gave an empty point set to
+`geometry.face_box`. No sealed number was looked at to make this fix.
+- Rule: such a row gets the treatment this protocol already gives a frame where the device finds no face: it is not rendered,
+  it counts in "all frames" and not in "valid" (`skip`, `frame_ok` 0). Rows that the crashed run scored are not affected
+  (none of them reached this case).
+- The run is resumed, not rerun: the LBW figures written before the stop stand exactly as written (the resume checks that
+  the figures recomputed from LBW's caches equal them, and records the result); the remaining sets are scored from the
+  crashed one on, MPIIFaceGaze first, so the board subset (LBW and MPIIFaceGaze, section 14.2) can be drawn early.
+
 ## 10. Amendment 1 (orchestrator, after A1; committed before any model is fitted)
 
 Reason: A1 showed that no landmark model reads pitch on LBW (ridge pitch gain 0.08; a constant pitch scores better). An LBW

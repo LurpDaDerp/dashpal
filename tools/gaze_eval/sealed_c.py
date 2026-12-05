@@ -375,6 +375,74 @@ def run(procs=8, dry=False, log=print):
     return out
 
 
+RESUME_ORDER = ("mpiifacegaze", "sjtugaze", "ivgaze")      # MPIIFaceGaze first: the board subset needs LBW + MPIIFaceGaze
+
+
+def resume(procs=8, log=print, references=True):
+    """Resume sealed scoring #1 after the crash (PROTOCOL 9a erratum): the sets already written in OUT stand exactly as written;
+    the remaining device sets are scored in RESUME_ORDER, the valid-row list and board subset are written as soon as every
+    BOARD_SETS set exists, then the float-only sets, then (optionally) the old-front-end reference. Never reruns a written set."""
+    from tools.gaze_eval import devpath as D
+    if not OUT.exists():
+        raise SystemExit(f"{OUT} missing: nothing to resume")
+    if not logged_once((WT / "docs/gaze_eval/PROTOCOL.md").read_text()):
+        raise SystemExit("sealed scoring #1 is not logged: nothing to resume")
+    p = load_protocol()
+    out = json.loads(OUT.read_text())
+    done = set(out.get("sets", {}))
+    if not done:
+        raise SystemExit("no set was written before the crash: nothing to resume")
+    vc, vh = variants(False)
+    dev = {s: list(p["sets"][s]["subjects"]["sealed"]) for s in DEVICE_SETS if p["sets"][s]["subjects"]["sealed"]}
+    flt = {s: list(p["sets"][s]["subjects"]["sealed"]) for s in FLOAT_SETS if p["sets"][s]["subjects"]["sealed"]}
+    out.setdefault("resumed", []).append(dict(after_sets=sorted(done), erratum="PROTOCOL 9a (row with no placeable landmark point "
+                                              "counted as no face)", git_commit=subprocess.run(
+                                                  ["git", "-C", str(WT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()))
+    _write(out, OUT)
+    t0 = time.time()
+    valid_rows = {}
+    for s in [x for x in DEVICE_SETS if x in done]:           # valid rows of the written sets, from their caches; numbers untouched
+        chk, valid_rows[s] = score_device_set(s, dev[s], vc["name"], p, v9=True)
+        same = chk["paths"]["device"] == out["sets"][s]["paths"]["device"]
+        out["resumed"][-1][f"{s}_recomputed_equals_written"] = bool(same)
+        log(f"{s}: written figures kept; recomputed from the caches equal: {same}")
+    rows_written = False
+    order = [x for x in RESUME_ORDER if x in dev and x not in done] + [x for x in DEVICE_SETS if x in dev and x not in done
+                                                                       and x not in RESUME_ORDER]
+    for s in order:
+        for u in dev[s]:
+            D.run_subject(s, u, vc, procs=procs, allow_sealed=True, log=lambda m: log(m))
+        out["sets"][s], valid_rows[s] = score_device_set(s, dev[s], vc["name"], p, v9=True)
+        _write(out, OUT)
+        if not rows_written and all(b in valid_rows for b in BOARD_SETS):
+            _write(dict(what="per-subject valid labelled device rows (record row_index) of configuration C, and the PROTOCOL 14.2 "
+                             "board subset (written when the board sets were scored)", valid_rows=valid_rows,
+                        board_subset=board_subset(valid_rows)), ROWS_OUT)
+            rows_written = True
+            log(f"board subset written: {ROWS_OUT.relative_to(WT)}")
+    _write(dict(what="per-subject valid labelled device rows (record row_index) of configuration C, and the PROTOCOL 14.2 board "
+                     "subset", valid_rows=valid_rows, board_subset=board_subset(valid_rows)), ROWS_OUT)
+    for s, subs in flt.items():
+        if s not in out.get("float_only_sets", {}):
+            out.setdefault("float_only_sets", {})[s], _, _ = score_float_set(s, subs, allow_sealed=True)
+            _write(out, OUT)
+    out["seconds_headline_resumed"] = round(time.time() - t0, 1)
+    _write(out, OUT)
+    if references:
+        for s, subs in dev.items():
+            if s in out.get("reference_a_old_front_end", {}):
+                continue
+            for u in subs:
+                D.run_subject(s, u, vh, procs=procs, allow_sealed=True, log=lambda m: log(m))
+            r, _ = score_device_set(s, subs, vh["name"], p, v9=False)
+            r["label"] = "REFERENCE (host only, nothing decided): shipped graphs on the old H_hyb front end"
+            out.setdefault("reference_a_old_front_end", {})[s] = r
+            _write(out, OUT)
+    out["seconds_total_resumed"] = round(time.time() - t0, 1)
+    _write(out, OUT)
+    return out
+
+
 def _write(obj, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")

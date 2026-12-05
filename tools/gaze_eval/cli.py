@@ -297,7 +297,10 @@ def cmd_sealed(args):
         return
     if not args.i_am_dashpal_impl_sealed_run_1:
         raise SystemExit(f"refused: the single sealed scoring #1 needs {SEALED_FLAG} (dashpal-impl decides when it runs)")
-    SC.run(procs=args.procs, dry=False, log=lambda m: print(m, flush=True))
+    if args.resume:
+        SC.resume(procs=args.procs, log=lambda m: print(m, flush=True), references=not args.no_references)
+    else:
+        SC.run(procs=args.procs, dry=False, log=lambda m: print(m, flush=True))
     print(f"wrote {SC.OUT.relative_to(WT)}")
 
 
@@ -591,6 +594,8 @@ def main(argv=None):
     se.add_argument("--procs", type=int, default=8)
     se.add_argument("--dry-validation", action="store_true", help="validation subjects only (LBW 10, MPIIFaceGaze p13, MobilePoG)")
     se.add_argument(SEALED_FLAG, dest="i_am_dashpal_impl_sealed_run_1", action="store_true")
+    se.add_argument("--resume", action="store_true", help="after a crash (PROTOCOL 9a): keep the written sets, score the rest")
+    se.add_argument("--no-references", action="store_true", help="with --resume: skip the old-front-end reference line")
     sb = sub.add_parser("sealed-board-stills")
     sb.add_argument("--out", required=True)
     sb.add_argument("--limit", type=int)
