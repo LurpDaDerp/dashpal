@@ -55,6 +55,23 @@ def test_head_ray_from_matrix_is_a_rotation_and_ignores_nan():
     assert np.isnan(H[2]).all()
 
 
+def test_patch_normaliser_centres_each_eye_and_cancels_roll():
+    from tools.gaze_eval.arms import patches as PT
+    rng = np.random.default_rng(2)
+    px = rng.uniform(250, 390, (478, 2))
+    px[33], px[133], px[263], px[362] = (280, 240), (305, 242), (360, 238), (335, 240)
+    K = (665.71, 665.71, 319.5, 239.5)
+    a = np.radians(12.0)
+    head = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.0]])     # 12 deg roll
+    W, Rn = PT.normalisers(px, K, head)
+    for k, (i, j) in enumerate(PT.EYES):
+        c = 0.5 * (px[i] + px[j])
+        q = W[k] @ np.array([c[0], c[1], 1.0])
+        np.testing.assert_allclose(q[:2] / q[2], (PT.PATCH_W / 2, PT.PATCH_H / 2), atol=1e-6)   # eye centre -> patch centre
+        np.testing.assert_allclose(Rn[k] @ Rn[k].T, np.eye(3), atol=1e-12)
+        assert abs(np.dot(Rn[k][1], head[:, 0])) < 1e-12                                       # virtual y orthogonal to head x
+
+
 @pytest.fixture(scope="module")
 def pool():
     if not D.POOL.exists():
