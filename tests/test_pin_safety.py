@@ -345,5 +345,59 @@ class ResetPulseSetting(unittest.TestCase):
             sh.rmtree(tmp, ignore_errors=True)
 
 
+class SecurityAudit(unittest.TestCase):
+    """No secure boot, flash encryption, NVS encryption or eFuse write anywhere: the sdkconfig inputs (sdkconfig.defaults,
+    sdkconfig.dev_silent), every generated build_*/sdkconfig present, the firmware sources and the flash tools."""
+    FORBIDDEN_Y = ("CONFIG_SECURE_BOOT", "CONFIG_SECURE_BOOT_V1_ENABLED", "CONFIG_SECURE_BOOT_V2_ENABLED",
+                   "CONFIG_SECURE_FLASH_ENC_ENABLED", "CONFIG_FLASH_ENCRYPTION_ENABLED", "CONFIG_NVS_ENCRYPTION",
+                   "CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES", "CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT",
+                   "CONFIG_EFUSE_VIRTUAL", "CONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE",
+                   "CONFIG_SECURE_DISABLE_ROM_DL_MODE", "CONFIG_SECURE_ENABLE_SECURE_ROM_DL_MODE")
+    CALLS = re.compile(r"\b(esp_efuse_(?:write|burn|set|batch_write)\w*|esp_efuse_utility_(?:burn|write)\w*|"
+                       r"esp_flash_encryption_(?:enable|set_release_mode|init_checks)\w*|esp_secure_boot_(?:enable|permanently|init)\w*|"
+                       r"esp_flash_encrypt\w*|ets_efuse_\w*write\w*)\s*\(")
+
+    def configs(self) -> list[Path]:
+        out = [FW / "sdkconfig.defaults", FW / "sdkconfig.dev_silent"]
+        out += sorted(FW.glob("build*/sdkconfig"))
+        if (FW / "sdkconfig").is_file():
+            out.append(FW / "sdkconfig")
+        return [p for p in out if p.is_file()]
+
+    def test_sdkconfig(self):
+        cfgs = self.configs()
+        self.assertGreaterEqual(len(cfgs), 1)
+        for p in cfgs:
+            text = p.read_text()
+            for key in self.FORBIDDEN_Y:
+                with self.subTest(file=str(p.relative_to(ROOT)), key=key):
+                    self.assertNotRegex(text, rf"(?m)^{key}=y\s*$")
+            if p.parent != FW:   # a generated sdkconfig states the main switches explicitly as off
+                for key in ("CONFIG_SECURE_BOOT", "CONFIG_SECURE_FLASH_ENC_ENABLED", "CONFIG_NVS_ENCRYPTION"):
+                    with self.subTest(file=str(p.relative_to(ROOT)), off=key):
+                        self.assertIn(f"# {key} is not set", text)
+
+    def test_no_efuse_or_security_calls(self):
+        files = [p for p in FW.glob("main/**/*") if p.suffix in (".c", ".cpp", ".h")]
+        files += [p for p in (ROOT / "firmware/host/xiao_sim").glob("*") if p.suffix in (".c", ".h")]
+        files += [p for p in (ROOT / "firmware/we2/app").rglob("*") if p.suffix in (".c", ".h")]
+        self.assertGreater(len(files), 20)
+        for p in files:
+            with self.subTest(file=str(p.relative_to(ROOT))):
+                self.assertIsNone(self.CALLS.search(p.read_text(errors="replace")))
+
+    def test_flash_tools_carry_no_security_option(self):
+        bad = re.compile(r"(?i)\b(espefuse|burn[-_]efuse|burn[-_]key|--encrypt|secure[-_]boot|flash[-_]encryption|"
+                         r"write[-_]flash[-_]status|erase[-_]flash)\b")
+        tools = [FW / "flash.sh", FW / "flash.bat", ROOT / "firmware/we2/tools/flash.sh"]
+        for p in tools:
+            if p.is_file():
+                with self.subTest(file=str(p.relative_to(ROOT))):
+                    self.assertIsNone(bad.search(p.read_text(errors="replace")))
+        code = (ROOT / "tools/hw/xiao_flash.py").read_text()
+        cmd_part = code[code.index("def write_command"):code.index("def esptool")]
+        self.assertIsNone(re.search(r'"(?:[^"]*efuse[^"]*|--encrypt|erase-flash|--force)"', cmd_part))
+
+
 if __name__ == "__main__":
     unittest.main()
