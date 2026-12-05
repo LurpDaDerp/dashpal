@@ -130,6 +130,10 @@ class Sampler:
         self.rng = np.random.default_rng(seed)
         self.dev = device
 
+    def landmark_noise(self, j, F):
+        """Hook for extra landmark noise on the face-normalised coordinates (V9, amendment 7); identity here."""
+        return F
+
     def batch(self, n, augment=True):
         P = self.pool
         j = self.idx[torch.multinomial(self.p, n, replacement=True, generator=self.gen)]
@@ -156,6 +160,7 @@ class Sampler:
             H = Rnz @ H
             d = (torch.rand(n, generator=self.gen, device=self.dev) * 2 - 1) * FOCAL_JITTER
             ray = torch.cat([ray[:, :2] / ray[:, 2:3] / (1 + d[:, None]), torch.ones(n, 1, device=self.dev)], 1)
+            F = self.landmark_noise(j, F)
         y = (ray_rot_t(ray) @ g[..., None])[..., 0]
         self.last = (j, ray, g)          # row indices, (jittered) ray and camera-frame label of this batch (arm d uses them)
         return P.inputs(F, H.reshape(-1, 9)), H.reshape(-1, 9), y
