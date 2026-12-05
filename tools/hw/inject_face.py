@@ -98,6 +98,27 @@ def parse_inj(lines: list[str]) -> dict:
     return out
 
 
+SD_STAGES = ("y", "uv", "det_in", "det_out", "lmk_in", "lmk_out", "lm", "meas", "gz_in", "gz_out", "gaze")   # dpv_stagedbg.h
+
+
+def parse_sd(line: str) -> dict:
+    """One "inj sd" line (fdbg 1): stage -> [crc32, bytes, calls]."""
+    out = {}
+    for kv in line.split()[2:]:
+        k, _, v = kv.partition("=")
+        c, b, n = v.split("/")
+        out[k] = [int(c, 16), int(b), int(n)]
+    return out
+
+
+def first_diff(board: dict, twin: dict) -> str:
+    """The first stage (pipeline order) whose CRC, byte or call count differs; "none" when all agree."""
+    for k in SD_STAGES:
+        if board.get(k) != twin.get(k):
+            return k
+    return "none"
+
+
 # ------------------------------------------------------------------------------------------------ talking to the console
 class Console:
     """Line I/O over a serial-like object (write(bytes), readline() -> bytes, '' on timeout)."""
@@ -167,16 +188,21 @@ class Console:
         r = self.wait_for(("fstill on", "fstill err"))
         if r != "fstill on":
             raise RuntimeError(r)
-        got = []
+        got, sds = [], []
         t0 = time.monotonic()
         while time.monotonic() - t0 < 30.0:
             s = self.read()
             if s is None:
                 continue
-            if s.startswith("inj"):
+            if s.startswith("inj sd "):
+                sds.append(parse_sd(s))
+            elif s.startswith("inj"):
                 got.append(s)
                 if s.startswith("inj end"):
-                    return parse_inj(got)
+                    r = parse_inj(got)
+                    if sds:
+                        r["sd"] = sds
+                    return r
             else:
                 self.other.append(s)
         raise TimeoutError("no inj end within 30 s")
@@ -195,8 +221,9 @@ def open_port(a):
 
 
 # ------------------------------------------------------------------------------------------------ prepare (host twin)
-def twin_still(s, WL, L, y: np.ndarray, lens, fid: int) -> tuple[dict, int]:
-    """devpath._still's procedure on the grey frame (the console's fstill does the same on the board)."""
+def twin_still(s, WL, L, y: np.ndarray, lens, fid: int, sd: bool = False) -> tuple[dict, int]:
+    """devpath._still's procedure on the grey frame (the console's fstill does the same on the board). sd: the stage CRCs of
+    every feed (dpvh_sd_*, as the board's fdbg 1) in out["sd"]."""
     buf = np.concatenate([y.reshape(-1), np.full(Y_BYTES // 2, 128, np.uint8)])
     s.send(L.Control(L.OP_RESET_TRACKER))
     s.send(L.Control(L.OP_SET_ORIENT, orient_k=0))
@@ -205,9 +232,16 @@ def twin_still(s, WL, L, y: np.ndarray, lens, fid: int) -> tuple[dict, int]:
     s.take()
     s.lib.dpvh_orient_flags(0, 0)
     s.lib.dpvh_gaze_rate(WL.GZ_RATE_EVERY, 0)
-    last, n, face_at = None, 0, -1
+    last, n, face_at, sds = None, 0, -1, []
+    if sd:
+        import ctypes as C
+        s.lib.dpvh_sd_on(1)
+        crc, nb, nc = (C.c_uint32 * len(SD_STAGES))(), (C.c_uint32 * len(SD_STAGES))(), (C.c_uint32 * len(SD_STAGES))()
     while True:
         s.frame(buf, W, H, fid, 1)
+        if sd:
+            s.lib.dpvh_sd_get(crc, nb, nc)
+            sds.append({k: [int(crc[i]), int(nb[i]), int(nc[i])] for i, k in enumerate(SD_STAGES)})
         fid += 1
         n += 1
         fr = [m for t, _, m in s.take() if t == L.T_FRAME]
@@ -220,7 +254,11 @@ def twin_still(s, WL, L, y: np.ndarray, lens, fid: int) -> tuple[dict, int]:
         s.poll()
         if n >= FEEDS and (face or n >= FEEDS_MAX):
             break
+    if sd:
+        s.lib.dpvh_sd_on(0)
     out = dict(n=n, face_at=face_at, face=int(last is not None and bool(last.flags & L.FF_FACE)))
+    if sd:
+        out["sd"] = sds
     if last is not None:
         out.update(flags=int(last.flags), why=int(s.gaze_state()["why"]), det=float(last.det_score), pres=float(last.presence),
                    gaze=list(map(float, last.gaze)), ypr=list(map(float, last.head_ypr_deg)), iod=float(last.iod_px))
@@ -289,6 +327,10 @@ def cmd_send(a) -> int:
     with open(a.out, "w") as out, open(a.out.with_suffix(".log"), "w") as log:
         con = Console(ser, log)
         try:
+            if a.stages:
+                con.write("fdbg 1\n")
+                if con.wait_for(("fdbg ",)) != "fdbg on":
+                    raise RuntimeError("fdbg not available on this image")
             for i in range(n):
                 resent = con.load(z["y"][i])
                 r = con.still(z["lens"][i])
@@ -381,6 +423,41 @@ def compare(twin: dict, device: list[dict]) -> dict:
                 lm_bit_identical=exact, lm_mean_px=stats(lm_mean), lm_max_px=stats(lm_max), gaze_deg=stats(gz))
 
 
+def stages_report(twin_sd: list, device: list[dict]) -> dict:
+    """Per still and feed, the first stage where board and twin part (twin_sd[i] = the twin's per-feed stage CRCs of still i)."""
+    first, per = {}, []
+    for r in device:
+        i = r["index"]
+        b, t = r.get("sd", []), twin_sd[i]
+        fd = [first_diff(x, y) for x, y in zip(b, t)]
+        if len(b) != len(t):
+            fd.append("feeds")
+        k = next((x for x in fd if x != "none"), "none")
+        first[k] = first.get(k, 0) + 1
+        per.append(dict(index=i, first=k, per_feed=fd))
+    return dict(stills=len(per), first_stage_counts=first, stills_detail=per)
+
+
+def cmd_stages(a) -> int:
+    import ctypes as C
+    sys.path.insert(0, str(REPO))
+    from tools.gaze_eval import devpath as D
+    z = np.load(a.twin)
+    dev = [json.loads(x) for x in Path(a.device).read_text().splitlines() if x.strip()]
+    D._init(D.SHIPPED)
+    s, WL, L = D._W["s"], D._W["WL"], D._W["L"]
+    s.lib.dpvh_sd_on.argtypes = [C.c_int]
+    fid, tw = 0, []
+    for i in range(max(r["index"] for r in dev) + 1):
+        r, fid = twin_still(s, WL, L, z["y"][i], z["lens"][i], fid, sd=True)
+        tw.append(r["sd"])
+    rep = stages_report(tw, dev)
+    print(json.dumps({k: v for k, v in rep.items() if k != "stills_detail"}, indent=1))
+    if a.out:
+        a.out.write_text(json.dumps(rep, indent=1) + "\n")
+    return 0
+
+
 def cmd_compare(a) -> int:
     z = np.load(a.twin)
     dev = [json.loads(x) for x in Path(a.device).read_text().splitlines() if x.strip()]
@@ -405,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--usb-serial", default=DEF_SERIAL)
         if name == "send":
             p.add_argument("--limit", type=int)
+            p.add_argument("--stages", action="store_true", help="fdbg 1: stage CRCs per injected frame (console builds with it)")
         else:
             p.add_argument("--index", type=int, default=0)
             p.add_argument("--seconds", type=int, default=300)
@@ -412,8 +490,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sp.add_parser("compare")
     p.add_argument("--twin", type=Path, required=True)
     p.add_argument("--device", type=Path, required=True)
+    p = sp.add_parser("stages", help="first stage where board and twin part (send --stages output against the twin)")
+    p.add_argument("--twin", type=Path, required=True)
+    p.add_argument("--device", type=Path, required=True)
+    p.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
-    return {"prepare": cmd_prepare, "send": cmd_send, "run": cmd_run, "compare": cmd_compare}[a.cmd](a)
+    return {"prepare": cmd_prepare, "send": cmd_send, "run": cmd_run, "compare": cmd_compare, "stages": cmd_stages}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@
 #include "dpv_core.h"
 #include "dpv_l0_probe.h"
 #include "dpv_mark.h"
+#include "dpv_stagedbg.h"
 #include "dpv_models.h"
 #include "dpv_models_info.h"
 #include "dpv_pipe.h"
@@ -561,6 +562,24 @@ static void con_cam_stats(void *ctx, uint32_t *luma, uint32_t *frames)
     *frames = g_core.frames_processed;
 }
 
+static void con_sd_on(void *ctx, int on)
+{
+    (void)ctx;
+    g_dpv_sd.on = (uint8_t)on;
+}
+
+/* after an injected frame with fdbg on: every stage's CRC-32 / bytes / calls (dpv_stagedbg.h) */
+static void con_sd_print(void)
+{
+    char line[DPV_SD_N * 32 + 16];
+    int i;
+    strcpy(line, "inj sd");
+    for (i = 0; i < DPV_SD_N; ++i)
+        xsprintf(line + strlen(line), " %s=%08lx/%lu/%lu", dpv_sd_name(i), (unsigned long)g_dpv_sd.crc[i],
+                 (unsigned long)g_dpv_sd.bytes[i], (unsigned long)g_dpv_sd.calls[i]);
+    xprintf("%s\r\n", line);
+}
+
 static void console_init(void)
 {
     dpv_console_env_t env;
@@ -582,6 +601,7 @@ static void console_init(void)
     env.cam_rd = con_cam_rd;
     env.cam_wr = con_cam_wr;
     env.cam_stats = con_cam_stats;
+    env.sd_on = con_sd_on;
     dpv_console_init(&g_con, &env);
     memset((void *)DPV_CON_Y_ADDR, 0, DPV_FRAME_Y_BYTES);
     s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);
@@ -1003,6 +1023,7 @@ int app_main(void)
                 f.img.v = s_con_uv;
                 f.img.stride_uv = 0;
                 dpv_core_on_frame(&g_core, &f);
+                if (g_dpv_sd.on) con_sd_print();
                 dpv_console_after_frame(&g_con, (g_core.last_fr.flags & DP_FF_FACE) != 0);
             } else {
                 dpv_core_on_frame(&g_core, &f);

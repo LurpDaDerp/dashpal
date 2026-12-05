@@ -1,4 +1,5 @@
 /* The per-frame vision pipeline: see dpv_pipe.h. */
+#include "dpv_stagedbg.h"
 #include "dpv_pipe.h"
 
 #include <math.h>
@@ -274,6 +275,9 @@ static int run_detector(dpv_pipe_t *p, const mpg_image_t *img, const mpg_roi_t *
     crp_add(&p->st, kind & 3, &ws, t1 - t0);
 #endif
     if (wrc != MPG_OK) return -1;
+#if DPV_STAGE_DBG
+    dpv_sd_add(DPV_SD_DET_IN, ti->data, ti->bytes);
+#endif
     if (n->invoke(n) != 0) {
         p->npu_errors++;
         p->npu_errors_since++;
@@ -283,6 +287,10 @@ static int run_detector(dpv_pipe_t *p, const mpg_image_t *img, const mpg_roi_t *
     t0 = now(p);
     p->sum_det_us += t0 - t1;   /* HEALTH: the detector model's Invoke */
     p->n_det++;
+#if DPV_STAGE_DBG
+    dpv_sd_add(DPV_SD_DET_OUT, n->out[p->det_reg].data, n->out[p->det_reg].bytes);
+    dpv_sd_add(DPV_SD_DET_OUT, n->out[p->det_cls].data, n->out[p->det_cls].bytes);
+#endif
     reg = as_mpg(&n->out[p->det_reg], p->det_reg_f, MPG_NUM_ANCHORS * MPG_DET_COORDS);
     cls = as_mpg(&n->out[p->det_cls], p->det_cls_f, MPG_NUM_ANCHORS);
     nd = mpg_detector_decode(&reg, &cls, (const float(*)[2])p->anchors, p->tr.opt.min_det_score, p->dets, DPV_MAX_DETS);
@@ -434,6 +442,14 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
     p->prev_gaze_skipped = 0;
     img.orient_k = p->orient.k;
     mpg_image_virtual_size(&img, &vw, &vh);
+#if DPV_STAGE_DBG
+    dpv_sd_begin();
+    dpv_sd_add_rows(DPV_SD_Y, img.p0, img.w, img.stride0, img.h);
+    if (img.u && img.v) {
+        dpv_sd_add_rows(DPV_SD_UV, img.u, img.w / 2, img.stride_uv, img.h / 2);
+        dpv_sd_add_rows(DPV_SD_UV, img.v, img.w / 2, img.stride_uv, img.h / 2);
+    }
+#endif
 
     had_track = p->tr.has_roi;
     p->fe_invoke_failed = 0;
@@ -562,8 +578,17 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                 if (p->release_frame) p->release_frame(p->ctx);
                 released = 1;
             }
+#if DPV_STAGE_DBG
+            dpv_sd_add(DPV_SD_LMK_IN, ti->data, ti->bytes);
+#endif
             t0 = now(p);
             inv = n->invoke(n);
+#if DPV_STAGE_DBG
+            if (inv == 0) {
+                dpv_sd_add(DPV_SD_LMK_OUT, n->out[p->lmk_lm].data, n->out[p->lmk_lm].bytes);
+                dpv_sd_add(DPV_SD_LMK_OUT, n->out[p->lmk_presence].data, n->out[p->lmk_presence].bytes);
+            }
+#endif
             {
                 const uint32_t t_lmk = now(p) - t0;
                 mpg_tensor_t raw, pl;
@@ -596,6 +621,9 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                     t0 = now(p);
                     mpg_landmarks_decode(&raw, &pl, &roi, vw, vh, p->lm, &presence);
                     out->presence = presence;
+#if DPV_STAGE_DBG
+                    dpv_sd_add(DPV_SD_LM, p->lm, (uint32_t)(MPG_NUM_LANDMARKS * 3u * sizeof(float)));
+#endif
                     const int kept = mpg_track_landmarks(&p->tr, p->lm, presence, vw, vh);
                     if (kept && !had_track) dpv_acq_found(&p->acq, det_src == DPV_WIN_FULL, t_ms);
                     if (!kept && had_track) dpv_acq_lost(&p->acq, &roi, t_ms);
@@ -616,9 +644,19 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             face = 1;
                             flags |= frame_from_measure(&p->meas, out);
                             t_meas += now(p) - t0;
+#if DPV_STAGE_DBG
+                            dpv_sd_add(DPV_SD_MEAS, out->head_R, sizeof(out->head_R));
+                            dpv_sd_add(DPV_SD_MEAS, out->lid, sizeof(out->lid));
+                            dpv_sd_add(DPV_SD_MEAS, &out->iod_px, sizeof(out->iod_px));
+                            dpv_sd_add(DPV_SD_MEAS, out->head_ypr_deg, sizeof(out->head_ypr_deg));
+                            dpv_sd_add(DPV_SD_MEAS, out->eye_px, sizeof(out->eye_px));
+#endif
                             if (p->gaze && !(DPV_AIM_LEAN && view)) {   /* DPV_AIM_LEAN: no gaze while aiming */
                                 const int grc = gaze_runner_run(p->gaze, p->lm, vw, vh, &p->meas, &gr);
                                 p->last_gaze = gr;
+#if DPV_STAGE_DBG
+                                if (gr.ran) dpv_sd_add(DPV_SD_GAZE, gr.gaze_cam, sizeof(gr.gaze_cam));
+#endif
                                 p->prev_gaze_skipped = gr.why == DPV_GZ_SKIPPED;
 #if DPV_TIM_AGE
                                 if (gr.why == DPV_GZ_SKIPPED) p->st.gaze_skipped++;

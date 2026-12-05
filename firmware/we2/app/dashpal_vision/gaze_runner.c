@@ -1,4 +1,5 @@
 /* Gaze stage: see gaze_runner.h. Compile with -ffp-contract=off (it inlines nothing of dpv_gaze.c, but keeps the rule). */
+#include "dpv_stagedbg.h"
 #include "gaze_runner.h"
 
 #include <math.h>
@@ -125,8 +126,16 @@ static int invoke_timed(dpv_net_t *n, uint32_t *t_us, uint32_t *cpu_us, const ga
 {
     const uint32_t t0 = now(g);
     int rc;
+#if DPV_STAGE_DBG
+    int k;
+    for (k = 0; k < n->n_in; ++k) dpv_sd_add(DPV_SD_GZ_IN, n->in[k].data, n->in[k].bytes);
+#endif
     n->cpu_us = 0;
     rc = n->invoke(n);
+#if DPV_STAGE_DBG
+    if (rc == 0)
+        for (k = 0; k < n->n_out; ++k) dpv_sd_add(DPV_SD_GZ_OUT, n->out[k].data, n->out[k].bytes);
+#endif
     *t_us = now(g) - t0;
     *cpu_us = n->cpu_us;
     return rc;

@@ -13,7 +13,7 @@ TFLM := $(SDK)/library/inference/tflmtag2412_u55tag2411
 OUT ?= $(ROOT)/build_we2app
 
 CORE := $(APP)/dpv_core.c $(APP)/dpv_pipe.c $(APP)/dpv_acq.c $(APP)/dpv_view.c $(APP)/dpv_orient.c $(APP)/dpv_linkio.c $(APP)/dpv_sha256.c \
-        $(APP)/dp_prelu.c $(APP)/gaze_runner.c $(APP)/dpv_gaze.c $(APP)/dpv_models.c
+        $(APP)/dp_prelu.c $(APP)/gaze_runner.c $(APP)/dpv_gaze.c $(APP)/dpv_models.c $(APP)/dpv_stagedbg.c
 MPGSRC := $(wildcard $(MPG)/src/*.c)
 INC := -I$(APP) -I$(MPG)/include -I$(DPL)
 WARN := -std=c99 -Wall -Wextra -Werror -Wshadow -Wdouble-promotion -Wno-unused-function
@@ -30,7 +30,7 @@ all: lib prelu m55check tflm_plan
 lib: $(OUT)/libdpv_host.so
 $(OUT)/libdpv_host.so: $(CORE) $(APP)/host/dpv_host.c $(MPGSRC) $(DPL)/dp_link.c $(wildcard $(APP)/*.h) $(MPG)/include/mpgraph.h $(DPL)/dp_link.h
 	@mkdir -p $(OUT)
-	$(HOSTCC) $(WARN) $(FPC) -O2 -fPIC -shared $(INC) -o $@ $(CORE) $(APP)/host/dpv_host.c $(MPGSRC) $(DPL)/dp_link.c -lm
+	$(HOSTCC) $(WARN) $(FPC) -O2 -fPIC -shared -DDPV_STAGE_DBG=1 $(INC) -o $@ $(CORE) $(APP)/host/dpv_host.c $(MPGSRC) $(DPL)/dp_link.c -lm
 
 prelu: $(OUT)/prelu_ref_test
 $(OUT)/prelu_ref_test: $(APP)/dp_prelu.c $(APP)/dp_prelu.h $(APP)/host/prelu_ref_test.cc

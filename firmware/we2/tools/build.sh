@@ -25,6 +25,8 @@
 #                    during the landmark Invoke), sensor at 32 fps (VTS 0x3D8, AEC max VTS - 4, no night extension), gaze on
 #                    every frame (DPV_GAZE_FULL_RATE_US 200000), tim adds age= and sk=; tag _ff.
 #   DPV_TIM_AGE=1    only the tim fields age= and sk= (for a baseline of the shipped pipeline); tag _ta.
+#   DPV_FP_STRICT=1  -ffp-contract=off for the whole build: no fused multiply-add, as the host twin (host/Makefile FPC);
+#                    the board-vs-twin check of the C stages (crop, decode, measure, gaze features); tag _fp.
 #   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
 #   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
@@ -77,6 +79,10 @@ fi
 if [ "${DPV_CONSOLE:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_CONSOLE=1"
   OPT_TAG="${OPT_TAG}_co"
+fi
+if [ "${DPV_FP_STRICT:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -ffp-contract=off"
+  OPT_TAG="${OPT_TAG}_fp"
 fi
 if [ "${DPV_CROP_PROF:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1"

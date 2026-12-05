@@ -421,6 +421,16 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         }
     } else if (strcmp(tok[0], "fclk") == 0) {
         cmd_fclk(c, tok, n);
+    } else if (strcmp(tok[0], "fdbg") == 0) {
+        uint32_t on = 0;
+        if (!c->env.sd_on) {
+            say(c, "fdbg unavailable");
+        } else if (n != 2 || parse_u32(tok[1], 0, &on) != 0 || on > 1u) {
+            say(c, "fdbg err usage");
+        } else {
+            c->env.sd_on(c->env.ctx, (int)on);
+            say(c, on ? "fdbg on" : "fdbg off");
+        }
     } else if (strcmp(tok[0], "cam") == 0) {
         cmd_cam(c, tok, n);
     } else if (strcmp(tok[0], "run") == 0) {

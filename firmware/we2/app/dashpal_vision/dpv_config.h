@@ -84,6 +84,9 @@
 #ifndef DPV_CONSOLE
 #define DPV_CONSOLE 0
 #endif
+#ifndef DPV_STAGE_DBG
+#define DPV_STAGE_DBG DPV_CONSOLE   /* per-stage CRCs of a frame (dpv_stagedbg.h): console builds and the host library only */
+#endif
 #define DPV_CON_Y_ADDR 0x36000000u
 #define DPV_CON_RING_ADDR 0x3604B000u      /* after the Y plane */
 #define DPV_CON_RING_BYTES 0x10000u        /* ends at 0x3605B000, inside SRAM2's 0x60000 */

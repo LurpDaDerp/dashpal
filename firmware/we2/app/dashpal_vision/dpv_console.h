@@ -23,6 +23,8 @@
  *                            off, gaze on every frame; the injected frame replaces the next camera frames, <feeds> of them,
  *                            up to <max> while no face is found; then the result lines (inj ...) and the settings back
  *   frun <seconds>           the injected frame replaces every camera frame for that long (0 stops): timing runs
+ *   fdbg <0|1>               stage CRCs on injected frames: after each one an "inj sd" line, per stage <name>=<crc32>/<bytes>/
+ *                            <calls> (dpv_stagedbg.h); the host twin computes the same (tools/hw/inject_face.py stages)
  *   cam                      sensor state: "cam vts= hts= aec60=<raw>/<lines> aec50= night= expo=<raw>/<lines>/<us> gain=<x16>
  *                            luma= frames= changed=" (OV5647: exposure and the AEC maxima in 1/16 line, the Linux ov5647
  *                            driver's unit; line time DPV_CAM_LINE_NS, measured; luma = the last frame's scene mean)
@@ -67,6 +69,7 @@ typedef struct {
     int (*cam_rd)(void *ctx, uint16_t reg, uint8_t *v);   /* 0 on success */
     int (*cam_wr)(void *ctx, uint16_t reg, uint8_t v);
     void (*cam_stats)(void *ctx, uint32_t *luma, uint32_t *frames);
+    void (*sd_on)(void *ctx, int on);   /* stage CRCs (NULL: "fdbg unavailable") */
 } dpv_console_env_t;
 
 typedef struct {

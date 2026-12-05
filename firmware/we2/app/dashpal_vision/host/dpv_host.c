@@ -6,6 +6,7 @@
  * JPEG encoder (callback), a host clock the test sets, and the transmit queue drained into a byte buffer that the test
  * decodes with dms/dp_link.py.
  */
+#include "../dpv_stagedbg.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -693,4 +694,22 @@ void dpvh_roi(float *o)
     o[2] = H.pipe.tr.roi.w;
     o[3] = H.pipe.tr.roi.h;
     o[4] = H.pipe.tr.roi.rotation;
+}
+
+/* per-stage CRCs of the last frame (dpv_stagedbg.h): on = 1 records from the next frame on */
+void dpvh_sd_on(int on);
+void dpvh_sd_on(int on)
+{
+    g_dpv_sd.on = (uint8_t)on;
+}
+int dpvh_sd_get(uint32_t *crc, uint32_t *bytes, uint32_t *calls);
+int dpvh_sd_get(uint32_t *crc, uint32_t *bytes, uint32_t *calls)
+{
+    int i;
+    for (i = 0; i < DPV_SD_N; ++i) {
+        crc[i] = g_dpv_sd.crc[i];
+        bytes[i] = g_dpv_sd.bytes[i];
+        calls[i] = g_dpv_sd.calls[i];
+    }
+    return DPV_SD_N;
 }
