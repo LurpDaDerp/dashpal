@@ -355,6 +355,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=20261205)
     ap.add_argument("--qat", nargs="*", default=["a16w8", "int8"])
     ap.add_argument("--dry", action="store_true", help="build everything, one tiny step per phase (smoke test)")
+    ap.add_argument("--init-npz", default=None, help="start from these train.py weights (e.g. float.npz) instead of the copy")
     a = ap.parse_args()
     import sources as S
     run = Path(a.run)
@@ -378,14 +379,21 @@ def main() -> int:
 
     student, teacher, rep = graph.build_student(a.name, Path(a.work), seed=a.seed)
     del teacher
+    if a.init_npz:
+        z = np.load(a.init_npz)
+        with torch.no_grad():
+            for k, (kind, tname, dw) in student.kind.items():
+                v = z[f"w:{tname}"]
+                student.p[k].copy_(torch.tensor(graph._conv_to_torch(v, dw) if kind == "conv_w" else v))
     student.to(device).train()
     log({"phase": "init", "name": a.name, "copy": graph.copy_summary(rep), "train_rows": int(len(tr_idx)),
          "monitor_rows": int(len(mon_idx)), "monitor_subjects": sorted(set(np.char.add(np.char.add(d["set"][mon_idx], ":"),
                                                                                        d["subject"][mon_idx]).tolist())),
          "device": device, "loss_w": LOSS_W, **{f"mon0_{k}": v for k, v in monitor(student, d, mon_idx, device).items()}})
     probe = np.random.default_rng(5).random((1, 192, 192, 3), dtype=np.float32)
-    run_phase(student, d, tr_idx, mon_idx, w, a, device, log, "float", a.epochs, a.lr)
-    save_weights(student, run / "float.npz", probe)
+    if a.epochs > 0:
+        run_phase(student, d, tr_idx, mon_idx, w, a, device, log, "float", a.epochs, a.lr)
+        save_weights(student, run / "float.npz", probe)
     float_state = {k: v.detach().clone() for k, v in student.state_dict().items()}
     for prec in a.qat:
         student.load_state_dict(float_state)
