@@ -98,3 +98,41 @@ def test_stages_parse_and_persistent_garbling_gives_up():
     with pytest.raises(ValueError):
         IF.send_still(con, _y(3), (1.0,) * 9, retries=3, note=lambda m: None)
     assert board.stills == 4                                                         # 1 + 3 resends, then it stops
+
+
+def test_tdump_parse_checks_every_chunk():
+    rng = np.random.default_rng(4)
+    ti = rng.integers(0, 256, 3000, dtype=np.uint8).tobytes()
+    to = rng.integers(0, 256, 2868, dtype=np.uint8).tobytes()
+
+    def lines(tag, b):
+        return [f"inj {tag} {o} {b[o:o + 1024].hex()} {zlib.crc32(b[o:o + 1024]) & 0xFFFFFFFF:08x}" for o in range(0, len(b), 1024)]
+    crc = zlib.crc32(ti) & 0xFFFFFFFF
+    ls = ([f"inj ti src=tensor bytes=3000 crc={crc:08x} sd={crc:08x}"] + lines("ti", ti)
+          + [f"inj to 0 bytes=2868 crc={zlib.crc32(to) & 0xFFFFFFFF:08x}"] + lines("to", to))
+    d = IF.parse_tdump(ls)
+    assert d["ti"] == ti and d["to"][0]["data"] == to and d["ti_src"] == "tensor"
+    bad = list(ls)
+    bad[2] = bad[2][:30] + ("0" if bad[2][30] != "0" else "1") + bad[2][31:]
+    with pytest.raises(ValueError):
+        IF.parse_tdump(bad)
+
+
+def test_gate_paired_interval_and_pass_rule():
+    rng = np.random.default_rng(5)
+    n = 200
+    lab = rng.normal(size=(n, 3))
+    lab /= np.linalg.norm(lab, axis=1, keepdims=True)
+
+    def tilt(v, deg):
+        k = np.cross(v, [0.0, 0.0, 1.0])
+        k /= np.linalg.norm(k)
+        a = np.radians(deg)
+        return v * np.cos(a) + np.cross(k, v) * np.sin(a)
+    tw = np.stack([tilt(lab[i], 5.0) for i in range(n)])
+    twin = dict(flags=np.full(n, 3), gaze=tw, label=lab)
+    dev = [dict(index=i, flags=3, gaze=tilt(lab[i], 5.1).tolist()) for i in range(n)]
+    g = IF.gate(twin, dev)
+    assert g["n"] == n and g["pass"] and abs(g["mean_diff_deg"] - 0.1) < 1e-6 and g["ci95_deg"][0] - 1e-9 <= 0.1 <= g["ci95_deg"][1] + 1e-9
+    dev = [dict(index=i, flags=3, gaze=tilt(lab[i], 5.5).tolist()) for i in range(n)]
+    assert not IF.gate(twin, dev)["pass"]

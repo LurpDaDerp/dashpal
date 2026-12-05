@@ -580,6 +580,56 @@ static void con_sd_print(void)
     xprintf("%s\r\n", line);
 }
 
+/* fdump: hex chunks of one buffer, "inj <tag> <off> <hex> <crc32>" per 1024 bytes */
+static void con_dump_chunks(const char *tag, const uint8_t *p, uint32_t n)
+{
+    static char line[2 * 1024 + 48];
+    uint32_t off, i, k;
+    static const char hx[] = "0123456789abcdef";
+    for (off = 0; off < n; off += 1024u) {
+        k = n - off < 1024u ? n - off : 1024u;
+        xsprintf(line, "inj %s %lu ", tag, (unsigned long)off);
+        {
+            char *q = line + strlen(line);
+            for (i = 0; i < k; ++i) {
+                *q++ = hx[p[off + i] >> 4];
+                *q++ = hx[p[off + i] & 15u];
+            }
+            xsprintf(q, " %08lx", (unsigned long)dpv_crc32(0u, p + off, k));
+        }
+        xprintf("%s\r\n", line);
+    }
+}
+
+static void con_tdump(void *ctx)
+{
+    const dpv_net_t *n = &g_net[DPV_MODEL_LMK];
+    const dpv_tensor_t *ti = &n->in[0];
+    const uint32_t sd = g_dpv_sd.crc[DPV_SD_LMK_IN];
+    const uint8_t *src = (const uint8_t *)ti->data;
+    const char *name = "tensor";
+    uint32_t crc = dpv_crc32(0u, src, ti->bytes);
+    int k;
+    (void)ctx;
+    if (crc != sd && g_pipe_stage && dpv_crc32(0u, g_pipe_stage, ti->bytes) == sd) {
+        src = g_pipe_stage;   /* the Invoke reused the tensor's bytes; the staging buffer still holds the crop */
+        name = "stage";
+        crc = sd;
+    } else if (crc != sd) {
+        name = "none";
+    }
+    xprintf("inj ti src=%s bytes=%lu crc=%08lx sd=%08lx\r\n", name, (unsigned long)ti->bytes, (unsigned long)crc,
+            (unsigned long)sd);
+    con_dump_chunks("ti", src, ti->bytes);
+    for (k = 0; k < n->n_out; ++k) {
+        const dpv_tensor_t *to = &n->out[k];
+        xprintf("inj to %d bytes=%lu crc=%08lx\r\n", k, (unsigned long)to->bytes,
+                (unsigned long)dpv_crc32(0u, (const uint8_t *)to->data, to->bytes));
+        con_dump_chunks("to", (const uint8_t *)to->data, to->bytes);
+    }
+    xprintf("inj tdump end\r\n");
+}
+
 static void console_init(void)
 {
     dpv_console_env_t env;
@@ -602,6 +652,7 @@ static void console_init(void)
     env.cam_wr = con_cam_wr;
     env.cam_stats = con_cam_stats;
     env.sd_on = con_sd_on;
+    env.tdump = con_tdump;
     dpv_console_init(&g_con, &env);
     memset((void *)DPV_CON_Y_ADDR, 0, DPV_FRAME_Y_BYTES);
     s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);

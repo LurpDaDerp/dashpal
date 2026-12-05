@@ -79,3 +79,11 @@ def test_console_fdbg(tmp_path):
                     str(APP / "host/console_host.c"), str(APP / "dpv_console.c"), "-o", str(exe)], check=True)
     out = subprocess.run([str(exe)], input="fdbg 1\nfdbg 0\nfdbg 2\n", capture_output=True, text=True, check=True).stdout
     assert out.split("\n")[:5] == ["stub sd_on 1", "fdbg on", "stub sd_on 0", "fdbg off", "fdbg err usage"]
+
+
+def test_console_fdump_needs_its_callback(tmp_path):
+    exe = tmp_path / "con"
+    subprocess.run(["gcc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-DDPV_CONSOLE=1", "-I", str(APP),
+                    str(APP / "host/console_host.c"), str(APP / "dpv_console.c"), "-o", str(exe)], check=True)
+    out = subprocess.run([str(exe)], input="fdump\n", capture_output=True, text=True, check=True).stdout
+    assert out.split("\n")[0] == "fdump unavailable"      # the host stub has no landmark tensors (dpv_main.c con_tdump)

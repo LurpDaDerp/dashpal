@@ -23,6 +23,11 @@
  *                            off, gaze on every frame; the injected frame replaces the next camera frames, <feeds> of them,
  *                            up to <max> while no face is found; then the result lines (inj ...) and the settings back
  *   frun <seconds>           the injected frame replaces every camera frame for that long (0 stops): timing runs
+ *   fdump                    after an injected still: the landmark model's input tensor (the crop the Invoke read) and its raw
+ *                            outputs, as "inj ti <off> <hex> <crc32>" lines of 1024 bytes after an "inj ti src=<tensor|stage|none>
+ *                            bytes=<n> crc=<crc32> sd=<lmk_in stage crc>" header (src: the buffer whose CRC equals the stage CRC
+ *                            the Invoke saw), then per output "inj to <k> bytes=<n> crc=<crc32>" and its chunks, then
+ *                            "inj tdump end"; "fdump err busy" while a still or a run is on
  *   fdbg <0|1>               stage CRCs on injected frames: after each one an "inj sd" line, per stage <name>=<crc32>/<bytes>/
  *                            <calls> (dpv_stagedbg.h); the host twin computes the same (tools/hw/inject_face.py stages)
  *   cam                      sensor state: "cam vts= hts= aec60=<raw>/<lines> aec50= night= expo=<raw>/<lines>/<us> gain=<x16>
@@ -70,6 +75,7 @@ typedef struct {
     int (*cam_wr)(void *ctx, uint16_t reg, uint8_t v);
     void (*cam_stats)(void *ctx, uint32_t *luma, uint32_t *frames);
     void (*sd_on)(void *ctx, int on);   /* stage CRCs (NULL: "fdbg unavailable") */
+    void (*tdump)(void *ctx);           /* fdump: the last landmark input and raw outputs (NULL: "fdump unavailable") */
 } dpv_console_env_t;
 
 typedef struct {

@@ -114,6 +114,41 @@ def parse_sd(line: str) -> dict:
     return out
 
 
+def parse_tdump(lines: list[str]) -> dict:
+    """fdump's lines (dpv_console.h): the landmark input tensor and the raw outputs, every 1024-byte chunk CRC-checked; a
+    garbled or missing chunk raises ValueError."""
+    out: dict = {"to": {}}
+    bufs: dict = {}
+    cur = None
+    for ln in lines:
+        t = ln.split()
+        if len(t) < 2 or t[0] != "inj":
+            continue
+        if t[1] == "ti" and t[2].startswith("src="):
+            kv = dict(x.split("=", 1) for x in t[2:])
+            out.update(ti_src=kv["src"], ti_bytes=int(kv["bytes"]), ti_crc=int(kv["crc"], 16), sd=int(kv["sd"], 16))
+            cur = "ti"
+            bufs[cur] = bytearray(out["ti_bytes"])
+        elif t[1] == "to" and len(t) >= 4 and t[3].startswith("bytes="):
+            kv = dict(x.split("=", 1) for x in t[3:])
+            cur = int(t[2])
+            out["to"][cur] = dict(bytes=int(kv["bytes"]), crc=int(kv["crc"], 16))
+            bufs[cur] = bytearray(int(kv["bytes"]))
+        elif t[1] in ("ti", "to") and cur is not None and len(t) == 5:
+            off, data = int(t[2]), bytes.fromhex(t[3])
+            if zlib.crc32(data) & 0xFFFFFFFF != int(t[4], 16):
+                raise ValueError(f"fdump chunk {t[1]} {off}: CRC differs")
+            bufs[cur][off:off + len(data)] = data
+    if "ti" not in bufs or zlib.crc32(bytes(bufs["ti"])) & 0xFFFFFFFF != out["ti_crc"]:
+        raise ValueError("fdump input incomplete or garbled")
+    out["ti"] = bytes(bufs["ti"])
+    for k, v in out["to"].items():
+        if zlib.crc32(bytes(bufs[k])) & 0xFFFFFFFF != v["crc"]:
+            raise ValueError(f"fdump output {k} incomplete or garbled")
+        v["data"] = bytes(bufs[k])
+    return out
+
+
 def first_diff(board: dict, twin: dict) -> str:
     """The first stage (pipeline order) whose CRC, byte or call count differs; "none" when all agree."""
     for k in SD_STAGES:
@@ -214,6 +249,33 @@ class Console:
             else:
                 self.other.append(s)
         raise TimeoutError("no inj end within 30 s")
+
+    def tdump(self, retries: int = 3) -> dict:
+        """fdump after a still: the landmark input and raw outputs (parse_tdump); a garbled dump is asked for again."""
+        for attempt in range(1, retries + 2):
+            self.write("fdump\n")
+            r = self.wait_for(("fdump on", "fdump err", "fdump unavailable"))
+            if r != "fdump on":
+                raise RuntimeError(r)
+            got, t0 = [], time.monotonic()
+            while time.monotonic() - t0 < 60.0:
+                ln = self.read()
+                if ln is None:
+                    continue
+                if ln.startswith("inj tdump end"):
+                    break
+                if ln.startswith("inj t"):
+                    got.append(ln)
+                else:
+                    self.other.append(ln)
+            try:
+                return parse_tdump(got)
+            except (ValueError, KeyError, IndexError) as e:
+                if attempt > retries:
+                    raise
+                if self.log:
+                    self.log.write(f"# inject_face: fdump attempt {attempt} failed ({e}); asking again\n")
+        raise AssertionError("unreachable")
 
     def drain(self, max_s: float = 35.0) -> int:
         """After a failed still: read to the end of a still in progress ("inj end"), then until the line is quiet (two read
@@ -324,14 +386,15 @@ def cmd_prepare(a) -> int:
     from tools.gaze_eval import geometry as G
     subj = GE.subjects(a.set, "validation")
     per = int(np.ceil(a.n / len(subj)))
-    frames, lenses, srcs = [], [], []
+    frames, lenses, srcs, labels = [], [], [], []
     for sj in subj:
         d = A.load(a.set, [sj])
         rows = np.linspace(0, len(d["subject"]) - 1, min(per, len(d["subject"]))).round().astype(int)
         jobs, _ = D.plan_rows(d, rows)
-        for j in jobs:
+        for j, row in zip(jobs, rows):
             if j.get("skip") or len(frames) >= a.n:
                 continue
+            labels.append(np.asarray(d["label"][row], np.float64))
             img = A.read_src(j["set"], j["src"])
             frame = G.render(img, j["K"], j["dist"], G.Similarity(*j["sim"]))
             import tests.we2app_lib as WL
@@ -340,14 +403,15 @@ def cmd_prepare(a) -> int:
             lenses.append(np.asarray(j["lens"], np.float32))
             srcs.append(f"{sj}:{j['src']}")
         print(f"{a.set} {sj}: {len(frames)} stills so far")
-    D._init(D.SHIPPED)
+    D._init(dict(D.SHIPPED, lib=str(Path(a.lib).resolve())) if a.lib else D.SHIPPED)
     s, WL, L = D._W["s"], D._W["WL"], D._W["L"]
     fid, res = 0, []
     for k, (y, lens) in enumerate(zip(frames, lenses)):
         r, fid = twin_still(s, WL, L, y, lens, fid)
         res.append(r)
     keys = ("flags", "why", "det", "pres", "iod", "n", "face_at", "face")
-    out = dict(y=np.stack(frames), lens=np.stack(lenses), src=np.array(srcs), lm=np.stack([r["lm"] for r in res]).astype(np.float32),
+    out = dict(y=np.stack(frames), lens=np.stack(lenses), src=np.array(srcs), label=np.stack(labels),
+               twin_lib=str(Path(a.lib).resolve()) if a.lib else str(D.SHIPPED["lib"]), lm=np.stack([r["lm"] for r in res]).astype(np.float32),
                gaze=np.array([r.get("gaze", [np.nan] * 3) for r in res], np.float32),
                ypr=np.array([r.get("ypr", [np.nan] * 3) for r in res], np.float32))
     for k in keys:
@@ -394,6 +458,80 @@ def cmd_send(a) -> int:
             ser.close()
     hc.log_row(port.device, ids, "Grove Vision AI V2", "console inject (fl/fstill, no flash write)", str(a.inp), "-", "-", result)
     return 0 if result == "ok" else 1
+
+
+def cmd_dump(a) -> int:
+    """One still (fdbg 1, fstill), then fdump: the board's landmark input bytes and raw outputs to <out>.npz."""
+    z = np.load(a.inp)
+    print(f"still {a.index} of {a.inp}: fstill, then fdump of the landmark input and outputs -> {a.out}")
+    if not a.go:
+        print("dry run (add --go)")
+        return 0
+    try:
+        ser, port, ids = open_port(a)
+    except hc.Refused as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    result = "ok"
+    with open(a.out.with_suffix(".log"), "w") as log:
+        con = Console(ser, log)
+        try:
+            con.write("fdbg 1\n")
+            if con.wait_for(("fdbg ",)) != "fdbg on":
+                raise RuntimeError("fdbg not available on this image")
+            r, resent, attempts = send_still(con, z["y"][a.index], z["lens"][a.index])
+            d = con.tdump()
+            sd_last = r["sd"][-1]["lmk_in"][0] if r.get("sd") else -1
+            outs = {f"to{k}": np.frombuffer(v["data"], np.uint8) for k, v in d["to"].items()}
+            np.savez(a.out, ti=np.frombuffer(d["ti"], np.uint8), ti_src=d["ti_src"], sd=d["sd"], sd_still=sd_last,
+                     index=a.index, board=json.dumps(r), **outs)
+            print(f"dump: input {len(d['ti'])} B src={d['ti_src']} crc={d['ti_crc']:08x} stage crc={d['sd']:08x} "
+                  f"(still's last feed {sd_last:08x}); outputs " + ", ".join(f"{k}:{v['bytes']} B" for k, v in d["to"].items()))
+            if d["ti_src"] == "none":
+                result = "dump: no buffer holds the bytes the Invoke read"
+        except Exception as e:  # noqa: BLE001
+            result = f"stopped: {e}"
+            print(result, file=sys.stderr)
+        finally:
+            ser.close()
+    hc.log_row(port.device, ids, "Grove Vision AI V2", "console fdump (no flash write)", str(a.inp), "-", "-", result)
+    return 0 if result == "ok" else 1
+
+
+def cmd_dumpref(a) -> int:
+    """The host reference on exactly the board's landmark input bytes (LiteRT, AUTO and BUILTIN_REF kernels), each output
+    against the board's: max / mean |difference| in output steps, and the landmark output's in crop pixels (256 x 256)."""
+    from ai_edge_litert.interpreter import Interpreter, OpResolverType
+    d = np.load(a.dump)
+    model = str(REPO / "firmware/we2/models/face_landmarks_v2_dp_a16w8.tflite")
+    rep = dict(dump=str(a.dump), model=model, ti_src=str(d["ti_src"]), kernels={})
+    for kind in ("AUTO", "BUILTIN_REF"):
+        it = Interpreter(model, experimental_op_resolver_type=getattr(OpResolverType, kind))
+        it.allocate_tensors()
+        di = it.get_input_details()[0]
+        it.set_tensor(di["index"], d["ti"].view(di["dtype"]).reshape(di["shape"]))
+        it.invoke()
+        res = {}
+        for k, od in enumerate(it.get_output_details()):
+            host = it.get_tensor(od["index"]).reshape(-1)
+            key = f"to{k}"
+            board = d[key].view(host.dtype) if key in d.files else None
+            if board is None or board.size != host.size:
+                res[od["name"]] = "no board output of this size at this index"
+                continue
+            diff = board.astype(np.int64) - host.astype(np.int64)
+            e = dict(n=int(host.size), max_abs_steps=int(np.abs(diff).max()), mean_abs_steps=float(np.abs(diff).mean()),
+                     equal_share=float((diff == 0).mean()), scale=float(od["quantization"][0]))
+            if host.size == 1434:
+                xy = (np.abs(diff).reshape(478, 3)[:, :2] * od["quantization"][0])
+                e.update(max_abs_crop_px=float(xy.max()), mean_abs_crop_px=float(xy.mean()))
+            res[od["name"]] = e
+        rep["kernels"][kind] = res
+    print(json.dumps(rep, indent=1))
+    if a.out:
+        a.out.write_text(json.dumps(rep, indent=1) + "\n")
+    return 0
 
 
 def cmd_run(a) -> int:
@@ -472,6 +610,57 @@ def compare(twin: dict, device: list[dict]) -> dict:
                 lm_bit_identical=exact, lm_mean_px=stats(lm_mean), lm_max_px=stats(lm_max), gaze_deg=stats(gz))
 
 
+GATE_DEG = 0.3
+
+
+def gate(twin: dict, device: list[dict]) -> dict:
+    """Board vs twin gaze error on the same stills: per still where both give a valid gaze (FRAME bit 1), the angle to the
+    label for each; the paired difference board - twin with its mean and t-based 95 % interval; the board-vs-twin gaze angle.
+    Pass: |mean difference| <= GATE_DEG."""
+    eb, et, dd, bt = [], [], [], []
+    for r in device:
+        i = r["index"]
+        if not (int(r.get("flags", 0)) & 2 and int(twin["flags"][i]) & 2) or r.get("gaze") is None:
+            continue
+        lab = twin["label"][i]
+        b, t = angle_deg(r["gaze"], lab), angle_deg(twin["gaze"][i], lab)
+        if not (np.isfinite(b) and np.isfinite(t)):
+            continue
+        eb.append(b)
+        et.append(t)
+        dd.append(b - t)
+        bt.append(angle_deg(r["gaze"], twin["gaze"][i]))
+    n = len(dd)
+    if n < 2:
+        return dict(n=n, pass_=False, why="fewer than 2 stills valid on both")
+    d = np.asarray(dd)
+    from scipy import stats as st
+    half = float(st.t.ppf(0.975, n - 1) * d.std(ddof=1) / np.sqrt(n))
+    a = np.asarray(bt)
+    out = dict(n=n, board_error_deg=float(np.mean(eb)), twin_error_deg=float(np.mean(et)), mean_diff_deg=float(d.mean()),
+               ci95_deg=[float(d.mean() - half), float(d.mean() + half)],
+               board_vs_twin_angle_deg=dict(median=float(np.median(a)), p90=float(np.percentile(a, 90)), max=float(a.max())),
+               valid_board_only=sum(1 for r in device if int(r.get("flags", 0)) & 2 and not int(twin["flags"][r["index"]]) & 2),
+               valid_twin_only=sum(1 for r in device if not int(r.get("flags", 0)) & 2 and int(twin["flags"][r["index"]]) & 2),
+               gate_deg=GATE_DEG, label="board (injected grey stills) vs host twin, same stills")
+    out["pass"] = bool(abs(out["mean_diff_deg"]) <= GATE_DEG)
+    return out
+
+
+def cmd_gate(a) -> int:
+    z = np.load(a.twin)
+    if "label" not in z.files:
+        print("the twin file has no labels: run prepare again (it stores label and the twin library)", file=sys.stderr)
+        return 2
+    dev = [json.loads(x) for x in Path(a.device).read_text().splitlines() if x.strip()]
+    rep = gate({k: z[k] for k in ("flags", "gaze", "label")}, dev)
+    rep["twin_lib"] = str(z["twin_lib"]) if "twin_lib" in z.files else "?"
+    print(json.dumps(rep, indent=1))
+    if a.out:
+        a.out.write_text(json.dumps(rep, indent=1) + "\n")
+    return 0 if rep.get("pass") else 1
+
+
 def stages_report(twin_sd: list, device: list[dict]) -> dict:
     """Per still and feed, the first stage where board and twin part (twin_sd[i] = the twin's per-feed stage CRCs of still i)."""
     first, per = {}, []
@@ -522,6 +711,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--set", default="mpiifacegaze")
     p.add_argument("--n", type=int, default=200)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--lib", default="", help="the twin's host library (default: the shipped build's); for a ridge image "
+                                            "the host lib built with -DDPV_GAZE_RIDGE=1 and the same weights header")
     for name in ("send", "run"):
         p = sp.add_parser(name)
         p.add_argument("--in", dest="inp", type=Path, required=True)
@@ -536,6 +727,20 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--index", type=int, default=0)
             p.add_argument("--seconds", type=int, default=300)
             p.add_argument("--run-pipeline", action="store_true", help="send the console's run first (no XIAO attached)")
+    p = sp.add_parser("dump", help="one still, then fdump: the board's landmark input bytes and raw outputs")
+    p.add_argument("--in", dest="inp", type=Path, required=True)
+    p.add_argument("--index", type=int, default=0)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--go", action="store_true")
+    p.add_argument("--vid-pid", default=DEF_VID_PID)
+    p.add_argument("--usb-serial", default=DEF_SERIAL)
+    p = sp.add_parser("dumpref", help="host LiteRT (AUTO and reference kernels) on the dumped input against the board outputs")
+    p.add_argument("--dump", type=Path, required=True)
+    p.add_argument("--out", type=Path)
+    p = sp.add_parser("gate", help="board vs twin gaze error, paired 95 %% interval; pass |mean| <= 0.3 deg")
+    p.add_argument("--twin", type=Path, required=True)
+    p.add_argument("--device", type=Path, required=True)
+    p.add_argument("--out", type=Path)
     p = sp.add_parser("compare")
     p.add_argument("--twin", type=Path, required=True)
     p.add_argument("--device", type=Path, required=True)
@@ -544,7 +749,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--device", type=Path, required=True)
     p.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
-    return {"prepare": cmd_prepare, "send": cmd_send, "run": cmd_run, "compare": cmd_compare, "stages": cmd_stages}[a.cmd](a)
+    return {"prepare": cmd_prepare, "send": cmd_send, "run": cmd_run, "compare": cmd_compare, "stages": cmd_stages,
+            "dump": cmd_dump, "dumpref": cmd_dumpref, "gate": cmd_gate}[a.cmd](a)
 
 
 if __name__ == "__main__":

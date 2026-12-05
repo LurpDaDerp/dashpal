@@ -421,6 +421,15 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         }
     } else if (strcmp(tok[0], "fclk") == 0) {
         cmd_fclk(c, tok, n);
+    } else if (strcmp(tok[0], "fdump") == 0) {
+        if (!c->env.tdump) {
+            say(c, "fdump unavailable");
+        } else if (c->still_on || c->run_on) {
+            say(c, "fdump err busy");
+        } else {
+            say(c, "fdump on");
+            c->env.tdump(c->env.ctx);
+        }
     } else if (strcmp(tok[0], "fdbg") == 0) {
         uint32_t on = 0;
         if (!c->env.sd_on) {

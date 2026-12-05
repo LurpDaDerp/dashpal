@@ -141,6 +141,7 @@ static void invalid_out(gaze_runner_t *g, gaze_result_t *out, uint8_t why)
     if (why < sizeof(g->invalid) / sizeof(g->invalid[0])) g->invalid[why]++;
 }
 
+#if !DPV_GAZE_RIDGE
 static int invoke_timed(dpv_net_t *n, uint32_t *t_us, uint32_t *cpu_us, const gaze_runner_t *g)
 {
     const uint32_t t0 = now(g);
@@ -159,6 +160,7 @@ static int invoke_timed(dpv_net_t *n, uint32_t *t_us, uint32_t *cpu_us, const ga
     *cpu_us = n->cpu_us;
     return rc;
 }
+#endif
 
 int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out)
 {
@@ -219,8 +221,10 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         for (i = 0; i < 3; ++i)
             for (j = 0; j < 3; ++j)
                 H[3 * i + j] = Rn[3 * i] * m->head_R[j] + Rn[3 * i + 1] * m->head_R[3 + j] + Rn[3 * i + 2] * m->head_R[6 + j];
+#if DPV_STAGE_DBG
         dpv_sd_add(DPV_SD_GZ_IN, g->feat, sizeof(g->feat));
         dpv_sd_add(DPV_SD_GZ_IN, H, sizeof(H));
+#endif
         ok = dpv_gz_ridge(&dpv_gzr_weights, g->feat, H, g->g_ray);
         out->t_a_us = out->t_cpu_a_us = now(g) - t1;
         if (!ok) {
@@ -228,7 +232,9 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
             out->t_us = now(g) - t0;
             return 0;
         }
+#if DPV_STAGE_DBG
         dpv_sd_add(DPV_SD_GZ_OUT, g->g_ray, sizeof(g->g_ray));
+#endif
     }
 #else
     dpv_gz_gather(g->feat, g->head, g->eye);
