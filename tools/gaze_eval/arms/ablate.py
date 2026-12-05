@@ -41,19 +41,33 @@ VARIANTS = {
     "V2_focal_head_fixed": dict(FOCAL_JITTER=0.0, ROT_SIGMA_DEG=1.75, USE_DH=True, HEAD_NOISE_MODE="either"),
     "V3_focal_fixed_noDH": dict(FOCAL_JITTER=0.0, ROT_SIGMA_DEG=1.75, USE_DH=False, HEAD_NOISE_MODE="add"),
     "V4_scale_only": dict(FOCAL_JITTER=0.0, ROT_SIGMA_DEG=0.0, USE_DH=False, HEAD_NOISE_MODE="add"),
+    # variant 6 (orchestrator, one extension only): V1 with the lambda grid extended down to 1e-8 plus plain least squares (0)
+    "V6_V1_lambda_ext": dict(FOCAL_JITTER=0.0, ROT_SIGMA_DEG=1.75, USE_DH=True, HEAD_NOISE_MODE="add",
+                             _lams=[0.0] + list(10.0 ** np.arange(-8, 0.5, 1.0))),
 }
 
 
 def set_variant(v):
     for k, x in v.items():
-        setattr(M, k, x)
+        if not k.startswith("_"):
+            setattr(M, k, x)
 
 
 def _X(pool, x):
     return torch.cat([x, torch.ones(len(x), 1)], 1).double()
 
 
-def fit_inner(pool, d, tr, seed=D.SEED):
+def _solve(A, b, lam):
+    """Ridge solve; lam = 0 is plain least squares, minimum-norm via the pseudo-inverse (the token features hold exactly
+    constant columns, e.g. the outer corners after normalisation, so A is singular)."""
+    if lam == 0:
+        return torch.linalg.pinv(A, hermitian=True) @ b
+    reg = lam * A.diagonal().mean() * torch.eye(len(A), dtype=A.dtype)
+    reg[-1, -1] = 0
+    return torch.linalg.solve(A + reg, b)
+
+
+def fit_inner(pool, d, tr, seed=D.SEED, lams=LAMS):
     """Augmented normal equations per inner group, lambda by inner CV, final solve on all training rows."""
     keys = np.char.add(np.char.add(d["set"].astype(str), ":"), d["subject"].astype(str))
     subs = np.random.default_rng(seed).permutation(sorted(set(keys[tr].tolist())))
@@ -74,7 +88,7 @@ def fit_inner(pool, d, tr, seed=D.SEED):
             b[q] += X[m].T @ y[m].double()
     tot_A, tot_b = A.sum(0), b.sum(0)
     rng = np.random.default_rng(seed)
-    err = np.zeros(len(LAMS))
+    err = np.zeros(len(lams))
     for q in range(3):
         Aq, bq = tot_A - A[q], tot_b - b[q]
         idx = np.flatnonzero(tr & (grp == q))
@@ -82,16 +96,12 @@ def fit_inner(pool, d, tr, seed=D.SEED):
         j = torch.as_tensor(idx)
         X = _X(pool, pool.inputs(pool.F[j], pool.H[j]))
         y = (M.ray_rot_t(pool.ray[j]) @ pool.label[j][..., None])[..., 0].double()
-        for li, lam in enumerate(LAMS):
-            reg = lam * Aq.diagonal().mean() * torch.eye(402, dtype=torch.float64)
-            reg[-1, -1] = 0
-            W = torch.linalg.solve(Aq + reg, bq)
+        for li, lam in enumerate(lams):
+            W = _solve(Aq, bq, lam)
             p = torch.nn.functional.normalize(X @ W, dim=-1)
             err[li] += torch.rad2deg(torch.arccos((p * y).sum(1).clamp(-1, 1))).mean().item()
-    lam = float(LAMS[int(np.argmin(err))])
-    reg = lam * tot_A.diagonal().mean() * torch.eye(402, dtype=torch.float64)
-    reg[-1, -1] = 0
-    return torch.linalg.solve(tot_A + reg, tot_b).float(), lam
+    lam = float(lams[int(np.argmin(err))])
+    return _solve(tot_A, tot_b, lam).float(), lam
 
 
 @torch.no_grad()
@@ -161,7 +171,7 @@ def main(only=None):
         gr_cv = np.full((n, 3), np.nan)
         Ws, lams = {}, {}
         for fname, (tr, te) in fl.items():
-            W, lam = fit_inner(pool, d, tr)
+            W, lam = fit_inner(pool, d, tr, lams=v.get("_lams", LAMS))
             lams[fname] = lam
             kind = "cv" if fname.startswith("cv") else fname.split("_")[0]
             idx = np.flatnonzero(te)
@@ -177,7 +187,7 @@ def main(only=None):
             sweep[s] = {f"f_x{f}": S.error_block(G.ang_err(to_cam(gr_cv[m], d["ray"][m], f), lab[m]), d["subject"][m])["subject_mean"]
                         for f in FOCAL}
         res["variants"][name] = dict(
-            settings=v, lambdas=lams, lbw=a["cv"]["lbw"]["subject_mean"], mpii=a["cv"]["mpiifacegaze"]["subject_mean"],
+            settings={k: x for k, x in v.items() if not k.startswith("_")}, lambda_grid=list(v.get("_lams", LAMS)), lambdas=lams, lbw=a["cv"]["lbw"]["subject_mean"], mpii=a["cv"]["mpiifacegaze"]["subject_mean"],
             loco=a.get("loco_aggregate"), lodo=a.get("lodo_aggregate"), loco_pooled_pitch_gain=a["loco_pooled_pitch"]["pitch_gain"],
             lbw_pitch_gain=a["cv"]["lbw"]["pitch_gain"], lbw_pitch_set_to_mean=a["cv"]["lbw"]["subject_mean_with_pitch_set_to_training_mean"],
             mpii_pitch_gain=a["cv"]["mpiifacegaze"]["pitch_gain"], focal_sweep=sweep, far_seat=far_seat(pool, Ws, ft),

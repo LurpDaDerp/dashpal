@@ -147,10 +147,11 @@ def load_for_pool(d):
         pos = {(str(sub), int(r)): i for i, sub, r in zip(m, d["subject"][m], d["row_index"][m])}
         for f in sorted((OUT / s).glob("*.npz")):
             z = np.load(f)
-            for k, (sub, r) in enumerate(zip(z["subject"], z["row_index"])):
-                i = pos.get((str(sub), int(r)))
-                if i is not None:
-                    P[i], Rn[i], has[i] = z["patches"][k], z["R_n"][k], True
+            zp, zr = z["patches"], z["R_n"]          # decompress once per file (npz members re-read on every access)
+            ii = np.array([pos.get((str(sub), int(r)), -1) for sub, r in zip(z["subject"], z["row_index"])], int)
+            ok = ii >= 0
+            if len(ii):
+                P[ii[ok]], Rn[ii[ok]], has[ii[ok]] = zp[ok], zr[ok], True
     return P, Rn, has
 
 

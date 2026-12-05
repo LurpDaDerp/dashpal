@@ -180,6 +180,7 @@ def main(argv=None):
     ap.add_argument("--only", default="")
     ap.add_argument("--focal-jitter", type=float, default=0.0)      # V1 fix (arms/ablate.py): no label-only focal jitter
     ap.add_argument("--head-noise-mode", default="add")
+    ap.add_argument("--batch", type=int, default=BATCH)
     a = ap.parse_args(argv)
     M.FOCAL_JITTER, M.HEAD_NOISE_MODE = a.focal_jitter, a.head_noise_mode
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -200,10 +201,10 @@ def main(argv=None):
     n = len(d["F"])
     keys = ("cv", "loco", "lodo", "cv_mask", "cv_none")
     pr = dict(np.load(path)) if path.exists() else {k: np.full((n, 3), np.nan, np.float32) for k in keys}
-    meta = dict(steps=a.steps, focal_jitter=a.focal_jitter, head_noise_mode=a.head_noise_mode, rows_with_patches={s: int(has[d["set"] == s].sum()) for s in D.TRAIN_SETS}, folds={})
+    meta = dict(steps=a.steps, batch=a.batch, focal_jitter=a.focal_jitter, head_noise_mode=a.head_noise_mode, rows_with_patches={s: int(has[d["set"] == s].sum()) for s in D.TRAIN_SETS}, folds={})
     for fname, (tr, te) in fl.items():
         t0 = time.time()
-        net = train_d(pool, Pt, Rnt, hast, iodt, tr, steps=a.steps, log=lambda m: print(fname, m, flush=True))
+        net = train_d(pool, Pt, Rnt, hast, iodt, tr, steps=a.steps, batch=a.batch, log=lambda m: print(fname, m, flush=True))
         kind = "cv" if fname.startswith("cv") else fname.split("_")[0]
         pr[kind][te] = predict_d(net, pool, Pt, Rnt, hast, np.flatnonzero(te))
         if kind == "cv":                 # glasses check and landmark-path-only line, LBW and MPIIFaceGaze rows
