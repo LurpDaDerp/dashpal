@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "tools" / "we2"))
 import common as C  # noqa: E402
 
 OP = C.OP
-SUPPORTED = {"CONV_2D", "DEPTHWISE_CONV_2D", "PRELU", "RELU", "ADD", "MAX_POOL_2D", "PAD", "RESHAPE", "LOGISTIC", "MAXIMUM",
+SUPPORTED = {"CONV_2D", "DEPTHWISE_CONV_2D", "PRELU", "RELU", "LEAKY_RELU", "ADD", "MAX_POOL_2D", "PAD", "RESHAPE", "LOGISTIC", "MAXIMUM",
              "MINIMUM"}
 FUSED = {0: None, 1: "relu"}
 
@@ -60,6 +60,8 @@ def graph_spec(path: Path) -> dict:
             opt = {"paddings": C.arr(m, g.tensors[op.inputs[1]]).astype(int).tolist()}
         elif ty == "RESHAPE":
             opt = {"shape": [int(v) for v in g.tensors[op.outputs[0]].shape]}
+        elif ty == "LEAKY_RELU":
+            opt = {"alpha": float(o.alpha)}
         if ty in ("CONV_2D", "DEPTHWISE_CONV_2D", "PRELU", "MAXIMUM", "MINIMUM"):
             for t in op.inputs[1:]:
                 if t >= 0 and C.is_const(m, g.tensors[t]):
@@ -155,6 +157,8 @@ class GraphNet(nn.Module):
         elif ty == "PRELU":
             a = self.param(o["inputs"][1]).reshape(1, -1, 1, 1)
             y = torch.relu(x) - a * torch.relu(-x)
+        elif ty == "LEAKY_RELU":
+            y = Fn.leaky_relu(x, opt["alpha"])
         elif ty == "RELU":
             y = torch.relu(x)
         elif ty == "ADD":
@@ -242,8 +246,18 @@ def student_raw(name: str, work: Path) -> tuple[Path, dict]:
     raw = work / f"{name}_f32_raw.tflite"
     info = {}
     if not raw.exists():
-        _, info = L.float_student(name, work)
+        if name in M_STUDENTS:
+            import l192
+            p192, _ = student_raw("P192", work)
+            info = l192.m192_graph(p192, raw, *M_STUDENTS[name])
+        else:
+            _, info = L.float_student(name, work)
     return raw, info
+
+
+# M192: the teacher's per-channel PReLU kept on maps <= thr x thr, a fixed leaky slope on the larger maps (192 px, P192 tail);
+# K192: every activation a fixed leaky slope (thr 0)
+M_STUDENTS = {"M192": (24, 0.25), "M192t12": (12, 0.25), "K192": (0, 0.25)}
 
 
 def build_student(name: str, work: Path, seed: int = 0) -> tuple[GraphNet, GraphNet, dict]:

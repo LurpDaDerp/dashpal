@@ -79,6 +79,27 @@ def leaky_graph(raw: Path, sl: dict, kind: str, dst: Path) -> int:
     return n
 
 
+def m192_graph(raw: Path, dst: Path, thr: int = 24, slope: float = 0.25) -> dict:
+    """M192: every PReLU whose output map is larger than thr x thr becomes LEAKY_RELU(slope); the others stay PReLU."""
+    m = C.load(raw)
+    g = m.subgraphs[0]
+    n_leaky = n_prelu = 0
+    for i, op in enumerate(g.operators):
+        if C.code_of(m, op) != OP.PRELU:
+            continue
+        if int(g.tensors[op.outputs[0]].shape[1]) > thr:
+            o = schema.LeakyReluOptionsT()
+            o.alpha = slope
+            g.operators[i] = C.new_op(m, OP.LEAKY_RELU, [op.inputs[0]], [op.outputs[0]], o,
+                                      schema.BuiltinOptions.LeakyReluOptions)
+            n_leaky += 1
+        else:
+            n_prelu += 1
+    C.gc(m)
+    C.save(m, dst)
+    return {"thr": thr, "slope": slope, "leaky": n_leaky, "prelu": n_prelu}
+
+
 def vela_ops(od: Path) -> dict:
     """Operator placement from Vela's stdout and per-layer CSV: NPU / CPU op type counts."""
     txt = (od / "vela_stdout.txt").read_text() if (od / "vela_stdout.txt").exists() else ""

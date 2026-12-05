@@ -441,7 +441,7 @@ def save_weights(net, path: Path, probe: np.ndarray, extra: dict | None = None) 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--name", default="R192", choices=["R192", "P192", "R256"])
+    ap.add_argument("--name", default="R192", choices=["R192", "P192", "R256", "M192", "M192t12", "K192"])
     ap.add_argument("--cache", default=str(WT / "build_models/student/cache"))
     ap.add_argument("--run", default=str(WT / "build_models/student/runs/r192"))
     ap.add_argument("--work", default=str(WT / "build_models/student/work"))
@@ -460,6 +460,9 @@ def main() -> int:
     ap.add_argument("--screen-every", type=int, default=0,
                     help="stop rule: every N epochs compare the monitor-split G1 median with the previous screen; stop after "
                          "two screens in a row improve it by less than 10 %%")
+    ap.add_argument("--init-max-hw", type=int, default=0,
+                    help="with --init-npz: load only conv weights whose output map is larger than N x N (the rest keep the "
+                         "teacher copy); parameters missing from the npz keep the copy")
     ap.add_argument("--init-npz", default=None, help="start from these train.py weights (e.g. float.npz) instead of the copy")
     a = ap.parse_args()
     import sources as S
@@ -492,12 +495,25 @@ def main() -> int:
         teacher = None
     if a.init_npz:
         z = np.load(a.init_npz)
+        out_hw = {}
+        for o in student.ops:
+            if o["type"] in ("CONV_2D", "DEPTHWISE_CONV_2D"):
+                for t in o["inputs"][1:]:
+                    if t is not None:
+                        out_hw[t] = student.spec["shapes"][o["outputs"][0]][1]
+        loaded = kept = 0
         with torch.no_grad():
             for k, (kind, tname, dw) in student.kind.items():
+                if f"w:{tname}" not in z.files or (a.init_max_hw and out_hw.get(tname, 0) <= a.init_max_hw):
+                    kept += 1
+                    continue
                 v = z[f"w:{tname}"]
                 student.p[k].copy_(torch.tensor(graph._conv_to_torch(v, dw) if kind == "conv_w" else v))
+                loaded += 1
+        rep["init_npz"] = {"file": a.init_npz, "loaded": loaded, "kept_teacher_copy": kept, "max_hw": a.init_max_hw}
     student.to(device).train()
-    log({"phase": "init", "name": a.name, "copy": graph.copy_summary(rep), "train_rows": int(len(tr_idx)),
+    log({"phase": "init", "name": a.name, "copy": graph.copy_summary(rep), "init_npz": rep.get("init_npz"),
+         "train_rows": int(len(tr_idx)),
          "monitor_rows": int(len(mon_idx)), "monitor_subjects": sorted(set(np.char.add(np.char.add(d["set"][mon_idx], ":"),
                                                                                        d["subject"][mon_idx]).tolist())),
          "device": device, "loss_w": LOSS_W, **{f"mon0_{k}": v for k, v in monitor(student, d, mon_idx, device).items()}})

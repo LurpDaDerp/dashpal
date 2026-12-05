@@ -57,6 +57,9 @@ def calib_inputs(cache: Path, n: int, seed: int = 1234) -> np.ndarray:
     return np.asarray(crops[idx], np.float32) / 255.0
 
 
+Q.SAME.add(C.OP.LEAKY_RELU)   # LEAKY_RELU output on its input's scale: exact for slopes in 0..1; Vela keeps it native at 16 bits
+
+
 def quantise(fp: Path, prec: str, out: Path, imgs: np.ndarray, recipe: str = "plain") -> dict:
     """plain: min/max ranges, round-to-nearest weights (l2_candidates). shipped: the shipped landmark's recipe
     (tools/models/build_final.py / lm_calib.py): cross-layer equalisation power 0.5 on the float graph (exact up to float
@@ -117,7 +120,7 @@ def float_check(fp: Path, w: dict) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--name", default="R192", choices=["R192", "P192"])
+    ap.add_argument("--name", default="R192", choices=["R192", "P192", "M192", "M192t12", "K192"])
     ap.add_argument("--weights", required=True)
     ap.add_argument("--prec", required=True, choices=["a16w8", "int8"])
     ap.add_argument("--cache", default=str(WT / "build_models/student/cache"))
@@ -134,7 +137,8 @@ def main() -> int:
         C.to_float32(L.TEACHER, work / "teacher_f32.tflite")
     raw = work / f"{a.name}_f32_raw.tflite"
     if not raw.exists():
-        L.float_student(a.name, work)
+        import graph as GR
+        GR.student_raw(a.name, work)
     z = np.load(a.weights)
     w = {k[2:]: z[k] for k in z.files if k.startswith("w:")}
     tag = f"{a.name}_{Path(a.weights).stem}_{a.prec}" + ("_sr" if a.recipe == "shipped" else "")
@@ -142,7 +146,7 @@ def main() -> int:
     rep = {"name": a.name, "weights": a.weights, "precision": a.prec, **write_weights(raw, w, fp_raw)}
     rep["float_check_max_abs"] = float_check(fp_raw, dict(z))
     fp = fp_raw
-    if a.name == "P192":
+    if a.name in ("P192", "M192", "M192t12"):
         fp = out / f"{tag}_f32.tflite"
         rep["prelu_rewrite"] = PR.rewrite(fp_raw, fp, inner="dwmax", stream="minmax")
     q = out / f"{tag}.tflite"
