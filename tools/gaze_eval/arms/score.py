@@ -126,6 +126,30 @@ def score_arm(pred, d, ship, dev=None, devin=None):
     return out, sh
 
 
+def glasses_check(nm, pr, d):
+    """Hybrid glasses check (orchestrator): full patch / patch outside the central eye box flattened (mask) / no patch, on LBW and
+    MPIIFaceGaze CV rows, and on LBW from the fold that holds every LBW subject out (preds_<nm>_lodo_lbw.npz) when it exists."""
+    lab = d["label"].astype(np.float64)
+    out = {}
+    srcs = {"cv": pr}
+    f = OUT_DIR / f"preds_{nm}_lodo_lbw.npz"
+    if f.exists():
+        srcs["lodo_lbw"] = dict(np.load(f))
+    for src, z in srcs.items():
+        for k, name in (("cv", "full"), ("cv_mask", "mask"), ("cv_none", "no_patch")):
+            if k not in z:
+                continue
+            for s in (("lbw", "mpiifacegaze") if src == "cv" else ("lbw",)):
+                m = (d["set"] == s) & np.isfinite(z[k]).all(1)
+                if not m.any():
+                    continue
+                pk = z[k][m].astype(np.float64)
+                out.setdefault(src, {}).setdefault(s, {})[name] = dict(
+                    subject_mean=S.error_block(G.ang_err(pk, lab[m]), d["subject"][m])["subject_mean"],
+                    **{q: v for q, v in S.pitch_gain_r(pk, lab[m]).items() if q in ("pitch_gain", "pitch_r")})
+    return out
+
+
 def main(names=None, extra=None):
     p = load_protocol()
     d, info = D.load_pool()
@@ -136,7 +160,7 @@ def main(names=None, extra=None):
         ship[m] = D.shipped_float(s, d["row_index"][m])
     from tools.gaze_eval.arms.run import device_inputs
     devin = device_inputs(p)
-    names = names or sorted(f.stem[6:] for f in OUT_DIR.glob("preds_*.npz"))
+    names = names or sorted(f.stem[6:] for f in OUT_DIR.glob("preds_*.npz") if "lodo_lbw" not in f.stem)   # lodo_lbw: glasses check only
     res = dict(what="A3 landmark arms: held-out scores (PROTOCOL 7, 10, 11, 12). Arms and the shipped model on the same rows.",
                labels={"cv/loco/lodo": "host float", "device_reference": "host device-path"},
                git_commit=subprocess.run(["git", "-C", str(D.WT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
@@ -144,6 +168,8 @@ def main(names=None, extra=None):
     for nm in names:
         pr = dict(np.load(OUT_DIR / f"preds_{nm}.npz"))
         a, sh = score_arm(pr, d, ship, devin=devin)
+        if nm.startswith("arm_d"):
+            a["glasses_check"] = glasses_check(nm, pr, d)
         res["arms"][nm] = a
         res.setdefault("shipped_same_rows", {})[nm] = sh
         print(nm, {k: round(a[k], 3) for k in ("cv_validation_mean", "loco_aggregate", "lodo_aggregate") if k in a},
@@ -164,7 +190,7 @@ SHIPPED_GRAPHS = dict(params=810377, weight_bytes_int8_approx=810377, vela_ms_np
 
 
 def vela_for(name, vela):
-    if name == "arm_d":
+    if name.startswith("arm_d"):     # arm_d2 (v2, 83.5 K params incl. the ridge) uses the v1 graph (88.5 K) as an upper bound
         g = vela["graphs"]["hybrid"]
         return dict(params=g["params"], weight_bytes_int8_approx=g["params"], vela_ms_flash=g["flash"]["time_ms"],
                     vela_ms_sram_only=g["sram_only"]["time_ms"], cpu_ops=g["flash"]["cpu_ops"], npu_ops=g["flash"]["npu_ops"],
@@ -186,7 +212,7 @@ def rank(raw=None):
     first = next(k for k, v in raw["arms"].items() if v.get("device_reference"))   # an arm with the device line (arm_d has none)
     shs = raw["shipped_same_rows"][first]
     for nm, a in raw["arms"].items():
-        arms[nm] = dict(tier="hybrid" if nm == "arm_d" else "landmark", lbw_val=a["cv"]["lbw"]["subject_mean"], mpii_val=a["cv"]["mpiifacegaze"]["subject_mean"],
+        arms[nm] = dict(tier="hybrid" if nm.startswith("arm_d") else "landmark", lbw_val=a["cv"]["lbw"]["subject_mean"], mpii_val=a["cv"]["mpiifacegaze"]["subject_mean"],
                         loco=a["loco_aggregate"], lodo=a["lodo_aggregate"], loco_pitch_gain=a["loco_pooled_pitch"]["pitch_gain"])
     dec = S.ship_order(arms, dict(loco=shs["loco_aggregate"], lodo=shs["lodo_aggregate"]))
     for nm, a in raw["arms"].items():
