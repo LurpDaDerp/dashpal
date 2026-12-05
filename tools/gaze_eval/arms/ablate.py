@@ -44,12 +44,16 @@ VARIANTS = {
     # variant 6 (orchestrator, one extension only): V1 with the lambda grid extended down to 1e-8 plus plain least squares (0)
     "V6_V1_lambda_ext": dict(FOCAL_JITTER=0.0, ROT_SIGMA_DEG=1.75, USE_DH=True, HEAD_NOISE_MODE="add",
                              _lams=[0.0] + list(10.0 ** np.arange(-8, 0.5, 1.0))),
+    # variant 7 (orchestrator, interim): V6 recipe with lambda FIXED at 1e-1 by design choice. Reason: the float-CV lambda (1e-7)
+    # gives |W| ~ 20 and fails on the device landmarks (LBW 12.73 device vs 7.83 float, results/a3/v6_device.json); at 1e-1 the
+    # device error is within 0.1-0.7 deg of float (build_orch/scratch/arms/v6_lambda_device.py)
+    "V7_V6_lambda_fixed_0.1": dict(FOCAL_JITTER=0.0, ROT_SIGMA_DEG=1.75, USE_DH=True, HEAD_NOISE_MODE="add", _lams=[0.1]),
 }
 
 
 # variants whose per-row predictions and per-fold weights are kept: V6 is the frozen base of hybrid v2 (arm_d --v2) and a ranked
 # candidate (score.py picks up preds_ridge_v6.npz; Vela graph "linear")
-SAVE = {"V6_V1_lambda_ext": "ridge_v6"}
+SAVE = {"V6_V1_lambda_ext": "ridge_v6", "V7_V6_lambda_fixed_0.1": "ridge_v7"}
 
 
 def set_variant(v):
