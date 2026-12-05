@@ -141,6 +141,8 @@ typedef struct {
                                     * shares SRAM with the arena (a16w8 build): release it after the landmark Invoke */
     /* resolved model I/O (indices into the dpv_net_t arrays) */
     int det_reg, det_cls, lmk_lm, lmk_presence;
+    mpg_detection_t wlast;         /* the last face-window detection (refresh frames compare the full frame's face with it) */
+    int have_wlast;
     int lmk_n;                     /* landmark input size n (n x n x 3, from the model: 256 shipped, 192 R192), 0 = unusable */
     uint32_t net_errors;           /* DPV_NETERR_* */
     uint8_t fe_invoke_failed;      /* this frame: a detector or landmark Invoke failed (dpv_core.c sends no FRAME then) */

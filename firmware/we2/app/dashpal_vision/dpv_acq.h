@@ -100,6 +100,8 @@ void dpv_acq_tracked(dpv_acq_t *a, const mpg_roi_t *roi, uint32_t t_ms);
 int dpv_acq_size_ok(dpv_acq_t *a, const mpg_detection_t *det, int vw, int vh, uint32_t t_ms);
 /* A tracked face was lost; roi = the ROI its landmarks were last run on. */
 void dpv_acq_lost(dpv_acq_t *a, const mpg_roi_t *roi, uint32_t t_ms);
+/* Is the detection's centre inside the tracked ROI (the tracked face)? */
+int dpv_acq_inside(const mpg_detection_t *d, const mpg_roi_t *roi, int vw, int vh);
 /* Full-frame refresh: switch to the full frame's largest face (image-normalised detection) when it is larger than the
  * windowed one and its centre lies outside the tracked ROI (another face). win may be NULL (the window found nothing). */
 int dpv_acq_switch(const mpg_detection_t *full, const mpg_detection_t *win, const mpg_roi_t *roi, int vw, int vh);

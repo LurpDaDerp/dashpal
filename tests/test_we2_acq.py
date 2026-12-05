@@ -110,13 +110,15 @@ def test_acquisition_and_face_window_c_matches_python(small):
             iod = r["frame"].iod_px
             assert 24.0 < iod < 38.0, iod
         n_face_win += d["run_face"]
-        n_refresh += d["run_face"] and d["run_full"]
+        if tracked_before:
+            assert sum(kinds(d)) == 1, (i, d)    # refresh fix: one detector run on every tracked frame
+            n_refresh += d["run_full"]
     print({"faces": faces, "eye_iris_px_median": float(np.median(lm_d)), "eye_iris_px_max": max(lm_d),
            "face_window_runs": n_face_win, "refresh_frames": n_refresh})
     assert faces >= 22                       # acquired on the second frame (2x tile) and kept
     assert we2[1]["frame"].flags & E.L.FF_FACE
     assert n_face_win >= 18                  # the small face is followed by the face window ...
-    assert 1 <= n_refresh <= 3               # ... with a full-frame search about once per second (24 x 70 ms)
+    assert 1 <= n_refresh <= 3               # ... with the full frame instead of it about once per second (24 x 70 ms)
     # same windows on both sides; the crops differ only by the C and OpenCV samplers' rounding (T10 e2e: median 0.25 px),
     # which the 2.2x upsampled small-face crop magnifies a little
     assert np.median(lm_d) < 0.6 and max(lm_d) < 2.0
@@ -166,3 +168,41 @@ def test_driver_size_rule_keeps_a_small_back_seat_face_out(small):
     assert not any(faces_c[len(big):len(big) + 4])          # the small face is refused while the driver is remembered
     assert any(faces_c[len(big) + 4:])                      # and acquired once the memory has run out
     assert fe.rejected > 0
+
+
+@pytest.mark.parametrize("iod", [30.0, 45.0, 60.0])
+def test_refresh_frame_runs_one_detector_and_keeps_a_small_face(iod):
+    """Refresh fix: with a tracked face every frame runs exactly one detector (the face window, or once a second the full
+    letterbox instead of it), and a refresh frame does not drop the small face, also when the letterbox misses it (IOD 30:
+    the full frame never finds that face, test_t10_front_end_never_finds_a_mount_size_face): the track carries over that
+    frame on the landmarks' own ROI."""
+    frames = E.frames_of_sequence(SEQ, 30, 40)
+    first = D.locate_face(frames[0][1])
+    seq = [(n, D.render_mount(rgb, first["centre"], first["iod"], iod, (0.28, 0.32))[0]) for n, rgb in frames]
+    lens = E.M.lens_from_fov(E.M.LENS_PINHOLE, 62.0, E.W, E.H)
+    we2 = E.we2_run(seq, lens, yuv_fast=0, acq=1, dt_ms=DT_MS)
+    prev = dict(run_full=0, run_face=0, run_tile=0, run_last=0)
+    window_frames, refresh, refresh_kept = 0, 0, 0
+    in_window = False
+    for i, r in enumerate(we2):
+        d = {k: r["acq"][k] - prev[k] for k in prev}
+        prev = r["acq"]
+        tracked_before = i > 0 and we2[i - 1]["frame"].flags & E.L.FF_FACE
+        if not tracked_before:
+            in_window = False
+            continue
+        assert sum(kinds(d)) == 1, (iod, i, d)
+        face = bool(r["frame"].flags & E.L.FF_FACE)
+        if d["run_face"]:
+            window_frames += 1
+            in_window = True
+        elif d["run_full"] and in_window:
+            refresh += 1                                  # window mode: the full letterbox instead of the window
+            refresh_kept += face
+    faces = sum(bool(r["frame"].flags & E.L.FF_FACE) for r in we2)
+    print({"iod": iod, "frames": len(we2), "faces": faces, "window_frames": window_frames, "refresh_frames": refresh,
+           "refresh_kept": refresh_kept})
+    assert refresh_kept == refresh                       # never dropped on a refresh frame
+    assert faces >= len(we2) - 2
+    if iod <= 45.0:
+        assert window_frames >= 15 and refresh >= 1      # the small face is in window mode and meets refresh frames

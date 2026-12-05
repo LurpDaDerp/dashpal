@@ -44,6 +44,7 @@ void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t 
     dpv_orient_init(&p->orient, t_ms);
     mpg_anchors_blazeface_short(p->anchors);
     p->det_reg = p->det_cls = p->lmk_lm = p->lmk_presence = -1;
+    p->have_wlast = 0;
     p->net_errors = DPV_NETERR_DET_MISSING | DPV_NETERR_LMK_MISSING;   /* until dpv_pipe_check_nets passes */
     p->release_before_lmk = DPV_FRAME_IN_ARENA ? 0u : 1u;
 }
@@ -112,6 +113,7 @@ uint32_t dpv_pipe_check_nets(dpv_pipe_t *p)
     uint32_t e = 0;
     int i;
     p->det_reg = p->det_cls = p->lmk_lm = p->lmk_presence = -1;
+    p->have_wlast = 0;
     if (!p->det || !p->det->ready) {
         e |= DPV_NETERR_DET_MISSING;
     } else {
@@ -467,32 +469,43 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
             int n;
             det_ran = 1;
             if (p->acq.enabled && p->tr.has_roi && dpv_acq_face_window(&p->acq, &p->tr.roi, vw, vh, &win)) {
-                /* track T11: a small tracked face, detector on its face window; the full frame as well every
-                 * DPV_ACQ_REFRESH_MS, whose largest face wins when it is another, larger face */
-                mpg_detection_t wbest;
-                int has_w;
-                n = run_detector(p, &img, &win, DPV_WIN_FACE, &det_best, &t_crop, &t_det);
-                if (n < 0) {
-                    rc = -1;
-                    n = 0;
-                }
-                has_w = pick_largest(p, n, vw, vh, &wbest);
-                det_src = DPV_WIN_FACE;
+                /* track T11: a small tracked face, detector on its face window. Every DPV_ACQ_REFRESH_MS the full frame
+                 * INSTEAD of the window (one detector run per frame): its largest face is taken only when it is another
+                 * face (centre outside the tracked ROI) larger than the last window detection; the tracked face found
+                 * again, or missed by the letterbox, makes the frame a detector miss and the track carries on on the
+                 * landmarks' own ROI */
+                mpg_detection_t best;
+                int has;
                 if (dpv_acq_refresh_due(&p->acq, t_ms)) {
-                    float best_f = NAN;
-                    mpg_detection_t fbest;
-                    int nf = run_detector(p, &img, NULL, DPV_WIN_FULL, &best_f, &t_crop, &t_det);
-                    if (nf < 0) rc = -1;
-                    if (pick_largest(p, nf, vw, vh, &fbest) && dpv_acq_switch(&fbest, has_w ? &wbest : NULL, &p->tr.roi, vw, vh)) {
-                        wbest = fbest;
-                        has_w = 1;
-                        det_best = best_f;
-                        det_src = DPV_WIN_FULL;
+                    n = run_detector(p, &img, NULL, DPV_WIN_FULL, &det_best, &t_crop, &t_det);
+                    if (n < 0) {
+                        rc = -1;
+                        n = 0;
                     }
+                    has = pick_largest(p, n, vw, vh, &best);
+                    /* the tracked face found again (centre inside the tracked ROI): the landmarks' own ROI stays, as
+                     * the letterbox box of a small face is coarser than the window's; another face only when larger */
+                    if (has && (dpv_acq_inside(&best, &p->tr.roi, vw, vh) ||
+                                !dpv_acq_switch(&best, p->have_wlast ? &p->wlast : NULL, &p->tr.roi, vw, vh)))
+                        has = 0;
+                    det_src = DPV_WIN_FULL;
+                } else {
+                    n = run_detector(p, &img, &win, DPV_WIN_FACE, &det_best, &t_crop, &t_det);
+                    if (n < 0) {
+                        rc = -1;
+                        n = 0;
+                    }
+                    has = pick_largest(p, n, vw, vh, &best);
+                    if (has) {
+                        p->wlast = best;
+                        p->have_wlast = 1;
+                    }
+                    det_src = DPV_WIN_FACE;
                 }
-                n = has_w;
-                if (has_w) p->proj[0] = wbest;
+                n = has;
+                if (has) p->proj[0] = best;
             } else {
+                p->have_wlast = 0;
                 const int tracking = p->tr.has_roi;
                 n = run_detector(p, &img, NULL, DPV_WIN_FULL, &det_best, &t_crop, &t_det);
                 if (n < 0) {

@@ -149,6 +149,7 @@ class FrontEnd:
         self.last_roi, self.t_lost = None, None
         self.t_full = None
         self.win_mode = False
+        self.wlast = None         # the last face-window detection
         self.size, self.t_size = None, None
         self.rejected = 0
         self.last = None
@@ -210,13 +211,19 @@ class FrontEnd:
             self.win_mode = win is not None
             if win is None:
                 det, src = _largest(self._run(rgb, None)), "full"
+                self.wlast = None
+            elif self.t_full is None or t_ms - self.t_full >= ACQ_REFRESH_MS:
+                # refresh: the full frame INSTEAD of the window; its face is taken only when it is another face larger
+                # than the last window detection; the tracked face again (or a miss) keeps the landmarks' own ROI
+                self.t_full = t_ms
+                full, src = _largest(self._run(rgb, None)), "full"
+                if full is not None and not _inside(full, self.roi, W, H) and (self.wlast is None or
+                                                                                _switch(full, self.wlast, self.roi, W, H)):
+                    det = full
             else:
                 det, src = _largest(self._run(rgb, win)), "window"
-                if self.t_full is None or t_ms - self.t_full >= ACQ_REFRESH_MS:
-                    self.t_full = t_ms
-                    full = _largest(self._run(rgb, None))
-                    if full is not None and (det is None or _switch(full, det, self.roi, W, H)):
-                        det, src = full, "full"
+                if det is not None:
+                    self.wlast = det
         roi_src = "det_" + src if det is not None else ("track" if self.roi is not None else "none")
         if det is not None:
             roi = R.roi_from_detection(det, W, H)
@@ -245,6 +252,11 @@ class FrontEnd:
             out["matrix"] = R.geometry(lm, W, H).astype(np.float32)
         self.last = out
         return out
+
+
+def _inside(d, roi, W, H):
+    c = ((d["box"][0] + d["box"][2]) / 2 * W, (d["box"][1] + d["box"][3]) / 2 * H)
+    return abs(c[0] - roi[0]) <= roi[2] / 2 and abs(c[1] - roi[1]) <= roi[3] / 2
 
 
 def _switch(full, det, roi, W, H):

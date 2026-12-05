@@ -155,6 +155,12 @@ static float area(const mpg_detection_t *d)
     return (d->xmax - d->xmin) * (d->ymax - d->ymin);
 }
 
+int dpv_acq_inside(const mpg_detection_t *d, const mpg_roi_t *roi, int vw, int vh)
+{
+    const float cx = 0.5f * (d->xmin + d->xmax) * (float)vw, cy = 0.5f * (d->ymin + d->ymax) * (float)vh;
+    return fabsf(cx - roi->cx) <= 0.5f * roi->w && fabsf(cy - roi->cy) <= 0.5f * roi->h;
+}
+
 int dpv_acq_switch(const mpg_detection_t *full, const mpg_detection_t *win, const mpg_roi_t *roi, int vw, int vh)
 {
     const float cx = 0.5f * (full->xmin + full->xmax) * (float)vw, cy = 0.5f * (full->ymin + full->ymax) * (float)vh;
