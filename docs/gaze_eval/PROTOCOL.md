@@ -212,7 +212,7 @@ appends one row here **before** its numbers are used.
 
 | # | Date | Commit of the scored configuration | What was scored | Sets | Evidence file | By |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 1 | 2026-12-05 | e960939 (front end); scoring code ca6db3f | C: shipped gaze graphs control_s0 (firmware gaze_A/gaze_B) on the association + refresh-fix front end, host lib `lib_assoc_rf_b49e5d4e1c41.so` (sha256 b49e5d4e1c41, same rows as `lib_c_e960939.so` sha256 184c236b0321), host device path; shipped model float path only for mobilepog, rgbdgaze, gaze4hri (no image adapter). Reference lines, host only, nothing decided from them: (a) shipped graphs on the old H_hyb front end (`lib_hhyb.so` sha256 3eff811ac911); (b) V9 ship fit (`ridge_v9_c.npz`) on C's features | lbw, mpiifacegaze, sjtugaze, ivgaze, mobilepog, rgbdgaze, gaze4hri | `tools/models/gaze/results/m1/sealed/sealed1_c.json` | dashpal-impl |
 
 ## 10. Amendment 1 (orchestrator, after A1; committed before any model is fitted)
 
