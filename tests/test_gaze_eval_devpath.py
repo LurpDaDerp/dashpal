@@ -145,3 +145,23 @@ def test_device_path_two_lbw_stills():
         if r["flags"] & 2:
             g = G.cam_from_ray(G.unit(r["g_ray"].astype(np.float64)), r["ray"].astype(np.float64))
             assert G.ang_err(g[None], r["gaze"][None].astype(np.float64))[0] < 1e-3
+
+
+def test_head_convention_signs_only():
+    rng = np.random.default_rng(5)
+    H = np.stack([G.ray_rotation(G.unit(np.r_[rng.normal(0, 0.1, 2), 1.0])) for _ in range(50)])
+    C, info = S.head_convention(H @ np.diag([-1.0, -1.0, 1.0]))
+    assert np.allclose(C, np.diag([-1.0, -1.0, 1.0])) and info["mean_trace"] > 2.9
+
+
+def test_iod_similarity_sets_face_size_and_centre():
+    from tools.gaze_eval import devpath as D
+    d = _fake_rows()
+    sim, src = D.iod_similarity(d, 0, 45.0)
+    px = d["lm"][0, :, :2].astype(np.float64) * 800
+    q = sim.apply(px)
+    assert src == "float_landmarks" and abs(np.linalg.norm(q[33] - q[263]) - 45.0) < 1e-9
+    assert np.allclose(0.5 * (q.min(0) + q.max(0)), G.DEV_C_CV)
+    d2 = _fake_rows(lm_ok=False)
+    sim2, src2 = D.iod_similarity(d2, 0, 45.0)
+    assert src2 == "annotated_eye" and sim2.s == pytest.approx(45.0 / (400.5 * 90.0 / 650.0))

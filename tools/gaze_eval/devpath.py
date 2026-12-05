@@ -178,8 +178,31 @@ def _still(job):
 
 
 # ------------------------------------------------------------------------------------------------ jobs
-def plan_rows(d, i_rows=None):
-    """Render parameters for each row: similarity (with the face-in-frame shift), SET_LENS tuple, float landmarks in the device frame."""
+def iod_similarity(d, i, iod):
+    """Far-seat render (PROTOCOL 12.4): one similarity with s = iod / outer-corner distance (undistorted float-cache landmarks;
+    without a float face: the annotated eye depth with the 90 mm outer-corner span) and the face centre (landmark-box centre, or
+    the projected annotated eye midpoint) on the device principal point. Returns (Similarity, source) or (None, 'none')."""
+    K, dist = np.asarray(d["K"][i], np.float64), np.asarray(d["dist"][i], np.float64)
+    w, h = int(d["w"][i]), int(d["h"][i])
+    lm = d["lm"][i]
+    if np.isfinite(lm[:, :2]).all():
+        px = G.undistort_px(lm[:, :2].astype(np.float64) * [w, h], K, dist)
+        s = iod / float(np.linalg.norm(px[33] - px[263]))
+        c = 0.5 * (px.min(0) + px.max(0))
+        src = "float_landmarks"
+    elif np.isfinite(d["eye_mm"][i]).all():
+        Z = float(d["eye_mm"][i][2])
+        s = iod / (0.5 * (K[0] + K[1]) * G.EYE_SPAN_MM / Z)
+        c = G.project(d["eye_mm"][i][None], K)[0]
+        src = "annotated_eye"
+    else:
+        return None, "none"
+    return G.Similarity(s, G.DEV_C_CV[0] - s * c[0], G.DEV_C_CV[1] - s * c[1]), src
+
+
+def plan_rows(d, i_rows=None, iod=None):
+    """Render parameters for each row: similarity (with the face-in-frame shift), SET_LENS tuple, float landmarks in the device frame.
+    iod: None = protocol scale (PROTOCOL 4); a number = far-seat render at that outer-corner IOD (iod_similarity)."""
     n = len(d["subject"])
     i_rows = np.arange(n) if i_rows is None else np.asarray(i_rows)
     jobs, meta = [], []
@@ -188,6 +211,9 @@ def plan_rows(d, i_rows=None):
         dist = np.asarray(d["dist"][i], np.float64)
         w, h = int(d["w"][i]), int(d["h"][i])
         sim = G.Similarity.for_lens(K)
+        if iod is not None:
+            sim_i, _ = iod_similarity(d, i, iod)
+            sim = sim_i if sim_i is not None else G.Similarity(np.nan, np.nan, np.nan)
         lm = d["lm"][i]
         box_src = "none"
         lm_dev = ray_fl = None
@@ -268,8 +294,13 @@ def run_subject(set_name, subject, variant=SHIPPED, procs=MAX_PROCS, allow_seale
         log(f"{set_name} {subject}: cached")
         return path
     d = A.load(set_name, [subject], allow_sealed=allow_sealed)
+    stride = int(variant.get("stride", 1))
+    if stride > 1:
+        n0 = len(d["subject"])
+        keep = np.arange(0, n0, stride)
+        d = {k: (v[keep] if isinstance(v, np.ndarray) and v.ndim >= 1 and len(v) == n0 else v) for k, v in d.items()}
     t0 = time.time()
-    jobs, meta = plan_rows(d)
+    jobs, meta = plan_rows(d, iod=variant.get("iod"))
     res = run_jobs(jobs, variant, procs)
     out = _stack(res)
     n = len(jobs)

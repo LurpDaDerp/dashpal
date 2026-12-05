@@ -187,6 +187,19 @@ def score_set_cache(set_name, subjects, variant="shipped", p=None):
         res["paths"]["float"]["label"] = "host float"
     res["loss_decomposition_common_rows"] = S.common_rows_block(paths, c["label"].astype(np.float64), c["subject"])
     res["stage_bias_check"] = S.stage_bias_check(res["paths"])
+    hs = S.head_split(c, c["label"].astype(np.float64), c["subject"], paths["device"][1], c["ray"].astype(np.float64))
+    res["head_eye_split"] = hs if hs is not None else "no ground-truth head in this set (the head/eye split is not measurable)"
+    if hs is not None:
+        for ax in ("yaw", "pitch"):
+            a, b = hs[f"head_{ax}_bias"], hs[f"eye_in_head_{ax}_bias"]
+            res["stage_bias_check"][f"{ax}_bias"]["head"] = a
+            res["stage_bias_check"][f"{ax}_bias"]["eye_in_head"] = b
+            if abs(a) > S.STAGE_BIAS_CANCEL_DEG and abs(b) > S.STAGE_BIAS_CANCEL_DEG and a * b < 0:
+                res["stage_bias_check"]["cancelling_axes"].append(f"{ax}_bias (head vs eye-in-head)")
+                res["stage_bias_check"]["headline_invalid"] = True
+        res["head_eye_split"]["label"] = "host device-path; head truth: " + {
+            "sjtugaze": "x_head_R_annot (image-based annotation)", "mpiifacegaze": "x_head_R_annot (noisy 6-point PnP)",
+            "ivgaze": "x_head_R_annot (dataset face-model fit)", "columbia": "nominal P (head yaw relative to the ray)"}.get(set_name, "")
     lp = S.score_path(paths["device"][0], paths["device"][1], c["label_pub"].astype(np.float64), c["subject"], const)
     res["device_vs_published_label"] = dict(subject_mean=lp["valid_frames"].get("subject_mean"),
                                             all_frames_subject_mean=lp["all_frames"].get("subject_mean"))
@@ -463,6 +476,75 @@ def cmd_crop_side(args):
     (M1 / "crop_side.json").write_text(json.dumps(out, indent=1) + "\n")
 
 
+FARSEAT_STRIDE = {"f3": {"lbw": 4, "mpiifacegaze": 1}, "f8": {"lbw": 8, "mpiifacegaze": 2}}   # design choice (cost); f8 rows are a subset of f3 rows
+FARSEAT_FEEDS = {"f3": (3, 8), "f8": (8, 8)}
+
+
+def farseat_variant(set_name, iod, recipe):
+    from tools.gaze_eval import devpath as D
+    st = FARSEAT_STRIDE[recipe][set_name]
+    f, fm = FARSEAT_FEEDS[recipe]
+    return dict(D.SHIPPED, name=f"shipped_iod{iod}_{recipe}_s{st}", iod=iod, stride=st, feeds=f, feeds_max=fm)
+
+
+def cmd_farseat(args):
+    """PROTOCOL 12.4 far-seat lines on the host device path: validation stills rendered at outer-corner IOD 45 / 60 px (one
+    similarity, face centred), the board's detector with acquisition tiles and the tracker; recipe f3 = 3 feeds (up to 8 while no
+    face), f8 = the still repeated 8 times. Face-found share, valid share and absolute error (host device-path)."""
+    from tools.gaze_eval import devpath as D
+    from tools.gaze_eval import score as S
+    p = load_protocol()
+    if args.run:
+        for recipe in args.recipes:
+            for iod in args.iods:
+                for set_name in args.set:
+                    v = farseat_variant(set_name, iod, recipe)
+                    for sub in p["sets"][set_name]["subjects"]["validation"]:
+                        D.run_subject(set_name, sub, v, procs=args.procs, log=lambda m: print(v["name"], m, flush=True))
+    out = dict(what=cmd_farseat.__doc__.strip(), label="host device-path", strides=FARSEAT_STRIDE, sets={})
+    for set_name in args.set:
+        subs = p["sets"][set_name]["subjects"]["validation"]
+        out["sets"][set_name] = {}
+        for iod in args.iods:
+            r_iod, caches = {}, {}
+            for recipe in args.recipes:
+                v = farseat_variant(set_name, iod, recipe)
+                if not all(D.cache_path(v["name"], set_name, s).exists() for s in subs):
+                    continue
+                c = D.load_cache(v["name"], set_name, subs)
+                caches[recipe] = c
+                flags = c["flags"].astype(int)
+                face = (flags & 1) > 0
+                const = S.constant_pred(c["ray_annot"], c["ray_float"])
+                sc = S.score_path(c["gaze"].astype(np.float64), (flags & 2) > 0, c["label"].astype(np.float64), c["subject"], const)
+                ff = c["face_feed"][face]
+                r_iod[recipe] = dict(stills=int(len(face)), face_found_share=float(face.mean()), valid_share=sc["valid_share"],
+                                     face_found_per_subject={s: float(face[c["subject"] == s].mean()) for s in subs},
+                                     error_valid_subject_mean=sc["valid_frames"].get("subject_mean"),
+                                     error_valid_frame_mean=sc["valid_frames"].get("frame_mean"),
+                                     error_all_frames_subject_mean=sc["all_frames"].get("subject_mean"),
+                                     ci95=sc["valid_frames"].get("ci95_subject_bootstrap"), pitch_gain=sc.get("pitch_gain"),
+                                     frames_to_first_face={str(k): int(n) for k, n in zip(*np.unique(ff, return_counts=True))},
+                                     iod_px_median=float(np.median(c["iod_px"][face])) if face.any() else None,
+                                     no_render_rows=int((c["frame_ok"] == 0).sum()))
+            if "f3" in caches and "f8" in caches:
+                a, b = caches["f3"], caches["f8"]
+                pos = {int(x): k for k, x in enumerate(a["row_index"])}
+                ia = np.array([pos[int(x)] for x in b["row_index"]])
+                fa, fb = (a["flags"][ia].astype(int) & 1) > 0, (b["flags"].astype(int) & 1) > 0
+                both = fa & fb & ((a["flags"][ia].astype(int) & 2) > 0) & ((b["flags"].astype(int) & 2) > 0)
+                ea = G.ang_err(a["gaze"][ia][both].astype(np.float64), a["label"][ia][both])
+                eb = G.ang_err(b["gaze"][both].astype(np.float64), b["label"][both])
+                r_iod["paired_f3_vs_f8"] = dict(rows=int(len(ia)), face_f3=float(fa.mean()), face_f8=float(fb.mean()),
+                                                f3_only=int((fa & ~fb).sum()), f8_only=int((fb & ~fa).sum()),
+                                                both_valid=int(both.sum()), frame_mean_f3=float(ea.mean()), frame_mean_f8=float(eb.mean()))
+            out["sets"][set_name][str(iod)] = r_iod
+            print(set_name, iod, {k: (round(v.get("face_found_share", 0), 3), round(v.get("error_valid_subject_mean") or float("nan"), 2))
+                                  for k, v in r_iod.items() if k in ("f3", "f8")}, flush=True)
+    M1.mkdir(parents=True, exist_ok=True)
+    (M1 / "farseat.json").write_text(json.dumps(out, indent=1) + "\n")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -489,8 +571,14 @@ def main(argv=None):
     sw.add_argument("--procs", type=int, default=8)
     cs = sub.add_parser("crop-side")
     cs.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze", "columbia", "ivgaze"])
+    fs = sub.add_parser("farseat")
+    fs.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze"])
+    fs.add_argument("--iods", type=int, nargs="+", default=[45, 60])
+    fs.add_argument("--recipes", nargs="+", default=["f3", "f8"])
+    fs.add_argument("--procs", type=int, default=8)
+    fs.add_argument("--run", action="store_true")
     args = ap.parse_args(argv)
-    {"crop-side": cmd_crop_side, "sweep": cmd_sweep, "lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
+    {"farseat": cmd_farseat, "crop-side": cmd_crop_side, "sweep": cmd_sweep, "lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
      "sealed": cmd_sealed}[args.cmd](args)
 
 

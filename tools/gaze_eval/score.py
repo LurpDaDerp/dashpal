@@ -217,3 +217,50 @@ def ship_order(arms, shipped):
         return dict(step=3, ship=pick(s3, "validation_mean"), arms=rows, notes=["miss: no arm qualifies"])
     return dict(step=4, ship=pick(list(rows), "validation_mean"), arms=rows,
                 notes=["miss: no arm qualifies", "miss: no arm reads pitch"])
+
+
+# ------------------------------------------------------------------------------------------------ head / eye-in-head split (PROTOCOL 6)
+SIGNS = [np.diag([a, b, a * b]) for a in (1.0, -1.0) for b in (1.0, -1.0)]   # axis-sign conventions with det +1
+
+
+def head_convention(H):
+    """The dataset head rotation re-expressed in the gaze model's convention (gdref.geometry.head_rotation: a frontal head facing
+    the camera is the identity, forward = R (0, 0, -1)): H C with C the axis-sign matrix (det +1) under which the heads are closest
+    to frontal on average (largest mean trace). Signs only, chosen from the head annotations alone, never from an error."""
+    ok = np.isfinite(H).all((1, 2))
+    tr = [float(np.mean(np.trace(H[ok] @ C, axis1=1, axis2=2))) for C in SIGNS]
+    k = int(np.argmax(tr))
+    return SIGNS[k], dict(sign_diag=np.diag(SIGNS[k]).tolist(), mean_trace=tr[k], rows=int(ok.sum()))
+
+
+def head_split(c, label, subject, valid, ray_dev):
+    """Signed yaw / pitch bias of the head rotation (device model head R against the ground-truth head, forward axes) and of the
+    eye-in-head direction (device e against H^T label), and the stage swap 'model head rotation -> ground-truth head' g = H e."""
+    H = c["head_R_truth"].astype(np.float64)
+    okH = np.isfinite(H).all((1, 2))
+    if not okH.any():
+        return None
+    C, conv = head_convention(H)
+    Hc = H @ C
+    R = c["R"].astype(np.float64).reshape(-1, 3, 3)
+    e = c["e"].astype(np.float64)
+    ok = valid & okH & np.isfinite(R).all((1, 2)) & np.isfinite(e).all(1) & np.isfinite(ray_dev).all(1) & np.isfinite(label).all(1)
+    fwd = np.array([0.0, 0.0, -1.0])
+    Rn = G.ray_rotation(ray_dev[ok])
+    f_dev = np.einsum("nji,nj->ni", Rn, R[ok] @ fwd)          # Rn^T R fwd: device head forward in the camera frame
+    f_tru = Hc[ok] @ fwd
+    dy, dp = G.yaw_pitch_deg(f_dev)
+    ty, tp = G.yaw_pitch_deg(f_tru)
+    e_tru = np.einsum("nji,nj->ni", Hc[ok], label[ok])        # H^T g: eye-in-head truth
+    ey, ep = G.yaw_pitch_deg(e[ok])
+    eyt, ept = G.yaw_pitch_deg(e_tru)
+    g_swap = np.full_like(label, np.nan)
+    g_swap[ok] = np.einsum("nij,nj->ni", Hc[ok], e[ok])
+    sw = score_path(g_swap, ok, label, subject, -G.unit(np.where(np.isfinite(ray_dev), ray_dev, [0, 0, 1.0])))
+    return dict(convention=conv, rows=int(ok.sum()),
+                head_yaw_bias=float(np.mean(dy - ty)), head_pitch_bias=float(np.mean(dp - tp)),
+                head_forward_err_mean=float(np.mean(G.ang_err(f_dev, f_tru))),
+                eye_in_head_yaw_bias=float(np.mean(ey - eyt)), eye_in_head_pitch_bias=float(np.mean(ep - ept)),
+                eye_in_head_err_mean=float(np.mean(G.ang_err(e[ok], e_tru))),
+                swap_truth_head=dict(subject_mean=sw["valid_frames"].get("subject_mean"), yaw_bias=sw.get("yaw_bias"),
+                                     pitch_bias=sw.get("pitch_bias"), pitch_gain=sw.get("pitch_gain")))

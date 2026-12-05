@@ -5,7 +5,7 @@
   "float": "host float"
  },
  "protocol": "docs/gaze_eval/PROTOCOL.md (A0 + amendments 1, 2)",
- "git_commit": "624408f7f6a91b334cf67b4f2b8f22c8dae7705a",
+ "git_commit": "5afb4e8ae45fbf31f26ea2c105383767bdda00f4",
  "lbw_K": [
   930.7004158035126,
   931.8884775474262,
@@ -266,6 +266,7 @@
     "cancelling_axes": [],
     "headline_invalid": false
    },
+   "head_eye_split": "no ground-truth head in this set (the head/eye split is not measurable)",
    "device_vs_published_label": {
     "subject_mean": 7.814193034785363,
     "all_frames_subject_mean": 8.323018067951892
@@ -510,15 +511,46 @@
     "yaw_bias": {
      "quantisation": 0.04271137349056109,
      "front_end": -0.7703052788828844,
-     "device_ray_vs_annotated": 0.11282482044743525
+     "device_ray_vs_annotated": 0.11282482044743525,
+     "head": 1.064007817362334,
+     "eye_in_head": -0.35160762784180083
     },
     "pitch_bias": {
      "quantisation": 0.001751983578847316,
      "front_end": -0.28821124149292476,
-     "device_ray_vs_annotated": -0.045319474829469186
+     "device_ray_vs_annotated": -0.045319474829469186,
+     "head": -8.519191246240775,
+     "eye_in_head": 15.878593420715237
     },
-    "cancelling_axes": [],
-    "headline_invalid": false
+    "cancelling_axes": [
+     "pitch_bias (head vs eye-in-head)"
+    ],
+    "headline_invalid": true
+   },
+   "head_eye_split": {
+    "convention": {
+     "sign_diag": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "mean_trace": 2.9267891306134035,
+     "rows": 3692
+    },
+    "rows": 3692,
+    "head_yaw_bias": 1.064007817362334,
+    "head_pitch_bias": -8.519191246240775,
+    "head_forward_err_mean": 13.58428687619174,
+    "eye_in_head_yaw_bias": -0.35160762784180083,
+    "eye_in_head_pitch_bias": 15.878593420715237,
+    "eye_in_head_err_mean": 19.679732070098147,
+    "swap_truth_head": {
+     "subject_mean": 19.52382321063264,
+     "yaw_bias": -0.585300755179857,
+     "pitch_bias": 15.961940286361115,
+     "pitch_gain": 0.398181062731695
+    },
+    "label": "host device-path; head truth: x_head_R_annot (noisy 6-point PnP)"
    },
    "device_vs_published_label": {
     "subject_mean": 7.307615603081354,
@@ -932,15 +964,44 @@
     "yaw_bias": {
      "quantisation": -0.03179870041146948,
      "front_end": -0.2215138922348603,
-     "device_ray_vs_annotated": 0.033805388903680456
+     "device_ray_vs_annotated": 0.033805388903680456,
+     "head": -0.49108897592328626,
+     "eye_in_head": -1.715348701289073
     },
     "pitch_bias": {
      "quantisation": -0.004338849236422249,
      "front_end": -5.789721399063466,
-     "device_ray_vs_annotated": 0.003634172172864325
+     "device_ray_vs_annotated": 0.003634172172864325,
+     "head": -2.1020616512168555,
+     "eye_in_head": -9.597193121098435
     },
     "cancelling_axes": [],
     "headline_invalid": false
+   },
+   "head_eye_split": {
+    "convention": {
+     "sign_diag": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "mean_trace": 2.8991295899298457,
+     "rows": 16867
+    },
+    "rows": 16867,
+    "head_yaw_bias": -0.49108897592328626,
+    "head_pitch_bias": -2.1020616512168555,
+    "head_forward_err_mean": 4.315278750037738,
+    "eye_in_head_yaw_bias": -1.715348701289073,
+    "eye_in_head_pitch_bias": -9.597193121098435,
+    "eye_in_head_err_mean": 12.842114996774873,
+    "swap_truth_head": {
+     "subject_mean": 12.339891700868378,
+     "yaw_bias": -2.015616564829424,
+     "pitch_bias": -9.641070066151013,
+     "pitch_gain": 0.9379888181789624
+    },
+    "label": "host device-path; head truth: x_head_R_annot (image-based annotation)"
    },
    "device_vs_published_label": {
     "subject_mean": 13.820688265797886,
@@ -1159,15 +1220,44 @@
     "yaw_bias": {
      "quantisation": -0.07296539362796522,
      "front_end": -0.44708976973552705,
-     "device_ray_vs_annotated": NaN
+     "device_ray_vs_annotated": NaN,
+     "head": -1.1722010861367989,
+     "eye_in_head": 0.15142405205454765
     },
     "pitch_bias": {
      "quantisation": -0.00740665147791475,
      "front_end": -2.481001361723518,
-     "device_ray_vs_annotated": NaN
+     "device_ray_vs_annotated": NaN,
+     "head": -7.8439271729105595,
+     "eye_in_head": -1.1740203079528526
     },
     "cancelling_axes": [],
     "headline_invalid": false
+   },
+   "head_eye_split": {
+    "convention": {
+     "sign_diag": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "mean_trace": 2.862967390536435,
+     "rows": 210
+    },
+    "rows": 160,
+    "head_yaw_bias": -1.1722010861367989,
+    "head_pitch_bias": -7.8439271729105595,
+    "head_forward_err_mean": 8.818434684179156,
+    "eye_in_head_yaw_bias": 0.15142405205454765,
+    "eye_in_head_pitch_bias": -1.1740203079528526,
+    "eye_in_head_err_mean": 10.999353748098093,
+    "swap_truth_head": {
+     "subject_mean": 11.247779203430706,
+     "yaw_bias": 0.15183638881509215,
+     "pitch_bias": -1.1742131339543527,
+     "pitch_gain": 0.1829984263905423
+    },
+    "label": "host device-path; head truth: nominal P (head yaw relative to the ray)"
    },
    "device_vs_published_label": {
     "subject_mean": 12.239765982269478,
@@ -1574,15 +1664,46 @@
     "yaw_bias": {
      "quantisation": -0.0076719951952330945,
      "front_end": -1.8697871640104706,
-     "device_ray_vs_annotated": 0.0
+     "device_ray_vs_annotated": 0.0,
+     "head": -2.126885614052937,
+     "eye_in_head": -2.7120493081731154
     },
     "pitch_bias": {
      "quantisation": 0.19045747837127536,
      "front_end": -0.5099939441744255,
-     "device_ray_vs_annotated": 0.0
+     "device_ray_vs_annotated": 0.0,
+     "head": -6.488035738874286,
+     "eye_in_head": 16.366717665049052
     },
-    "cancelling_axes": [],
-    "headline_invalid": false
+    "cancelling_axes": [
+     "pitch_bias (head vs eye-in-head)"
+    ],
+    "headline_invalid": true
+   },
+   "head_eye_split": {
+    "convention": {
+     "sign_diag": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "mean_trace": 2.4554835174991467,
+     "rows": 6024
+    },
+    "rows": 3561,
+    "head_yaw_bias": -2.126885614052937,
+    "head_pitch_bias": -6.488035738874286,
+    "head_forward_err_mean": 17.007999772160016,
+    "eye_in_head_yaw_bias": -2.7120493081731154,
+    "eye_in_head_pitch_bias": 16.366717665049052,
+    "eye_in_head_err_mean": 25.964713317344263,
+    "swap_truth_head": {
+     "subject_mean": 26.093634005944047,
+     "yaw_bias": -2.1133910552280426,
+     "pitch_bias": 16.475480917048703,
+     "pitch_gain": -0.16142942821942877
+    },
+    "label": "host device-path; head truth: x_head_R_annot (dataset face-model fit)"
    },
    "device_vs_published_label": {
     "subject_mean": 27.9869818165972,
