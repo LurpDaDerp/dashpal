@@ -266,8 +266,8 @@ static int copies_changed(const dpv_l0_part_t *const p[3], const int where[3], c
 /* One candidate in one placement: parts a, b, h loaded in slots LMK, GAZE_A, GAZE_B; each run = invoke a, move its
  * output into b's input, invoke b, move into h's input, invoke h. Returns 1 if a copy changed or the run is in the hang
  * mask (the caller skips the candidate's later configurations), else 0. */
-static int cand_run(uint32_t ci, int cfg, dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t *const pers[3],
-                    const uint32_t pers_bytes[3], uint64_t (*now_us)(void))
+static int cand_run(uint32_t ci, int cfg, dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint32_t copy_top,
+                    uint8_t *const pers[3], const uint32_t pers_bytes[3], uint64_t (*now_us)(void))
 {
     static const int slot[3] = {DPV_MODEL_LMK, DPV_MODEL_GAZE_A, DPV_MODEL_GAZE_B};
     static const char *const where_name[3] = {"flash", "sram2", "sram"};
@@ -276,7 +276,7 @@ static int cand_run(uint32_t ci, int cfg, dpv_net_t *nets, uint8_t *arena, uint3
     const dpv_l0_part_t *const p[3] = {&DPV_L0_PARTS[c->a], &DPV_L0_PARTS[c->b], &DPV_L0_PARTS[c->h]};
     const uint32_t run = ci * CFG_N + (uint32_t)cfg;
     int where[3] = {0, 0, 0};   /* 0 flash, 1 SRAM2, 2 top of the arena */
-    uint32_t addr[3], low = arena_bytes, used = 0, tt[DPV_L0_N_INVOKE], ta[DPV_L0_N_INVOKE], tb[DPV_L0_N_INVOKE],
+    uint32_t addr[3], low = copy_top, used = 0, tt[DPV_L0_N_INVOKE], ta[DPV_L0_N_INVOKE], tb[DPV_L0_N_INVOKE],
                       th[DPV_L0_N_INVOKE], fail = 0, i;
     copy_check_t ck[3];
     int k, rc, changed = 0, ran = 0;
@@ -311,7 +311,7 @@ static int cand_run(uint32_t ci, int cfg, dpv_net_t *nets, uint8_t *arena, uint3
     }
     cand_mark(run + 1u);   /* from the first copy on: a reset anywhere in this run is seen by the next boot */
     {
-        uint32_t top = arena_bytes;
+        uint32_t top = copy_top;
         for (k = 2; k >= 0; --k) {
             if (where[k] == 0) addr[k] = DPV_XIP_BASE + p[k]->flash_off;
             if (where[k] == 1) addr[k] = DPV_L0_SRAM2_ADDR;
@@ -407,6 +407,24 @@ report:
                 (unsigned long)ck[k].placed_crc, (unsigned long)after, after == ck[k].placed_crc && ck[k].n == 0,
                 ck[k].changed_at ? ck[k].changed_at : "none", (unsigned long)ck[k].n, (unsigned long)ck[k].first,
                 (unsigned long)ck[k].last);
+        if (ck[k].n) {   /* what was written there (and what the flash holds): the bytes name the writer */
+            char hx[2 * 48 + 1];
+            uint32_t q, m = p[k]->bytes - ck[k].first < 48u ? p[k]->bytes - ck[k].first : 48u;
+            static const char d16[] = "0123456789abcdef";
+            for (q = 0; q < m; ++q) {
+                hx[2 * q] = d16[a[ck[k].first + q] >> 4];
+                hx[2 * q + 1] = d16[a[ck[k].first + q] & 15u];
+            }
+            hx[2 * m] = '\0';
+            xprintf("l0 crcdump model=%s cfg=%s part=%s addr=0x%08lx sram=%s\r\n", c->name, k_cfg[cfg], part_key[k],
+                    (unsigned long)(addr[k] + ck[k].first), hx);
+            for (q = 0; q < m; ++q) {
+                hx[2 * q] = d16[f[ck[k].first + q] >> 4];
+                hx[2 * q + 1] = d16[f[ck[k].first + q] & 15u];
+            }
+            xprintf("l0 crcdump model=%s cfg=%s part=%s addr=0x%08lx flash=%s\r\n", c->name, k_cfg[cfg], part_key[k],
+                    (unsigned long)(addr[k] + ck[k].first), hx);
+        }
     }
     if (changed) {   /* the timings ran on weights that were not the model's: none is printed as valid */
         xprintf("l0 model=%s cfg=%s status=copy_changed runs=%lu\r\n", c->name, k_cfg[cfg], (unsigned long)ran);
@@ -433,6 +451,13 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
     static const int slot[3] = {DPV_MODEL_LMK, DPV_MODEL_GAZE_A, DPV_MODEL_GAZE_B};
     uint32_t ci;
     int cfg, k, was_ready[3];
+    /* copies end below the camera frame's place (and the landmark staging buffer) in the a16w8 arena: on the board a writer
+     * changed 40 bytes at 0x341C1A88 (inside that frame region, Y row 447) while the parts were loaded */
+#if DPV_FRAME_IN_ARENA
+    const uint32_t copy_top = DPV_ARENA_SHARED_LIMIT;
+#else
+    const uint32_t copy_top = arena_bytes;
+#endif
     for (k = 0; k < 3; ++k) was_ready[k] = nets[slot[k]].ready;
     s_cand_mask = 0;
     if ((s_boot_mark & L0_CAND_TAG_MASK) == L0_CAND_TAG) {   /* the previous boot reset inside this stage */
@@ -442,9 +467,9 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
     }
     xprintf("l0 cand begin n=%lu parts=%lu arena=%lu skip_mask=0x%05lx\r\n", (unsigned long)DPV_L0_N_CANDS,
             (unsigned long)DPV_L0_N_PARTS, (unsigned long)arena_bytes, (unsigned long)s_cand_mask);
-    xprintf("l0 map arena=0x%08lx-0x%08lx sram2=0x%08lx-0x%08lx\r\n", (unsigned long)(uintptr_t)arena,
-            (unsigned long)((uintptr_t)arena + arena_bytes), (unsigned long)DPV_L0_SRAM2_ADDR,
-            (unsigned long)(DPV_L0_SRAM2_ADDR + DPV_L0_SRAM2_BYTES));
+    xprintf("l0 map arena=0x%08lx-0x%08lx copy_top=0x%08lx sram2=0x%08lx-0x%08lx\r\n", (unsigned long)(uintptr_t)arena,
+            (unsigned long)((uintptr_t)arena + arena_bytes), (unsigned long)((uintptr_t)arena + copy_top),
+            (unsigned long)DPV_L0_SRAM2_ADDR, (unsigned long)(DPV_L0_SRAM2_ADDR + DPV_L0_SRAM2_BYTES));
     for (ci = 0; ci < DPV_L0_N_CANDS; ++ci) {
         const dpv_l0_cand_t *c = &DPV_L0_CANDS[ci];
         const uint8_t idx[3] = {c->a, c->b, c->h};
@@ -459,7 +484,7 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
         }
         if (!ok) continue;
         for (cfg = 0; cfg < CFG_N; ++cfg) {
-            if (cand_run(ci, cfg, nets, arena, arena_bytes, pers, pers_bytes, now_us)) {
+            if (cand_run(ci, cfg, nets, arena, arena_bytes, copy_top, pers, pers_bytes, now_us)) {
                 while (++cfg < CFG_N)   /* a copy changed (or hung): no more runs of this candidate on suspect weights */
                     xprintf("l0 model=%s cfg=%s status=skipped reason=copy_changed_earlier\r\n", c->name, k_cfg[cfg]);
             }

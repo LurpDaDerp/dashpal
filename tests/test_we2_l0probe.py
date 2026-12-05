@@ -305,7 +305,7 @@ class Candidates(unittest.TestCase):
                     "a_med_us=%lu b_med_us=%lu h_med_us=%lu", "status=skipped reason=%s part=%s",
                     "l0 crc model=%s cfg=%s part=%s where=%s addr=0x%08lx bytes=%lu before=%08lx after=%08lx same=%d",
                     "changed_at=%s diff_n=%lu diff_first=%lu diff_last=%lu", "l0 map model=%s cfg=%s part=%s where=%s range=",
-                    "l0 map arena=0x%08lx-0x%08lx sram2=", "status=copy_changed runs=%lu", "reason=copy_changed_earlier"):
+                    "l0 map arena=0x%08lx-0x%08lx copy_top=0x%08lx sram2=", "status=copy_changed runs=%lu", "reason=copy_changed_earlier"):
             self.assertIn(key, src)
 
     def test_changed_copy_and_hang_rules(self):
