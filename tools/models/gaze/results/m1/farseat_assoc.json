@@ -1,0 +1,285 @@
+{
+ "what": "PROTOCOL 12.4 far-seat lines on the host device path: validation stills rendered at outer-corner IOD 45 / 60 px (one\n    similarity, face centred), the board's detector with acquisition tiles and the tracker; recipe f3 = 3 feeds (up to 8 while no\n    face), f8 = the still repeated 8 times. Face-found share, valid share and absolute error (host device-path).",
+ "label": "host device-path",
+ "strides": {
+  "f3": {
+   "lbw": 4,
+   "mpiifacegaze": 1
+  },
+  "f8": {
+   "lbw": 8,
+   "mpiifacegaze": 2
+  }
+ },
+ "sets": {
+  "lbw": {
+   "45": {
+    "f3": {
+     "stills": 4239,
+     "face_found_share": 0.9794762915782024,
+     "valid_share": 0.9794762915782024,
+     "face_found_per_subject": {
+      "10": 0.976258309591643,
+      "16": 0.9958041958041958,
+      "24": 0.9779874213836478,
+      "26": 0.9421487603305785
+     },
+     "error_valid_subject_mean": 7.413187111102991,
+     "error_valid_frame_mean": 6.908753358449127,
+     "error_all_frames_subject_mean": 7.6915485060619915,
+     "ci95": [
+      6.223032290073316,
+      8.912762767924985
+     ],
+     "pitch_gain": 0.024895873717147646,
+     "frames_to_first_face": {
+      "1": 3944,
+      "2": 26,
+      "3": 5,
+      "4": 31,
+      "5": 53,
+      "6": 71,
+      "7": 16,
+      "8": 6
+     },
+     "iod_px_median": 45.222129821777344,
+     "no_render_rows": 0
+    },
+    "f8": {
+     "stills": 2120,
+     "face_found_share": 0.9716981132075472,
+     "valid_share": 0.9716981132075472,
+     "face_found_per_subject": {
+      "10": 0.9772296015180265,
+      "16": 0.9958041958041958,
+      "24": 0.9716981132075472,
+      "26": 0.8884297520661157
+     },
+     "error_valid_subject_mean": 7.157793018206795,
+     "error_valid_frame_mean": 6.736195538194052,
+     "error_all_frames_subject_mean": 7.619903783941022,
+     "ci95": [
+      6.019538912809502,
+      8.296047123604087
+     ],
+     "pitch_gain": 0.0337251730017924,
+     "frames_to_first_face": {
+      "1": 1968,
+      "2": 11,
+      "3": 1,
+      "4": 12,
+      "5": 20,
+      "6": 38,
+      "7": 6,
+      "8": 4
+     },
+     "iod_px_median": 45.22288513183594,
+     "no_render_rows": 0
+    },
+    "paired_f3_vs_f8": {
+     "rows": 2120,
+     "face_f3": 0.9816037735849057,
+     "face_f8": 0.9716981132075472,
+     "f3_only": 21,
+     "f8_only": 0,
+     "both_valid": 2060,
+     "frame_mean_f3": 6.832460484174407,
+     "frame_mean_f8": 6.736195538194052
+    }
+   },
+   "60": {
+    "f3": {
+     "stills": 4239,
+     "face_found_share": 0.9648502005189903,
+     "valid_share": 0.9648502005189903,
+     "face_found_per_subject": {
+      "10": 0.9990503323836657,
+      "16": 1.0,
+      "24": 0.9677672955974843,
+      "26": 0.7789256198347108
+     },
+     "error_valid_subject_mean": 7.262520089086217,
+     "error_valid_frame_mean": 6.711378223012982,
+     "error_all_frames_subject_mean": 7.5407714145434905,
+     "ci95": [
+      5.984560281519261,
+      8.662197845698778
+     ],
+     "pitch_gain": 0.03543335288440295,
+     "frames_to_first_face": {
+      "1": 4011,
+      "2": 28,
+      "3": 2,
+      "4": 3,
+      "5": 10,
+      "6": 22,
+      "7": 11,
+      "8": 3
+     },
+     "iod_px_median": 59.94678497314453,
+     "no_render_rows": 0
+    },
+    "f8": {
+     "stills": 2120,
+     "face_found_share": 0.9547169811320755,
+     "valid_share": 0.9547169811320755,
+     "face_found_per_subject": {
+      "10": 0.9981024667931688,
+      "16": 1.0,
+      "24": 0.960691823899371,
+      "26": 0.7107438016528925
+     },
+     "error_valid_subject_mean": 6.993728182495392,
+     "error_valid_frame_mean": 6.573908064463281,
+     "error_all_frames_subject_mean": 7.505442908923678,
+     "ci95": [
+      5.889908349957459,
+      8.097548015033325
+     ],
+     "pitch_gain": 0.030631381757839606,
+     "frames_to_first_face": {
+      "1": 1988,
+      "2": 15,
+      "3": 1,
+      "5": 3,
+      "6": 12,
+      "7": 3,
+      "8": 2
+     },
+     "iod_px_median": 59.955848693847656,
+     "no_render_rows": 0
+    },
+    "paired_f3_vs_f8": {
+     "rows": 2120,
+     "face_f3": 0.9650943396226415,
+     "face_f8": 0.9547169811320755,
+     "f3_only": 22,
+     "f8_only": 0,
+     "both_valid": 2024,
+     "frame_mean_f3": 6.635364467767018,
+     "frame_mean_f8": 6.573908064463281
+    }
+   }
+  },
+  "mpiifacegaze": {
+   "45": {
+    "f3": {
+     "stills": 3692,
+     "face_found_share": 0.992145178764897,
+     "valid_share": 0.992145178764897,
+     "face_found_per_subject": {
+      "p10": 0.9986326344576116,
+      "p13": 0.9826435246995995
+     },
+     "error_valid_subject_mean": 8.57547751010521,
+     "error_valid_frame_mean": 8.77465150223694,
+     "error_all_frames_subject_mean": 8.654510440211789,
+     "ci95": [
+      7.560770509856913,
+      9.59018451035351
+     ],
+     "pitch_gain": 0.5312104449179486,
+     "frames_to_first_face": {
+      "1": 3660,
+      "4": 2,
+      "5": 1
+     },
+     "iod_px_median": 45.12649917602539,
+     "no_render_rows": 0
+    },
+    "f8": {
+     "stills": 1846,
+     "face_found_share": 0.9918743228602384,
+     "valid_share": 0.9918743228602384,
+     "face_found_per_subject": {
+      "p10": 0.9990884229717412,
+      "p13": 0.9813084112149533
+     },
+     "error_valid_subject_mean": 8.536195700541652,
+     "error_valid_frame_mean": 8.73710093233764,
+     "error_all_frames_subject_mean": 8.628013015542688,
+     "ci95": [
+      7.517199912678897,
+      9.555191488404407
+     ],
+     "pitch_gain": 0.5295487368924503,
+     "frames_to_first_face": {
+      "1": 1830,
+      "5": 1
+     },
+     "iod_px_median": 45.11576461791992,
+     "no_render_rows": 0
+    },
+    "paired_f3_vs_f8": {
+     "rows": 1846,
+     "face_f3": 0.9924160346695557,
+     "face_f8": 0.9918743228602384,
+     "f3_only": 1,
+     "f8_only": 0,
+     "both_valid": 1831,
+     "frame_mean_f3": 8.765642777445558,
+     "frame_mean_f8": 8.73710093233764
+    }
+   },
+   "60": {
+    "f3": {
+     "stills": 3692,
+     "face_found_share": 0.9975622968580715,
+     "valid_share": 0.9975622968580715,
+     "face_found_per_subject": {
+      "p10": 0.9981768459434822,
+      "p13": 0.9966622162883845
+     },
+     "error_valid_subject_mean": 8.77495416331903,
+     "error_valid_frame_mean": 8.968096149172629,
+     "error_all_frames_subject_mean": 8.794953081519463,
+     "ci95": [
+      7.7543775006234625,
+      9.795530826014597
+     ],
+     "pitch_gain": 0.5217117197743043,
+     "frames_to_first_face": {
+      "1": 3682,
+      "2": 1
+     },
+     "iod_px_median": 60.20606231689453,
+     "no_render_rows": 0
+    },
+    "f8": {
+     "stills": 1846,
+     "face_found_share": 0.995124593716143,
+     "valid_share": 0.995124593716143,
+     "face_found_per_subject": {
+      "p10": 0.9963536918869644,
+      "p13": 0.9933244325767691
+     },
+     "error_valid_subject_mean": 8.792411912289818,
+     "error_valid_frame_mean": 8.976032510149661,
+     "error_all_frames_subject_mean": 8.8326451761511,
+     "ci95": [
+      7.825904639314088,
+      9.75891918526555
+     ],
+     "pitch_gain": 0.5208548906884853,
+     "frames_to_first_face": {
+      "1": 1836,
+      "2": 1
+     },
+     "iod_px_median": 60.207611083984375,
+     "no_render_rows": 0
+    },
+    "paired_f3_vs_f8": {
+     "rows": 1846,
+     "face_f3": 0.9956663055254604,
+     "face_f8": 0.995124593716143,
+     "f3_only": 1,
+     "f8_only": 0,
+     "both_valid": 1837,
+     "frame_mean_f3": 8.97381353130606,
+     "frame_mean_f8": 8.976032510149661
+    }
+   }
+  }
+ },
+ "tag": "assoc"
+}
