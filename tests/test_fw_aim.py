@@ -56,9 +56,9 @@ class Memory(unittest.TestCase):
     def test_wiped_on_stop(self):
         gatt = read("ble_gatt.c")
         do = body(gatt, "static void on_do(")
-        self.assertRegex(do, re.compile(r"case BLE_DO_VIEW:.*?post\(arg \? M_VIEW_ON : M_VIEW_OFF, conn, arg\);", re.S))
-        handle = body(gatt, "static void handle(")
-        self.assertRegex(handle, r"case M_VIEW_OFF:\s*view_relay_wipe\(\);")
+        self.assertRegex(do, re.compile(r"case BLE_DO_VIEW:.*?if \(!arg\) pend\(P_VIEW_WIPE\);", re.S))   # never lost to a full queue
+        pending = body(gatt, "static void service_pending(")
+        self.assertRegex(pending, r"if \(p & P_VIEW_WIPE\) \{\s*view_relay_wipe\(\);")
         relay = read("view_relay.c")
         self.assertIn("__atomic_store_n(&s_wipe, 1, __ATOMIC_SEQ_CST);", body(relay, "void view_relay_wipe("))
         task = body(read("app_link.c"), "static void link_task(")
@@ -103,7 +103,7 @@ class Memory(unittest.TestCase):
 class Link(unittest.TestCase):
     def test_records_after_tx_with_buffers_to_spare(self):
         gatt = read("ble_gatt.c")
-        task = body(gatt, "static void link_task(")
+        task = body(gatt, "static void link_round(")
         self.assertLess(task.index("drain_tx();"), task.index("drain_view();"))
         drain = body(gatt, "static void drain_view(")
         self.assertIn("for (int n = 0; n < BLE_VIEW_BURST; ++n)", drain)

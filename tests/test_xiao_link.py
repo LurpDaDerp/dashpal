@@ -187,7 +187,7 @@ class Glue(unittest.TestCase):
         self.assertLess(pic.index("ble_gatt_aim_put(aim);"), pic.index("ble_gatt_view_offer(jpeg, len);"))
         self.assertNotRegex(pic, r"ESP_LOG\w*\(|printf\(")   # nothing of the picture is logged
         gatt = strip_comments((MAIN / "ble_gatt.c").read_text(encoding="utf-8"))
-        self.assertRegex(body(gatt, "static void handle("), r"case M_VIEW_OFF:\s*view_relay_wipe\(\);")
+        self.assertRegex(body(gatt, "static void service_pending("), r"if \(p & P_VIEW_WIPE\) \{\s*view_relay_wipe\(\);")
 
     def test_the_orientation_lives_in_nvs(self):
         self.assertIn('#define ORIENT_NVS_NS "dp_we2"', (MAIN / "app_link.c").read_text(encoding="utf-8"))
