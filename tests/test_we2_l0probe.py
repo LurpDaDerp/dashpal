@@ -301,9 +301,44 @@ class Candidates(unittest.TestCase):
 
     def test_firmware_formats_match_the_parser(self):
         src = (APP / "dpv_l0_probe.c").read_text()
-        for key in ("l0 cand begin", "l0 cand end", "l0 cand reload slot=%d rc=%d", "l0 model=%s cfg=%s", "copies_ok=%d",
-                    "a_med_us=%lu b_med_us=%lu h_med_us=%lu", "status=skipped reason=%s part=%s"):
+        for key in ("l0 cand begin", "l0 cand end", "l0 cand reload slot=%d rc=%d", "l0 model=%s cfg=%s", "copies_ok=1",
+                    "a_med_us=%lu b_med_us=%lu h_med_us=%lu", "status=skipped reason=%s part=%s",
+                    "l0 crc model=%s cfg=%s part=%s where=%s addr=0x%08lx bytes=%lu before=%08lx after=%08lx same=%d",
+                    "changed_at=%s diff_n=%lu diff_first=%lu diff_last=%lu", "l0 map model=%s cfg=%s part=%s where=%s range=",
+                    "l0 map arena=0x%08lx-0x%08lx sram2=", "status=copy_changed runs=%lu", "reason=copy_changed_earlier"):
             self.assertIn(key, src)
+
+    def test_changed_copy_and_hang_rules(self):
+        src = (APP / "dpv_l0_probe.c").read_text()
+        run = src[src.index("static int cand_run("):src.index("void dpv_l0_cands(")]
+        # the hang marker is written before the first copy and cleared only after the run's lines are printed
+        self.assertLess(run.index("cand_mark(run + 1u)"), run.index("place(p[k]"))
+        self.assertGreater(run.index("cand_mark(0u)"), run.index("print_stats(what"))
+        # a changed copy prints no timing and goes into the skip mask
+        self.assertLess(run.index("if (changed)"), run.index("print_stats(what"))
+        self.assertIn("s_cand_mask |= 1u << run", run)
+        stage = src[src.index("void dpv_l0_cands("):]
+        self.assertIn("s_cand_mask |= 1u << (r - 1u)", stage)                # the run a reset interrupted
+        self.assertIn("reason=copy_changed_earlier", stage)
+        self.assertLess(stage.index("l0 map arena="), stage.index("for (ci = 0"))
+
+    def test_crc_lines(self):
+        log = CAND_LOG.replace(
+            "l0 cand reload slot=1",
+            "l0 map model=R192_int8 cfg=sram part=h where=sram range=0x34156000-0x341ec000\n"
+            "l0 crc model=R192_int8 cfg=sram part=b where=sram2 addr=0x36000000 bytes=351504 before=1234abcd "
+            "after=1234abcd same=1 changed_at=none diff_n=0 diff_first=0 diff_last=0\n"
+            "l0 crc model=R192_int8 cfg=sram part=h where=sram addr=0x34156000 bytes=572688 before=1234abcd "
+            "after=0badf00d same=0 changed_at=invoke_b diff_n=64 diff_first=100 diff_last=163\n"
+            "l0 model=R192_int8 cfg=sram status=copy_changed runs=0\n"
+            "l0 model=R192_int8 cfg=allsram status=skipped reason=copy_changed_earlier\n"
+            "l0 cand reload slot=1")
+        s = l0_parse.parse(LOG + log)
+        self.assertEqual(len(s["map"]), 1)
+        crc = s["cands"]["R192_int8"]["sram"]["crc"]
+        self.assertEqual([x["same"] for x in crc], [1, 0])
+        probs = l0_parse.problems(s)
+        self.assertIn("candidate R192_int8 sram: copy h (sram) changed at invoke_b: 64 bytes, offsets 100..163", probs)
 
     def test_default_and_probe_builds_have_no_candidate_code(self):
         if not cc():
@@ -347,7 +382,7 @@ class Candidates(unittest.TestCase):
         body = src[src.index("#if DPV_L0_CAND"):src.index("/* ------", src.index("#if DPV_L0_CAND"))]
         self.assertNotRegex(body, r"spi_eeprom|erase|program|hx_lib_spi")
         self.assertIn("hx_CleanDCache_by_Addr", body)            # the NPU reads the copies from SRAM
-        self.assertIn("s_boot_mark == mark", body)                 # a run that reset the board is not repeated
+        self.assertIn("s_cand_mask & (1u << run)", body)         # a run that reset the board is not repeated
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ def parse_line(line: str) -> dict | None:
 
 def parse(text: str) -> dict:
     out: dict = {"begin": None, "end": False, "flash": {}, "sram": None, "reload": None, "cam": {}, "restore": None,
-                 "wdma3": None, "lines": 0, "cands": {}, "cand": {}}
+                 "wdma3": None, "lines": 0, "cands": {}, "cand": {}, "map": []}
     for line in text.splitlines():
         d = parse_line(line)
         if d is None:
@@ -57,6 +57,11 @@ def parse(text: str) -> dict:
             else:
                 c["status"] = d.get("status")
                 c["reason"] = d.get("reason")
+        elif k == "map":                          # candidate build: address ranges (arena, copies, persistent buffers)
+            out["map"].append(d)
+        elif k == "crc":                          # candidate build: one copy's CRC before and after its run
+            c = out["cands"].setdefault(str(d.get("model")), {})
+            c.setdefault(str(d.get("cfg")), {}).setdefault("crc", []).append(d)
         elif k == "cand":
             words = line.split()
             for w in ("begin", "end"):
@@ -129,6 +134,13 @@ def problems(s: dict) -> list[str]:
                     p.append(f"candidate {name} {cfg}: {d['fail']} failed invokes")
                 if d.get("copies_ok") == 0:
                     p.append(f"candidate {name} {cfg}: an SRAM copy changed during the run")
+                if d.get("status") == "hung_last_boot":
+                    p.append(f"candidate {name} {cfg}: the previous boot reset during this run")
+                for x in d.get("crc", []):
+                    if x.get("same") == 0:
+                        p.append(f"candidate {name} {cfg}: copy {x.get('part')} ({x.get('where')}) changed at "
+                                 f"{x.get('changed_at')}: {x.get('diff_n')} bytes, offsets {x.get('diff_first')}.."
+                                 f"{x.get('diff_last')}")
         for r in s["cand"].get("reload", []):
             if r.get("rc") != 0:
                 p.append(f"candidate stage: shipped model reload slot {r.get('slot')} rc {r.get('rc')}")

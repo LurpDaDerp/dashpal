@@ -163,11 +163,27 @@ void dpv_l0_sram_model(dpv_net_t *net, uint32_t flash_addr, uint32_t bytes, uint
 #include "dpv_models_info.h"
 #include "dpv_sha256.h"
 
-#define L0_MARK_CAND 0x4C430000u   /* "LC" | candidate << 4 | configuration: that run is in progress */
+/* Hang marker (AON software register APP Used1), kept across resets: tag in bits 31..24, the run in progress (index + 1,
+ * index = candidate * 3 + configuration) in bits 23..18, and in bits 17..0 the runs a previous boot hung in or saw a copy
+ * change in. A run in the mask is not done again, nor are the later configurations of that candidate, so a reset during a
+ * run (copy, load, invokes, checks) can happen once per run at most: no reboot loop. The stage clears the register when it
+ * ends. */
+#define L0_CAND_TAG 0xA5000000u
+#define L0_CAND_TAG_MASK 0xFF000000u
+#define L0_CAND_RUN_SHIFT 18u
+#define L0_CAND_SET_MASK 0x3FFFFu
 #define L0_ARENA_MARGIN (32u * 1024u)
 
 enum { CFG_FLASH = 0, CFG_SRAM = 1, CFG_ALLSRAM = 2, CFG_N = 3 };
 static const char *const k_cfg[CFG_N] = {"flash", "sram", "allsram"};
+typedef char l0_cand_mask_fits[(DPV_L0_N_CANDS * CFG_N <= 18u) ? 1 : -1];
+
+static uint32_t s_cand_mask;   /* runs not to do again (see above) */
+
+static void cand_mark(uint32_t run_plus_one)
+{
+    hx_drv_swreg_aon_set_appused1(L0_CAND_TAG | (run_plus_one << L0_CAND_RUN_SHIFT) | s_cand_mask);
+}
 
 static int part_ok(const dpv_l0_part_t *p, const char **why)
 {
@@ -186,13 +202,36 @@ static int part_ok(const dpv_l0_part_t *p, const char **why)
     return 1;
 }
 
-/* Copy a part from XIP flash to dst (SRAM2 or the top of the arena) and check the copy. */
+/* CRC-32 (IEEE, as zlib.crc32), four bits at a time */
+static uint32_t crc32_buf(const uint8_t *p, uint32_t n)
+{
+    static const uint32_t t[16] = {0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u,
+                                   0x4DB26158u, 0x5005713Cu, 0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
+                                   0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
+    uint32_t c = 0xFFFFFFFFu, i;
+    for (i = 0; i < n; ++i) {
+        c ^= p[i];
+        c = (c >> 4) ^ t[c & 15u];
+        c = (c >> 4) ^ t[c & 15u];
+        if ((i & 0xFFFFu) == 0xFFFFu) feed();
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+
+/* The copy as the NPU sees it: write back anything the CPU wrote there, drop the cached lines, then read the SRAM. */
+static void ram_view(const uint8_t *p, uint32_t n)
+{
+    SCB_CleanInvalidateDCache_by_Addr((volatile void *)p, (int32_t)n);
+}
+
+/* Copy a part from XIP flash to dst (SRAM2 or the top of the arena) and check the copy against flash in SRAM. */
 static int place(const dpv_l0_part_t *p, uint8_t *dst)
 {
     const void *src = (const void *)(DPV_XIP_BASE + p->flash_off);
     memcpy(dst, src, p->bytes);
     hx_CleanDCache_by_Addr((volatile void *)dst, (int32_t)p->bytes);   /* the NPU reads SRAM, not the CPU cache */
     feed();
+    ram_view(dst, p->bytes);
     return memcmp(dst, src, p->bytes) == 0;
 }
 
@@ -201,24 +240,51 @@ static uint32_t up32(uint32_t v)
     return (v + 31u) & ~31u;
 }
 
+typedef struct {
+    uint32_t placed_crc, n, first, last;
+    const char *changed_at;   /* first check that saw a difference from flash */
+} copy_check_t;
+
+/* Has any copy left its flash bytes? Records the first stage per copy. Returns 1 if one has. */
+static int copies_changed(const dpv_l0_part_t *const p[3], const int where[3], const uint32_t addr[3], copy_check_t ck[3],
+                          const char *stage)
+{
+    int k, any = 0;
+    for (k = 0; k < 3; ++k) {
+        if (where[k] == 0) continue;
+        ram_view((const uint8_t *)addr[k], p[k]->bytes);
+        if (memcmp((const void *)addr[k], (const void *)(DPV_XIP_BASE + p[k]->flash_off), p[k]->bytes) != 0) {
+            if (!ck[k].changed_at) ck[k].changed_at = stage;
+            any = 1;
+        }
+        feed();
+    }
+    return any;
+}
+
 /* One candidate in one placement: parts a, b, h loaded in slots LMK, GAZE_A, GAZE_B; each run = invoke a, move its
- * output into b's input, invoke b, move into h's input, invoke h. */
-static void cand_run(const dpv_l0_cand_t *c, int cfg, dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes,
-                     uint8_t *const pers[3], const uint32_t pers_bytes[3], uint64_t (*now_us)(void))
+ * output into b's input, invoke b, move into h's input, invoke h. Returns 1 if a copy changed or the run is in the hang
+ * mask (the caller skips the candidate's later configurations), else 0. */
+static int cand_run(uint32_t ci, int cfg, dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t *const pers[3],
+                    const uint32_t pers_bytes[3], uint64_t (*now_us)(void))
 {
     static const int slot[3] = {DPV_MODEL_LMK, DPV_MODEL_GAZE_A, DPV_MODEL_GAZE_B};
     static const char *const where_name[3] = {"flash", "sram2", "sram"};
-    const dpv_l0_part_t *p[3] = {&DPV_L0_PARTS[c->a], &DPV_L0_PARTS[c->b], &DPV_L0_PARTS[c->h]};
+    static const char *const part_key[3] = {"a", "b", "h"};
+    const dpv_l0_cand_t *c = &DPV_L0_CANDS[ci];
+    const dpv_l0_part_t *const p[3] = {&DPV_L0_PARTS[c->a], &DPV_L0_PARTS[c->b], &DPV_L0_PARTS[c->h]};
+    const uint32_t run = ci * CFG_N + (uint32_t)cfg;
     int where[3] = {0, 0, 0};   /* 0 flash, 1 SRAM2, 2 top of the arena */
     uint32_t addr[3], low = arena_bytes, used = 0, tt[DPV_L0_N_INVOKE], ta[DPV_L0_N_INVOKE], tb[DPV_L0_N_INVOKE],
                       th[DPV_L0_N_INVOKE], fail = 0, i;
-    int k, rc;
+    copy_check_t ck[3];
+    int k, rc, changed = 0, ran = 0;
     dpv_l0_stats_t st, sa, sb, sh;
-    const uint32_t mark = L0_MARK_CAND | ((uint32_t)(c - DPV_L0_CANDS) << 4) | (uint32_t)cfg;
     char what[96];
-    if (s_boot_mark == mark) {   /* the previous boot reset during this run: not again (no reset loop) */
+    memset(ck, 0, sizeof(ck));
+    if (s_cand_mask & (1u << run)) {   /* a previous boot reset during this run, or saw a copy change in it */
         xprintf("l0 model=%s cfg=%s status=hung_last_boot\r\n", c->name, k_cfg[cfg]);
-        return;
+        return 1;
     }
     if (cfg >= CFG_SRAM) {
         where[1] = 1;
@@ -227,7 +293,7 @@ static void cand_run(const dpv_l0_cand_t *c, int cfg, dpv_net_t *nets, uint8_t *
     if (cfg == CFG_ALLSRAM) where[0] = 2;
     if (where[1] == 1 && p[1]->bytes > DPV_L0_SRAM2_BYTES) {
         xprintf("l0 model=%s cfg=%s status=skipped reason=sram2_%lu\r\n", c->name, k_cfg[cfg], (unsigned long)p[1]->bytes);
-        return;
+        return 0;
     }
     for (k = 2; k >= 0; --k) {   /* top of the arena: h highest, then a below it */
         if (where[k] != 2) continue;
@@ -240,8 +306,9 @@ static void cand_run(const dpv_l0_cand_t *c, int cfg, dpv_net_t *nets, uint8_t *
     if (low < c->arena_est + L0_ARENA_MARGIN) {
         xprintf("l0 model=%s cfg=%s status=skipped reason=arena est=%lu free=%lu\r\n", c->name, k_cfg[cfg],
                 (unsigned long)c->arena_est, (unsigned long)low);
-        return;
+        return 0;
     }
+    cand_mark(run + 1u);   /* from the first copy on: a reset anywhere in this run is seen by the next boot */
     {
         uint32_t top = arena_bytes;
         for (k = 2; k >= 0; --k) {
@@ -251,13 +318,16 @@ static void cand_run(const dpv_l0_cand_t *c, int cfg, dpv_net_t *nets, uint8_t *
                 top -= up32(p[k]->bytes);
                 addr[k] = (uint32_t)(arena + top);
             }
-            if (where[k] != 0 && !place(p[k], (uint8_t *)addr[k])) {
-                xprintf("l0 model=%s cfg=%s status=skipped reason=copy_differs part=%s\r\n", c->name, k_cfg[cfg], p[k]->name);
-                return;
+            if (where[k] != 0) {
+                if (!place(p[k], (uint8_t *)addr[k])) {
+                    xprintf("l0 model=%s cfg=%s status=skipped reason=copy_differs part=%s\r\n", c->name, k_cfg[cfg],
+                            p[k]->name);
+                    goto out;
+                }
+                ck[k].placed_crc = crc32_buf((const uint8_t *)addr[k], p[k]->bytes);
             }
         }
     }
-    hx_drv_swreg_aon_set_appused1(mark);
     for (k = 0; k < 3; ++k) {
         rc = dpv_tflm_load(slot[k], addr[k], pers[k], pers_bytes[k], &nets[slot[k]]);
         if (rc != DPV_TFLM_OK) {
@@ -266,6 +336,20 @@ static void cand_run(const dpv_l0_cand_t *c, int cfg, dpv_net_t *nets, uint8_t *
         }
         if (dpv_tflm_arena_used(slot[k]) > used) used = dpv_tflm_arena_used(slot[k]);
     }
+    /* every range in this run, so an overlap is visible rather than assumed: the tensor arena the three parts share (from
+     * its start: TFLM plans each part from there; used counts the part's persistent bytes too, which live in pers), the
+     * persistent buffers and the copies */
+    xprintf("l0 map model=%s cfg=%s arena=0x%08lx-0x%08lx used=0x%08lx-0x%08lx free_top=0x%08lx pers=0x%08lx-0x%08lx,"
+            "0x%08lx-0x%08lx,0x%08lx-0x%08lx\r\n",
+            c->name, k_cfg[cfg], (unsigned long)(uintptr_t)arena, (unsigned long)((uintptr_t)arena + arena_bytes),
+            (unsigned long)(uintptr_t)arena, (unsigned long)((uintptr_t)arena + used),
+            (unsigned long)((uintptr_t)arena + low), (unsigned long)(uintptr_t)pers[0],
+            (unsigned long)((uintptr_t)pers[0] + pers_bytes[0]), (unsigned long)(uintptr_t)pers[1],
+            (unsigned long)((uintptr_t)pers[1] + pers_bytes[1]), (unsigned long)(uintptr_t)pers[2],
+            (unsigned long)((uintptr_t)pers[2] + pers_bytes[2]));
+    for (k = 0; k < 3; ++k)
+        xprintf("l0 map model=%s cfg=%s part=%s where=%s range=0x%08lx-0x%08lx\r\n", c->name, k_cfg[cfg], part_key[k],
+                where_name[where[k]], (unsigned long)addr[k], (unsigned long)(addr[k] + p[k]->bytes));
     if (used > low) {   /* a part's tensors would overwrite a copy at the top of the arena */
         xprintf("l0 model=%s cfg=%s status=skipped reason=arena_used used=%lu free=%lu\r\n", c->name, k_cfg[cfg],
                 (unsigned long)used, (unsigned long)low);
@@ -275,39 +359,71 @@ static void cand_run(const dpv_l0_cand_t *c, int cfg, dpv_net_t *nets, uint8_t *
         xprintf("l0 model=%s cfg=%s status=skipped reason=io_mismatch\r\n", c->name, k_cfg[cfg]);
         goto out;
     }
+    if (copies_changed(p, where, addr, ck, "load")) {
+        changed = 1;
+        goto report;
+    }
     for (i = 0; i < DPV_L0_N_INVOKE; ++i) {
         const uint64_t t0 = now_us();
         if (nets[slot[0]].invoke(&nets[slot[0]]) != 0) fail++;
         const uint64_t t1 = now_us();
+        if (i == 0 && copies_changed(p, where, addr, ck, "invoke_a")) break;
+        const uint64_t t1b = now_us();
         memmove(nets[slot[1]].in[0].data, nets[slot[0]].out[0].data, nets[slot[1]].in[0].bytes);
         if (nets[slot[1]].invoke(&nets[slot[1]]) != 0) fail++;
         const uint64_t t2 = now_us();
+        if (i == 0 && copies_changed(p, where, addr, ck, "invoke_b")) break;
+        const uint64_t t2b = now_us();
         memmove(nets[slot[2]].in[0].data, nets[slot[1]].out[0].data, nets[slot[2]].in[0].bytes);
         if (nets[slot[2]].invoke(&nets[slot[2]]) != 0) fail++;
         const uint64_t t3 = now_us();
-        tt[i] = (uint32_t)(t3 - t0);
+        if (i == 0 && copies_changed(p, where, addr, ck, "invoke_h")) break;
         ta[i] = (uint32_t)(t1 - t0);
-        tb[i] = (uint32_t)(t2 - t1);
-        th[i] = (uint32_t)(t3 - t2);
+        tb[i] = (uint32_t)(t2 - t1b);
+        th[i] = (uint32_t)(t3 - t2b);
+        tt[i] = ta[i] + tb[i] + th[i];   /* the checks after the first run are not timed */
+        ran++;
         feed();
+    }
+    changed = copies_changed(p, where, addr, ck, "run");
+report:
+    for (k = 0; k < 3; ++k) {   /* before and after, per copy: CRC-32 of the SRAM bytes, and where they differ from flash */
+        uint32_t j, after;
+        const uint8_t *a = (const uint8_t *)addr[k], *f = (const uint8_t *)(DPV_XIP_BASE + p[k]->flash_off);
+        if (where[k] == 0) continue;
+        ram_view(a, p[k]->bytes);
+        after = crc32_buf(a, p[k]->bytes);
+        for (j = 0; j < p[k]->bytes; ++j) {
+            if (a[j] == f[j]) continue;
+            if (!ck[k].n) ck[k].first = j;
+            ck[k].last = j;
+            ck[k].n++;
+        }
+        feed();
+        xprintf("l0 crc model=%s cfg=%s part=%s where=%s addr=0x%08lx bytes=%lu before=%08lx after=%08lx same=%d "
+                "changed_at=%s diff_n=%lu diff_first=%lu diff_last=%lu\r\n",
+                c->name, k_cfg[cfg], part_key[k], where_name[where[k]], (unsigned long)addr[k], (unsigned long)p[k]->bytes,
+                (unsigned long)ck[k].placed_crc, (unsigned long)after, after == ck[k].placed_crc && ck[k].n == 0,
+                ck[k].changed_at ? ck[k].changed_at : "none", (unsigned long)ck[k].n, (unsigned long)ck[k].first,
+                (unsigned long)ck[k].last);
+    }
+    if (changed) {   /* the timings ran on weights that were not the model's: none is printed as valid */
+        xprintf("l0 model=%s cfg=%s status=copy_changed runs=%lu\r\n", c->name, k_cfg[cfg], (unsigned long)ran);
+        s_cand_mask |= 1u << run;
+        goto out;
     }
     dpv_l0_stats(tt, DPV_L0_N_INVOKE, &st);
     dpv_l0_stats(ta, DPV_L0_N_INVOKE, &sa);
     dpv_l0_stats(tb, DPV_L0_N_INVOKE, &sb);
     dpv_l0_stats(th, DPV_L0_N_INVOKE, &sh);
-    {
-        int copies_ok = 1;
-        for (k = 0; k < 3; ++k)
-            if (where[k] != 0 && memcmp((const void *)addr[k], (const void *)(DPV_XIP_BASE + p[k]->flash_off), p[k]->bytes) != 0)
-                copies_ok = 0;
-        xsprintf(what, "l0 model=%s cfg=%s", c->name, k_cfg[cfg]);
-        print_stats(what, &st, fail);
-        xprintf("l0 model=%s cfg=%s a=%s b=%s h=%s a_med_us=%lu b_med_us=%lu h_med_us=%lu arena=%lu copies_ok=%d\r\n", c->name,
-                k_cfg[cfg], where_name[where[0]], where_name[where[1]], where_name[where[2]], (unsigned long)sa.med,
-                (unsigned long)sb.med, (unsigned long)sh.med, (unsigned long)used, copies_ok);
-    }
+    xsprintf(what, "l0 model=%s cfg=%s", c->name, k_cfg[cfg]);
+    print_stats(what, &st, fail);
+    xprintf("l0 model=%s cfg=%s a=%s b=%s h=%s a_med_us=%lu b_med_us=%lu h_med_us=%lu arena=%lu copies_ok=1\r\n", c->name,
+            k_cfg[cfg], where_name[where[0]], where_name[where[1]], where_name[where[2]], (unsigned long)sa.med,
+            (unsigned long)sb.med, (unsigned long)sh.med, (unsigned long)used);
 out:
-    hx_drv_swreg_aon_set_appused1(0x44505652u);   /* DPV_MARK_RUN (dpv_main.c) */
+    cand_mark(0u);
+    return changed;
 }
 
 void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t *const pers[3], const uint32_t pers_bytes[3],
@@ -317,8 +433,17 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
     uint32_t ci;
     int cfg, k, was_ready[3];
     for (k = 0; k < 3; ++k) was_ready[k] = nets[slot[k]].ready;
-    xprintf("l0 cand begin n=%lu parts=%lu arena=%lu\r\n", (unsigned long)DPV_L0_N_CANDS, (unsigned long)DPV_L0_N_PARTS,
-            (unsigned long)arena_bytes);
+    s_cand_mask = 0;
+    if ((s_boot_mark & L0_CAND_TAG_MASK) == L0_CAND_TAG) {   /* the previous boot reset inside this stage */
+        const uint32_t r = (s_boot_mark >> L0_CAND_RUN_SHIFT) & 0x3Fu;
+        s_cand_mask = s_boot_mark & L0_CAND_SET_MASK;
+        if (r != 0u && r <= DPV_L0_N_CANDS * CFG_N) s_cand_mask |= 1u << (r - 1u);
+    }
+    xprintf("l0 cand begin n=%lu parts=%lu arena=%lu skip_mask=0x%05lx\r\n", (unsigned long)DPV_L0_N_CANDS,
+            (unsigned long)DPV_L0_N_PARTS, (unsigned long)arena_bytes, (unsigned long)s_cand_mask);
+    xprintf("l0 map arena=0x%08lx-0x%08lx sram2=0x%08lx-0x%08lx\r\n", (unsigned long)(uintptr_t)arena,
+            (unsigned long)((uintptr_t)arena + arena_bytes), (unsigned long)DPV_L0_SRAM2_ADDR,
+            (unsigned long)(DPV_L0_SRAM2_ADDR + DPV_L0_SRAM2_BYTES));
     for (ci = 0; ci < DPV_L0_N_CANDS; ++ci) {
         const dpv_l0_cand_t *c = &DPV_L0_CANDS[ci];
         const uint8_t idx[3] = {c->a, c->b, c->h};
@@ -332,7 +457,12 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
             }
         }
         if (!ok) continue;
-        for (cfg = 0; cfg < CFG_N; ++cfg) cand_run(c, cfg, nets, arena, arena_bytes, pers, pers_bytes, now_us);
+        for (cfg = 0; cfg < CFG_N; ++cfg) {
+            if (cand_run(ci, cfg, nets, arena, arena_bytes, pers, pers_bytes, now_us)) {
+                while (++cfg < CFG_N)   /* a copy changed (or hung): no more runs of this candidate on suspect weights */
+                    xprintf("l0 model=%s cfg=%s status=skipped reason=copy_changed_earlier\r\n", c->name, k_cfg[cfg]);
+            }
+        }
     }
     for (k = 0; k < 3; ++k) {   /* the shipped models back in the slots they were loaded in */
         int rc;
@@ -343,6 +473,7 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
         rc = dpv_tflm_load(slot[k], DPV_XIP_BASE + DPV_MODEL_INFO[slot[k]].flash_off, pers[k], pers_bytes[k], &nets[slot[k]]);
         xprintf("l0 cand reload slot=%d rc=%d\r\n", slot[k], rc);
     }
+    hx_drv_swreg_aon_set_appused1(0x44505652u);   /* DPV_MARK_RUN (dpv_main.c): the stage ended */
     xprintf("l0 cand end\r\n");
 }
 #endif
