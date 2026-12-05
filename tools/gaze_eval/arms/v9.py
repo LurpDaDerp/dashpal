@@ -104,10 +104,10 @@ class NoiseSampler(MixSampler):
         n = len(j)
         dev = self.kind[j] == 1
         u = torch.rand(n, 2, generator=self.ng)
-        m1 = torch.flatnonzero(dev & (u[:, 0] < P_BOARD))
+        m1 = torch.nonzero(dev & (u[:, 0] < P_BOARD)).flatten()
         if len(m1):
             F[m1] = F[m1] + self.res_i[torch.randint(len(self.res_i), (len(m1),), generator=self.ng)]
-        m2 = torch.flatnonzero(dev & (u[:, 1] < P_TRANS))
+        m2 = torch.nonzero(dev & (u[:, 1] < P_TRANS)).flatten()
         if len(m2) == 0:
             return F
         jj = j[m2].numpy()
