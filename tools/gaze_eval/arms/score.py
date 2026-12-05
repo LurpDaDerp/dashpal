@@ -229,7 +229,8 @@ def rank(raw=None):
                time_rule="orchestrator: gaze <= 8 ms on the board; FC arms estimated at 3.6 ms per 100 KB of weights from flash",
                shipped_reference=shipped, ranked=rows,
                evidence=dict(raw="tools/models/gaze/results/a3/arms_raw.json", vela="tools/models/gaze/results/a3/vela.json",
-                             noise="tools/models/gaze/results/a3/noise.json"))
+                             noise="tools/models/gaze/results/a3/noise.json", ablation="tools/models/gaze/results/a3/ablation.json",
+                             pooling_diag="tools/models/gaze/results/a3/pooling_diag.json"))
     (RES / "arms.json").write_text(json.dumps(out, indent=1) + "\n")
     return out
 

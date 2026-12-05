@@ -1,0 +1,35 @@
+{
+ "what": "A3/A4 variant log. Every model variant scored on the selection folds (PROTOCOL 12.1 CV, LOCO, LODO) is listed here, and each entry is written BEFORE its run starts. The same folds carry the 6.3 test, so the count goes with every result.",
+ "label": "host float",
+ "first_table": {
+  "count": 8,
+  "variants": ["fc_b128", "fc_b256", "fc_b512", "fc_c128", "fc_c256", "fc_c512", "ridge_b", "ridge_c"],
+  "evidence": "tools/models/gaze/results/a3/arms_raw.json"
+ },
+ "pooling_diagnostic": {
+  "count": 5,
+  "note": "diagnosis only (per-dataset constant refit and other regimes); not candidates",
+  "evidence": "tools/models/gaze/results/a3/pooling_diag.json"
+ },
+ "ridge_ablation": {
+  "count": 6,
+  "variants": ["V0_a3_setting", "V1_focal_fixed", "V2_focal_head_fixed", "V3_focal_fixed_noDH", "V4_scale_only", "V6_V1_lambda_ext"],
+  "note": "no V5 was run; the orchestrator numbered the lambda-grid extension variant 6",
+  "evidence": "tools/models/gaze/results/a3/ablation.json"
+ },
+ "hybrid": {
+  "count": 2,
+  "variants": {
+   "v1_arm_d": {
+    "status": "run",
+    "design": "landmark MLP 401-96-96 plus shared eye branch (conv 12/24/48/48) on amendment-1 normalised 36x60 grey patches, gated blend with the landmark output; patch dropout 0.3; alignment jitter, IOD 40-120 resolution loss, noise, brightness; focal jitter off (V1 fix); 2000 steps x 4096",
+    "evidence": "build_models/gaze/arms/preds_arm_d.npz, tools/models/gaze/results/a3/arms_raw.json"
+   },
+   "v2_ridge_base_correction": {
+    "status": "registered before the run (orchestrator decision: the one repair; no third hybrid)",
+    "design": "frozen base = ridge V6 (V6_V1_lambda_ext), fitted inside each training fold by the same inner-CV lambda procedure, so no outer-fold subject is seen. A patch branch (same eye network as v1, landmark hidden 96 beside it) predicts a correction vector per eye in that eye's normalised frame, rotated back to the ray frame and averaged over the two eyes; g = unit(g_ridge + c), with c multiplied by has_patch AND not dropped, so c is exactly zero without a usable patch and the no-patch output IS ridge V6. The correction's last layer starts at zero; AdamW weight decay 0.05 on the correction branch (design choice: keep the correction small). Same patches, augmentation, patch dropout 0.3, folds, steps and batch as v1. No ensembling or averaging of models.",
+    "evidence": "build_models/gaze/arms/preds_arm_d2.npz (when run)"
+   }
+  }
+ }
+}
