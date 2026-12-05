@@ -1,0 +1,159 @@
+{
+ "what": "'Same rig, new driver' against 'new rig' (orchestrator request). Host float.",
+ "label": "host float",
+ "lbw_held_out": {
+  "ridge_v6": {
+   "subject_mean": 7.009676707430652,
+   "pitch_gain": 0.16046355224123085,
+   "rows": 77196,
+   "pitch_to_mean": 16.843591636049773
+  },
+  "shipped_same_rows_as_ridge_v6": {
+   "subject_mean": 7.055003814121485,
+   "pitch_gain": 0.06564439028112935,
+   "rows": 77196,
+   "pitch_to_mean": 16.959279596051047
+  },
+  "hybrid_v1": {
+   "subject_mean": 7.18141553639416,
+   "pitch_gain": 0.17010256655957368,
+   "rows": 77196,
+   "pitch_to_mean": 16.939303656820584
+  },
+  "shipped_same_rows_as_hybrid_v1": {
+   "subject_mean": 7.055003814121485,
+   "pitch_gain": 0.06564439028112935,
+   "rows": 77196,
+   "pitch_to_mean": 16.959279596051047
+  }
+ },
+ "lbw_held_out_pitch_to_mean_reference": "mean label pitch of the training rows (no LBW): -12.29 deg",
+ "lbw_cv_pitch_to_mean": {
+  "ridge_v6": 6.014702497927626,
+  "hybrid_v1": 5.717274893140049,
+  "shipped": 6.381512866579761
+ },
+ "per_set": {
+  "lbw": {
+   "ridge_v6": {
+    "cv": 6.587985657840887,
+    "cv_pitch_gain": 0.1330606670960803,
+    "held_out": 7.009676707430652,
+    "held_out_pitch_gain": 0.16046355224123085
+   },
+   "shipped_cv_rows_ridge_v6": 7.055003814121485,
+   "shipped_held_out_rows_ridge_v6": 7.055003814121485,
+   "hybrid_v1": {
+    "cv": 5.951351175898725,
+    "cv_pitch_gain": 0.11039531025157563,
+    "held_out": 7.18141553639416,
+    "held_out_pitch_gain": 0.17010256655957368
+   },
+   "shipped_cv_rows_hybrid_v1": 7.055003814121485,
+   "shipped_held_out_rows_hybrid_v1": 7.055003814121485
+  },
+  "mpiifacegaze": {
+   "ridge_v6": {
+    "cv": 6.2225921503914785,
+    "cv_pitch_gain": 0.5748887132525243,
+    "held_out": 6.613854243059642,
+    "held_out_pitch_gain": 0.5489606098235027
+   },
+   "shipped_cv_rows_ridge_v6": 9.100043253821337,
+   "shipped_held_out_rows_ridge_v6": 9.100043253821337,
+   "hybrid_v1": {
+    "cv": 6.787078238580835,
+    "cv_pitch_gain": 0.6472048827058481,
+    "held_out": 9.448587144564598,
+    "held_out_pitch_gain": 0.5512380838911639
+   },
+   "shipped_cv_rows_hybrid_v1": 9.100043253821337,
+   "shipped_held_out_rows_hybrid_v1": 9.100043253821337
+  },
+  "sjtugaze": {
+   "ridge_v6": {
+    "cv": 7.279118366685422,
+    "cv_pitch_gain": 0.7673771876070115,
+    "held_out": 10.302500003149493,
+    "held_out_pitch_gain": 0.7565593732058694
+   },
+   "shipped_cv_rows_ridge_v6": 9.24552649122054,
+   "shipped_held_out_rows_ridge_v6": 9.24552649122054,
+   "hybrid_v1": {
+    "cv": 5.727911143977634,
+    "cv_pitch_gain": 0.8059364233499771,
+    "held_out": 8.653225695065178,
+    "held_out_pitch_gain": 0.5253062045457562
+   },
+   "shipped_cv_rows_hybrid_v1": 9.24552649122054,
+   "shipped_held_out_rows_hybrid_v1": 9.24552649122054
+  },
+  "columbia": {
+   "ridge_v6": {
+    "cv": 8.184364804531626,
+    "cv_pitch_gain": 0.5183716355689092
+   },
+   "shipped_cv_rows_ridge_v6": 8.355663048234296,
+   "hybrid_v1": {
+    "cv": 6.6547897949099095,
+    "cv_pitch_gain": 0.6236023768144144
+   },
+   "shipped_cv_rows_hybrid_v1": 8.355663048234296
+  },
+  "mobilepog": {
+   "ridge_v6": {
+    "cv": 7.610286243055123,
+    "cv_pitch_gain": 0.6049841329137728,
+    "held_out": 9.35062408347383,
+    "held_out_pitch_gain": 0.5925576906382033
+   },
+   "shipped_cv_rows_ridge_v6": 10.119984344805678,
+   "shipped_held_out_rows_ridge_v6": 10.119984344805678,
+   "hybrid_v1": {
+    "cv": 7.120195977909246,
+    "cv_pitch_gain": 0.6234702134065719,
+    "held_out": 9.23494700814331,
+    "held_out_pitch_gain": 0.5510095870481262
+   },
+   "shipped_cv_rows_hybrid_v1": 10.119984344805678,
+   "shipped_held_out_rows_hybrid_v1": 10.119984344805678
+  },
+  "gaze4hri": {
+   "ridge_v6": {
+    "cv": 9.20810593562289,
+    "cv_pitch_gain": 0.7452674127150417,
+    "held_out": 19.990017167905492,
+    "held_out_pitch_gain": 0.31118677600538375
+   },
+   "shipped_cv_rows_ridge_v6": 14.514399154074589,
+   "shipped_held_out_rows_ridge_v6": 14.514399154074589,
+   "hybrid_v1": {
+    "cv": 7.598404757264723,
+    "cv_pitch_gain": 0.8578770497174237,
+    "held_out": 20.984889267862627,
+    "held_out_pitch_gain": 0.3351740946448439
+   },
+   "shipped_cv_rows_hybrid_v1": 14.514399154074589,
+   "shipped_held_out_rows_hybrid_v1": 14.514399154074589
+  },
+  "rgbdgaze": {
+   "ridge_v6": {
+    "cv": 5.49107938106811,
+    "cv_pitch_gain": 0.6978063961276295,
+    "held_out": 6.431691123383144,
+    "held_out_pitch_gain": 0.7029344836480479
+   },
+   "shipped_cv_rows_ridge_v6": 10.500630886272582,
+   "shipped_held_out_rows_ridge_v6": 10.500630886272582,
+   "hybrid_v1": {
+    "cv": 5.215952375630688,
+    "cv_pitch_gain": 0.7104568143860609,
+    "held_out": 6.427076910632057,
+    "held_out_pitch_gain": 0.6432962898064016
+   },
+   "shipped_cv_rows_hybrid_v1": 10.500630886272582,
+   "shipped_held_out_rows_hybrid_v1": 10.500630886272582
+  }
+ },
+ "note": "Columbia is in no LODO fold (splits.json lodo_sets), so it has a CV figure only"
+}
