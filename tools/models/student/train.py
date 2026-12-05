@@ -363,7 +363,12 @@ def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs:
     the phase after that epoch."""
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-5)
     steps = max(1, epochs * len(tr_idx) // args.batch)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.05)
+    if getattr(args, "sched", "onecycle") == "sgdr":
+        per_ep = max(1, len(tr_idx) // args.batch)
+        sched = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(opt, T_0=args.restart_epochs * per_ep, T_mult=1,
+                                                                     eta_min=lr * 0.01)
+    else:
+        sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.05)
     rng = np.random.default_rng(args.seed)
     gen = torch.Generator().manual_seed(args.seed)
     p = w[tr_idx] / w[tr_idx].sum()
@@ -460,6 +465,11 @@ def main() -> int:
     ap.add_argument("--screen-every", type=int, default=0,
                     help="stop rule: every N epochs compare the monitor-split G1 median with the previous screen; stop after "
                          "two screens in a row improve it by less than 10 %%")
+    ap.add_argument("--sched", default="onecycle", choices=["onecycle", "sgdr"],
+                    help="sgdr: cosine annealing with warm restarts every --restart-epochs (floor 1 %% of --lr)")
+    ap.add_argument("--restart-epochs", type=int, default=50)
+    ap.add_argument("--deadline", default=None,
+                    help="local time HH:MM: stop after the first epoch that ends past it (float.npz is still written)")
     ap.add_argument("--init-max-hw", type=int, default=0,
                     help="with --init-npz: load only conv weights whose output map is larger than N x N (the rest keep the "
                          "teacher copy); parameters missing from the npz keep the copy")
@@ -525,6 +535,11 @@ def main() -> int:
         screens in a row each improve on the previous screen by less than 10 %."""
         if (run / "STOP").exists():          # external stop (gate-set screen watcher)
             return True
+        if a.deadline:
+            hh, mm = (int(v) for v in a.deadline.split(":"))
+            now = time.localtime()
+            if (now.tm_hour, now.tm_min) >= (hh, mm):
+                return True
         if not a.screen_every or ep % a.screen_every:
             return False
         screens.append(rec["mon_G1_median"])
