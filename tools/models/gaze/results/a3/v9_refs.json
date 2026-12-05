@@ -1,0 +1,112 @@
+{
+ "what": "V9 (amendment 7) and V7 on the reference device-path rows that decide the front end (orchestrator). Label: host device-path.",
+ "label": "host device-path",
+ "front_ends": {
+  "shipped": {
+   "lbw": {
+    "v9": {
+     "subject_mean": 8.617176343518036,
+     "frames": 16129,
+     "valid_share": 0.9516195645760812
+    },
+    "v7": {
+     "subject_mean": 7.495718175580182,
+     "frames": 16129,
+     "valid_share": 0.9516195645760812
+    },
+    "shipped": {
+     "subject_mean": 7.814208878614607,
+     "frames": 16129
+    }
+   },
+   "mpiifacegaze": {
+    "v9": {
+     "subject_mean": 4.977106442278172,
+     "frames": 3692,
+     "valid_share": 1.0
+    },
+    "v7": {
+     "subject_mean": 6.14727568857686,
+     "frames": 3692,
+     "valid_share": 1.0
+    },
+    "shipped": {
+     "subject_mean": 8.809410616812812,
+     "frames": 3692
+    }
+   }
+  },
+  "shipped_assoc_rf": {
+   "lbw": {
+    "v9": {
+     "subject_mean": 8.723448252645245,
+     "frames": 16129,
+     "valid_share": 0.9516195645760812
+    },
+    "v7": {
+     "subject_mean": 7.628107648373168,
+     "frames": 16129,
+     "valid_share": 0.9516195645760812
+    },
+    "shipped": {
+     "subject_mean": 7.140361718474376,
+     "frames": 16129
+    }
+   },
+   "mpiifacegaze": {
+    "v9": {
+     "subject_mean": 5.153986795031613,
+     "frames": 3692,
+     "valid_share": 1.0
+    },
+    "v7": {
+     "subject_mean": 6.311782881725009,
+     "frames": 3692,
+     "valid_share": 1.0
+    },
+    "shipped": {
+     "subject_mean": 8.859075265210052,
+     "frames": 3692
+    }
+   }
+  }
+ },
+ "test_1_v9_beats_shipped_on_assoc_rf": {
+  "lbw": {
+   "v9": 8.723448252645245,
+   "shipped": 7.140361718474376,
+   "passes": false
+  },
+  "mpiifacegaze": {
+   "v9": 5.153986795031613,
+   "shipped": 8.859075265210052,
+   "passes": true
+  }
+ },
+ "test_2_v9_not_worse_than_v7_on_hhyb_by_0.1": {
+  "lbw": {
+   "v9": 8.617176343518036,
+   "v7": 7.495718175580182,
+   "passes": false
+  },
+  "mpiifacegaze": {
+   "v9": 4.977106442278172,
+   "v7": 6.14727568857686,
+   "passes": true
+  }
+ },
+ "far_seat_float": {
+  "v9": {
+   "lbw_iod45": 7.910235444169247,
+   "mpiifacegaze_iod45": 7.740577325088106,
+   "lbw_iod60": 6.867789414865187,
+   "mpiifacegaze_iod60": 6.6208333430608395
+  },
+  "v7": {
+   "lbw_iod45": 7.818870897328826,
+   "mpiifacegaze_iod45": 8.395309815706002,
+   "lbw_iod60": 7.1430162225953335,
+   "mpiifacegaze_iod60": 7.573207437340005
+  }
+ }
+}

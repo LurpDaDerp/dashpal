@@ -1,0 +1,47 @@
+{
+ "what": "V9 diagnostics (amendment 7; not variants, nothing here changes the selection). Labels: device columns host device-path, float",
+ "labels": {
+  "device": "host device-path",
+  "float": "host float"
+ },
+ "ship_fit": {
+  "lam": 9.999999999999999e-06,
+  "W_norm": 4.829018007407806
+ },
+ "validation_float_vs_device": {
+  "lbw": {
+   "v9_float": 7.584939342599753,
+   "v9_device": 8.644808413515758,
+   "subjects": [
+    "10",
+    "16",
+    "24",
+    "26"
+   ]
+  },
+  "mpiifacegaze": {
+   "v9_float": 5.517332105819179,
+   "v9_device": 5.19270817532186,
+   "subjects": [
+    "p10",
+    "p13"
+   ]
+  },
+  "sjtugaze": {
+   "v9_float": 9.958260024703847,
+   "v9_device": 9.617830238425487,
+   "subjects": [
+    "p05",
+    "p13"
+   ]
+  },
+  "columbia": {
+   "v9_float": 15.8261657798306,
+   "v9_device": 13.15274532729213,
+   "subjects": [
+    "0011",
+    "0012"
+   ]
+  }
+ }
+}
