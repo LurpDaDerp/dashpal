@@ -175,6 +175,10 @@ int mpg_warp(const mpg_image_t *img, const mpg_roi_t *roi, int out_w, int out_h,
  * landmark-model input (ROI crop, replicate border, [0, 1] or its int8 form). q_scale <= 0 selects float output. */
 int mpg_warp_detector_input(const mpg_image_t *img, int interp, float q_scale, int32_t q_zero_point, void *out, mpg_roi_t *roi_out);
 int mpg_warp_landmark_input(const mpg_image_t *img, const mpg_roi_t *roi, int interp, float q_scale, int32_t q_zero_point, void *out);
+/* The same crop to an n x n landmark input (the landmark model's input size: MPG_LMK_SIZE = 256 for the shipped model, 192 for
+ * the R192 student): the same ROI in source pixels, sampled n x n. n = 256 is mpg_warp_landmark_input byte for byte. */
+int mpg_warp_landmark_input_n(const mpg_image_t *img, const mpg_roi_t *roi, int n, int interp, float q_scale, int32_t q_zero_point,
+                              void *out);
 
 /* Virtual <-> physical pixel coordinates (index convention: exact inverses of each other and of the sampler's map). */
 void mpg_orient_to_physical(int orient_k, int phys_w, int phys_h, float xv, float yv, float *xp, float *yp);
@@ -200,6 +204,10 @@ float mpg_chroma_mean(const mpg_image_t *img, float x0, float y0, float x1, floa
  * image-normalised x / W, y / H, z in units of W as MediaPipe) and the presence sigmoid. */
 int mpg_landmarks_decode(const mpg_tensor_t *raw, const mpg_tensor_t *presence_logit, const mpg_roi_t *roi, int img_w,
                          int img_h, float *lm, float *presence);
+/* The same for a landmark model with an n x n input: raw in n-pixel tensor units (scale 1 / n). n = 256 is
+ * mpg_landmarks_decode exactly. MPG_ERR_ARG for n < 16 or n > 1024. */
+int mpg_landmarks_decode_n(const mpg_tensor_t *raw, const mpg_tensor_t *presence_logit, const mpg_roi_t *roi, int img_w,
+                           int img_h, int n, float *lm, float *presence);
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* Face geometry: MediaPipe's facial transformation matrix (vertical FOV 63 deg, near 1, far 10000, top-left origin) from

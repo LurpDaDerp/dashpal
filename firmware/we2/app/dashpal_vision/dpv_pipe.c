@@ -130,8 +130,15 @@ uint32_t dpv_pipe_check_nets(dpv_pipe_t *p)
         e |= DPV_NETERR_LMK_MISSING;
     } else {
         const dpv_net_t *n = p->lmk;
-        if (n->n_in < 1 || !is_q8_or_f32(&n->in[0]) || dpv_tensor_elems(&n->in[0]) != MPG_LMK_SIZE * MPG_LMK_SIZE * 3u)
-            e |= DPV_NETERR_LMK_IN;
+        /* the input is n x n x 3 (256 shipped, 192 for the R192 student): the crop and the decode follow it */
+        p->lmk_n = 0;
+        if (n->n_in >= 1 && is_q8_or_f32(&n->in[0])) {
+            const uint32_t el = dpv_tensor_elems(&n->in[0]);
+            uint32_t s;
+            for (s = 16u; s <= MPG_LMK_SIZE; ++s)
+                if (s * s * 3u == el) p->lmk_n = (int)s;
+        }
+        if (p->lmk_n == 0) e |= DPV_NETERR_LMK_IN;
         /* landmarks: the 1434-value output; presence: the 1-value output named Identity_1 (MediaPipe's presence logit),
          * else the first 1-value output after the landmarks (keep the stock output order: landmarks, presence, tongue) */
         for (i = 0; i < n->n_out; ++i)
@@ -557,8 +564,8 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
             t0 = now(p);
             /* with a staging buffer (a16w8 build: the camera frame shares SRAM with the arena) the crop goes there first and
              * is moved into the input tensor once the frame is no longer needed */
-            mpg_warp_landmark_input(&img, &roi, p->interp, ti->type == DPV_T_I8 ? ti->scale : 0.0f, ti->zero_point,
-                                    p->lmk_stage ? p->lmk_stage : ti->data);
+            mpg_warp_landmark_input_n(&img, &roi, p->lmk_n, p->interp, ti->type == DPV_T_I8 ? ti->scale : 0.0f, ti->zero_point,
+                                      p->lmk_stage ? p->lmk_stage : ti->data);
 #if DPV_CROP_PROF
             const uint32_t t_w = now(p);
             crp_add(&p->st, DPV_CRP_LMK, &ws, t_w - t0);
@@ -619,7 +626,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                     p->n_lmk++;
                     dpv_stage_add(&p->st, DPV_ST_LMK, t_lmk);
                     t0 = now(p);
-                    mpg_landmarks_decode(&raw, &pl, &roi, vw, vh, p->lm, &presence);
+                    mpg_landmarks_decode_n(&raw, &pl, &roi, vw, vh, p->lmk_n, p->lm, &presence);
                     out->presence = presence;
 #if DPV_STAGE_DBG
                     dpv_sd_add(DPV_SD_LM, p->lm, (uint32_t)(MPG_NUM_LANDMARKS * 3u * sizeof(float)));

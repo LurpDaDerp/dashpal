@@ -269,14 +269,20 @@ float mpg_roi_iou(const mpg_roi_t *a, const mpg_roi_t *b)
 int mpg_landmarks_decode(const mpg_tensor_t *raw, const mpg_tensor_t *pl, const mpg_roi_t *roi, int img_w, int img_h, float *lm,
                          float *presence)
 {
-    if (!raw || !roi || !lm || (!raw->f && !raw->q) || img_w <= 0 || img_h <= 0) return MPG_ERR_ARG;
+    return mpg_landmarks_decode_n(raw, pl, roi, img_w, img_h, MPG_LMK_SIZE, lm, presence);
+}
+
+int mpg_landmarks_decode_n(const mpg_tensor_t *raw, const mpg_tensor_t *pl, const mpg_roi_t *roi, int img_w, int img_h, int n,
+                           float *lm, float *presence)
+{
+    if (!raw || !roi || !lm || (!raw->f && !raw->q) || img_w <= 0 || img_h <= 0 || n < 16 || n > 1024) return MPG_ERR_ARG;
     if (presence) *presence = (pl && (pl->f || pl->q)) ? mpg_sigmoid(mpg_tensor_at(pl, 0)) : mpg_nanf();
     const float a = roi->w, b = roi->h, c = cosf(roi->rotation), d = sinf(roi->rotation), e = roi->cx, f = roi->cy;
     const float W = (float)img_w, H = (float)img_h;
     const float m00 = a * c / W, m01 = -b * d / W, m03 = (-0.5f * a * c + 0.5f * b * d + e) / W;
     const float m10 = a * d / H, m11 = b * c / H, m13 = (-0.5f * b * c - 0.5f * a * d + f) / H;
     const float zs = sqrtf(m00 * m00 + m10 * m10);
-    const float inv = 1.0f / (float)MPG_LMK_SIZE;
+    const float inv = 1.0f / (float)n;
     for (int i = 0; i < MPG_NUM_LANDMARKS; ++i) {
         const float x = mpg_tensor_at(raw, 3 * i) * inv, y = mpg_tensor_at(raw, 3 * i + 1) * inv, z = mpg_tensor_at(raw, 3 * i + 2) * inv;
         lm[3 * i] = m00 * x + m01 * y + m03;

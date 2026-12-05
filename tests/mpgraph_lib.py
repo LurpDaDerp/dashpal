@@ -160,6 +160,9 @@ def load():
         "mpg_luma_mean": (C.c_float, [C.POINTER(Image), C.c_float, C.c_float, C.c_float, C.c_float, C.c_int]),
         "mpg_chroma_mean": (C.c_float, [C.POINTER(Image), C.c_float, C.c_float, C.c_float, C.c_float, C.c_int]),
         "mpg_landmarks_decode": (C.c_int, [C.POINTER(Tensor), C.POINTER(Tensor), C.POINTER(Roi), C.c_int, C.c_int, FP, FP]),
+        "mpg_landmarks_decode_n": (C.c_int, [C.POINTER(Tensor), C.POINTER(Tensor), C.POINTER(Roi), C.c_int, C.c_int, C.c_int, FP, FP]),
+        "mpg_warp_landmark_input_n": (C.c_int, [C.POINTER(Image), C.POINTER(Roi), C.c_int, C.c_int, C.c_float, C.c_int32,
+                                                C.c_void_p]),
         "mpg_face_geometry": (C.c_int, [FP, C.c_int, C.c_int, FP]),
         "mpg_procrustes": (C.c_int, [FP, FP, FP, C.c_int, FP]),
         "mpg_svd3": (None, [FP, FP, FP, FP]),
@@ -280,10 +283,15 @@ def detector_input(img, interp=INTERP_CV8U):
     return out, r
 
 
-def landmark_input(img, r, interp=INTERP_CV8U):
+def landmark_input(img, r, interp=INTERP_CV8U, n=None):
+    """The landmark crop; n: the n x n input of mpg_warp_landmark_input_n (None: mpg_warp_landmark_input, 256)."""
     L = load()
-    out = np.zeros((256, 256, 3), np.float32)
-    rc = L.mpg_warp_landmark_input(C.byref(img), C.byref(r if isinstance(r, Roi) else roi(r)), interp, 0.0, 0, out.ctypes.data_as(C.c_void_p))
+    out = np.zeros((n or 256, n or 256, 3), np.float32)
+    rr = C.byref(r if isinstance(r, Roi) else roi(r))
+    if n is None:
+        rc = L.mpg_warp_landmark_input(C.byref(img), rr, interp, 0.0, 0, out.ctypes.data_as(C.c_void_p))
+    else:
+        rc = L.mpg_warp_landmark_input_n(C.byref(img), rr, n, interp, 0.0, 0, out.ctypes.data_as(C.c_void_p))
     assert rc == 0
     return out
 
@@ -321,13 +329,18 @@ def roi_from_landmarks(lm, w, h):
     return load().mpg_roi_from_landmarks(fptr(f32(lm).reshape(-1)), w, h)
 
 
-def landmarks_decode(raw, presence_logit, r, w, h):
+def landmarks_decode(raw, presence_logit, r, w, h, n=None):
+    """mpg_landmarks_decode (256), or mpg_landmarks_decode_n for an n x n landmark input."""
     L = load()
     rt = raw if isinstance(raw, Tensor) else tensor_f(np.asarray(raw).reshape(-1))
     pt = presence_logit if isinstance(presence_logit, Tensor) else tensor_f(np.asarray(presence_logit).reshape(-1))
     lm = np.zeros((NUM_LM, 3), np.float32)
     p = C.c_float()
-    rc = L.mpg_landmarks_decode(C.byref(rt), C.byref(pt), C.byref(r if isinstance(r, Roi) else roi(r)), w, h, fptr(lm), C.byref(p))
+    rr = C.byref(r if isinstance(r, Roi) else roi(r))
+    if n is None:
+        rc = L.mpg_landmarks_decode(C.byref(rt), C.byref(pt), rr, w, h, fptr(lm), C.byref(p))
+    else:
+        rc = L.mpg_landmarks_decode_n(C.byref(rt), C.byref(pt), rr, w, h, n, fptr(lm), C.byref(p))
     assert rc == 0
     return lm, float(p.value)
 

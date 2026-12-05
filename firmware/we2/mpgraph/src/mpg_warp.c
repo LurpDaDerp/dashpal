@@ -701,6 +701,12 @@ int mpg_warp_detector_input(const mpg_image_t *img, int interp, float q_scale, i
 
 int mpg_warp_landmark_input(const mpg_image_t *img, const mpg_roi_t *roi, int interp, float q_scale, int32_t q_zero_point, void *out)
 {
+    return mpg_warp_landmark_input_n(img, roi, MPG_LMK_SIZE, interp, q_scale, q_zero_point, out);
+}
+
+int mpg_warp_landmark_input_n(const mpg_image_t *img, const mpg_roi_t *roi, int n, int interp, float q_scale, int32_t q_zero_point,
+                              void *out)
+{
     mpg_warp_opts_t o;
     o.border = MPG_BORDER_REPLICATE;
     o.interp = interp;
@@ -709,7 +715,7 @@ int mpg_warp_landmark_input(const mpg_image_t *img, const mpg_roi_t *roi, int in
     o.beta = 0.0f;
     o.q_scale = q_scale;
     o.q_zero_point = q_zero_point;
-    return mpg_warp(img, roi, MPG_LMK_SIZE, MPG_LMK_SIZE, &o, out);
+    return mpg_warp(img, roi, n, n, &o, out);
 }
 
 /* The physical pixel range of the virtual box [x0, x1) x [y0, y1): the virtual pixels floor(x0) .. ceil(x1) - 1 (inclusive)
