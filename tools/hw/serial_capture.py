@@ -8,6 +8,7 @@
   on this board that resets the WE2 so the capture starts at its boot log. Never used while a flash is running.
 - XIAO (USB-Serial/JTAG): DTR/RTS are always released (their sequences can reset the chip into the ROM bootloader);
   --reset is refused. Use only after a DEV-SILENT build is on it (BRIEF: the first contact is esptool, never a monitor).
+- --pulse rts|dtr|both (Grove only): opens with both lines released, asserts the chosen line(s) for --pulse-ms, releases.
 - --send writes console lines; the XIAO console commands `beep` and `sleep` are refused (BRIEF section 2).
 - One row per run goes to build_orch/HARDWARE_LOG.md (a read-only action: nothing is written to flash).
 """
@@ -45,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seconds", type=float, default=30.0)
     ap.add_argument("--out", required=True)
     ap.add_argument("--reset", action="store_true", help="Grove only: open with DTR/RTS asserted (resets the WE2)")
+    ap.add_argument("--pulse", choices=("rts", "dtr", "both"),
+                    help="Grove only: open with DTR/RTS released, then assert this line for --pulse-ms and release it")
+    ap.add_argument("--pulse-ms", type=int, default=100)
     ap.add_argument("--send", action="append", default=[], help="console line to send (repeatable)")
     ap.add_argument("--send-at", type=float, action="append", default=[], help="seconds after open for each --send")
     ap.add_argument("--baud", type=int)
@@ -55,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     serial_no = a.usb_serial or serial_no
     baud = a.baud or baud
     try:
-        check_sends(a.board, a.send, a.reset)
+        check_sends(a.board, a.send, a.reset or bool(a.pulse))
         vid, pid = hc.parse_vid_pid(vidpid)
         port = hc.select_port(hc.list_ports(), vid, pid, serial_no)
     except hc.Refused as e:
@@ -78,6 +82,12 @@ def main(argv: list[str] | None = None) -> int:
     n = 0
     t0 = time.monotonic()
     s.open()
+    if a.pulse:
+        s.rts = a.pulse in ("rts", "both")
+        s.dtr = a.pulse in ("dtr", "both")
+        time.sleep(a.pulse_ms / 1000.0)
+        s.rts = False
+        s.dtr = False
     try:
         with open(out, "wb") as f:
             while (el := time.monotonic() - t0) < a.seconds:
@@ -92,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         s.close()
     hc.log_row(port.device, f"{vidpid}, {serial_no}", name,
-               f"console capture `serial_capture.py` {a.seconds:.0f} s{' (reset by opening)' if a.reset else ''}"
+               f"console capture `serial_capture.py` {a.seconds:.0f} s{' (reset by opening)' if a.reset else ''}{f' (pulse {a.pulse} {a.pulse_ms} ms)' if a.pulse else ''}"
                + (f", sent {a.send}" if a.send else ""), "none written", "–", "–", f"{n} bytes -> {out.name}")
     print(f"{n} bytes")
     return 0

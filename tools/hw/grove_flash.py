@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -147,10 +148,17 @@ def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, 
                 return 0
             print("press the Grove's reset button when the tool asks")
             rc, out = run(cmd)
-        print(out[-4000:])
         ok = xmodem_ok(out)
+        # the result is logged and the full tool output saved before anything is printed: a console that cannot
+        # encode the tool's bytes (cp1252) must never lose the result again
+        full = log.parent / "hw" / f"grove_xmodem_{time.strftime('%Y%m%d_%H%M%S')}.log"
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_text(out, encoding="utf-8", errors="replace")
         hw.log_row(port_name, ids, BOARD, action, hw.images_cell(rows), hw.offsets_cell(rows), "USB ID and serial; bootloader prompt",
-                   "OK" if ok else f"FAILED (no 'result = True' line; exit {rc})", log)
+                   ("OK" if ok else f"FAILED (no 'result = True' line; exit {rc})") + f"; tool output {full.name}", log)
+        tail = out[-4000:]
+        enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(tail.encode(enc, errors="replace").decode(enc, errors="replace"))
         return 0 if ok else 1
     except hw.Refused as r:
         print(f"REFUSED: {r}", file=sys.stderr)
