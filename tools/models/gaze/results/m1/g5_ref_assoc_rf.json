@@ -1,0 +1,59 @@
+{
+ "what": "G5 reference (PROTOCOL 13.2) on a given front end: the chosen gaze arm (V7, float-fitted ridge, per-fold weights from",
+ "label": "host device-path, float-fitted V7 (CV folds)",
+ "front_end": "assoc_rf",
+ "sets": {
+  "lbw": {
+   "subjects": [
+    "10",
+    "16",
+    "24",
+    "26"
+   ],
+   "labelled_frames": 16949,
+   "arm_valid_share": 0.9516195645760812,
+   "shipped_valid_share": 0.9516195645760812,
+   "arm_own_valid": {
+    "subject_mean": 7.628107648373168,
+    "frames": 16129
+   },
+   "shipped_own_valid": {
+    "subject_mean": 7.140361718474376,
+    "frames": 16129
+   },
+   "arm_common": {
+    "subject_mean": 7.628107648373168,
+    "frames": 16129
+   },
+   "shipped_common": {
+    "subject_mean": 7.140361718474376,
+    "frames": 16129
+   }
+  },
+  "mpiifacegaze": {
+   "subjects": [
+    "p10",
+    "p13"
+   ],
+   "labelled_frames": 3692,
+   "arm_valid_share": 1.0,
+   "shipped_valid_share": 1.0,
+   "arm_own_valid": {
+    "subject_mean": 6.311782881725009,
+    "frames": 3692
+   },
+   "shipped_own_valid": {
+    "subject_mean": 8.859075265210052,
+    "frames": 3692
+   },
+   "arm_common": {
+    "subject_mean": 6.311782881725009,
+    "frames": 3692
+   },
+   "shipped_common": {
+    "subject_mean": 8.859075265210052,
+    "frames": 3692
+   }
+  }
+ }
+}

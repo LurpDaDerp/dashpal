@@ -1,0 +1,84 @@
+{
+ "what": "Old vs new front end on the same rows (host device-path): face found, track drop, false faces, and the shipped gaze model's",
+ "label": "host device-path",
+ "old": "shipped",
+ "new": "shipped_assoc_rf",
+ "sets": {
+  "lbw": {
+   "rows": 16949,
+   "old": {
+    "face_share": 0.9516195645760812,
+    "valid_share": 0.9516195645760812,
+    "track_drop_share": 0.0,
+    "error_own_valid": {
+     "subject_mean": 7.814208878614607,
+     "frames": 16129
+    },
+    "error_common": {
+     "subject_mean": 7.814208878614607,
+     "frames": 16129
+    }
+   },
+   "new": {
+    "face_share": 0.9516195645760812,
+    "valid_share": 0.9516195645760812,
+    "track_drop_share": 0.0,
+    "error_own_valid": {
+     "subject_mean": 7.140361718474376,
+     "frames": 16129
+    },
+    "error_common": {
+     "subject_mean": 7.140361718474376,
+     "frames": 16129
+    }
+   },
+   "new_minus_old": {
+    "face_share": 0.0,
+    "valid_share": 0.0,
+    "track_drop_share": 0.0,
+    "error_common_deg": -0.6738471601402303,
+    "error_own_deg": -0.6738471601402303,
+    "rows_new_only_valid": 0,
+    "rows_old_only_valid": 0
+   }
+  },
+  "mpiifacegaze": {
+   "rows": 3692,
+   "old": {
+    "face_share": 1.0,
+    "valid_share": 1.0,
+    "track_drop_share": 0.0,
+    "error_own_valid": {
+     "subject_mean": 8.809410616812812,
+     "frames": 3692
+    },
+    "error_common": {
+     "subject_mean": 8.809410616812812,
+     "frames": 3692
+    }
+   },
+   "new": {
+    "face_share": 1.0,
+    "valid_share": 1.0,
+    "track_drop_share": 0.0,
+    "error_own_valid": {
+     "subject_mean": 8.859075265210052,
+     "frames": 3692
+    },
+    "error_common": {
+     "subject_mean": 8.859075265210052,
+     "frames": 3692
+    }
+   },
+   "new_minus_old": {
+    "face_share": 0.0,
+    "valid_share": 0.0,
+    "track_drop_share": 0.0,
+    "error_common_deg": 0.04966464839723983,
+    "error_own_deg": 0.04966464839723983,
+    "rows_new_only_valid": 0,
+    "rows_old_only_valid": 0
+   }
+  }
+ }
+}
