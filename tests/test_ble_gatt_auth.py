@@ -152,14 +152,15 @@ class Glue(unittest.TestCase):
         cfg = (MAIN_DIR / "app_config.h").read_text(encoding="utf-8")
         self.assertRegex(cfg, r"#define APP_BLE_AUTH_PRIORITY 3\b")
         self.assertRegex(cfg, r"#define APP_BLE_TASK_PRIORITY 5\b")
-        w = function_body(self.src, "static void worker_task(")
+        self.assertIn("for (;;) worker_round(pdMS_TO_TICKS(500));", function_body(self.src, "static void worker_task("))
+        w = function_body(self.src, "static void worker_round(")   # one turn of the worker (the host harness steps it)
         compute = w.index("ble_auth_compute(s_A, job);")
         install = w.index("ble_auth_install(s_A, now_ms(), job);")
         self.assertRegex(w[:compute], r"(?<!un)lock\(\);[^;]*;\s*if \(have\) \{\s*memcpy\(job, s_slot, sizeof \*job\);\s*"
                                       r"bc_wipe\(s_slot, sizeof \*s_slot\);\s*s_slot_full = false;\s*\}\s*unlock\(\);")
         self.assertRegex(w[compute:install], r"(?<!un)lock\(\);\s*$")                # the X25519 outside the lock, install under it
         self.assertIn("ble_auth_make_pair(s_A, pair, pair + 32)", w)
-        self.assertIn("xQueueReceive(s_jobq, &token, pdMS_TO_TICKS(500))", w)
+        self.assertIn("xQueueReceive(s_jobq, &token, wait)", w)
 
     def test_the_queue_carries_no_secret(self):
         """the job (the code, a precomputed private key) waits in a slot the worker wipes; the queue holds a token"""

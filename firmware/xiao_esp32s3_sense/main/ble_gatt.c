@@ -520,51 +520,72 @@ static void host_task(void *param)
 
 /* ---- the pairing worker -------------------------------------------------------------------------- */
 
+/* the worker's buffers (PSRAM, the worker only): a job copied out of the slot, the window's next key pair */
+static ble_auth_job_t *s_wjob;
+static uint8_t *s_wpair;
+
+/* the worker's start: its buffers, or false (pairing refused) */
+static bool worker_begin(void)
+{
+    s_wjob = (ble_auth_job_t *)heap_caps_calloc(1, sizeof *s_wjob, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_wpair = (uint8_t *)heap_caps_calloc(1, 64, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_wjob || !s_wpair) {
+        ESP_LOGE(TAG, "no memory for the pairing worker: pairing is refused");
+        heap_caps_free(s_wjob);
+        heap_caps_free(s_wpair);
+        s_wjob = NULL;
+        s_wpair = NULL;
+        s_worker_ok = false;
+        return false;
+    }
+    return true;
+}
+
+/* one turn of the worker: a job (its token waited for up to wait), then the window's next key pair */
+static void worker_round(TickType_t wait)
+{
+    ble_auth_job_t *job = s_wjob;
+    uint8_t *pair = s_wpair;
+    uint8_t token;
+    if (xQueueReceive(s_jobq, &token, wait) == pdTRUE) {
+        lock();   /* the slot: copied out and wiped at once */
+        const bool have = s_slot_full;
+        if (have) {
+            memcpy(job, s_slot, sizeof *job);
+            bc_wipe(s_slot, sizeof *s_slot);
+            s_slot_full = false;
+        }
+        unlock();
+        if (have) {
+            ble_auth_compute(s_A, job);   /* the X25519 and the derivation, outside the lock */
+            s_job_done_us = esp_timer_get_time();
+            lock();
+            ble_auth_install(s_A, now_ms(), job);   /* only for the same link and request; wiped either way */
+            unlock();
+            bc_wipe(job, sizeof *job);
+            kick();
+        }
+    }
+    if (s_stopping) return;
+    lock();
+    const int want = ble_auth_wants_pair(s_A, now_ms());
+    unlock();
+    if (want && ble_auth_make_pair(s_A, pair, pair + 32) == 0) {   /* the window's next key pair */
+        lock();
+        ble_auth_give_pair(s_A, pair, pair + 32);
+        unlock();
+    }
+    bc_wipe(pair, 64);
+}
+
 static void worker_task(void *arg)
 {
     (void)arg;
-    ble_auth_job_t *job = (ble_auth_job_t *)heap_caps_calloc(1, sizeof *job, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    uint8_t *pair = (uint8_t *)heap_caps_calloc(1, 64, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!job || !pair) {
-        ESP_LOGE(TAG, "no memory for the pairing worker: pairing is refused");
-        heap_caps_free(job);
-        heap_caps_free(pair);
-        s_worker_ok = false;
+    if (!worker_begin()) {
         vTaskDelete(NULL);
         return;
     }
-    for (;;) {
-        uint8_t token;
-        if (xQueueReceive(s_jobq, &token, pdMS_TO_TICKS(500)) == pdTRUE) {
-            lock();   /* the slot: copied out and wiped at once */
-            const bool have = s_slot_full;
-            if (have) {
-                memcpy(job, s_slot, sizeof *job);
-                bc_wipe(s_slot, sizeof *s_slot);
-                s_slot_full = false;
-            }
-            unlock();
-            if (have) {
-                ble_auth_compute(s_A, job);   /* the X25519 and the derivation, outside the lock */
-                s_job_done_us = esp_timer_get_time();
-                lock();
-                ble_auth_install(s_A, now_ms(), job);   /* only for the same link and request; wiped either way */
-                unlock();
-                bc_wipe(job, sizeof *job);
-                kick();
-            }
-        }
-        if (s_stopping) continue;
-        lock();
-        const int want = ble_auth_wants_pair(s_A, now_ms());
-        unlock();
-        if (want && ble_auth_make_pair(s_A, pair, pair + 32) == 0) {   /* the window's next key pair */
-            lock();
-            ble_auth_give_pair(s_A, pair, pair + 32);
-            unlock();
-        }
-        bc_wipe(pair, 64);
-    }
+    for (;;) worker_round(pdMS_TO_TICKS(500));
 }
 
 /* ---- the ble_link task ----------------------------------------------------------------------- */
@@ -731,31 +752,35 @@ static void led_update(void)
     shown = want;
 }
 
+/* one turn of the ble_link task: its messages (the first waited for up to wait), the tick, the frames, advertising, the LED */
+static void link_round(TickType_t wait)
+{
+    static bool prev_window = false;
+    msg_t m;
+    if (xQueueReceive(s_q, &m, wait) == pdTRUE) {
+        do {
+            handle(&m);
+        } while (xQueueReceive(s_q, &m, 0) == pdTRUE);
+    }
+    if (s_stopping) return;
+    s_kick_pending = false;
+    lock();
+    ble_link_tick(s_L, now_ms());
+    unlock();
+    drain_tx();
+    drain_view();   /* TX frames first, always */
+    if (s_window_open != prev_window) {
+        prev_window = s_window_open;
+        ESP_LOGI(TAG, "pairing window %s", prev_window ? "OPEN: a new phone can pair now" : "closed");
+    }
+    adv_update();   /* the fast period's end, a missed restart */
+    led_update();
+}
+
 static void link_task(void *arg)
 {
     (void)arg;
-    bool prev_window = false;
-    for (;;) {
-        msg_t m;
-        if (xQueueReceive(s_q, &m, pdMS_TO_TICKS(50)) == pdTRUE) {
-            do {
-                handle(&m);
-            } while (xQueueReceive(s_q, &m, 0) == pdTRUE);
-        }
-        if (s_stopping) continue;
-        s_kick_pending = false;
-        lock();
-        ble_link_tick(s_L, now_ms());
-        unlock();
-        drain_tx();
-        drain_view();   /* TX frames first, always */
-        if (s_window_open != prev_window) {
-            prev_window = s_window_open;
-            ESP_LOGI(TAG, "pairing window %s", prev_window ? "OPEN: a new phone can pair now" : "closed");
-        }
-        adv_update();   /* the fast period's end, a missed restart */
-        led_update();
-    }
+    for (;;) link_round(pdMS_TO_TICKS(50));
 }
 
 /* ---- public ------------------------------------------------------------------------------------ */
