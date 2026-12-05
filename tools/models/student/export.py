@@ -57,11 +57,32 @@ def calib_inputs(cache: Path, n: int, seed: int = 1234) -> np.ndarray:
     return np.asarray(crops[idx], np.float32) / 255.0
 
 
-def quantise(fp: Path, prec: str, out: Path, imgs: np.ndarray) -> None:
-    st = Q.calibrate(fp, imgs)
+def quantise(fp: Path, prec: str, out: Path, imgs: np.ndarray, recipe: str = "plain") -> dict:
+    """plain: min/max ranges, round-to-nearest weights (l2_candidates). shipped: the shipped landmark's recipe
+    (tools/models/build_final.py / lm_calib.py): cross-layer equalisation power 0.5 on the float graph (exact up to float
+    rounding), GPTQ int8 weights from Hessians on the calibration crops, min/max ranges, landmark output range fixed at
+    +-512 px in 256 px units (scaled to the input size)."""
+    info = {"recipe": recipe}
+    hess, ro = None, None
+    if recipe == "shipped":
+        import equalize as E
+        import gptq
+        cle = out.with_name(out.stem + "_cle_f32.tflite")
+        E.equalize(fp, cle, E.channel_max(fp, imgs[::2]), power=0.5)
+        info["cle"] = cle.name
+        info["cle_max_abs_diff"] = max(float(np.abs(L.run_float(fp, x[None])["Identity"] - L.run_float(cle, x[None])["Identity"]).max())
+                                       for x in imgs[:4])
+        fp = cle
+        m = C.load(fp)
+        convs = [i for i, op in enumerate(m.subgraphs[0].operators) if C.code_of(m, op) in (C.OP.CONV_2D, C.OP.DEPTHWISE_CONV_2D)]
+        hess = gptq.hessians(fp, imgs, convs, per_image=64)
+        px = int(m.subgraphs[0].tensors[m.subgraphs[0].inputs[0]].shape[1])
+        ro = {"Identity": (-512.0 * px / 256.0, 512.0 * px / 256.0)}
+    st = Q.calibrate(fp, imgs, sample=256 if recipe == "shipped" else 2048)
     n_ops = len(C.load(fp).subgraphs[0].operators)
     int16 = set(range(n_ops)) if prec == "a16w8" else set()
-    Q.quantize(fp, out, st, mode="minmax", int16_ops=int16, head_ops=Q.head_ops_of(fp))
+    Q.quantize(fp, out, st, mode="minmax", int16_ops=int16, head_ops=Q.head_ops_of(fp), hess=hess, range_overrides=ro)
+    return info
 
 
 def parts(q: Path, pd: Path) -> dict:
@@ -104,6 +125,7 @@ def main() -> int:
     ap.add_argument("--work", default=str(WT / "build_models/student/work"))
     ap.add_argument("--calib", type=int, default=256)
     ap.add_argument("--no-parts", action="store_true")
+    ap.add_argument("--recipe", default="plain", choices=["plain", "shipped"])
     a = ap.parse_args()
     out, work = Path(a.out).resolve(), Path(a.work).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -115,7 +137,7 @@ def main() -> int:
         L.float_student(a.name, work)
     z = np.load(a.weights)
     w = {k[2:]: z[k] for k in z.files if k.startswith("w:")}
-    tag = f"{a.name}_{Path(a.weights).stem}_{a.prec}"
+    tag = f"{a.name}_{Path(a.weights).stem}_{a.prec}" + ("_sr" if a.recipe == "shipped" else "")
     fp_raw = out / f"{tag}_f32_raw.tflite"
     rep = {"name": a.name, "weights": a.weights, "precision": a.prec, **write_weights(raw, w, fp_raw)}
     rep["float_check_max_abs"] = float_check(fp_raw, dict(z))
@@ -124,7 +146,7 @@ def main() -> int:
         fp = out / f"{tag}_f32.tflite"
         rep["prelu_rewrite"] = PR.rewrite(fp_raw, fp, inner="dwmax", stream="minmax")
     q = out / f"{tag}.tflite"
-    quantise(fp, a.prec, q, calib_inputs(Path(a.cache), a.calib))
+    rep["quantise"] = quantise(fp, a.prec, q, calib_inputs(Path(a.cache), a.calib), a.recipe)
     rep["file"], rep["bytes"] = str(q.relative_to(WT)), q.stat().st_size
     rep["calibration"] = f"{a.calib} distillation-cache crops (seed 1234), min/max"
     for mode in ("My_Mem_Mode_Parent", "WE2_Sram_Only"):
