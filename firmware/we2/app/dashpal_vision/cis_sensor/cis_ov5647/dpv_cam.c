@@ -203,6 +203,37 @@ int dpv_cam_dp_setup(int inp_init)
     return 0;
 }
 
+#if defined(DPV_L0_PROBE) && DPV_L0_PROBE
+int dpv_cam_reg_read(uint16_t addr, uint8_t *val)
+{
+    return hx_drv_cis_get_reg(addr, val) == HX_CIS_NO_ERROR ? 0 : -1;
+}
+
+int dpv_cam_reg_write(uint16_t addr, uint8_t val)
+{
+    return hx_drv_cis_set_reg(addr, val, 0) == HX_CIS_NO_ERROR ? 0 : -1;
+}
+
+int dpv_cam_dp_setup_at(uint32_t wdma3_addr, int y_only)
+{
+    HW5x5_CFG_T hw5x5_cfg;
+    memset(&hw5x5_cfg, 0, sizeof(hw5x5_cfg));
+    hw5x5_cfg.hw5x5_path = DP_HW5X5_PATH;
+    hw5x5_cfg.demos_bndmode = DP_HW5X5_DEMOS_BNDMODE;
+    hw5x5_cfg.demos_color_mode = y_only ? DEMOS_COLORMODE_YUV400 : DEMOS_COLORMODE_YUV420;
+    hw5x5_cfg.demos_pattern_mode = DP_HW5X5_DEMOS_PATTERN;
+    hw5x5_cfg.demoslpf_roundmode = DP_HW5X5_DEMOSLPF_ROUNDMODE;
+    hw5x5_cfg.hw55_crop_stx = 0;
+    hw5x5_cfg.hw55_crop_sty = 0;
+    hw5x5_cfg.hw55_in_width = DP_HW5X5_1X_CROP_WIDTH;
+    hw5x5_cfg.hw55_in_height = DP_HW5X5_1X_CROP_HEIGHT;
+    sensordplib_set_xDMA_baseaddrbyapp(s_jpeg_addr, s_jpeg_addr, wdma3_addr);
+    sensordplib_set_jpegfilesize_addrbyapp(s_autofill_addr);
+    sensordplib_set_hw5x5_wdma3(hw5x5_cfg, dp_cb);
+    return 0;
+}
+#endif
+
 int dpv_cam_start(void)
 {
     g_dpv_cam_ev.frame_ready = 0;

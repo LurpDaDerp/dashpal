@@ -39,13 +39,15 @@ Build options (environment variables of `build.sh`):
   - `-DDPV_ACQ_ZOOM=0` goes back to track T10's full-frame detector only (no face window, no acquisition windows; `dpv_acq.h`).
   - `-DDPV_OPS_LEGACY=1` adds T6's CPU operator set and the DP_PRELU custom op to the resolver, for models that leave operators on the CPU (none of the shipped ones). It costs about 58 KB of ITCM (14 KB left).
   - `-DDPV_GAZE_FULL_RATE_US=<us>` changes the frame-time budget of the gaze rate (66,667 us = 15 fps).
+- `DPV_L0_PROBE=1` makes the L0 probe build (section "L0 probe"): it adds `-DDPV_L0_PROBE=1` and tags the products `_l0` (`build/dashpal_vision_l0.elf`, `build/output_l0.img`, `build/build_l0.log`), so `build/output.img` is never overwritten. `DPV_OUT_TAG=<suffix>` tags the products of any build the same way.
+- `DPV_JOBS=<n>` sets the make jobs (default 8).
 - `DPV_SDK_DIR=<dir>` builds against another copy of the SDK. To check the build from the pinned commit's own files, export it and build against the export: `git -C firmware/we2/third_party/Seeed_Grove_Vision_AI_Module_V2 archive d3265e20d75fe20faccbf185d24454ad08b2fda8 | tar -x -C <empty dir>`, then `DPV_SDK_DIR=<dir> firmware/we2/tools/build.sh --no-image`.
 
 The SDK clone in `third_party/` has four prebuilt libraries that an earlier stock build of another app overwrote (`git status` shows ` M` for `prebuilt_libs/gnu/lib_cmsis_nn_7_0_0.a`, `libcommon.a`, `libtflmtag2412_u55tag2411_cmsisnn_gnu.a`, `libtrustzone_cfg.a`). The app builds with zero errors against both those files and the pinned originals (export above, 2026-11-29). To bring the clone back to the pinned files, run `git -C firmware/we2/third_party/Seeed_Grove_Vision_AI_Module_V2 checkout -- EPII_CM55M_APP_S/prebuilt_libs/gnu` yourself (the build tracks may not run state-changing git commands).
 
 ### Flash image
 
-The SDK's image tool is a closed x86-64 program. In the build session its use was refused by the environment's permission system, so `build/output.img` was not made there. Make it by hand:
+`build.sh` runs the SDK's image tool (a closed x86-64 program, `we2_local_image_gen project_case1_blp_wlcsp.json`) and copies the result to `build/output.img` (log: `build/image_gen.log`). The tool takes the ELF's loadable sections only (`.table`, `.text`, `.rodata`, `.ARM.exidx` into ITCM, `.copy.table`, `.data`, `.zero.table` into DTCM); the NOLOAD `.dpv_sram` plan and `.bss` are not in the image. The tool rewrites four tracked files of its certificate step (`secureboot_tool/cert/ICVSBContent.crt`, `ICVSBContent_Cert.txt`, `Images.txt`, `secureboot_tool/sb_content_cert.log`) and leaves three listing files; `build.sh` puts them back. The certificate carries a time stamp, so two images of the same ELF differ in their bytes. To make the image by hand:
 
 ```
 cp firmware/we2/build/dashpal_vision.elf firmware/we2/third_party/Seeed_Grove_Vision_AI_Module_V2/we2_image_gen_local/input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP65_s.elf
@@ -55,7 +57,18 @@ cp output_case1_sec_wlcsp/output.img ../../../build/output.img
 rm -rf output_case1_sec_wlcsp input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP65_s.elf
 ```
 
-`build.sh` runs the same steps when the tool is allowed to run.
+`build.sh` runs the same steps.
+
+## L0 probe
+
+`DPV_L0_PROBE=1 firmware/we2/tools/build.sh` builds `build/output_l0.img`, the normal firmware with bring-up measurements before the pipeline starts (`app/dashpal_vision/dpv_l0_probe.c`). The default build compiles none of it. It prints on UART0 (the USB console, 921600 Bd) one `l0 ...` line per result; `tools/hw/l0_parse.py <console log> [--check]` turns them into JSON:
+
+1. Each of the four models: 20 invokes from flash (XIP), median, min and max in microseconds (`l0 model=<name> src=flash n=20 med_us=.. min_us=.. max_us=.. fail=..`). The input tensors hold whatever the load left there.
+2. The detector (194,512 B, the only model that fits SRAM2) copied to SRAM2 (0x36000000, 384 KiB), loaded and invoked 20 times, then loaded again from flash for the pipeline. It shows whether the Ethos-U55 reads a model from SRAM2 and how much faster the detector's own command stream and weights run from SRAM than from the XIP flash. It does not show the gain for the landmark model or the gaze graphs (they do not fit SRAM2), the pipeline's frame rate, the effect of the camera DMA or the CPU sharing the bus during an invoke, or the speed of SRAM0/1 (the arena). A watchdog reset during this step is marked in the AON register, and the next boot skips the step (`status=hung_last_boot`).
+3. Frame cadence over 60 frames (after 5 warm-up frames), capture re-triggered at once after each frame: the shipped register table, then VTS (0x380E/0x380F) = 0x03D8 (about 30 fps), then VTS = 0x01F8 (about 58 fps) with the AEC maximum exposure (0x3A02/03, 0x3A14/15) capped at VTS - 4 lines and the night-mode frame extension (0x3A00 bit 2) off. The seven registers are read first and written back afterwards (`l0 cam restore ok=1`).
+4. One frame with WDMA3 writing only the Y plane (HW5x5 in YUV400 mode) into SRAM2 over a 0xA5 fill: bytes written, bytes written past the plane, min, max, mean, histogram bins and a plausibility verdict. Then the normal datapath (YUV420 into the frame buffer) is installed again and the pipeline starts.
+
+The probe never configures PA0 and never writes or erases flash.
 
 ## Flash
 
@@ -63,6 +76,8 @@ Attach the board's USB-C (WSL: attach the CH343 bridge, USB ID `1a86:55d3`, with
 
 - `firmware/we2/tools/flash.sh --port /dev/ttyACM0` sends `build/output.img` and every model at its flash offset.
 - `--no-models` sends only the image; `--models-only` only the models; `--dry-run` prints the command.
+
+From Windows, `tools/hw/grove_flash.py` does the same with checks (port by USB ID and serial number, image at most 1 MiB, model hashes against `build/flash_plan.json`, dry run unless `--go`, a row in `build_orch/HARDWARE_LOG.md`).
 
 The tool asks you to press the reset button. The command it runs is the SDK's `xmodem/xmodem_send.py --port=... --baudrate=921600 --protocol=xmodem --file=output.img --model="<file> <offset> 0x00000" ...`.
 

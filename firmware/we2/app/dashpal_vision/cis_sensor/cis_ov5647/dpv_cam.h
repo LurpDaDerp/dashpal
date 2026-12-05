@@ -52,8 +52,14 @@ void dpv_cam_capture(void);
 int dpv_cam_jpeg(uint32_t src_addr, int w, int h, int q, uint8_t *out, uint32_t cap, uint32_t *len, uint32_t timeout_us,
                  uint64_t (*now_us)(void));
 
+#if defined(DPV_L0_PROBE) && DPV_L0_PROBE
+/* L0 probe builds only (dpv_l0_probe.c): one sensor register over I2C (0 on success), and the sensor datapath with WDMA3
+ * at another address, Y plane only (HW5x5 YUV400) when y_only; dpv_cam_dp_setup(0) puts the normal datapath back. */
+int dpv_cam_reg_read(uint16_t addr, uint8_t *val);
+int dpv_cam_reg_write(uint16_t addr, uint8_t val);
+int dpv_cam_dp_setup_at(uint32_t wdma3_addr, int y_only);
+#endif
 #ifdef __cplusplus
 }
 #endif
-
 #endif /* DPV_CAM_DRIVER_H */

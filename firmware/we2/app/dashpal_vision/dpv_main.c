@@ -23,6 +23,7 @@
 #include "dpv_clock.h"
 #include "dpv_config.h"
 #include "dpv_core.h"
+#include "dpv_l0_probe.h"
 #include "dpv_models.h"
 #include "dpv_models_info.h"
 #include "dpv_pipe.h"
@@ -427,6 +428,9 @@ int app_main(void)
     hx_drv_pmu_get_ctrl(PMU_pmu_wakeup_EVT1, &wake1);
     if (!((wake0 == PMU_WAKEUP_NONE) && (wake1 == PMU_WAKEUPEVENT1_NONE))) hx_lib_pm_ctrl_fromPMUtoCPU(NULL);
     xprintf("dashpal_vision %d.%d.%d\r\n", DPV_FW_MAJOR, DPV_FW_MINOR, DPV_FW_PATCH);
+#if DPV_L0_PROBE
+    dpv_l0_boot_check();   /* L0 probe build only: reads the probe's marker before reset_cause_at_boot() replaces it */
+#endif
     reset_cause = reset_cause_at_boot();
     if (reset_cause) xprintf("reset cause: %s\r\n", reset_cause == DPV_ERR_WDT_RESET ? "stall watchdog" : "reset while running");
 
@@ -481,6 +485,13 @@ int app_main(void)
         err |= bring_up_models(h_det, h_lmk, h_gaze);   /* hash, then load only what matches */
     }
     hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+#if DPV_L0_PROBE
+    /* L0 probe build only: invoke times from flash, then the detector from an SRAM2 copy (reloaded from flash after) */
+    dpv_l0_models(g_net, now_us64);
+    if (g_net[DPV_MODEL_DET].ready)
+        dpv_l0_sram_model(&g_net[DPV_MODEL_DET], DPV_XIP_BASE + DPV_MODEL_INFO[DPV_MODEL_DET].flash_off,
+                          DPV_MODEL_INFO[DPV_MODEL_DET].bytes, s_pers_det, DPV_PERSIST_DET_BYTES, now_us64);
+#endif
 
 #if DPV_FRAME_IN_ARENA
     /* a16w8 landmark crop: straight into the input tensor when the tensor does not overlap the camera frame (T1's model:
@@ -555,6 +566,12 @@ int app_main(void)
         dpv_core_set_err(&g_core, DPV_ERR_CAM_INIT);
         xprintf("camera init failed\r\n");
     }
+#if DPV_L0_PROBE
+    else {
+        dpv_l0_camera(g_frame, &g_frame_t_lo, now_us64);   /* L0 probe build only: frame cadence, WDMA3 into SRAM2 */
+    }
+    dpv_l0_end();
+#endif
     hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
     dpv_core_start(&g_core);
 
