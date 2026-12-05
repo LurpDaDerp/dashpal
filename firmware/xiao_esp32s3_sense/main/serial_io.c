@@ -24,6 +24,13 @@
 #include "freertos/task.h"
 #include "status_log.h"
 #include "storage.h"
+#include "sdkconfig.h"
+#include "dev_silent.h"
+
+#if DASHPAL_DEV_SILENT && defined(CONFIG_BT_NIMBLE_ROLE_OBSERVER) && CONFIG_BT_NIMBLE_ROLE_OBSERVER
+#define DEV_BLE_SCAN 1
+int ble_gatt_console_scan(char *js, size_t n);   /* ble_gatt.c: the diagnostic build's receive check */
+#endif
 
 static const char *TAG = "serial";
 typedef struct { serial_cmd_t cmd; } cmd_msg_t;
@@ -196,6 +203,12 @@ static void reader_task(void *arg)
                     ble_gatt_unpair_all();
                 }
                 printf("{\"ok\":\"ble unpair\",\"done\":%d,\"window_s\":%d,\"state\":\"%s\"}\n", up ? 1 : 0, up ? 120 : 0, ble_gatt_state());
+#ifdef DEV_BLE_SCAN
+            } else if (!strcmp(arg, "scan")) {   /* diagnostic build only: a 5 s passive scan, then off */
+                char js[320];
+                ble_gatt_console_scan(js, sizeof js);
+                printf("%s\n", js);
+#endif
             } else if (!strcmp(arg, "selftest")) {   /* the cryptography check */
                 char js[192];
                 ble_gatt_selftest_json(js, sizeof js);

@@ -44,6 +44,7 @@
 #include "nimble/nimble_port_freertos.h"
 #include "nvs.h"
 #include "sdkconfig.h"
+#include "dev_silent.h"
 #include "serial_io.h"
 #include "view_relay.h"
 #include "services/dis/ble_svc_dis.h"
@@ -1431,3 +1432,74 @@ void ble_gatt_status_json(char *buf, size_t cap)
         (unsigned)st.fallbacks[BLE_FB_NO_ACK]);
 #undef OUT
 }
+
+#if DASHPAL_DEV_SILENT && defined(CONFIG_BT_NIMBLE_ROLE_OBSERVER) && CONFIG_BT_NIMBLE_ROLE_OBSERVER
+/* ble_gatt_console_scan: the receive check of the development diagnostic build only (sdkconfig.dev_scan on top of
+ * sdkconfig.dev_silent; never in a product image, which has no observer role).  One passive scan of 5 s while advertising
+ * goes on, then off again: how many advertisers the radio heard, the strongest three signal levels, and the transmit
+ * power the controller is set to (read only, never changed). */
+#define SCAN_MAX 64
+static struct { uint8_t addr[6]; int8_t rssi; } s_scan[SCAN_MAX];
+static volatile int s_scan_n, s_scan_reports;
+static volatile bool s_scan_done;
+
+static int scan_cb(struct ble_gap_event *ev, void *arg)
+{
+    (void)arg;
+    if (ev->type == BLE_GAP_EVENT_DISC) {
+        s_scan_reports++;
+        const uint8_t *a = ev->disc.addr.val;
+        const int8_t r = ev->disc.rssi;
+        for (int i = 0; i < s_scan_n; ++i) {
+            if (!memcmp(s_scan[i].addr, a, 6)) {
+                if (r > s_scan[i].rssi) s_scan[i].rssi = r;
+                return 0;
+            }
+        }
+        if (s_scan_n < SCAN_MAX) {
+            memcpy(s_scan[s_scan_n].addr, a, 6);
+            s_scan[s_scan_n].rssi = r;
+            s_scan_n++;
+        }
+    } else if (ev->type == BLE_GAP_EVENT_DISC_COMPLETE) {
+        s_scan_done = true;
+    }
+    return 0;
+}
+
+int ble_gatt_console_scan(char *js, size_t n)
+{
+    const int adv_lvl = (int)esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV);
+    const int def_lvl = (int)esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_DEFAULT);
+    if (!s_synced) return snprintf(js, n, "{\"error\":\"not synced\",\"cmd\":\"ble scan\"}");
+    s_scan_n = 0;
+    s_scan_reports = 0;
+    s_scan_done = false;
+    struct ble_gap_disc_params p;
+    memset(&p, 0, sizeof p);
+    p.passive = 1;
+    p.filter_duplicates = 0;
+    p.itvl = 0x50;     /* 50 ms */
+    p.window = 0x30;   /* 30 ms */
+    const int rc = ble_gap_disc(BLE_OWN_ADDR_PUBLIC, 5000, &p, scan_cb, NULL);
+    if (rc) return snprintf(js, n, "{\"error\":\"ble_gap_disc rc %d\",\"cmd\":\"ble scan\"}", rc);
+    for (int i = 0; i < 70 && !s_scan_done; ++i) vTaskDelay(pdMS_TO_TICKS(100));
+    if (!s_scan_done) ble_gap_disc_cancel();   /* scanning never stays on */
+    int top[3] = {-128, -128, -128};
+    for (int i = 0; i < s_scan_n; ++i) {
+        int r = s_scan[i].rssi;
+        for (int k = 0; k < 3; ++k) {
+            if (r > top[k]) {
+                const int t = top[k];
+                top[k] = r;
+                r = t;
+            }
+        }
+    }
+    return snprintf(js, n,
+                    "{\"scan\":{\"s\":5,\"passive\":1,\"advertisers\":%d,\"reports\":%d,\"rssi_top3\":[%d,%d,%d],\"done\":%d,"
+                    "\"adv_active\":%d,\"tx_power_adv_dbm\":%d,\"tx_power_default_dbm\":%d}}",
+                    s_scan_n, s_scan_reports, top[0], top[1], top[2], (int)s_scan_done, (int)ble_gap_adv_active(),
+                    -24 + 3 * adv_lvl, -24 + 3 * def_lvl);
+}
+#endif
