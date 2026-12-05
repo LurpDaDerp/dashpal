@@ -5,7 +5,7 @@
   "float": "host float"
  },
  "protocol": "docs/gaze_eval/PROTOCOL.md (A0 + amendments 1, 2)",
- "git_commit": "f8ee86d9c5851ad232e4bc83583d5a3130301b45",
+ "git_commit": "624408f7f6a91b334cf67b4f2b8f22c8dae7705a",
  "lbw_K": [
   930.7004158035126,
   931.8884775474262,
@@ -238,6 +238,12 @@
    },
    "loss_decomposition_common_rows": {
     "rows": 15705,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
     "device": 7.694219462514457,
     "device_annot": 7.749936284195111,
     "quant_float": 7.663345749015859,
@@ -486,6 +492,12 @@
    },
    "loss_decomposition_common_rows": {
     "rows": 3691,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
     "device": 8.806304306300458,
     "device_annot": 8.863321408530808,
     "quant_float": 8.97818677795242,
@@ -902,6 +914,12 @@
    },
    "loss_decomposition_common_rows": {
     "rows": 16868,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
     "device": 13.820688265797886,
     "device_annot": 13.844812297987467,
     "quant_float": 9.70894739417102,
@@ -1124,11 +1142,18 @@
     }
    },
    "loss_decomposition_common_rows": {
-    "rows": 0,
-    "device": null,
-    "device_annot": null,
-    "quant_float": null,
-    "float": null
+    "rows": 160,
+    "paths": [
+     "device",
+     "float",
+     "quant_float"
+    ],
+    "device": 12.15278773070723,
+    "quant_float": 10.770827480146078,
+    "float": 10.734251125468674,
+    "delta_quantisation": 0.036576354677404055,
+    "delta_front_end": 1.3819602505611517,
+    "delta_total": 1.4185366052385557
    },
    "stage_bias_check": {
     "yaw_bias": {
@@ -1531,6 +1556,12 @@
    },
    "loss_decomposition_common_rows": {
     "rows": 3479,
+    "paths": [
+     "device",
+     "device_annot",
+     "float",
+     "quant_float"
+    ],
     "device": 27.58069166124188,
     "device_annot": 27.58069166124188,
     "quant_float": 28.593330001213637,
