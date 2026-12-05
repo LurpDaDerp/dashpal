@@ -160,7 +160,11 @@ void dpv_l0_sram_model(dpv_net_t *net, uint32_t flash_addr, uint32_t bytes, uint
 
 /* ------------------------------------------------------------------------------- landmark candidates */
 #if DPV_L0_CAND
+#if defined(DPV_L0_CAND_EXT) && DPV_L0_CAND_EXT
+#include "dpv_l0_cand_ext.h"   /* build.sh DPV_L0_CAND_HDR: a build-time copy of another candidate table */
+#else
 #include "dpv_l0_cand.h"
+#endif
 #include "dpv_models_info.h"
 #include "dpv_sha256.h"
 

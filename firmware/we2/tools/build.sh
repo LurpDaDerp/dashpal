@@ -18,6 +18,10 @@
 #                    shipped build/output.img is never overwritten.
 #   DPV_L0_CAND=1    the L0 probe build plus the landmark student candidate timing (dpv_l0_cand.h from
 #                    tools/we2/l2_candidates.py plan): implies DPV_L0_PROBE=1, products dashpal_vision_l0c.elf / output_l0c.img.
+#   DPV_L0_CAND_HDR=<path>  with DPV_L0_CAND=1: another candidate table (dpv_l0_cand.h format), copied for this build only to
+#                    app/dashpal_vision/dpv_l0_cand_ext.h (-DDPV_L0_CAND_EXT=1, removed when the build ends); the tree's
+#                    dpv_l0_cand.h is not touched. DPV_L0_CAND_PLAN=<flash plan json> checks the table against the plan and
+#                    the part files first (tools/we2/check_l0_cand.py) and stops on a mismatch.
 #   DPV_CROP_PROF=1  crop profile (track L, item 3): -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1, a "crp boot" line (cache and MPU
 #                    state) and two "crp" lines after each "tim" line; products tagged _cp.
 #   DPV_FAST_CROP=1  the fast crop (-DMPG_WARP_FILL=1): the letterbox fill, and the landmark crop with no scalar pixel (inside
@@ -95,6 +99,13 @@ if [ "${DPV_L0_CAND:-0}" = 1 ]; then
   DPV_L0_PROBE=1
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_CAND=1"
   TAG="${DPV_OUT_TAG:-_l0c}"
+  if [ -n "${DPV_L0_CAND_HDR:-}" ]; then
+    if [ -n "${DPV_L0_CAND_PLAN:-}" ]; then
+      "$ROOT/.venv/bin/python" -B "$ROOT/tools/we2/check_l0_cand.py" "$DPV_L0_CAND_HDR" "$DPV_L0_CAND_PLAN" || exit 1
+    fi
+    cp "$DPV_L0_CAND_HDR" "$ROOT/firmware/we2/app/dashpal_vision/dpv_l0_cand_ext.h"
+    DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_CAND_EXT=1"
+  fi
 fi
 if [ "${DPV_L0_PROBE:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_PROBE=1"
@@ -130,6 +141,7 @@ img_restore() {
 
 cleanup() {
   img_restore
+  rm -f "$ROOT/firmware/we2/app/dashpal_vision/dpv_l0_cand_ext.h"   # DPV_L0_CAND_HDR's build-time copy
   if [ "$KEEP" = 0 ]; then
     [ -L "$LINK" ] && rm -f "$LINK"
     rm -rf "$OBJ"
