@@ -1,0 +1,215 @@
+# Gaze evaluation protocol (A0)
+
+This file fixes how every DashPal gaze number is produced: which subjects are sealed, which are validation, what the ground
+truth is per dataset, how a dataset image becomes a device frame, which frames count as valid, how error is computed, which
+model arms exist, how one is selected and shipped, and how mounts are reported. It was committed before any model fitting of
+run-through 2; that commit is the seal. Any later change is a new version, with its reason in the commit message, and must not
+follow from a sealed score.
+
+Machine-readable copy: `tools/gaze_eval/protocol.json` (subjects, seeds, device rules, SHA-256 of `splits.json`).
+Check: `tests/test_gaze_eval_protocol.py` (JSON and `splits.json` agree, validation inside training, sealed and training
+disjoint, the validity constants still match the firmware, result files hold no sealed subject).
+
+Seed for everything in this protocol: **20261205**.
+
+## 1. Sealed subjects (copied verbatim from gaze-deploy)
+
+Source: `/home/lurpd/DevelopmentWSL2/gaze-deploy/data/splits.json`, version 1,
+SHA-256 `aed23edf67fb2c05aca0e1c156b539fa887abc0ad4f6d62c4757d5df061714ef`.
+
+| Set | Sealed (never trained on, never used for a choice) | Training pool (splits.json list) |
+|---|---|---|
+| LBW | 01 03 06 11 12 15 17 19 20 28 (10) | tune, 18 drivers |
+| MPIIFaceGaze | p01 p04 p06 p11 p14 (5) | open, 10 |
+| SJTUgaze | p01 p10 p11 p12 p16 (5); excluded: p14, and p16 camera GP2 | open, 10 |
+| MobilePoG | s14 s20 s22 s30 s31 (5) | open, 27 |
+| RGBDGaze | p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 (10) | open, 35 |
+| Gaze4HRI | subj_0045 ... subj_0055 (11) | open, 44 |
+| IVGaze | 0100 ... 0124 (25) | open, 100 (report only, not trained on: section 3) |
+| Columbia | none: development only | train 48 + tune 8 |
+
+Columbia's 48 train identities are the shipped model's own training data and are never scored. "MPIIGaze" in the brief means
+these MPIIFaceGaze images.
+
+## 2. Validation subjects
+
+Drawn from the training pool of each set; models are selected on these only.
+
+Rule (code: `tools/gaze_eval/__init__.py`, `select_validation`): n = max(2, floor(0.2 * n_pool + 0.5)); the candidate ids are
+sorted, then `numpy.random.default_rng([20261205, zlib.crc32(set_name)]).choice(ids, n, replace=False)`, sorted. Drawn with
+numpy 2.5.5. The stored lists are authoritative. The share 0.2 is a design choice: ADDENDUM_2 asks for LBW 4 of 18 and
+MPIIFaceGaze 2 of 10, which are both about 20 %, and every other set gets the same share. Columbia draws from tune only,
+because its train identities are never scored.
+
+| Set | n / pool | Validation subjects |
+|---|---|---|
+| LBW | 4 / 18 | 10 16 24 26 |
+| MPIIFaceGaze | 2 / 10 | p10 p13 |
+| SJTUgaze | 2 / 10 | p05 p13 |
+| MobilePoG | 5 / 27 | s01 s02 s04 s11 s15 |
+| RGBDGaze | 7 / 35 | p19 p20 p23 p25 p3 p32 p9 |
+| Gaze4HRI | 9 / 44 | subj_0002 subj_0013 subj_0014 subj_0021 subj_0024 subj_0026 subj_0030 subj_0035 subj_0038 |
+| IVGaze | 20 / 100 | 0011 0015 0020 0022 0025 0043 0045 0059 0060 0062 0066 0068 0069 0070 0076 0085 0087 0088 0094 0098 |
+| Columbia | 2 / 8 (tune) | 0011 0012 |
+
+"train_fit" = training pool minus validation. Fitting uses train_fit only; a final refit on the whole training pool is
+allowed once the choice is made (no further choice may follow from it).
+
+## 3. Ground truth per dataset
+
+All vectors are unit vectors in the OpenCV camera frame (+x image right, +y down, +z forward), pointing from the eyes to the
+target. Looking into the camera is −ray. Yaw = atan2(x, −z) (+ = image right), pitch = asin(−y) (+ = up). The main label is the
+physical line of sight from the midpoint between the eyes to the target, from the dataset's own 3-D annotations where they
+exist. The dataset's published convention is reported next to it, never instead of it.
+
+| Set | 3-D target? | Main label | Published convention (reported alongside) | Intrinsics | Ray (camera → eye midpoint) for conversion and the all-frames constant |
+|---|---|---|---|---|---|
+| LBW | yes (raw `Gaze_Loc_3D` in the text files; not in the cache) | unit(Gaze_Loc_3D − mean of the valid 3-D eye locations), re-parsed from `Datasets/lbw/train/*/gaze_info/<f>_gaze.txt`; an eye with 3-D z ≤ 0.2 is invalid | the cache label: unit mean of the valid per-eye unit directions (`gaze_cam` in `lbw__g2rec.npz`); per-eye origin | one pinhole, refit on tune drivers only (3.2); no distortion | unit(3-D eye midpoint) |
+| MPIIFaceGaze | yes (`x_target3d`) | unit(x_target3d − x_eye3d), eye-corner midpoint (= record `gaze_cam`) | face-centre origin, `x_gaze_fc` (2.5° apart on average) | `Camera.mat` per participant, with distortion | unit(x_eye3d) |
+| SJTUgaze | no | unit(uL + uR) of the per-eye unit vectors | per-eye vectors | fitted per camera; crop K = full K − crop offset | unit(3-D eye midpoint) |
+| MobilePoG | screen point only | unit(T − E), T = (−label_x, +label_y, 0) cm, E = PnP eye-corner midpoint (not truth) | screen point relative to the camera | one calibration per device; principal point = centre | unit(E). Raw images are not on disk: float landmarks only, no device-path number |
+| RGBDGaze | screen point only | unit(T − E), T = (−x_cm, +y_cm, 0), E = PnP eye-corner midpoint (not truth); frames mirrored and flipped before detection | screen point | `intrinsic.json` focal, principal point = image centre | unit(E) |
+| Gaze4HRI | yes (mocap) | unit(x_target_cam − x_eye_cam), mocap eye midpoint; ROS (x fwd, y left, z up) → OpenCV (−y, −z, x); NaN where the mocap gap > 40 ms | same | `camera_intrinsics.npy` per recording, distortion `x_dist` | unit(x_eye_cam) |
+| IVGaze | yes (sticker targets) | GD `gaze_cam` = unit(target − eye), eye = nose + R_head·(0, −37.9, 43.0) mm (model-based eye) | `x_gaze_official`, origin = nose of the fitted 3-D face | **none** (224 px crops, crop position unknown) | **`x_ray_annot`** only. No landmark ray (no intrinsics); the nominal lens of `gz_extract.py` must not be used |
+| Columbia | no | gaze_cam = Rn(ray)ᵀ angles_to_vec(H, V), direction only, relative to the camera → eye ray | (H, V) | approximate pinhole f = 4729 px at 1296×864, principal point = centre | landmark ray (33/263 midpoint) |
+
+### 3.1 IVGaze
+
+Labels stay **y-down as published**; they are never flipped. Settled from geometry and documentation, not from scores: the labels
+share one frame with the dataset's own head pose; in y-down the dataset head pitch per zone (+14 to +20°) has the same sign as
+MediaPipe's image head pitch (+19 to +25°); within the windshield grid labels move −6.5 to −6.9° per row going down (r −0.98).
+The vertical target layout is internally inconsistent (mirror at −226 mm, wheel −122, handbrake −8, windshields +252/+261 in
+y-down; no single sign makes every zone physical), so **IVGaze pitch is flagged unreliable**: yaw and 3-D error are reported,
+the pitch cell is reported only. Evidence: `build_orch/research/harness.md` section 3 and G2 `outputs/impl/ivgaze/`. IVGaze is
+not trained on.
+
+### 3.2 LBW camera matrix (refit on tune drivers only)
+
+Today's K (fx 930.7, fy 931.8, cx 399.0, cy 411.3) was fitted on all 28 drivers, sealed included. Procedure for the refit (no
+free parameter): read every `gaze_info/<f>_gaze.txt` of the sessions `Subject<NN>_<k>_data` whose NN is one of the 18 tune
+drivers (all labelled frames, not a stride); keep each eye whose `<Eye>_3D_Eye_Loc` has z > 0.2 and whose `<Eye>_2D_Eye_Loc` is
+present; fit u = fx·X/Z + cx and v = fy·Y/Z + cy by ordinary least squares, one axis at a time (exactly
+`gaze-2/eval/prepare_lbw.py` `fit_intrinsics`). Record fx, fy, cx, cy, the RMS reprojection error and the number of eyes, in the
+harness output. The refit K replaces the all-driver K everywhere (landmark ray, device-path similarity).
+
+## 4. Device-path simulation (fixed by dashpal-impl; copied exactly)
+
+- Frame 640×480 I420, BT.601 full range.
+- Device lens = the firmware default pinhole fx = fy = 665.71 px, principal point (320, 240) in mpgraph pixel convention (pixel i
+  centre at i + 0.5), k1 = k2 = 0.
+- The dataset image is first undistorted with its own distortion (if any), then mapped by ONE similarity (uniform scale
+  s = 665.71 / f_dataset with f_dataset = mean(fx, fy), plus a translation that maps the dataset principal point onto the device
+  principal point) so the device's own lens is the true camera and face size follows the row's real depth.
+- If the face (1.5× the landmark box) would leave the 640×480 frame, apply the minimal extra translation that brings it in and
+  send the shifted principal point with SET_LENS (record the shift).
+- Uncovered areas padded with BORDER_REPLICATE; never stretch axes differently.
+- Orientation locked k = 0, roll-correct off; tracker reset per still; each still fed 3 times (up to 8 if no face yet) at
+  66.7 ms, last FRAME kept; gaze rate forced every frame; seed 20261205.
+- Datasets without intrinsics (IVGaze crops): device face size from the annotated depth with outer-eye-corner distance 90 mm, and
+  the device's g_ray converted with x_ray_annot.
+- Focal sweep ±10 % and ±20 % reported as sensitivity only, never chosen from.
+
+Clarifications that add no freedom: the landmark box for the face-in-frame check comes from the float-MediaPipe cache of the
+same row; if that cache found no face, the box is a square of 3 × (665.71 · 90 mm / Z) px centred on the projected annotated eye
+midpoint, and a set with neither gets no shift. For IVGaze, s = (665.71 · 90 / Z) / d, with Z the depth of the `x_ray_annot`
+eye point in mm and d the float-cache outer-corner distance (landmarks 33, 263) in crop pixels (rows without a float face use
+their subject's median s), and the crop centre is mapped onto (320, 240). Undistortion keeps the dataset K as the new camera
+matrix.
+
+## 5. Validity (frozen as in `firmware/we2/app/dashpal_vision/dpv_gaze.c`)
+
+A frame has a valid gaze only if a face was tracked, the camera → face ray exists, and rules a-d hold (`dpv_gaze.h`,
+`gaze_runner.c`):
+
+- **a** (`dpv_gz_landmarks_ok`): "every used landmark finite, s >= 10 px, w_R >= 1 px, w_L >= 1 px": the 98 token landmarks
+  (they include the four eye corners) finite; outer eye-corner distance |p33 − p263| ≥ 10.0 px (`DPV_GZ_S_MIN_PX`, virtual
+  upright pixels); eye widths |p33 − p133| and |p263 − p362| ≥ 1.0 px (`DPV_GZ_W_MIN_PX`).
+- **b** (`dpv_gz_inputs_in_range`): "all 392 values finite and |value| <= DPV_GZ_FEATURE_LIMIT" (8.0).
+- **c** (`dpv_gz_rot6d`): all six graph-A outputs finite, |a1| ≥ 1e-6 and |a2 − (b1·a2) b1| ≥ 1e-6 (`DPV_GZ_VEC_MIN`).
+- **d** (`dpv_gz_post`): e3 finite, |e3| ≥ 1e-6 and |R e| ≥ 1e-6.
+- Also invalid: no face or landmarks, no ray (`MPG_M_RAY` unset) or a non-finite gaze_cam (`DPV_GZ_NO_RAY`), stage off, Invoke
+  failure. With the rate forced to every frame, `DPV_GZ_SKIPPED` cannot occur.
+
+Reported: the valid share (valid frames / labelled frames), the error over valid frames, and a second error over **all**
+labelled frames, in which an invalid frame predicts the constant "looking at the camera": g = −r, with r the unit camera →
+eye-midpoint ray from the dataset's annotation (LBW, MPIIFaceGaze, SJTUgaze, Gaze4HRI: unit(3-D eye midpoint); IVGaze:
+`x_ray_annot`; MobilePoG, RGBDGaze: unit(PnP eye)). A set with no 3-D eye (Columbia) uses the float-cache landmark ray if that
+cache found a face, else r = (0, 0, 1), g = (0, 0, −1).
+
+## 6. Metric (A1) and audits (A3, A6)
+
+- Per frame: the angle between the predicted and ground-truth unit vectors in the camera frame, atan2(|a × b|, a · b), degrees.
+- Per set: **mean over subjects (headline)**, mean over frames, median, p90, and a 95 % bootstrap interval over subjects
+  (10,000 resamples of subjects with replacement, seed 20261205, statistic = mean of subject means, percentile 2.5/97.5).
+- Absolute error only. No offset or median removal, no per-subject calibration, no gain fit, no convention chosen afterwards. The
+  product's online road-centre learning may be a separate line, never the headline.
+- Signed yaw and pitch bias (prediction − truth, camera frame) of the gaze; of the head rotation against ground-truth head pose
+  where a set has it (SJTUgaze `x_head_R_annot`, Gaze4HRI mocap, MPIIFaceGaze noisy PnP, IVGaze dataset fit, BIWI); and of the
+  eye-in-head direction. LBW has no head truth: the head/eye split is not measurable there and the report says so.
+- Stage swaps: the error with each stage replaced by its reference: device landmarks → float MediaPipe landmarks; model head
+  rotation → ground-truth head (where present) or the float MediaPipe matrix; device ray → annotated ray. A headline is invalid if
+  stage biases larger than 2° cancel each other; the report says so if that happens.
+- Next to every LBW headline: pitch gain (OLS slope of predicted on true pitch), pitch correlation (Pearson r), and the score with
+  the predicted pitch replaced by the training mean pitch. If that last score is about the headline, the model is not reading
+  pitch and the report says so.
+- Number labels: "host device-path", "host float", "estimate". Nothing here is "on device".
+
+## 7. Model arms, selection rule (A3) and ship rule (A8)
+
+Arms, each one model scored on every set (no per-dataset models), trained on pooled real rows of train_fit subjects (device and
+float features mixed about 70/30, head-pose rotation noise about 3°, focal jitter):
+
+- (a) the shipped two-stream model (control_s0) fine-tuned, 30-50 % synthetic views kept (GD `gen/eyeresp.py`); no firmware
+  change;
+- (b) a fully-connected model with the geometric head rotation as an input;
+- (c) a fully-connected model predicting the eye-in-head direction e, output g = R e with R the device's own mesh-fit rotation;
+- (d) hybrid: the best landmark arm plus two grey 36×60 eye patches from the device frame, patch dropout, about 1 M parameters,
+  Ethos-U55 operators only;
+- reference: the shipped model as is.
+
+**Selection rule (verbatim, ADDENDUM_2 A3):** "Select on the validation mean, under this guard fixed in A0: SJTUgaze
+leave-one-camera-out and leave-one-dataset-out must be no worse than the shipped model by more than 0.3 deg."
+Operational definitions: validation mean = equal-weight mean of the host device-path subject-mean error on LBW validation and
+MPIIFaceGaze validation. LOCO: for each SJTUgaze camera GP1-GP4, train without any SJTUgaze row of that camera and score that
+camera's rows of the SJTUgaze training-pool subjects; aggregate = mean over the 4 folds. LODO: for each set in `splits.json`
+`lodo_sets` (mpiifacegaze, mobilepog, sjtugaze, gaze4hri, rgbdgaze), train without that set and score its training-pool
+subjects; aggregate = mean over the folds. Guard: arm aggregate ≤ shipped aggregate + 0.3°, separately for LOCO and LODO, with
+the shipped model on the same path and rows. All arms are reported, not only the winner.
+
+**Ship rule (verbatim, ADDENDUM_2 A8):** "ship the landmark-only model if its device-path validation error is at most 6.3 deg on
+both LBW and MPIIFaceGaze validation and it passes the mount guard; otherwise ship the hybrid if it meets the same test;
+otherwise ship the better of the two and report the miss." The decision uses validation subjects only. 6.3° is the orchestrator's
+design choice: 0.2° of margin under the user's 6.5° target for validation-to-sealed generalisation.
+
+## 8. Mount cells (A5)
+
+- Camera direction seen from the head, **true degrees**: c = head_R_truthᵀ(−ray); yaw + towards the subject's left, pitch + above
+  the head's forward axis. Head truth from Columbia nominal P, SJTUgaze `x_head_R_annot`, Gaze4HRI mocap, MPIIFaceGaze
+  `x_head_R_annot` (noisy), IVGaze `x_head_R_annot`. Bin edges: yaw −30, −10, 10, 30; pitch −20, −10, 10, 20.
+- LBW, RGBDGaze and MobilePoG have no head truth: one cell each, placed by the MediaPipe matrix and flagged "MediaPipe degrees",
+  never merged into a true-degree bin.
+- Second axis, gaze eccentricity: angle between the label gaze and the true head forward axis (without head truth: the label
+  against the spherical median of the labels of the same unit); edges 10, 20, 30°.
+- Face size per cell: device-scale outer-corner distance (665.71 · 90 mm / Z), nominal 45, 65, 90 px, edges 55 and 77.5 px.
+- A cell covers only the p5-p95 range of its data.
+- Classes: **meets** (upper 95 % t-interval bound on subject means ≤ 6.5 and valid share ≥ 0.9), **meets-uncertain** (mean ≤ 6.5,
+  upper bound > 6.5), **misses** (mean > 6.5; a measured miss is never "unverified"), **unverified** (no ground truth in the
+  cell), **cannot-monitor** (valid share < 0.9, whatever the error). 6.5 is the user's target; 0.9 is a design choice (below it the
+  device misses too many frames to monitor; mounts-eval design 3).
+- Intervals: t-intervals on subject means. A cell with fewer than 4 sealed subjects is "indicative".
+- Extra lines: SJTUgaze GP4, MobilePoG low pitch, IVGaze by accessory (mask, sunglasses). Label-free checks: cross-camera
+  consistency on ava256 and SJTUgaze four-camera instants; exact transforms (quarter turns, mirror, off-axis aim 10/20/25°) within
+  0.3° of upright with the correct k locked in 99 % of sequences. 100-Driver: sign, separability and face-found share only.
+- No pooled number without the worst cell, the worst-minus-best gap and the equal-weight cell mean beside it.
+
+## 9. Sealed scorings: 2 allowed in total
+
+1. the baseline (shipped model, host device path) once;
+2. the final fast configuration (brief L3) once.
+
+The model that was not chosen may be scored in the same run as a reference line; no decision may follow from it. Each scoring
+appends one row here **before** its numbers are used.
+
+| # | Date | Commit of the scored configuration | What was scored | Sets | Evidence file | By |
+|---|---|---|---|---|---|---|
+| | | | | | | |
