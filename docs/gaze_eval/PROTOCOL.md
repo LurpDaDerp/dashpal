@@ -370,3 +370,37 @@ vision board's console; the board runs its own reset / orientation / lens / trac
 **14.3 Wording.** Until the per-stage comparison shows where the board and the twin part, reports call the host path a
 twin, not bit-exact: on 200 injected MPIIFaceGaze validation stills the board and the twin differed by 1.98 deg mean per
 frame (landmarks 2.03 px mean) while their errors against truth differed by 0.19 deg (9.01 against 8.82).
+
+## 15. Amendment 6 (orchestrator; the final landmark arm is fitted and qualified on device-path features; committed before any device-path fit or cache build)
+
+Section 14 holds amendment 5 in full, so amendment 6 is its own section.
+
+**15.1 Why.** Selection on float features picked a model that fails on device landmarks: ridge V6 (lambda 1e-7 chosen by
+float inner CV) scores 12.73 deg on the four cached LBW validation drivers on the device path against 7.83 deg on the
+host-float features of the same frames (`tools/models/gaze/results/a3/v6_device.json`). The near-unregularised weights
+(|W| about 20) fit the float landmark geometry and break on the device landmarks' small differences; at lambda 1e-1 the
+device error is within 0.1-0.7 deg of float (`build_orch/scratch/arms/v6_lambda_device.py`). It was caught on the device
+path before shipping; the fix is to fit on device features. The device-path figures are the ones that count.
+
+**15.2 Fit.** The final landmark arm (V8) is the V7 recipe (V6 features and augmentation) fitted on device-path features mixed
+with float features: in each set that has an image adapter (LBW, MPIIFaceGaze, SJTUgaze, Columbia), 70 % of that set's
+weight comes from its device-path rows and 30 % from its float rows; the set weights stay as before (proportional to sqrt(n)).
+Sets without an adapter (MobilePoG, Gaze4HRI, RGBDGaze) have no device path and stay float-only in the mix; every table says so.
+The same augmentation as V7 is applied to both kinds of rows. Lambda is chosen by inner subject-grouped CV (3 groups) scored
+on device-path rows only, grid 1e-8 .. 1 (decades) plus 0.
+
+**15.3 Qualify.** Section 11's qualify test (<= 6.3 deg on LBW and MPIIFaceGaze) is read on device-path CV, as PROTOCOL always
+defined it; LOCO (SJTUgaze cameras) and LODO guards are read on device-path rows where they exist. Float CV stays as a
+reference column.
+
+**15.4 Device-path training caches.** A fixed subsample of the non-sealed training pool of LBW, MPIIFaceGaze, SJTUgaze and
+Columbia, built with the shipped front end (`tools/gaze_eval/devpath.py`, variant `shipped`) by `tools/gaze_eval/arms/devcache.py`:
+- Rows: per subject, in the adapter's row order, every k-th row from a seeded offset:
+  `offset = numpy.random.default_rng([20261205, zlib.crc32(set_name), zlib.crc32(subject)]).integers(k)`,
+  rows `offset, offset + k, ...`.
+- k = 5 for LBW, MPIIFaceGaze and SJTUgaze (at least about 300 rows per subject); k = 1 for Columbia (about 105 rows per
+  subject, fewer than a few hundred even in full).
+- Validation subjects already cached in full are subsampled from their caches with the same rule.
+- Size: about 36,400 new frames at 0.52-0.56 CPU-s per frame (measured, `build_orch/scratch/arms/devpath_timing.log`), about
+  5.4 CPU-hours; run with `nice -n 19` and at most 8 processes so the student's data loader is not starved.
+- If a student later passes its gates, the same subsample is rebuilt for its landmarks and V8 is refitted; nothing else changes.

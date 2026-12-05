@@ -1218,6 +1218,39 @@
    },
    "rate_measured": "200 stills / ~28 min (hex, 921600 Bd)",
    "wording": "host path is a twin, not bit-exact, until the per-stage comparison"
+  },
+  {
+   "id": 6,
+   "doc_section": "15",
+   "subject": "final landmark arm fitted and qualified on device-path features",
+   "why": "float-selected ridge V6 (lambda 1e-7): LBW 12.73 deg device path vs 7.83 float on the same frames (results/a3/v6_device.json)",
+   "fit": {
+    "arm": "V8 = V7 recipe",
+    "mix": "per adapter set: 70 % device-path rows, 30 % float rows of the set's weight; set weights sqrt(n)",
+    "float_only_sets": [
+     "mobilepog",
+     "gaze4hri",
+     "rgbdgaze"
+    ],
+    "augmentation": "as V7 on both kinds of rows",
+    "lambda": "inner subject-grouped CV (3 groups) scored on device-path rows only; grid 0 and 1e-8..1 decades"
+   },
+   "qualify": "section 11 read on device-path CV (LBW, MPIIFaceGaze <= 6.3); LOCO / LODO guards on device-path rows where they exist; float CV reference column",
+   "caches": {
+    "tool": "tools/gaze_eval/arms/devcache.py",
+    "front_end": "devpath variant shipped",
+    "sets": {
+     "lbw": 5,
+     "mpiifacegaze": 5,
+     "sjtugaze": 5,
+     "columbia": 1
+    },
+    "rows": "per subject, adapter row order, offset + k*i, offset = numpy default_rng([20261205, crc32(set), crc32(subject)]).integers(k)",
+    "validation_subjects": "subsampled from their existing full caches with the same rule",
+    "size": "~36,400 new frames, ~5.4 CPU-h at 0.52-0.56 CPU-s/frame (measured)",
+    "run": "nice -n 19, <= 8 processes"
+   },
+   "student_rule": "a student that passes its gates: same subsample rebuilt for its landmarks, V8 refitted, nothing else changes"
   }
  ]
 }
