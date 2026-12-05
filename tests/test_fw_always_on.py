@@ -203,9 +203,12 @@ class SourceChecks(unittest.TestCase):
         self.assertIn("const bool crit = alerts_sound_is_critical((sound_t)cont.sound);", task)
         self.assertRegex(task, r"if \(s_muted \|\| gated\) beep = 0;")
         self.assertRegex(task, r"if \(cont\.sound != SOUND_NONE && \(!gated \|\| crit\)\) \{\s*once\.sound = SOUND_NONE;")
-        self.assertEqual(task.count("xQueueReceive(s_once_q"), 1)
-        self.assertLess(task.index("(!gated || crit)"), task.index("xQueueReceive(s_once_q"))
-        self.assertIn("if (alerts_sound_is_critical(want)) xQueueReset(s_once_q);", task)
+        # two readers of the one-shot queue: the critical sound's flush (each dropped one-shot logged, sound_log.h) and
+        # the player, which reads it only after the gate check
+        self.assertEqual(task.count("xQueueReceive(s_once_q"), 2)
+        self.assertRegex(task, r"if \(alerts_sound_is_critical\(want\)\) \{\s*once_req_t r;\s*while \(xQueueReceive\(s_once_q, &r, 0\) == pdTRUE\)")
+        self.assertLess(task.index("(!gated || crit)"), task.rindex("xQueueReceive(s_once_q"))
+        self.assertLess(task.index("xQueueReceive(s_once_q"), task.index("(!gated || crit)"))
 
     def test_deep_sleep_only_on_the_sleep_command(self):
         sources = [p for p in (ROOT / "firmware").rglob("*") if p.suffix in (".c", ".cpp", ".h")

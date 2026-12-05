@@ -1,0 +1,11 @@
+menu "DashPal"
+    config DASHPAL_DEV_SILENT
+        bool "Development build: the buzzer pin is never configured or driven"
+        default n
+        help
+            A build for development on the bench. The buzzer GPIO (device.buzzer_gpio) is never configured, no
+            LEDC channel is attached to it, no pad hold is set on it and nothing drives it, whatever config.json
+            or the console asks. The engine, Bluetooth and the logs run exactly as in a normal build; every sound
+            is logged ("sound:" lines) with outcome=dev-silent. Build it with
+            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev_silent" in a fresh build folder.
+endmenu

@@ -107,6 +107,7 @@ static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t lev
      * booting) never sounds it on the buzzer */
     if (cont == SOUND_NO_FACE && !route) cont = SOUND_NONE;
     if (cont == SOUND_NONE) alerts_set_continuous(SOUND_NONE);   /* before the gate can open */
+    alerts_route_begin();   /* the sound log: the one-shots not played here are held for the phone */
     int gate;
     if (route) {
         gate = ble_gatt_on_sound(cont == SOUND_NONE ? 0 : phone, tier, level, bo, n);   /* plays (or holds) the one-shots */
@@ -120,6 +121,7 @@ static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t lev
         for (int i = 0; i < n; ++i) alerts_play_once(once[i]);
         if (cont == SOUND_NO_FACE) cont = SOUND_NONE;
     }
+    alerts_route_end(once, n);
     alerts_set_continuous(cont);
 }
 
@@ -280,14 +282,14 @@ static void handle_commands(double t)
             app_engine_stats_t es;
             app_engine_get_stats(&es);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
-                   "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,\"buzzer_gpio\":%d,\"buzzer_drive\":\"%s\",\"muted\":%d,"
+                   "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,\"buzzer_gpio\":%d,\"buzzer_drive\":\"%s\",\"dev_silent\":%d,\"muted\":%d,"
                    "\"temp_xiao\":%.1f,\"temp_we2\":%d,\"we2_frames\":%" PRIu32 ",\"engine_queue_dropped\":%" PRIu32 ",\"engine\":\"%s\","
                    "\"engine_frames\":%" PRIu32 ",\"engine_dropped\":%" PRIu32 ",\"engine_overflows\":%" PRIu32 ",\"engine_events_lost\":%" PRIu32 ","
                    "\"engine_state_bytes\":%" PRIu32 ",\"reset\":\"%s\",\"wake\":\"%s\",\"ble\":{%s}}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
-                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), alerts_buzzer_drive(), s_muted ? 1 : 0,
-                   power_temperature_c(), we2_temp_c(&st), st.n.frames, app_link_frames_dropped(), app_engine_name(), es.frames,
+                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), alerts_buzzer_drive(), alerts_dev_silent() ? 1 : 0,
+                   s_muted ? 1 : 0, power_temperature_c(), we2_temp_c(&st), st.n.frames, app_link_frames_dropped(), app_engine_name(), es.frames,
                    es.engine_dropped, es.overflows, es.engine_events_lost + es.events_truncated, es.state_bytes, power_reset_reason_str(),
                    power_wakeup_cause_str(), ble);
             break;
@@ -460,6 +462,7 @@ static void engine_task(void *arg)
         const double now = now_s();
         app_link_service();   /* the link task's NVS write of a locked mount orientation */
         handle_commands(now);
+        alerts_log_drain();   /* the sound log lines (sound_log.h), formatted here: never in the 100 Hz alerts task */
         we2_link_status_t st;
         app_link_status(&st);
         app_engine_ctx_t ctx;
@@ -535,6 +538,7 @@ extern "C" void app_main(void)
     alert_sounds_init(&s_alert_sounds, dev->alert_sounds, s_settings.engine.alerts.calib_done_beep != 0.0);
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0, dev->buzzer_type) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
+    if (alerts_dev_silent()) ESP_LOGW(TAG, "DEV-SILENT build active: the buzzer is never driven (sounds are logged only)");
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");
     ble_live_init(&s_live);
 

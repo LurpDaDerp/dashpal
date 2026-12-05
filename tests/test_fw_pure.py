@@ -592,7 +592,11 @@ class FwPure(unittest.TestCase):
     def test_passive_buzzer_is_the_default(self):
         """One firmware: the passive buzzer's LEDC tones are always built in and device.buzzer_type defaults to passive."""
         fw = ROOT / "firmware/xiao_esp32s3_sense"
-        self.assertFalse((fw / "main/Kconfig.projbuild").exists())
+        # the only project option is the development build without the buzzer (DASHPAL_DEV_SILENT, default off)
+        kconfig = (fw / "main/Kconfig.projbuild").read_text()
+        self.assertEqual(re.findall(r"^\s*config\s+(\w+)", kconfig, flags=re.M), ["DASHPAL_DEV_SILENT"])
+        self.assertRegex(kconfig, r"config DASHPAL_DEV_SILENT\s+bool [^\n]*\n\s+default n")
+        self.assertNotIn("DASHPAL_DEV_SILENT", (fw / "sdkconfig.defaults").read_text())
         self.assertFalse((fw / "sdkconfig.buzzer_passive").exists())
         self.assertNotIn("DMS_BUZZER", (fw / "sdkconfig.defaults").read_text())
         alerts = (fw / "main/alerts.c").read_text()

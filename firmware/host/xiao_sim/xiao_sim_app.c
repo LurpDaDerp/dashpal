@@ -5,7 +5,7 @@
  *   app_link.h   the link task: the real we2_link.c, fed by the simulation's WE2 lines; FRAMEs queue for the engine task
  *   the engine task (main.cpp engine_task, unchanged) on a host thread, run in lockstep with the simulation clock:
  *                app_link_take_frame hands it a queued FRAME at once, or blocks until the clock passes its wait
- *   alerts.h     the buzzer, LED and button: BZ / BZ1 / LED lines, the button from BTN lines
+ *   alerts.h     the buzzer, LED and button: BZ / BZ1 / LED lines, the sound log (SND lines), the button from BTN lines
  *   serial_io.h  console commands from CMD lines; events printed to stderr
  *   power.h, status_log.h, storage.h, nvs: stubs (storage: the in-memory stand-in of firmware/host/trip_log_host.c)
  * With --trace every engine call prints one ENG line (its inputs and outputs) so a test can run dms on exactly the
@@ -20,6 +20,9 @@
 
 #include "alerts.h"
 #include "app_engine.h"
+#include "buzzer_tones.h"
+#include "dev_silent.h"
+#include "sound_log.h"
 #include "app_link.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
@@ -249,32 +252,126 @@ int __wrap_app_engine_tag_last_alert(double t_s)
 }
 
 /* ------------------------------------------------------------------ alerts.h: the buzzer, the LED, the button
- * (alerts_sound_is_continuous / _critical are buzzer_pattern.c's, linked as they are) */
+ * (alerts_sound_is_continuous / _critical are buzzer_pattern.c's, linked as they are)
+ *
+ * BZ <sound> / BZ1 <sound> / BZGATE <0|1>: the requests as they reach the buzzer (unchanged lines), and the sound log as
+ * the board prints it (sound_log.h), prefixed "SND ": START / STOP / OUTCOME / DROP with the sound's name, its tones,
+ * what asked for it and its outcome (played, muted, gated-to-phone, dev-silent).  The host has no 100 Hz player: a
+ * one-shot's STOP follows its START at once with after_ms = one pass (buzzer_tone_ms), a continuous sound stops when
+ * the next request replaces it, and the one-shot queue / cut rules of alerts.c are not modelled (a one-shot asked for
+ * during a critical sound is logged as dropped, as there). */
 static sound_t s_cont = SOUND_NONE;
 static led_mode_t s_led = LED_MODE_COUNT;
 static int s_muted_buz;
+static int s_gate_buz;
+static uint8_t s_cont_out, s_cont_trig;
+static int64_t s_cont_t0;
+static int s_route_on, s_route_n;
+static sound_t s_route_played[8];
 static button_event_t s_btn[16];
 static int s_btn_n;
 
+static void snd_line(uint8_t ev, uint8_t pl, int s, uint8_t trig, uint8_t out, uint8_t why, uint32_t dur_ms)
+{
+    const sound_log_rec_t r = {ev, pl, (uint8_t)s, trig, out, 0, why, 1, dur_ms};
+    char b[SOUND_LOG_LINE_MAX];
+    sound_log_format(b, sizeof b, &r);
+    printf("SND %s\n", b);
+}
+static uint8_t snd_out(int exempt, int gated) { return (uint8_t)sound_log_outcome(DASHPAL_DEV_SILENT, 1, s_muted_buz, exempt, gated); }
+static uint8_t snd_engine_trig(sound_t s) { return (s == SOUND_READY || s == SOUND_SYSTEM) ? SND_TRIG_CALIB : SND_TRIG_ENGINE; }
+static void snd_cont_check(void)   /* a mute or gate change mid-sound */
+{
+    if (s_cont == SOUND_NONE) return;
+    const uint8_t o = snd_out(0, s_gate_buz);
+    if (o != s_cont_out) { s_cont_out = o; snd_line(SND_EV_OUTCOME, SND_PL_CONT, s_cont, s_cont_trig, o, 0, 0); }
+}
+static void snd_pass(uint8_t pl, sound_t s, uint8_t trig, int exempt)
+{
+    const uint8_t o = snd_out(exempt, 0);
+    snd_line(SND_EV_START, pl, s, trig, o, 0, 0);
+    snd_line(SND_EV_STOP, pl, s, trig, o, SND_WHY_DONE, buzzer_tone_ms(s));
+}
+
 int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type) { (void)buzzer_gpio; (void)buzzer_active_low; (void)buzzer_type; return 0; }
 int alerts_buzzer_gpio(void) { return 1; }
-const char *alerts_buzzer_drive(void) { return "host"; }
+const char *alerts_buzzer_drive(void) { return DASHPAL_DEV_SILENT ? "dev-silent" : "host"; }
+bool alerts_dev_silent(void) { return DASHPAL_DEV_SILENT != 0; }
 void alerts_set_typed(bool typed) { (void)typed; }
 bool alerts_typed(void) { return true; }
 void alerts_set_continuous(sound_t s)
 {
     if (s == s_cont) return;
-    s_cont = s;
     printf("BZ %d\n", (int)s);   /* the buzzer's continuous request (before the Bluetooth gate) */
+    const int64_t now = xsim_now_us();
+    if (s_cont != SOUND_NONE)
+        snd_line(SND_EV_STOP, SND_PL_CONT, s_cont, s_cont_trig, s_cont_out, s == SOUND_NONE ? SND_WHY_STOPPED : SND_WHY_REPLACED,
+                 (uint32_t)((now - s_cont_t0) / 1000));
+    s_cont = s;
+    if (s != SOUND_NONE) {
+        s_cont_trig = SND_TRIG_ENGINE;
+        s_cont_out = snd_out(0, s_gate_buz);
+        s_cont_t0 = now;
+        snd_line(SND_EV_START, SND_PL_CONT, s, s_cont_trig, s_cont_out, 0, 0);
+    }
 }
-void alerts_play_once(sound_t s) { printf("BZ1 %d\n", (int)s); }
+static void snd_once(sound_t s, uint8_t trig)
+{
+    printf("BZ1 %d\n", (int)s);
+    if (s == SOUND_NONE || (unsigned)s >= SOUND_COUNT || alerts_sound_is_continuous(s)) return;
+    if (alerts_sound_is_critical(s_cont)) { snd_line(SND_EV_DROP, SND_PL_ONCE, s, trig, 0, SND_WHY_CRITICAL_PLAYING, 0); return; }
+    if (s == SOUND_TEST) s = SOUND_TEST_TYPES;   /* alerts_typed() */
+    snd_pass(SND_PL_ONCE, s, trig, s == SOUND_TEST_TYPES);
+}
+void alerts_play_once_t(sound_t s, sound_trig_t trig) { snd_once(s, (uint8_t)trig); }
+void alerts_play_once(sound_t s)
+{
+    uint8_t trig;
+    if (s_route_on) {
+        trig = snd_engine_trig(s);
+        if (s_route_n < 8) s_route_played[s_route_n++] = s;
+    } else {
+        trig = s == SOUND_BOOT ? SND_TRIG_BOOT : s == SOUND_TAG_ACK ? SND_TRIG_BUTTON
+             : (s == SOUND_TEST || s == SOUND_TEST_TYPES) ? SND_TRIG_CONSOLE_BEEP : SND_TRIG_BLE_FALLBACK;
+    }
+    snd_once(s, trig);
+}
 void alerts_play(sound_t s) { alerts_play_once(s); }
+void alerts_route_begin(void) { s_route_on = 1; s_route_n = 0; }
+void alerts_route_end(const sound_t *once, int n_once)
+{
+    s_route_on = 0;
+    for (int i = 0; i < n_once; ++i) {
+        const sound_t s = once[i];
+        if (s == SOUND_NONE || (unsigned)s >= SOUND_COUNT) continue;
+        int k = 0;
+        while (k < s_route_n && s_route_played[k] != s) ++k;
+        if (k < s_route_n) { s_route_played[k] = SOUND_NONE; continue; }
+        snd_line(SND_EV_START, SND_PL_ONCE, s, snd_engine_trig(s), SND_OUT_GATED, 0, 0);
+        snd_line(SND_EV_STOP, SND_PL_ONCE, s, snd_engine_trig(s), SND_OUT_GATED, SND_WHY_HELD, 0);
+    }
+}
+void alerts_log_drain(void) {}
 sound_t alerts_continuous(void) { return s_cont; }
-void alerts_set_muted(bool muted) { s_muted_buz = muted; }
+void alerts_set_muted(bool muted) { s_muted_buz = muted; snd_cont_check(); }
 bool alerts_muted(void) { return s_muted_buz; }
-void alerts_set_cont_gate(bool gated) { printf("BZGATE %d\n", gated ? 1 : 0); }
+void alerts_set_cont_gate(bool gated) { printf("BZGATE %d\n", gated ? 1 : 0); s_gate_buz = gated; snd_cont_check(); }
 bool alerts_cont_gated(void) { return false; }
-void alerts_play_system(sound_t s) { printf("BZ1 %d\n", (int)s); }
+void alerts_play_system_t(sound_t s, sound_trig_t trig)
+{
+    printf("BZ1 %d\n", (int)s);
+    if (s == SOUND_NONE || (unsigned)s >= SOUND_COUNT) return;
+    if (s == SOUND_IDENTIFY && alerts_sound_is_critical(s_cont)) {
+        snd_line(SND_EV_DROP, SND_PL_SYS, s, (uint8_t)trig, 0, SND_WHY_IDENTIFY_CRITICAL, 0);
+        return;
+    }
+    snd_pass(SND_PL_SYS, s, (uint8_t)trig, 1);
+}
+void alerts_play_system(sound_t s)
+{
+    alerts_play_system_t(s, s == SOUND_IDENTIFY ? SND_TRIG_BLE_IDENTIFY : s == SOUND_PAIRED ? SND_TRIG_BLE_PAIRED
+                            : s == SOUND_VIEW ? SND_TRIG_BLE_VIEW : SND_TRIG_BLE_TEST);
+}
 void alerts_set_led(led_mode_t mode)
 {
     if (mode == s_led) return;

@@ -127,6 +127,37 @@ void alerts_set_wipe_hook(void (*hook)(void));
  * off, and hold both pins in that state through deep sleep. */
 void alerts_prepare_sleep(void);
 
+/* ---- the sound log (sound_log.h) and the development build ----------------------------------------------------------
+ * What asked for a sound (the "trig=" of a log line). The plain
+ * alerts_play_once / alerts_play_system above are the Bluetooth link's (ble_gatt.c): their trigger follows from the
+ * context (alerts_route_begin) or the sound. */
+typedef enum {
+    SND_TRIG_UNKNOWN = 0,
+    SND_TRIG_ENGINE,             /* the engine's alert sound (continuous, or a tier-1 one-shot) */
+    SND_TRIG_CALIB,              /* the engine's calibration-done beep (alerts.calib_done_beep) */
+    SND_TRIG_BLE_FALLBACK,       /* a one-shot the Bluetooth link held for the phone, now on the buzzer (fallback) */
+    SND_TRIG_BOOT,               /* monitoring started */
+    SND_TRIG_BUTTON,             /* the BOOT button press acknowledgement */
+    SND_TRIG_CONSOLE_BEEP,       /* console "beep" */
+    SND_TRIG_CONSOLE_BLE_PAIR,   /* console "ble pair" */
+    SND_TRIG_CONSOLE_BLE_UNPAIR, /* console "ble unpair" */
+    SND_TRIG_BLE_IDENTIFY,       /* a paired phone's IDENTIFY command */
+    SND_TRIG_BLE_PAIRED,         /* a phone has paired */
+    SND_TRIG_BLE_VIEW,           /* a paired phone opened the camera view (re-aim) */
+    SND_TRIG_BLE_TEST,           /* a phone's TEST_SOUND command */
+    SND_TRIG_COUNT
+} sound_trig_t;
+void alerts_play_once_t(sound_t s, sound_trig_t trig);
+void alerts_play_system_t(sound_t s, sound_trig_t trig);
+/* Around ble_gatt_on_sound on the engine task: the one-shots the link plays at once are the frame's own; those it did not
+ * play are held for the phone (logged as outcome=gated-to-phone, why=held-for-phone). */
+void alerts_route_begin(void);
+void alerts_route_end(const sound_t *once, int n_once);
+/* Prints the queued sound log lines ("sound: START ...", at most 16 per call); the engine task calls it every loop. */
+void alerts_log_drain(void);
+/* A DASHPAL_DEV_SILENT build (dev_silent.h): the buzzer pin is never configured or driven. */
+bool alerts_dev_silent(void);
+
 #ifdef __cplusplus
 }
 #endif

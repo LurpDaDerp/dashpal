@@ -7,7 +7,41 @@
  *     wait is over, and sends what the link queued (the board's ble_link task sends at least every 50 ms);
  *   - extra lines (README.md): WE2 (vision-board bytes at a time), CMD (console), BTN (button), LINKQ, TRIPLOG, SIMQ. */
 #define BLE_SIM_EXT 1
+/* the link's side effects also reach the alerts stand-in, as ble_gatt.c's on_do does on the board (the sound log) */
+#define ble_link_init xsim_ble_link_init_hooked
 #include "../ble_sim.c"
+#undef ble_link_init
+
+#include "alert_sounds.h"
+#include "alerts.h"
+
+/* the real one (ble_link.c): ble_link.h declared it under the macro's name */
+void ble_link_init(ble_link_t *L, const ble_link_config_t *cfg, ble_link_cb_t cb, void *user, uint32_t now);
+
+static ble_link_cb_t s_inner_do;
+
+static void xsim_on_do(void *user, ble_do_t what, uint16_t conn, int arg)
+{
+    s_inner_do(user, what, conn, arg);
+    switch (what) {   /* ble_gatt.c on_do */
+    case BLE_DO_PLAY_ONCE: alerts_play_once((sound_t)arg); break;
+    case BLE_DO_PAIRED_CHIME: alerts_play_system(SOUND_PAIRED); break;
+    case BLE_DO_IDENTIFY: alerts_play_system(SOUND_IDENTIFY); break;
+    case BLE_DO_TEST_SOUND: {
+        const sound_t s = alert_sounds_test_sound(alerts_typed() ? 1 : 0, arg);
+        if (s != SOUND_NONE) alerts_play_system(s);
+        break;
+    }
+    case BLE_DO_VIEW: if (arg == BLE_VIEW_KIND_REAIM) alerts_play_system(SOUND_VIEW); break;
+    default: break;
+    }
+}
+
+void xsim_ble_link_init_hooked(ble_link_t *L_, const ble_link_config_t *cfg, ble_link_cb_t cb, void *user, uint32_t now)
+{
+    s_inner_do = cb;
+    ble_link_init(L_, cfg, xsim_on_do, user, now);
+}
 
 #include "serial_io.h"
 #include "xiao_sim.h"

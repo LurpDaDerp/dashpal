@@ -118,14 +118,14 @@ static void reader_task(void *arg)
             } else if (!strcmp(arg, "pair")) {
                 const bool up = !strcmp(ble_gatt_state(), "running");
                 if (up) {
-                    alerts_play_system(SOUND_SYSTEM);   /* the console is the power port: the owner hears it */
+                    alerts_play_system_t(SOUND_SYSTEM, SND_TRIG_CONSOLE_BLE_PAIR);   /* the console is the power port: the owner hears it */
                     ble_gatt_console_pair();
                 }
                 printf("{\"ok\":\"ble pair\",\"window_s\":%d,\"state\":\"%s\"}\n", up ? 120 : 0, ble_gatt_state());
             } else if (!strcmp(arg, "unpair")) {
                 const bool up = !strcmp(ble_gatt_state(), "running");
                 if (up) {
-                    alerts_play_system(SOUND_SYSTEM);
+                    alerts_play_system_t(SOUND_SYSTEM, SND_TRIG_CONSOLE_BLE_UNPAIR);
                     ble_gatt_unpair_all();
                 }
                 printf("{\"ok\":\"ble unpair\",\"done\":%d,\"window_s\":%d,\"state\":\"%s\"}\n", up ? 1 : 0, up ? 120 : 0, ble_gatt_state());
@@ -172,6 +172,7 @@ static void reader_task(void *arg)
                    gpio >= 0 && cont == SOUND_NONE,
                    gpio < 0 ? "no buzzer configured (device.buzzer_gpio)"
                    : cont != SOUND_NONE ? "an alert is sounding: that is the buzzer"
+                   : alerts_dev_silent() ? "DEV-SILENT build: the test sound runs and is logged (sound: lines), the buzzer is never driven"
                    : tones && alerts_typed() ? "passive tones: boot, looking away, drowsy, eyes closed (4 levels), no face, unsafe behaviour, detection ready, button over ~21 s (also when muted)"
                    : tones ? "passive tones: tier 1, tier 2, tier 3 over ~5 s (also when muted)"
                    : alerts_typed() ? "active buzzer: looking away, drowsy, no face, unsafe behaviour, detection ready over ~13 s (also when muted)"

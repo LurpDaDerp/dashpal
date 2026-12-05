@@ -14,7 +14,14 @@
  *
  * Either way the pin runs at its strongest drive (~40 mA): a module's buzzer fed straight from the
  * signal pin is loudest there, and a transistor base or a piezo behind its series resistor draws
- * what its resistor allows. */
+ * what its resistor allows.
+ *
+ * DASHPAL_DEV_SILENT builds (dev_silent.h): none of the pin code below is compiled - the buzzer GPIO is never
+ * configured, no LEDC channel is attached to it, no pad hold is set on it.  The players, the gating and the logs run as
+ * in a normal build.
+ *
+ * Every sound is logged (sound_log.h): the task queues a record when a player starts or ends a sound (or its outcome
+ * or level changes), the engine task formats them (alerts_log_drain), so the 100 Hz task never blocks on the console. */
 #include "alerts.h"
 
 #include "app_config.h"
@@ -28,7 +35,11 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "buzzer_tones.h"
+#include "dev_silent.h"
+#include "sound_log.h"
+#if !DASHPAL_DEV_SILENT
 #include "driver/ledc.h"
+#endif
 
 static const char *TAG = "alerts";
 
@@ -36,13 +47,13 @@ static const char *TAG = "alerts";
 #define DEBOUNCE_TICKS 3            /* 30 ms */
 #define ONCE_STALE_US 5000000LL     /* a one-shot held behind a warning longer than this is dropped */
 
-typedef struct { sound_t sound; int64_t t_us; } once_req_t;
+typedef struct { sound_t sound; int64_t t_us; uint8_t trig; } once_req_t;
 
 static QueueHandle_t s_once_q = NULL, s_button_q = NULL;
 static volatile sound_t s_cont_req = SOUND_NONE;
 static volatile bool s_muted = false, s_sleeping = false;
 static volatile bool s_gate = false;                 /* the continuous sound is on the phone (Bluetooth) */
-static volatile sound_t s_sys_req = SOUND_NONE;      /* alerts_play_system: taken by the task */
+static volatile uint32_t s_sys_req = 0;             /* alerts_play_system: sound | trigger << 8, taken by the task */
 static void (*volatile s_pair_hook)(void) = NULL;
 static void (*volatile s_wipe_hook)(void) = NULL;
 static volatile led_mode_t s_led_mode = LED_BOOT;
@@ -51,7 +62,10 @@ static portMUX_TYPE s_led_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_led_hold_until_us = 0;
 static led_mode_t s_led_ovr = LED_MODE_COUNT;
 static int64_t s_led_ovr_until_us = 0;
-static int s_buzzer_gpio = -1;
+#if !DASHPAL_DEV_SILENT
+static int s_buzzer_gpio = -1;      /* the pin the task drives (-1: none); a DEV_SILENT build has no such variable */
+#endif
+static int s_cfg_gpio = -1;         /* the buzzer pin config.json names (alerts_buzzer_gpio): = s_buzzer_gpio unless DEV_SILENT */
 static int s_buzzer_on_level = 1;   /* active high */
 static bool s_ready = false;
 static volatile bool s_typed = false;
@@ -59,8 +73,40 @@ static volatile bool s_typed = false;
 enum { DRIVE_ONOFF = 0, DRIVE_TONES };
 EXT_RAM_BSS_ATTR static int s_drive;
 
+#if DASHPAL_DEV_SILENT
+/* found by tools/hw/xiao_flash.py in the app image */
+static const char k_build_flavour[] = "DASHPAL-BUILD:DEV-SILENT";
+#endif
+
+/* ---- the sound log (sound_log.h) ---------------------------------------------------------- */
+
+#define LOG_Q_LEN 32
+static QueueHandle_t s_log_q = NULL;
+static volatile uint32_t s_log_dropped = 0;
+/* alerts_route_begin / _end: the one-shots the Bluetooth link plays at once while the engine task hands it a frame's
+ * sounds (the rest it holds for the phone) */
+static volatile TaskHandle_t s_route_task = NULL;
+static sound_t s_route_played[8];
+static int s_route_n = 0;
+
+static void slog(uint8_t ev, uint8_t player, int sound, uint8_t trig, uint8_t outcome, uint8_t level, uint8_t why, uint32_t dur_ms)
+{
+    if (!s_log_q) return;
+    const sound_log_rec_t r = {ev, player, (uint8_t)sound, trig, outcome, level, why, (uint8_t)(s_drive == DRIVE_TONES), dur_ms};
+    if (xQueueSend(s_log_q, &r, 0) != pdTRUE) s_log_dropped++;
+}
+
+static uint8_t outcome_now(bool exempt, bool gated)
+{
+    return (uint8_t)sound_log_outcome(DASHPAL_DEV_SILENT, s_cfg_gpio >= 0, s_muted, exempt, gated);
+}
+
+/* the engine's one-shots: the calibration-done beep, or an alert's */
+static uint8_t engine_trig(sound_t s) { return (s == SOUND_READY || s == SOUND_SYSTEM) ? SND_TRIG_CALIB : SND_TRIG_ENGINE; }
+
 /* ---- outputs (task only) ---------------------------------------------------------------- */
 
+#if !DASHPAL_DEV_SILENT
 static void buzzer(bool on)
 {
     static int cur = -1;
@@ -69,8 +115,11 @@ static void buzzer(bool on)
     cur = on;
 }
 
+#endif
+
 static void led(bool on) { gpio_set_level(APP_ONBOARD_LED_GPIO, on ? 0 : 1); }   /* active low */
 
+#if !DASHPAL_DEV_SILENT
 #define BZ_MODE LEDC_LOW_SPEED_MODE
 #define BZ_TIMER ((ledc_timer_t)APP_BUZZER_LEDC_TIMER)
 #define BZ_CHANNEL ((ledc_channel_t)APP_BUZZER_LEDC_CHANNEL)
@@ -104,6 +153,18 @@ static bool tone_init(int gpio, bool active_low)
     c.flags.output_invert = active_low ? 1 : 0;
     return ledc_timer_config(&t) == ESP_OK && ledc_channel_config(&c) == ESP_OK;
 }
+#endif
+
+/* the pin for this tick: the tone in Hz (DRIVE_TONES) or on / off; nothing at all in a DEV_SILENT build */
+static void pin_out(int drive, uint32_t beep, uint32_t *tone_hz)
+{
+#if DASHPAL_DEV_SILENT
+    (void)drive; (void)beep; (void)tone_hz;
+#else
+    if (drive == DRIVE_TONES) tone(beep, tone_hz);
+    else buzzer(beep != 0);
+#endif
+}
 
 /* one 10-ms step of a sound: the tone in Hz (DRIVE_TONES) or 1 / 0 (on / off) */
 static uint32_t sound_tick(buzzer_player_t *p, int drive)
@@ -133,6 +194,29 @@ static bool led_pattern(led_mode_t m, int64_t now_ms)
 
 /* ---- the task --------------------------------------------------------------------------- */
 
+/* what the log knows of a player's sound: the sound, what asked for it, its outcome and level, when it started */
+typedef struct { int sound; uint8_t trig, out, level; int64_t t0; } track_t;
+
+static void track_start(track_t *t, uint8_t pl, int sound, uint8_t trig, uint8_t out, int64_t now)
+{
+    *t = (track_t){sound, trig, out, 0, now};
+    slog(SND_EV_START, pl, sound, trig, out, 0, SND_WHY_NONE, 0);
+}
+
+static void track_stop(track_t *t, uint8_t pl, uint8_t why, int64_t now)
+{
+    if (t->sound == SOUND_NONE) return;
+    slog(SND_EV_STOP, pl, t->sound, t->trig, t->out, t->level, why, (uint32_t)((now - t->t0) / 1000));
+    t->sound = SOUND_NONE;
+}
+
+static void track_state(track_t *t, uint8_t pl, uint8_t out, uint32_t level)
+{
+    if (t->sound == SOUND_NONE) return;
+    if (out != t->out) { t->out = out; slog(SND_EV_OUTCOME, pl, t->sound, t->trig, out, t->level, SND_WHY_NONE, 0); }
+    if (level != t->level) { t->level = (uint8_t)level; slog(SND_EV_LEVEL, pl, t->sound, t->trig, t->out, t->level, SND_WHY_NONE, 0); }
+}
+
 static void alerts_task(void *arg)
 {
     (void)arg;
@@ -142,26 +226,51 @@ static void alerts_task(void *arg)
     buzzer_player_start(&cont, SOUND_NONE, 1);
     buzzer_player_start(&once, SOUND_NONE, 0);
     buzzer_player_start(&sys, SOUND_NONE, 0);
+    track_t tc = {SOUND_NONE, 0, 0, 0, 0}, to = tc, ts = tc;
+    bool slept = false;
     int btn_stable = 0, btn_last = 0, btn_count = 0;
     button_seq_t seq;
     button_seq_init(&seq);
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS));
-        if (s_sleeping) continue;
+        if (s_sleeping) {
+            if (!slept) {   /* the log's last word on what was sounding */
+                slept = true;
+                const int64_t t = esp_timer_get_time();
+                track_stop(&tc, SND_PL_CONT, SND_WHY_SLEEP, t);
+                track_stop(&to, SND_PL_ONCE, SND_WHY_SLEEP, t);
+                track_stop(&ts, SND_PL_SYS, SND_WHY_SLEEP, t);
+            }
+            continue;
+        }
         int64_t now = esp_timer_get_time();
 
         /* continuous tier: restart the rhythm only when the requested sound changes */
         sound_t want = s_cont_req;
         if ((sound_t)cont.sound != want) {
+            track_stop(&tc, SND_PL_CONT, want == SOUND_NONE ? SND_WHY_STOPPED : SND_WHY_REPLACED, now);
             buzzer_player_start(&cont, want, 1);
-            if (alerts_sound_is_critical(want)) xQueueReset(s_once_q);   /* nothing else is heard during tier 3 */
+            if (want != SOUND_NONE) track_start(&tc, SND_PL_CONT, want, SND_TRIG_ENGINE, outcome_now(false, s_gate), now);
+            if (alerts_sound_is_critical(want)) {   /* nothing else is heard during tier 3: the waiting one-shots go */
+                once_req_t r;
+                while (xQueueReceive(s_once_q, &r, 0) == pdTRUE)
+                    slog(SND_EV_DROP, SND_PL_ONCE, r.sound, r.trig, 0, 0, SND_WHY_CRITICAL_STARTED, 0);
+            }
         }
         /* a system sound (identify, paired, a Bluetooth test sound): one pass over everything */
-        const sound_t sreq = s_sys_req;
+        const uint32_t sr = s_sys_req;
+        const sound_t sreq = (sound_t)(sr & 0xFFu);
         if (sreq != SOUND_NONE) {
-            s_sys_req = SOUND_NONE;
-            if (!(sreq == SOUND_IDENTIFY && alerts_sound_is_critical((sound_t)cont.sound))) buzzer_player_start(&sys, sreq, 0);
+            s_sys_req = 0;
+            const uint8_t strig = (uint8_t)(sr >> 8);
+            if (!(sreq == SOUND_IDENTIFY && alerts_sound_is_critical((sound_t)cont.sound))) {
+                track_stop(&ts, SND_PL_SYS, SND_WHY_REPLACED, now);
+                buzzer_player_start(&sys, sreq, 0);
+                track_start(&ts, SND_PL_SYS, sreq, strig, outcome_now(true, false), now);
+            } else {
+                slog(SND_EV_DROP, SND_PL_SYS, sreq, strig, 0, 0, SND_WHY_IDENTIFY_CRITICAL, 0);
+            }
         }
         /* the Bluetooth gate: the continuous sound plays on the phone, tier 3 included; its rhythm keeps
          * running here in phase (a fallback continues mid-pattern).  One-shots may sound over a gated
@@ -172,26 +281,38 @@ static void alerts_task(void *arg)
         if (cont.sound != SOUND_NONE) {
             beep = sound_tick(&cont, drive);
             if (s_muted || gated) beep = 0;
+            track_state(&tc, SND_PL_CONT, outcome_now(false, gated), cont.level);
         }
         if (cont.sound != SOUND_NONE && (!gated || crit)) {
             once.sound = SOUND_NONE;                /* an audible tier sound, or any critical, cuts a one-shot short */
+            track_stop(&to, SND_PL_ONCE, SND_WHY_CUT, now);
         } else if (sys.sound == SOUND_NONE) {       /* one-shots wait while a system sound plays */
             if (once.sound == SOUND_NONE) {
                 once_req_t r;
                 while (xQueueReceive(s_once_q, &r, 0) == pdTRUE) {
-                    if (now - r.t_us <= ONCE_STALE_US) { buzzer_player_start(&once, r.sound, 0); break; }
+                    if (now - r.t_us <= ONCE_STALE_US) {
+                        buzzer_player_start(&once, r.sound, 0);
+                        const bool test = r.sound == SOUND_TEST || r.sound == SOUND_TEST_TYPES;
+                        track_start(&to, SND_PL_ONCE, r.sound, r.trig, outcome_now(test, false), now);
+                        break;
+                    }
+                    slog(SND_EV_DROP, SND_PL_ONCE, r.sound, r.trig, 0, 0, SND_WHY_STALE, 0);
                 }
             }
             if (once.sound != SOUND_NONE) {
                 bool test = once.sound == SOUND_TEST || once.sound == SOUND_TEST_TYPES;   /* an explicit test sounds even when muted */
+                track_state(&to, SND_PL_ONCE, outcome_now(test, false), to.level);
                 uint32_t ob = sound_tick(&once, drive);
                 if (!test && s_muted) ob = 0;
                 if (!beep) beep = ob;
+                if (once.sound == SOUND_NONE) track_stop(&to, SND_PL_ONCE, SND_WHY_DONE, now + TICK_MS * 1000);
             }
         }
-        if (sys.sound != SOUND_NONE) beep = sound_tick(&sys, drive);   /* takes the pin; also when muted */
-        if (drive == DRIVE_TONES) tone(beep, &tone_hz);
-        else buzzer(beep != 0);
+        if (sys.sound != SOUND_NONE) {
+            beep = sound_tick(&sys, drive);   /* takes the pin; also when muted */
+            if (sys.sound == SOUND_NONE) track_stop(&ts, SND_PL_SYS, SND_WHY_DONE, now + TICK_MS * 1000);
+        }
+        pin_out(drive, beep, &tone_hz);
 
         /* LED: the mode's pattern, solid while a tier sound runs or a one-shot hold is active; an
          * override (identify, pairing window) wins over both while it lasts */
@@ -240,6 +361,14 @@ int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
         ESP_LOGE(TAG, "GPIO%d cannot drive the buzzer (not a free header pin): buzzer off", buzzer_gpio);
         buzzer_gpio = -1;
     }
+#if DASHPAL_DEV_SILENT
+    /* the pin is never touched: the players and the log run as if it were there */
+    if (buzzer_gpio >= 0) {
+        s_buzzer_on_level = buzzer_active_low ? 0 : 1;
+        s_drive = buzzer_type == 1 ? DRIVE_TONES : DRIVE_ONOFF;
+        s_cfg_gpio = buzzer_gpio;
+    }
+#else
     if (buzzer_gpio >= 0) {
         s_buzzer_on_level = buzzer_active_low ? 0 : 1;
         gpio_hold_dis(buzzer_gpio);
@@ -262,17 +391,31 @@ int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
             ESP_LOGE(TAG, "buzzer GPIO%d setup failed: buzzer off", buzzer_gpio);
         }
     }
+    s_cfg_gpio = s_buzzer_gpio;
+#endif
 
     gpio_config_t btn = {.pin_bit_mask = 1ULL << APP_BUTTON_GPIO, .mode = GPIO_MODE_INPUT, .pull_up_en = 1, .intr_type = GPIO_INTR_DISABLE};
     gpio_config(&btn);
     s_once_q = xQueueCreate(4, sizeof(once_req_t));
     s_button_q = xQueueCreate(4, sizeof(button_event_t));
+    s_log_q = xQueueCreate(LOG_Q_LEN, sizeof(sound_log_rec_t));
+    if (!s_log_q) ESP_LOGW(TAG, "no sound log queue: sounds are not logged");
     if (!s_once_q || !s_button_q ||
         xTaskCreatePinnedToCore(alerts_task, "alerts", 3072, NULL, APP_ALERTS_TASK_PRIORITY, NULL, APP_PERIPH_CORE) != pdPASS) {
         ESP_LOGE(TAG, "alert task / queue creation failed");
         return -1;
     }
     s_ready = true;
+#if DASHPAL_DEV_SILENT
+    ESP_LOGW(TAG, "%s", k_build_flavour);   /* also keeps the marker in the image (tools/hw/xiao_flash.py looks for it) */
+    if (s_cfg_gpio >= 0)
+        ESP_LOGW(TAG, "DEV-SILENT build: buzzer GPIO%d (%s) is never configured or driven; every sound is logged with outcome=dev-silent;"
+                      " LED GPIO%d, BOOT button GPIO%d", s_cfg_gpio, s_drive == DRIVE_TONES ? "passive" : "active",
+                 APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
+    else
+        ESP_LOGW(TAG, "DEV-SILENT build; no buzzer (device.buzzer_gpio -1): alerts on the LED GPIO%d only; BOOT button GPIO%d",
+                 APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
+#else
     if (s_buzzer_gpio >= 0 && s_drive == DRIVE_ONOFF)
         ESP_LOGI(TAG, "active buzzer GPIO%d (on/off, active %s), LED GPIO%d, BOOT button GPIO%d", s_buzzer_gpio,
                  s_buzzer_on_level ? "high" : "low", APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
@@ -281,14 +424,17 @@ int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
                  BUZZER_TONE_MIN_HZ, BUZZER_TONE_MAX_HZ, s_buzzer_on_level ? "high" : "low", APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
     else
         ESP_LOGW(TAG, "no buzzer: alerts on the LED GPIO%d only; BOOT button GPIO%d", APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
+#endif
     return 0;
 }
 
-int alerts_buzzer_gpio(void) { return s_buzzer_gpio; }
+int alerts_buzzer_gpio(void) { return s_cfg_gpio; }
+bool alerts_dev_silent(void) { return DASHPAL_DEV_SILENT != 0; }
 
 const char *alerts_buzzer_drive(void)
 {
-    if (s_buzzer_gpio < 0) return "none";
+    if (s_cfg_gpio < 0) return "none";
+    if (DASHPAL_DEV_SILENT) return "dev-silent";
     return s_drive == DRIVE_TONES ? "tones" : "on-off";
 }
 
@@ -298,18 +444,41 @@ void alerts_set_continuous(sound_t s)
     s_cont_req = s;
 }
 
-void alerts_play_once(sound_t s)
+static void play_once(sound_t s, uint8_t trig)
 {
     if (!s_ready || s == SOUND_NONE || (unsigned)s >= SOUND_COUNT || alerts_sound_is_continuous(s)) return;
-    if (alerts_sound_is_critical(s_cont_req)) return;
+    if (alerts_sound_is_critical(s_cont_req)) {
+        slog(SND_EV_DROP, SND_PL_ONCE, s, trig, 0, 0, SND_WHY_CRITICAL_PLAYING, 0);
+        return;
+    }
     if (s == SOUND_TEST && s_typed) s = SOUND_TEST_TYPES;
     int64_t now = esp_timer_get_time();
-    once_req_t r = {s, now};
-    xQueueSend(s_once_q, &r, 0);   /* full: dropped */
+    once_req_t r = {s, now, trig};
+    if (xQueueSend(s_once_q, &r, 0) != pdTRUE)   /* full: dropped */
+        slog(SND_EV_DROP, SND_PL_ONCE, s, trig, 0, 0, SND_WHY_QUEUE_FULL, 0);
     int64_t hold_until = now + APP_ALERT_LED_HOLD_MS * 1000LL;
     portENTER_CRITICAL(&s_led_lock);
     s_led_hold_until_us = hold_until;
     portEXIT_CRITICAL(&s_led_lock);
+}
+
+void alerts_play_once_t(sound_t s, sound_trig_t trig) { play_once(s, (uint8_t)trig); }
+
+/* The plain call: inside alerts_route_begin / _end on the engine task, the frame's own sounds (app_sound_set, directly or
+ * through the Bluetooth link's BLE_DO_PLAY_ONCE); otherwise the boot blip (main.cpp), the button acknowledgement
+ * (main.cpp), the console "beep" (serial_io.c), or an alert one-shot the link held for the phone and now plays on the
+ * buzzer (ble_gatt.c, a fallback: the link only ever plays the sounds app_sound_set handed it). */
+void alerts_play_once(sound_t s)
+{
+    uint8_t trig;
+    if (s_route_task && s_route_task == xTaskGetCurrentTaskHandle()) {
+        trig = engine_trig(s);
+        if (s_route_n < (int)(sizeof s_route_played / sizeof s_route_played[0])) s_route_played[s_route_n++] = s;
+    } else {
+        trig = s == SOUND_BOOT ? SND_TRIG_BOOT : s == SOUND_TAG_ACK ? SND_TRIG_BUTTON
+             : (s == SOUND_TEST || s == SOUND_TEST_TYPES) ? SND_TRIG_CONSOLE_BEEP : SND_TRIG_BLE_FALLBACK;
+    }
+    play_once(s, trig);
 }
 
 void alerts_play(sound_t s)
@@ -318,14 +487,59 @@ void alerts_play(sound_t s)
     else alerts_play_once(s);
 }
 
+void alerts_route_begin(void)
+{
+    s_route_n = 0;
+    s_route_task = xTaskGetCurrentTaskHandle();
+}
+
+void alerts_route_end(const sound_t *once, int n_once)
+{
+    s_route_task = NULL;
+    for (int i = 0; i < n_once; ++i) {
+        const sound_t s = once[i];
+        if (s == SOUND_NONE || (unsigned)s >= SOUND_COUNT) continue;
+        int k = 0;
+        while (k < s_route_n && s_route_played[k] != s) ++k;
+        if (k < s_route_n) { s_route_played[k] = SOUND_NONE; continue; }   /* the link played it */
+        const uint8_t trig = engine_trig(s);   /* held for the phone: it sounds there (or on the buzzer at a fallback) */
+        slog(SND_EV_START, SND_PL_ONCE, s, trig, SND_OUT_GATED, 0, SND_WHY_NONE, 0);
+        slog(SND_EV_STOP, SND_PL_ONCE, s, trig, SND_OUT_GATED, 0, SND_WHY_HELD, 0);
+    }
+}
+
+void alerts_log_drain(void)
+{
+    static uint32_t s_reported_drops = 0;
+    EXT_RAM_BSS_ATTR static char line[SOUND_LOG_LINE_MAX];
+    sound_log_rec_t r;
+    for (int i = 0; i < 16 && s_log_q && xQueueReceive(s_log_q, &r, 0) == pdTRUE; ++i) {
+        sound_log_format(line, sizeof line, &r);
+        ESP_LOGI("sound", "%s", line);
+    }
+    const uint32_t d = s_log_dropped;
+    if (d != s_reported_drops) {
+        ESP_LOGW("sound", "%u sound log records lost (queue full)", (unsigned)(d - s_reported_drops));
+        s_reported_drops = d;
+    }
+}
+
 sound_t alerts_continuous(void) { return s_cont_req; }
 void alerts_set_cont_gate(bool gated) { s_gate = gated; }
 bool alerts_cont_gated(void) { return s_gate; }
 
-void alerts_play_system(sound_t s)
+void alerts_play_system_t(sound_t s, sound_trig_t trig)
 {
     if (!s_ready || s == SOUND_NONE || (unsigned)s >= SOUND_COUNT) return;
-    s_sys_req = s;
+    s_sys_req = (uint32_t)s | ((uint32_t)trig << 8);
+}
+
+/* the Bluetooth link's system sounds (ble_gatt.c): the trigger follows from the sound */
+void alerts_play_system(sound_t s)
+{
+    const sound_trig_t t = s == SOUND_IDENTIFY ? SND_TRIG_BLE_IDENTIFY : s == SOUND_PAIRED ? SND_TRIG_BLE_PAIRED
+                         : s == SOUND_VIEW ? SND_TRIG_BLE_VIEW : SND_TRIG_BLE_TEST;
+    alerts_play_system_t(s, t);
 }
 
 void alerts_set_led_override(led_mode_t mode, int64_t until_us)
@@ -356,6 +570,7 @@ void alerts_prepare_sleep(void)
     if (s_sleeping) return;                   /* both end_trip_and_sleep and power_deep_sleep call this */
     s_sleeping = true;
     vTaskDelay(pdMS_TO_TICKS(2 * TICK_MS));   /* let a running tick finish */
+#if !DASHPAL_DEV_SILENT
     if (s_buzzer_gpio >= 0) {
         if (s_drive == DRIVE_TONES) {
             /* stop the square wave and hand the pin back to the GPIO matrix as a plain output */
@@ -366,6 +581,7 @@ void alerts_prepare_sleep(void)
         gpio_set_level(s_buzzer_gpio, !s_buzzer_on_level);
         gpio_hold_en(s_buzzer_gpio);
     }
+#endif
     gpio_set_level(APP_ONBOARD_LED_GPIO, 1);
     gpio_hold_en(APP_ONBOARD_LED_GPIO);
     gpio_deep_sleep_hold_en();
