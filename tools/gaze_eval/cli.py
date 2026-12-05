@@ -172,7 +172,7 @@ def score_set_cache(set_name, subjects, variant="shipped", p=None):
     from tools.gaze_eval import score as S
     c = D.load_cache(variant, set_name, subjects)
     fg = float_g_ray_for(set_name, c["row_index"])
-    paths = S.paths_from_cache(c, fg)
+    paths = S.paths_from_cache(c, fg, ray_policy="annot" if set_name == "ivgaze" else "device")
     const = S.constant_pred(c["ray_annot"], c["ray_float"])
     tpm = train_pitch_mean(set_name, p)
     pitch_unreliable = set_name == "ivgaze"
@@ -281,6 +281,150 @@ def cmd_sealed(args):
     print(f"wrote {evidence}")
 
 
+# ------------------------------------------------------------------------------------------------ face-size sweep (PROTOCOL 10.5)
+SWEEP_IODS = (45, 60, 90, 120)
+SWEEP_DIR = WT / "build_models/gaze/sweep"
+SWEEP_TRAIN_STRIDE = 3     # design choice (cost): every 3rd train_fit row is landmarked per scale for the ridge fit
+FACE_TASK = Path("/home/lurpd/DevelopmentWSL2/gaze-deploy/cache/face_landmarker.task")   # stock MediaPipe model of the float caches
+_MP = {}
+
+
+def _mp_init():
+    import cv2
+    cv2.setNumThreads(1)
+    import mediapipe as mp
+    from mediapipe.tasks import python as mpt
+    from mediapipe.tasks.python import vision
+    opt = vision.FaceLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=str(FACE_TASK)), running_mode=vision.RunningMode.IMAGE,
+                                       num_faces=1, min_face_detection_confidence=0.5, min_face_presence_confidence=0.5,
+                                       output_face_blendshapes=False, output_facial_transformation_matrixes=True)
+    _MP.update(mp=mp, lmk=vision.FaceLandmarker.create_from_options(opt))
+
+
+def _mp_job(job):
+    """Render the still at one face size (one similarity, face centre on the frame centre) and run float MediaPipe on it."""
+    img = A.read_src(job["set"], job["src"])
+    frame = G.render(img, job["K"], job["dist"], G.Similarity(*job["sim"]))
+    mp = _MP["mp"]
+    r = _MP["lmk"].detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(frame)))
+    if not r.face_landmarks:
+        return None, None
+    lm = np.array([[q.x, q.y, q.z] for q in r.face_landmarks[0]], np.float32)
+    return lm, np.asarray(r.facial_transformation_matrixes[0], np.float32)
+
+
+def sweep_plan(d, iod):
+    """Similarity per row: s = iod / (undistorted float-cache outer-corner distance), face-box centre -> device principal point.
+    Rows without a float-cache face cannot be placed and are skipped (counted)."""
+    jobs, keep = [], []
+    for i in range(len(d["subject"])):
+        lm = d["lm"][i]
+        if not np.isfinite(lm[:, :2]).all():
+            continue
+        w, h = int(d["w"][i]), int(d["h"][i])
+        px = G.undistort_px(lm[:, :2].astype(np.float64) * [w, h], d["K"][i], d["dist"][i])
+        s = iod / float(np.linalg.norm(px[33] - px[263]))
+        c = 0.5 * (px.min(0) + px.max(0))
+        sim = G.Similarity(s, G.DEV_C_CV[0] - s * c[0], G.DEV_C_CV[1] - s * c[1])
+        jobs.append(dict(set=d["set"], src=str(d["src"][i]), K=d["K"][i], dist=d["dist"][i], sim=sim.as_tuple(),
+                         Kd=sim.device_K(d["K"][i])))
+        keep.append(i)
+    return jobs, np.array(keep, int)
+
+
+def sweep_cache(set_name, subjects, iod, stride=1, procs=8):
+    """Float MediaPipe landmarks at one face size, cached per (iod, set, subject): reusable (render parameters stored, so patches
+    can be cut at the same scale)."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    out = {}
+    todo = [s for s in subjects if not (SWEEP_DIR / f"iod{iod}" / set_name / f"{s}_stride{stride}.npz").exists()]
+    if todo:
+        with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=_mp_init) as ex:
+            for sub in todo:
+                d = A.load(set_name, [sub])
+                rows = np.arange(0, len(d["subject"]), stride)
+                dd = {k: (v[rows] if isinstance(v, np.ndarray) and len(v) == len(d["subject"]) else v) for k, v in d.items()}
+                jobs, keep = sweep_plan(dd, iod)
+                res = list(ex.map(_mp_job, jobs, chunksize=16))
+                n = len(jobs)
+                lm = np.full((n, 478, 3), np.nan, np.float32)
+                mat = np.full((n, 4, 4), np.nan, np.float32)
+                for k, (l, m) in enumerate(res):
+                    if l is not None:
+                        lm[k], mat[k] = l, m
+                path = SWEEP_DIR / f"iod{iod}" / set_name / f"{sub}_stride{stride}.npz"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                np.savez_compressed(path, lm=lm, matrix=mat, row_index=dd["row_index"][keep], subject=dd["subject"][keep],
+                                    label=dd["label"][keep], K_dev=np.array([j["Kd"] for j in jobs]), sim=np.array([j["sim"] for j in jobs]),
+                                    src=dd["src"][keep], rows_total=len(rows), rows_no_float_face=len(rows) - len(keep),
+                                    meta=np.array(json.dumps(dict(set=set_name, subject=sub, iod_px=iod, stride=stride, frame="640x480",
+                                                                  detector="MediaPipe FaceLandmarker IMAGE, stock face_landmarker.task",
+                                                                  label="host float"))))
+                print(f"sweep iod {iod} {set_name} {sub}: {n} rows, face {np.isfinite(lm[:, 0, 0]).mean():.3f}", flush=True)
+    for sub in subjects:
+        z = np.load(SWEEP_DIR / f"iod{iod}" / set_name / f"{sub}_stride{stride}.npz")
+        for k in ("lm", "row_index", "subject", "label", "K_dev"):
+            out.setdefault(k, []).append(z[k])
+    return {k: np.concatenate(v) for k, v in out.items()}
+
+
+def cmd_sweep(args):
+    sys.path.insert(0, str(WT / "tools/models/gaze"))
+    import onnxruntime as ort
+    from gdref.landmarks import landmarks_to_features
+    from paths import GD_ONNX
+    from tools.gaze_eval import a1_ceiling as A1
+    from tools.gaze_eval import score as S
+    p = load_protocol()
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = 8
+    sess = ort.InferenceSession(str(GD_ONNX), so, providers=["CPUExecutionProvider"])
+    io = (sess.get_inputs()[0].name, sess.get_outputs()[0].name)
+
+    def feats(c):
+        ok = np.isfinite(c["lm"].reshape(len(c["lm"]), -1)).all(1) & np.isfinite(c["label"]).all(1)
+        X = landmarks_to_features(c["lm"][ok], 640, 480).astype(np.float32)
+        mid = 0.5 * (c["lm"][ok][:, 33, :2] + c["lm"][ok][:, 263, :2]).astype(np.float64) * [640, 480]
+        Kd = c["K_dev"][ok]
+        ray = G.unit(np.stack([(mid[:, 0] - Kd[:, 2]) / Kd[:, 0], (mid[:, 1] - Kd[:, 3]) / Kd[:, 1], np.ones(len(mid))], 1))
+        return ok, X, ray
+
+    out = dict(what="PROTOCOL 10.5 face-size sweep (sensitivity only; nothing is chosen from it): float MediaPipe on stills resampled "
+                    "by one similarity to outer-corner IOD 45/60/90/120 px in a 640x480 frame; shipped control_s0 float ONNX and a ridge "
+                    "model (a1_ceiling.ridge_cv) fitted on train_fit rows at the same scale; validation subjects scored",
+               label="host float", train_stride=SWEEP_TRAIN_STRIDE, sets={})
+    for set_name in args.set:
+        subs = p["sets"][set_name]["subjects"]
+        out["sets"][set_name] = {}
+        for iod in args.iods:
+            va = sweep_cache(set_name, subs["validation"], iod, 1, args.procs)
+            tr = sweep_cache(set_name, subs["train_fit"], iod, SWEEP_TRAIN_STRIDE, args.procs)
+            okv, Xv, rayv = feats(va)
+            okt, Xt, rayt = feats(tr)
+            g = np.concatenate([sess.run([io[1]], {io[0]: Xv[j:j + 4096]})[0] for j in range(0, len(Xv), 4096)]).astype(np.float64)
+            g_ship = G.cam_from_ray(G.unit(g), rayv)
+            yt = G.ray_from_cam(G.unit(tr["label"][okt].astype(np.float64)), rayt)
+            pr, lam = A1.ridge_cv(Xt.reshape(len(Xt), -1).astype(np.float64), yt, tr["subject"][okt], Xv.reshape(len(Xv), -1).astype(np.float64))
+            g_ridge = G.cam_from_ray(G.unit(pr), rayv)
+            lab = va["label"][okv].astype(np.float64)
+            sub_v = va["subject"][okv]
+            const = -rayv
+            r = dict(rows_validation=int(len(okv)), face_found_validation=float(okv.mean()), rows_train=int(len(okt)),
+                     face_found_train=float(okt.mean()), ridge_lambda=lam)
+            for name, gg in (("shipped_control_s0_float", g_ship), ("ridge_same_scale", g_ridge)):
+                sc = S.score_path(gg, np.ones(len(gg), bool), lab, sub_v, const)
+                r[name] = dict(subject_mean=sc["valid_frames"]["subject_mean"], frame_mean=sc["valid_frames"]["frame_mean"],
+                               median=sc["valid_frames"]["median"], p90=sc["valid_frames"]["p90"],
+                               ci95=sc["valid_frames"]["ci95_subject_bootstrap"], yaw_bias=sc["yaw_bias"], pitch_bias=sc["pitch_bias"],
+                               pitch_gain=sc["pitch_gain"], pitch_r=sc["pitch_r"])
+            out["sets"][set_name][str(iod)] = r
+            print(set_name, iod, {k: round(r[k]["subject_mean"], 3) for k in ("shipped_control_s0_float", "ridge_same_scale")},
+                  round(r["face_found_validation"], 3), flush=True)
+    M1.mkdir(parents=True, exist_ok=True)
+    (M1 / "face_size_sweep.json").write_text(json.dumps(out, indent=1) + "\n")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -296,13 +440,17 @@ def main(argv=None):
     dv.add_argument("--procs", type=int, default=8)
     dv.add_argument("--overwrite", action="store_true")
     b = sub.add_parser("baseline")
-    b.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze", "columbia"])
+    b.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze", "columbia", "ivgaze"])
     se = sub.add_parser("sealed")
     se.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze"])
     se.add_argument("--procs", type=int, default=8)
     se.add_argument(SEALED_FLAG, dest="i_am_dashpal_impl_sealed_run_1", action="store_true")
+    sw = sub.add_parser("sweep")
+    sw.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze"])
+    sw.add_argument("--iods", type=int, nargs="+", default=list(SWEEP_IODS))
+    sw.add_argument("--procs", type=int, default=8)
     args = ap.parse_args(argv)
-    {"lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
+    {"sweep": cmd_sweep, "lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
      "sealed": cmd_sealed}[args.cmd](args)
 
 

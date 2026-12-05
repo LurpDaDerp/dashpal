@@ -116,6 +116,8 @@ def _still(job):
     """One still through the host device path. job: dict(set, src, K, dist, sim, lens, lm_dev, ray_fl_dev)."""
     import ctypes as C
     s, WL, L, v = _W["s"], _W["WL"], _W["L"], _W["variant"]
+    if job.get("skip"):          # no usable render (IVGaze subject without any scale): counted as no frame
+        return dict(feeds=0, face_feed=-1, frame_ok=0)
     t0 = time.perf_counter()
     img = A.read_src(job["set"], job["src"])
     sim = G.Similarity(*job["sim"])
@@ -193,7 +195,7 @@ def plan_rows(d, i_rows=None):
             px = G.undistort_px(lm[:, :2].astype(np.float64) * [w, h], K, dist)
             box = G.face_box(sim.apply(px))
             box_src = "float_landmarks"
-        elif np.isfinite(d["eye_mm"][i]).all():
+        elif np.isfinite(d["eye_mm"][i]).all() and d.get("flags", {}).get("ray_policy") != "annot":
             Z = float(d["eye_mm"][i][2])
             c = G.project(d["eye_mm"][i][None], sim.device_K(K))[0]
             box = G.square_box(c, 3.0 * G.DEV_F * G.EYE_SPAN_MM / Z)
@@ -204,12 +206,12 @@ def plan_rows(d, i_rows=None):
         sim = sim.shifted(dx, dy)
         Kd = sim.device_K(K)
         lens = G.mpg_lens(Kd)
-        if box_src == "float_landmarks":
+        if box_src == "float_landmarks" and np.isfinite(lens).all():
             lm_dev = G.device_landmarks(lm, w, h, K, dist, sim)
             mid = 0.5 * (lm_dev[33, :2] + lm_dev[263, :2]).astype(np.float64) * [G.DEV_W, G.DEV_H]
             ray_fl = G.mpg_pixel_ray(mid, lens)[0].astype(np.float32)
         jobs.append(dict(set=d["set"], src=str(d["src"][i]), K=K, dist=dist, sim=sim.as_tuple(), lens=lens, lm_dev=lm_dev,
-                         ray_fl_dev=ray_fl))
+                         ray_fl_dev=ray_fl, skip=not np.isfinite(lens).all()))
         meta.append(dict(sim=sim.as_tuple(), shift=(dx, dy), lens=lens, box_src=box_src))
     return jobs, meta
 
@@ -271,7 +273,10 @@ def run_subject(set_name, subject, variant=SHIPPED, procs=MAX_PROCS, allow_seale
     res = run_jobs(jobs, variant, procs)
     out = _stack(res)
     n = len(jobs)
-    ray_fl = np.array([float_ray(d, i) for i in range(n)], np.float64)
+    if d.get("flags", {}).get("ray_policy") == "annot":     # IVGaze: no intrinsics, the annotated ray is the only ray (PROTOCOL 3)
+        ray_fl = np.asarray(d["ray_annot"], np.float64)
+    else:
+        ray_fl = np.array([float_ray(d, i) for i in range(n)], np.float64)
     out.update(subject=d["subject"], unit=d["unit"], camera=d["camera"], row_index=d["row_index"], src=d["src"],
                label=d["label"], label_pub=d["label_pub"], ray_annot=d["ray_annot"], eye_mm=d["eye_mm"], head_R_truth=d["head_R"],
                K=d["K"], ray_float=ray_fl, sim=np.array([m["sim"] for m in meta]), shift=np.array([m["shift"] for m in meta]),

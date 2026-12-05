@@ -109,8 +109,9 @@ def score_path(pred, valid, label, subject, const, camera=None, train_pitch_mean
 
 
 # ------------------------------------------------------------------------------------------------ device-path cache
-def paths_from_cache(c, float_g_ray=None):
-    """Prediction arrays and validity of every path, from a devpath cache dict (devpath.load_cache)."""
+def paths_from_cache(c, float_g_ray=None, ray_policy="device"):
+    """Prediction arrays and validity of every path, from a devpath cache dict (devpath.load_cache). ray_policy 'annot' (IVGaze,
+    no intrinsics): every path is converted with the annotated ray, and the device headline is the device g_ray so converted."""
     flags = c["flags"].astype(int)
     out = {}
     out["device"] = (c["gaze"].astype(np.float64), (flags & 2) > 0)
@@ -121,6 +122,12 @@ def paths_from_cache(c, float_g_ray=None):
         g_annot[ok_ra] = G.cam_from_ray(G.unit(c["g_ray"][ok_ra].astype(np.float64)), ra[ok_ra])
     out["device_annot"] = (g_annot, ((flags & 2) > 0) & ok_ra)
     out["quant_float"] = (c["fl_gcam"].astype(np.float64), c["fl_valid"].astype(bool))
+    if ray_policy == "annot":
+        out["device"] = out["device_annot"]
+        okq = c["fl_valid"].astype(bool) & np.isfinite(ra).all(1) & np.isfinite(c["fl_g_ray"]).all(1)
+        gq = np.full_like(ra, np.nan)
+        gq[okq] = G.cam_from_ray(G.unit(c["fl_g_ray"][okq].astype(np.float64)), ra[okq])
+        out["quant_float"] = (gq, okq)
     if float_g_ray is not None:
         rf = c["ray_float"].astype(np.float64)
         ok = np.isfinite(rf).all(1) & np.isfinite(float_g_ray).all(1)

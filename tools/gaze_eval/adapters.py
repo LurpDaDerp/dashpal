@@ -39,7 +39,9 @@ M1 = WT / "tools/models/gaze/results/m1"
 LBW_REFIT_JSON = M1 / "lbw_refit.json"
 RECORD = {"lbw": "lbw__g2rec", "mpiifacegaze": "mpiifacegaze__g2rec", "sjtugaze": "sjtugaze__g2rec", "columbia": "columbia__g2rec",
           "ivgaze": "ivgaze__g2rec", "mobilepog": "mobilepog__g2rec"}
-DEVICE_PATH_SETS = ("lbw", "mpiifacegaze", "sjtugaze", "columbia")   # sets this adapter can render (others: float path only)
+DEVICE_PATH_SETS = ("lbw", "mpiifacegaze", "sjtugaze", "columbia", "ivgaze")
+IVGAZE_ROOT = DATASETS / "IVGazeDataset" / "Origin"
+IVGAZE_EYE_OFFSET_MM = np.array([0.0, -37.9, 43.0])   # PROTOCOL 3: eye = nose + R_head (0, -37.9, 43.0) mm (GD gaze_cam)   # sets this adapter can render (others: float path only)
 
 
 class SealedRefused(RuntimeError):
@@ -207,7 +209,8 @@ def read_src(set_name, src):
 def load(set_name, subjects, allow_sealed=False):
     subjects = sorted(str(s) for s in subjects)
     check_subjects(set_name, subjects, allow_sealed)
-    fn = {"lbw": _load_lbw, "mpiifacegaze": _load_mpii, "sjtugaze": _load_sjtu, "columbia": _load_columbia}.get(set_name)
+    fn = {"lbw": _load_lbw, "mpiifacegaze": _load_mpii, "sjtugaze": _load_sjtu, "columbia": _load_columbia,
+          "ivgaze": _load_ivgaze}.get(set_name)
     if fn is None:
         raise NotImplementedError(f"{set_name}: no device-path adapter (float path only)")
     d = fn(subjects, allow_sealed)
@@ -306,6 +309,53 @@ def _load_columbia(subjects, allow_sealed):
     d["label_pub"] = unit(rec["x_gaze_ray"])
     d["head_R"] = rec["head_R"]
     d["flags"] = {"direction_only_label": True, "k_approx": True}
+    return d
+
+
+def _ivgaze_labels():
+    """Image path -> (nose origin mm, head Rodrigues) from Origin/label_class/train{1,2,3}.txt (fields by position)."""
+    out = {}
+    for f in sorted((IVGAZE_ROOT / "label_class").glob("train*.txt")):
+        for line in f.read_text().splitlines()[1:]:
+            t = line.split()
+            if len(t) < 7:
+                continue
+            out[t[0]] = (np.array(t[5].split(","), np.float64), np.array(t[6].split(","), np.float64))
+    return out
+
+
+def _load_ivgaze(subjects, allow_sealed):
+    """IVGaze 224 crops, no intrinsics (PROTOCOL 4): s = (f_dev 90 mm / Z) / d, Z = depth of the model eye (nose + R_head offset),
+    d = float-cache outer-corner distance in crop px (rows without a float face: the subject's median s); the crop centre goes to
+    the device principal point. Expressed as a pseudo-K (f_dev / s, crop centre) so Similarity.for_lens gives exactly that map.
+    Rays: x_ray_annot only (ray_policy 'annot'); labels y-down as published; pitch unreliable."""
+    rec = _record_rows("ivgaze", subjects, BASE_KEYS + ("x_ray_annot", "x_gaze_official", "x_head_R_annot"), allow_sealed)
+    d = _common(rec)
+    lab = _ivgaze_labels()
+    n = len(d["subject"])
+    eye = np.full((n, 3), np.nan)
+    for i, src in enumerate(rec["src"]):
+        key = "/".join(Path(src).parts[-3:])
+        if key in lab:
+            o, rv = lab[key]
+            R = cv2.Rodrigues(rv.reshape(3, 1))[0]
+            eye[i] = o + R @ IVGAZE_EYE_OFFSET_MM
+    lm = d["lm"].astype(np.float64)
+    dpx = np.linalg.norm((lm[:, 33, :2] - lm[:, 263, :2]) * 224.0, axis=1)
+    from tools.gaze_eval.geometry import DEV_F, EYE_SPAN_MM
+    s = (DEV_F * EYE_SPAN_MM / eye[:, 2]) / dpx
+    for sub in set(d["subject"].tolist()):
+        m = d["subject"] == sub
+        med = np.nanmedian(s[m]) if np.isfinite(s[m]).any() else np.nan
+        s[m & ~np.isfinite(s)] = med
+    c = (rec["w"].astype(np.float64) - 1) / 2
+    d["K"] = np.stack([DEV_F / s, DEV_F / s, c, c], 1)
+    d["label"] = unit(rec["gaze_cam"])
+    d["label_pub"] = unit(rec["x_gaze_official"])
+    d["ray_annot"] = unit(rec["x_ray_annot"])
+    d["eye_mm"] = eye
+    d["head_R"] = rec["x_head_R_annot"]
+    d["flags"] = {"pitch_unreliable": True, "ray_policy": "annot", "no_intrinsics": True}
     return d
 
 
