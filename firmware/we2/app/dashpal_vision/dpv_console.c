@@ -410,13 +410,16 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         if (n != 2 || parse_u32(tok[1], 0, &s) != 0 || s > 3600u) {
             say(c, "frun err usage");
         } else if (s == 0u) {
+            const int was = c->run_on;
             c->run_on = 0;
             say(c, "frun off");
+            if (was && c->env.run_hist) c->env.run_hist(c->env.ctx, 0);
         } else if (c->still_on) {
             say(c, "frun err busy");
         } else {
             c->run_on = 1;
             c->run_until_ms = now(c) + s * 1000u;
+            if (c->env.run_hist) c->env.run_hist(c->env.ctx, 1);
             say(c, "frun on");
         }
     } else if (strcmp(tok[0], "fclk") == 0) {
@@ -478,6 +481,7 @@ int dpv_console_inject(dpv_console_t *c)
     if (c->run_on && (int32_t)(now(c) - c->run_until_ms) >= 0) {
         c->run_on = 0;
         say(c, "frun off");
+        if (c->env.run_hist) c->env.run_hist(c->env.ctx, 0);
     }
     return c->still_on || c->run_on;
 }

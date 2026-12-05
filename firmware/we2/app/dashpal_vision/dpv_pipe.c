@@ -358,6 +358,46 @@ static void frame_defaults(dp_frame_t *o)
 }
 
 
+#if DPV_RUN_HIST
+dpv_run_hist_t g_dpv_rh;
+
+void dpv_run_hist_reset(int on)
+{
+    memset(&g_dpv_rh, 0, sizeof(g_dpv_rh));
+    g_dpv_rh.on = (uint8_t)(on != 0);
+}
+
+static void rh_bin(uint16_t *b, uint32_t i, uint32_t nb)
+{
+    if (i >= nb) i = nb - 1u;
+    if (b[i] != 0xFFFFu) b[i]++;
+}
+
+/* at a frame start: the period since the previous start, and the previous frame's per-stage times */
+static void run_hist_frame(const dpv_stage_stats_t *st, uint32_t period)
+{
+    dpv_run_hist_t *h = &g_dpv_rh;
+    int k;
+    if (!h->on) return;
+    if (h->have_snap) {   /* the first period after the start may span the switch from camera to injected frames */
+        h->frames++;
+        rh_bin(h->per, period / DPV_RH_PER_BIN_US, DPV_RH_PER_BINS);
+        if (period > h->per_max) h->per_max = period;
+        if (st->frames == h->snap_frames + 1u) {
+            h->n_st++;
+            for (k = 0; k < DPV_ST_PERIOD; ++k) {
+                const uint32_t d = st->sum_us[k] - h->snap[k];
+                rh_bin(h->st[k], d / DPV_RH_ST_BIN_US, DPV_RH_ST_BINS);
+                if (d > h->st_max[k]) h->st_max[k] = d;
+            }
+        }
+    }
+    for (k = 0; k < DPV_ST_PERIOD; ++k) h->snap[k] = st->sum_us[k];
+    h->snap_frames = st->frames;
+    h->have_snap = 1;
+}
+#endif
+
 void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us)
 {
     s->sum_us[stage] += us;
@@ -444,6 +484,9 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
         const uint32_t period = t_start - p->t_prev_start_us;
         dpv_stage_add(&p->st, DPV_ST_PERIOD, period);
         if (p->gaze) gaze_runner_note_frame(p->gaze, period, p->prev_gaze_us, p->prev_gaze_skipped);
+#if DPV_RUN_HIST
+        run_hist_frame(&p->st, period);
+#endif
     }
     p->t_prev_start_us = t_start;
     p->have_prev_start = 1;

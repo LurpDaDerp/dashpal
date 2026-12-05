@@ -112,6 +112,30 @@ typedef struct {
 } dpv_stage_stats_t;
 void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us);
 
+/* Console builds: per-frame histograms over a frun (dpv_console.h), for the median / p95 / worst the 10 s tim means cannot
+ * give. per: the frame period (start to start) in 0.25 ms bins up to 128 ms; st: each stage's time per frame (the frame's
+ * share of the stage sums between two frame starts, so TX and JPEG of the frame before count) in 1 ms bins up to 128 ms;
+ * the last bin of each holds everything longer, the exact maxima are kept. The first frame after the start and a frame
+ * whose stage sums were cleared by the 10 s timing line are left out of st (n_st); counts saturate at 65535. */
+#if defined(DPV_CONSOLE) && DPV_CONSOLE
+#define DPV_RUN_HIST 1
+#define DPV_RH_PER_BINS 512
+#define DPV_RH_PER_BIN_US 250u
+#define DPV_RH_ST_BINS 128
+#define DPV_RH_ST_BIN_US 1000u
+typedef struct {
+    uint8_t on, have_snap;
+    uint32_t frames, n_st, per_max, snap_frames;
+    uint32_t st_max[DPV_ST_PERIOD], snap[DPV_ST_PERIOD];
+    uint16_t per[DPV_RH_PER_BINS];
+    uint16_t st[DPV_ST_PERIOD][DPV_RH_ST_BINS];
+} dpv_run_hist_t;
+extern dpv_run_hist_t g_dpv_rh;
+void dpv_run_hist_reset(int on);
+#else
+#define DPV_RUN_HIST 0
+#endif
+
 /* Model I/O problems found by dpv_pipe_check_nets (bits). */
 enum {
     DPV_NETERR_DET_IN = 1u << 0,

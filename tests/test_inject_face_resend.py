@@ -136,3 +136,26 @@ def test_gate_paired_interval_and_pass_rule():
     assert g["n"] == n and g["pass"] and abs(g["mean_diff_deg"] - 0.1) < 1e-6 and g["ci95_deg"][0] - 1e-9 <= 0.1 <= g["ci95_deg"][1] + 1e-9
     dev = [dict(index=i, flags=3, gaze=tilt(lab[i], 5.5).tolist()) for i in range(n)]
     assert not IF.gate(twin, dev)["pass"]
+
+
+def test_timing_parse_histograms_and_windows():
+    rng = np.random.default_rng(6)
+    per = (rng.normal(84.0, 2.0, 3000) * 1000).astype(int)
+    bins = np.bincount(np.minimum(per // 250, 511), minlength=512)
+    nz = [f"{i}:{c}" for i, c in enumerate(bins) if c]
+    lines = ["fh frames=3000 staged=2970", f"fh per n=3000 p50=0 p95=0 max={per.max()} bin=250"]
+    lines += ["fh per b " + ",".join(nz[i:i + 64]) for i in range(0, len(nz), 64)]
+    lines += ["fh lmk n=2 p50=42000 p95=43000 max=42800 bin=1000", "fh lmk b 41:1,42:1",
+              "fh jpg n=0 p50=1000 p95=1000 max=0 bin=1000", "fh end"]
+    fh = IF.parse_fh(lines)
+    assert fh["frames"] == 3000 and fh["per"]["n"] == 3000
+    assert abs(fh["per"]["ms"]["p50"] - np.percentile(per, 50) / 1000) < 0.3 and fh["per"]["ms"]["max"] == per.max() / 1000
+    assert fh["lmk"]["ms"]["p50"] == 42.0 and fh["jpg"]["ms"] is None
+    with pytest.raises(ValueError):
+        IF.parse_fh(lines[:2] + ["fh per b 300:5"])
+    t = ("tim n=120 fps=12.0 wait=1.0 det=16.0 crop=3.0 lmk=42.4 meas=2.0 gA=0.0 mm=0.0 gB=0.0 tx=1.0 jpg=0.0 per=83.3 "
+         "pmax=90.1 gz=120 dw=120/0/0")
+    r = IF.parse_tim("vision board: " + t)
+    assert r["n"] == 120 and r["stages"]["lmk"] == 42.4 and r["pmax_ms"] == 90.1 and r["dw"] == [120, 0, 0]
+    rep = IF.timing_report([(5.0, r), (15.0, r), (25.0, dict(r, fps=11.0)), (30.0, r)], fh, 30)
+    assert rep["fps_full_windows"] == dict(n=2, median=11.5, min=11.0, max=12.0) and "lmk" in rep["stages_ms"]

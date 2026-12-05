@@ -22,7 +22,10 @@
  *                            orientation 0, the lens (six float32 as 8-digit hex bits), roll correction and locked search
  *                            off, gaze on every frame; the injected frame replaces the next camera frames, <feeds> of them,
  *                            up to <max> while no face is found; then the result lines (inj ...) and the settings back
- *   frun <seconds>           the injected frame replaces every camera frame for that long (0 stops): timing runs
+ *   frun <seconds>           the injected frame replaces every camera frame for that long (0 stops): timing runs; at the end
+ *                            "frun off", then the per-frame histograms (dpv_pipe.h dpv_run_hist_t): "fh <name> n=<frames>
+ *                            p50=<us> p95=<us> max=<us> bin=<us>" and "fh <name> b <bin>:<count>,..." (nonzero bins, 64 a
+ *                            line) for per (the frame period) and each stage, then "fh end"
  *   fdump                    after an injected still: the landmark model's input tensor (the crop the Invoke read) and its raw
  *                            outputs, as "inj ti <off> <hex> <crc32>" lines of 1024 bytes after an "inj ti src=<tensor|stage|none>
  *                            bytes=<n> crc=<crc32> sd=<lmk_in stage crc>" header (src: the buffer whose CRC equals the stage CRC
@@ -76,6 +79,7 @@ typedef struct {
     void (*cam_stats)(void *ctx, uint32_t *luma, uint32_t *frames);
     void (*sd_on)(void *ctx, int on);   /* stage CRCs (NULL: "fdbg unavailable") */
     void (*tdump)(void *ctx);           /* fdump: the last landmark input and raw outputs (NULL: "fdump unavailable") */
+    void (*run_hist)(void *ctx, int on); /* frun: 1 at the start (histograms cleared and on), 0 at the end (printed); NULL: none */
 } dpv_console_env_t;
 
 typedef struct {

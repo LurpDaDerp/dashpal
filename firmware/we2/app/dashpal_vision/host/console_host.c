@@ -31,6 +31,12 @@ static int cam_wr(void *ctx, uint16_t r, uint8_t v)
     if ((int)r != LOCK) REG[r] = v;
     return 0;
 }
+static void run_hist(void *ctx, int on)
+{
+    (void)ctx;
+    printf("stub run_hist %d\n", on);
+}
+
 static void sd_on(void *ctx, int on)
 {
     (void)ctx;
@@ -131,6 +137,7 @@ int main(void)
     e.cam_wr = cam_wr;
     e.cam_stats = cam_stats;
     e.sd_on = sd_on;
+    e.run_hist = run_hist;
     REG[0x380C] = 0x0A; REG[0x380D] = 0x8C; REG[0x380E] = 0x07; REG[0x380F] = 0xB0;
     REG[0x3A02] = 0x3D; REG[0x3A03] = 0x80; REG[0x3A14] = 0x0E; REG[0x3A15] = 0x40; REG[0x3A00] = 0x78;
     REG[0x3500] = 0x00; REG[0x3501] = 0x3D; REG[0x3502] = 0x80; REG[0x350A] = 0x00; REG[0x350B] = 0x20;

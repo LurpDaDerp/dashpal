@@ -630,6 +630,60 @@ static void con_tdump(void *ctx)
     xprintf("inj tdump end\r\n");
 }
 
+/* frun histograms: quantile = the upper edge of the bin where the count reaches it */
+static uint32_t rh_quant(const uint16_t *b, int nb, uint32_t bin_us, uint32_t n, uint32_t num, uint32_t den)
+{
+    uint32_t need = (n * num + den - 1u) / den, acc = 0;
+    int i;
+    if (need == 0u) need = 1u;
+    for (i = 0; i < nb; ++i) {
+        acc += b[i];
+        if (acc >= need) return (uint32_t)(i + 1) * bin_us;
+    }
+    return (uint32_t)nb * bin_us;
+}
+
+static void rh_print(const char *name, const uint16_t *b, int nb, uint32_t bin_us, uint32_t mx)
+{
+    static char line[64 * 12 + 32];
+    uint32_t n = 0;
+    int i, m = 0, len = 0;
+    for (i = 0; i < nb; ++i) n += b[i];
+    xprintf("fh %s n=%lu p50=%lu p95=%lu max=%lu bin=%lu\r\n", name, (unsigned long)n,
+            (unsigned long)rh_quant(b, nb, bin_us, n, 1u, 2u), (unsigned long)rh_quant(b, nb, bin_us, n, 95u, 100u),
+            (unsigned long)mx, (unsigned long)bin_us);
+    for (i = 0; i < nb; ++i) {
+        if (!b[i]) continue;
+        if (m == 0) {
+            xsprintf(line, "fh %s b ", name);
+            len = (int)strlen(line);
+        }
+        xsprintf(line + len, "%s%d:%u", m ? "," : "", i, (unsigned)b[i]);
+        len += (int)strlen(line + len);
+        if (++m == 64) {
+            xprintf("%s\r\n", line);
+            m = 0;
+        }
+    }
+    if (m) xprintf("%s\r\n", line);
+}
+
+static void con_run_hist(void *ctx, int on)
+{
+    static const char *const nm[DPV_ST_PERIOD] = {"wait", "det", "crop", "lmk", "meas", "gA", "mm", "gB", "tx", "jpg"};
+    int k;
+    (void)ctx;
+    if (on) {
+        dpv_run_hist_reset(1);
+        return;
+    }
+    g_dpv_rh.on = 0;
+    xprintf("fh frames=%lu staged=%lu\r\n", (unsigned long)g_dpv_rh.frames, (unsigned long)g_dpv_rh.n_st);
+    rh_print("per", g_dpv_rh.per, DPV_RH_PER_BINS, DPV_RH_PER_BIN_US, g_dpv_rh.per_max);
+    for (k = 0; k < DPV_ST_PERIOD; ++k) rh_print(nm[k], g_dpv_rh.st[k], DPV_RH_ST_BINS, DPV_RH_ST_BIN_US, g_dpv_rh.st_max[k]);
+    xprintf("fh end\r\n");
+}
+
 static void console_init(void)
 {
     dpv_console_env_t env;
@@ -653,6 +707,7 @@ static void console_init(void)
     env.cam_stats = con_cam_stats;
     env.sd_on = con_sd_on;
     env.tdump = con_tdump;
+    env.run_hist = con_run_hist;
     dpv_console_init(&g_con, &env);
     memset((void *)DPV_CON_Y_ADDR, 0, DPV_FRAME_Y_BYTES);
     s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);

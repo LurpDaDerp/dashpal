@@ -95,7 +95,8 @@ def test_still_follows_the_device_path_rule(exe):
 
 def test_frun_lasts_its_seconds(exe):
     out = talk(exe, "frun 2\n!frame 1\n!advance 1999\n!frame 1\n!advance 1\n!frame 1\nfrun 0\n")
-    assert out == ["frun on", "stub frame injected", "stub frame injected", "frun off", "stub frame camera", "frun off"]
+    assert out == ["stub run_hist 1", "frun on", "stub frame injected", "stub frame injected", "frun off", "stub run_hist 0",
+                   "stub frame camera", "frun off"]          # histograms on at the start, printed at the end; frun 0 idle: no hook
 
 
 def test_default_build_has_no_console():

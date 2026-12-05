@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import struct
 import sys
 import time
@@ -147,6 +148,79 @@ def parse_tdump(lines: list[str]) -> dict:
             raise ValueError(f"fdump output {k} incomplete or garbled")
         v["data"] = bytes(bufs[k])
     return out
+
+
+TIM_RE = re.compile(r"\btim n=(\d+) fps=([\d.]+)((?: [A-Za-z]+=[\d.]+)*) pmax=([\d.]+) gz=(\d+)(?: dw=(\d+)/(\d+)/(\d+))?")
+TIM_STAGE = re.compile(r" ([A-Za-z]+)=([\d.]+)")
+
+
+def parse_tim(line: str) -> dict | None:
+    """One 10 s timing line (dpv_core.c dpv_core_timing_line): frames, fps, stage means and the period maximum in ms."""
+    m = TIM_RE.search(line)
+    if not m:
+        return None
+    out = dict(n=int(m[1]), fps=float(m[2]), stages={k: float(v) for k, v in TIM_STAGE.findall(m[3])}, pmax_ms=float(m[4]),
+               gz=int(m[5]))
+    if m[6] is not None:
+        out["dw"] = [int(m[6]), int(m[7]), int(m[8])]
+    return out
+
+
+def hist_quant(bins: dict[int, int], bin_us: int, q: float) -> float:
+    """Quantile in ms from a histogram (upper edge of the bin where the count reaches it, as the board computes it)."""
+    n = sum(bins.values())
+    need, acc = max(1, int(np.ceil(n * q - 1e-9))), 0
+    for i in sorted(bins):
+        acc += bins[i]
+        if acc >= need:
+            return (i + 1) * bin_us / 1000.0
+    return float("nan")
+
+
+def parse_fh(lines: list[str]) -> dict:
+    """frun's histogram lines (dpv_console.h): per name the board's n / p50 / p95 / max, the bins, and p50 / p95 / p99
+    recomputed from the bins (ms). Raises ValueError when the board's and the host's counts differ."""
+    out: dict = {}
+    for ln in lines:
+        t = ln.split()
+        if len(t) < 2 or t[0] != "fh":
+            continue
+        if t[1].startswith("frames="):
+            out.update({k: int(v) for k, v in (x.split("=", 1) for x in t[1:])})
+        elif len(t) >= 3 and t[2] == "b":
+            d = out.setdefault(t[1], {}).setdefault("bins", {})
+            for x in t[3].split(","):
+                i, c = x.split(":")
+                d[int(i)] = d.get(int(i), 0) + int(c)
+        elif len(t) >= 3 and t[2].startswith("n="):
+            out.setdefault(t[1], {}).update({k: int(v) for k, v in (x.split("=", 1) for x in t[2:])})
+    for name, v in out.items():
+        if not isinstance(v, dict):
+            continue
+        b = v.setdefault("bins", {})
+        if sum(b.values()) != v.get("n", -1):
+            raise ValueError(f"fh {name}: bins sum {sum(b.values())}, board n {v.get('n')}")
+        v["ms"] = dict(p50=hist_quant(b, v["bin"], 0.5), p95=hist_quant(b, v["bin"], 0.95),
+                       p99=hist_quant(b, v["bin"], 0.99), max=v["max"] / 1000.0) if b else None
+    return out
+
+
+def timing_report(tims: list[tuple[float, dict]], fh: dict, seconds: int) -> dict:
+    """Frames delivered over time (per 10 s window) and the per-frame figures; the first window and the last may be partial
+    (the run starts and ends between two timing lines)."""
+    win = [dict(t_s=round(t, 1), **r) for t, r in tims]
+    full = win[1:-1] if len(win) > 2 else win
+    rep = dict(seconds=seconds, label="board (console build, one injected still held, frun)", windows=win,
+               frames_histogram=fh.get("frames"), frames_staged=fh.get("staged"),
+               fps_full_windows=dict(n=len(full), median=float(np.median([w["fps"] for w in full])) if full else None,
+                                     min=min((w["fps"] for w in full), default=None),
+                                     max=max((w["fps"] for w in full), default=None)),
+               frames_in_full_windows=sum(w["n"] for w in full),
+               period_ms=fh.get("per", {}).get("ms"),
+               stages_ms={k: v["ms"] for k, v in fh.items() if isinstance(v, dict) and k != "per" and v.get("n")},
+               stage_means_ms_full_windows={k: float(np.mean([w["stages"][k] for w in full if k in w["stages"]]))
+                                            for k in sorted({k for w in full for k in w["stages"]})})
+    return rep
 
 
 def first_diff(board: dict, twin: dict) -> str:
@@ -460,6 +534,62 @@ def cmd_send(a) -> int:
     return 0 if result == "ok" else 1
 
 
+def cmd_timing(a) -> int:
+    """One still held for --seconds (frun) on a console build: tim lines and the per-frame histograms -> <out>.json, the
+    console lines -> <out>.log."""
+    z = np.load(a.inp)
+    print(f"still {a.index} of {a.inp} held for {a.seconds} s (frun), per-frame histograms at the end -> {a.out}")
+    if not a.go:
+        print("dry run (add --go)")
+        return 0
+    try:
+        ser, port, ids = open_port(a)
+    except hc.Refused as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    result, tims, fh_lines = "ok", [], []
+    with open(a.out.with_suffix(".log"), "w") as log:
+        con = Console(ser, log)
+        try:
+            con.load(z["y"][a.index])
+            if a.run_pipeline:
+                con.write("run\n")
+                con.wait_for(("run ",))
+            con.write(f"frun {a.seconds}\n")
+            con.wait_for(("frun on",))
+            t0 = time.monotonic()
+            done = False
+            while time.monotonic() - t0 < a.seconds + 60 and not done:
+                ln = con.read()
+                if ln is None:
+                    continue
+                r = parse_tim(ln)
+                if r is not None:
+                    tims.append((time.monotonic() - t0, r))
+                elif ln.startswith("fh "):
+                    fh_lines.append(ln)
+                    done = ln.startswith("fh end")
+            if not done:
+                raise TimeoutError("no 'fh end' (is this a console build with the frun histograms?)")
+            rep = timing_report(tims, parse_fh(fh_lines), a.seconds)
+            rep.update(still=int(a.index), inp=str(a.inp))
+            a.out.write_text(json.dumps(rep, indent=1) + "\n")
+            pm = rep["period_ms"] or {}
+            print(f"frames {rep['frames_histogram']}, fps (full 10 s windows) median {rep['fps_full_windows']['median']} "
+                  f"min {rep['fps_full_windows']['min']}; period ms p50 {pm.get('p50')} p95 {pm.get('p95')} max {pm.get('max')}")
+            for k, v in rep["stages_ms"].items():
+                print(f"  {k:5s} p50 {v['p50']:6.1f}  p95 {v['p95']:6.1f}  max {v['max']:6.1f} ms")
+        except Exception as e:  # noqa: BLE001
+            result = f"stopped: {e}"
+            print(result, file=sys.stderr)
+        finally:
+            ser.close()
+    hc.log_row(port.device, ids, "Grove Vision AI V2", f"console frun {a.seconds} s timing (no flash write)", str(a.inp), "-", "-",
+               result)
+    return 0 if result == "ok" else 1
+
+
 def cmd_dump(a) -> int:
     """One still (fdbg 1, fstill), then fdump: the board's landmark input bytes and raw outputs to <out>.npz."""
     z = np.load(a.inp)
@@ -727,6 +857,15 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--index", type=int, default=0)
             p.add_argument("--seconds", type=int, default=300)
             p.add_argument("--run-pipeline", action="store_true", help="send the console's run first (no XIAO attached)")
+    p = sp.add_parser("timing", help="one still held (frun): tim lines and per-frame median / p95 / worst")
+    p.add_argument("--in", dest="inp", type=Path, required=True)
+    p.add_argument("--index", type=int, default=0)
+    p.add_argument("--seconds", type=int, default=300)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--run-pipeline", action="store_true", help="send the console's run first (no XIAO attached)")
+    p.add_argument("--go", action="store_true")
+    p.add_argument("--vid-pid", default=DEF_VID_PID)
+    p.add_argument("--usb-serial", default=DEF_SERIAL)
     p = sp.add_parser("dump", help="one still, then fdump: the board's landmark input bytes and raw outputs")
     p.add_argument("--in", dest="inp", type=Path, required=True)
     p.add_argument("--index", type=int, default=0)
@@ -750,7 +889,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
     return {"prepare": cmd_prepare, "send": cmd_send, "run": cmd_run, "compare": cmd_compare, "stages": cmd_stages,
-            "dump": cmd_dump, "dumpref": cmd_dumpref, "gate": cmd_gate}[a.cmd](a)
+            "dump": cmd_dump, "dumpref": cmd_dumpref, "gate": cmd_gate, "timing": cmd_timing}[a.cmd](a)
 
 
 if __name__ == "__main__":
