@@ -107,6 +107,40 @@
     },
     "rc": 0
    }
+  },
+  "hybrid": {
+   "params": 88487,
+   "int8_weight_bytes_approx": 88487,
+   "flash": {
+    "time_ms": 1.492115,
+    "sram_kib": 18.22,
+    "flash_kib": 101.58,
+    "npu_ops": 33,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "Conv2D": 346730,
+     "FullyConnected": 248128,
+     "AvgPool": 892,
+     "Concat": 720,
+     "Reshape": 376
+    },
+    "rc": 0
+   },
+   "sram_only": {
+    "time_ms": 0.25005,
+    "sram_kib": 14.88,
+    "flash_kib": 0.0,
+    "npu_ops": 33,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "Conv2D": 88718,
+     "FullyConnected": 9314,
+     "AvgPool": 892,
+     "Concat": 720,
+     "Reshape": 376
+    },
+    "rc": 0
+   }
   }
  }
 }

@@ -109,12 +109,62 @@ def run_subject(set_name, subject, stride=1):
     return path, res
 
 
+IMAGE_SETS = ("lbw", "mpiifacegaze", "sjtugaze", "columbia")   # sets with images on disk and a harness adapter
+
+
+def _job(args):
+    import os
+    os.environ["OMP_NUM_THREADS"] = "1"
+    cv2.setNumThreads(1)
+    s, sub = args
+    path = OUT / s / f"{sub}.npz"
+    if path.exists():
+        return str(path), -1
+    p, res = run_subject(s, sub)
+    return str(p), len(res["row_index"])
+
+
+def cut_all(procs=8, sets=IMAGE_SETS):
+    """Patches for every training-pool subject of the image sets (never a sealed one: adapters refuse them)."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    from tools.gaze_eval import load_protocol
+    p = load_protocol()
+    jobs = [(s, sub) for s in sets for sub in p["sets"][s]["subjects"]["train_pool"]]
+    with ProcessPoolExecutor(procs, mp_context=get_context("spawn")) as ex:
+        for path, n in ex.map(_job, jobs):
+            print(path, n, flush=True)
+
+
+def load_for_pool(d):
+    """Patches and R_n aligned to the pooled rows: (patches (N, 2, 36, 60) uint8, R_n (N, 2, 3, 3) float32, has (N,) bool)."""
+    n = len(d["F"])
+    P = np.zeros((n, 2, PATCH_H, PATCH_W), np.uint8)
+    Rn = np.tile(np.eye(3, dtype=np.float32), (n, 2, 1, 1))
+    has = np.zeros(n, bool)
+    for s in IMAGE_SETS:
+        m = np.flatnonzero(d["set"] == s)
+        pos = {(str(sub), int(r)): i for i, sub, r in zip(m, d["subject"][m], d["row_index"][m])}
+        for f in sorted((OUT / s).glob("*.npz")):
+            z = np.load(f)
+            for k, (sub, r) in enumerate(zip(z["subject"], z["row_index"])):
+                i = pos.get((str(sub), int(r)))
+                if i is not None:
+                    P[i], Rn[i], has[i] = z["patches"][k], z["R_n"][k], True
+    return P, Rn, has
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", required=True)
-    ap.add_argument("--subject", required=True)
+    ap.add_argument("--set")
+    ap.add_argument("--subject")
     ap.add_argument("--stride", type=int, default=1)
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--procs", type=int, default=8)
     a = ap.parse_args(argv)
+    if a.all:
+        cut_all(a.procs)
+        return
     path, res = run_subject(a.set, a.subject, a.stride)
     print(path, res["patches"].shape)
 

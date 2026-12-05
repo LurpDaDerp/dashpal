@@ -164,6 +164,12 @@ SHIPPED_GRAPHS = dict(params=810377, weight_bytes_int8_approx=810377, vela_ms_np
 
 
 def vela_for(name, vela):
+    if name == "arm_d":
+        g = vela["graphs"]["hybrid"]
+        return dict(params=g["params"], weight_bytes_int8_approx=g["params"], vela_ms_flash=g["flash"]["time_ms"],
+                    vela_ms_sram_only=g["sram_only"]["time_ms"], cpu_ops=g["flash"]["cpu_ops"], npu_ops=g["flash"]["npu_ops"],
+                    board_ms_estimate_flash=round(max(g["flash"]["time_ms"], MS_PER_100KB * g["params"] / 1000.0 / 100.0), 2),
+                    vela_flash_kib=g["flash"]["flash_kib"])
     if name == "arm_a":
         return dict(SHIPPED_GRAPHS, note="same graphs as the shipped model (fine-tune changes weights only)")
     g = vela["graphs"]["linear" if name.startswith("ridge") else f"fc{name.split('_')[1][1:]}"]
@@ -180,7 +186,7 @@ def rank(raw=None):
     first = next(iter(raw["arms"]))
     shs = raw["shipped_same_rows"][first]
     for nm, a in raw["arms"].items():
-        arms[nm] = dict(tier="landmark", lbw_val=a["cv"]["lbw"]["subject_mean"], mpii_val=a["cv"]["mpiifacegaze"]["subject_mean"],
+        arms[nm] = dict(tier="hybrid" if nm == "arm_d" else "landmark", lbw_val=a["cv"]["lbw"]["subject_mean"], mpii_val=a["cv"]["mpiifacegaze"]["subject_mean"],
                         loco=a["loco_aggregate"], lodo=a["lodo_aggregate"], loco_pitch_gain=a["loco_pooled_pitch"]["pitch_gain"])
     dec = S.ship_order(arms, dict(loco=shs["loco_aggregate"], lodo=shs["lodo_aggregate"]))
     for nm, a in raw["arms"].items():
@@ -198,8 +204,8 @@ def rank(raw=None):
             mount_generalisation=d["mount_generalisation"], validation_mean_cv=d["validation_mean"],
             lbw_pitch_set_to_mean=cv["lbw"]["subject_mean_with_pitch_set_to_training_mean"],
             lbw_pitch_gain=cv["lbw"]["pitch_gain"], lbw_pitch_r=cv["lbw"]["pitch_r"],
-            device_ref_lbw=a["device_reference"]["lbw"]["arm"].get("subject_mean"),
-            device_ref_mpii=a["device_reference"]["mpiifacegaze"]["arm"].get("subject_mean"),
+            device_ref_lbw=a.get("device_reference", {}).get("lbw", {}).get("arm", {}).get("subject_mean"),
+            device_ref_mpii=a.get("device_reference", {}).get("mpiifacegaze", {}).get("arm", {}).get("subject_mean"),
             gaze_ms=t, gaze_ms_label="board (measured, L0)" if nm == "arm_a" else "estimate (3.6 ms per 100 KB of int8 weights from flash)",
             fits_8ms=bool(t <= GAZE_BUDGET_MS), vela=v,
             pitch_per_set={s: {k: cv[s].get(k) for k in ("pitch_gain", "pitch_r")}

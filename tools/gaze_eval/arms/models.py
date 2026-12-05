@@ -33,6 +33,8 @@ ROT_SIGMA_DEG = 1.75
 FOCAL_JITTER = 0.15
 P_SCALE = 0.8
 IOD_RANGE = (40.0, 120.0)
+HEAD_NOISE_MODE = "add"   # "add": 3 deg noise on every row (A3 first table); "either": only on rows without a sweep head residual
+USE_DH = True             # apply the paired sweep head residual dH with the face-size residual
 
 
 # ------------------------------------------------------------------------------------------------ torch geometry
@@ -145,11 +147,17 @@ class Sampler:
                 sc = torch.as_tensor(P.sigma(u[m]) / np.exp(P.sig_log[li]), device=self.dev, dtype=torch.float32)
                 mt = torch.as_tensor(m, device=self.dev)
                 F[mt] = F[mt] + P.noise[L]["dF"][k].float() * sc[:, None, None]
-                H[mt] = P.noise[L]["dH"][k].float() @ H[mt]
-            H = small_rot(n, ROT_SIGMA_DEG, self.gen, self.dev) @ H
+                if USE_DH:
+                    H[mt] = P.noise[L]["dH"][k].float() @ H[mt]
+            Rnz = small_rot(n, ROT_SIGMA_DEG, self.gen, self.dev)
+            if HEAD_NOISE_MODE == "either" and USE_DH:
+                got = torch.as_tensor(use & np.isin(lvl, [li for li, L in enumerate(N.LEVELS) if len(self.nidx[L])]), device=self.dev)
+                Rnz[got] = torch.eye(3, device=self.dev)
+            H = Rnz @ H
             d = (torch.rand(n, generator=self.gen, device=self.dev) * 2 - 1) * FOCAL_JITTER
             ray = torch.cat([ray[:, :2] / ray[:, 2:3] / (1 + d[:, None]), torch.ones(n, 1, device=self.dev)], 1)
         y = (ray_rot_t(ray) @ g[..., None])[..., 0]
+        self.last = (j, ray, g)          # row indices, (jittered) ray and camera-frame label of this batch (arm d uses them)
         return P.inputs(F, H.reshape(-1, 9)), H.reshape(-1, 9), y
 
 

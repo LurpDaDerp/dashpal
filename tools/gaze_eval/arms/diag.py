@@ -122,5 +122,46 @@ def main():
     RES.write_text(json.dumps(out, indent=1) + "\n")
 
 
+def ablate():
+    """Which augmentation component costs pooled MPIIFaceGaze accuracy: pooled ridge CV with one component switched off at a time
+    (and the sweep head residual dH switched off separately). Appends 'augmentation_ablation' to pooling_diag.json."""
+    torch.set_num_threads(8)
+    d, _ = D.load_pool()
+    pool = M.Pool(d, "cpu")
+    lab = d["label"].astype(np.float64)
+    res = json.loads(RES.read_text())
+    base = (M.ROT_SIGMA_DEG, M.FOCAL_JITTER, M.P_SCALE)
+    variants = {"all_on": {}, "no_focal_jitter": dict(FOCAL_JITTER=0.0), "no_head_noise": dict(ROT_SIGMA_DEG=0.0),
+                "no_face_size": dict(P_SCALE=0.0), "no_sweep_dH": dict(_no_dH=True)}
+    out = {}
+    for name, kw in variants.items():
+        M.ROT_SIGMA_DEG, M.FOCAL_JITTER, M.P_SCALE = base
+        for k, v in kw.items():
+            if not k.startswith("_"):
+                setattr(M, k, v)
+        saved = None
+        if kw.get("_no_dH"):
+            saved = {L: v["dH"].clone() for L, v in pool.noise.items()}
+            for v in pool.noise.values():
+                v["dH"][:] = torch.eye(3)
+        pred = np.full((len(lab), 3), np.nan)
+        for k in range(D.N_FOLDS):
+            tr, te = d["fold"] != k, d["fold"] == k
+            smp = M.Sampler(pool, tr, D.SEED, "cpu")
+            W = ridge_fit(pool, smp, int(tr.sum()), False, True)
+            idx = np.flatnonzero(te & np.isin(d["set"], ["lbw", "mpiifacegaze"]))
+            pred[idx] = ridge_predict(pool, W, idx, False)
+        if saved:
+            for L, v in pool.noise.items():
+                v["dH"][:] = saved[L]
+        out[name] = {s: yp_split(pred[m], lab[m], d["subject"][m]) for s in ("lbw", "mpiifacegaze")
+                     for m in [(d["set"] == s) & np.isfinite(pred).all(1)]}
+        print(name, {s: round(v["subject_mean_error"], 3) for s, v in out[name].items()}, flush=True)
+    M.ROT_SIGMA_DEG, M.FOCAL_JITTER, M.P_SCALE = base
+    res["augmentation_ablation"] = out
+    RES.write_text(json.dumps(res, indent=1) + "\n")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    ablate() if "ablate" in sys.argv else main()
