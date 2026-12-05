@@ -198,7 +198,7 @@ def test_sender_loads_resends_and_reads_the_result(exe):
         r = con.still([500.0, 500.0, 320.0, 240.0, 0.0, 0.0])
         assert r["n"] == 3 and r["face_at"] == 2 and r["face"] == 0
         assert r["crc"] == f"{zlib.crc32(y.tobytes()):08x}"       # the stub reports the CRC of the buffer it holds
-        assert loop.writes == 300 + 1 + 1 + 1                     # 300 chunks, one resend, fsum, fstill
+        assert loop.writes == 1 + 300 + 1 + 1 + 1                 # a fresh line, 300 chunks, one resend, fsum, fstill
     finally:
         loop.close()
 

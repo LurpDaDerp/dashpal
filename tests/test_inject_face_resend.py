@@ -35,6 +35,15 @@ class FakeBoard:
     def write(self, data: bytes):
         for line in data.decode().splitlines():
             t = line.split()
+            if not t:
+                continue
+            if t[0] == "fl" and (self.stills, "fl_usage") in self.garble and t[1] == "8192":
+                self.garble.discard((self.stills, "fl_usage"))
+                self._put("fl err ? usage")                    # a truncated line: the board cannot name the chunk
+                continue
+            if t[0] == "fl" and (self.stills, "fl_lost") in self.garble and t[1] == "16384":
+                self.garble.discard((self.stills, "fl_lost"))
+                continue                                       # the whole line lost: no reply at all
             if t[0] == "fl":
                 off, part = int(t[1]), bytes.fromhex(t[2])
                 self.buf[off:off + len(part)] = part
@@ -81,7 +90,10 @@ def test_garbled_reply_resends_the_still(kind):
     log, notes = io.StringIO(), []
     con = IF.Console(board, log, timeout_s=0.5)
     r, resent, attempts = IF.send_still(con, _y(0), (1.0,) * 9, note=notes.append)
-    assert attempts == 2 and len(notes) == 1 and "resending" in notes[0] and "# inject_face: attempt 1" in log.getvalue()
+    if kind == "fl":     # a garbled chunk reply: the load resends that chunk itself, the still goes through at once
+        assert attempts == 1 and resent >= 1 and con.load_events and "# inject_face: load round 0" in log.getvalue()
+    else:
+        assert attempts == 2 and len(notes) == 1 and "resending" in notes[0] and "# inject_face: attempt 1" in log.getvalue()
     assert r["face"] == 1 and r["lm_crc_ok"] == 1 and r["n"] == 3
     r2, _, attempts2 = IF.send_still(con, _y(1), (1.0,) * 9, note=notes.append)     # the next still is clean
     assert attempts2 == 1 and r2["face"] == 1
@@ -175,3 +187,14 @@ def test_timing_quantile_in_the_overflow_bin_is_not_a_number():
     lines[2] = "fh per b 300:9,1023:1"
     fh = IF.parse_fh(lines)
     assert fh["per"]["ms"]["p50"] == 150.5 and fh["per"]["ms"]["p99"] == ">= 511.5"
+
+
+@pytest.mark.parametrize("kind", ["fl_usage", "fl_lost"])
+def test_load_survives_a_truncated_or_lost_chunk_line(kind):
+    board = FakeBoard(garble={(0, kind)})
+    log = io.StringIO()
+    con = IF.Console(board, log, timeout_s=0.5)
+    y = _y(7)
+    resent = con.load(y)
+    assert bytes(board.buf) == y.tobytes() and resent >= 1 and con.load_events
+    assert "# inject_face: load round 0" in log.getvalue()

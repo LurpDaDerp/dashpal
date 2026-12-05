@@ -250,6 +250,7 @@ class Console:
         self.ser, self.log, self.timeout_s = ser, log, timeout_s
         self.other: list[str] = []      # lines that are not replies (tim, LOG text): kept for the log
         self.in_still = False           # between "fstill on" and "inj end"
+        self.load_events: list[str] = []   # why the last load resent chunks
 
     def write(self, line: str) -> None:
         self.ser.write(line.encode("ascii"))
@@ -274,38 +275,81 @@ class Console:
             self.other.append(s)
         raise TimeoutError(f"no reply starting with {prefixes}")
 
-    def load(self, y: np.ndarray, retries: int = 3) -> int:
-        """Sends the Y plane with at most WINDOW_BYTES of lines in flight; resends a chunk the board refuses. Returns the
-        number of resent chunks. Checks the board's whole-buffer CRC at the end."""
+    def load(self, y: np.ndarray, retries: int = 3, rounds: int = 8) -> int:
+        """Sends the Y plane with at most WINDOW_BYTES of lines in flight and checks the board's whole-buffer CRC (fsum).
+        Lost or garbled console bytes do not stop it: a reply that does not parse or names no chunk in flight ("fl err ?
+        usage" from a truncated or merged line, "err unknown command") is logged and ignored, a read timeout ends the round,
+        and every chunk not acknowledged is sent again in the next round, with the window halved and a pause that grows
+        (0.5 s, 1 s, 2 s, ...), up to `rounds` rounds; "fl err <off> ..." resends that chunk (at most `retries` + rounds
+        times in all); a whole-buffer CRC that differs sends everything again. Each failure is a '# inject_face: load ...'
+        line in the log. Returns the number of chunk resends (self.load_events has the reasons)."""
         lines = dict(chunk_lines(y))
-        todo = list(lines)
-        inflight: dict[int, int] = {}
-        resent, tries = 0, {off: 0 for off in lines}
-        while todo or inflight:
-            while todo and sum(inflight.values()) + len(lines[todo[0]]) <= WINDOW_BYTES:
-                off = todo.pop(0)
-                self.write(lines[off])
-                inflight[off] = len(lines[off])
-            r = self.wait_for(("fl ok", "fl err", "err "))
-            t = r.split()
-            if t[0] == "err":
-                raise RuntimeError(f"console: {r}")
-            off = int(t[2]) if t[2].isdigit() else -1
-            if off not in inflight:
-                raise RuntimeError(f"unexpected reply {r!r}")
-            del inflight[off]
-            if t[1] == "err":
-                tries[off] += 1
-                if tries[off] > retries:
-                    raise RuntimeError(f"chunk {off} refused {tries[off]} times: {r}")
-                todo.insert(0, off)
-                resent += 1
-        self.write("fsum\n")
-        r = self.wait_for(("fsum",))
         want = zlib.crc32(np.ascontiguousarray(y, np.uint8).tobytes()) & 0xFFFFFFFF
-        if r != f"fsum crc={want:08x}":
-            raise RuntimeError(f"buffer CRC differs: board {r!r}, want {want:08x}")
-        return resent
+        acked: set[int] = set()
+        tries = {off: 0 for off in lines}
+        resent, window, pause = 0, WINDOW_BYTES, 0.5
+        self.load_events = []
+
+        def event(msg):
+            self.load_events.append(msg)
+            if self.log:
+                self.log.write(f"# inject_face: load {msg}\n")
+
+        self.write("\n")                 # ends any partial line the board holds from an interrupted run
+        self.drain(max_s=5.0)
+        for rnd in range(rounds + 1):
+            todo = [o for o in lines if o not in acked]
+            inflight: dict[int, int] = {}
+            timed_out = False
+            while todo or inflight:
+                while todo and sum(inflight.values()) + len(lines[todo[0]]) <= window:
+                    off = todo.pop(0)
+                    self.write(lines[off])
+                    inflight[off] = len(lines[off])
+                try:
+                    r = self.wait_for(("fl ok", "fl err", "err "))
+                except TimeoutError:
+                    timed_out = True
+                    break
+                t = r.split()
+                off = int(t[2]) if len(t) >= 3 and t[2].isdigit() else -1
+                if t[0] == "err" or off not in inflight:
+                    event(f"round {rnd}: reply {r[:60]!r} names no chunk in flight (lost or garbled bytes); ignored")
+                    continue
+                del inflight[off]
+                if t[1] == "ok":
+                    acked.add(off)
+                else:                           # the board named the chunk: send it again at once
+                    tries[off] += 1
+                    if tries[off] > retries:
+                        raise RuntimeError(f"chunk {off} refused {tries[off]} times: {r}")
+                    event(f"round {rnd}: chunk {off} refused: {r[:60]!r}; resent")
+                    todo.insert(0, off)
+                    resent += 1
+            missing = [o for o in lines if o not in acked]
+            if not missing:
+                self.write("fsum\n")
+                try:
+                    r = self.wait_for(("fsum",))
+                except TimeoutError:
+                    r = "(no fsum reply)"
+                if r == f"fsum crc={want:08x}":
+                    return resent
+                event(f"round {rnd}: buffer CRC differs: board {r!r}, want {want:08x}; sending everything again")
+                acked.clear()
+                missing = list(lines)
+            elif timed_out:
+                event(f"round {rnd}: no reply for {self.timeout_s:g} s with {len(inflight)} chunks in flight")
+            if rnd == rounds:
+                break
+            resent += len(missing)
+            window = max(window // 2, 2 * (len(next(iter(lines.values()))) + 8))
+            event(f"round {rnd}: resending {len(missing)} chunks after {pause:g} s, window {window} B")
+            time.sleep(pause)
+            pause = min(pause * 2, 8.0)
+            self.write("\n")
+            self.drain(max_s=5.0)
+        raise RuntimeError(f"Y plane not loaded after {rounds} resend rounds ({len(self.load_events)} events)")
 
     def still(self, lens) -> dict:
         self.write(still_line(lens))
@@ -563,7 +607,7 @@ def cmd_timing(a) -> int:
     with open(a.out.with_suffix(".log"), "w") as log:
         con = Console(ser, log)
         try:
-            con.load(z["y"][a.index])
+            load_resent = con.load(z["y"][a.index])
             if a.run_pipeline:
                 con.write("run\n")
                 con.wait_for(("run ",))
@@ -584,11 +628,13 @@ def cmd_timing(a) -> int:
             if not done:
                 raise TimeoutError("no 'fh end' (is this a console build with the frun histograms?)")
             rep = timing_report(tims, parse_fh(fh_lines), a.seconds)
-            rep.update(still=int(a.index), inp=str(a.inp))
+            rep.update(still=int(a.index), inp=str(a.inp), load_resent_chunks=load_resent, load_events=con.load_events)
             a.out.write_text(json.dumps(rep, indent=1) + "\n")
             pm = rep["period_ms"] or {}
             print(f"frames {rep['frames_histogram']}, fps (full 10 s windows) median {rep['fps_full_windows']['median']} "
                   f"min {rep['fps_full_windows']['min']}; period ms p50 {pm.get('p50')} p95 {pm.get('p95')} max {pm.get('max')}")
+            print(f"gaze graphs ran {rep['gaze_ran_in_full_windows']}, not run {rep['gaze_not_run_in_full_windows']} "
+                  f"(of {rep['frames_in_full_windows']} frames in full windows); load resends {load_resent}")
             for k, v in rep["stages_ms"].items():
                 print(f"  {k:5s} p50 {v['p50']}  p95 {v['p95']}  max {v['max']} ms")
         except Exception as e:  # noqa: BLE001
