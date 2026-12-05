@@ -451,13 +451,12 @@ void dpv_l0_cands(dpv_net_t *nets, uint8_t *arena, uint32_t arena_bytes, uint8_t
     static const int slot[3] = {DPV_MODEL_LMK, DPV_MODEL_GAZE_A, DPV_MODEL_GAZE_B};
     uint32_t ci;
     int cfg, k, was_ready[3];
-    /* copies end below the camera frame's place (and the landmark staging buffer) in the a16w8 arena: on the board a writer
-     * changed 40 bytes at 0x341C1A88 (inside that frame region, Y row 447) while the parts were loaded */
-#if DPV_FRAME_IN_ARENA
-    const uint32_t copy_top = DPV_ARENA_SHARED_LIMIT;
-#else
-    const uint32_t copy_top = arena_bytes;
-#endif
+    /* copies end below 0x341C1A80: on the board an unknown writer changed the 40 bytes at 0x341C1A88-0x341C1AAF (inside
+     * s_arena, the a16w8 camera frame's place, Y row 447; no static object there) while the parts were loaded, in every
+     * candidate. Everything above stays out of the copies (the a16w8 parts still fit with h in SRAM below it). */
+    const uintptr_t suspect = 0x341C1A80u;
+    const uint32_t copy_top = (suspect > (uintptr_t)arena && suspect < (uintptr_t)arena + arena_bytes)
+                                  ? (uint32_t)(suspect - (uintptr_t)arena) : arena_bytes;
     for (k = 0; k < 3; ++k) was_ready[k] = nets[slot[k]].ready;
     s_cand_mask = 0;
     if ((s_boot_mark & L0_CAND_TAG_MASK) == L0_CAND_TAG) {   /* the previous boot reset inside this stage */
