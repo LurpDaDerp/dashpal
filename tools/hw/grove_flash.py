@@ -12,7 +12,10 @@ Checks, any failure refuses (and is logged):
   - the image is at most 1 MiB (1,048,576 B), the Grove's firmware limit;
   - every model file's size and SHA-256 equal firmware/we2/build/flash_plan.json, each starts on a 4 KiB boundary at or
     above 0x200000, fits its slot, and no two slots overlap;
-  - no path contains a space (xmodem_send.py splits --model on spaces).
+  - no path contains a space (xmodem_send.py splits --model on spaces);
+  - --go only: the XIAO (303A:1001, 68:EE:8F:4F:4D:5C) is parked in its ROM bootloader, i.e. silent to `status`. Its
+    application would pulse the Grove's RESETN 5 s into the transfer (docs/BRINGUP.md). --no-xiao skips this only when
+    the XIAO is unstacked or unpowered.
 A candidate plan (one with a "_meta" entry, e.g. build_l2/flash_plan_l2.json from tools/we2/l2_candidates.py plan) holds
 any number of parts instead of the four roles; every part must lie in 0x600000..0x1000000 (above gaze B's slot, inside the
 16 MiB flash), so the shipped models stay as they are. --only PREFIX (repeatable) sends just the parts whose role starts
@@ -52,6 +55,46 @@ ROLES = ("detector", "landmarks", "gaze_a", "gaze_b")
 CAND_BASE = 0x600000      # candidate parts: above gaze B's slot (0x500000 + 1 MiB)
 FLASH_END = 0x1000000     # 16 MiB QSPI flash
 BOARD = "Grove Vision AI V2 (CH343)"
+XIAO_VID, XIAO_PID, XIAO_SERIAL = 0x303A, 0x1001, "68:EE:8F:4F:4D:5C"
+
+
+def probe_xiao(device: str, seconds: float = 2.0) -> str:
+    """Sends `status` to the XIAO's console with DTR/RTS released (never resets it) and returns what came back: the
+    application answers within a second; a XIAO parked in its ROM bootloader says nothing."""
+    import serial  # pyserial, Windows venv
+    s = serial.Serial()
+    s.port, s.baudrate, s.timeout = device, 115200, 0.1
+    s.dtr = False
+    s.rts = False
+    s.open()
+    try:
+        s.write(b"status\r\n")
+        buf, t0 = b"", time.monotonic()
+        while time.monotonic() - t0 < seconds:
+            buf += s.read(4096)
+        return buf.decode("utf-8", errors="replace")
+    finally:
+        s.close()
+
+
+def xiao_guard(ports: list[hw.PortInfo], probe, no_xiao: bool) -> str:
+    """Refuses a WRITE while the XIAO application runs. Its vision-board stall rule pulses the Grove's RESETN 5 s after
+    the last FRAME (then 10, 20, 40, 60 s), and a Grove in its bootloader sends no FRAME: the pulse lands about 5 s into
+    the transfer and kills it near 45 % (docs/BRINGUP.md). Park the XIAO first: xiao_flash.py's dry run ends with
+    esptool chip-id --after no-reset, which leaves it in the ROM bootloader."""
+    try:
+        x = hw.select_port(ports, XIAO_VID, XIAO_PID, XIAO_SERIAL)
+    except hw.Refused as r:
+        if no_xiao:
+            return "XIAO not on USB (--no-xiao: stated unstacked or unpowered)"
+        raise hw.Refused(f"XIAO port not found ({r}); a stacked XIAO powered from the Grove can still pulse RESETN. "
+                         "Plug it in and park it, or pass --no-xiao only if it is unstacked") from None
+    reply = probe(x.device)
+    if reply.strip():
+        raise hw.Refused(f"the XIAO application is running on {x.device} (it answered its console): its stall rule would "
+                         "pulse the Grove's RESETN about 5 s into the transfer. Park it first with the xiao_flash.py dry run "
+                         "(chip-id --after no-reset leaves it in the ROM bootloader)")
+    return f"XIAO on {x.device} parked (no console reply)"
 
 
 def check_image(img: Path) -> None:
@@ -136,7 +179,8 @@ def xmodem_ok(out: str) -> bool:
     return re.search(r"xmodem_send bin file result =\s*True", out) is not None
 
 
-def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, run=run_xmodem, log=hw.HARDWARE_LOG) -> int:
+def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, run=run_xmodem, log=hw.HARDWARE_LOG,
+         xiao_probe=probe_xiao) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=("all", "image", "models"), default="all")
     ap.add_argument("--image", type=Path, default=DEF_IMAGE)
@@ -145,6 +189,7 @@ def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, 
     ap.add_argument("--go", action="store_true", help="send (default: dry run)")
     ap.add_argument("--vid-pid", default=DEF_VID_PID)
     ap.add_argument("--usb-serial", default=DEF_SERIAL)
+    ap.add_argument("--no-xiao", action="store_true", help="the XIAO is unstacked or unpowered: skip the parked check")
     a = ap.parse_args(argv)
     port_name, ids, rows = "–", f"{a.vid_pid}, {a.usb_serial}", []
     action = f"{'WRITE' if a.go else 'dry run'} xmodem {a.mode}"
@@ -153,6 +198,9 @@ def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, 
         port = hw.select_port(ports if ports is not None else hw.list_ports(), vid, pid, a.usb_serial)
         port_name, ids = port.device, f"{vid:04X}:{pid:04X}, {port.serial_number}"
         print(f"board: {BOARD}; port {port.device} ({ids})")
+        all_ports = ports if ports is not None else hw.list_ports()
+        if a.go:
+            print(xiao_guard(all_ports, xiao_probe, a.no_xiao))
         items: list[tuple[int, Path]] = []
         image = None
         if a.mode in ("all", "image"):

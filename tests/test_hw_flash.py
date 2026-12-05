@@ -210,8 +210,26 @@ class GroveFlash(unittest.TestCase):
         self.calls.append(cmd)
         return 0, "xmodem_send bin file result =  True\n"
 
-    def run_main(self, *args, ports=(XIAO, GROVE)):
-        return gf.main(["--image", str(self.img), "--plan", str(self.plan), *args], ports=list(ports), run=self.fake, log=self.log)
+    def run_main(self, *args, ports=(XIAO, GROVE), probe=lambda dev: ""):
+        return gf.main(["--image", str(self.img), "--plan", str(self.plan), *args], ports=list(ports), run=self.fake, log=self.log,
+                       xiao_probe=probe)
+
+    def test_xiao_must_be_parked(self):
+        app = lambda dev: '{"status":{"state":1}}\n'   # noqa: E731  the XIAO application answers its console
+        self.assertEqual(self.run_main("--go", probe=app), 2)
+        self.assertEqual(self.calls, [])
+        self.assertIn("XIAO application is running", self.log.read_text())
+        self.assertEqual(self.run_main("--go", ports=(GROVE,)), 2)                    # XIAO not on USB: refused
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.run_main("--go", "--no-xiao", ports=(GROVE,)), 0)       # stated unstacked
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.run_main("--go"), 0)                                    # parked: silent
+        self.assertEqual(len(self.calls), 2)
+
+    def test_dry_run_does_not_probe_the_xiao(self):
+        def boom(dev):
+            raise AssertionError("probed on a dry run")
+        self.assertEqual(self.run_main(probe=boom), 0)
 
     def test_dry_run_default_and_command(self):
         self.assertEqual(self.run_main(), 0)
@@ -285,8 +303,8 @@ class GroveFlash(unittest.TestCase):
         p, _plan = self.cand_plan()
         self.assertEqual(gf.main(["--plan", str(p), "--mode", "all", "--image", str(self.img), "--go"], ports=[GROVE],
                                  run=self.fake, log=self.log), 2)
-        self.assertEqual(gf.main(["--plan", str(p), "--mode", "models", "--only", "R192_int8_a", "--go"], ports=[GROVE],
-                                 run=self.fake, log=self.log), 0)
+        self.assertEqual(gf.main(["--plan", str(p), "--mode", "models", "--only", "R192_int8_a", "--go"], ports=[XIAO, GROVE],
+                                 run=self.fake, log=self.log, xiao_probe=lambda dev: ""), 0)
         (cmd,) = self.calls
         self.assertEqual([c.split()[1] for c in cmd if c.startswith("--model=")], ["0x600000"])
         self.assertFalse([c for c in cmd if c.startswith("--file=")])
