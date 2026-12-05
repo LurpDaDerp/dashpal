@@ -305,7 +305,7 @@ def monitor(net, d, idx, device, bs=128, measure=True, grey=False) -> dict:
 
 
 # ----------------------------------------------------------------------------- training
-def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs: int, lr: float, fq=None):
+def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs: int, lr: float, fq=None, ckpt=None):
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-5)
     steps = max(1, epochs * len(tr_idx) // args.batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.05)
@@ -341,6 +341,8 @@ def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs:
         rec = {"phase": phase, "epoch": ep + 1, "step": step, "s": round(time.time() - t0, 1),
                **{f"loss_{k}": v / n for k, v in agg.items()}, **{f"mon_{k}": v for k, v in mon.items()}}
         log(rec)
+        if ckpt is not None and args.ckpt_every and (ep + 1) % args.ckpt_every == 0 and ep + 1 < epochs:
+            ckpt(ep + 1)
 
 
 def save_weights(net, path: Path, probe: np.ndarray, extra: dict | None = None) -> None:
@@ -369,6 +371,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=20261205)
     ap.add_argument("--qat", nargs="*", default=["a16w8", "int8"])
     ap.add_argument("--dry", action="store_true", help="build everything, one tiny step per phase (smoke test)")
+    ap.add_argument("--ckpt-every", type=int, default=5, help="float checkpoint every N epochs (<run>/float_epNN.npz)")
     ap.add_argument("--init-npz", default=None, help="start from these train.py weights (e.g. float.npz) instead of the copy")
     a = ap.parse_args()
     import sources as S
@@ -406,7 +409,8 @@ def main() -> int:
          "device": device, "loss_w": LOSS_W, **{f"mon0_{k}": v for k, v in monitor(student, d, mon_idx, device).items()}})
     probe = np.random.default_rng(5).random((1, 192, 192, 3), dtype=np.float32)
     if a.epochs > 0:
-        run_phase(student, d, tr_idx, mon_idx, w, a, device, log, "float", a.epochs, a.lr)
+        run_phase(student, d, tr_idx, mon_idx, w, a, device, log, "float", a.epochs, a.lr,
+                  ckpt=lambda ep: save_weights(student, run / f"float_ep{ep:02d}.npz", probe))
         save_weights(student, run / "float.npz", probe)
     float_state = {k: v.detach().clone() for k, v in student.state_dict().items()}
     for prec in a.qat:
