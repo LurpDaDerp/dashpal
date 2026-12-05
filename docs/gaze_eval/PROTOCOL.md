@@ -310,3 +310,38 @@ headline, and IOD 45-60 px is the far end.
 
 **12.5** Every final table carries, for every model, the LBW line with pitch replaced by the training mean. M1 reference:
 the shipped model scores 6.70 that way against its 7.81 headline on LBW validation.
+
+## 13. Amendment 4 (orchestrator; landmark student gates, committed before any student is trained)
+
+The landmark student (L2: R192 or P192, distilled from the float FaceLandmarker v2 teacher) replaces the shipped 256 px
+a16w8 graph only if it passes every gate below. The reference figures **R** are those of the shipped quantised graph (the
+device front end of M1) against the float teacher, measured with the same code on the same images. A student is judged in
+its own quantised form (int8 or a16w8, the graph that would be flashed) against the float teacher. All thresholds are design
+choices unless a source is named; the angle equivalents use a 12 mm eyeball radius and a 30 mm eye width (estimate).
+
+**13.1 Image sets.**
+- Distillation: non-sealed images only, teacher outputs only; no gaze label enters distillation. Sealed subjects (section 1)
+  never appear, as proven by a test against the stored seal lists.
+- Gate set: the section 2 validation subjects of LBW, MPIIFaceGaze, SJTUgaze (full frames if on disk), Gaze4HRI and
+  RGBDGaze. Their images are excluded from distillation. Rendered at protocol scale and at outer-corner IOD 45, 60 and 120 px,
+  with the device front end (section 4) up to the landmark crop.
+
+**13.2 Gates** (each read on the pooled gate set and on LBW and MPIIFaceGaze separately; every one must pass):
+- G1 iris centre, as a share of eye width (per eye, distance to the teacher's iris centre): median ≤ R median + 0.005 and
+  95th percentile ≤ R p95 + 0.015 (about 0.7° and 2.1°, estimate).
+- G2 eyelid gap, as a share of eye width (upper to lower lid at the eye centre): median absolute difference ≤ R + 0.01.
+- G3 eye openness: agreement with the teacher's open/closed call under the engine rule (EAR under half of the open level,
+  docs/ENGINE.md) ≥ R agreement − 1 percentage point.
+- G4 head rotation (measurement stage's rotation from the student landmarks against the teacher's): median ≤ 1.0° and
+  p95 ≤ R p95 + 1.0°.
+- G5 end to end: the gaze arm chosen under section 11, refitted on student-front-end caches with the section 12.1
+  cross-validation, scores at most 0.2° worse than the same arm on the shipped front end, on LBW and on MPIIFaceGaze
+  separately. If the arm is landmark-only, it must still meet section 11's pitch rule (held-out gain ≥ 0.5) on student
+  landmarks.
+- G6 tracking: on LBW video, the share of tracked frames where the student's landmark confidence drops the track is at
+  most R + 1 percentage point; face-found share at IOD 45 and 60 px is at most 1 point below R.
+
+**13.3 Decision.** Among R192 and P192, a student that passes all gates is a candidate. The candidates are ranked by the L2
+rule (closest to the teacher whose board-measured time leaves the tracked frame at ≤75 ms, preferring ≤60 ms). If no student
+passes, the orchestrator is told before any gate, set or threshold is changed; the shipped graph stays. Gates G1-G4 and G6
+may be read on host float students during training for monitoring; only the quantised graph's figures decide.

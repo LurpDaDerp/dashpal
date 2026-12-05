@@ -1139,6 +1139,59 @@
     60
    ],
    "pitch_mean_line": "every model, LBW"
+  },
+  {
+   "id": 4,
+   "doc_section": "13",
+   "subject": "landmark student gates (L2 R192/P192)",
+   "reference": "shipped quantised 256 px a16w8 graph vs float teacher, same code and images",
+   "judged": "student quantised graph (int8 or a16w8) vs float teacher",
+   "distillation": "non-sealed images, teacher outputs only, no gaze labels; sealed exclusion proven by test",
+   "gate_set": {
+    "subjects": "section 2 validation subjects",
+    "sets": [
+     "lbw",
+     "mpiifacegaze",
+     "sjtugaze",
+     "gaze4hri",
+     "rgbdgaze"
+    ],
+    "excluded_from_distillation": true,
+    "iod_px": [
+     "protocol",
+     45,
+     60,
+     120
+    ]
+   },
+   "gates": {
+    "G1_iris_share_eye_width": {
+     "median_le": "R+0.005",
+     "p95_le": "R+0.015"
+    },
+    "G2_eyelid_gap_share": {
+     "median_abs_le": "R+0.01"
+    },
+    "G3_eye_open_agreement": {
+     "ge": "R-1pp",
+     "rule": "EAR < 0.5 open level (docs/ENGINE.md)"
+    },
+    "G4_head_rotation_deg": {
+     "median_le": 1.0,
+     "p95_le": "R+1.0"
+    },
+    "G5_end_to_end": {
+     "cv_error_le": "shipped front end + 0.2 deg, LBW and MPIIFaceGaze each",
+     "pitch_rule": "section 11 if landmark-only"
+    },
+    "G6_tracking": {
+     "track_drop_le": "R+1pp",
+     "face_found_iod45_60_ge": "R-1pp"
+    }
+   },
+   "read_on": "pooled gate set and LBW, MPIIFaceGaze separately; all must pass",
+   "decision": "passing students ranked by the L2 rule (<=75 ms tracked frame, prefer <=60); none pass -> tell orchestrator, shipped graph stays",
+   "thresholds": "design choice; angle equivalents assume 12 mm eyeball radius, 30 mm eye width (estimate)"
   }
  ]
 }
