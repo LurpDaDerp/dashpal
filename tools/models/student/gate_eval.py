@@ -112,7 +112,7 @@ def _job(job):
             if plan[0] is None:
                 continue
             sim, Kd, K, dist = plan
-            im = F.i420_image(F.device_frame(img, K, dist, sim))
+            im = F.i420_image(F.device_frame(img, K, dist, sim), grey=job["grey"])
             roi, sc = F.detect(im, _W["det"])
             face = roi is not None
             if not face:
@@ -143,7 +143,7 @@ def _job(job):
     return arr, round(time.time() - t0, 1)
 
 
-def plan(per_subject: int, out: Path, sets=None):
+def plan(per_subject: int, out: Path, sets=None, grey: bool = False):
     import sources as S
     jobs = []
     for s in sets or S.GATE_SETS:
@@ -161,7 +161,8 @@ def plan(per_subject: int, out: Path, sets=None):
             sel = sel[np.argsort(d["src"][sel], kind="stable")]
             rows = {k: d[k][sel] for k in ("src", "K", "dist", "w", "h", "lm")}
             rows["index"] = sel
-            jobs.append(dict(set=s, subject=sub, rows=rows, base=str(out / "base" / s / f"{sub}.npz")))
+            jobs.append(dict(set=s, subject=sub, rows=rows, grey=grey,
+                             base=str(out / ("base_grey" if grey else "base") / s / f"{sub}.npz")))
     return jobs
 
 
@@ -217,13 +218,14 @@ def main() -> int:
     ap.add_argument("--sets", nargs="*", default=None)
     ap.add_argument("--procs", type=int, default=4)
     ap.add_argument("--tag", default="report")
+    ap.add_argument("--grey", action="store_true", help="grey frames (U = V = 128) for every model, teacher included")
     a = ap.parse_args()
     import graph
     graph.teacher_f32(Path(a.work))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     students = dict(s.split("=", 1) for s in a.students)
-    jobs = plan(a.per_subject, out, a.sets)
+    jobs = plan(a.per_subject, out, a.sets, a.grey)
     print(f"{len(jobs)} gate subjects, {sum(len(j['rows']['src']) for j in jobs)} rows x {len(CELLS)} renders", flush=True)
     parts = []
     with ProcessPoolExecutor(a.procs, mp_context=get_context("spawn"), initializer=_init, initargs=(students, a.work)) as ex:
@@ -235,7 +237,7 @@ def main() -> int:
     allr = {k: np.concatenate([p[k] for p in parts if len(p["row"])]) for k in keys}
     rep = report(allr, list(students))
     rep["students"] = students
-    rep["label"] = "host device-path; R = shipped a16w8 graph vs float teacher, same code"
+    rep["label"] = "host device-path; R = shipped a16w8 graph vs float teacher, same code" + ("; grey frames (U = V = 128)" if a.grey else "")
     (out / f"{a.tag}.json").write_text(json.dumps(rep, indent=1, default=float))
     for model in ["R"] + list(students):
         r = rep[model].get("pooled/all", {})

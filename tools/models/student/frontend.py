@@ -112,9 +112,14 @@ def device_frame(img: np.ndarray, K, dist, sim, roll_deg: float = 0.0, centre=No
     return fr
 
 
-def i420_image(frame_rgb: np.ndarray):
+def i420_image(frame_rgb: np.ndarray, grey: bool = False):
+    """The device's I420 frame; grey=True sets U = V = 128 (night mode / injected grey stills: the device's YUV -> RGB then
+    gives luma in all three channels)."""
     from tests.we2app_lib import i420_from_rgb
-    return M.image_i420(i420_from_rgb(frame_rgb), G.DEV_W, G.DEV_H, 0, M.YUV_FULL, fast=True)
+    buf = i420_from_rgb(frame_rgb)
+    if grey:
+        buf[G.DEV_W * G.DEV_H:] = 128
+    return M.image_i420(buf, G.DEV_W, G.DEV_H, 0, M.YUV_FULL, fast=True)
 
 
 # ------------------------------------------------------------------------------------------------ front end

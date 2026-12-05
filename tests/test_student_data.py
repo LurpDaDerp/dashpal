@@ -229,3 +229,14 @@ def test_export_writes_trained_weights(r192, tmp_path):
     assert max(chk.values()) < 2e-3, chk
     it = C.interpreter(dst)
     assert [int(v) for v in it.get_input_details()[0]["shape"]] == [1, 192, 192, 3]
+
+
+def test_grey_share_and_luma():
+    """25 % of every batch becomes BT.601 luma in all three channels (U = V = 128 on the device); still three channels."""
+    gen = torch.Generator().manual_seed(0)
+    x = torch.rand(64, 8, 8, 3)
+    y = TR.photometric(x, gen)
+    grey = ((y[..., 0] == y[..., 1]) & (y[..., 1] == y[..., 2])).flatten(1).all(1)
+    assert y.shape == x.shape and int(grey.sum()) == 16
+    g = TR.to_grey(x)
+    assert torch.allclose(g[..., 0], x[..., 0] * 0.299 + x[..., 1] * 0.587 + x[..., 2] * 0.114)

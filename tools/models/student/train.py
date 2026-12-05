@@ -14,7 +14,9 @@ Student: graph.build_student (fresh init, every teacher weight copied). Loss (we
   rot    angle of the Procrustes rotation between student and teacher 3-D landmarks of a rigid set (G4 proxy)
 Sampling: every sample weighted by 1 / count of its PROTOCOL 8 mount cell (teacher head yaw edges -30, -10, 10, 30; pitch
 -20, -10, 10, 20), capped at 5 x the median weight, so all mount cells are seen. Online photometric augmentation (brightness,
-contrast, gamma, grey, noise).
+contrast, gamma, noise) and grey-replicated input for 25 % of each batch (design choice, orchestrator: night mode and the
+injected stills of the on-device check are grey): BT.601 luma copied to all three channels, which is what the device's
+YUV -> RGB gives for U = V = 128; the input stays three channels.
 QAT: `attach_fake_quant(net, prec)` with prec "int8" (int8 activations, int16 heads, as l2_candidates' int8) or "a16w8" (every
 activation int16); weights per-output-channel symmetric int8, activations per-tensor (int8 asymmetric / int16 symmetric) with
 EMA min / max ranges; straight-through rounding. The export (export.py, .venv-models) re-calibrates on cache crops and runs Vela.
@@ -49,6 +51,8 @@ EYE_PTS = [33, 7, 163, 144, 145, 153, 154, 155, 133, 246, 161, 160, 159, 158, 15
            263, 249, 390, 373, 374, 380, 381, 382, 362, 466, 388, 387, 386, 385, 384, 398] + list(range(468, 478))
 EAR_PTS = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))
 RIGID = [1, 4, 6, 10, 33, 133, 151, 152, 168, 197, 234, 263, 362, 454, 9, 8]      # nose, forehead, chin, eye corners, cheeks
+GREY_SHARE = 0.25                       # design choice (orchestrator)
+LUMA = (0.299, 0.587, 0.114)            # BT.601 (the device frame is BT.601 full range)
 YAW_EDGES, PITCH_EDGES = (-30, -10, 10, 30), (-20, -10, 10, 20)
 LOSS_W = {"lm": 1.0, "pres": 0.1, "iris": 2.0, "lid": 2.0, "ear": 1.0, "rot": 0.05}
 FIELDS = ("crop", "lm_t192", "logit_t", "head_ypr_t", "head_R_t", "roi", "K_dev", "lm_t")
@@ -116,17 +120,26 @@ def mount_weights(ypr: np.ndarray, cap: float = 5.0) -> np.ndarray:
 
 
 def photometric(x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
-    """x: B x H x W x 3 in 0..1 on the device. Brightness / contrast +-20 %, gamma 0.7..1.4, grey 15 %, noise 0..4 levels."""
+    """x: B x H x W x 3 in 0..1 on the device. Brightness / contrast +-20 %, gamma 0.7..1.4, noise 0..4 levels, then grey
+    (BT.601 luma replicated to R, G, B) on a GREY_SHARE of the batch (exact count, random rows)."""
     B = x.shape[0]
     dev = x.device
     r = lambda lo, hi: (torch.rand(B, 1, 1, 1, generator=gen) * (hi - lo) + lo).to(dev)  # noqa: E731
     m = x.mean(dim=(1, 2, 3), keepdim=True)
     x = (x - m) * r(0.8, 1.2) + m * r(0.8, 1.2)
     x = x.clamp(1e-4, 1).pow(r(0.7, 1.4))
-    grey = (torch.rand(B, 1, 1, 1, generator=gen) < 0.15).to(dev)
-    x = torch.where(grey, x.mean(dim=3, keepdim=True).expand_as(x), x)
-    x = x + torch.randn(x.shape, generator=gen).to(dev) * r(0, 4.0 / 255)
-    return x.clamp(0, 1)
+    x = (x + torch.randn(x.shape, generator=gen).to(dev) * r(0, 4.0 / 255)).clamp(0, 1)
+    return to_grey(x, torch.randperm(B, generator=gen)[:int(round(GREY_SHARE * B))].to(dev))
+
+
+def to_grey(x: torch.Tensor, rows=None) -> torch.Tensor:
+    """BT.601 luma replicated to the three channels (U = V = 128 through the device's YUV -> RGB), on the given rows."""
+    y = (x * torch.tensor(LUMA, device=x.device, dtype=x.dtype)).sum(-1, keepdim=True).expand_as(x)
+    if rows is None:
+        return y.contiguous()
+    x = x.clone()
+    x[rows] = y[rows]
+    return x
 
 
 # ----------------------------------------------------------------------------- derived quantities (torch, crop units)
@@ -255,7 +268,7 @@ def detach_fake_quant(net: graph.GraphNet) -> None:
 
 
 # ----------------------------------------------------------------------------- monitors
-def monitor(net, d, idx, device, bs=128, measure=True) -> dict:
+def monitor(net, d, idx, device, bs=128, measure=True, grey=False) -> dict:
     """Gate quantities of the current student against the teacher targets on the monitor rows (host float / fake-quant)."""
     net.eval()
     lm_s, lg_s = [], []
@@ -263,7 +276,7 @@ def monitor(net, d, idx, device, bs=128, measure=True) -> dict:
         for i in range(0, len(idx), bs):
             j = idx[i:i + bs]
             x = torch.tensor(np.asarray(d["crop"][j]), device=device).float() / 255.0
-            y = net(x)
+            y = net(to_grey(x) if grey else x)
             lm_s.append(y["Identity"].reshape(-1, 478, 3).cpu().numpy())
             lg_s.append(y["Identity_1"].reshape(-1).cpu().numpy())
     net.train()
@@ -322,6 +335,7 @@ def run_phase(net, d, tr_idx, mon_idx, w, args, device, log, phase: str, epochs:
         if fq is not None:
             fq.training = False
         mon = monitor(net, d, mon_idx, device)
+        mon.update({f"grey_{k}": v for k, v in monitor(net, d, mon_idx, device, measure=False, grey=True).items()})
         if fq is not None:
             fq.training = True
         rec = {"phase": phase, "epoch": ep + 1, "step": step, "s": round(time.time() - t0, 1),
