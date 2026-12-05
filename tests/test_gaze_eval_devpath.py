@@ -61,7 +61,7 @@ def test_cli_sealed_refuses_without_flag(tmp_path, monkeypatch):
     from tools.gaze_eval import cli
     before = cli.PROTOCOL_MD.read_text()
     with pytest.raises(SystemExit) as e:
-        cli.main(["sealed", "--set", "lbw"])
+        cli.main(["sealed"])
     assert "refused" in str(e.value)
     assert cli.PROTOCOL_MD.read_text() == before
 

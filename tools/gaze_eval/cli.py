@@ -4,8 +4,10 @@
   throughput [--n 200]            device-path frames/s per process on LBW rows; writes results/m1/throughput.json
   devpath --set S --part P        device-path caches for the subjects of part P (validation / train_fit / train_pool) of set S
   baseline                        results/m1/baseline_dev.json: shipped model, device path and float path, validation subjects
-  sealed --set S ...              the single baseline sealed scoring; refuses unless --i-am-dashpal-impl-sealed-run-1 is given;
-                                  appends the protocol log row (PROTOCOL 9) before computing anything
+  sealed [--dry-validation]       sealed scoring #1 of configuration C (sealed_c.py); refuses unless --i-am-dashpal-impl-sealed-run-1
+                                  is given; appends and commits the protocol log row (PROTOCOL 9) before rendering any sealed row;
+                                  --dry-validation runs the same path on validation subjects only
+  sealed-board-stills --out F     PROTOCOL 14.2 board subset (grey stills + twin per still) from sealed scoring #1's valid rows
 
 Run: PYTHONPATH=$WT $WT/.venv-models/bin/python -B -m tools.gaze_eval.cli <command> ...
 """
@@ -256,14 +258,12 @@ def cmd_baseline(args):
     (M1 / ("baseline_dev" + (f"_{args.tag}" if args.tag else "") + ".json")).write_text(json.dumps(out, indent=1) + "\n")
 
 
-SEALED_OUT = M1 / "sealed" / "baseline_sealed_run1.json"
-SEALED_VARIANT = "shipped__sealed_run1"
-
-
 def sealed_log_row(sets, commit, evidence, date=None):
+    """The PROTOCOL 9 row of sealed scoring #1 (configuration C; tools/gaze_eval/sealed_c.py)."""
+    from tools.gaze_eval import sealed_c as SC
     date = date or datetime.date.today().isoformat()
-    return (f"| 1 | {date} | {commit} | baseline: shipped model control_s0 (firmware gaze_A/gaze_B), host device path; float path as "
-            f"reference line | {', '.join(sets)} | `{evidence}` | dashpal-impl |")
+    dev = [s for s in sets if s not in SC.FLOAT_SETS]
+    return SC.log_row(dev, [s for s in sets if s in SC.FLOAT_SETS], commit, evidence, date)
 
 
 def append_sealed_log(row, path=PROTOCOL_MD):
@@ -288,26 +288,25 @@ def append_sealed_log(row, path=PROTOCOL_MD):
 
 
 def cmd_sealed(args):
+    """Sealed scoring #1 of configuration C (tools/gaze_eval/sealed_c.py). --dry-validation: the same path on validation
+    subjects only (no flag needed, no log row, separate caches and output)."""
+    from tools.gaze_eval import sealed_c as SC
+    if args.dry_validation:
+        SC.run(procs=args.procs, dry=True, log=lambda m: print(m, flush=True))
+        print(f"wrote {SC.DRY_OUT.relative_to(WT)}")
+        return
     if not args.i_am_dashpal_impl_sealed_run_1:
-        raise SystemExit(f"refused: the single baseline sealed scoring needs {SEALED_FLAG} (dashpal-impl decides when it runs)")
-    from tools.gaze_eval import devpath as D
-    p = load_protocol()
-    sets = [s for s in args.set if s in A.DEVICE_PATH_SETS and p["sets"][s]["subjects"]["sealed"]]
-    commit = subprocess.run(["git", "-C", str(WT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-    evidence = SEALED_OUT.relative_to(WT)
-    append_sealed_log(sealed_log_row(sets, commit, evidence))
-    print("protocol log row appended to docs/gaze_eval/PROTOCOL.md section 9; commit it before using the numbers", flush=True)
-    variant = dict(D.SHIPPED, name=SEALED_VARIANT)
-    out = dict(what="Sealed scoring #1 (PROTOCOL 9): shipped model on the sealed subjects, host device path; float path as reference",
-               labels={"device": "host device-path", "float": "host float"}, git_commit=commit, sets={})
-    for s in sets:
-        subs = p["sets"][s]["subjects"]["sealed"]
-        for sub in subs:
-            D.run_subject(s, sub, variant, procs=args.procs, allow_sealed=True, log=lambda m: print(m, flush=True))
-        out["sets"][s] = score_set_cache(s, subs, variant=SEALED_VARIANT, p=p)
-    SEALED_OUT.parent.mkdir(parents=True, exist_ok=True)
-    SEALED_OUT.write_text(json.dumps(out, indent=1) + "\n")
-    print(f"wrote {evidence}")
+        raise SystemExit(f"refused: the single sealed scoring #1 needs {SEALED_FLAG} (dashpal-impl decides when it runs)")
+    SC.run(procs=args.procs, dry=False, log=lambda m: print(m, flush=True))
+    print(f"wrote {SC.OUT.relative_to(WT)}")
+
+
+def cmd_sealed_board_stills(args):
+    """PROTOCOL 14.2 board subset as grey stills plus the twin per still (after sealed scoring #1; or --dry-validation)."""
+    from tools.gaze_eval import sealed_c as SC
+    if not args.dry_validation and not args.i_am_dashpal_impl_sealed_run_1:
+        raise SystemExit(f"refused: the sealed board stills need {SEALED_FLAG}")
+    SC.board_stills(Path(args.out), dry=args.dry_validation, limit=args.limit, log=lambda m: print(m, flush=True))
 
 
 # ------------------------------------------------------------------------------------------------ face-size sweep (PROTOCOL 10.5)
@@ -589,9 +588,14 @@ def main(argv=None):
     b.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze", "columbia", "ivgaze"])
     b.add_argument("--tag", default="", help="score the shipped_<tag> caches into results/m1/baseline_dev_<tag>.json")
     se = sub.add_parser("sealed")
-    se.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze"])
     se.add_argument("--procs", type=int, default=8)
+    se.add_argument("--dry-validation", action="store_true", help="validation subjects only (LBW 10, MPIIFaceGaze p13, MobilePoG)")
     se.add_argument(SEALED_FLAG, dest="i_am_dashpal_impl_sealed_run_1", action="store_true")
+    sb = sub.add_parser("sealed-board-stills")
+    sb.add_argument("--out", required=True)
+    sb.add_argument("--limit", type=int)
+    sb.add_argument("--dry-validation", action="store_true")
+    sb.add_argument(SEALED_FLAG, dest="i_am_dashpal_impl_sealed_run_1", action="store_true")
     sw = sub.add_parser("sweep")
     sw.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze"])
     sw.add_argument("--iods", type=int, nargs="+", default=list(SWEEP_IODS))
@@ -608,7 +612,7 @@ def main(argv=None):
     fs.add_argument("--lib", default="", help="host library of that build (a copy, so rebuilding the tree does not change it)")
     args = ap.parse_args(argv)
     {"farseat": cmd_farseat, "crop-side": cmd_crop_side, "sweep": cmd_sweep, "lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
-     "sealed": cmd_sealed}[args.cmd](args)
+     "sealed": cmd_sealed, "sealed-board-stills": cmd_sealed_board_stills}[args.cmd](args)
 
 
 if __name__ == "__main__":

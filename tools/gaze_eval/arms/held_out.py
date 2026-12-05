@@ -26,9 +26,7 @@ import numpy as np
 from tools.gaze_eval import geometry as G
 from tools.gaze_eval import load_protocol
 from tools.gaze_eval import score as S
-from tools.gaze_eval.arms import ablate as AB
 from tools.gaze_eval.arms import data as D
-from tools.gaze_eval.arms import models as M
 
 OUT = D.WT / "build_models/gaze/arms"
 RES = D.WT / "tools/models/gaze/results/a3/held_out.json"
@@ -72,6 +70,8 @@ def decompose(pred, lab, sub):
 
 
 def main():
+    from tools.gaze_eval.arms import ablate as AB      # torch only here: decompose() stays importable without torch
+    from tools.gaze_eval.arms import models as M
     import torch
     torch.set_num_threads(8)
     p = load_protocol()
