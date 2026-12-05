@@ -13,6 +13,11 @@
 #                    dpv_config.h). Each build also leaves dashpal_vision_<variant>.elf/.map and size_<variant>.txt.
 #   DPV_ALLOW_FAILED_LMK=1  needed to build a landmark variant that models_manifest.json marks as failing its gates (T9's
 #                    qat8): memory-plan builds only; the generator then writes DPV_LMK_FAILS_GATES 1 into dpv_build_cfg.h.
+#   DPV_L0_PROBE=1   the L0 probe build (app/dashpal_vision/dpv_l0_probe.c, firmware/we2/README.md "L0 probe"): adds
+#                    -DDPV_L0_PROBE=1 and names the products dashpal_vision_l0.elf / output_l0.img (DPV_OUT_TAG=_l0), so the
+#                    shipped build/output.img is never overwritten.
+#   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
+#   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
 #                    firmware/we2/README.md); without a .git folder the before/after check compares a file listing.
 #
@@ -43,6 +48,12 @@ PY="$ROOT/.venv/bin/python"
 
 DO_IMAGE=1
 KEEP=0
+TAG="${DPV_OUT_TAG:-}"
+if [ "${DPV_L0_PROBE:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_L0_PROBE=1"
+  TAG="${DPV_OUT_TAG:-_l0}"
+fi
+[ -n "$TAG" ] || [ "${DPV_L0_PROBE:-0}" = 0 ] || { echo "the L0 probe build needs an output tag" >&2; exit 2; }
 for a in "$@"; do
   case "$a" in
     --no-image) DO_IMAGE=0 ;;
@@ -60,7 +71,17 @@ else
 fi
 BEFORE="$(sdk_state)"
 
+# the image tool rewrites its content certificate files (tracked in the SDK) and leaves listing files: kept and put back
+IMG_TOUCHED="secureboot_tool/cert/ICVSBContent.crt secureboot_tool/cert/ICVSBContent_Cert.txt secureboot_tool/cert/Images.txt secureboot_tool/sb_content_cert.log"
+IMG_SNAP="$(mktemp -d)"
+for f in $IMG_TOUCHED; do [ -f "$IMG/$f" ] && mkdir -p "$IMG_SNAP/$(dirname "$f")" && cp -p "$IMG/$f" "$IMG_SNAP/$f"; done
+img_restore() {
+  for f in $IMG_TOUCHED; do [ -f "$IMG_SNAP/$f" ] && cp -p "$IMG_SNAP/$f" "$IMG/$f"; done
+  rm -f "$IMG/Images.txt" "$IMG/Images_ForSendData.txt" "$IMG/input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP65_s.map"
+}
+
 cleanup() {
+  img_restore
   if [ "$KEEP" = 0 ]; then
     [ -L "$LINK" ] && rm -f "$LINK"
     rm -rf "$OBJ"
@@ -91,46 +112,49 @@ FORCE="$FORCE CUSTOMER_FORCE_PREBUILT=y CCONTROL_FORCE_PREBUILT=y"
 
 set +e
 # shellcheck disable=SC2086
-make -C "$EPII" APP_TYPE=dashpal_vision GNU_TOOLPATH=/usr/bin ADT_COPT="-D__int64_t_defined=1 ${DPV_EXTRA_COPT:-}" ADT_CXXOPT="${DPV_EXTRA_COPT:-}" $FORCE -j"$(nproc)" \
-  > "$OUT/build.log" 2>&1
+make -C "$EPII" APP_TYPE=dashpal_vision GNU_TOOLPATH=/usr/bin ADT_COPT="-D__int64_t_defined=1 ${DPV_EXTRA_COPT:-}" ADT_CXXOPT="${DPV_EXTRA_COPT:-}" $FORCE -j"${DPV_JOBS:-8}" \
+  > "$OUT/build$TAG.log" 2>&1
 RC=$?
 set -e
-grep -E "(error|warning):" "$OUT/build.log" | grep -E "dashpal_vision|/mpgraph/|/dp_link/" | sort -u > "$OUT/warnings_ours.txt" || true
-grep -cE "error:" "$OUT/build.log" > "$OUT/error_count.txt" || true
+grep -E "(error|warning):" "$OUT/build$TAG.log" | grep -E "dashpal_vision|/mpgraph/|/dp_link/" | sort -u > "$OUT/warnings_ours$TAG.txt" || true
+grep -cE "error:" "$OUT/build$TAG.log" > "$OUT/error_count$TAG.txt" || true
 if [ "$RC" != 0 ] || [ ! -f "$ELF" ]; then
-  echo "build FAILED (make exit $RC); see $OUT/build.log" >&2
-  grep -E "error" "$OUT/build.log" | head -40 >&2 || true
+  echo "build FAILED (make exit $RC); see $OUT/build$TAG.log" >&2
+  grep -E "error" "$OUT/build$TAG.log" | head -40 >&2 || true
   exit 1
 fi
-cp "$ELF" "$OUT/dashpal_vision.elf"
-cp "${ELF%.elf}.map" "$OUT/dashpal_vision.map" 2>/dev/null || true
-/usr/bin/arm-none-eabi-size -A "$OUT/dashpal_vision.elf" > "$OUT/size.txt"
-/usr/bin/arm-none-eabi-size "$OUT/dashpal_vision.elf"
+cp "$ELF" "$OUT/dashpal_vision$TAG.elf"
+cp "${ELF%.elf}.map" "$OUT/dashpal_vision$TAG.map" 2>/dev/null || true
+/usr/bin/arm-none-eabi-size -A "$OUT/dashpal_vision$TAG.elf" > "$OUT/size$TAG.txt"
+/usr/bin/arm-none-eabi-size "$OUT/dashpal_vision$TAG.elf"
 VAR="${DPV_LMK_VARIANT:-a16w8}"
-cp "$OUT/dashpal_vision.elf" "$OUT/dashpal_vision_$VAR.elf"
-cp "$OUT/size.txt" "$OUT/size_$VAR.txt"
-[ -f "$OUT/dashpal_vision.map" ] && cp "$OUT/dashpal_vision.map" "$OUT/dashpal_vision_$VAR.map"
-echo "landmark variant: $VAR"
-echo "warnings in our code: $(wc -l < "$OUT/warnings_ours.txt") (list: $OUT/warnings_ours.txt)"
+if [ -z "$TAG" ]; then
+  cp "$OUT/dashpal_vision.elf" "$OUT/dashpal_vision_$VAR.elf"
+  cp "$OUT/size.txt" "$OUT/size_$VAR.txt"
+  [ -f "$OUT/dashpal_vision.map" ] && cp "$OUT/dashpal_vision.map" "$OUT/dashpal_vision_$VAR.map"
+fi
+echo "landmark variant: $VAR${TAG:+, products tagged $TAG}"
+echo "warnings in our code: $(wc -l < "$OUT/warnings_ours$TAG.txt") (list: $OUT/warnings_ours$TAG.txt)"
 
 if [ "$DO_IMAGE" = 1 ]; then
-  cp "$OUT/dashpal_vision.elf" "$IMG/input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP65_s.elf"
+  cp "$OUT/dashpal_vision$TAG.elf" "$IMG/input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP65_s.elf"
   set +e
-  (cd "$IMG" && ./we2_local_image_gen project_case1_blp_wlcsp.json) > "$OUT/image_gen.log" 2>&1
+  (cd "$IMG" && ./we2_local_image_gen project_case1_blp_wlcsp.json) > "$OUT/image_gen$TAG.log" 2>&1
   IRC=$?
   set -e
   if [ "$IRC" = 0 ] && [ -f "$IMG/output_case1_sec_wlcsp/output.img" ]; then
-    cp "$IMG/output_case1_sec_wlcsp/output.img" "$OUT/output.img"
-    echo "image: $OUT/output.img ($(stat -c %s "$OUT/output.img") bytes)"
+    cp "$IMG/output_case1_sec_wlcsp/output.img" "$OUT/output$TAG.img"
+    echo "image: $OUT/output$TAG.img ($(stat -c %s "$OUT/output$TAG.img") bytes)"
   else
-    echo "image generation failed (exit $IRC, see $OUT/image_gen.log). Make it by hand:" >&2
-    echo "  cp $OUT/dashpal_vision.elf $IMG/input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP65_s.elf" >&2
+    echo "image generation failed (exit $IRC, see $OUT/image_gen$TAG.log). Make it by hand:" >&2
+    echo "  cp $OUT/dashpal_vision$TAG.elf $IMG/input_case1_secboot/EPII_CM55M_gnu_epii_evb_WLCSP65_s.elf" >&2
     echo "  cd $IMG && ./we2_local_image_gen project_case1_blp_wlcsp.json" >&2
-    echo "  cp $IMG/output_case1_sec_wlcsp/output.img $OUT/output.img" >&2
+    echo "  cp $IMG/output_case1_sec_wlcsp/output.img $OUT/output$TAG.img" >&2
   fi
 fi
 
 cleanup
+rm -rf "$IMG_SNAP"
 trap - EXIT
 AFTER="$(sdk_state)"
 if [ "$BEFORE" != "$AFTER" ]; then
@@ -138,4 +162,4 @@ if [ "$BEFORE" != "$AFTER" ]; then
   diff <(echo "$BEFORE") <(echo "$AFTER") >&2 || true
   exit 1
 fi
-echo "SDK tree unchanged; ELF: $OUT/dashpal_vision.elf"
+echo "SDK tree unchanged; ELF: $OUT/dashpal_vision$TAG.elf"
