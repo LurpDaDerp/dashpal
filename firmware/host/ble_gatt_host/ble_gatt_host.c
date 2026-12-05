@@ -108,6 +108,7 @@ void fake_log(char level, const char *tag, const char *fmt, ...)
 static size_t g_heap_before = 100000, g_heap_after = 60000;
 static bool g_nimble_up;
 static int g_calloc_fail;
+static int g_heap_live, g_mbuf_live;   /* heap_caps blocks and mbufs alive (FAKE heap_live, mbufs_live) */
 
 void *heap_caps_calloc(size_t n, size_t size, uint32_t caps)
 {
@@ -116,10 +117,16 @@ void *heap_caps_calloc(size_t n, size_t size, uint32_t caps)
         if (g_calloc_fail > 0) g_calloc_fail--;
         return NULL;
     }
-    return calloc(n, size);
+    void *p = calloc(n, size);
+    if (p) g_heap_live++;
+    return p;
 }
 
-void heap_caps_free(void *p) { free(p); }
+void heap_caps_free(void *p)
+{
+    if (p) g_heap_live--;
+    free(p);
+}
 
 size_t heap_caps_get_free_size(uint32_t caps)
 {
@@ -624,12 +631,14 @@ struct os_mbuf *ble_hs_mbuf_from_flat(const void *buf, uint16_t len)
     om->data = malloc(len ? len : 1);
     memcpy(om->data, buf, len);
     om->len = om->cap = len;
+    g_mbuf_live++;
     return om;
 }
 
 static void om_free(struct os_mbuf *om)
 {
     if (!om) return;
+    g_mbuf_live--;
     free(om->data);
     free(om);
 }
@@ -945,7 +954,8 @@ static void print_stat(void)
     printf("],\"glue_conns\":%d,\"term_calls\":%u,\"queue\":%u,\"link_task\":%d,\"worker_task\":%d,\"worker_ok\":%d,\"nvs\":\"", conn_count(),
            f_term_calls, (unsigned)link_queue_len(), task_running("ble_link", link_task), task_running("ble_auth", worker_task), s_worker_ok);
     if (g_blob_have) print_hex(g_blob, g_blob_n);
-    printf("\",\"bonds\":%d,\"now_ms\":%lld}\n", s_bond_count, (long long)(g_now_us / 1000));
+    printf("\",\"bonds\":%d,\"heap_live\":%d,\"mbufs_live\":%d,\"now_ms\":%lld}\n", s_bond_count, g_heap_live, g_mbuf_live,
+           (long long)(g_now_us / 1000));
 }
 
 static int command(char *line)

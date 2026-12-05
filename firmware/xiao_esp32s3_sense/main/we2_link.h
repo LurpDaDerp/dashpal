@@ -64,7 +64,9 @@ extern "C" {
 #define WE2_CTL_TRIES 3             /* sends per CONTROL */
 #define WE2_CTL_QUEUE 8
 #define WE2_AIM_RING 16             /* AIM records kept for the pictures (frame_id keyed) */
-#define WE2_VIEW_RATE 4u            /* pictures per second asked for (the BLE view sends at most one per 250 ms) */
+#define WE2_VIEW_RATE 12u           /* pictures per second asked for (the vision board sets the BLE view's rate; its gate is 70 ms) */
+#define WE2_VIEW_RATE_OLD 4u        /* ... asked for instead, once per vision-board boot, when 12 is refused (an older dp_link:
+                                     * the encoder refuses it, or the WE2 answers BAD_ARG) */
 #define WE2_CTL_TIMEOUT 0xFFu       /* on_ctl_done status: no ACK after the last send */
 #define WE2_HELLO_REQ_US 2000000LL  /* FRAMEs but no HELLO yet: ask again this often (the HELLO carries the capabilities) */
 
@@ -120,6 +122,7 @@ typedef struct {
     uint32_t stalls;         /* camera stalls entered */
     uint32_t state_fixes;    /* PAUSE / RUN / VIEW_STOP sent again because the WE2 contradicted the wanted state */
     uint32_t hello_reqs;     /* HELLO_REQ sent after a WE2 reboot seen without its HELLO (t_cap backstep, uptime fell) */
+    uint32_t view_rate_fallbacks;   /* VIEW_START at WE2_VIEW_RATE refused (encoder or BAD_ARG): asked again at WE2_VIEW_RATE_OLD */
 } we2_link_counts_t;
 
 /* What the rest of the firmware reads (a snapshot; the glue copies it out of the link task). */
@@ -181,6 +184,7 @@ typedef struct {
     /* view */
     uint8_t view_on;            /* wanted */
     uint8_t view_stopping;      /* a VIEW_STOP is not acknowledged yet */
+    uint8_t view_rate;          /* the VIEW_START rate: WE2_VIEW_RATE, or WE2_VIEW_RATE_OLD after a refusal (until the next HELLO) */
     uint32_t aim_frame[WE2_AIM_RING];
     ble_view_aim_t aim[WE2_AIM_RING];
     uint8_t aim_valid[WE2_AIM_RING];

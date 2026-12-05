@@ -646,6 +646,35 @@ static void fill_jpeg(uint8_t *j, size_t n, uint8_t seed)
     j[0] = 0xFF; j[1] = 0xD8;
 }
 
+/* VIEW_START 12 refused, by this side's encoder (an older dp_link) or by the WE2 (ACK BAD_ARG): asked again once at 4, so a
+ * new XIAO with an old vision image still streams; the next HELLO asks for 12 again */
+static void t_view_rate_fallback(void)
+{
+    setup(0);
+    ack_all(1 * MS);
+    if (DP_VIEW_RATE_MAX < WE2_VIEW_RATE) {   /* this build's dp_link refuses 12: the encoder path */
+        we2_link_view(&L, 10 * MS, 1);
+        CHECK(count_op(DP_OP_VIEW_START) == 1 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE_OLD, "encoder refused 12: sent at 4");
+        CHECK(L.n.view_rate_fallbacks == 1 && S.n_done >= 1 && S.done_op[S.n_done - 1] == DP_OP_VIEW_START &&
+                  S.done_status[S.n_done - 1] == DP_ACK_BAD_ARG, "the refusal reported to the glue (logged) and counted");
+        ack_all(20 * MS);
+        CHECK(count_op(DP_OP_VIEW_START) == 1, "nothing more");
+        return;
+    }
+    we2_link_view(&L, 10 * MS, 1);
+    CHECK(count_op(DP_OP_VIEW_START) == 1 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE, "VIEW_START at 12");
+    send_ack(20 * MS, S.ctl_seq[S.n_ctl - 1], DP_ACK_BAD_ARG);   /* an old vision image */
+    g_acked = S.n_ctl;
+    CHECK(count_op(DP_OP_VIEW_START) == 2 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE_OLD, "BAD_ARG: once more at 4");
+    CHECK(L.n.view_rate_fallbacks == 1 && S.done_op[S.n_done - 1] == DP_OP_VIEW_START && S.done_status[S.n_done - 1] == DP_ACK_BAD_ARG,
+          "the refusal reported to the glue (logged) and counted");
+    send_ack(30 * MS, S.ctl_seq[S.n_ctl - 1], DP_ACK_BAD_ARG);   /* refused at 4 too: no loop */
+    g_acked = S.n_ctl;
+    CHECK(count_op(DP_OP_VIEW_START) == 2 && L.n.view_rate_fallbacks == 1, "a refusal at 4 is not retried");
+    send_hello(40 * MS, DP_LINK_VERSION);
+    CHECK(L.view_rate == WE2_VIEW_RATE, "the next HELLO asks for 12 again");
+}
+
 static void t_view_relay(void)
 {
     dms_config_t cfg;
@@ -654,7 +683,9 @@ static void t_view_relay(void)
     g_acked = 0;
     ack_all(1 * MS);
     we2_link_view(&L, 10 * MS, 1);
-    CHECK(S.ctl[S.n_ctl - 1].op == DP_OP_VIEW_START && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE, "VIEW_START rate 4");
+    CHECK(S.ctl[S.n_ctl - 1].op == DP_OP_VIEW_START &&
+              S.ctl[S.n_ctl - 1].view_rate == (DP_VIEW_RATE_MAX >= WE2_VIEW_RATE ? WE2_VIEW_RATE : WE2_VIEW_RATE_OLD),
+          "VIEW_START rate 12 (4 while dp_link caps the rate below 12)");
     ack_all(11 * MS);
     /* frames 1..3 with their AIM records noted (as the frame handler does), then the picture of frame 2 */
     for (uint32_t id = 1; id <= 3; ++id) {
@@ -1136,6 +1167,7 @@ static const test_t TESTS[] = {
     {"overheat", t_overheat},
     {"health_orient_camera_err", t_health_orient_camera_err},
     {"view_relay", t_view_relay},
+    {"view_rate_fallback", t_view_rate_fallback},
     {"view_stop_wipes", t_view_stop_wipes},
     {"view_restart_on_hello", t_view_restart_on_hello},
     {"hello_lost", t_hello_lost},

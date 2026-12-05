@@ -21,7 +21,13 @@ PINNED = {
     MAIN + "ble_link.c": "d0925813e37ea18dac54ab1686a9f84d34d28fdb6557dce161dd966601dcc36f",
     MAIN + "ble_link.h": "2732896ad5d8262f51f2ace338783cd86c7537f01aaf5a0425d11862fe6ba68e",
     MAIN + "ble_view.c": "9f3efc7d7e5199bc73af8783cc0597eb03141233e9ae6e8aa7e9f5dfe8a9ed6b",
-    MAIN + "ble_view.h": "64c7c22479d79e84b3f18d99044016a12958cdf7d80f8994d791c889d11186ba",
+    # Re-pinned by the orchestrator's decision of 2026-12-05, on the user's request "make sure the fps of the stream is as
+    # high as possible while running whatever needed then", made together with the RoadWise app side: only
+    # BLE_VIEW_MIN_PERIOD_MS changed, 250 -> 70 ms, so the vision board's 12 pictures a second (83 ms) set the rate. It is
+    # 70 and not 83 on purpose: a gate equal to or just above the vision period aliases (80 ms pictures against an 83 ms
+    # gate gave 6.2/s in the ble_gatt_host harness), so the gate must sit clearly below it. The VIEW and AIM formats, the
+    # protocol version (3) and the window of 2 (BLE_VIEW_CREDITS) are unchanged; ble_view.c is byte-identical (its pin stays).
+    MAIN + "ble_view.h": "19334790bc7a14ec72c417873fc788d569b1023e0a6ecf1b310420bc15b95e0a",
     MAIN + "ble_auth.c": "2ebcb04aa1fc6b23457b996d4431b70571ead4fba6aade4dd2c7254198749c20",
     MAIN + "ble_auth.h": "e07e98b64df8226fdf4cb9d38d8fbb72b2c21ade159786c5a6d46fd93b4b513a",
     MAIN + "ble_crypto.h": "8e5fd6d113e091ba40b0f0df6a2100e1ef7390c2fc7b4d69c2472cb31c355286",

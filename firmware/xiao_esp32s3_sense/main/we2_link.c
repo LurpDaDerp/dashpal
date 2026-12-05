@@ -29,6 +29,16 @@ static int fix_due(int64_t last_us, int64_t now_us) { return last_us < 0 || now_
 
 /* ---------------------------------------------------------------- CONTROL sender */
 
+static void control_op(we2_link_t *L, int64_t now_us, uint8_t op);
+
+/* VIEW_START at WE2_VIEW_RATE refused (an older dp_link on either side): WE2_VIEW_RATE_OLD until the next HELLO, so a new
+ * XIAO with an old vision image still streams */
+static void view_rate_fallback(we2_link_t *L)
+{
+    L->view_rate = WE2_VIEW_RATE_OLD;
+    L->n.view_rate_fallbacks++;
+}
+
 static void ctl_send_head(we2_link_t *L, int64_t now_us)
 {
     we2_ctl_slot_t *s = &L->ctl[0];
@@ -67,6 +77,10 @@ static void ctl_done(we2_link_t *L, int64_t now_us, uint8_t status, int *wipe_af
         else view_wipe_now(L);
     }
     if (L->ops.on_ctl_done) L->ops.on_ctl_done(L->ops.user, done.c.op, status, done.sends);
+    if (done.c.op == DP_OP_VIEW_START && status == DP_ACK_BAD_ARG && done.c.view_rate != WE2_VIEW_RATE_OLD) {
+        view_rate_fallback(L);   /* the WE2 refused 12 (its glue logged the refusal): once more at 4 */
+        if (L->view_on && !L->view_stopping) control_op(L, now_us, DP_OP_VIEW_START);
+    }
 }
 
 static void ctl_pump(we2_link_t *L, int64_t now_us, int *wipe_after)
@@ -114,7 +128,15 @@ static void control_op(we2_link_t *L, int64_t now_us, uint8_t op)
     dp_control_t c;
     memset(&c, 0, sizeof c);
     c.op = op;
-    if (op == DP_OP_VIEW_START) c.view_rate = WE2_VIEW_RATE;
+    if (op == DP_OP_VIEW_START) {
+        uint8_t scratch[DP_CONTROL_MAX_LEN];
+        c.view_rate = L->view_rate;
+        if (!dp_control_pack(&c, scratch, sizeof scratch) && c.view_rate != WE2_VIEW_RATE_OLD) {   /* an older dp_link refuses 12 */
+            view_rate_fallback(L);
+            if (L->ops.on_ctl_done) L->ops.on_ctl_done(L->ops.user, op, DP_ACK_BAD_ARG, 0);   /* logged: refused, never sent */
+            c.view_rate = L->view_rate;
+        }
+    }
     if (op == DP_OP_SET_ORIENT) c.orient_k = L->orient_k;
     if (op == DP_OP_SET_LENS) c.lens = L->lens;
     (void)we2_link_control(L, now_us, &c);
@@ -162,6 +184,7 @@ void we2_link_init(we2_link_t *L, const we2_link_ops_t *ops, int64_t now_us, uin
     L->view_fix_us = -1;
     L->run_done_us = -1;
     L->run_sent = 0xFF;
+    L->view_rate = WE2_VIEW_RATE;
     L->orient_k = (orient_k <= 3u || orient_k == DP_ORIENT_AUTO) ? orient_k : (uint8_t)DP_ORIENT_AUTO;
     if (lens) {
         L->lens = *lens;
@@ -277,6 +300,7 @@ static void handle_view(we2_link_t *L, int64_t now_us, const dp_view_t *v)
 static void handle_hello(we2_link_t *L, int64_t now_us, const dp_hello_t *h)
 {
     L->n.hellos++;
+    L->view_rate = WE2_VIEW_RATE;   /* a (re)booted vision board: 12 is asked for again */
     L->hello = *h;
     L->hello_seen = 1;
     L->last_hello_us = now_us;   /* the WE2 is booting: the reset timer restarts (its first FRAME follows) */

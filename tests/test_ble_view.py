@@ -24,6 +24,7 @@ OK, NOT_ALLOWED, MOVING, R_DRIVE, BUDGET, BUSY, CAMERA, MEMORY, NO_STATE, HOLD_E
 START, STOP, QUERY = 1, 0, 2
 BUDGET_MS, FRESH_MS = 600_000, 3000
 MAX_JPEG = 6144
+PERIOD_MS = 70                     # BLE_VIEW_MIN_PERIOD_MS: below the vision board's 83 ms (12/s), which sets the rate
 I8 = ctypes.c_int8
 
 
@@ -542,8 +543,8 @@ class Images(unittest.TestCase):
         self.assertEqual(c.offer(), 1)
         self.assertEqual(c.offer(), 0)                                        # one waiting: no other
         c.drain()
-        self.assertEqual(c.offer(), 0)                                        # 250 ms since the last capture
-        c.at(c.t + 249)
+        self.assertEqual(c.offer(), 0)                                        # PERIOD_MS since the last capture
+        c.at(c.t + PERIOD_MS - 1)
         self.assertEqual(c.offer(), 0)
         c.at(c.t + 1)
         self.assertEqual(c.offer(), 2)

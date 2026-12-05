@@ -878,3 +878,161 @@ class IdleDrop(Base):
         self.assertEqual(ended, set())
         st, fk = h.stat()
         self.assertEqual((st["view"]["link"], sorted(fk["conns"])), (1, [1, 2]))
+
+    def test_a_config_json_value_takes_effect(self):
+        """device.ble_idle_drop_s reaches the glue: main.cpp passes it (0 in config.json = never: -1 here), and a value
+        given that way (120 s) is the one the glue runs (the loader side: test_fw_console.test_bluetooth_idle_drop_setting)"""
+        src = (ROOT / "firmware/xiao_esp32s3_sense/main/main.cpp").read_text()
+        self.assertIn("const ble_gatt_config_t bc = {s_boot_id, (uint32_t)dev->ble_ack_ms, dev->alert_sounds, "
+                      "dev->ble_idle_drop_s > 0 ? dev->ble_idle_drop_s : -1};", src)
+        h, t0 = self.two_silent("--idle-drop-s", "120", seed=74)
+        self.assertEqual(h.stat()[0]["idle_drop_s"], 120)
+        self.assertEqual(self.terms(h, h.send(f"T {t0 + 119000}")), set())
+        self.assertEqual(len(self.terms(h, h.send(f"T {t0 + 120000 + 200}"))), 1)
+
+
+VIEW_ACK = lambda fr: frame("COMMAND", op=11, arg=fr)   # noqa: E731
+JPEG_N = 3000                                            # BLE_VIEW_JPEG_TARGET 3072: 14 records at MTU 247
+
+
+class Stream(Base):
+    """the aiming stream at the vision board's 12 pictures a second (WE2_VIEW_RATE; the view core's gate is 70 ms) against
+    phones of every speed, an old app included: what the device holds stays bounded (2 images unacknowledged, no TX queue,
+    no heap block or mbuf left), pictures it cannot send are dropped at the offer, and alerts go before pictures"""
+
+    def streaming(self, seed: int = 80):
+        a = phone(seed)
+        h = self.host(phones=[a])
+        h.up(1, a)
+        h.rx(1, PARKED)
+        h.rx(1, COMMAND_VIEW_ON)
+        self.assertEqual(h.stat()[0]["view"]["link"], 1)
+        return h, a
+
+    def run_stream(self, h: Host, a, ms: int, ack_ms: int | None, offer_ms: int = 83, sample: bool = True) -> dict:
+        """ms of stream in 10 ms steps: a picture offered every offer_ms, STATE every 900 ms, each picture ACKed ack_ms
+        after its last record (None: never)"""
+        t0 = h.stat()[1]["now_ms"]
+        t, next_offer, next_state, acks = 0, 0, 900, {}
+        got, done, offers = {}, [], 0
+        worst = {"unacked": 0, "queued": 0, "heap": set(), "mbufs": 0}
+        while t < ms:
+            cmds = []
+            if t >= next_offer:
+                cmds.append(f"VOFFER {JPEG_N}")
+                offers += 1
+                next_offer += offer_ms
+            if t >= next_state:
+                cmds.append(f"RX 1 {a.sealer.seal(PARKED).hex()}")
+                next_state += 900
+            cmds += [f"RX 1 {a.sealer.seal(VIEW_ACK(f)).hex()}" for f in acks.pop(t, [])]
+            out = h.send(*cmds, "T +10")
+            t += 10
+            for ln in out:
+                p = ln.split()
+                if p[:3] == ["NTF", "1", "view"]:
+                    rec = a.sealer.open_view(bytes.fromhex(p[3]))
+                    f, total = rec[2], int.from_bytes(rec[4:6], "little")
+                    got[f] = got.get(f, 0) + len(rec) - 8
+                    if got[f] >= total:
+                        got.pop(f)
+                        done.append(t0 + t)
+                        if ack_ms is not None:
+                            acks.setdefault(t + ack_ms, []).append(f)
+            if sample and t % 100 == 0:
+                st, fk = h.stat()
+                worst["unacked"] = max(worst["unacked"], st["view"]["unacked"])
+                worst["queued"] = max([worst["queued"]] + [ln["queued"] for ln in st["links"]])
+                worst["heap"].add(fk["heap_live"])
+                worst["mbufs"] = max(worst["mbufs"], fk["mbufs_live"])
+        rate = (len(done) - 1) * 1000 / (done[-1] - done[0]) if len(done) > 1 else 0.0
+        return {"rate": rate, "pictures": len(done), "offers": offers, **worst}
+
+    def assertBounded(self, r: dict, heap: int) -> None:
+        self.assertLessEqual(r["unacked"], 2, r)                               # the window of 2
+        self.assertEqual((r["queued"], r["mbufs"], r["heap"]), (0, 0, {heap}), r)   # no queue, no mbuf, the heap flat
+        self.assertLess(r["pictures"], r["offers"], r)                        # the rest dropped at the offer
+
+    def test_a_fast_phone_gets_the_vision_rate(self):
+        h, a = self.streaming()
+        r = self.run_stream(h, a, 10000, ack_ms=40)
+        self.assertGreater(r["rate"], 11.0, r)                                 # 12/s offered (10 ms steps: 80 / 90 ms)
+        self.assertLessEqual(r["unacked"], 2, r)
+        self.assertEqual((r["queued"], r["mbufs"]), (0, 0), r)
+
+    def test_an_old_app_acking_late_is_paced_by_the_window(self):
+        for ack, lo, hi in ((300, 4.5, 6.5), (1000, 1.7, 2.1)):   # + up to one vision period waiting for a picture
+            with self.subTest(ack_ms=ack):
+                self.nvs.unlink(missing_ok=True)
+                h, a = self.streaming(seed=81 + ack % 7)
+                heap = h.stat()[1]["heap_live"]
+                r = self.run_stream(h, a, 15000, ack_ms=ack)
+                self.assertTrue(lo <= r["rate"] <= hi, r)                      # 2 images per (ACK delay + sending)
+                self.assertBounded(r, heap)
+                self.assertEqual(h.stat()[0]["view"]["lost"], 0)
+
+    def test_a_phone_that_stops_acking_loses_images_and_recovers(self):
+        h, a = self.streaming(seed=83)
+        heap = h.stat()[1]["heap_live"]
+        self.run_stream(h, a, 3000, ack_ms=40, sample=False)
+        r = self.run_stream(h, a, 15000, ack_ms=None)
+        self.assertTrue(1.0 <= r["rate"] <= 1.6, r)                            # 2 credits freed every 1.5 s (lost)
+        self.assertBounded(r, heap)
+        st = h.stat()[0]["view"]
+        self.assertEqual(st["on"], 1)
+        self.assertGreater(st["lost"], 10)
+        r = self.run_stream(h, a, 5000, ack_ms=40)                             # ACKs again: full rate, nothing stuck
+        self.assertGreater(r["rate"], 11.0, r)
+
+    def test_a_disconnect_mid_picture_leaves_nothing(self):
+        h, a = self.streaming(seed=84)
+        heap = h.stat()[1]["heap_live"]
+        self.run_stream(h, a, 2000, ack_ms=40, sample=False)
+        h.send("T +100")
+        out = h.send(f"VOFFER {JPEG_N}", "T +10")
+        self.assertTrue(0 < sum(ln.startswith("NTF 1 view") for ln in out) < 14, out)   # part of a picture out
+        out = h.send("D 1 213", "R", "T +200")
+        self.assertIn("VIEWWIPE", out)
+        st, fk = h.stat()
+        self.assertEqual((st["view"]["on"], st["view"]["unacked"], fk["heap_live"], fk["mbufs_live"], fk["queue"]),
+                         (0, 0, heap, 0, 0))
+        h.up(1, a)                                                             # the phone comes back and streams again
+        h.rx(1, PARKED)
+        h.rx(1, COMMAND_VIEW_ON)
+        r = self.run_stream(h, a, 3000, ack_ms=40)
+        self.assertGreater(r["rate"], 11.0, r)
+
+    def test_alerts_go_before_pictures(self):
+        """a sound while pictures stream: its ALERT is the first notification after it, ahead of any further picture
+        record, in the link task's first turn (on the host one 10 ms step; on the device the kick wakes the task at once,
+        and drain_view checks for a waiting TX frame before every record)"""
+        h, a = self.streaming(seed=85)
+        live = f"RX 1 {a.sealer.seal(PARKED).hex()}"
+
+        def quiet(ms: int) -> None:                                            # STATE kept fresh; unACKed pictures lost: credits back
+            for _ in range(ms // 500):
+                h.send(f"RX 1 {a.sealer.seal(PARKED).hex()}", "T +500")
+
+        def views(lines: list[str]) -> int:
+            return sum(ln.startswith("NTF 1 view") for ln in lines)
+
+        self.run_stream(h, a, 1000, ack_ms=40, sample=False)
+        for phase in range(0, 40, 10):                                         # every point of a picture's 30 ms burst
+            with self.subTest(phase=phase):
+                quiet(2000)
+                before = h.send(live, f"VOFFER {JPEG_N}", *(["T +10"] * (phase // 10)))
+                out = h.send("SOUND 1 3 1", "T +10")
+                after = h.send("T +30")
+                self.assertEqual(views(before + out + after), 14)              # the picture streamed around it, whole
+                ntf = [ln.split()[2] for ln in out if ln.startswith("NTF 1 ")]
+                self.assertIn("ALERT", [n for n, f in h.tx(out, 1)], out)
+                self.assertEqual(ntf[0], "tx", ntf)                            # no picture record before it
+                h.send("SOUND 0 0 0", "T +10")
+        with self.subTest(mbufs=9):                                            # NimBLE short of mbufs: pictures wait, alerts not
+            quiet(2000)
+            h.send("MBUF 9")                                                   # below BLE_VIEW_MSYS_FREE_MIN (10)
+            out = h.send(live, f"VOFFER {JPEG_N}", "SOUND 1 3 1", "T +10", "T +10", "T +10")
+            self.assertIn("ALERT", [n for n, f in h.tx(out, 1)], out)
+            self.assertEqual(views(out), 0, out)
+            out = h.send("MBUF -1", "T +50")                                   # mbufs back: the picture goes out
+            self.assertEqual(views(out), 14, out)

@@ -31,7 +31,7 @@ extern "C" {
 #define BLE_VIEW_Q_MAX 60
 #define BLE_VIEW_JPEG_TARGET 3072u
 #define BLE_VIEW_MAX_JPEG 6144u        /* an image above this is dropped */
-#define BLE_VIEW_MIN_PERIOD_MS 250u    /* <= 4 images a second */
+#define BLE_VIEW_MIN_PERIOD_MS 70u     /* a gate below the vision board's 83 ms (12/s sets the rate); at or just above it aliases: 80 ms pictures, 83 ms gate = 6.2/s */
 #define BLE_VIEW_CREDITS 2             /* images sent and not yet acknowledged (COMMAND 11) */
 #define BLE_VIEW_ACK_WAIT_MS 1500u     /* an image unacknowledged this long after its last record counts as lost */
 #define BLE_VIEW_ENCODE_WAIT_MS 1000u  /* an image the encoder never handed back is given up after this long */

@@ -63,7 +63,7 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 - **The camera picture leaves the dashcam in one case: the aiming picture.** To the phone holding
   the setup hold (a setup stream), or to a paired phone while no setup hold lasts (a re-aim stream:
   the driver aims the camera again from the app), and never while a connected phone reports the car
-  moving or a drive, the dashcam sends a small grey picture (192 x 144 JPEG, at most 4 a second)
+  moving or a drive, the dashcam sends a small grey picture (192 x 144 JPEG, up to 12 a second)
   sealed in a direction of its own, with an aim score, so the driver can aim it and see that it is
   theirs (section 3.5). It is never stored, a phone mid-setup in a window "Add another phone" opened
   never gets it, it is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it
@@ -662,8 +662,9 @@ a running stream, in this order:
 - Pictures: a 192 x 144 grey JPEG (144 x 192 when the camera is mounted a quarter-turn round), each pixel the
   3 x 3 mean around its place in the VGA frame, encoded by the vision board's hardware JPEG encoder with its
   finer table, the coarser one if the file is over 6144 bytes, and skipped if it is still over; at most 6144 bytes. A new picture is taken only when fewer than 2 are unacknowledged (an image
-  takes its credit at its first record), none is waiting to be sent, and 250 ms have passed since the
-  last one (at most 4 a second). An image counts as lost, and frees its credit, 1.5 s after its last
+  takes its credit at its first record), none is waiting to be sent, and 70 ms have passed since the
+  last one; the vision board offers 12 a second, so that sets the rate (the 70 ms gate sits below its 83 ms on purpose:
+  a gate at or just above the picture period skips every other picture). An image counts as lost, and frees its credit, 1.5 s after its last
   record went out without COMMAND 11. COMMAND 11 for an image still being sent stops its remaining
   records. `frame` runs 1-255 per stream and wraps to 1.
 - Records go out only after every TX frame waiting for that connection, while NimBLE keeps at least

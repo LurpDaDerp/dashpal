@@ -599,7 +599,7 @@ extern "C" void app_main(void)
     /* the Bluetooth link's state before anything can sound (every sound is routed through it); the radio next */
     status_log_boot_step(6, BOOT_STEPS, "Bluetooth");
     if (dev->ble) {
-        const ble_gatt_config_t bc = {s_boot_id, (uint32_t)dev->ble_ack_ms, dev->alert_sounds};
+        const ble_gatt_config_t bc = {s_boot_id, (uint32_t)dev->ble_ack_ms, dev->alert_sounds, dev->ble_idle_drop_s > 0 ? dev->ble_idle_drop_s : -1};
         if (ble_gatt_prepare(&bc) == 0) {
             ble_gatt_set_muted(s_muted);
             alerts_set_pair_hook(ble_gatt_open_window);   /* 5 presses of the BOOT button */
