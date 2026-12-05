@@ -1,0 +1,248 @@
+{
+ "what": "V7 on the amendment-6 device-path rows (assoc_rf pool subsample, all 94 subjects), each subject by its own CV fold's model,",
+ "label": "host device-path",
+ "cv": {
+  "lbw": {
+   "v7": {
+    "subject_mean": 7.032056217041651,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.1510562434730278
+   },
+   "v8": {
+    "subject_mean": 7.107670984166572,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.1661623344628249
+   },
+   "shipped": {
+    "subject_mean": 6.8859130422215085,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.09629227841955108
+   },
+   "shipped_on_scored_subjects": {
+    "subject_mean": 6.8859130422215085,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.09629227841955108
+   }
+  },
+  "mpiifacegaze": {
+   "v7": {
+    "subject_mean": 7.569888887953395,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.5987224494562079
+   },
+   "v8": {
+    "subject_mean": 6.2917613862215145,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.6059114235907906
+   },
+   "shipped": {
+    "subject_mean": 9.044005341565624,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.4869317277717855
+   },
+   "shipped_on_scored_subjects": {
+    "subject_mean": 9.044005341565624,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.4869317277717855
+   }
+  },
+  "sjtugaze": {
+   "v7": {
+    "subject_mean": 12.206098565623027,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.7170059250797346
+   },
+   "v8": {
+    "subject_mean": 7.651432685038399,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.697658053513975
+   },
+   "shipped": {
+    "subject_mean": 14.95490283335423,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.6198642403704491
+   },
+   "shipped_on_scored_subjects": {
+    "subject_mean": 14.95490283335423,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.6198642403704491
+   }
+  },
+  "columbia": {
+   "v7": {
+    "subject_mean": 11.935038445254856,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.46164089090619376
+   },
+   "v8": {
+    "subject_mean": 8.119640846291935,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.47322806347341495
+   },
+   "shipped": {
+    "subject_mean": 9.225983195205158,
+    "frames": 5342,
+    "subjects": 56,
+    "pitch_gain": 0.33105692935959724
+   },
+   "shipped_on_scored_subjects": {
+    "subject_mean": 9.601981648027737,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.39278844620316394
+   }
+  }
+ },
+ "loco": {
+  "GP1": {
+   "v7": {
+    "subject_mean": 12.389439624136914,
+    "frames": 4369,
+    "subjects": 10,
+    "pitch_gain": 0.8928747962060457
+   },
+   "v8": {
+    "subject_mean": 9.769824364171088,
+    "frames": 4369,
+    "subjects": 10,
+    "pitch_gain": 0.9141191448651639
+   },
+   "shipped": {
+    "subject_mean": 11.615030290554861,
+    "frames": 4369,
+    "subjects": 10,
+    "pitch_gain": 0.8031906768747272
+   }
+  },
+  "GP2": {
+   "v7": {
+    "subject_mean": 13.864321472036007,
+    "frames": 4367,
+    "subjects": 10,
+    "pitch_gain": 0.3176524478408306
+   },
+   "v8": {
+    "subject_mean": 9.786211926372069,
+    "frames": 4367,
+    "subjects": 10,
+    "pitch_gain": 0.28215380364745096
+   },
+   "shipped": {
+    "subject_mean": 12.373518490956926,
+    "frames": 4367,
+    "subjects": 10,
+    "pitch_gain": 0.43924144930319536
+   }
+  },
+  "GP3": {
+   "v7": {
+    "subject_mean": 15.781956309702561,
+    "frames": 4331,
+    "subjects": 10,
+    "pitch_gain": 0.6475456719927652
+   },
+   "v8": {
+    "subject_mean": 11.254760368196802,
+    "frames": 4331,
+    "subjects": 10,
+    "pitch_gain": 0.33745883999009557
+   },
+   "shipped": {
+    "subject_mean": 17.40896500237566,
+    "frames": 4331,
+    "subjects": 10,
+    "pitch_gain": 0.7282706041886561
+   }
+  },
+  "GP4": {
+   "v7": {
+    "subject_mean": 16.19492572260806,
+    "frames": 4394,
+    "subjects": 10,
+    "pitch_gain": 0.464419956359586
+   },
+   "v8": {
+    "subject_mean": 10.979145020161852,
+    "frames": 4394,
+    "subjects": 10,
+    "pitch_gain": 0.3911979680013657
+   },
+   "shipped": {
+    "subject_mean": 18.352435132086356,
+    "frames": 4394,
+    "subjects": 10,
+    "pitch_gain": 0.5866519682561036
+   }
+  },
+  "aggregate": {
+   "v7": 14.557660782120887,
+   "v8": 10.447485419725453,
+   "shipped": 14.93748722899345
+  },
+  "pooled_pitch_gain": {
+   "v7": 0.6760933863160364,
+   "v8": 0.5861720534884539
+  }
+ },
+ "lodo": {
+  "mpiifacegaze": {
+   "v7": {
+    "subject_mean": 7.825817922784518,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.5947694199999367
+   },
+   "v8": {
+    "subject_mean": 7.819031498455073,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.5891281361462444
+   },
+   "shipped": {
+    "subject_mean": 9.044005341565624,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.4869317277717855
+   }
+  },
+  "sjtugaze": {
+   "v7": {
+    "subject_mean": 17.048352408659035,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.7417713145381636
+   },
+   "v8": {
+    "subject_mean": 13.93326379886166,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.6492923776773776
+   },
+   "shipped": {
+    "subject_mean": 14.95490283335423,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.6198642403704491
+   }
+  },
+  "aggregate": {
+   "v7": 12.437085165721776,
+   "v8": 10.876147648658366,
+   "shipped": 11.999454087459927
+  }
+ }
+}

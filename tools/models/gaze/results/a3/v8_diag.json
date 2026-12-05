@@ -1,0 +1,81 @@
+{
+ "what": "V8 diagnostics (orchestrator; not variants, nothing here changes the selection). Labels: device columns host device-path, float",
+ "labels": {
+  "device": "host device-path",
+  "float": "host float"
+ },
+ "ship_fit": {
+  "lam": 9.999999999999999e-06,
+  "W_norm": 5.009372665863341
+ },
+ "fixed_lambda_0.1_device_cv": {
+  "lbw": {
+   "v8": 7.107670984166572,
+   "fixed_0_1": 6.958729787990841,
+   "v8_float": 6.642627438321526,
+   "fixed_0_1_float": 6.934525713204948
+  },
+  "mpiifacegaze": {
+   "v8": 6.2917613862215145,
+   "fixed_0_1": 7.679434088121056,
+   "v8_float": 6.5473357530668155,
+   "fixed_0_1_float": 7.354869320391461
+  },
+  "sjtugaze": {
+   "v8": 7.651432685038399,
+   "fixed_0_1": 8.901365074116447,
+   "v8_float": 7.75928350860097,
+   "fixed_0_1_float": 7.773534667139342
+  },
+  "columbia": {
+   "v8": 8.119640846291935,
+   "fixed_0_1": 11.246383564561297,
+   "v8_float": 9.19868151776871,
+   "fixed_0_1_float": 11.15157676004092
+  }
+ },
+ "validation_float_vs_device": {
+  "lbw": {
+   "v8_float": 7.444356902948061,
+   "v8_device": 9.231676442455326,
+   "fixed_0_1_float": 7.283263884761996,
+   "fixed_0_1_device": 7.739520441630809,
+   "subjects": [
+    "10",
+    "16",
+    "24",
+    "26"
+   ]
+  },
+  "mpiifacegaze": {
+   "v8_float": 5.460287090079719,
+   "v8_device": 5.291319881885187,
+   "fixed_0_1_float": 5.792823702432523,
+   "fixed_0_1_device": 6.157052720069688,
+   "subjects": [
+    "p10",
+    "p13"
+   ]
+  },
+  "sjtugaze": {
+   "v8_float": 10.070779790591962,
+   "v8_device": 9.316016143007959,
+   "fixed_0_1_float": 9.277013567549254,
+   "fixed_0_1_device": 10.924013342314094,
+   "subjects": [
+    "p05",
+    "p13"
+   ]
+  },
+  "columbia": {
+   "v8_float": 15.77664216307129,
+   "v8_device": 12.417603130570885,
+   "fixed_0_1_float": 17.0603062849721,
+   "fixed_0_1_device": 17.479915936710533,
+   "subjects": [
+    "0011",
+    "0012"
+   ]
+  }
+ }
+}
