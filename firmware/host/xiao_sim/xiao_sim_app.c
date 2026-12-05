@@ -414,6 +414,8 @@ int serial_io_inject(serial_cmd_t cmd)
     s_cmd[s_cmd_n++] = cmd;
     return 0;
 }
+bool serial_io_frame_dbg_due(void) { return false; }   /* "dbg frames" is a board console command: off here */
+void serial_io_write_raw(const char *buf, size_t n) { fwrite(buf, 1, n, stderr); }
 void serial_io_print_event(const dms_event_t *e) { fprintf(stderr, "event %d t %.3f detail %s\n", e->type, e->t, e->detail); }
 
 /* ------------------------------------------------------------------ power.h, status_log.h, the rest of storage.h */

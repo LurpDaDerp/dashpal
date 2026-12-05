@@ -1,6 +1,7 @@
 /* See serial_io.h. */
 #include "serial_io.h"
 
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -27,7 +29,70 @@ static const char *TAG = "serial";
 typedef struct { serial_cmd_t cmd; } cmd_msg_t;
 static QueueHandle_t s_cmds = NULL;
 
-static const char ENGINE_COMMANDS[] = "\"status\",\"stats\",\"reset\",\"calib\",\"tag\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"ble [pair|unpair|on|off|selftest]\",\"we2 [health|reset|orient <0-3|auto>|view test [on|off]]\"";
+static const char ENGINE_COMMANDS[] = "\"status\",\"stats\",\"reset\",\"calib\",\"tag\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"ble [pair|unpair|on|off|selftest]\",\"we2 [health|reset|orient <0-3|auto>|view test [on|off]]\",\"dbg [frames on|off|every <N>|rx [reset]]\"";
+
+/* ---- "dbg": per-frame debug lines and the FRAME receive window (serial_io.h) ---- */
+static volatile int s_fdbg_every = 0;        /* 0 off */
+static volatile uint32_t s_fdbg_count = 0, s_fdbg_lines = 0, s_fdbg_dropped = 0;
+static int64_t s_fdbg_last_us = 0;
+
+bool serial_io_frame_dbg_due(void)
+{
+    const int every = s_fdbg_every;
+    if (every <= 0) return false;
+    if (++s_fdbg_count % (uint32_t)every) return false;
+    const int64_t now = esp_timer_get_time();
+    if (now - s_fdbg_last_us < SERIAL_FDBG_MIN_MS * 1000LL) return false;
+    s_fdbg_last_us = now;
+    return true;
+}
+
+void serial_io_write_raw(const char *buf, size_t n)
+{
+    const int w = usb_serial_jtag_write_bytes(buf, n, 0);
+    if (w != (int)n) s_fdbg_dropped++;
+    else s_fdbg_lines++;
+}
+
+static void dbg_command(const char *arg)
+{
+    if (!strncmp(arg, "frames", 6)) {
+        const char *v = arg[6] ? arg + 7 : "";
+        int every = -1;
+        if (!strcmp(v, "on")) every = 1;
+        else if (!strcmp(v, "off")) every = 0;
+        else if (!strncmp(v, "every ", 6)) { every = atoi(v + 6); if (every < 1 || every > 1000) every = -1; }
+        if (every < 0 && *v) { printf("{\"error\":\"usage: dbg frames on|off|every <1-1000>\",\"cmd\":\"dbg\"}\n"); return; }
+        if (every >= 0) { s_fdbg_count = 0; s_fdbg_every = every; }
+        printf("{\"ok\":\"dbg frames\",\"every\":%d,\"max_per_s\":%d,\"lines\":%" PRIu32 ",\"dropped\":%" PRIu32 "}\n", s_fdbg_every,
+               1000 / SERIAL_FDBG_MIN_MS, s_fdbg_lines, s_fdbg_dropped);
+    } else if (!strncmp(arg, "rx", 2)) {
+        /* the FRAME receive window: frames received, frame_id span and gaps, CRC / length errors since "dbg rx reset" (or boot) */
+        static we2_link_status_t base;
+        static int64_t base_us = 0;
+        static uint32_t base_q = 0;
+        we2_link_status_t st;
+        app_link_status(&st);
+        app_link_rx_window_t w;
+        app_link_rx_window(&w);
+        if (!strcmp(arg, "rx reset")) {
+            base = st;
+            base_us = esp_timer_get_time();
+            base_q = app_link_frames_dropped();
+            app_link_rx_window_reset();
+            printf("{\"ok\":\"dbg rx reset\"}\n");
+            return;
+        }
+        printf("{\"dbg_rx\":{\"window_s\":%.1f,\"frames\":%" PRIu32 ",\"first_id\":%" PRIu32 ",\"last_id\":%" PRIu32 ",\"id_span\":%" PRIu32
+               ",\"id_missing\":%" PRIu32 ",\"id_back\":%" PRIu32 ",\"packets\":%" PRIu32 ",\"crc\":%" PRIu32 ",\"len\":%" PRIu32 ",\"ver\":%" PRIu32
+               ",\"engine_queue_dropped\":%" PRIu32 ",\"total_frames\":%" PRIu32 ",\"total_crc\":%" PRIu32 "}}\n",
+               (double)(esp_timer_get_time() - base_us) * 1e-6, w.frames, w.first_id, w.last_id, w.frames ? w.last_id - w.first_id + 1 : 0,
+               w.id_missing, w.id_back, st.rx.packets - base.rx.packets, st.rx.err_crc - base.rx.err_crc, st.rx.err_len - base.rx.err_len,
+               st.rx.err_ver - base.rx.err_ver, app_link_frames_dropped() - base_q, st.n.frames, st.rx.err_crc);
+    } else {
+        printf("{\"error\":\"usage: dbg [frames on|off|every <N>|rx [reset]]\",\"cmd\":\"dbg\"}\n");
+    }
+}
 
 /* ---- the file / settings console on the flash file system (console_fs.c) ---- */
 static void con_out(void *user, const char *line) { (void)user; printf("%s\n", line); }
@@ -140,6 +205,10 @@ static void reader_task(void *arg)
             } else {
                 printf("{\"error\":\"usage: ble [pair|unpair|on|off|selftest]\",\"cmd\":\"ble\"}\n");
             }
+            continue;
+        }
+        if (!strcmp(line, "dbg") || !strncmp(line, "dbg ", 4)) {
+            dbg_command(line[3] ? line + 4 : "");
             continue;
         }
         if (!strcmp(line, "we2") || !strncmp(line, "we2 ", 4)) {

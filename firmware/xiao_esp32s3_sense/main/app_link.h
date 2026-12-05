@@ -43,6 +43,12 @@ void app_link_health_json(char *buf, size_t cap);
 void app_link_service(void);
 /* Frames the engine queue dropped because the engine task fell behind. */
 uint32_t app_link_frames_dropped(void);
+/* The FRAME receive window (console "dbg rx"): FRAMEs received, the first and last frame_id, the ids skipped between
+ * consecutive FRAMEs (the vision board numbers every FRAME it sends) and the times an id went backwards (a vision board
+ * reboot), since app_link_rx_window_reset (or boot). */
+typedef struct { uint32_t frames, first_id, last_id, id_missing, id_back; } app_link_rx_window_t;
+void app_link_rx_window(app_link_rx_window_t *w);
+void app_link_rx_window_reset(void);
 
 #ifdef __cplusplus
 }

@@ -11,6 +11,9 @@
 #ifndef SERIAL_IO_H
 #define SERIAL_IO_H
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #include "dms_core.h"
 
 #ifdef __cplusplus
@@ -38,6 +41,13 @@ serial_cmd_t serial_io_poll(void);
  * task in order with the console's. Non-blocking; 0, or -1 when the queue is full. */
 int serial_io_inject(serial_cmd_t cmd);
 void serial_io_print_event(const dms_event_t *e);
+
+/* Per-frame debug output ("dbg frames on|off|every <N>", off at every boot): 0 = off, else one line every N FRAMEs, at most
+ * one line per SERIAL_FDBG_MIN_MS. The engine task asks serial_io_frame_dbg_due() per FRAME and writes its line with
+ * serial_io_write_raw: never blocking (a full USB buffer or no host: the line is dropped and counted). */
+#define SERIAL_FDBG_MIN_MS 50
+bool serial_io_frame_dbg_due(void);
+void serial_io_write_raw(const char *buf, size_t n);
 
 #ifdef __cplusplus
 }

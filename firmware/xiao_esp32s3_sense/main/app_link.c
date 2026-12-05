@@ -115,9 +115,26 @@ static void cb_hello(void *user, const dp_hello_t *h, int link_ok)
     view_relay_set_ready(link_ok && (h->caps & DP_CAP_VIEW) != 0);
 }
 
+static app_link_rx_window_t s_rxw;             /* written by the link task only */
+static volatile bool s_rxw_reset = false;
+
+static void rx_window_note(uint32_t id)
+{
+    if (s_rxw_reset) { memset(&s_rxw, 0, sizeof s_rxw); s_rxw_reset = false; }
+    if (!s_rxw.frames) s_rxw.first_id = id;
+    else if (id > s_rxw.last_id) s_rxw.id_missing += id - s_rxw.last_id - 1;
+    else s_rxw.id_back++;
+    s_rxw.last_id = id;
+    s_rxw.frames++;
+}
+
+void app_link_rx_window(app_link_rx_window_t *w) { *w = s_rxw; if (s_rxw_reset) memset(w, 0, sizeof *w); }
+void app_link_rx_window_reset(void) { s_rxw_reset = true; }
+
 static void cb_frame(void *user, const dp_frame_t *f, int64_t t_us)
 {
     (void)user;
+    rx_window_note(f->frame_id);
     if (s_L->view_on) {   /* the AIM record of this frame, for the picture of the same frame_id and for the phone */
         ble_view_aim_t a;
         view_relay_aim(f, &s_settings->engine, &a);

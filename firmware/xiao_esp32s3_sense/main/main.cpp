@@ -446,6 +446,29 @@ static void finish_output(const app_engine_out_t *eo, bool got_frame, const dp_f
     }
 }
 
+/* ---------------------------------------------------------------- per-frame debug line ("dbg frames on", serial_io.h) */
+/* One JSON line per FRAME (rate-limited): the engine time, the FRAME's id, capture time and age at the engine, flags, gaze,
+ * lids, head angles, presence and detector score, the vision board's own time for the frame (proc_ms) and its last
+ * HEALTH stage times, the engine step's time on the XIAO, the sound and the queue drops. */
+static void frame_dbg_line(const app_frame_t *af, const we2_link_status_t *st, double t, uint32_t eng_us)
+{
+    static char buf[480];
+    const dp_frame_t *f = &af->f;
+    const dp_health_t *h = &st->health;
+    const int n = snprintf(buf, sizeof buf,
+        "{\"fdbg\":{\"t\":%.3f,\"id\":%" PRIu32 ",\"t_cap_us\":%" PRIu64 ",\"age_ms\":%" PRId64 ",\"flags\":\"0x%04x\","
+        "\"gaze\":[%.4f,%.4f,%.4f],\"lid\":[%.3f,%.3f],\"ypr\":[%.1f,%.1f,%.1f],\"pres\":%.2f,\"det\":%.2f,\"iod_px\":%.1f,"
+        "\"proc_ms\":%u,\"we2_ms\":{\"det\":%.1f,\"lm\":%.1f,\"gaze\":%.1f,\"fps\":%.1f},\"eng_us\":%" PRIu32 ",\"dropped\":%u,"
+        "\"sound\":%d,\"q_dropped\":%" PRIu32 ",\"crc\":%" PRIu32 "}}\n",
+        t, f->frame_id, f->t_cap_us, (esp_timer_get_time() - af->t_us) / 1000, (unsigned)f->flags, (double)f->gaze[0], (double)f->gaze[1],
+        (double)f->gaze[2], (double)f->lid[0], (double)f->lid[1], (double)f->head_ypr_deg[0], (double)f->head_ypr_deg[1],
+        (double)f->head_ypr_deg[2], (double)f->presence, (double)f->det_score, (double)f->iod_px, (unsigned)f->proc_ms,
+        st->health_valid ? h->t_det_x10 / 10.0 : 0.0, st->health_valid ? h->t_lm_x10 / 10.0 : 0.0,
+        st->health_valid ? h->t_gaze_x10 / 10.0 : 0.0, st->health_valid ? h->fps_x10 / 10.0 : 0.0, eng_us, (unsigned)s_eo.dropped,
+        (int)s_eo.out.sound, app_link_frames_dropped(), st->rx.err_crc);
+    if (n > 0) serial_io_write_raw(buf, (size_t)n < sizeof buf ? (size_t)n : sizeof buf - 1);
+}
+
 /* ---------------------------------------------------------------- the engine task */
 /* Each FRAME through the engine; without one for APP_ENGINE_TICK_MS a tick (the engine's stall clock and critical steps
  * keep running). Console commands are served at least every APP_BACKEND_POLL_MS. */
@@ -479,12 +502,15 @@ static void engine_task(void *arg)
         if (got && !fault) {
             /* capture time in XIAO uptime seconds (link_clock.h), never earlier than a tick's output (engine_clock.h) */
             const double t = engine_clock_frame(&clk, (double)af.t_us * 1e-6, now);
+            const int64_t t_eng0 = esp_timer_get_time();
             app_engine_frame(&af.f, t, &ctx, &s_eo);
+            const uint32_t eng_us = (uint32_t)(esp_timer_get_time() - t_eng0);
             /* a FRAME dropped by the engine's time rule is finished at the engine's held time (the last accepted one,
              * s_eo.out.t), never at XIAO now: the next FRAME's mapped time is earlier than now, and the LIVE bit
              * (ble_live_update) and the tracked-face clock (note_face) must not see time run backwards */
             if (s_eo.dropped) engine_clock_dropped(&clk, s_eo.out.t);
             finish_output(&s_eo, true, &af.f, s_eo.dropped ? s_eo.out.t : t);
+            if (serial_io_frame_dbg_due()) frame_dbg_line(&af, &st, t, eng_us);
         } else {
             double t;
             if (engine_clock_tick(&clk, now, APP_ENGINE_TICK_MS * 1e-3, &t)) {   /* on the FRAMEs' time base */
