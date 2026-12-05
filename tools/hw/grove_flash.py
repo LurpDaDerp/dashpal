@@ -45,6 +45,7 @@ WE2 = hw.REPO / "firmware/we2"
 DEF_IMAGE = WE2 / "build/output.img"
 DEF_PLAN = WE2 / "build/flash_plan.json"
 XMODEM = WE2 / "third_party/Seeed_Grove_Vision_AI_Module_V2/xmodem/xmodem_send.py"
+LAUNCH = Path(__file__).resolve().parent / "xmodem_launch.py"
 IMAGE_MAX = 1024 * 1024
 MODEL_BASE = 0x200000
 ROLES = ("detector", "landmarks", "gaze_a", "gaze_b")
@@ -100,7 +101,8 @@ def check_plan(plan: dict, repo: Path = hw.REPO, only: list[str] | None = None) 
 
 
 def xmodem_command(python: str, port: str, image: Path | None, models: list[tuple[int, Path]]) -> list[str]:
-    cmd = [python, str(XMODEM), f"--port={port}", "--baudrate=921600", "--protocol=xmodem"]
+    # xmodem_launch.py runs the SDK script unchanged, resetting the Grove with a 100 ms RTS pulse after the port opens
+    cmd = [python, str(LAUNCH), str(XMODEM), f"--port={port}", "--baudrate=921600", "--protocol=xmodem"]
     if image is not None:
         cmd.append(f"--file={image}")
     for off, f in models:
@@ -112,10 +114,22 @@ def xmodem_command(python: str, port: str, image: Path | None, models: list[tupl
     return cmd
 
 
-def run_xmodem(cmd: list[str], timeout: int = 1800) -> tuple[int, str]:
+def run_xmodem(cmd: list[str], timeout: int = 600) -> tuple[int, str]:
+    """Runs the tool; on timeout the whole process tree is killed (a venv python.exe starts a child that would otherwise
+    keep the COM port open) and the run counts as failed."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")   # its progress bar prints U+2588
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
-    return p.returncode, p.stdout + p.stderr
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                         env=env)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+        else:
+            p.kill()
+        out, _ = p.communicate()
+        return 124, (out or "") + f"\ngrove_flash: TIMEOUT after {timeout} s, process tree killed\n"
 
 
 def xmodem_ok(out: str) -> bool:

@@ -224,7 +224,8 @@ class GroveFlash(unittest.TestCase):
         models = [c for c in cmd if c.startswith("--model=")]
         self.assertEqual([m.split()[1:] for m in models], [["0x200000", "0x00000"], ["0x300000", "0x00000"], ["0x400000", "0x00000"],
                                                            ["0x500000", "0x00000"]])
-        self.assertTrue(cmd[1].endswith("xmodem_send.py"))
+        self.assertTrue(cmd[1].endswith("xmodem_launch.py"))
+        self.assertTrue(cmd[2].endswith("xmodem_send.py"))
 
     def test_modes(self):
         self.run_main("--go", "--mode", "image")
