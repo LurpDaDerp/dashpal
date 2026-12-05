@@ -98,13 +98,15 @@ def config_values(var: str | None = None) -> dict[str, int]:
 
     arenas = re.findall(r"#define DPV_ARENA_BYTES_DEFAULT \(([0-9u *]+)\)", txt)
     stages = re.findall(r"#define DPV_LMK_STAGE_BYTES \(?([0-9u *]+)\)?", txt)
-    assert len(arenas) == 2 and len(stages) == 2, "dpv_config.h: expected the qat8 branch, then the a16w8 branch"
+    # branches in order: DPV_FRAME_SPLIT (track L item 5, optional), qat8, a16w8
+    assert len(arenas) == len(stages) and len(arenas) in (2, 3), "dpv_config.h: expected [split,] qat8, a16w8 branches"
     ev = lambda e: int(eval(e.replace("u", ""), {"__builtins__": {}}))  # noqa: E731
-    i = 0 if var == "qat8" else 1
+    split = len(arenas) == 3 and var != "qat8" and "-DDPV_FRAME_SPLIT=1" in os.environ.get("DPV_EXTRA_COPT", "")
+    i = 0 if split else (len(arenas) - 2 if var == "qat8" else len(arenas) - 1)
     arena, stage = ev(arenas[i]), ev(stages[i])
     a32 = lambda x: (x + 31) & ~31  # noqa: E731
     frame = num("DPV_CAM_W") * num("DPV_CAM_H") * 3 // 2
-    shared = arena if var == "qat8" else arena - a32(frame) - a32(stage)
+    shared = arena if (var == "qat8" or split) else arena - a32(frame) - a32(stage)
     return {"arena": arena, "shared": shared}
 
 

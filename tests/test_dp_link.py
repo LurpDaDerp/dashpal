@@ -206,7 +206,7 @@ def rnd_msg(rng: random.Random, kind: int | None = None):
     op = rng.randrange(1, 9)
     c = L.Control(op)
     if op == L.OP_VIEW_START:
-        c.view_rate = rng.randrange(1, 5)
+        c.view_rate = rng.randrange(1, L.VIEW_RATE_MAX + 1)
     elif op == L.OP_SET_ORIENT:
         c.orient_k = rng.choice([0, 1, 2, 3, 255])
     elif op == L.OP_SET_LENS:
@@ -415,7 +415,7 @@ def test_control_validation():
         with pytest.raises(L.DecodeError) as e:
             L.Control.unpack(b + b"\x00")
         assert e.value.code == L.E_LEN
-    bad = [(b"", L.E_LEN), (b"\x00", L.E_OP), (b"\x09", L.E_OP), (b"\x03\x00", L.E_RANGE), (b"\x03\x05", L.E_RANGE),
+    bad = [(b"", L.E_LEN), (b"\x00", L.E_OP), (b"\x09", L.E_OP), (b"\x03\x00", L.E_RANGE), (b"\x03\x0d", L.E_RANGE),
            (b"\x05\x04", L.E_RANGE), (b"\x05\xfe", L.E_RANGE), (b"\x03", L.E_LEN),
            (struct.pack("<B6f", 6, 0.0, 1, 1, 1, 0, 0), L.E_RANGE), (struct.pack("<B6f", 6, 1, 1, 1, math.nan, 0, 0), L.E_RANGE),
            (struct.pack("<B6f", 6, 1, 1, math.inf, 1, 0, 0), L.E_RANGE)]
@@ -424,7 +424,7 @@ def test_control_validation():
             L.Control.unpack(payload)
         assert e.value.code == code, payload
     assert [L.control_ack_status(c) for c in (L.E_OK, L.E_OP, L.E_LEN, L.E_RANGE)] == [0, 1, 2, 2]
-    for c in (L.Control(0), L.Control(L.OP_VIEW_START, view_rate=5), L.Control(L.OP_SET_ORIENT, orient_k=7),
+    for c in (L.Control(0), L.Control(L.OP_VIEW_START, view_rate=13), L.Control(L.OP_SET_ORIENT, orient_k=7),
               L.Control(L.OP_SET_ORIENT, orient_k=-1), L.Control(L.OP_SET_LENS, lens=(math.nan, 1, 1, 1, 1, 1)),
               L.Control(L.OP_SET_LENS, lens=(1e-46, 1, 1, 1, 1, 1)),      # 0.0 as float32: refused as C would
               L.Control(L.OP_SET_LENS, lens=(1e39, 1, 1, 1, 1, 1)),       # inf as float32
@@ -440,6 +440,28 @@ def test_control_validation():
                 lambda: L.encode_packet(0x102, 0), lambda: L.encode_packet(1, 300), lambda: L.encode_packet(1, -1)):
         with pytest.raises(ValueError):
             bad()
+
+
+
+def test_view_rate_cap_is_twelve(built):
+    """VIEW_START: 12 pictures a second is accepted, 13 refused at encode and at decode (ACK BAD_ARG), on both sides."""
+    assert L.VIEW_RATE_MAX == 12
+    h = (ROOT / "firmware/common/dp_link/dp_link.h").read_text()
+    assert "#define DP_VIEW_RATE_MAX 12u" in h
+    assert L.Control(L.OP_VIEW_START, view_rate=12).pack() == b"\x03\x0c"
+    assert L.Control.unpack(b"\x03\x0c").view_rate == 12
+    with pytest.raises(ValueError):
+        L.Control(L.OP_VIEW_START, view_rate=13).pack()
+    with pytest.raises(L.DecodeError) as e:
+        L.Control.unpack(b"\x03\x0d")
+    assert L.control_ack_status(e.value.code) == L.ACK_BAD_ARG
+    # the C decoder on the same wire bytes (a valid packet around each payload)
+    stream = L.encode(L.Control(L.OP_VIEW_START, view_rate=12), 1) + L.encode_packet(L.T_CONTROL, 2, b"\x03\x0d")
+    lines = [g for g in c_dump(stream) if "type" in g]
+    assert [g["rc"] for g in lines] == [L.E_OK, L.E_RANGE]
+    assert lines[0]["msg"]["view_rate"] == 12
+    # C encode refusal of 13 and acceptance of 12: the selftest (dp_link_host.c) checks dp_control_pack on both
+    assert run(built, "selftest").strip() == "selftest: ok"
 
 
 def test_c_python_agree_on_bad_payloads(built):

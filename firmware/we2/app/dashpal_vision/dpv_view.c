@@ -88,7 +88,12 @@ void dpv_view_capture(dpv_view_t *v, const mpg_image_t *img, uint32_t frame_id, 
     v->h = oh;
     v->frame_id = frame_id;
     v->state = DPV_VIEW_CAPTURED;
-    v->next_due_ms = t_ms + 1000u / (v->rate ? v->rate : 1u);
+    {   /* paced on a schedule, not from this frame: frame periods do not divide the picture period, and restarting the
+         * period at each picture's frame would round every interval up to whole frames (12/s from 32 fps gives 10.7/s) */
+        const uint32_t period = 1000u / (v->rate ? v->rate : 1u);
+        if ((int32_t)(t_ms - v->next_due_ms) >= (int32_t)period) v->next_due_ms = t_ms;   /* late by a period: no burst */
+        v->next_due_ms += period;
+    }
 }
 
 int dpv_view_encode(dpv_view_t *v, dpv_jpeg_encode_fn enc, void *ctx)

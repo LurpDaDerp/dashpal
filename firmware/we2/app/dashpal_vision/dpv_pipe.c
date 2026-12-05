@@ -351,7 +351,16 @@ void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us)
 static void frame_reads(dpv_pipe_t *p, const mpg_image_t *img, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out,
                         int vw, int vh)
 {
-    if (view && dpv_view_want(view, f->t_ms)) dpv_view_capture(view, img, f->frame_id, f->t_ms);
+    if (view && dpv_view_want(view, f->t_ms)) {
+#if DPV_TIM_AGE
+        const uint32_t t0 = now(p);
+        dpv_view_capture(view, img, f->frame_id, f->t_ms);
+        p->st.view_cap_us += now(p) - t0;
+        p->st.view_caps++;
+#else
+        dpv_view_capture(view, img, f->frame_id, f->t_ms);
+#endif
+    }
     out->scene_luma = to_u8(mpg_luma_mean(img, 0.0f, 0.0f, (float)vw, (float)vh, 8));
     p->ir_last = (uint8_t)ir_scene(img);
 }
@@ -606,10 +615,13 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             face = 1;
                             flags |= frame_from_measure(&p->meas, out);
                             t_meas += now(p) - t0;
-                            if (p->gaze) {
+                            if (p->gaze && !(DPV_AIM_LEAN && view)) {   /* DPV_AIM_LEAN: no gaze while aiming */
                                 const int grc = gaze_runner_run(p->gaze, p->lm, vw, vh, &p->meas, &gr);
                                 p->last_gaze = gr;
                                 p->prev_gaze_skipped = gr.why == DPV_GZ_SKIPPED;
+#if DPV_TIM_AGE
+                                if (gr.why == DPV_GZ_SKIPPED) p->st.gaze_skipped++;
+#endif
                                 if (grc != 0) {
                                     p->npu_errors++;
                                     p->npu_errors_since++;

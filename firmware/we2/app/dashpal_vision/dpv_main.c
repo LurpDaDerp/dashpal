@@ -456,6 +456,9 @@ int app_main(void)
 #if DPV_FRAME_IN_ARENA
     g_frame = arena + DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES);
     g_stage = g_frame - DPV_ALIGN32(DPV_LMK_STAGE_BYTES);
+#elif DPV_FRAME_SPLIT
+    g_frame = (uint8_t *)DPV_FRAME_Y_SRAM2;   /* Y in SRAM2; U and V in s_frame */
+    g_stage = NULL;
 #else
     g_frame = s_frame;
     g_stage = NULL;
@@ -584,10 +587,33 @@ int app_main(void)
 
     /* camera */
     dpv_cam_set_buffers((uint32_t)g_frame, (uint32_t)g_jpeg, (uint32_t)autofill);
+#if DPV_FRAME_SPLIT
+    dpv_cam_set_uv((uint32_t)s_frame, (uint32_t)(s_frame + DPV_FRAME_Y_BYTES / 4u));
+#endif
     if (camera_up() != 0) {
         dpv_core_set_err(&g_core, DPV_ERR_CAM_INIT);
         xprintf("camera init failed\r\n");
     }
+#if DPV_SENSOR_32FPS
+    else {   /* track L item 5: 32 fps (VTS 0x3D8 = 984 lines, 31.2 ms measured), longest exposure that keeps it */
+        static const uint16_t r16[3] = {0x3A02, 0x3A14, 0x380E};   /* AEC max exposure 60 Hz, 50 Hz (lines), VTS */
+        static const uint16_t v16[3] = {0x03D8 - 4u, 0x03D8 - 4u, 0x03D8};
+        uint8_t a00 = 0;
+        int i, ok = dpv_cam_reg_read(0x3A00, &a00) == 0 && dpv_cam_reg_write(0x3A00, (uint8_t)(a00 & ~0x04u)) == 0;
+        for (i = 0; i < 3; ++i)
+            ok &= dpv_cam_reg_write(r16[i], (uint8_t)(v16[i] >> 8)) == 0 && dpv_cam_reg_write((uint16_t)(r16[i] + 1u), (uint8_t)v16[i]) == 0;
+        xprintf("sensor 32fps vts=0x03D8 aec_max=0x03D4 night_ext=off ok=%d\r\n", ok);
+    }
+#endif
+#if DPV_FRAME_SPLIT
+    {
+        uint32_t a[3];
+        dpv_cam_wdma3_addrs(a);
+        xprintf("frame split y=0x%08lx u=0x%08lx v=0x%08lx (library had 0x%08lx 0x%08lx 0x%08lx) arena=%lu\r\n", (unsigned long)a[0],
+                (unsigned long)a[1], (unsigned long)a[2], (unsigned long)g_dpv_cam_wdma3_lib[0], (unsigned long)g_dpv_cam_wdma3_lib[1],
+                (unsigned long)g_dpv_cam_wdma3_lib[2], (unsigned long)DPV_ARENA_BYTES);
+    }
+#endif
 #if DPV_L0_PROBE
     else {
         dpv_l0_camera(g_frame, &g_frame_t_lo, now_us64);   /* L0 probe build only: frame cadence, WDMA3 into SRAM2 */
@@ -601,7 +627,12 @@ int app_main(void)
         if (g_dpv_cam_ev.frame_ready) {
             dpv_camframe_t f;
             g_dpv_cam_ev.frame_ready = 0;
+#if DPV_FRAME_SPLIT
+            hx_InvalidateDCache_by_Addr((volatile void *)g_frame, (int32_t)DPV_FRAME_Y_BYTES);
+            hx_InvalidateDCache_by_Addr((volatile void *)s_frame, (int32_t)DPV_FRAME_UV_BYTES);
+#else
             hx_InvalidateDCache_by_Addr((volatile void *)g_frame, (int32_t)DPV_FRAME_BYTES);
+#endif
             {   /* widen the interrupt's 32-bit stamp to 64 bits */
                 const uint64_t now = now_us64();
                 g_frame_t_us = now - (uint64_t)((uint32_t)now - g_frame_t_lo);
@@ -612,8 +643,13 @@ int app_main(void)
             f.img.h = DPV_CAM_H;
             f.img.p0 = g_frame;
             f.img.stride0 = DPV_CAM_W;
+#if DPV_FRAME_SPLIT
+            f.img.u = s_frame;
+            f.img.v = s_frame + DPV_FRAME_Y_BYTES / 4u;
+#else
             f.img.u = g_frame + DPV_FRAME_U_OFFSET;
             f.img.v = g_frame + DPV_FRAME_V_OFFSET;
+#endif
             f.img.stride_uv = DPV_FRAME_UV_STRIDE;
             f.img.uv_step = 1;
             f.img.yuv_matrix = DPV_YUV_MATRIX;

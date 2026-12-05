@@ -193,7 +193,7 @@ Receiver rules (the reassembler, `dp_view_rx_t` in C and `ViewReassembler` in Py
 - A dropped or released picture is wiped (overwritten with zeros) at once. A reset wipes the whole buffer; the XIAO resets the reassembler at every view stop.
 - A chunk with `nchunks` 0, a chunk number not below `nchunks`, or 0 or more than 1000 data bytes is refused.
 
-At the maximum of 4 pictures per second, VIEW traffic is at most 4 x (6,144 + 7 x 17) = 25,052 bytes per second, about 27 % of the link (calculated).
+At the maximum of 12 pictures per second, VIEW traffic is at most 12 x (6,144 + 7 x 17) = 75,156 bytes per second, about 82 % of the link; with FRAME traffic at 32 frames per second (5,760 bytes per second) about 88 % (calculated). Pictures that do not fit the WE2's transmit queue are skipped, never sent in part.
 
 ### 0x05 LOG
 
@@ -214,7 +214,7 @@ Byte 0 is the op. The arguments follow it.
 |---|---|---|---|
 | 1 | RUN | 1 | none |
 | 2 | PAUSE | 1 | none; camera and NPU go idle |
-| 3 | VIEW_START | 2 | 1: u8 pictures per second, 1 to 4 |
+| 3 | VIEW_START | 2 | 1: u8 pictures per second, 1 to 12 |
 | 4 | VIEW_STOP | 1 | none; the WE2 wipes its picture buffers |
 | 5 | SET_ORIENT | 2 | 1: u8 quarter turns 0 to 3, or 255 for automatic |
 | 6 | SET_LENS | 25 | 1: f32 fx, 5: f32 fy, 9: f32 cx, 13: f32 cy, 17: f32 k1, 21: f32 k2, for the 640x480 frame |

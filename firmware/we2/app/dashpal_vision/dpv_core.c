@@ -190,6 +190,9 @@ static void send_view(dpv_core_t *c)
     if (n == 0 || DPV_TXQ_SLOTS - 1u - dpv_txq_count(&c->txq) < n) {   /* never send half a picture */
         v->skipped_big++;
         c->err_events |= DPV_ERR_TX_FULL;
+#if DPV_TIM_AGE
+        if (c->pipe) c->pipe->st.view_skips++;
+#endif
         dpv_view_sent(v);
         v->pictures--;   /* not sent */
         return;
@@ -200,6 +203,12 @@ static void send_view(dpv_core_t *c)
         pkt_commit(c, dp_view_encode_chunk(p, DPV_TXQ_SLOT_BYTES, c->txq.seq, v->pic_id, v->frame_id, v->jpeg, v->jpeg_len, i),
                    DP_T_VIEW);
     }
+#if DPV_TIM_AGE
+    if (c->pipe) {
+        c->pipe->st.view_pics++;
+        c->pipe->st.view_bytes += v->jpeg_len;
+    }
+#endif
     dpv_view_sent(v);
 }
 
@@ -241,6 +250,16 @@ void dpv_core_on_frame(dpv_core_t *c, dpv_camframe_t *f)
     c->fe_fail_run = 0;
     c->err_state &= ~DPV_ERR_NPU_FAULT;
     t_tx = (uint32_t)now_us(c);
+#if DPV_TIM_AGE
+    if (f->t_cap_us) {   /* frame age when its FRAME is queued: capture (frame-end interrupt) to now */
+        const uint64_t age = now_us(c) - f->t_cap_us;
+        if (age < 2000000u) {
+            c->pipe->st.age_sum_us += (uint32_t)age;
+            c->pipe->st.age_n++;
+            if ((uint32_t)age > c->pipe->st.age_max_us) c->pipe->st.age_max_us = (uint32_t)age;
+        }
+    }
+#endif
     p = pkt_begin(c);
     if (p) pkt_commit(c, dp_frame_encode(p, DPV_TXQ_SLOT_BYTES, c->txq.seq, &fr), DP_T_FRAME);
     if (c->view.state == DPV_VIEW_READY && c->view.frame_id == fr.frame_id) send_view(c);
@@ -277,6 +296,17 @@ int dpv_core_timing_line(const dpv_stage_stats_t *s, uint32_t window_ms, char *b
     if (n > 0 && n < cap)   /* detector Invokes: full frame / face window / acquisition windows (track T11) */
         n += snprintf(buf + n, (size_t)(cap - n), " dw=%lu/%lu/%lu", (unsigned long)s->det_runs[0], (unsigned long)s->det_runs[1],
                       (unsigned long)(s->det_runs[2] + s->det_runs[3]));
+#if DPV_TIM_AGE
+    if (n > 0 && n < cap) {   /* track L item 5: frame age at send (mean/max ms) and frames the gaze rate skipped */
+        const uint32_t am = s->age_n ? (s->age_sum_us / s->age_n + 500u) / 1000u : 0u;
+        n += snprintf(buf + n, (size_t)(cap - n), " age=%lu/%lu sk=%lu", (unsigned long)am,
+                      (unsigned long)((s->age_max_us + 500u) / 1000u), (unsigned long)s->gaze_skipped);
+    }
+    if (n > 0 && n < cap && (s->view_pics || s->view_skips || s->view_caps))   /* aiming pictures (UART time = bytes x 10.85 us) */
+        n += snprintf(buf + n, (size_t)(cap - n), " vp=%lu/%lu/%lu/%lu", (unsigned long)s->view_pics,
+                      (unsigned long)(s->view_pics ? s->view_bytes / s->view_pics : 0u), (unsigned long)s->view_skips,
+                      (unsigned long)(s->view_caps ? s->view_cap_us / s->view_caps : 0u));
+#endif
     return n < cap ? n : cap - 1;
 }
 

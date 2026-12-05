@@ -39,6 +39,11 @@ Build options (environment variables of `build.sh`):
   - `-DDPV_ACQ_ZOOM=0` goes back to track T10's full-frame detector only (no face window, no acquisition windows; `dpv_acq.h`).
   - `-DDPV_OPS_LEGACY=1` adds T6's CPU operator set and the DP_PRELU custom op to the resolver, for models that leave operators on the CPU (none of the shipped ones). It costs about 58 KB of ITCM (14 KB left).
   - `-DDPV_GAZE_FULL_RATE_US=<us>` changes the frame-time budget of the gaze rate (66,667 us = 15 fps).
+- Frame-rate options (track L), none in the default build:
+  - `DPV_FAST_CROP=1` (`_fc`): the exact letterbox fill on the Helium warp path. `DPV_CROP_PROF=1` (`_cp`): `crp boot`/`crp mpu` lines at boot and `crp0`/`crp1` after each `tim` line (crop time and pixel paths per warp kind).
+  - `DPV_FAST_FRAME=1` (`_ff`): Y plane in SRAM2 and U/V outside the arena (arena 1624 KiB), the newest frame without waiting, the sensor at 32 fps (VTS 0x3D8, exposure up to VTS - 4), gaze on every frame, lean aiming and the `tim` fields below. Boot lines `frame split ...` and `sensor 32fps ... ok=`.
+  - `DPV_TIM_AGE=1` (`_ta`): `tim` adds `age=mean/max` (ms from frame end to the FRAME queued), `sk=` (frames the gaze rate skipped) and, while the aiming picture runs, `vp=sent/mean JPEG bytes/not sent/mean capture us` (UART time per picture = bytes x 10.85 us).
+  - `DPV_AIM_LEAN=1` (`_al`): no gaze stage while the aiming picture runs (the picture and the aim score need the detector, landmarks, head pose and face luma only).
 - `DPV_L0_CAND=1` is the L0 probe build plus the landmark candidate timing (item 5 of "L0 probe"), products tagged `_l0c`.
 - `DPV_L0_PROBE=1` makes the L0 probe build (section "L0 probe"): it adds `-DDPV_L0_PROBE=1` and tags the products `_l0` (`build/dashpal_vision_l0.elf`, `build/output_l0.img`, `build/build_l0.log`), so `build/output.img` is never overwritten. `DPV_OUT_TAG=<suffix>` tags the products of any build the same way.
 - `DPV_JOBS=<n>` sets the make jobs (default 8).

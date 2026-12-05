@@ -98,6 +98,12 @@ typedef struct {
     uint32_t sum_us[DPV_ST_COUNT], max_us[DPV_ST_COUNT], n[DPV_ST_COUNT];
     uint32_t frames, gaze_ran;
     uint32_t det_runs[4];    /* detector Invokes per window kind (DPV_WIN_FULL, _FACE, _TILE, _LAST; track T11) */
+#if DPV_TIM_AGE
+    uint32_t gaze_skipped;   /* frames with a face whose gaze stage the rate skipped (DPV_GZ_SKIPPED) */
+    uint32_t age_sum_us, age_max_us, age_n;   /* camera frame age when its FRAME was queued (dpv_core.c) */
+    uint32_t view_pics, view_bytes, view_skips;   /* aiming pictures queued, their JPEG bytes, pictures not sent */
+    uint32_t view_caps, view_cap_us;   /* aiming-picture captures (192 x 144 box filter from the frame) and their time */
+#endif
 #if DPV_CROP_PROF
     uint32_t crp_n[DPV_CRP_KINDS], crp_us[DPV_CRP_KINDS], crp_vec[DPV_CRP_KINDS], crp_fill[DPV_CRP_KINDS],
         crp_scal[DPV_CRP_KINDS], crp_bord[DPV_CRP_KINDS];

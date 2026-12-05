@@ -47,6 +47,13 @@ int dpv_cam_start(void);
 void dpv_cam_stop(void);
 /* Capture the next frame into the frame buffer (re-trigger). */
 void dpv_cam_capture(void);
+#if defined(DPV_FRAME_SPLIT) && DPV_FRAME_SPLIT
+/* Split frame (track L item 5): U and V plane addresses (before dpv_cam_dp_setup); the WDMA3 channel addresses now set,
+ * and those sensordplib had set before the override (read back for the boot line). */
+void dpv_cam_set_uv(uint32_t u_addr, uint32_t v_addr);
+void dpv_cam_wdma3_addrs(uint32_t a[3]);
+extern uint32_t g_dpv_cam_wdma3_lib[3];
+#endif
 /* Grey picture -> JPEG (q: 0 = 4X table, 1 = 10X). src: w*h grey followed by w*h/2 bytes of 128. Blocking with a timeout.
  * Re-installs the sensor datapath afterwards. 0 on success, -1 on timeout or error. */
 int dpv_cam_jpeg(uint32_t src_addr, int w, int h, int q, uint8_t *out, uint32_t cap, uint32_t *len, uint32_t timeout_us,
@@ -55,9 +62,12 @@ int dpv_cam_jpeg(uint32_t src_addr, int w, int h, int q, uint8_t *out, uint32_t 
 #if defined(DPV_L0_PROBE) && DPV_L0_PROBE
 /* L0 probe builds only (dpv_l0_probe.c): one sensor register over I2C (0 on success), and the sensor datapath with WDMA3
  * at another address, Y plane only (HW5x5 YUV400) when y_only; dpv_cam_dp_setup(0) puts the normal datapath back. */
+int dpv_cam_dp_setup_at(uint32_t wdma3_addr, int y_only);
+#endif
+#if (defined(DPV_L0_PROBE) && DPV_L0_PROBE) || (defined(DPV_FAST_FRAME) && DPV_FAST_FRAME)
+/* sensor register access over I2C (L0 probe; the 32 fps settings of the DPV_FAST_FRAME build) */
 int dpv_cam_reg_read(uint16_t addr, uint8_t *val);
 int dpv_cam_reg_write(uint16_t addr, uint8_t val);
-int dpv_cam_dp_setup_at(uint32_t wdma3_addr, int y_only);
 #endif
 #ifdef __cplusplus
 }

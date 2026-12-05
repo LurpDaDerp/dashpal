@@ -164,6 +164,37 @@ int dpv_cam_sensor_init(void)
     return 0;
 }
 
+#if defined(DPV_FRAME_SPLIT) && DPV_FRAME_SPLIT
+/* Split frame (track L item 5): WDMA3 channel 1 (Y) at the frame address (SRAM2), channels 2 and 3 (U, V) in their own
+ * buffer. sensordplib programs the three channels from one base address (planes back to back); these writes replace
+ * channels 2 and 3 after it, and again around every retrigger in case the library re-applies its own addresses. */
+#define DPV_CAM_Y_BYTES ((uint32_t)DP_HW5X5_1X_CROP_WIDTH * (uint32_t)DP_HW5X5_1X_CROP_HEIGHT)   /* 640 x 480 */
+static uint32_t s_u_addr, s_v_addr;
+uint32_t g_dpv_cam_wdma3_lib[3];   /* the channel addresses sensordplib had set, read back before the first override */
+
+void dpv_cam_set_uv(uint32_t u_addr, uint32_t v_addr)
+{
+    s_u_addr = u_addr;
+    s_v_addr = v_addr;
+}
+
+static void apply_uv(void)
+{
+    if (!s_u_addr) return;
+    hx_drv_xdma_set_WDMA3Ch1AddrSize(s_frame_addr, DPV_CAM_Y_BYTES);
+    hx_drv_xdma_set_WDMA3Ch2AddrSize(s_u_addr, DPV_CAM_Y_BYTES / 4u);
+    hx_drv_xdma_set_WDMA3Ch3AddrSize(s_v_addr, DPV_CAM_Y_BYTES / 4u);
+}
+
+void dpv_cam_wdma3_addrs(uint32_t a[3])
+{
+    uint32_t sz;
+    hx_drv_xdma_get_WDMA3Ch1AddrSize(&a[0], &sz);
+    hx_drv_xdma_get_WDMA3Ch2AddrSize(&a[1], &sz);
+    hx_drv_xdma_get_WDMA3Ch3AddrSize(&a[2], &sz);
+}
+#endif
+
 void dpv_cam_set_buffers(uint32_t frame_addr, uint32_t jpeg_addr, uint32_t autofill_addr)
 {
     s_frame_addr = frame_addr;
@@ -200,10 +231,14 @@ int dpv_cam_dp_setup(int inp_init)
                                                    SENCTRL_SENSOR_HEIGHT, INP_SUBSAMPLE_DISABLE, crop, INP_BINNING_DISABLE);
     }
     sensordplib_set_hw5x5_wdma3(hw5x5_cfg, dp_cb);
+#if defined(DPV_FRAME_SPLIT) && DPV_FRAME_SPLIT
+    dpv_cam_wdma3_addrs(g_dpv_cam_wdma3_lib);
+    apply_uv();
+#endif
     return 0;
 }
 
-#if defined(DPV_L0_PROBE) && DPV_L0_PROBE
+#if (defined(DPV_L0_PROBE) && DPV_L0_PROBE) || (defined(DPV_FAST_FRAME) && DPV_FAST_FRAME)
 int dpv_cam_reg_read(uint16_t addr, uint8_t *val)
 {
     return hx_drv_cis_get_reg(addr, val) == HX_CIS_NO_ERROR ? 0 : -1;
@@ -214,6 +249,8 @@ int dpv_cam_reg_write(uint16_t addr, uint8_t val)
     return hx_drv_cis_set_reg(addr, val, 0) == HX_CIS_NO_ERROR ? 0 : -1;
 }
 
+#endif
+#if defined(DPV_L0_PROBE) && DPV_L0_PROBE
 int dpv_cam_dp_setup_at(uint32_t wdma3_addr, int y_only)
 {
     HW5x5_CFG_T hw5x5_cfg;
@@ -259,7 +296,13 @@ void dpv_cam_stop(void)
 void dpv_cam_capture(void)
 {
     s_capture_pending = 1;
+#if defined(DPV_FRAME_SPLIT) && DPV_FRAME_SPLIT
+    apply_uv();
     sensordplib_retrigger_capture();
+    apply_uv();   /* before the next frame start: the datapath writes nothing until then */
+#else
+    sensordplib_retrigger_capture();
+#endif
 }
 
 /* ------------------------------------------------------------------------------------------------ JPEG (TPG path) */

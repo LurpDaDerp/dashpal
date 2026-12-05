@@ -42,7 +42,11 @@
 #define DPV_AIM_SHORT 144
 #define DPV_AIM_SRC_BYTES (DPV_AIM_LONG * DPV_AIM_SHORT)   /* grey; the SRAM buffer is 1.5 x (neutral chroma planes for the TPG) */
 #define DPV_JPEG_BUF_BYTES 8192     /* >= the SDK's worst case for 192 x 144 RAW8 with the 4X table (7560 bytes) */
-#define DPV_VIEW_MAX_RATE 4
+#define DPV_VIEW_MAX_RATE 12        /* pictures a second at most (the XIAO asks for 12, we2_link.h) */
+#ifndef DPV_AIM_LEAN
+#define DPV_AIM_LEAN 0              /* 1: while the aiming picture runs, skip the gaze stage (the aim score and the picture
+                                     * need the detector, landmarks, head pose and face luma only; monitoring is paused) */
+#endif
 
 /* ---- link buffers ---- */
 #define DPV_TXQ_SLOTS 16            /* packet slots (each holds one packet of up to 1033 bytes) */
@@ -70,7 +74,23 @@
  * TFLM sources (tools/we2/tflm_plan, 64-bit pointers, so an upper bound for the 32-bit WE2) plus margin; the gaze graphs
  * hold the CMSIS-NN BATCH_MATMUL transposed-v copies (gaze_manifest.json: 20992 B for A, 32768 B for B). */
 #include "dpv_build_cfg.h"
-#if DPV_LMK_VARIANT_QAT8
+/* DPV_FRAME_SPLIT (track L item 5, a16w8 only): WDMA3 writes the Y plane into SRAM2 (0x36000000, 307200 of its 393216 B)
+ * and U, V into their own buffer here (153600 B); the frame is outside the arena, so the pipeline releases it after the crop
+ * and the next capture runs during the landmark Invoke (release_before_lmk). The arena shrinks to what is left of SRAM0/1
+ * (the a16w8 landmark model's Vela estimate is 1573407 B). */
+#ifndef DPV_FRAME_SPLIT
+#define DPV_FRAME_SPLIT 0
+#endif
+#define DPV_FRAME_Y_SRAM2 0x36000000u
+#define DPV_FRAME_UV_BYTES (DPV_FRAME_Y_BYTES / 2)
+#if DPV_FRAME_SPLIT && DPV_LMK_VARIANT_QAT8
+#error "DPV_FRAME_SPLIT is for the a16w8 build (qat8 has its own frame buffer already)"
+#endif
+#if DPV_FRAME_SPLIT
+#define DPV_FRAME_IN_ARENA 0
+#define DPV_ARENA_BYTES_DEFAULT (1624u * 1024u)
+#define DPV_LMK_STAGE_BYTES 0u
+#elif DPV_LMK_VARIANT_QAT8
 #define DPV_FRAME_IN_ARENA 0
 #define DPV_ARENA_BYTES_DEFAULT (848u * 1024u)
 #define DPV_LMK_STAGE_BYTES 0u
@@ -85,6 +105,9 @@
 #if DPV_FRAME_IN_ARENA
 #define DPV_ARENA_SHARED_LIMIT (DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES) - DPV_ALIGN32(DPV_LMK_STAGE_BYTES))
 #define DPV_FRAME_BUF_BYTES 0u
+#elif DPV_FRAME_SPLIT
+#define DPV_ARENA_SHARED_LIMIT DPV_ARENA_BYTES
+#define DPV_FRAME_BUF_BYTES DPV_ALIGN32(DPV_FRAME_UV_BYTES)   /* U and V only; Y is in SRAM2 */
 #else
 #define DPV_ARENA_SHARED_LIMIT DPV_ARENA_BYTES
 #define DPV_FRAME_BUF_BYTES DPV_ALIGN32(DPV_FRAME_BYTES)
@@ -148,7 +171,18 @@
 #define DPV_JPEG_TIMEOUT_MS 50u        /* hardware JPEG encode of one 192 x 144 picture */
 #define DPV_TIMING_LOG_MS 10000u       /* per-stage timing LOG line every 10 s (dpv_core.c) */
 #ifndef DPV_GAZE_FULL_RATE_US
+#if defined(DPV_FAST_FRAME) && DPV_FAST_FRAME
+#define DPV_GAZE_FULL_RATE_US 200000u  /* item 5: above any frame period the pipeline reaches, so gaze runs on every frame */
+#else
 #define DPV_GAZE_FULL_RATE_US 66667u   /* gaze model on every frame while the predicted frame time allows 15 fps (gaze_runner.h) */
+#endif
+#endif
+#ifndef DPV_SENSOR_32FPS
+#define DPV_SENSOR_32FPS 0   /* 1: VTS 0x03D8 (31.2 ms frames), AEC maximum exposure VTS - 4 lines, night-mode extension off */
+#endif
+#ifndef DPV_TIM_AGE
+#define DPV_TIM_AGE 0        /* 1: the tim line adds age= (frame age at send, mean/max ms), sk= (frames the gaze rate skipped)
+                              * and vp= (aiming pictures: sent/mean JPEG bytes/not sent/mean capture us) */
 #endif
 #define DPV_GAZE_GAIN_SAMPLES 8u       /* no-gain guard: periods measured after gaze and after skipped frames before judging */
 #define DPV_GAZE_HOLD_FRAMES 300u      /* no-gain guard: frames at every-frame gaze before half rate is tried again */

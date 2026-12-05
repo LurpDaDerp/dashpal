@@ -122,7 +122,9 @@ def test_bad_controls_get_the_right_status():
         (bytes([0]), L.ACK_UNKNOWN_OP),
         (bytes([L.OP_RUN, 0]), L.ACK_BAD_ARG),               # wrong length
         (bytes([L.OP_VIEW_START, 0]), L.ACK_BAD_ARG),        # rate 0
-        (bytes([L.OP_VIEW_START, 5]), L.ACK_BAD_ARG),        # rate over 4
+        (bytes([L.OP_VIEW_START, 13]), L.ACK_BAD_ARG),       # rate over 12
+        (bytes([L.OP_VIEW_START, 12]), L.ACK_OK),            # rate 12: the maximum
+        (bytes([L.OP_VIEW_STOP]), L.ACK_OK),
         (bytes([L.OP_SET_ORIENT, 4]), L.ACK_BAD_ARG),
         (bytes([L.OP_SET_LENS]) + struct.pack("<6f", 0.0, 500, 320, 240, 0, 0), L.ACK_BAD_ARG),
         (bytes([L.OP_SET_LENS]) + struct.pack("<6f", 500, 500, math.nan, 240, 0, 0), L.ACK_BAD_ARG),

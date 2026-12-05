@@ -21,6 +21,10 @@
 #   DPV_CROP_PROF=1  crop profile (track L, item 3): -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1, a "crp boot" line (cache and MPU
 #                    state) and two "crp" lines after each "tim" line; products tagged _cp.
 #   DPV_FAST_CROP=1  the exact letterbox fill on the Helium warp path (-DMPG_WARP_FILL=1, bit-identical output); tag _fc.
+#   DPV_FAST_FRAME=1 track L item 5: Y plane in SRAM2 and U/V in their own buffer (frame out of the arena, next capture
+#                    during the landmark Invoke), sensor at 32 fps (VTS 0x3D8, AEC max VTS - 4, no night extension), gaze on
+#                    every frame (DPV_GAZE_FULL_RATE_US 200000), tim adds age= and sk=; tag _ff.
+#   DPV_TIM_AGE=1    only the tim fields age= and sk= (for a baseline of the shipped pipeline); tag _ta.
 #   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
 #   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
@@ -59,6 +63,17 @@ if [ "${DPV_FAST_CROP:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DMPG_WARP_FILL=1"
   OPT_TAG="${OPT_TAG}_fc"
 fi
+if [ "${DPV_FAST_FRAME:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_FAST_FRAME=1 -DDPV_FRAME_SPLIT=1 -DDPV_SENSOR_32FPS=1 -DDPV_TIM_AGE=1 -DDPV_AIM_LEAN=1"
+  OPT_TAG="${OPT_TAG}_ff"
+elif [ "${DPV_TIM_AGE:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_TIM_AGE=1"
+  OPT_TAG="${OPT_TAG}_ta"
+fi
+if [ "${DPV_AIM_LEAN:-0}" = 1 ] && [ "${DPV_FAST_FRAME:-0}" != 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_AIM_LEAN=1"
+  OPT_TAG="${OPT_TAG}_al"
+fi
 if [ "${DPV_CROP_PROF:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1"
   OPT_TAG="${OPT_TAG}_cp"
@@ -74,6 +89,7 @@ if [ "${DPV_L0_PROBE:-0}" = 1 ]; then
   [ -n "$TAG" ] || TAG=_l0
 fi
 [ -n "$TAG" ] || [ "${DPV_L0_PROBE:-0}" = 0 ] || { echo "the L0 probe build needs an output tag" >&2; exit 2; }
+export DPV_EXTRA_COPT   # gen_models_info.py reads it (DPV_FRAME_SPLIT memory plan)
 for a in "$@"; do
   case "$a" in
     --no-image) DO_IMAGE=0 ;;

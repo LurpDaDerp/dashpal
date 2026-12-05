@@ -66,6 +66,18 @@ def test_rate_and_frame_pairing():
         assert s.jpegs == [p[0] for p in pics]                     # the bytes sent are the encoder's bytes
 
 
+
+def test_twelve_a_second_on_a_schedule():
+    """12/s (the XIAO's request) is honoured on average although frames (15 fps here) do not divide the 83 ms period:
+    the next picture is due one period after the last one was due, not after the frame it was taken from. (The link refuses
+    more than 12, so the board's own clamp is not reachable from here.)"""
+    for rate in (12,):
+        s = Sim(size4x=2500)
+        start(s, rate)
+        pics = pictures(run(s, 45))               # 3 s at 15 fps
+        assert 35 <= len(pics) <= 36, (rate, len(pics))
+        assert s.state()["view_rate"] == 12
+
 def test_chunking_of_a_full_picture():
     s = Sim(size4x=6144)
     start(s, 1)
