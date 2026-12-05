@@ -1263,6 +1263,33 @@
     },
     "validation_subjects": "rebuilt in the same job at the 15.4 rows"
    }
+  },
+  {
+   "id": 7,
+   "doc_section": "16",
+   "subject": "V9: amendment-6 recipe plus device-row noise from measured sources",
+   "why": "V8 fails both front-end tests on LBW (9.30 vs shipped 7.14 assoc_rf; 9.08 vs V7 7.50 H_hyb); spread of small device landmark offsets through |W| 5",
+   "inner_cv_check": "grouped by subject, float and device rows together (v8.py fit); unchanged",
+   "noise": {
+    "space": "face-normalised landmark coordinates (features[..., :2]) before rebuilding the 392 features",
+    "i_board_minus_twin": {
+     "source": "build_hw/inject/dev_rg.jsonl vs val200_rg.npz (twin lib_rg_v7_assoc_rf.so)",
+     "p": 0.5
+    },
+    "ii_transplant": {
+     "source": "paired frames face(device) - face(float), amendment-6 caches",
+     "donor": "another subject, same set, training subjects of the outer fold, same inner CV group",
+     "p": 0.5
+    },
+    "independent": true,
+    "design_choice": "p = 0.5: half of the device rows keep their measured landmarks"
+   },
+   "lambda": "subject-grouped inner CV (3 groups) on real unaugmented device rows, grid 0 and 1e-8..1; no clamp",
+   "seeds": {
+    "rows_augmentation": 20261205,
+    "noise": 20261207
+   },
+   "tests": "front-end tests (LBW, MPII), section 11 on device, device and float LOCO/LODO guards; then board gate <= 0.3 deg; one V9"
   }
  ]
 }

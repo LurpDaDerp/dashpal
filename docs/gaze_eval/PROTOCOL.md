@@ -417,3 +417,34 @@ are not used. The caches are rebuilt with the intended shipped front end, pinned
 - Variant: `dict(devpath.SHIPPED, name="shipped_assoc_rf", lib=<pinned copy>)`; everything else is as in `shipped`.
 - The 10 validation subjects are rebuilt in the same job at the 15.4 rows (this replaces the 15.4 bullet that subsampled them
   from older full caches), so every device-path row of V8 comes from one pinned front end.
+
+## 16. Amendment 7 (orchestrator; V9: device-row noise from measured sources; committed before any V9 fit)
+
+**16.1 Why.** V8 (amendment 6) does not ship. It fails both front-end tests on LBW: 9.30 against the shipped model's 7.14 on
+the assoc_rf validation rows, and 9.08 against V7's 7.50 on the H_hyb rows. Over the 18 LBW drivers on the pool rows it loses
+to the shipped model on 11 (`results/a3/v8_refs.json`, `lbw_consistency.json`). The cause is a spread of small, correlated
+device landmark offsets (about 0.2-0.4 SD on many eye and brow tokens) pushed through V8's larger weights (lambda 1e-5,
+|W| 5.0); it is not one broken landmark (`lbw_drivers.json`). The inner CV was checked and is grouped by subject, float and
+device rows together (`tools/gaze_eval/arms/v8.py` fit(), group key set:subject; a held-out group drops both kinds; scored
+on its real device rows), so it is unchanged.
+
+**16.2 Fit (V9).** The amendment-6 recipe (rows, 70/30 mix, set weights, V7 augmentation, folds) plus noise on the DEVICE
+training rows from two measured sources, added to the face-normalised landmark coordinates (the first two of the four
+features per token) before the 392 features are rebuilt:
+- (i) Board-minus-twin landmark residuals: the 200 injected stills of the board run (`build_hw/inject/dev_rg.jsonl`) against
+  the host twin `lib_rg_v7_assoc_rf.so` on the same stills (`build_hw/inject/val200_rg.npz`), stills where both found a face;
+  per still, the residual is face(board) minus face(twin) over the 98 tokens. A device training row gets one random residual
+  with probability 0.5.
+- (ii) Transplanted device-minus-float differences: for every paired frame (the same subject and row on both paths) of the
+  amendment-6 caches, face(device) minus face(float). A device training row gets, with probability 0.5, the difference of a
+  random paired frame of ANOTHER subject of the same set, drawn only from training subjects of the outer fold and from the
+  same inner CV group as the row, so a held-out subject's differences never reach training (outer or inner).
+- The two draws are independent. Probability 0.5 is a design choice: half of the device rows keep their measured landmarks.
+- Lambda by the same subject-grouped inner CV (3 groups) on real, unaugmented device rows, grid 0 and 1e-8 .. 1. No clamp,
+  no hand-set lambda.
+- Seeds: rows and augmentation as V8 (`SEED` 20261205); noise draws `torch.Generator().manual_seed(20261207)` per fit.
+
+**16.3 Tests (unchanged thresholds).** Both front-end tests on LBW and MPIIFaceGaze (V9 against the shipped model on the
+assoc_rf validation rows; V9 against V7 on the H_hyb rows, within +0.1 deg). Section 11 is read on device figures. The guards
+are device and float LOCO / LODO. Diagnostics as V8: lambda per fold, |W| of the ship fit, and the float-vs-device gap on the
+validation drivers. V9 ships only if it passes all of them, and then the board gate (<= 0.3 deg). One V9; no V10.
