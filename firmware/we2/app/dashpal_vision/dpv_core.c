@@ -235,6 +235,9 @@ void dpv_core_on_frame(dpv_core_t *c, dpv_camframe_t *f)
     }
     if (!c->wdt_reset_allowed && (uint32_t)(t - c->t_boot_ms) >= DPV_WDT_REARM_MS) c->wdt_reset_allowed = 1;
     if (dpv_pipe_frame(c->pipe, f, c->view.rate ? &c->view : NULL, &fr) != 0) c->err_events |= DPV_ERR_NPU_INVOKE;
+#if DPV_CONSOLE
+    c->last_fr = fr;
+#endif
     c->frames_processed++;
     c->win_frames++;
     if (c->pipe->fe_invoke_failed) {

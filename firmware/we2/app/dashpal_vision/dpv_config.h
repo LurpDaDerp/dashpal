@@ -78,6 +78,15 @@
  * and U, V into their own buffer here (153600 B); the frame is outside the arena, so the pipeline releases it after the crop
  * and the next capture runs during the landmark Invoke (release_before_lmk). The arena shrinks to what is left of SRAM0/1
  * (the a16w8 landmark model's Vela estimate is 1573407 B). */
+/* DPV_CONSOLE (track L items 6 and 7, dpv_console.h): UART0 command console with the flash clock experiment and the injected
+ * face. The face's Y plane (307200 B) and the console's receive ring (64 KiB) live in SRAM2, so it excludes the split frame
+ * and the L0 probe, which use SRAM2 too. */
+#ifndef DPV_CONSOLE
+#define DPV_CONSOLE 0
+#endif
+#define DPV_CON_Y_ADDR 0x36000000u
+#define DPV_CON_RING_ADDR 0x3604B000u      /* after the Y plane */
+#define DPV_CON_RING_BYTES 0x10000u        /* ends at 0x3605B000, inside SRAM2's 0x60000 */
 #ifndef DPV_FRAME_SPLIT
 #define DPV_FRAME_SPLIT 0
 #endif

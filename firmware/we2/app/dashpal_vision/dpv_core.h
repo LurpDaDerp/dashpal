@@ -131,6 +131,9 @@ typedef struct {
     dpv_stage_stats_t last_timing;   /* the window the last timing LOG reported (tests) */
     /* last HEALTH, for tests */
     dp_health_t last_health;
+#if defined(DPV_CONSOLE) && DPV_CONSOLE
+    dp_frame_t last_fr;   /* the last frame's FRAME fields (console: injected-face results) */
+#endif
 } dpv_core_t;
 
 void dpv_core_init(dpv_core_t *c, const dpv_platform_t *plat, const dpv_core_mem_t *mem, dpv_pipe_t *pipe,

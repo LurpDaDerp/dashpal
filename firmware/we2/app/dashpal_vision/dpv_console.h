@@ -1,0 +1,86 @@
+/* UART0 debug console (DPV_CONSOLE builds only, track L items 6 and 7). Never in the default build.
+ *
+ * Lines end in '\n' ('\r' ignored), at most DPV_CON_LINE_MAX characters. Replies are single lines.
+ *
+ *   help
+ *   run                      start the camera and the pipeline when no XIAO has sent RUN (bench without the XIAO)
+ *   fclk                     QSPI clock now: "fclk src=<s> div=<d> qspi_hz=<hz> spi_hz=<hz> changed=<0|1>"
+ *   fclk bench               20 landmark Invokes at the clock now: "fclk bench n=20 med_us= min_us= max_us="
+ *   fclk arm                 arms "fclk set" for 10 s (the guard: a stray line never changes the clock)
+ *   fclk set <src> <div> [spi_hz]
+ *                            armed, and no injection running: bench at the clock now, set the QSPI source clock and divider
+ *                            (SCU), reopen the SPI master (spi_hz 0 or absent: the library's maximum for that source) and
+ *                            XIP, print the new rate, re-hash the landmark model over XIP (a wrong read shows here) and,
+ *                            when it matches, bench 20 Invokes. A mismatch restores the boot clock at once. No flash write
+ *                            or erase anywhere; a reset gives the boot clock back.
+ *   fclk restore             the clock the board booted with
+ *   fl <off> <hex> <crc32>   injected face: <hex> (2 to 2048 hex digits) stored at byte <off> of the Y buffer after its CRC-32
+ *                            (zlib, 8 hex digits) checks: "fl ok <off>" or "fl err <off> <why>"
+ *   fsum                     "fsum crc=<crc32 of the whole Y buffer>"
+ *   fstill <feeds> <max> <fx> <fy> <cx> <cy> <k1> <k2>
+ *                            one still, as the host device path does it (tools/gaze_eval/devpath.py): tracker reset,
+ *                            orientation 0, the lens (six float32 as 8-digit hex bits), roll correction and locked search
+ *                            off, gaze on every frame; the injected frame replaces the next camera frames, <feeds> of them,
+ *                            up to <max> while no face is found; then the result lines (inj ...) and the settings back
+ *   frun <seconds>           the injected frame replaces every camera frame for that long (0 stops): timing runs
+ */
+#ifndef DPV_CONSOLE_H
+#define DPV_CONSOLE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define DPV_CON_LINE_MAX 2200u
+#define DPV_CON_ARM_MS 10000u
+
+typedef struct {
+    void *ctx;
+    void (*print)(void *ctx, const char *line);
+    uint32_t (*now_ms)(void *ctx);
+    uint8_t *buf;          /* injected Y plane (640 x 480) */
+    uint32_t buf_bytes;
+    /* hardware (NULL: the command answers "unavailable") */
+    int (*fclk_get)(void *ctx, uint32_t *src, uint32_t *div, uint32_t *qspi_hz, uint32_t *spi_hz);
+    int (*fclk_set)(void *ctx, uint32_t src, uint32_t div, uint32_t spi_hz);   /* 0 on success */
+    int (*fclk_restore)(void *ctx);
+    int (*model_ok)(void *ctx);   /* 1: the landmark model's SHA-256 over XIP matches the build's */
+    int (*bench)(void *ctx, int n, uint32_t *med_us, uint32_t *min_us, uint32_t *max_us);   /* 0 on success */
+    int (*run)(void *ctx);
+    /* injection */
+    void (*still_begin)(void *ctx, const float lens[6]);
+    void (*still_end)(void *ctx, int frames, int face_at);   /* prints the result and restores the settings */
+} dpv_console_env_t;
+
+typedef struct {
+    dpv_console_env_t env;
+    char line[DPV_CON_LINE_MAX + 1];
+    uint32_t len;
+    uint8_t overflow;
+    uint32_t armed_until_ms;
+    uint8_t armed;
+    uint8_t clock_changed;
+    /* injection */
+    uint8_t still_on, run_on;
+    int still_feeds, still_max, still_n, still_face_at;
+    uint32_t run_until_ms;
+    uint32_t loads_ok, loads_bad;
+} dpv_console_t;
+
+void dpv_console_init(dpv_console_t *c, const dpv_console_env_t *env);
+/* feed received bytes (main loop, from the receive ring); complete lines run at once */
+void dpv_console_feed(dpv_console_t *c, const uint8_t *p, uint32_t n);
+void dpv_console_line(dpv_console_t *c, const char *line);
+/* 1 when the next camera frame must be replaced by the injected one */
+int dpv_console_inject(dpv_console_t *c);
+/* after a frame that was injected: face = the frame had DP_FF_FACE */
+void dpv_console_after_frame(dpv_console_t *c, int face);
+
+uint32_t dpv_crc32(uint32_t crc, const uint8_t *p, uint32_t n);   /* zlib CRC-32 (crc 0 to start) */
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* DPV_CONSOLE_H */

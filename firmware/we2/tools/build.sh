@@ -74,6 +74,10 @@ if [ "${DPV_AIM_LEAN:-0}" = 1 ] && [ "${DPV_FAST_FRAME:-0}" != 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_AIM_LEAN=1"
   OPT_TAG="${OPT_TAG}_al"
 fi
+if [ "${DPV_CONSOLE:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_CONSOLE=1"
+  OPT_TAG="${OPT_TAG}_co"
+fi
 if [ "${DPV_CROP_PROF:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1"
   OPT_TAG="${OPT_TAG}_cp"

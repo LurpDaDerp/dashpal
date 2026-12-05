@@ -42,6 +42,10 @@
 #include "powermode_export.h"
 #include "spi_eeprom_comm.h"
 #include "xprintf.h"
+#if DPV_CONSOLE
+#include "dpv_console.h"
+#include "hx_drv_spi.h"
+#endif
 
 /* ------------------------------------------------------------------------------------------------ SRAM
  * Every SRAM buffer is a static array in the NOLOAD output section .dpv_sram (dashpal_vision.ld, region CM55M_S_SRAM), so the
@@ -322,6 +326,271 @@ static void plat_console(void *ctx, const char *s)
     (void)ctx;
     xprintf("%s\r\n", s);
 }
+
+#if DPV_CONSOLE
+#if DPV_FRAME_SPLIT || DPV_L0_PROBE
+#error "DPV_CONSOLE uses SRAM2: not with DPV_FRAME_SPLIT or DPV_L0_PROBE"
+#endif
+/* ------------------------------------------------------------------------------------------------ UART0 console
+ * (track L items 6 and 7, dpv_console.h). Receive: UART0 data-available interrupt into a ring in SRAM2, drained by the main
+ * loop; the console's replies go out with xprintf like every other line. */
+static int models_hash(void *user, int which, uint8_t out[32]);
+static DEV_UART_PTR s_uart0;
+static volatile uint32_t s_con_head, s_con_tail, s_con_drops;
+static dpv_console_t g_con;
+static uint8_t s_con_uv[DPV_CAM_W / 2];   /* one chroma row of 128: U and V of the injected frame (stride 0) */
+static SCU_PDHSC_CLK_CFG_T s_clk_boot;
+static int s_clk_boot_ok;
+static mpg_lens_t s_con_lens;
+static dpv_orient_t s_con_orient;
+static uint8_t s_con_rate;
+
+static void uart0_rx_cb(void *status)
+{
+    uint8_t buf[32];
+    int32_t avail = 0;
+    uint8_t *const ring = (uint8_t *)DPV_CON_RING_ADDR;
+    (void)status;
+    while (s_uart0->uart_control(UART_CMD_GET_RXAVAIL, (void *)&avail) >= 0 && avail > 0) {
+        const int32_t n = s_uart0->uart_read_nonblock(buf, (uint32_t)(avail > (int32_t)sizeof(buf) ? (int32_t)sizeof(buf) : avail));
+        int32_t i;
+        if (n <= 0) break;
+        for (i = 0; i < n; ++i) {
+            const uint32_t h = s_con_head;
+            if (h - s_con_tail >= DPV_CON_RING_BYTES) {
+                s_con_drops++;
+                continue;
+            }
+            ring[h & (DPV_CON_RING_BYTES - 1u)] = buf[i];
+            s_con_head = h + 1u;
+        }
+    }
+}
+
+static void con_print(void *ctx, const char *s)
+{
+    (void)ctx;
+    xprintf("%s\r\n", s);
+}
+
+static uint32_t con_now_ms(void *ctx)
+{
+    (void)ctx;
+    return (uint32_t)(now_us64() / 1000u);
+}
+
+static uint32_t con_spi_hz(void)
+{
+    uint32_t hz = 0;
+    DEV_SPI_PTR d = hx_drv_spi_mst_get_dev(USE_DW_SPI_MST_Q);
+    if (d) d->spi_control(SPI_CMD_MST_GET_CURRENT_FREQ, (SPI_CTRL_PARAM)&hz);
+    return hz;
+}
+
+static int con_fclk_get(void *ctx, uint32_t *src, uint32_t *div, uint32_t *qhz, uint32_t *shz)
+{
+    SCU_PDHSC_CLK_CFG_T cfg;
+    uint32_t f = 0;
+    (void)ctx;
+    if (hx_drv_scu_get_pdhsc_clk_cfg(&cfg) != SCU_NO_ERROR) return -1;
+    hx_drv_scu_get_freq(SCU_CLK_FREQ_TYPE_HSC_QSPI_CLK, &f);
+    *src = (uint32_t)cfg.qspiclksrc;
+    *div = cfg.qspiclkdiv;
+    *qhz = f;
+    *shz = con_spi_hz();
+    return 0;
+}
+
+/* The QSPI source clock and divider (SCU), then the SPI master and XIP set up again exactly as at boot. Only reads: the flash
+ * never sees a write, erase or status-register command here. Runs from SRAM with the NPU idle (main loop), so nothing reads
+ * XIP while it changes. */
+static int con_clock_apply(SCU_PDHSC_CLK_CFG_T cfg, uint32_t spi_hz)
+{
+    if (hx_drv_scu_set_pdhsc_clk_cfg(cfg, 0, 0, 0, 0, 1, 0) != SCU_NO_ERROR) return -1;
+    if ((spi_hz ? hx_lib_spi_eeprom_open_speed(USE_DW_SPI_MST_Q, spi_hz) : hx_lib_spi_eeprom_open(USE_DW_SPI_MST_Q)) != 0) return -2;
+    if (hx_lib_spi_eeprom_enable_XIP(USE_DW_SPI_MST_Q, true, FLASH_QUAD, true) != 0) return -3;
+    return 0;
+}
+
+static int con_fclk_set(void *ctx, uint32_t src, uint32_t div, uint32_t spi_hz)
+{
+    SCU_PDHSC_CLK_CFG_T cfg;
+    (void)ctx;
+    if (src > (uint32_t)SCU_QSPICLKSRC_PLL || div > 255u) return -1;
+    if (!s_clk_boot_ok) return -1;
+    cfg = s_clk_boot;
+    cfg.qspiclksrc = (SCU_QSPICLKSRC_E)src;
+    cfg.qspiclkdiv = (uint8_t)div;
+    return con_clock_apply(cfg, spi_hz);
+}
+
+static int con_fclk_restore(void *ctx)
+{
+    (void)ctx;
+    return s_clk_boot_ok ? con_clock_apply(s_clk_boot, 0) : -1;
+}
+
+static int con_model_ok(void *ctx)
+{
+    uint8_t out[32];
+    (void)ctx;
+    if (models_hash(NULL, DPV_MODEL_LMK, out) != 0) return 0;
+    return memcmp(out, DPV_MODEL_INFO[DPV_MODEL_LMK].sha256, 32) == 0;
+}
+
+static int con_bench(void *ctx, int n, uint32_t *med, uint32_t *mn, uint32_t *mx)
+{
+    uint32_t t[32];
+    int i, j;
+    dpv_net_t *net = &g_net[DPV_MODEL_LMK];
+    (void)ctx;
+    if (!net->ready || n < 1 || n > 32) return -1;
+    for (i = 0; i < n; ++i) {
+        const uint64_t t0 = now_us64();
+        if (net->invoke(net) != 0) return -2;
+        t[i] = (uint32_t)(now_us64() - t0);
+        hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+    }
+    for (i = 1; i < n; ++i)   /* insertion sort */
+        for (j = i; j > 0 && t[j - 1] > t[j]; --j) {
+            const uint32_t x = t[j];
+            t[j] = t[j - 1];
+            t[j - 1] = x;
+        }
+    *med = t[n / 2];
+    *mn = t[0];
+    *mx = t[n - 1];
+    return 0;
+}
+
+static int plat_camera_run(void *ctx, int on);
+static int con_run(void *ctx)
+{
+    (void)ctx;
+    if (g_core.running) return 0;
+    if (plat_camera_run(NULL, 1) != 0) return -1;
+    g_core.running = 1;
+    g_core.t_last_frame_ms = dpv_core_ms(&g_core);
+    g_core.t_last_restart_ms = g_core.t_last_frame_ms;
+    return 0;
+}
+
+static void con_still_begin(void *ctx, const float lens[6])
+{
+    (void)ctx;
+    s_con_lens = g_pipe.lens_phys;
+    s_con_orient = g_pipe.orient;
+    s_con_rate = g_gaze.rate_mode;
+    dpv_pipe_reset_tracker(&g_pipe);
+    dpv_orient_set(&g_pipe.orient, 0, dpv_core_ms(&g_core));
+    dpv_pipe_set_lens(&g_pipe, lens[0], lens[1], lens[2], lens[3], lens[4], lens[5]);
+    g_pipe.orient.roll_correct = 0;
+    g_pipe.orient.search_when_locked = 0;
+    g_gaze.rate_mode = DPV_GZ_RATE_EVERY;
+}
+
+static void con_hex_f32(char *o, const float *v, int n)
+{
+    int i;
+    for (i = 0; i < n; ++i) {
+        uint32_t b;
+        memcpy(&b, &v[i], 4);
+        o += sprintf(o, i ? ",%08lx" : "%08lx", (unsigned long)b);
+    }
+}
+
+/* Result of one still: the FRAME fields in float32 hex bits, then the 478 landmarks (x, y, z as the pipeline holds them) in
+ * lines of 32 values, then a CRC-32 over the landmark bytes. Parsed by tools/hw/inject_face.py. */
+static void con_still_end(void *ctx, int frames, int face_at)
+{
+    static char line[600];
+    const dp_frame_t *fr = &g_core.last_fr;
+    const int face = (fr->flags & DP_FF_FACE) != 0;
+    char *o = line;
+    int i;
+    (void)ctx;
+    o += sprintf(o, "inj n=%d face_at=%d flags=0x%04x why=%u det=", frames, face_at, (unsigned)fr->flags, (unsigned)g_pipe.last_gaze.why);
+    con_hex_f32(o, &fr->det_score, 1);
+    o += strlen(o);
+    o += sprintf(o, " pres=");
+    con_hex_f32(o, &fr->presence, 1);
+    o += strlen(o);
+    o += sprintf(o, " gaze=");
+    con_hex_f32(o, fr->gaze, 3);
+    o += strlen(o);
+    o += sprintf(o, " ypr=");
+    con_hex_f32(o, fr->head_ypr_deg, 3);
+    o += strlen(o);
+    o += sprintf(o, " iod=");
+    con_hex_f32(o, &fr->iod_px, 1);
+    xprintf("%s\r\n", line);
+    if (face) {
+        for (i = 0; i < MPG_NUM_LANDMARKS * 3; i += 32) {
+            const int n = MPG_NUM_LANDMARKS * 3 - i < 32 ? MPG_NUM_LANDMARKS * 3 - i : 32;
+            o = line + sprintf(line, "inj lm %d ", i);
+            con_hex_f32(o, &g_pipe.lm[i], n);
+            xprintf("%s\r\n", line);
+        }
+        xprintf("inj end crc=%08lx\r\n", (unsigned long)dpv_crc32(0u, (const uint8_t *)g_pipe.lm, sizeof(g_pipe.lm)));
+    } else {
+        xprintf("inj end none\r\n");
+    }
+    g_pipe.lens_phys = s_con_lens;
+    g_pipe.orient = s_con_orient;
+    g_gaze.rate_mode = s_con_rate;
+    dpv_pipe_reset_tracker(&g_pipe);
+}
+
+static void console_init(void)
+{
+    dpv_console_env_t env;
+    memset(s_con_uv, 128, sizeof(s_con_uv));
+    s_clk_boot_ok = hx_drv_scu_get_pdhsc_clk_cfg(&s_clk_boot) == SCU_NO_ERROR;
+    memset(&env, 0, sizeof(env));
+    env.print = con_print;
+    env.now_ms = con_now_ms;
+    env.buf = (uint8_t *)DPV_CON_Y_ADDR;
+    env.buf_bytes = DPV_FRAME_Y_BYTES;
+    env.fclk_get = con_fclk_get;
+    env.fclk_set = con_fclk_set;
+    env.fclk_restore = con_fclk_restore;
+    env.model_ok = con_model_ok;
+    env.bench = con_bench;
+    env.run = con_run;
+    env.still_begin = con_still_begin;
+    env.still_end = con_still_end;
+    dpv_console_init(&g_con, &env);
+    memset((void *)DPV_CON_Y_ADDR, 0, DPV_FRAME_Y_BYTES);
+    s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);
+    if (!s_uart0 || s_uart0->uart_control(UART_CMD_SET_RXINT_BUF, NULL) < 0 ||
+        s_uart0->uart_control(UART_CMD_SET_RXCB, (void *)uart0_rx_cb) < 0 || s_uart0->uart_control(UART_CMD_SET_RXINT, (void *)1) < 0) {
+        xprintf("console: UART0 receive not available\r\n");
+        return;
+    }
+    xprintf("console ready (help): y=0x%08lx ring=0x%08lx clk_boot=%d\r\n", (unsigned long)DPV_CON_Y_ADDR,
+            (unsigned long)DPV_CON_RING_ADDR, s_clk_boot_ok);
+}
+
+static void console_poll(void)
+{
+    static uint8_t chunk[256];
+    const uint8_t *const ring = (const uint8_t *)DPV_CON_RING_ADDR;
+    static uint32_t drops_seen;
+    while (s_con_head != s_con_tail) {
+        uint32_t n = 0;
+        while (n < sizeof(chunk) && s_con_head != s_con_tail) {
+            chunk[n++] = ring[s_con_tail & (DPV_CON_RING_BYTES - 1u)];
+            s_con_tail++;
+        }
+        dpv_console_feed(&g_con, chunk, n);
+        hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+    }
+    if (s_con_drops != drops_seen) {
+        drops_seen = s_con_drops;
+        xprintf("console: receive ring full, %lu bytes dropped\r\n", (unsigned long)drops_seen);
+    }
+}
+#endif
 
 /* ------------------------------------------------------------------------------------------------ pin mux */
 void pinmux_init(void)
@@ -627,6 +896,9 @@ int app_main(void)
 #endif
     hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
     dpv_core_start(&g_core);
+#if DPV_CONSOLE
+    console_init();   /* after the boot lines; never changes a clock by itself */
+#endif
 
     for (;;) {
         if (g_dpv_cam_ev.frame_ready) {
@@ -662,7 +934,20 @@ int app_main(void)
             f.frame_id = g_dpv_cam_ev.frames;
             f.t_cap_us = g_frame_t_us;
             f.t_ms = (uint32_t)(g_frame_t_us / 1000u);
+#if DPV_CONSOLE
+            if (dpv_console_inject(&g_con)) {   /* injected face: grey I420 (Y in SRAM2, U = V = 128 by a stride-0 row) */
+                f.img.p0 = (uint8_t *)DPV_CON_Y_ADDR;
+                f.img.u = s_con_uv;
+                f.img.v = s_con_uv;
+                f.img.stride_uv = 0;
+                dpv_core_on_frame(&g_core, &f);
+                dpv_console_after_frame(&g_con, (g_core.last_fr.flags & DP_FF_FACE) != 0);
+            } else {
+                dpv_core_on_frame(&g_core, &f);
+            }
+#else
             dpv_core_on_frame(&g_core, &f);
+#endif
         }
         if (g_dpv_cam_ev.dma_errors != dma_seen || g_dpv_cam_ev.spurious != spurious_seen) {
             dma_seen = g_dpv_cam_ev.dma_errors;
@@ -683,6 +968,9 @@ int app_main(void)
             hx_drv_swreg_aon_set_appused1(DPV_MARK_STALL);   /* the coming reset is the stall watchdog's */
         }
         plat_tx_kick(NULL);
+#if DPV_CONSOLE
+        console_poll();
+#endif
     }
     return 0;
 }
