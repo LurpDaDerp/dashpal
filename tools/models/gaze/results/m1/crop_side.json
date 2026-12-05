@@ -1,0 +1,117 @@
+{
+ "what": "landmark crop side (sensor px, ROI before the resample to 256) and outer-corner IOD on validation stills, current front end",
+ "label": "host device-path",
+ "method": "Landmark crop side in sensor pixels (k = 0: the 640 x 480 device frame is the sensor frame) on the validation device-path\n    caches: mpg_roi_from_landmarks (host build, the tracker's crop: box of the 478 landmarks, square on the long side, x1.5) on each\n    still's final landmarks. For a still the crop of the last feed was set from the previous feed's landmarks, which agree closely.",
+ "sets": {
+  "lbw": {
+   "stills": 16949,
+   "with_face": 16129,
+   "crop_side_px": {
+    "p5": 214.75629272460938,
+    "p25": 226.72055053710938,
+    "p50": 241.5247344970703,
+    "p75": 250.96389770507812,
+    "p95": 264.0078918457031
+   },
+   "share_under_192": 0.001612003224006448,
+   "share_under_200": 0.003224006448012896,
+   "share_under_256": 0.8671957343914688,
+   "outer_corner_iod_px": {
+    "p5": 77.4423385622844,
+    "p25": 81.35642318680986,
+    "p50": 90.99540726000563,
+    "p75": 93.64656342164594,
+    "p95": 97.93914844242155
+   },
+   "frame_iod_px_p50": 90.99540710449219
+  },
+  "mpiifacegaze": {
+   "stills": 3692,
+   "with_face": 3692,
+   "crop_side_px": {
+    "p5": 252.99271392822266,
+    "p25": 303.8064422607422,
+    "p50": 334.5224914550781,
+    "p75": 368.8479766845703,
+    "p95": 420.8534759521484
+   },
+   "share_under_192": 0.0,
+   "share_under_200": 0.0,
+   "share_under_256": 0.05850487540628386,
+   "outer_corner_iod_px": {
+    "p5": 91.6959268977982,
+    "p25": 110.3027855671335,
+    "p50": 121.96844355924254,
+    "p75": 133.1170880487454,
+    "p95": 151.02325540185922
+   },
+   "frame_iod_px_p50": 121.96844482421875
+  },
+  "sjtugaze": {
+   "stills": 16868,
+   "with_face": 16868,
+   "crop_side_px": {
+    "p5": 87.63979644775391,
+    "p25": 90.69169235229492,
+    "p50": 100.74860763549805,
+    "p75": 108.67499923706055,
+    "p95": 111.87004585266114
+   },
+   "share_under_192": 1.0,
+   "share_under_200": 1.0,
+   "share_under_256": 1.0,
+   "outer_corner_iod_px": {
+    "p5": 33.54169468750706,
+    "p25": 36.710861965663696,
+    "p50": 38.925674797580996,
+    "p75": 40.36212660890456,
+    "p95": 42.18986453659133
+   },
+   "frame_iod_px_p50": 38.92567443847656
+  },
+  "columbia": {
+   "stills": 210,
+   "with_face": 160,
+   "crop_side_px": {
+    "p5": 73.7754035949707,
+    "p25": 74.91912841796875,
+    "p50": 76.33612060546875,
+    "p75": 79.09723663330078,
+    "p95": 80.98704261779785
+   },
+   "share_under_192": 1.0,
+   "share_under_200": 1.0,
+   "share_under_256": 1.0,
+   "outer_corner_iod_px": {
+    "p5": 24.9658838158,
+    "p25": 25.849858219285657,
+    "p50": 27.075666389867457,
+    "p75": 27.96586900169587,
+    "p95": 30.31118343220777
+   },
+   "frame_iod_px_p50": 27.075668334960938
+  },
+  "ivgaze": {
+   "stills": 6024,
+   "with_face": 3561,
+   "crop_side_px": {
+    "p5": 199.65956115722656,
+    "p25": 240.25804138183594,
+    "p50": 276.0481872558594,
+    "p75": 321.41229248046875,
+    "p95": 439.93463134765625
+   },
+   "share_under_192": 0.03004773939904521,
+   "share_under_200": 0.05110923897781522,
+   "share_under_256": 0.34372367312552654,
+   "outer_corner_iod_px": {
+    "p5": 77.11459345685432,
+    "p25": 91.09874860976026,
+    "p50": 98.884118943198,
+    "p75": 107.11886842403996,
+    "p95": 126.95373305955685
+   },
+   "frame_iod_px_p50": 98.88410949707031
+  }
+ }
+}

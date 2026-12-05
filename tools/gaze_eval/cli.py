@@ -425,6 +425,44 @@ def cmd_sweep(args):
     (M1 / "face_size_sweep.json").write_text(json.dumps(out, indent=1) + "\n")
 
 
+def cmd_crop_side(args):
+    """Landmark crop side in sensor pixels (k = 0: the 640 x 480 device frame is the sensor frame) on the validation device-path
+    caches: mpg_roi_from_landmarks (host build, the tracker's crop: box of the 478 landmarks, square on the long side, x1.5) on each
+    still's final landmarks. For a still the crop of the last feed was set from the previous feed's landmarks, which agree closely."""
+    import ctypes as C
+    from tools.gaze_eval import devpath as D
+
+    class Roi(C.Structure):
+        _fields_ = [("cx", C.c_float), ("cy", C.c_float), ("w", C.c_float), ("h", C.c_float), ("rotation", C.c_float)]
+    lib = C.CDLL(D.SHIPPED["lib"])
+    lib.mpg_roi_from_landmarks.restype = Roi
+    lib.mpg_roi_from_landmarks.argtypes = [C.POINTER(C.c_float), C.c_int, C.c_int]
+    p = load_protocol()
+    q = [5, 25, 50, 75, 95]
+    out = dict(what="landmark crop side (sensor px, ROI before the resample to 256) and outer-corner IOD on validation stills, "
+                    "current front end", label="host device-path", method=cmd_crop_side.__doc__.strip(), sets={})
+    for set_name in args.set:
+        subs = p["sets"][set_name]["subjects"]["validation"]
+        if not all(D.cache_path("shipped", set_name, s).exists() for s in subs):
+            continue
+        c = D.load_cache("shipped", set_name, subs)
+        face = (c["flags"].astype(int) & 1) > 0
+        lm = c["lm"][face].astype(np.float32)
+        side = np.array([max(r.w, r.h) for r in (lib.mpg_roi_from_landmarks(np.ascontiguousarray(l).ctypes.data_as(C.POINTER(C.c_float)),
+                                                                             640, 480) for l in lm)])
+        iod = np.linalg.norm((lm[:, 33, :2] - lm[:, 263, :2]) * [640, 480], axis=1)
+        pct = lambda v: {f"p{k}": float(x) for k, x in zip(q, np.percentile(v, q))}  # noqa: E731
+        out["sets"][set_name] = dict(stills=int(len(face)), with_face=int(face.sum()), crop_side_px=pct(side),
+                                     share_under_192=float((side < 192).mean()), share_under_200=float((side < 200).mean()),
+                                     share_under_256=float((side < 256).mean()), outer_corner_iod_px=pct(iod),
+                                     frame_iod_px_p50=float(np.median(c["iod_px"][face])))
+        r = out["sets"][set_name]
+        print(set_name, {k: round(v) for k, v in r["crop_side_px"].items()}, round(r["share_under_192"], 3), round(r["share_under_200"], 3),
+              {k: round(v) for k, v in r["outer_corner_iod_px"].items()}, flush=True)
+    M1.mkdir(parents=True, exist_ok=True)
+    (M1 / "crop_side.json").write_text(json.dumps(out, indent=1) + "\n")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -449,8 +487,10 @@ def main(argv=None):
     sw.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze"])
     sw.add_argument("--iods", type=int, nargs="+", default=list(SWEEP_IODS))
     sw.add_argument("--procs", type=int, default=8)
+    cs = sub.add_parser("crop-side")
+    cs.add_argument("--set", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze", "columbia", "ivgaze"])
     args = ap.parse_args(argv)
-    {"sweep": cmd_sweep, "lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
+    {"crop-side": cmd_crop_side, "sweep": cmd_sweep, "lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath, "baseline": cmd_baseline,
      "sealed": cmd_sealed}[args.cmd](args)
 
 
