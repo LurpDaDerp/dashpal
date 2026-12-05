@@ -155,5 +155,78 @@ def main(names=None, extra=None):
     return res
 
 
+# ------------------------------------------------------------------------------------------------ section 11 ranking
+MS_PER_100KB = 3.6        # board rule of thumb from dashpal-impl's measurements (weights read from flash); label "estimate"
+GAZE_BUDGET_MS = 8.0      # orchestrator's gaze budget on the board (design choice, L0 frame budget)
+SHIPPED_GRAPHS = dict(params=810377, weight_bytes_int8_approx=810377, vela_ms_npu_only=6.3 + 8.0, board_ms=14.84 + 19.06, cpu_ops=8,
+                      source="build_orch/REPORTS.md L0 (gaze A 14.84 ms + gaze B 19.06 ms on the board, Vela 6.3 / 8.0 ms NPU only, "
+                             "4 CPU ops each)")
+
+
+def vela_for(name, vela):
+    if name == "arm_a":
+        return dict(SHIPPED_GRAPHS, note="same graphs as the shipped model (fine-tune changes weights only)")
+    g = vela["graphs"]["linear" if name.startswith("ridge") else f"fc{name.split('_')[1][1:]}"]
+    kb = g["params"] / 1000.0
+    return dict(params=g["params"], weight_bytes_int8_approx=g["params"], vela_ms_flash=g["flash"]["time_ms"],
+                vela_ms_sram_only=g["sram_only"]["time_ms"], cpu_ops=g["flash"]["cpu_ops"], npu_ops=g["flash"]["npu_ops"],
+                board_ms_estimate_flash=round(MS_PER_100KB * kb / 100.0, 2), vela_flash_kib=g["flash"]["flash_kib"])
+
+
+def rank(raw=None):
+    raw = raw or json.loads((RES / "arms_raw.json").read_text())
+    vela = json.loads((RES / "vela.json").read_text())
+    arms, rows = {}, []
+    first = next(iter(raw["arms"]))
+    shs = raw["shipped_same_rows"][first]
+    for nm, a in raw["arms"].items():
+        arms[nm] = dict(tier="landmark", lbw_val=a["cv"]["lbw"]["subject_mean"], mpii_val=a["cv"]["mpiifacegaze"]["subject_mean"],
+                        loco=a["loco_aggregate"], lodo=a["lodo_aggregate"], loco_pitch_gain=a["loco_pooled_pitch"]["pitch_gain"])
+    dec = S.ship_order(arms, dict(loco=shs["loco_aggregate"], lodo=shs["lodo_aggregate"]))
+    for nm, a in raw["arms"].items():
+        v = vela_for(nm, vela)
+        t = v.get("board_ms") or v.get("board_ms_estimate_flash")
+        d = dec["arms"][nm]
+        cv = a["cv"]
+        rows.append(dict(
+            arm=nm, step1_landmark_qualifies_and_reads_pitch=bool(d["qualifies"] and d["reads_pitch"]), qualifies=d["qualifies"],
+            lbw_cv=cv["lbw"]["subject_mean"], mpii_cv=cv["mpiifacegaze"]["subject_mean"],
+            lbw_le_6_3=cv["lbw"]["subject_mean"] <= S.QUALIFY_DEG, mpii_le_6_3=cv["mpiifacegaze"]["subject_mean"] <= S.QUALIFY_DEG,
+            loco=a["loco_aggregate"], loco_guard=a["loco_aggregate"] <= shs["loco_aggregate"] + S.GUARD_DEG,
+            lodo=a["lodo_aggregate"], lodo_guard=a["lodo_aggregate"] <= shs["lodo_aggregate"] + S.GUARD_DEG,
+            reads_pitch=d["reads_pitch"], loco_pooled_pitch_gain=a["loco_pooled_pitch"]["pitch_gain"],
+            mount_generalisation=d["mount_generalisation"], validation_mean_cv=d["validation_mean"],
+            lbw_pitch_set_to_mean=cv["lbw"]["subject_mean_with_pitch_set_to_training_mean"],
+            lbw_pitch_gain=cv["lbw"]["pitch_gain"], lbw_pitch_r=cv["lbw"]["pitch_r"],
+            device_ref_lbw=a["device_reference"]["lbw"]["arm"].get("subject_mean"),
+            device_ref_mpii=a["device_reference"]["mpiifacegaze"]["arm"].get("subject_mean"),
+            gaze_ms=t, gaze_ms_label="board (measured, L0)" if nm == "arm_a" else "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+            fits_8ms=bool(t <= GAZE_BUDGET_MS), vela=v,
+            pitch_per_set={s: {k: cv[s].get(k) for k in ("pitch_gain", "pitch_r")}
+                           for s in ("mpiifacegaze", "gaze4hri", "rgbdgaze", "mobilepog", "sjtugaze") if s in cv},
+            pitch_sjtu_per_camera={c: cv["sjtugaze"][f"pitch_{c}"]["pitch_gain"] for c in D.SJTU_CAMS}))
+    rows.sort(key=lambda r: (not r["step1_landmark_qualifies_and_reads_pitch"], not r["qualifies"], not r["reads_pitch"],
+                             r["mount_generalisation"] if r["qualifies"] else r["validation_mean_cv"]))
+    shipped = dict(lbw_cv=shs["cv"]["lbw"]["subject_mean"], mpii_cv=shs["cv"]["mpiifacegaze"]["subject_mean"],
+                   validation_mean_cv=shs["cv_validation_mean"], loco=shs["loco_aggregate"], lodo=shs["lodo_aggregate"],
+                   mount_generalisation=shs["mount_generalisation"], loco_pooled_pitch_gain=shs["loco_pooled_pitch"]["pitch_gain"],
+                   lbw_pitch_set_to_mean=shs["cv"]["lbw"]["subject_mean_with_pitch_set_to_training_mean"],
+                   lbw_pitch_gain=shs["cv"]["lbw"]["pitch_gain"],
+                   pitch_sjtu_per_camera={c: shs["cv"]["sjtugaze"][f"pitch_{c}"]["pitch_gain"] for c in D.SJTU_CAMS},
+                   device_ref_lbw=raw["arms"][first]["device_reference"]["lbw"]["shipped"].get("subject_mean"),
+                   device_ref_mpii=raw["arms"][first]["device_reference"]["mpiifacegaze"]["shipped"].get("subject_mean"),
+                   label="host float (shipped control_s0 float ONNX on the same rows); device_ref = host device-path")
+    out = dict(what="A3 ranked table under PROTOCOL section 11 (selection numbers: host float, subject-grouped CV / LOCO / LODO, "
+                    "PROTOCOL 12.1-12.3). dashpal-impl decides the ship; this file only applies the written order.",
+               labels=raw["labels"], git_commit=raw["git_commit"],
+               ship_order_result=dict(step=dec["step"], arm=dec["ship"], notes=dec["notes"]),
+               time_rule="orchestrator: gaze <= 8 ms on the board; FC arms estimated at 3.6 ms per 100 KB of weights from flash",
+               shipped_reference=shipped, ranked=rows,
+               evidence=dict(raw="tools/models/gaze/results/a3/arms_raw.json", vela="tools/models/gaze/results/a3/vela.json",
+                             noise="tools/models/gaze/results/a3/noise.json"))
+    (RES / "arms.json").write_text(json.dumps(out, indent=1) + "\n")
+    return out
+
+
 if __name__ == "__main__":
-    main()
+    rank(main())

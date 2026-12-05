@@ -59,7 +59,7 @@ def device_inputs(protocol):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tag", default="mlp", choices=("mlp", "ridge"))
+    ap.add_argument("--tag", default="mlp", choices=("mlp", "ridge", "arm_a"))
     ap.add_argument("--steps", type=int, default=12000)
     ap.add_argument("--only", default="")
     a = ap.parse_args(argv)
@@ -72,7 +72,7 @@ def main(argv=None):
     fl = folds(d)
     if a.only:
         fl = {k: v for k, v in fl.items() if k in a.only.split(",")}
-    names = list(FC_CONFIGS) if a.tag == "mlp" else ["ridge_b", "ridge_c"]
+    names = {"mlp": list(FC_CONFIGS), "ridge": ["ridge_b", "ridge_c"], "arm_a": ["arm_a"]}[a.tag]
     n = len(d["F"])
     preds = {nm: dict(cv=np.full((n, 3), np.nan, np.float32), loco=np.full((n, 3), np.nan, np.float32),
                       lodo=np.full((n, 3), np.nan, np.float32),
@@ -84,6 +84,9 @@ def main(argv=None):
         assert not (tr & te).any()
         if a.tag == "mlp":
             models = M.train_fc(pool, tr, FC_CONFIGS, steps=a.steps, log=lambda m: print(fname, m, flush=True))
+        elif a.tag == "arm_a":
+            from tools.gaze_eval.arms.arm_a import train_arm_a
+            models = {"arm_a": train_arm_a(pool, tr, steps=a.steps, log=lambda m: print(fname, m, flush=True))}
         else:
             W = M.train_ridge(pool, tr)
             models = {"ridge_b": M.RidgeModel(W["b"], "b"), "ridge_c": M.RidgeModel(W["c"], "c")}
@@ -104,7 +107,7 @@ def main(argv=None):
                 sel = r["valid"] & (r["camera"] == c) & (r["fold"] % 2 == int(h))
                 if sel.any():
                     preds[nm]["dev_loco_sjtugaze"][sel] = M.predict_fc(m, pool, r["F"][sel], r["H"][sel], r["ray"][sel])
-            meta["configs"][nm] = dict(params=int(sum(q.numel() for q in m.parameters())) if a.tag == "mlp" else 402 * 3)
+            meta["configs"][nm] = dict(params=int(sum(q.numel() for q in m.parameters())) if a.tag != "ridge" else 402 * 3)
         if fname == "cv0" and a.tag == "mlp":
             torch.save({nm: m.state_dict() for nm, m in models.items()}, OUT / f"models_{a.tag}_cv0.pt")
         meta["folds"][fname] = dict(train_rows=int(tr.sum()), test_rows=int(te.sum()), seconds=round(time.time() - t0, 1))

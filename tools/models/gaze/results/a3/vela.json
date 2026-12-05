@@ -1,0 +1,112 @@
+{
+ "what": "Vela 5.2 estimates of the FC arm graphs (random weights; time depends on shapes only)",
+ "label": "Vela estimate",
+ "ini": "tools/models/gaze/vela/we2.ini",
+ "accelerator": "ethos-u55-64",
+ "graphs": {
+  "linear": {
+   "params": 1206,
+   "int8_weight_bytes_approx": 1206,
+   "flash": {
+    "time_ms": 0.01664,
+    "sram_kib": 0.42,
+    "flash_kib": 1.62,
+    "npu_ops": 1,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 6656
+    },
+    "rc": 0
+   },
+   "sram_only": {
+    "time_ms": 0.0014674999999999998,
+    "sram_kib": 0.42,
+    "flash_kib": 0.0,
+    "npu_ops": 1,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 587
+    },
+    "rc": 0
+   }
+  },
+  "fc128": {
+   "params": 68355,
+   "int8_weight_bytes_approx": 68355,
+   "flash": {
+    "time_ms": 0.7731199999999999,
+    "sram_kib": 0.53,
+    "flash_kib": 75.5,
+    "npu_ops": 5,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 309248
+    },
+    "rc": 0
+   },
+   "sram_only": {
+    "time_ms": 0.02813,
+    "sram_kib": 0.53,
+    "flash_kib": 0.0,
+    "npu_ops": 5,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 11252
+    },
+    "rc": 0
+   }
+  },
+  "fc256": {
+   "params": 169475,
+   "int8_weight_bytes_approx": 169475,
+   "flash": {
+    "time_ms": 1.87328,
+    "sram_kib": 0.66,
+    "flash_kib": 182.94,
+    "npu_ops": 5,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 749312
+    },
+    "rc": 0
+   },
+   "sram_only": {
+    "time_ms": 0.06185,
+    "sram_kib": 0.66,
+    "flash_kib": 0.0,
+    "npu_ops": 5,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 24740
+    },
+    "rc": 0
+   }
+  },
+  "fc512": {
+   "params": 470019,
+   "int8_weight_bytes_approx": 470019,
+   "flash": {
+    "time_ms": 5.05632,
+    "sram_kib": 1.0,
+    "flash_kib": 493.78,
+    "npu_ops": 5,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 2022528
+    },
+    "rc": 0
+   },
+   "sram_only": {
+    "time_ms": 0.15997999999999998,
+    "sram_kib": 1.0,
+    "flash_kib": 0.0,
+    "npu_ops": 5,
+    "cpu_ops": 0,
+    "cycles_by_op": {
+     "FullyConnected": 63992
+    },
+    "rc": 0
+   }
+  }
+ }
+}
