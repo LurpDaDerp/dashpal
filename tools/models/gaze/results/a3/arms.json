@@ -1,0 +1,547 @@
+{
+ "what": "A3 ranked table under PROTOCOL section 11 (selection numbers: host float, subject-grouped CV / LOCO / LODO, PROTOCOL 12.1-12.3). dashpal-impl decides the ship; this file only applies the written order.",
+ "labels": {
+  "cv/loco/lodo": "host float",
+  "device_reference": "host device-path"
+ },
+ "git_commit": "5afb4e8ae45fbf31f26ea2c105383767bdda00f4",
+ "ship_order_result": {
+  "step": 3,
+  "arm": "fc_b128",
+  "notes": [
+   "miss: no arm qualifies"
+  ]
+ },
+ "time_rule": "orchestrator: gaze <= 8 ms on the board; FC arms estimated at 3.6 ms per 100 KB of weights from flash",
+ "shipped_reference": {
+  "lbw_cv": 7.055003814121485,
+  "mpii_cv": 9.100043253821337,
+  "validation_mean_cv": 8.07752353397141,
+  "loco": 9.247906190610285,
+  "lodo": 10.696116826038944,
+  "mount_generalisation": 9.972011508324615,
+  "loco_pooled_pitch_gain": 0.6215826651185196,
+  "lbw_pitch_set_to_mean": 6.381512866579761,
+  "lbw_pitch_gain": 0.06564439028112935,
+  "pitch_sjtu_per_camera": {
+   "GP1": 0.7756884381126499,
+   "GP2": 0.5006924039614102,
+   "GP3": 0.6318385842224463,
+   "GP4": 0.7377488933992061
+  },
+  "device_ref_lbw": 7.814208878614607,
+  "device_ref_mpii": 8.809410616812812,
+  "label": "host float (shipped control_s0 float ONNX on the same rows); device_ref = host device-path"
+ },
+ "ranked": [
+  {
+   "arm": "fc_b128",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.265927532268574,
+   "mpii_cv": 7.0142433576352285,
+   "lbw_le_6_3": true,
+   "mpii_le_6_3": false,
+   "loco": 10.810596508554347,
+   "loco_guard": false,
+   "lodo": 11.23513541361297,
+   "lodo_guard": false,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.6164825593723926,
+   "mount_generalisation": 11.022865961083658,
+   "validation_mean_cv": 6.640085444951901,
+   "lbw_pitch_set_to_mean": 5.9731681889905,
+   "lbw_pitch_gain": 0.09234609029072802,
+   "lbw_pitch_r": 0.13772276228666275,
+   "device_ref_lbw": 7.479990862576081,
+   "device_ref_mpii": 6.632827164298176,
+   "gaze_ms": 2.46,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 68355,
+    "weight_bytes_int8_approx": 68355,
+    "vela_ms_flash": 0.7731199999999999,
+    "vela_ms_sram_only": 0.02813,
+    "cpu_ops": 0,
+    "npu_ops": 5,
+    "board_ms_estimate_flash": 2.46,
+    "vela_flash_kib": 75.5
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.6066427476366841,
+     "pitch_r": 0.7105627412497649
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.8740359607533698,
+     "pitch_r": 0.914017462720349
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.71313046590808,
+     "pitch_r": 0.7470467852154616
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6363728872312241,
+     "pitch_r": 0.6701835893277178
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7987695852690805,
+     "pitch_r": 0.8621415861129186
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.7000705738065237,
+    "GP2": 0.4734322230745089,
+    "GP3": 0.48353752444682085,
+    "GP4": 0.8649341618028425
+   }
+  },
+  {
+   "arm": "fc_c128",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.355914536456137,
+   "mpii_cv": 6.943939946859454,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": false,
+   "loco": 10.468371101897464,
+   "loco_guard": false,
+   "lodo": 11.182895003923415,
+   "lodo_guard": false,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.6119730196892127,
+   "mount_generalisation": 10.82563305291044,
+   "validation_mean_cv": 6.649927241657796,
+   "lbw_pitch_set_to_mean": 6.03940365601031,
+   "lbw_pitch_gain": 0.08967084977916938,
+   "lbw_pitch_r": 0.13530301734890374,
+   "device_ref_lbw": 7.8789910419603135,
+   "device_ref_mpii": 6.639584025998358,
+   "gaze_ms": 2.46,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 68355,
+    "weight_bytes_int8_approx": 68355,
+    "vela_ms_flash": 0.7731199999999999,
+    "vela_ms_sram_only": 0.02813,
+    "cpu_ops": 0,
+    "npu_ops": 5,
+    "board_ms_estimate_flash": 2.46,
+    "vela_flash_kib": 75.5
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.6407440657484741,
+     "pitch_r": 0.7269130283175338
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.867446540306186,
+     "pitch_r": 0.9078831970668771
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.7215353970703136,
+     "pitch_r": 0.7616110744886215
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6203487616283486,
+     "pitch_r": 0.6614440880830781
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.8002240232275344,
+     "pitch_r": 0.8559842807880911
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.6911365563670587,
+    "GP2": 0.397999929281652,
+    "GP3": 0.5703513604693389,
+    "GP4": 0.7908606446731614
+   }
+  },
+  {
+   "arm": "fc_c512",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.414112991015398,
+   "mpii_cv": 6.957847907397115,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": false,
+   "loco": 10.754004608019747,
+   "loco_guard": false,
+   "lodo": 11.2130884319477,
+   "lodo_guard": false,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.624833609224182,
+   "mount_generalisation": 10.983546519983722,
+   "validation_mean_cv": 6.685980449206257,
+   "lbw_pitch_set_to_mean": 6.115413300769461,
+   "lbw_pitch_gain": 0.08857459110978218,
+   "lbw_pitch_r": 0.13489726668195468,
+   "device_ref_lbw": 7.878969802873075,
+   "device_ref_mpii": 6.355306300934037,
+   "gaze_ms": 16.92,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": false,
+   "vela": {
+    "params": 470019,
+    "weight_bytes_int8_approx": 470019,
+    "vela_ms_flash": 5.05632,
+    "vela_ms_sram_only": 0.15997999999999998,
+    "cpu_ops": 0,
+    "npu_ops": 5,
+    "board_ms_estimate_flash": 16.92,
+    "vela_flash_kib": 493.78
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.6270241017130093,
+     "pitch_r": 0.7287534940823518
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.8596931083425373,
+     "pitch_r": 0.915015240871469
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.666931398058044,
+     "pitch_r": 0.743951075826755
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6589848951974632,
+     "pitch_r": 0.6679943866462891
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7896315914883131,
+     "pitch_r": 0.8578601481706678
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.6728442086415178,
+    "GP2": 0.4500344127317901,
+    "GP3": 0.534842432074048,
+    "GP4": 0.7803467561041135
+   }
+  },
+  {
+   "arm": "fc_c256",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.328701551366057,
+   "mpii_cv": 7.057561923163846,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": false,
+   "loco": 10.786450389978862,
+   "loco_guard": false,
+   "lodo": 11.129545133237913,
+   "lodo_guard": false,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.6397841902255067,
+   "mount_generalisation": 10.957997761608388,
+   "validation_mean_cv": 6.6931317372649515,
+   "lbw_pitch_set_to_mean": 6.071879836100198,
+   "lbw_pitch_gain": 0.10605241084631278,
+   "lbw_pitch_r": 0.16001896886966457,
+   "device_ref_lbw": 7.835389187927635,
+   "device_ref_mpii": 6.664655127197285,
+   "gaze_ms": 6.1,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 169475,
+    "weight_bytes_int8_approx": 169475,
+    "vela_ms_flash": 1.87328,
+    "vela_ms_sram_only": 0.06185,
+    "cpu_ops": 0,
+    "npu_ops": 5,
+    "board_ms_estimate_flash": 6.1,
+    "vela_flash_kib": 182.94
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.6217395042002266,
+     "pitch_r": 0.7254856201670871
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.8626309709662531,
+     "pitch_r": 0.9114779699061213
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.71162918792992,
+     "pitch_r": 0.7485053088181965
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6508141535921764,
+     "pitch_r": 0.6706047255406736
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7893190679360901,
+     "pitch_r": 0.8638151151909839
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.6647814054096598,
+    "GP2": 0.428234972129733,
+    "GP3": 0.5475636527034647,
+    "GP4": 0.8051342107523989
+   }
+  },
+  {
+   "arm": "fc_b512",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.415760950389908,
+   "mpii_cv": 7.04834290472255,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": false,
+   "loco": 11.168072451705633,
+   "loco_guard": false,
+   "lodo": 11.52726580991282,
+   "lodo_guard": false,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.6729890880247057,
+   "mount_generalisation": 11.347669130809226,
+   "validation_mean_cv": 6.732051927556229,
+   "lbw_pitch_set_to_mean": 6.080368598842894,
+   "lbw_pitch_gain": 0.08146839249337082,
+   "lbw_pitch_r": 0.12345970639578563,
+   "device_ref_lbw": 7.536393456993813,
+   "device_ref_mpii": 6.295458453402688,
+   "gaze_ms": 16.92,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": false,
+   "vela": {
+    "params": 470019,
+    "weight_bytes_int8_approx": 470019,
+    "vela_ms_flash": 5.05632,
+    "vela_ms_sram_only": 0.15997999999999998,
+    "cpu_ops": 0,
+    "npu_ops": 5,
+    "board_ms_estimate_flash": 16.92,
+    "vela_flash_kib": 493.78
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.6302988796335637,
+     "pitch_r": 0.7293583848693439
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.8611029890258951,
+     "pitch_r": 0.9147564802699669
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.6754491278007303,
+     "pitch_r": 0.7464769774890295
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6428597707816451,
+     "pitch_r": 0.672379639586778
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7876581163087,
+     "pitch_r": 0.863933315335482
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.6636407053082849,
+    "GP2": 0.5091042725193035,
+    "GP3": 0.48527601609822557,
+    "GP4": 0.7224229559621265
+   }
+  },
+  {
+   "arm": "ridge_b",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.6141306436803164,
+   "mpii_cv": 6.898809356927886,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": false,
+   "loco": 9.310250167269599,
+   "loco_guard": true,
+   "lodo": 10.476769296745172,
+   "lodo_guard": true,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.6862974750726157,
+   "mount_generalisation": 9.893509732007384,
+   "validation_mean_cv": 6.756470000304102,
+   "lbw_pitch_set_to_mean": 6.01539218631183,
+   "lbw_pitch_gain": 0.12081918764856255,
+   "lbw_pitch_r": 0.13118216169866395,
+   "device_ref_lbw": 7.875175728613694,
+   "device_ref_mpii": 5.757405998208494,
+   "gaze_ms": 0.04,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 1206,
+    "weight_bytes_int8_approx": 1206,
+    "vela_ms_flash": 0.01664,
+    "vela_ms_sram_only": 0.0014674999999999998,
+    "cpu_ops": 0,
+    "npu_ops": 1,
+    "board_ms_estimate_flash": 0.04,
+    "vela_flash_kib": 1.62
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.5623436591689881,
+     "pitch_r": 0.7261629941469996
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.6789195231150785,
+     "pitch_r": 0.8587904991220469
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.6787000498696231,
+     "pitch_r": 0.70760330782347
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6338183858611505,
+     "pitch_r": 0.6041800075355912
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7392372751166568,
+     "pitch_r": 0.7579637563525379
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.8206800108360891,
+    "GP2": 0.46924185010905534,
+    "GP3": 0.6808227605838866,
+    "GP4": 0.7647294465302268
+   }
+  },
+  {
+   "arm": "fc_b256",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.330822362356106,
+   "mpii_cv": 7.219133671724367,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": false,
+   "loco": 11.028479039562328,
+   "loco_guard": false,
+   "lodo": 11.35222017912388,
+   "lodo_guard": false,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.653197817850762,
+   "mount_generalisation": 11.190349609343103,
+   "validation_mean_cv": 6.774978017040237,
+   "lbw_pitch_set_to_mean": 6.043575725137266,
+   "lbw_pitch_gain": 0.09301611712603525,
+   "lbw_pitch_r": 0.14111370251956307,
+   "device_ref_lbw": 7.794179442744927,
+   "device_ref_mpii": 6.789974685833232,
+   "gaze_ms": 6.1,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 169475,
+    "weight_bytes_int8_approx": 169475,
+    "vela_ms_flash": 1.87328,
+    "vela_ms_sram_only": 0.06185,
+    "cpu_ops": 0,
+    "npu_ops": 5,
+    "board_ms_estimate_flash": 6.1,
+    "vela_flash_kib": 182.94
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.6003731117785736,
+     "pitch_r": 0.7060603591514683
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.8641731901462139,
+     "pitch_r": 0.9104669415237554
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.6909998970497789,
+     "pitch_r": 0.754753603997868
+    },
+    "mobilepog": {
+     "pitch_gain": 0.6396139737978186,
+     "pitch_r": 0.6720698144895986
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7928269193503917,
+     "pitch_r": 0.8668564879166999
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.6422730843606173,
+    "GP2": 0.49689191366130847,
+    "GP3": 0.5266033629709901,
+    "GP4": 0.7893373569179609
+   }
+  },
+  {
+   "arm": "ridge_c",
+   "step1_landmark_qualifies_and_reads_pitch": false,
+   "qualifies": false,
+   "lbw_cv": 6.808623593563638,
+   "mpii_cv": 7.540256512637258,
+   "lbw_le_6_3": false,
+   "mpii_le_6_3": false,
+   "loco": 9.475513118691353,
+   "loco_guard": true,
+   "lodo": 10.512067032651597,
+   "lodo_guard": true,
+   "reads_pitch": true,
+   "loco_pooled_pitch_gain": 0.7004660244215478,
+   "mount_generalisation": 9.993790075671475,
+   "validation_mean_cv": 7.174440053100448,
+   "lbw_pitch_set_to_mean": 6.202892213598515,
+   "lbw_pitch_gain": 0.12273727341371689,
+   "lbw_pitch_r": 0.13237397266575984,
+   "device_ref_lbw": 8.423789626724663,
+   "device_ref_mpii": 6.233334190176464,
+   "gaze_ms": 0.04,
+   "gaze_ms_label": "estimate (3.6 ms per 100 KB of int8 weights from flash)",
+   "fits_8ms": true,
+   "vela": {
+    "params": 1206,
+    "weight_bytes_int8_approx": 1206,
+    "vela_ms_flash": 0.01664,
+    "vela_ms_sram_only": 0.0014674999999999998,
+    "cpu_ops": 0,
+    "npu_ops": 1,
+    "board_ms_estimate_flash": 0.04,
+    "vela_flash_kib": 1.62
+   },
+   "pitch_per_set": {
+    "mpiifacegaze": {
+     "pitch_gain": 0.44046496062719187,
+     "pitch_r": 0.6375383116602866
+    },
+    "gaze4hri": {
+     "pitch_gain": 0.674131602450051,
+     "pitch_r": 0.8538379874037723
+    },
+    "rgbdgaze": {
+     "pitch_gain": 0.6626439528160891,
+     "pitch_r": 0.7046971018384531
+    },
+    "mobilepog": {
+     "pitch_gain": 0.5740334135892932,
+     "pitch_r": 0.6051798502396766
+    },
+    "sjtugaze": {
+     "pitch_gain": 0.7566727196978427,
+     "pitch_r": 0.7633737465513302
+    }
+   },
+   "pitch_sjtu_per_camera": {
+    "GP1": 0.8200143598239339,
+    "GP2": 0.5060036736088226,
+    "GP3": 0.6857872262245199,
+    "GP4": 0.7695148655547923
+   }
+  }
+ ],
+ "evidence": {
+  "raw": "tools/models/gaze/results/a3/arms_raw.json",
+  "vela": "tools/models/gaze/results/a3/vela.json",
+  "noise": "tools/models/gaze/results/a3/noise.json"
+ }
+}
