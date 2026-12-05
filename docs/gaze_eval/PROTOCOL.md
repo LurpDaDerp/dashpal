@@ -277,3 +277,36 @@ The ship decision is taken in this order. The first step that selects an arm end
 
 Frame rate: the 12 fps test applies to whichever arm is chosen. If the chosen arm cannot run at 12 fps on the board, the
 orchestrator is told before any fallback to the next arm is taken.
+
+## 12. Amendment 3 (orchestrator, after M1; committed before any model is fitted)
+
+**12.1 Selection by cross-validation.** In sections 10 and 11, "validation" now means cross-validation over all non-sealed
+subjects, grouped by subject, with each fold's model trained without that fold's subjects:
+- LBW: the 18 tune drivers in 6 folds;
+- MPIIFaceGaze: the 10 open subjects, leave one out;
+- the multi-view sets: by their own subject folds.
+
+The 6.3° test, the guard and the tie-break read the cross-validated subject means. The fixed validation subjects of
+section 2 stay as a reported line and decide nothing. The model that ships is then trained once on all non-sealed subjects
+with the settings chosen. Sealed subjects stay untouched. Reason: 4 LBW drivers and 2 MPIIFaceGaze subjects give intervals of
+about ±1.6°, which cannot carry a 6.3° threshold or separate arms 0.2° apart.
+
+**12.2 Where selection runs.** M1 measured float against device-path differences of +0.03° (LBW) and −0.16° (MPIIFaceGaze)
+at protocol scale.
+- Arm selection (landmark arms and the hybrid) runs on the float caches with 12.1 cross-validation.
+- Device-path caches are built only for a front end that has passed its board timing.
+- The ship decision of section 11 is still read on the device path of the final front end.
+
+**12.3 Crop-only sets (SJTUgaze, Columbia).** If full frames are on disk, these sets are rendered from them. Otherwise:
+- LOCO, LODO and the tie-break are computed on the float path for these sets;
+- the device-path figure is reported beside it, with the caveat that the 224 px crops are placed at protocol scale inside
+  replicate padding (device IOD about 39 px for SJTUgaze and 27 px for Columbia; M1 front-end loss +4.11° and +1.42°).
+
+**12.4 Face size.** The product spec puts the camera at 0.5-0.8 m, so protocol scale (LBW IOD about 90 px) is the near-mount
+headline, and IOD 45-60 px is the far end.
+- Every arm and the landmark student train with scale variation covering outer-corner IOD 40-120 px.
+- For the final model, each headline carries two far-seat lines: device-path error and face-found share at IOD 45 and 60 px,
+  on LBW and MPIIFaceGaze.
+
+**12.5** Every final table carries, for every model, the LBW line with pitch replaced by the training mean. M1 reference:
+the shipped model scores 6.70 that way against its 7.81 headline on LBW validation.

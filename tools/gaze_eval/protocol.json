@@ -1117,6 +1117,28 @@
     "none qualifies and none reads pitch: lowest validation mean; report both misses"
    ],
    "fps_rule": "12 fps applies to the chosen arm; tell the orchestrator before falling back"
+  },
+  {
+   "id": 3,
+   "doc_section": "12",
+   "selection": "grouped-by-subject CV over all non-sealed subjects (LBW 18 drivers in 6 folds; MPII 10 leave-one-out; multi-view sets by subject folds); the fixed validation split is reported only",
+   "where": "arm selection on float caches; device caches only for a front end that passed board timing; ship decision read on the final front end's device path",
+   "crop_only_sets": {
+    "sets": [
+     "sjtugaze",
+     "columbia"
+    ],
+    "rule": "render from full frames if on disk, else LOCO/LODO/tie-break on the float path with the device figure reported beside it"
+   },
+   "train_scale_iod_px": [
+    40,
+    120
+   ],
+   "far_seat_lines_iod_px": [
+    45,
+    60
+   ],
+   "pitch_mean_line": "every model, LBW"
   }
  ]
 }
