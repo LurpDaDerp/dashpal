@@ -128,3 +128,31 @@ def test_fill_covers_the_letterbox_and_counts_every_pixel():
     assert st.px_fill >= 2 * 15 * 128          # the empty bands (all but the edge row of each)
     assert st.px_border <= st.px_scalar <= 4 * 128 + 8 * 128
     print(f"letterbox: vec {st.px_vec} fill {st.px_fill} scalar {st.px_scalar} (border {st.px_border})")
+
+
+def test_random_crops_byte_identical_to_the_scalar_twin():
+    """DPV_FAST_CROP's landmark crop (inside span without a test, exact vector edge groups) against the scalar build the
+    twin uses, byte for byte, on 1,200 random crops: rotations, scales, centres past every frame edge (crops partly and
+    wholly outside), both matrices, all orientations, 256 and 192 outputs, int8 and float."""
+    Ls, Lf = M.load_variant(""), M.load_variant("mvefill")
+    st = Stats.in_dll(Lf, "mpg_warp_stats")
+    rng = np.random.default_rng(20261205)
+    frames = _frames()
+    edge = 0
+    C.memset(C.byref(st), 0, C.sizeof(st))
+    for i in range(1200):
+        name, Y, U, V = frames[i % 2]
+        img = _img("i420" if i % 3 else "nv12", Y, U, V, int(rng.integers(4)), M.YUV_FULL if i % 4 else M.YUV_LIMITED)
+        size = float(rng.uniform(20, 900))
+        roi = (float(rng.uniform(-0.6, 1.6) * W), float(rng.uniform(-0.6, 1.6) * H), size, size * float(rng.uniform(0.7, 1.3)),
+               float(rng.uniform(-np.pi, np.pi)))
+        n = 192 if i % 5 == 0 else 256
+        if i % 7 == 0:
+            a = _warp(Ls, img, roi, n, n, M.BORDER_REPLICATE, M.OUT_FLOAT, 1 / 255.0, 0.0)
+            b = _warp(Lf, img, roi, n, n, M.BORDER_REPLICATE, M.OUT_FLOAT, 1 / 255.0, 0.0)
+        else:
+            a = _warp(Ls, img, roi, n, n, M.BORDER_REPLICATE, M.OUT_INT8, 1 / 255.0, 0.0, 1 / 255.0, -128)
+            b = _warp(Lf, img, roi, n, n, M.BORDER_REPLICATE, M.OUT_INT8, 1 / 255.0, 0.0, 1 / 255.0, -128)
+        assert np.array_equal(a, b), (i, roi, n)
+    assert st.px_scalar == 0                    # no scalar pixel left in the landmark crop
+    print(f"1200 random crops byte-identical; Helium px {st.px_vec}, scalar {st.px_scalar}")

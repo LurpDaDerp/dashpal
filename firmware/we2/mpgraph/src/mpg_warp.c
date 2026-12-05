@@ -20,6 +20,13 @@ mpg_warp_stats_t mpg_warp_stats;
 #ifndef MPG_WARP_FILL
 #define MPG_WARP_FILL 0
 #endif
+/* The same builds also run the replicate-border crop (the landmark crop) without a scalar pixel: per tensor row, the span of
+ * columns whose 2 x 2 luma taps all lie inside the frame is computed once (the coordinates are affine in the column) and
+ * runs on Helium with no per-group test; the groups outside it take mve_yuv_edge4, a vector form of warp_px's float border
+ * branch (with a replicate border its luma and chroma sums are exact in float, so it equals the scalar result bit for bit),
+ * selected lane by lane against the integer interior result. Byte-identical: tests/test_mpgraph_mve.py. These builds
+ * compile mpgraph without floating-point contraction (mpg_internal.h), as the host twin, so the float arithmetic rounds the
+ * same on the board. */
 
 /* Float-only set-up by default: the HX6538 datasheet lists a half/single-precision FPU (note D), so no double-precision
  * instruction may reach the firmware until bring-up shows otherwise. MPG_NO_DOUBLE=0 restores OpenCV's double set-up. */
@@ -197,6 +204,7 @@ typedef struct {
     const float *lutf;        /* CV8U: output of an 8-bit value */
     const int8_t *lut8;
     int fill_ok;              /* MPG_WARP_FILL: zero border, so a wholly outside pixel is the constant below */
+    int edge_vec;             /* MPG_WARP_FILL: replicate border, so edge groups go to mve_yuv_edge4 */
     int8_t fill8;
     float fillf;
 } warp_ctx_t;
@@ -414,7 +422,7 @@ static inline int32x4_t mla_s32(int32x4_t a, int32x4_t b, int32x4_t c)
  * same integer arithmetic. X, Y: the pixels' coordinates in 1/32 physical pixel (already rounded); obase: their output
  * element index (v ow + u) 3. Returns 0, writing nothing, when a lane's 2 x 2 luma taps are not all inside the frame (the
  * caller then runs warp_px on the four pixels). */
-static MPG_MVE_INLINE int mve_yuv_group4(const warp_ctx_t *c, int32x4_t X, int32x4_t Y, uint32x4_t obase, void *out)
+static MPG_MVE_INLINE int mve_yuv_group4(const warp_ctx_t *c, int32x4_t X, int32x4_t Y, uint32x4_t obase, void *out, int check)
 {
     const mpg_image_t *img = c->img;
 #ifdef MPG_MVE_COUNT
@@ -423,8 +431,8 @@ static MPG_MVE_INLINE int mve_yuv_group4(const warp_ctx_t *c, int32x4_t X, int32
     const int int8_out = c->o->out_type == MPG_OUT_INT8, limited = img->yuv_matrix == MPG_YUV_BT601_LIMITED;
 #endif
     const int32x4_t x0 = vshrq_n_s32(X, 5), y0 = vshrq_n_s32(Y, 5);
-    if (vminvq_s32(INT32_MAX, x0) < 0 || vminvq_s32(INT32_MAX, y0) < 0 || vmaxvq_s32(INT32_MIN, x0) >= img->w - 1 ||
-        vmaxvq_s32(INT32_MIN, y0) >= img->h - 1)
+    if (check && (vminvq_s32(INT32_MAX, x0) < 0 || vminvq_s32(INT32_MAX, y0) < 0 || vmaxvq_s32(INT32_MIN, x0) >= img->w - 1 ||
+                  vmaxvq_s32(INT32_MIN, y0) >= img->h - 1))
         return 0;
     const int32_t s0 = img->stride0;
     /* Y: (((p00 (32 - fx) + p01 fx) (32 - fy) + (p10 (32 - fx) + p11 fx) fy) + 2^9) >> 10, which equals the scalar
@@ -498,6 +506,138 @@ static MPG_MVE_INLINE int mve_yuv_group4(const warp_ctx_t *c, int32x4_t X, int32
     return 1;
 }
 
+#if MPG_WARP_FILL
+/* The columns u in [0, n) whose tap index ((a + step u) >> 37, i.e. floor of the 1/32-pixel coordinate / 32) lies in
+ * [0, hi]: an interval, the index being monotone in u. *u0 = *u1 when empty. */
+static int tap_idx(int64_t a, int64_t step, int u)
+{
+    return (int)((a + step * u) >> 37);
+}
+static int first_true(int64_t a, int64_t step, int n, int lim, int ge)   /* first u in [0, n] with idx >= lim (ge) / <= lim */
+{
+    int lo = 0, hi = n;
+    while (lo < hi) {
+        const int mid = (lo + hi) / 2, t = tap_idx(a, step, mid);
+        if (ge ? t >= lim : t <= lim) hi = mid;
+        else lo = mid + 1;
+    }
+    return lo;
+}
+static void tap_span(int64_t a, int64_t step, int hi, int n, int *u0, int *u1)
+{
+    if (step >= 0) {   /* nondecreasing */
+        *u0 = first_true(a, step, n, 0, 1);
+        *u1 = first_true(a, step, n, hi + 1, 1);
+    } else {           /* nonincreasing */
+        *u0 = first_true(a, step, n, hi, 0);
+        *u1 = first_true(a, step, n, -1, 0);
+    }
+    if (*u1 < *u0) *u1 = *u0;
+}
+
+/* Four tensor pixels of a replicate-border crop at least one of which has a tap outside the frame: each lane is what
+ * warp_px gives it. Interior lanes: the integer path (mve_yuv_group4's arithmetic). Edge lanes: the float border branch,
+ * whose operands are exact here (the clamped-tap luma sum is T / 1024, T = the integer bilinear sum before rounding; the
+ * chroma U = ua / 4096 - 128 with ua the integer sum before rounding), then yuv_to_rgb in float with the same operation
+ * order (no contraction), the clamp to 0..255 and lrintf (VCVTN, ties to even), and the same output table. */
+static MPG_MVE_INLINE void mve_yuv_edge4(const warp_ctx_t *c, int32x4_t X, int32x4_t Y, uint32x4_t obase, void *out)
+{
+    const mpg_image_t *img = c->img;
+    const int int8_out = c->o->out_type == MPG_OUT_INT8, limited = img->yuv_matrix == MPG_YUV_BT601_LIMITED;
+    const int32x4_t x0 = vshrq_n_s32(X, 5), y0 = vshrq_n_s32(Y, 5);
+    const mve_pred16_t in = (mve_pred16_t)(vcmpgeq_n_s32(x0, 0) & vcmpltq_n_s32(x0, img->w - 1) & vcmpgeq_n_s32(y0, 0) &
+                                           vcmpltq_n_s32(y0, img->h - 1));
+    const int32_t s0 = img->stride0;
+    const int32x4_t zero = vdupq_n_s32(0), wm = vdupq_n_s32(img->w - 1), hm = vdupq_n_s32(img->h - 1);
+    const int32x4_t xa = vminq_s32(vmaxq_s32(x0, zero), wm), xb = vminq_s32(vmaxq_s32(vaddq_n_s32(x0, 1), zero), wm);
+    const int32x4_t ra = vmulq_n_s32(vminq_s32(vmaxq_s32(y0, zero), hm), s0);
+    const int32x4_t rb = vmulq_n_s32(vminq_s32(vmaxq_s32(vaddq_n_s32(y0, 1), zero), hm), s0);
+    const int32x4_t p00 = vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->p0, vreinterpretq_u32_s32(vaddq_s32(ra, xa))));
+    const int32x4_t p01 = vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->p0, vreinterpretq_u32_s32(vaddq_s32(ra, xb))));
+    const int32x4_t p10 = vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->p0, vreinterpretq_u32_s32(vaddq_s32(rb, xa))));
+    const int32x4_t p11 = vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->p0, vreinterpretq_u32_s32(vaddq_s32(rb, xb))));
+    const int32x4_t fx = vandq_s32(X, vdupq_n_s32(31)), fy = vandq_s32(Y, vdupq_n_s32(31));
+    const int32x4_t gx = vsubq_s32(vdupq_n_s32(32), fx), gy = vsubq_s32(vdupq_n_s32(32), fy);
+    const int32x4_t ta = mla_s32(vmulq_s32(p00, gx), p01, fx), tb = mla_s32(vmulq_s32(p10, gx), p11, fx);
+    const int32x4_t T = mla_s32(vmulq_s32(ta, gy), tb, fy);
+    const int32x4_t yi = vrshrq_n_s32(T, 10);
+    /* chroma: as mve_yuv_group4 (always clamped) */
+    const int32_t st = img->uv_step, sr = img->stride_uv;
+    const int32x4_t Xc = vaddq_n_s32(X, -16), Yc = vaddq_n_s32(Y, -16);
+    const int32x4_t ia = vshrq_n_s32(Xc, 6), ja = vshrq_n_s32(Yc, 6);
+    const int32x4_t fxc = vandq_s32(Xc, vdupq_n_s32(63)), wx0 = vsubq_s32(vdupq_n_s32(64), fxc);
+    const int32x4_t cwm = vdupq_n_s32((img->w + 1) / 2 - 1), chm = vdupq_n_s32((img->h + 1) / 2 - 1);
+    const int32x4_t ci0 = vmulq_n_s32(vminq_s32(vmaxq_s32(ia, zero), cwm), st);
+    const int32x4_t ci1 = vmulq_n_s32(vminq_s32(vmaxq_s32(vaddq_n_s32(ia, 1), zero), cwm), st);
+    int32x4_t jr = vmulq_n_s32(vminq_s32(vmaxq_s32(ja, zero), chm), sr);
+    uint32x4_t qa = vreinterpretq_u32_s32(vaddq_s32(ci0, jr)), qb = vreinterpretq_u32_s32(vaddq_s32(ci1, jr));
+    const int32x4_t uh0 = mla_s32(vmulq_s32(vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->u, qa)), wx0),
+                                  vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->u, qb)), fxc);
+    const int32x4_t vh0 = mla_s32(vmulq_s32(vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->v, qa)), wx0),
+                                  vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->v, qb)), fxc);
+    jr = vmulq_n_s32(vminq_s32(vmaxq_s32(vaddq_n_s32(ja, 1), zero), chm), sr);
+    qa = vreinterpretq_u32_s32(vaddq_s32(ci0, jr));
+    qb = vreinterpretq_u32_s32(vaddq_s32(ci1, jr));
+    const int32x4_t uh1 = mla_s32(vmulq_s32(vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->u, qa)), wx0),
+                                  vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->u, qb)), fxc);
+    const int32x4_t vh1 = mla_s32(vmulq_s32(vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->v, qa)), wx0),
+                                  vreinterpretq_s32_u32(vldrbq_gather_offset_u32(img->v, qb)), fxc);
+    const int32x4_t fyc = vandq_s32(Yc, vdupq_n_s32(63)), wy0 = vsubq_s32(vdupq_n_s32(64), fyc);
+    const int32x4_t ua = mla_s32(vmulq_s32(uh0, wy0), uh1, fyc), va = mla_s32(vmulq_s32(vh0, wy0), vh1, fyc);
+    /* integer interior result */
+    const int32x4_t U6 = vaddq_n_s32(vrshrq_n_s32(ua, 6), -128 * 64), V6 = vaddq_n_s32(vrshrq_n_s32(va, 6), -128 * 64);
+    int32x4_t y20, r20, g20, b20;
+    if (limited) {
+        y20 = vmulq_n_s32(vaddq_n_s32(yi, -16), 19077 * 64);
+        r20 = vmlaq_n_s32(y20, V6, 26149);
+        g20 = vmlaq_n_s32(vmlaq_n_s32(y20, U6, -6419), V6, -13320);
+        b20 = vmlaq_n_s32(y20, U6, 33050);
+    } else {
+        y20 = vshlq_n_s32(yi, 20);
+        r20 = vmlaq_n_s32(y20, V6, 22970);
+        g20 = vmlaq_n_s32(vmlaq_n_s32(y20, U6, -5638), V6, -11700);
+        b20 = vmlaq_n_s32(y20, U6, 29032);
+    }
+    const int32x4_t c255 = vdupq_n_s32(255);
+    int32x4_t ri = vminq_s32(vmaxq_s32(vrshrq_n_s32(r20, 20), zero), c255);
+    int32x4_t gi = vminq_s32(vmaxq_s32(vrshrq_n_s32(g20, 20), zero), c255);
+    int32x4_t bi = vminq_s32(vmaxq_s32(vrshrq_n_s32(b20, 20), zero), c255);
+    if (in != 0xFFFFu) {   /* edge lanes: the float border branch */
+        float32x4_t Yf = vmulq_n_f32(vcvtq_f32_s32(T), 1.0f / 1024.0f);
+        const float32x4_t c128 = vdupq_n_f32(128.0f);
+        const float32x4_t Uf = vsubq_f32(vmulq_n_f32(vcvtq_f32_s32(ua), 1.0f / 4096.0f), c128);
+        const float32x4_t Vf = vsubq_f32(vmulq_n_f32(vcvtq_f32_s32(va), 1.0f / 4096.0f), c128);
+        float32x4_t rf, gf, bf;
+        if (limited) {
+            Yf = vmulq_n_f32(vsubq_f32(Yf, vdupq_n_f32(16.0f)), 1.164383f);
+            rf = vaddq_f32(Yf, vmulq_n_f32(Vf, 1.596027f));
+            gf = vsubq_f32(vsubq_f32(Yf, vmulq_n_f32(Uf, 0.391762f)), vmulq_n_f32(Vf, 0.812968f));
+            bf = vaddq_f32(Yf, vmulq_n_f32(Uf, 2.017232f));
+        } else {
+            rf = vaddq_f32(Yf, vmulq_n_f32(Vf, 1.402f));
+            gf = vsubq_f32(vsubq_f32(Yf, vmulq_n_f32(Uf, 0.344136f)), vmulq_n_f32(Vf, 0.714136f));
+            bf = vaddq_f32(Yf, vmulq_n_f32(Uf, 1.772f));
+        }
+        const float32x4_t f0 = vdupq_n_f32(0.0f), f255 = vdupq_n_f32(255.0f);
+        ri = vpselq_s32(ri, vcvtnq_s32_f32(vminnmq_f32(vmaxnmq_f32(rf, f0), f255)), in);
+        gi = vpselq_s32(gi, vcvtnq_s32_f32(vminnmq_f32(vmaxnmq_f32(gf, f0), f255)), in);
+        bi = vpselq_s32(bi, vcvtnq_s32_f32(vminnmq_f32(vmaxnmq_f32(bf, f0), f255)), in);
+    }
+    const uint32x4_t rr = vreinterpretq_u32_s32(ri), gg = vreinterpretq_u32_s32(gi), bb = vreinterpretq_u32_s32(bi);
+    if (int8_out) {
+        int8_t *q8 = (int8_t *)out;
+        vstrbq_scatter_offset_s32(q8, obase, vldrbq_gather_offset_s32(c->lut8, rr));
+        vstrbq_scatter_offset_s32(q8, vaddq_n_u32(obase, 1u), vldrbq_gather_offset_s32(c->lut8, gg));
+        vstrbq_scatter_offset_s32(q8, vaddq_n_u32(obase, 2u), vldrbq_gather_offset_s32(c->lut8, bb));
+    } else {
+        float *qf = (float *)out;
+        vstrwq_scatter_shifted_offset_f32(qf, obase, vldrwq_gather_shifted_offset_f32(c->lutf, rr));
+        vstrwq_scatter_shifted_offset_f32(qf, vaddq_n_u32(obase, 1u), vldrwq_gather_shifted_offset_f32(c->lutf, gg));
+        vstrwq_scatter_shifted_offset_f32(qf, vaddq_n_u32(obase, 2u), vldrwq_gather_shifted_offset_f32(c->lutf, bb));
+    }
+}
+#endif
+
 /* One tensor row on the integer plane-wise YUV path, 4 pixels per step; groups that touch the frame edge fall back to
  * warp_px. xr, yr: the row's Q32.32 coordinate of column 0 plus one half. Returns the number of columns done (a multiple
  * of 4); the caller finishes the row. The 64-bit Q32.32 lane coordinates are kept as a low (uint32) and a high (int32)
@@ -522,6 +662,16 @@ static int mve_yuv_row(const warp_ctx_t *c, int v, int64_t xr, int64_t yr, float
     const uint32_t sxl = (uint32_t)((uint64_t)sx & 0xFFFFFFFFu), syl = (uint32_t)((uint64_t)sy & 0xFFFFFFFFu);
     const int32_t sxh = (int32_t)(sx >> 32), syh = (int32_t)(sy >> 32);
     const uint32x4_t vsxl = vdupq_n_u32(sxl), vsyl = vdupq_n_u32(syl);
+#if MPG_WARP_FILL
+    int sp0 = 0, sp1 = 0;
+    if (c->edge_vec) {   /* columns whose taps are all inside: 0 <= x0 <= w - 2 and 0 <= y0 <= h - 2 */
+        int a0, a1, b0, b1;
+        tap_span(xr, c->XU, c->img->w - 2, c->ow, &a0, &a1);
+        tap_span(yr, c->YU, c->img->h - 2, c->ow, &b0, &b1);
+        sp0 = a0 > b0 ? a0 : b0;
+        sp1 = a1 < b1 ? a1 : b1;
+    }
+#endif
     for (int u = 0; u < n4; u += 4) {
 #if MPG_WARP_FILL
         if (c->fill_ok) {   /* all four pixels' taps outside on one side (x0 + 1 < 0, x0 >= w, likewise y) */
@@ -541,7 +691,15 @@ static int mve_yuv_row(const warp_ctx_t *c, int v, int64_t xr, int64_t yr, float
             }
         }
 #endif
-        if (!mve_yuv_group4(c, XH, YH, OB, out)) {
+#if MPG_WARP_FILL
+        if (c->edge_vec) {   /* replicate border: the inside span without a test, the rest by the exact edge form */
+            if (u >= sp0 && u + 4 <= sp1) mve_yuv_group4(c, XH, YH, OB, out, 0);
+            else mve_yuv_edge4(c, XH, YH, OB, out);
+            WSTAT(px_vec, 4);
+            goto next;
+        }
+#endif
+        if (!mve_yuv_group4(c, XH, YH, OB, out, 1)) {
             int64_t a = xr + c->XU * u, b = yr + c->YU * u;
             for (int k = 0; k < 4; ++k, a += c->XU, b += c->YU) warp_px(c, u + k, v, a, b, pv, qv, out);
         } else {
@@ -655,9 +813,11 @@ int mpg_warp(const mpg_image_t *img, const mpg_roi_t *roi, int ow, int oh, const
     cx.lutf = lutf;
     cx.lut8 = lut8;
     cx.fill_ok = 0;
+    cx.edge_vec = 0;
     cx.fill8 = 0;
     cx.fillf = 0.0f;
 #if MPG_WARP_FILL
+    cx.edge_vec = o->border == MPG_BORDER_REPLICATE;
     if (o->border == MPG_BORDER_ZERO) {   /* the value warp_px stores for a pixel with no tap inside the frame */
         cx.fill_ok = 1;
         if (o->out_type == MPG_OUT_INT8) store(o, &cx.fill8, 0, 0.0f);

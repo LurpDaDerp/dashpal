@@ -2,6 +2,14 @@
 #ifndef MPG_INTERNAL_H
 #define MPG_INTERNAL_H
 
+/* MPG_FP_STRICT=1 (implied by MPG_WARP_FILL=1, the WE2's DPV_FAST_CROP build): no floating-point contraction (no fused
+ * multiply-add) in mpgraph, as the host twin is built (host/Makefile -ffp-contract=off), so the crop's float border
+ * pixels, the warp set-up and the landmark decode round the same on the board as in the twin that made the caches. */
+#if ((defined(MPG_FP_STRICT) && MPG_FP_STRICT) || (defined(MPG_WARP_FILL) && MPG_WARP_FILL)) && defined(__GNUC__) && \
+    !defined(__clang__)
+#pragma GCC optimize("fp-contract=off")
+#endif
+
 #include <math.h>
 #include <stdint.h>
 

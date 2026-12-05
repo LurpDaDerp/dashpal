@@ -20,7 +20,9 @@
 #                    tools/we2/l2_candidates.py plan): implies DPV_L0_PROBE=1, products dashpal_vision_l0c.elf / output_l0c.img.
 #   DPV_CROP_PROF=1  crop profile (track L, item 3): -DDPV_CROP_PROF=1 -DMPG_WARP_STATS=1, a "crp boot" line (cache and MPU
 #                    state) and two "crp" lines after each "tim" line; products tagged _cp.
-#   DPV_FAST_CROP=1  the exact letterbox fill on the Helium warp path (-DMPG_WARP_FILL=1, bit-identical output); tag _fc.
+#   DPV_FAST_CROP=1  the fast crop (-DMPG_WARP_FILL=1): the letterbox fill, and the landmark crop with no scalar pixel (inside
+#                    span on Helium without a test, exact vector edge groups), byte-identical to the host twin; mpgraph is
+#                    compiled without FP contraction (as the twin); tag _fc.
 #   DPV_FAST_FRAME=1 track L item 5: Y plane in SRAM2 and U/V in their own buffer (frame out of the arena, next capture
 #                    during the landmark Invoke), sensor at 32 fps (VTS 0x3D8, AEC max VTS - 4, no night extension), gaze on
 #                    every frame (DPV_GAZE_FULL_RATE_US 200000), tim adds age= and sk=; tag _ff.
