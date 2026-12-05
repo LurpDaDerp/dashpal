@@ -83,12 +83,72 @@ def cmd_lbw_refit(args):
                      indent=1))
 
 
+def cmd_throughput(args):
+    import time
+    from tools.gaze_eval import devpath as D
+    p = load_protocol()
+    d = A.load("lbw", [args.subject])
+    idx = np.linspace(0, len(d["subject"]) - 1, args.n).astype(int)
+    jobs, _ = D.plan_rows(d, idx)
+    out = dict(what="host device-path throughput on LBW stills (render + I420 + 3..8 feeds + float-landmark gaze stage)",
+               label="host device-path (timing of the host harness, not the board)", subject=args.subject, n=args.n, runs={})
+    for procs in args.procs:
+        t0 = time.time()
+        res = D.run_jobs(jobs, D.SHIPPED, procs=procs)
+        dt = time.time() - t0
+        feeds = int(sum(r["feeds"] for r in res))
+        out["runs"][str(procs)] = dict(procs=procs, seconds=round(dt, 2), stills_per_s_total=len(jobs) / dt,
+                                       stills_per_s_per_process=len(jobs) / dt / procs, pipeline_frames=feeds,
+                                       pipeline_frames_per_s_per_process=feeds / dt / procs,
+                                       mean_still_s_in_worker=float(np.mean([r["t_total"] for r in res])),
+                                       mean_render_s=float(np.mean([r["t_render"] for r in res])))
+        print(procs, out["runs"][str(procs)], flush=True)
+    rows = {}
+    for s in ("lbw", "mpiifacegaze"):
+        subs = p["sets"][s]["subjects"]
+        dd = {part: len(A._record_rows(s, subs[part], ("subject",), False)["subject"]) for part in ("validation", "train_fit")}
+        rows[s] = dd
+    total = sum(sum(v.values()) for v in rows.values())
+    best = max(out["runs"].values(), key=lambda r: r["stills_per_s_total"])
+    out["rows"] = rows
+    out["rows_total"] = total
+    out["projection"] = dict(procs=best["procs"], stills_per_s_total=best["stills_per_s_total"],
+                             hours_lbw_mpii_train_and_validation=total / best["stills_per_s_total"] / 3600,
+                             hours_validation_only=sum(v["validation"] for v in rows.values()) / best["stills_per_s_total"] / 3600)
+    M1.mkdir(parents=True, exist_ok=True)
+    (M1 / "throughput.json").write_text(json.dumps(out, indent=1) + "\n")
+    print(json.dumps(out["rows"]), json.dumps(out["projection"]))
+
+
+def cmd_devpath(args):
+    from tools.gaze_eval import devpath as D
+    p = load_protocol()
+    for set_name in args.set:
+        part = args.part
+        if part == "sealed":
+            raise SystemExit("devpath never runs sealed subjects; use the `sealed` command")
+        subs = args.subjects or p["sets"][set_name]["subjects"][part]
+        for sub in subs:
+            D.run_subject(set_name, sub, D.SHIPPED, procs=args.procs, overwrite=args.overwrite,
+                          log=lambda m: print(m, flush=True))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("lbw-refit")
+    t = sub.add_parser("throughput")
+    t.add_argument("--n", type=int, default=200)
+    t.add_argument("--subject", default="02")
+    t.add_argument("--procs", type=int, nargs="+", default=[1, 8])
+    dv = sub.add_parser("devpath")
+    dv.add_argument("--set", nargs="+", required=True)
+    dv.add_argument("--part", default="validation", choices=["validation", "train_fit", "train_pool"])
+    dv.add_argument("--subjects", nargs="*")
+    dv.add_argument("--procs", type=int, default=8)
+    dv.add_argument("--overwrite", action="store_true")
     args = ap.parse_args(argv)
-    {"lbw-refit": cmd_lbw_refit}[args.cmd](args)
+    {"lbw-refit": cmd_lbw_refit, "throughput": cmd_throughput, "devpath": cmd_devpath}[args.cmd](args)
 
 
 if __name__ == "__main__":

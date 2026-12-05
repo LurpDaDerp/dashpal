@@ -1,0 +1,45 @@
+{
+ "what": "host device-path throughput on LBW stills (render + I420 + 3..8 feeds + float-landmark gaze stage)",
+ "label": "host device-path (timing of the host harness, not the board)",
+ "subject": "02",
+ "n": 200,
+ "runs": {
+  "1": {
+   "procs": 1,
+   "seconds": 77.1,
+   "stills_per_s_total": 2.5938930102436104,
+   "stills_per_s_per_process": 2.5938930102436104,
+   "pipeline_frames": 600,
+   "pipeline_frames_per_s_per_process": 7.781679030730831,
+   "mean_still_s_in_worker": 0.40263520016989784,
+   "mean_render_s": 0.01701365256023564
+  },
+  "8": {
+   "procs": 8,
+   "seconds": 15.19,
+   "stills_per_s_total": 13.16645646020267,
+   "stills_per_s_per_process": 1.6458070575253338,
+   "pipeline_frames": 600,
+   "pipeline_frames_per_s_per_process": 4.937421172576002,
+   "mean_still_s_in_worker": 0.49595814769505525,
+   "mean_render_s": 0.020924016880235284
+  }
+ },
+ "rows": {
+  "lbw": {
+   "validation": 16949,
+   "train_fit": 61379
+  },
+  "mpiifacegaze": {
+   "validation": 3692,
+   "train_fit": 21572
+  }
+ },
+ "rows_total": 103592,
+ "projection": {
+  "procs": 8,
+  "stills_per_s_total": 13.16645646020267,
+  "hours_lbw_mpii_train_and_validation": 2.185520124000973,
+  "hours_validation_only": 0.43547108733786477
+ }
+}
