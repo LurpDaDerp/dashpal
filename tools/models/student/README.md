@@ -41,6 +41,22 @@ If t12 passes its gates but the measured frame misses 83.3 ms, apply these remed
 1. Turn the detector off on tracked frames (saves about 23 ms).
 2. Use K192.
 
+## Input floor of a 192 px student
+
+Setup: the float teacher fed the 192 px device crop, upsampled bilinear to 256 (`gate_eval.py --students t=up192:<teacher>`).
+Evidence: `build_models/student/gates/floor192.json`, `floor192_grey.json`.
+
+| scope  | G1 median / p95 | G2     | G3     | G4 median / p95 | G6 drop |
+|--------|-----------------|--------|--------|-----------------|--------:|
+| colour | 0.0106 / 0.030  | 0.0040 | 98.7 % | 0.20 / 0.80 deg | 1.17 %  |
+| grey   | 0.0105 / 0.033  | 0.0042 | 98.6 % | 0.22 / 0.92 deg | 1.85 %  |
+
+Every gate passes in every scope and cell. The G1 median is tight: the floor uses 0.0106 of the 0.0128 limit (R 0.0078 + 0.005),
+before any student or quantisation error.
+
+A 224 px input is the natural next candidate. It gives more input detail, and it costs less than R256 (board R256 int8 41.59 ms;
+R256 a16w8 does not fit the arena).
+
 ## Diagnosis that led to M192
 
 Source: `build_models/student/runs/r192_fm/block_diag.json`.
