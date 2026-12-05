@@ -1069,5 +1069,40 @@
    "final fast configuration once"
   ],
   "log": "docs/gaze_eval/PROTOCOL.md section 9; each scoring appends one row before its numbers are used"
- }
+ },
+ "amendments": [
+  {
+   "id": 1,
+   "doc_section": "10",
+   "ship_tiebreak": "within A8 tier, lowest mean(SJTU LOCO, LODO) among candidates meeting 6.3 on LBW and MPII val and the 0.3 guard",
+   "pitch_read": {
+    "sets": [
+     "mpiifacegaze",
+     "sjtugaze_per_camera",
+     "gaze4hri",
+     "rgbdgaze",
+     "mobilepog",
+     "loco_heldout"
+    ],
+    "min_heldout_gain": 0.5,
+    "label_below": "does not read pitch across mounts"
+   },
+   "train_sets": [
+    "sjtugaze",
+    "columbia",
+    "gaze4hri",
+    "rgbdgaze",
+    "mobilepog_float",
+    "mpiifacegaze",
+    "lbw"
+   ],
+   "hybrid_patches": "normalised virtual camera per eye, roll cancelled with geometric head rotation, homography warp, label rotated; landmark features in same frame",
+   "face_size_sweep_iod_px": [
+    45,
+    60,
+    90,
+    120
+   ]
+  }
+ ]
 }

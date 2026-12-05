@@ -213,3 +213,41 @@ appends one row here **before** its numbers are used.
 | # | Date | Commit of the scored configuration | What was scored | Sets | Evidence file | By |
 |---|---|---|---|---|---|---|
 | | | | | | | |
+
+## 10. Amendment 1 (orchestrator, after A1; committed before any model is fitted)
+
+Reason: A1 showed that no landmark model reads pitch on LBW (ridge pitch gain 0.08; a constant pitch scores better). An LBW
+figure under 6.5° can therefore be earned by a mount prior alone. The user asked for true error at every mount, so these rules
+stop a prior from winning. Where this section and sections 6-7 disagree, this section wins.
+
+**10.1 Ship-rule tie-break (amends A8).** Mount-generalisation error = the mean of the SJTUgaze LOCO aggregate and the LODO
+aggregate (section 7 definitions), host device path. Within each tier of the A8 rule (first the landmark-only arms (a)-(c); if
+none qualifies, the hybrid arm(s) (d)), among the candidates that meet the 6.3° validation test on both LBW and MPIIFaceGaze
+and pass the guard, ship the one with the lowest mount-generalisation error, not the lowest LBW figure. The guard (no worse than
+the shipped model by more than 0.3° on LOCO and on LODO separately) stays as the minimum.
+
+**10.2 Pitch must be read.** For every candidate, report pitch gain (least-squares slope of predicted on true pitch) and the
+Pearson correlation on every set with pitch variation: MPIIFaceGaze, SJTUgaze per camera, Gaze4HRI, RGBDGaze, MobilePoG; and on
+the held-out camera folds of the LOCO test (pooled over the 4 folds, rows of the held-out camera only). A candidate whose pitch
+gain on held-out cameras is below 0.5 is reported as "does not read pitch across mounts" next to its headline, whatever its LBW
+score. Every LBW figure keeps the "pitch replaced by the training mean" line beside it. The 0.5 threshold is the orchestrator's
+design choice (half the true pitch range reaches the output).
+
+**10.3 Mount generalisation is optimised, not only guarded.** Every arm trains on all the multi-view real sets together:
+SJTUgaze (all cameras), Columbia (all yaws, tune and train identities), Gaze4HRI, RGBDGaze, MobilePoG (float rows only),
+MPIIFaceGaze and LBW, training-pool subjects only; validation subjects are held out as in section 2. LOCO is reported for every
+arm (section 7 definition).
+
+**10.4 Hybrid arm (d): normalised eye patches.** The patches are extracted with the standard gaze data normalisation:
+- a virtual camera aimed at each eye centre at a fixed distance;
+- head roll cancelled using the geometric head rotation;
+- the patch warped from the device frame by the matching homography;
+- the label rotated into the virtual camera.
+
+The branch predicts gaze in the normalised frame, and the result is rotated back. The landmark features that feed arm (d) use
+the same normalised frame. The fixed distance and the virtual focal length are set once, before training, from device-scale IOD
+statistics, and recorded here. Arm (d) is first checked on float caches with patches cut at device scale, with the LOCO table,
+before any device-path work on it.
+
+**10.5 Face-size sweep (reported as sensitivity; nothing is chosen from it).** Landmark-only and patch models are evaluated on
+float caches with images resampled so that the outer-corner IOD is 45, 60, 90 and 120 px, on validation subjects.
