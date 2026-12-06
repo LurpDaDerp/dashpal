@@ -43,7 +43,7 @@ G5 = GE.G5
 DIRS = (P.DEVSEQ, P.DEVSEQ.parent / "seq_f4_rest")
 OUT = P.WT / "tools/models/gaze/results/rt3/g5_fullchan.json"
 FIELDS = ("frame", "ran", "flags", "gaze", "ray", "head_R", "lid", "eye_px", "iod_px", "face_box", "lm_box", "eye_ok", "lm", "lm_mesh")
-BOUND = dict(C=13.62, R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0, FM=8.0, FME=8.0, FMV=8.0, FMVE1=8.0, FMC=8.0, FMEAN=8.0, FMEANE1=8.0)
+BOUND = dict(C=13.62, R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0, FM=8.0, FME=8.0, FMV=8.0, FMVE1=8.0, FMC=8.0, FMEAN=8.0, FMEANE1=8.0, FMAP=8.0)
 EAR_IDX = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))   # mpg_measure.c EAR_IDX (right, left)
 E1GAZE = [False]   # --e1: any variant with E1 gaze (unit V9 + unit bins_gate, device path)
 CLOSE_FC = [None, None]                # FC: full channel with drowsy.close_on / close_off from --close-on / --close-off (a test, not the config)
@@ -288,12 +288,19 @@ def variant_stream(name, v):
         d["kind"][drop] = -1
     d["w"][cov] = VW
     d["h"][cov] = VH
-    if v in ("FM", "FME", "FMV", "FMVE1", "FMC", "FMEAN", "FMEANE1"):  # EAR as mpg_ear on the R192 mesh's own points (lm_mesh); FM*: also eye_ok (whole eye block)
+    if v in ("FM", "FME", "FMV", "FMVE1", "FMC", "FMEAN", "FMEANE1", "FMAP"):  # EAR as mpg_ear on the R192 mesh's own points (lm_mesh); FM*: also eye_ok (whole eye block)
         d["lid"][cov], d["r_drowsy"][cov] = b["lid_mesh"][cov], b["r_drowsy_mesh"][cov]
         if v != "FME":
             d["eye_ok"][cov] = b["eye_ok_mesh"][cov]
     if v in ("FMEAN", "FMEANE1"):         # EAR per eye = mean of the merged-point EAR and the lm_mesh EAR; eye_ok as FM
         lm_ = 0.5 * (b["lid"][cov] + b["lid_mesh"][cov])
+        d["lid"][cov] = lm_
+        both = np.isfinite(lm_).all(1)
+        d["r_drowsy"][cov] = np.where(both, 0.5 * (lm_[:, 0] + lm_[:, 1]), np.nan)
+    if v == "FMAP":                       # EAR per eye = g5_earmap's fitted map of (merged EAR, mesh EAR[, eye width]); eye_ok as FM
+        form, kind = os.environ["G5_EARMAP"].split(":")  # e.g. P2:cv (driver-grouped CV maps) or P2:all (the all-tune map)
+        with np.load(G5 / f"earmap_{form}.npz", allow_pickle=False) as z:
+            lm_ = z[f"{name}__{kind}"][cov]
         d["lid"][cov] = lm_
         both = np.isfinite(lm_).all(1)
         d["r_drowsy"][cov] = np.where(both, 0.5 * (lm_[:, 0] + lm_[:, 1]), np.nan)
