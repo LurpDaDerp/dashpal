@@ -2259,6 +2259,47 @@
      ]
     }
    }
+  },
+  "FMEANld13.62@hold73.5ms-short@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
   }
  },
  "doc": "G5 closure alerts on normal driving for the F4 EAR routes: every MICROSLEEP / SLEEP / eyes-closed UNRESPONSIVE on LBW (4.39 h)",
