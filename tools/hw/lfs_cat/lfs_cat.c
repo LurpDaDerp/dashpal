@@ -1,7 +1,7 @@
 /* Read-only LittleFS reader for a XIAO storage-partition dump (tools/hw/xiao_read_config.py).
  * Built on the host from the same littlefs source the firmware links (managed_components/joltwallet__littlefs,
  * src/littlefs/lfs.c), with the firmware's geometry (sdkconfig: block 4096, read / prog 128, cache 512, lookahead 128,
- * name 64). The block device is the dump in memory; prog and erase refuse, so nothing can change the dump.
+ * name 255 as the board's superblock records it). The block device is the dump in memory; prog and erase refuse, so nothing can change the dump.
  *   lfs_cat <dump.bin> ls            list the root directory
  *   lfs_cat <dump.bin> cat <path>    print one file
  */
@@ -32,7 +32,7 @@ int main(int argc, char **argv)
     struct lfs_config cfg = {
         .read = bd_read, .prog = bd_prog, .erase = bd_erase, .sync = bd_sync,
         .read_size = 128, .prog_size = 128, .block_size = 4096, .block_count = (lfs_size_t)(img_len / 4096),
-        .cache_size = 512, .lookahead_size = 128, .block_cycles = 512, .name_max = 64,
+        .cache_size = 512, .lookahead_size = 128, .block_cycles = 512, .name_max = 0,   /* 0 = LFS_NAME_MAX 255: the board's superblock records 255 */
     };
     lfs_t lfs;
     int err = lfs_mount(&lfs, &cfg);
