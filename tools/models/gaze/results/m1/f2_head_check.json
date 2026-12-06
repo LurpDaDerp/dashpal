@@ -1,0 +1,40 @@
+{
+ "what": "F2 check: the firmware's C gaze head (host twin library built with -DDPV_GAZE_CHEAD=1, head switched at run time with",
+ "label": "host device-path",
+ "lib": "/home/lurpd/.claude/jobs/6f0f0c5c/tmp/lib_gz.so",
+ "sets": {
+  "lbw": {
+   "rows": 270,
+   "chead_valid": 263,
+   "ref_valid": 263,
+   "compared": 263,
+   "valid_disagree": 0,
+   "max_diff_deg": 0.000675493585581727,
+   "median_diff_deg": 0.00017799360151146256,
+   "head0_rows_identical_to_C": 270,
+   "head0_rows": 270
+  },
+  "mpiifacegaze": {
+   "rows": 150,
+   "chead_valid": 150,
+   "ref_valid": 150,
+   "compared": 150,
+   "valid_disagree": 0,
+   "max_diff_deg": 0.0005125402182598836,
+   "median_diff_deg": 0.00014064337488609838,
+   "head0_rows_identical_to_C": 150,
+   "head0_rows": 150
+  },
+  "sjtugaze": {
+   "rows": 150,
+   "chead_valid": 150,
+   "ref_valid": 150,
+   "compared": 150,
+   "valid_disagree": 0,
+   "max_diff_deg": 0.0015979741785315932,
+   "median_diff_deg": 0.0004662946116784152,
+   "head0_rows_identical_to_C": 150,
+   "head0_rows": 150
+  }
+ }
+}

@@ -9,6 +9,13 @@ covered, and the tracker's re-detect causes (dpvh_track_stats, tracker-only buil
 
 Usage: python -m tools.gaze_eval.f1_track occlusion --lib NAME=path [--lib NAME=path ...] [--per-subject 30] [--procs 8]
 Writes tools/models/gaze/results/m1/f1_occlusion.json.
+
+gate: the shipped gaze model on the pool_k rows (non-sealed train-pool subjects, devcache subsample) through front ends given
+as cache names (pool_k = C; pool_k_f1 = tracker-only; pool_k_hhyb = H_hyb): face-found share, valid share, track drop, and the
+device-path subject-mean absolute error on each front end's own valid rows and on the rows valid under all of them (common);
+SJTUgaze also per camera. Gate (ADDENDUM_3 F1): F1 own and common error at most 0.2 deg above C, face share not below C.
+Usage: python -m tools.gaze_eval.f1_track gate [--caches pool_k pool_k_f1 pool_k_hhyb] [--sets lbw mpiifacegaze sjtugaze]
+Writes tools/models/gaze/results/m1/f1_gate.json.
 """
 from __future__ import annotations
 
@@ -153,6 +160,63 @@ def cmd_occlusion(a):
     (M1 / "f1_occlusion.json").write_text(json.dumps(out, indent=1) + "\n")
 
 
+def _gate_set(set_name, caches):
+    from tools.gaze_eval import score as S
+    p = load_protocol()
+    subs = [x for x in p["sets"][set_name]["subjects"]["train_pool"] if all(DP.cache_path(c, set_name, x).exists() for c in caches)]
+    if not subs:
+        return None
+    c = {k: DP.load_cache(k, set_name, subs) for k in caches}
+    ref = c[caches[0]]
+    for k in caches[1:]:
+        assert np.array_equal(ref["row_index"], c[k]["row_index"]) and np.array_equal(ref["subject"], c[k]["subject"]), k
+    lab, sub, cam = ref["label"].astype(np.float64), ref["subject"], ref["camera"]
+    g, v = {}, {}
+    for k in caches:
+        gk, vk = S.paths_from_cache(c[k], None, ray_policy="device")["device"]
+        g[k], v[k] = np.asarray(gk, np.float64), np.asarray(vk, bool) & np.isfinite(lab).all(1)
+    common = np.logical_and.reduce([v[k] for k in caches])
+
+    def err(k, m):
+        if not m.any():
+            return None
+        b = S.error_block(G.ang_err(g[k][m], lab[m]), sub[m])
+        return dict(subject_mean=b["subject_mean"], frame_mean=b["frame_mean"], frames=int(m.sum()))
+    out = dict(subjects=subs, rows=int(len(lab)), common_rows=int(common.sum()), fronts={})
+    for k in caches:
+        fl = c[k]["flags"].astype(int)
+        found = c[k]["face_feed"].astype(int) > 0
+        out["fronts"][k] = dict(face_share=float(((fl & 1) > 0).mean()), valid_share=float(v[k].mean()),
+                                track_drop_share=float((found & ((fl & 1) == 0)).mean()), error_own=err(k, v[k]),
+                                error_common=err(k, common))
+        if set_name == "sjtugaze":
+            out["fronts"][k]["per_camera"] = {str(cc): dict(face_share=float(((fl[cam == cc] & 1) > 0).mean()),
+                                                            error_common=err(k, common & (cam == cc)),
+                                                            error_own=err(k, v[k] & (cam == cc)))
+                                              for cc in sorted(set(cam.tolist()))}
+    if len(caches) > 1:
+        a, b = caches[0], caches[1]
+        diff = np.zeros(len(lab), bool)
+        for key in ("gaze",):
+            ga, gb = c[a][key], c[b][key]
+            diff |= ~np.all((ga == gb) | (np.isnan(ga) & np.isnan(gb)), 1)
+        out[f"rows_differing_{b}_vs_{a}"] = int(diff.sum())
+    return out
+
+
+def cmd_gate(a):
+    out = dict(what="F1 host gate (tools/gaze_eval/f1_track.py gate)", label="host device-path", caches=a.caches, sets={})
+    for set_name in a.sets:
+        r = _gate_set(set_name, a.caches)
+        if r is None:
+            continue
+        out["sets"][set_name] = r
+        line = {k: (round(f["face_share"], 4), round((f["error_own"] or {}).get("subject_mean", np.nan), 3),
+                    round((f["error_common"] or {}).get("subject_mean", np.nan), 3)) for k, f in r["fronts"].items()}
+        print(set_name, len(r["subjects"]), "subjects", r["rows"], "rows", json.dumps(line), flush=True)
+    (M1 / a.out).write_text(json.dumps(out, indent=1) + "\n")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -160,8 +224,12 @@ def main(argv=None):
     o.add_argument("--lib", action="append", required=True)
     o.add_argument("--per-subject", type=int, default=30)
     o.add_argument("--procs", type=int, default=8)
+    gt = sub.add_parser("gate")
+    gt.add_argument("--caches", nargs="+", default=["pool_k", "pool_k_f1", "pool_k_hhyb"])
+    gt.add_argument("--sets", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze"])
+    gt.add_argument("--out", default="f1_gate.json")
     a = ap.parse_args(argv)
-    {"occlusion": cmd_occlusion}[a.cmd](a)
+    {"occlusion": cmd_occlusion, "gate": cmd_gate}[a.cmd](a)
 
 
 if __name__ == "__main__":
