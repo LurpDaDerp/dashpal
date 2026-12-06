@@ -18,7 +18,8 @@ chosen clip classes (default Look_Down and the held-out Drive_Safe clip). Never 
 Per stream frame (NaN / 0 where not run): the FRAME fields, the merged landmarks (lm: after the eye-net merge in F4 mode) and, in
 F4 mode, the mesh's own landmarks before the merge (lm_mesh, dpvh_eye_last) and the eye-net ok flags.
 Variant: --variant c (the shipped build) or f4 (R192 parts a / b / h + E64m, early release; --eye-net to choose the eye net).
-Writes build_models/gaze/devseq/<variant>/<stream>.npz.
+Writes build_models/gaze/devseq/<variant>/<stream>.npz: rows = the planned frames only ('frame' = stream frame index),
+merged from per-sequence shards in <stream>_shards/ (a rerun resumes: existing shards are kept).
 
   .venv-models/bin/python -B -m tools.gaze_eval.devseq --variant f4 --streams lbw_tune,d100_tune_Day_Cam1 [--procs 8]
   ... --limit-seq 1 --limit-frames 40     (smoke test)
@@ -159,9 +160,72 @@ def _sequence(job):
     return job["stream"], job["frames"], out
 
 
+def _shard_job(job):
+    """Run one sequence and write its shard atomically (resume: a shard that exists is complete); return only a summary."""
+    out_path = Path(job["shard"])
+    _, frames, o = _sequence(job)
+    tmp = out_path.with_name(out_path.stem + ".tmp.npz")
+    np.savez(tmp, frames=np.asarray(frames, np.int64), sid=np.int64(job["sid"]), seconds=np.float64(o.pop("seconds")), **o)
+    os.replace(tmp, out_path)
+    return job["sid"], len(frames), int(o["ran"].sum())
+
+
+def shard_ok(q):
+    """A shard counts as done only if it loads, every field has one row per planned frame, its frames equal the plan's and its
+    sequence id (stored, or the s<sid> file name for shards written before the id was stored) is the planned one."""
+    path = Path(q["shard"])
+    if not path.exists() or path.stem != f"s{q['sid']}":
+        return False
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            if "sid" in z.files and int(z["sid"]) != int(q["sid"]):
+                return False
+            if z["frames"].tolist() != list(q["frames"]):
+                return False
+            return all(k in z.files and len(z[k]) == len(q["frames"]) for k in FIELDS)
+    except Exception:          # unreadable / truncated file: run the sequence again
+        return False
+
+
+def merge(name, od, seqs, n_all, info):
+    """Compact result of one stream: rows = the planned frames only (frame = stream frame index), filled shard by shard.
+    Refuses (SystemExit) unless every planned sequence has a valid shard: never assemble from a partial set."""
+    good = [q for q in seqs if shard_ok(q)]
+    print(json.dumps(dict(stream=name, shards_planned=len(seqs), shards_present=len(good))), flush=True)
+    if len(good) != len(seqs):
+        missing = sorted(int(q["sid"]) for q in seqs if not shard_ok(q))
+        raise SystemExit(f"{name}: {len(seqs) - len(good)} of {len(seqs)} planned shards missing or invalid (sid {missing[:20]}): not merged")
+    frames = np.concatenate([np.asarray(q["frames"], np.int64) for q in seqs]) if seqs else np.zeros(0, np.int64)
+    order = np.argsort(frames, kind="stable")
+    frames = frames[order]
+    assert len(np.unique(frames)) == len(frames), f"{name}: a stream frame is in two sequences"
+    pos = {int(f): i for i, f in enumerate(frames)}
+    res = {k: np.full((len(frames),) + shp, fill, dt) for k, (shp, dt, fill) in FIELDS.items()}
+    secs = 0.0
+    for q in seqs:
+        with np.load(q["shard"], allow_pickle=False) as z:
+            fr = z["frames"]
+            assert fr.tolist() == list(q["frames"]), f"{q['shard']}: frames differ from the plan"
+            idx = np.fromiter((pos[int(f)] for f in fr), np.int64, len(fr))
+            for k in FIELDS:
+                res[k][idx] = z[k]
+            secs += float(z["seconds"])
+    info = dict(info, frames_planned=int(len(frames)), frames_run=int(res["ran"].sum()), n_all=int(n_all), worker_seconds=round(secs, 1),
+                face_share=float((res["flags"][res["ran"] == 1] & 1).astype(bool).mean()) if res["ran"].any() else None)
+    final = od / f"{name}{'_test' if info.get('test') else ''}.npz"
+    tmp = final.with_name(final.stem + ".tmp.npz")
+    np.savez_compressed(tmp, meta=json.dumps(info), frame=frames, **res)
+    os.replace(tmp, final)  # atomic: a crash never leaves a half-written result under the final name
+    return info
+
+
 def run(streams, var, procs=8, classes=("Look_Down", "Drive_Safe_heldout"), limit_seq=0, limit_frames=0):
+    """Each sequence is written to its own shard (<variant>/<stream>[_test]_shards/s<sid>.npz) by the worker that ran it; a rerun
+    skips shards that exist (resume after a crash). The parent never holds full-stream arrays; merge() then writes the compact
+    stream file (planned frames only, 'frame' = stream frame index)."""
     od = OUT / var["name"]
     od.mkdir(parents=True, exist_ok=True)
+    test = bool(limit_seq or limit_frames)
     for name in streams:
         seqs = plan(name, classes)
         if limit_seq:
@@ -171,32 +235,36 @@ def run(streams, var, procs=8, classes=("Look_Down", "Drive_Safe_heldout"), limi
                 for key in ("frames", "src", "t"):
                     q[key] = q[key][:limit_frames]
                 q["resets"] = [x for x in q["resets"] if x < limit_frames]
+        sd = od / f"{name}{'_test' if test else ''}_shards"
+        sd.mkdir(exist_ok=True)
+        tag = json.dumps(dict(classes=list(classes), limit_seq=limit_seq, limit_frames=limit_frames, variant=var), sort_keys=True)
+        tag_p = sd / "plan.json"
+        if tag_p.exists() and tag_p.read_text() != tag:
+            raise SystemExit(f"{sd}: shards were made with another plan; move them away first")
+        tag_p.write_text(tag)
+        for q in seqs:
+            q["shard"] = str(sd / f"s{q['sid']}.npz")
+        todo = [q for q in seqs if not shard_ok(q)]
+        todo.sort(key=lambda q: -len(q["frames"]))           # longest first: shorter tail at the end of the pool
         with np.load(STREAMS / f"{name}.npz", allow_pickle=False) as st:
             n_all = len(st["t"])
-        res = {k: np.full((n_all,) + shp, fill, dt) for k, (shp, dt, fill) in FIELDS.items()}
         t0 = time.time()
-
-        def put(item):  # fill each sequence's result as it arrives; never hold all of them at once
-            _, frames, o = item
-            for k in FIELDS:
-                res[k][frames] = o[k]
-
-        if procs <= 1:
-            DP._init(var)
-            for q in seqs:
-                put(_sequence(q))
-        else:
-            with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=DP._init, initargs=(var,)) as ex:
-                for item in ex.map(_sequence, seqs, chunksize=1):
-                    put(item)
-        info = dict(stream=name, variant=var, sequences=len(seqs), frames_run=int(res["ran"].sum()), seconds=round(time.time() - t0, 1),
-                    face_share=float((res["flags"][res["ran"] == 1] & 1).astype(bool).mean()) if res["ran"].any() else None,
-                    classes=list(classes), label="host device-path, sequence mode", doc=__doc__.split("\n")[0])
-        final = od / f"{name}{'_test' if (limit_seq or limit_frames) else ''}.npz"
-        tmp = final.with_name(final.stem + ".tmp.npz")
-        np.savez_compressed(tmp, meta=json.dumps(info), **res)
-        os.replace(tmp, final)  # atomic: a crash never leaves a half-written result under the final name
-        del res
+        done = 0
+        if todo:
+            if procs <= 1:
+                DP._init(var)
+                for q in todo:
+                    _shard_job(q)
+                    done += 1
+            else:
+                with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=DP._init, initargs=(var,)) as ex:
+                    for sid, n, nr in ex.map(_shard_job, todo, chunksize=1):
+                        done += 1
+                        print(json.dumps(dict(stream=name, sid=sid, frames=n, ran=nr, done=done, of=len(todo),
+                                              t=round(time.time() - t0, 1))), flush=True)
+        info = dict(stream=name, variant=var, sequences=len(seqs), shards_run_now=len(todo), seconds=round(time.time() - t0, 1),
+                    classes=list(classes), test=test, label="host device-path, sequence mode", doc=__doc__.split("\n")[0])
+        info = merge(name, od, seqs, n_all, info)
         print(json.dumps({k: v for k, v in info.items() if k != "variant"}), flush=True)
 
 
