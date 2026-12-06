@@ -254,11 +254,19 @@
 #define DPV_GAZE_CHEAD DPV_GAZE_RIDGE  /* 1: the C gaze head (dpv_gz_head, weights dpv_gaze_ridge_w.h) is compiled in beside the
                                         * graphs; gaze_runner_t.head picks one at run time (console 'x gz 0|1', F2) */
 #endif
+#ifndef DPV_GAZE_EYE
+#define DPV_GAZE_EYE 0                 /* 1: Track G's per-eye binned head (dpv_gze.h features, dpv_gz_eye_fuse_bins, weights
+                                        * dpv_gaze_eye_w.h from tools/we2/ridge_weights.py --eye) is compiled in as head 2
+                                        * (console 'x gz 2'); its head frame is the rigid mesh fit (relief DPV_FIT_RELIEF, 0.9) */
+#endif
 #ifndef DPV_GAZE_HEAD_BOOT
 #define DPV_GAZE_HEAD_BOOT DPV_GAZE_RIDGE   /* head at boot: 0 = graphs A and B, 1 = the C head (needs DPV_GAZE_CHEAD) */
 #endif
-#if DPV_GAZE_HEAD_BOOT && !DPV_GAZE_CHEAD
+#if DPV_GAZE_HEAD_BOOT == 1 && !DPV_GAZE_CHEAD
 #error "DPV_GAZE_HEAD_BOOT 1 needs DPV_GAZE_CHEAD 1"
+#endif
+#if DPV_GAZE_HEAD_BOOT == 2 && !DPV_GAZE_EYE
+#error "DPV_GAZE_HEAD_BOOT 2 needs DPV_GAZE_EYE 1"
 #endif
 #ifndef DPV_TRACK_ASSOC_IOU
 #define DPV_TRACK_ASSOC_IOU 0.5f   /* MediaPipe's association (mpg_track_opts_t.assoc_iou): a detection overlapping the
@@ -274,6 +282,9 @@
 #ifndef DPV_GAZE_RATE_BOOT
 #define DPV_GAZE_RATE_BOOT 0   /* gaze rate at boot: 0 = AUTO (the no-gain guard may try half rate), 1 = every face frame;
                                 * console 'x gzr 0|1' */
+#endif
+#if !defined(DPV_FIT_RELIEF) && DPV_GAZE_EYE
+#define DPV_FIT_RELIEF 0.9f   /* the eye head's head frame (Track G: the rigid fit at relief 0.9) */
 #endif
 #ifndef DPV_FIT_RELIEF
 #define DPV_FIT_RELIEF 1.0f   /* rigid mesh fit's relief scale (mpg_mesh_fit_relief; Track G: 0.9); console 'x relief <permille>' */
@@ -333,6 +344,13 @@
 #endif
 #if DPV_SENSOR_VTS && (DPV_SENSOR_VTS < 984 || DPV_SENSOR_VTS > 1968 || DPV_SENSOR_AEC < 4 || DPV_SENSOR_AEC + 4 > DPV_SENSOR_VTS)
 #error "DPV_SENSOR_VTS 984..1968, DPV_SENSOR_AEC 4..VTS-4"
+#endif
+#ifndef DPV_SENSOR_NIGHT
+#define DPV_SENSOR_NIGHT (-1)   /* with DPV_SENSOR_VTS: -1 = 0x3A00 bit 2 (AEC night-mode frame extension) left as the boot table
+                                 * sets it (what production does today: nothing writes 0x3A00), 0 = off, 1 = on (as 'cam night') */
+#endif
+#if DPV_SENSOR_NIGHT >= 0 && !DPV_SENSOR_VTS
+#error "DPV_SENSOR_NIGHT needs DPV_SENSOR_VTS"
 #endif
 #ifndef DPV_SENSOR_32FPS
 #define DPV_SENSOR_32FPS 0   /* 1: VTS 0x03D8 (31.2 ms frames), AEC maximum exposure VTS - 4 lines, night-mode extension off */

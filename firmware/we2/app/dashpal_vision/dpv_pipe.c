@@ -745,7 +745,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                         if (mpg_measure(p->lm, vw, vh, mat, &lv, &p->mopts, &p->meas) == MPG_OK) {
                             gaze_result_t gr;
                             face = 1;
-                            if (p->fit_every && !(p->meas.flags & MPG_M_RESID)) {   /* compute_resid 1, timed */
+                            if (p->fit_every && (!(p->meas.flags & MPG_M_RESID) || p->eye)) {   /* F4: on the mesh's own points */   /* compute_resid 1, timed */
                                 const uint32_t tf = now(p);
                                 float tv[3];
                                 if (mpg_mesh_fit_relief(p->eye ? p->lm_mesh : p->lm, vw, vh, &lv, p->mopts.fit_relief, p->meas.R_fit, tv,
@@ -768,7 +768,13 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             dpv_sd_add(DPV_SD_MEAS, out->eye_px, sizeof(out->eye_px));
 #endif
                             if (p->gaze && !(DPV_AIM_LEAN && view)) {   /* DPV_AIM_LEAN: no gaze while aiming */
-                                const int grc = gaze_runner_run(p->gaze, p->lm, vw, vh, &p->meas, &gr);
+                                int grc;
+                                p->gaze->lm_me = p->eye ? p->lm_mesh : NULL;   /* eye head: R192's own points, ray, size */
+                                p->gaze->K[0] = lv.fx;
+                                p->gaze->K[1] = lv.fy;
+                                p->gaze->K[2] = lv.cx;
+                                p->gaze->K[3] = lv.cy;
+                                grc = gaze_runner_run(p->gaze, p->lm, vw, vh, &p->meas, &gr);
                                 p->last_gaze = gr;
 #if DPV_STAGE_DBG
                                 if (gr.ran) dpv_sd_add(DPV_SD_GAZE, gr.gaze_cam, sizeof(gr.gaze_cam));

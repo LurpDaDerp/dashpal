@@ -96,7 +96,9 @@ typedef struct {
     uint8_t present;           /* HELLO capability bit 0; set by gaze_runner_init and gaze_runner_set_head */
     uint8_t head_rfit;         /* C head only: 1 = H from the rigid mesh fit's R_fit (MPG_M_RESID) instead of head_R
                                 * (console 'x hr 0|1'; the shipped V9 weights were fitted on head_R) */
-    uint8_t head_sel;          /* 0 = graphs A and B, 1 = the C head (DPV_GAZE_CHEAD builds; gaze_runner_set_head) */
+    uint8_t head_sel;          /* 0 = graphs A and B, 1 = the C head (DPV_GAZE_CHEAD builds), 2 = Track G's per-eye binned
+                                * head (DPV_GAZE_EYE builds: dpv_gze.h features, dpv_gz_eye_fuse_bins, g = R_fit e');
+                                * gaze_runner_set_head */
     uint8_t graphs_ok;         /* the graphs passed the I/O check (gaze_runner_init) */
     /* resolved I/O (indices into the dpv_net_t arrays) */
     int a_in, a_out, b_tok, b_R, b_out;
@@ -119,6 +121,10 @@ typedef struct {
     float feat[DPV_GZ_TOKENS * DPV_GZ_FEATS];
     float head[DPV_GZ_HEAD_N * 2], eye[DPV_GZ_EYE_N * 4];
     float a6[6], R[9], e3[3], e[3], g_ray[3];
+    /* eye head (head_sel 2, DPV_GAZE_EYE): set by the pipeline before gaze_runner_run */
+    const float *lm_me;        /* the landmark model's own points before the eye network's substitution (F4), else NULL */
+    float K[4];                /* lens fx, fy, cx, cy of the frame the landmarks are in */
+    float gze_x[2][2 * 73 + 1], gze_vis[2], gze_ray[3];   /* last eye-head inputs (host tests) */
 } gaze_runner_t;
 
 /* Checks the two graphs' I/O against the manifest's shapes (int16; 80 -> 6 values; 248 + 9 -> 3 values) and resets the rate
@@ -129,6 +135,8 @@ int gaze_runner_init(gaze_runner_t *g);
 const char *gaze_runner_head_name(void);
 /* The C head's name ("<kind> <arm> (weights <sha>)"), or "none" without DPV_GAZE_CHEAD. */
 const char *gaze_runner_chead_name(void);
+/* Track G's eye head's name ("eye <line> (weights <sha>)"), or "none" without DPV_GAZE_EYE. */
+const char *gaze_runner_eye_name(void);
 /* Run-time head (F2): 0 = graphs A and B, 1 = the C head. Returns 0 if taken (present updated), -1 if this build cannot
  * (no C head compiled in). Resets nothing else; the rate state keeps its measurements. */
 int gaze_runner_set_head(gaze_runner_t *g, int head);

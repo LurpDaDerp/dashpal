@@ -1303,17 +1303,22 @@ int app_main(void)
 #error "DPV_SENSOR_VTS or DPV_SENSOR_32FPS, not both"
 #endif
 #if DPV_SENSOR_VTS
-    else {   /* frame length and AEC maximum exposure as the console's 'cam vts' / 'cam aec' (night bit untouched) */
+    else {   /* frame length and AEC maximum exposure as the console's 'cam vts' / 'cam aec'; night bit per DPV_SENSOR_NIGHT */
         static const uint16_t r16[3] = {0x380E, 0x3A02, 0x3A14};
         static const uint16_t v16[3] = {DPV_SENSOR_VTS, DPV_SENSOR_AEC * 16u, DPV_SENSOR_AEC * 16u};
-        uint8_t hi = 0, lo = 0;
+        uint8_t hi = 0, lo = 0, a00 = 0;
         int i, ok = 1;
         for (i = 0; i < 3; ++i) {
             ok &= dpv_cam_reg_write(r16[i], (uint8_t)(v16[i] >> 8)) == 0 && dpv_cam_reg_write((uint16_t)(r16[i] + 1u), (uint8_t)v16[i]) == 0;
             ok &= dpv_cam_reg_read(r16[i], &hi) == 0 && dpv_cam_reg_read((uint16_t)(r16[i] + 1u), &lo) == 0 &&
                   (uint16_t)((hi << 8) | lo) == v16[i];
         }
-        xprintf("sensor vts=%u aec=%u ok=%d\r\n", (unsigned)DPV_SENSOR_VTS, (unsigned)DPV_SENSOR_AEC, ok);
+        ok &= dpv_cam_reg_read(0x3A00, &a00) == 0;
+#if DPV_SENSOR_NIGHT >= 0
+        a00 = (uint8_t)(DPV_SENSOR_NIGHT ? (a00 | 0x04u) : (a00 & ~0x04u));
+        ok &= dpv_cam_reg_write(0x3A00, a00) == 0 && dpv_cam_reg_read(0x3A00, &hi) == 0 && hi == a00;
+#endif
+        xprintf("sensor vts=%u aec=%u night=%d ok=%d\r\n", (unsigned)DPV_SENSOR_VTS, (unsigned)DPV_SENSOR_AEC, (a00 >> 2) & 1, ok);
     }
 #endif
 #if DPV_SENSOR_32FPS

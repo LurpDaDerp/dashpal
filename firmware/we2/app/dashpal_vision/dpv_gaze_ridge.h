@@ -55,7 +55,7 @@ int dpv_gz_head(const dpv_gz_head_t *m, const float feat[DPV_GZR_NFEAT], const f
  * DPV_GZH_MAX_IN), dims[n_layers] outputs (at most DPV_GZH_MAX_OUT) written to out, ReLU between layers, the same summation
  * order. 1 on success, 0 on bad dims or a non-finite input. */
 #define DPV_GZH_MAX_IN 512
-#define DPV_GZH_MAX_OUT 8
+#define DPV_GZH_MAX_OUT 32   /* binned eye heads: 3 + 28 pitch bins */
 int dpv_gz_mlp(const dpv_gz_head_t *m, const float *x, float *out);
 
 /* Per-eye shared head (Track G's shape, e.g. a 3,523-parameter MLP on the eye network's points; float weights 14 KB): the
@@ -66,6 +66,15 @@ int dpv_gz_mlp(const dpv_gz_head_t *m, const float *x, float *out);
  * usable. */
 int dpv_gz_eye_fuse(const dpv_gz_head_t *m, const float *x_r, const float *x_l, float vis_r, float vis_l, int mirror_left,
                     const float R[9], float g[3]);
+
+/* Per-eye binned head (Track G, tools/gaze_eval/arms/rt3_chead.reference): per eye o = net(x) (with net_me: a size gate,
+ * o = a net(x[0:N]) + (1 - a) net_me(x[N:2N]), a = 1 / (1 + exp(-(gk x[2N] + gb))), N = net->dims[0]); output 3 + nb values
+ * (direction, nb pitch-bin logits); left eye o[0] = -o[0]; e = norm(sum vis^2 o[0:3] / |o[0:3]|), yaw = atan2(e0, -e2);
+ * lp = sum (vis^2 / sum vis^2) log_softmax(o[3:]); pitch = sum exp(lp) centers (deg, no renormalisation);
+ * g = R (cos p sin y, -sin p, -cos p cos y) with R the head rotation in the output frame (R_fit, camera). An eye with vis <= 0
+ * or a failed net is left out. 1 on success (g set), else 0. */
+int dpv_gz_eye_fuse_bins(const dpv_gz_head_t *net, const dpv_gz_head_t *net_me, float gk, float gb, const float *centers, int nb,
+                         const float *x_r, const float *x_l, float vis_r, float vis_l, const float R[9], float g[3]);
 
 #ifdef __cplusplus
 }

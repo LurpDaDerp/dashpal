@@ -17,6 +17,8 @@
 #include "dpv_pipe.h"
 #include "dpv_gaze.h"
 #include "dpv_f4.h"
+#include "dpv_gaze_ridge.h"
+#include "dpv_gze.h"
 #include "dpv_sha256.h"
 #include "gaze_runner.h"
 
@@ -284,6 +286,45 @@ uint32_t dpvh_eye_warp(const uint8_t *y, int stride, int w, int h, int bx, int b
 uint32_t dpvh_eye_warp(const uint8_t *y, int stride, int w, int h, int bx, int by, int bw, int bh, const double *M, uint8_t *out)
 {
     return dpv_eye_warp(y, stride, w, h, bx, by, bw, bh, M, out);
+}
+
+/* Track G's eye head pieces (dpv_gze.h, dpv_gaze_ridge.h) for the parity tests against rt3_feats / rt3_chead. */
+int dpvh_gze_features(const float *lm, int w, int h, const float *K, const float *ray, const float *R, float *x, float *vis);
+int dpvh_gze_features(const float *lm, int w, int h, const float *K, const float *ray, const float *R, float *x, float *vis)
+{
+    return dpv_gze_features(lm, w, h, K, ray, R, (float(*)[DPV_GZE_NF])x, vis);
+}
+int dpvh_gze_ray(const float *lm, int w, int h, const float *K, float *ray);
+int dpvh_gze_ray(const float *lm, int w, int h, const float *K, float *ray)
+{
+    return dpv_gze_ray(lm, w, h, K, ray);
+}
+/* dims: n_layers + 1 values; W, b (and Wm, bm with a gate, else NULL): n_layers pointers each. */
+int dpvh_eye_bins(int n_layers, const int *dims, const float *const *W, const float *const *b, const float *const *Wm,
+                  const float *const *bm, float gk, float gb, const float *centers, int nb, const float *x_r, const float *x_l,
+                  float vis_r, float vis_l, const float *R, float *g);
+int dpvh_eye_bins(int n_layers, const int *dims, const float *const *W, const float *const *b, const float *const *Wm,
+                  const float *const *bm, float gk, float gb, const float *centers, int nb, const float *x_r, const float *x_l,
+                  float vis_r, float vis_l, const float *R, float *g)
+{
+    dpv_gz_head_t net, me;
+    int l;
+    if (n_layers < 1 || n_layers > DPV_GZH_MAX_LAYERS) return 0;
+    memset(&net, 0, sizeof(net));
+    net.n_layers = n_layers;
+    net.out_mode = 1;
+    for (l = 0; l <= n_layers; ++l) net.dims[l] = dims[l];
+    for (l = 0; l < n_layers; ++l) {
+        net.W[l] = W[l];
+        net.b[l] = b[l];
+    }
+    me = net;
+    if (Wm)
+        for (l = 0; l < n_layers; ++l) {
+            me.W[l] = Wm[l];
+            me.b[l] = bm[l];
+        }
+    return dpv_gz_eye_fuse_bins(&net, Wm ? &me : NULL, gk, gb, centers, nb, x_r, x_l, vis_r, vis_l, R, g);
 }
 
 uint32_t dpvh_check_nets(void);

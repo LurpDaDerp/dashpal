@@ -67,6 +67,64 @@ int dpv_gz_mlp(const dpv_gz_head_t *m, const float *x, float *out)
     return 1;
 }
 
+int dpv_gz_eye_fuse_bins(const dpv_gz_head_t *net, const dpv_gz_head_t *net_me, float gk, float gb, const float *centers, int nb,
+                         const float *x_r, const float *x_l, float vis_r, float vis_l, const float R[9], float g[3])
+{
+    float o[2][DPV_GZH_MAX_OUT], lp[DPV_GZH_MAX_OUT], w[2] = {0.0f, 0.0f}, e[3] = {0.0f, 0.0f, 0.0f}, wsum = 0.0f, pitch = 0.0f;
+    float yaw, n, cp, sp, cy, sy;
+    int s, i;
+    const int N = net->dims[0];
+    if (nb < 1 || 3 + nb > DPV_GZH_MAX_OUT || net->dims[net->n_layers] != 3 + nb) return 0;
+    if (net_me && (net_me->dims[0] != N || net_me->dims[net_me->n_layers] != 3 + nb)) return 0;
+    for (s = 0; s < 2; s++) {
+        const float vis = s ? vis_l : vis_r, *x = s ? x_l : x_r;
+        if (!(vis > 0.0f) || !dpv_gz_mlp(net, x, o[s])) continue;
+        if (net_me) {   /* size gate: o = a net(x[0:N]) + (1 - a) net_me(x[N:2N]), a = sigmoid(gk x[2N] + gb) */
+            float om[DPV_GZH_MAX_OUT], a;
+            if (!isfinite(x[2 * N]) || !dpv_gz_mlp(net_me, x + N, om)) continue;
+            a = 1.0f / (1.0f + expf(-(gk * x[2 * N] + gb)));
+            for (i = 0; i < 3 + nb; i++) o[s][i] = a * o[s][i] + (1.0f - a) * om[i];
+        }
+        if (s) o[s][0] = -o[s][0];   /* left eye: features mirrored by the caller, direction mirrored back */
+        n = sqrtf(o[s][0] * o[s][0] + o[s][1] * o[s][1] + o[s][2] * o[s][2]);
+        if (!(n >= 1e-6f)) continue;
+        w[s] = vis * vis;
+        for (i = 0; i < 3; i++) e[i] += w[s] * o[s][i] / n;
+        wsum += w[s];
+    }
+    if (!(wsum > 0.0f)) return 0;
+    n = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+    if (!(n >= 1e-6f)) return 0;
+    yaw = atan2f(e[0] / n, -e[2] / n);
+    for (i = 0; i < nb; i++) lp[i] = 0.0f;
+    for (s = 0; s < 2; s++) {   /* lp = sum_s (w_s / sum w) log_softmax(o_s[3:]) */
+        const float *z = o[s] + 3;
+        float mx, se = 0.0f, ls;
+        if (!(w[s] > 0.0f)) continue;
+        mx = z[0];
+        for (i = 1; i < nb; i++) mx = z[i] > mx ? z[i] : mx;
+        for (i = 0; i < nb; i++) se += expf(z[i] - mx);
+        ls = logf(se);
+        for (i = 0; i < nb; i++) lp[i] += (w[s] / wsum) * (z[i] - mx - ls);
+    }
+    for (i = 0; i < nb; i++) pitch += expf(lp[i]) * centers[i];   /* no renormalisation */
+    pitch *= 0.017453292f;
+    cp = cosf(pitch);
+    sp = sinf(pitch);
+    cy = cosf(yaw);
+    sy = sinf(yaw);
+    {
+        const float ee[3] = {cp * sy, -sp, -cp * cy};
+        float r[3];
+        for (i = 0; i < 3; i++) {
+            r[i] = R[3 * i] * ee[0] + R[3 * i + 1] * ee[1] + R[3 * i + 2] * ee[2];
+            if (!isfinite(r[i])) return 0;
+        }
+        for (i = 0; i < 3; i++) g[i] = r[i];
+    }
+    return 1;
+}
+
 int dpv_gz_eye_fuse(const dpv_gz_head_t *m, const float *x_r, const float *x_l, float vis_r, float vis_l, int mirror_left,
                     const float R[9], float g[3])
 {

@@ -48,6 +48,7 @@ SECTIONS
     {
        *(.text*)
        KEEP(*freertos*/tasks.o(.rodata*)) /* FreeRTOS Debug Config */
+       *dpv_gze_w.o(.rodata .rodata.*)   /* Track G's eye-head weights (dpv_gze_w.c): ITCM, DTCM has no room */
        . = ALIGN(4);
        KEEP(*(.init))
 
