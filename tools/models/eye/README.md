@@ -56,3 +56,21 @@ The 16-bit head costs 0.01-0.06 ms (Vela) over all-int8.
 - Himax's iris model in their tflm_fd_fm example (`build_models_probe/himax_fd_fm_download/2_il_0x32A000.tflite`, 788,688 B,
   sha256 `cc358a51e3dd14a3e6523c531a06023cde574d1da289d59f28b9fc76a2172901`, already compiled by Vela) is the same size,
   so it is very likely the same network.
+
+## Board probe (L0 probe with the eye candidates)
+
+The probe times the six int8 and i8h16 candidates of E64s, E64m and E64l, in three parts each, in the placements flash,
+sram and allsram, as the probe did for the R192 students.
+
+The image is built from a pristine export of the commit (`git archive HEAD`) against a private copy of the SDK, so the
+uncommitted firmware work in the worktree and the shared SDK object folder stay out of it:
+
+    DPV_SDK_DIR=<sdk copy> DPV_L0_CAND=1 DPV_OUT_TAG=_l0eye \
+      DPV_L0_CAND_HDR=build_models/eye/dpv_l0_cand_eye.h DPV_L0_CAND_PLAN=build_models/eye/flash_plan_eye.json \
+      bash <export>/firmware/we2/tools/build.sh
+
+Build notes:
+
+- The SDK copy has no `.git` folder, so build.sh compares a file listing. It then reports that the image tool's own files
+  in the copy got new timestamps, and exits 1 after the image is written. Sizes do not change.
+- The parts go at 0x600000-0x79FFFF (`flash_plan_eye.json`, 64 KiB aligned). Nothing is written below 0x600000.
