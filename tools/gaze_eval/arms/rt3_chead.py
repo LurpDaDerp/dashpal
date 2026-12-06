@@ -14,6 +14,11 @@ Arithmetic the firmware must run (the numpy reference below, float32):
 Check: numpy reference vs the torch model on every row (max angle difference). Writes results/rt3/chead_<line>.json.
 
     .venv/bin/python -B -m tools.gaze_eval.arms.rt3_chead <line> [--exclude set:subject,...]   (npz / json tag <line>_x<subjects>)
+        [--name <tag>]        npz / json written as chead_<tag> instead
+        [--store <pt>]        also the angle between this export (numpy reference) and the store's '<line>|all' model (g5 layout,
+                              e.g. g5_models_r192.pt) on the same rows: per set, median / p99
+The json records the training device: the CPU and the GPU draw different minibatch sequences from the same seed (CPU vs CUDA
+torch.Generator), so a CPU fit and a GPU fit of the same recipe are different nets (about 1 deg median apart for bins_both).
 """
 from __future__ import annotations
 
@@ -83,6 +88,8 @@ def main():
     line = sys.argv[1]
     excl = [x.split(":") for x in sys.argv[sys.argv.index("--exclude") + 1].split(",")] if "--exclude" in sys.argv else []
     tag = line + ("_x" + "_".join(u for _, u in excl) if excl else "")
+    if "--name" in sys.argv:
+        tag = sys.argv[sys.argv.index("--name") + 1]
     torch.manual_seed(G1.SEED)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     p, t, n, nd, Xe, Xb = GL.setup("r192")
@@ -137,6 +144,22 @@ def main():
                numpy_vs_torch_deg=dict(max=float(np.nanmax(ang)), p99=float(np.nanpercentile(ang, 99)), median=float(np.nanmedian(ang))),
                label="host float (ship fit); check on host device-path / host float rows")
     res["excluded_subjects"] = [":".join(x) for x in excl]
+    res["train_device"] = dev + (f" ({torch.cuda.get_device_name(0)})" if dev == "cuda" else "")
+    if "--store" in sys.argv:
+        sp = sys.argv[sys.argv.index("--store") + 1]
+        st = torch.load(sp, weights_only=False)["models"][f"{line}|all"]
+        ms = G2.Gate(73, 32, len(G2.CENTERS)) if line == "bins_gate" else G2.EyeNet(k, 32, len(G2.CENTERS))
+        ms.load_state_dict(st["state"])
+        ms = ms.to(dev).eval()
+        g_s = G1.to_cam(G2.predict(ms, (X[idx] - st["mu"]) / st["sd"], V[idx], True, dev=dev), Hr[idx], ray[idx])
+        a2 = np.degrees(np.arccos(np.clip((g_s * g_r).sum(1) / np.linalg.norm(g_s, axis=1) / np.linalg.norm(g_r, axis=1), -1, 1)))
+        sets_, kind_ = t["set"][idx].astype(str), t["kind"][idx]
+        res["vs_store_all_deg"] = dict(store=sp, all=dict(median=float(np.median(a2)), p99=float(np.percentile(a2, 99))))
+        for s_ in np.unique(sets_):
+            for kd in (1, 0):
+                mm = (sets_ == s_) & (kind_ == kd)
+                if mm.sum() >= 20:
+                    res["vs_store_all_deg"][f"{s_}|{'device' if kd else 'float'}"] = dict(median=float(np.median(a2[mm])), p99=float(np.percentile(a2[mm], 99)), rows=int(mm.sum()))
     jp = OUT.with_name(OUT.name.format(tag))
     jt = jp.with_name(jp.name + ".tmp")
     jt.write_text(json.dumps(res, indent=1) + "\n")

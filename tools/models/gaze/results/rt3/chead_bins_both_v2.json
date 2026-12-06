@@ -1,0 +1,81 @@
+{
+ "what": "Run-through 3: C-head export of a per-eye binned line on the R192 front (rt3_glance lines bins / bins_both / bins_gate).",
+ "doc": "Run-through 3: C-head export of a per-eye binned line on the R192 front (rt3_glance lines bins / bins_both / bins_gate).\n\nShip fit: every non-sealed training row (rt3_glance.setup('r192'): device rows on R192 points, eye-net points from R192's corners,\nhead = rigid fit on R192 relief 0.9; float rows as in G1), the same loss, steps and seed as the fold runs (rt3_g2.train).\nExport (build_models/gaze/rt3/chead_<line>.npz), standardisation folded into the first layer so the caller passes raw features:\n  per-eye MLP  W0 (n_in x 32), b0, W1 (32 x 32), b1, W2 (32 x 31), b2   (ReLU between; output o = [e (3), pitch logits (28)])\n  gate         a second MLP (mesh-point features) and a size gate: o = a o_en + (1 - a) o_me, a = sigmoid(gk * log_px + gb)\n  centers      the 28 pitch-bin centres (deg)\nArithmetic the firmware must run (the numpy reference below, float32):\n  per eye s (left eye's features mirrored by the caller as rt3_feats does): o_s = MLP(x_s); if s = left: o_s[0] = -o_s[0]\n  e = normalise(sum_s vis_s^2 o_s[:3] / |o_s[:3]|);  yaw = atan2(e_x, -e_z)\n  lp = sum_s (vis_s^2 / sum vis^2) log_softmax(o_s[3:]);  pitch = sum_b exp(lp_b) centers_b   (no renormalisation)\n  e' = (cos p sin y, -sin p, -cos p cos y);  g_cam = R_fit e'\nCheck: numpy reference vs the torch model on every row (max angle difference). Writes results/rt3/chead_<line>.json.\n\n    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_chead <line> [--exclude set:subject,...]   (npz / json tag <line>_x<subjects>)\n        [--name <tag>]        npz / json written as chead_<tag> instead\n        [--store <pt>]        also the angle between this export (numpy reference) and the store's '<line>|all' model (g5 layout,\n                              e.g. g5_models_r192.pt) on the same rows: per set, median / p99\nThe json records the training device: the CPU and the GPU draw different minibatch sequences from the same seed (CPU vs CUDA\ntorch.Generator), so a CPU fit and a GPU fit of the same recipe are different nets (about 1 deg median apart for bins_both).\n",
+ "line": "bins_both",
+ "rows": 106775,
+ "params": 6815,
+ "float_kb": 26.6,
+ "input_per_eye": 147,
+ "npz": "build_models/gaze/rt3/chead_bins_both_v2.npz",
+ "sha256": "ce92e832a7a052bc",
+ "numpy_vs_torch_deg": {
+  "max": 0.020088262187421737,
+  "p99": 0.013654220635578269,
+  "median": 0.0
+ },
+ "label": "host float (ship fit); check on host device-path / host float rows",
+ "excluded_subjects": [],
+ "train_device": "cuda (NVIDIA GeForce RTX 5070)",
+ "vs_store_all_deg": {
+  "store": "build_models/gaze/rt3/g5_models_r192.pt",
+  "all": {
+   "median": 0.3255586146999411,
+   "p99": 1.443584907031466
+  },
+  "columbia|device": {
+   "median": 0.33762961142935105,
+   "p99": 1.0959624035281599,
+   "rows": 5342
+  },
+  "columbia|float": {
+   "median": 0.4532058403251421,
+   "p99": 1.8699251398986048,
+   "rows": 5880
+  },
+  "gaze4hri|float": {
+   "median": 0.4245117696102655,
+   "p99": 1.9259236814435334,
+   "rows": 17600
+  },
+  "lbw|device": {
+   "median": 0.26052477678934577,
+   "p99": 1.1180904493631563,
+   "rows": 15438
+  },
+  "lbw|float": {
+   "median": 0.32960075216526286,
+   "p99": 1.4841126000415723,
+   "rows": 7200
+  },
+  "mobilepog|float": {
+   "median": 0.32520593460157815,
+   "p99": 1.243873768367406,
+   "rows": 10800
+  },
+  "mpiifacegaze|device": {
+   "median": 0.3023900804311872,
+   "p99": 1.1864485978227215,
+   "rows": 5054
+  },
+  "mpiifacegaze|float": {
+   "median": 0.2936205714485063,
+   "p99": 1.1084176182256598,
+   "rows": 4000
+  },
+  "rgbdgaze|float": {
+   "median": 0.27451966970306707,
+   "p99": 1.0412155382975914,
+   "rows": 14000
+  },
+  "sjtugaze|device": {
+   "median": 0.32460292579445765,
+   "p99": 1.19858921229251,
+   "rows": 17461
+  },
+  "sjtugaze|float": {
+   "median": 0.40033278686794105,
+   "p99": 1.4336559983243626,
+   "rows": 4000
+  }
+ }
+}
