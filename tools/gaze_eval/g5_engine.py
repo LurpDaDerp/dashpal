@@ -25,6 +25,7 @@ swept by setting gain[3] = b / 30. Also moves the look-down closure and the unre
 
 Stages:
   rows     record rows behind the stream frames -> build_engine/g5/rows_<stream>.npz (reference interpreter)
+  feats    features of the stream face frames (float landmarks) -> build_engine/g5/feats_<stream>.npz
   fit      fold + all-row fits of bins_both / bins_gate, gains for *_gc
   predict  per-frame gaze of every model -> build_engine/g5/gaze_<model>.npz
   replay   engine runs, model x boundary grid [--models a,b] [--bounds 10,13.62] [--sub 2] -> build_engine/g5/replay_*.json
@@ -102,39 +103,50 @@ def _table():
     return X, V, Y, ok, t, n
 
 
-def fit():
+_FT = {}
+
+
+def _fit_job(job):
+    """One (line, fold) fit in a forked worker (2 torch threads): state, standardisation, LBW check."""
+    import torch
+    from tools.gaze_eval.arms import rt3_g1 as G1
+    from tools.gaze_eval.arms import rt3_g2 as R2
+    torch.set_num_threads(2)
+    v, fname = job
+    X, V, Y, ok, t, n = (_FT[k] for k in ("X", "V", "Y", "ok", "t", "n"))
+    tr = np.ones(n, bool) if fname == "all" else t["fold"] != int(fname[2:])
+    trm = tr & ok
+    w = G1.weights(t, trm)
+    mu, sd = X[trm].reshape(-1, 147).mean(0), X[trm].reshape(-1, 147).std(0) + 1e-9
+    t0 = time.time()
+    m = R2.train((X[trm] - mu) / sd, Y[trm], w[trm], V[trm], True, dev="cpu", gate=v == "bins_gate")
+    chk = None
+    if fname != "all":      # check: LBW device rows of this fold against rt3_g2's own CV predictions (GPU fit)
+        idx = np.flatnonzero(ok & (t["fold"] == int(fname[2:])) & (t["set"] == "lbw") & (t["kind"] == 1))
+        e = R2.predict(m, (X[idx] - mu) / sd, V[idx], True, dev="cpu")
+        mine = G1.to_cam(e, t["Hr_fit"][idx], t["ray_used"][idx])
+        ref = np.load(R2.BOTH_PREDS)[f"pereye_{v}__cv"][idx].astype(np.float64)
+        lab = t["label"][idx]
+        chk = dict(rows=int(len(idx)), err_cpu=float(np.mean(G1.angerr(mine, lab))), err_rt3_g2=float(np.nanmean(G1.angerr(ref, lab))))
+    print(v, fname, f"{time.time() - t0:.0f} s", chk, flush=True)
+    return f"{v}|{fname}", dict(state={k: x.cpu() for k, x in m.state_dict().items()}, mu=mu, sd=sd), chk
+
+
+def fit(procs=5):
     import torch
     from tools.gaze_eval import load_protocol
     from tools.gaze_eval import score as S
     from tools.gaze_eval.arms import data as D
-    from tools.gaze_eval.arms import rt3_g1 as G1
     from tools.gaze_eval.arms import rt3_g2 as R2
-    torch.set_num_threads(8)
     p = load_protocol()
     X, V, Y, ok, t, n = _table()
+    _FT.update(X=X, V=V, Y=Y, ok=ok, t=t, n=n)
     ft = D.fold_table(p)
     lbw_folds = sorted({ft["lbw"][s] for s in p["sets"]["lbw"]["subjects"]["train_pool"]})
-    plan = {f"cv{k}": t["fold"] != k for k in lbw_folds}
-    plan["all"] = np.ones(n, bool)
-    store = dict(lbw_fold_of=ft["lbw"], models={}, check={})
-    for fname, tr in plan.items():
-        trm = tr & ok
-        w = G1.weights(t, trm)
-        mu, sd = X[trm].reshape(-1, 147).mean(0), X[trm].reshape(-1, 147).std(0) + 1e-9
-        for v in LINES:
-            t0 = time.time()
-            m = R2.train((X[trm] - mu) / sd, Y[trm], w[trm], V[trm], True, dev="cpu", gate=v == "bins_gate")
-            store["models"][f"{v}|{fname}"] = dict(state={k: x.cpu() for k, x in m.state_dict().items()}, mu=mu, sd=sd)
-            if fname != "all":      # check: LBW device rows of this fold against rt3_g2's own CV predictions (GPU fit)
-                te = ok & (t["fold"] == int(fname[2:])) & (t["set"] == "lbw") & (t["kind"] == 1)
-                idx = np.flatnonzero(te)
-                e = R2.predict(m, (X[idx] - mu) / sd, V[idx], True, dev="cpu")
-                mine = G1.to_cam(e, t["Hr_fit"][idx], t["ray_used"][idx])
-                ref = np.load(R2.BOTH_PREDS)[f"pereye_{v}__cv"][idx].astype(np.float64)
-                lab = t["label"][idx]
-                store["check"][f"{v}|{fname}"] = dict(rows=int(len(idx)), err_cpu=float(np.mean(G1.angerr(mine, lab))),
-                                                      err_rt3_g2=float(np.nanmean(G1.angerr(ref, lab))))
-            print(v, fname, f"{time.time() - t0:.0f} s", store["check"].get(f"{v}|{fname}"), flush=True)
+    jobs = [(v, f) for f in [f"cv{k}" for k in lbw_folds] + ["all"] for v in LINES]
+    with get_context("fork").Pool(procs) as pool:
+        res = pool.map(_fit_job, jobs, chunksize=1)
+    store = dict(lbw_fold_of=ft["lbw"], models={k: m for k, m, _ in res}, check={k: c for k, _, c in res if c})
     # gains of the rt3_g2 unseen-camera / unseen-set predictions (SJTUgaze LOCO device rows + every LODO row), non-sealed
     z = np.load(R2.BOTH_PREDS)
     cm = z["common"]
@@ -176,8 +188,27 @@ def _fit_chunk(args):
     return F.fits(lm, W, H, Kfit, ray)
 
 
-def frame_inputs(r, procs=8):
-    """Features of every face row of one rows_<stream>.npz (float landmarks, both slots), the V9 tokens and head."""
+def frame_inputs(r, procs=8, name=None):
+    """Features of every face row of one rows_<stream>.npz (float landmarks, both slots), the V9 tokens and head; cached in
+    build_engine/g5/feats_<name>.npz when a name is given."""
+    cache = G5 / f"feats_{name}.npz" if name else None
+    if cache is not None and cache.exists():
+        z = np.load(cache)
+        return {k: z[k] for k in z.files}
+    out = _frame_inputs(r, procs)
+    if cache is not None:
+        np.savez(cache, **out)
+    return out
+
+
+def feats():
+    for name in STREAM_NAMES:
+        t0 = time.time()
+        frame_inputs(load_rows(name), name=name)
+        print(name, f"{time.time() - t0:.0f} s", flush=True)
+
+
+def _frame_inputs(r, procs=8):
     from tools.gaze_eval.arms import data as D
     from tools.gaze_eval.arms import rt3_feats as F
     lm = r["lm"].astype(np.float64)
@@ -238,7 +269,7 @@ def predict():
         fi = np.flatnonzero(r["face_pos"] >= 0)
         fp = r["face_pos"][fi]
         t0 = time.time()
-        inp = frame_inputs(r)
+        inp = frame_inputs(r, name=name)
         if name == "lbw_tune":
             fkey = np.array([f"cv{fold_of[str(s)]}" for s in r["subject"]])
         else:
@@ -401,6 +432,8 @@ if __name__ == "__main__":
     st = sys.argv[1]
     if st == "rows":
         sys.exit(rows())
+    elif st == "feats":
+        feats()
     elif st == "fit":
         fit()
     elif st == "predict":
