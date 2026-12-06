@@ -1,0 +1,403 @@
+{
+ "frames": 2400,
+ "frames_all_valid": 2378,
+ "detector_face_share": 0.9925,
+ "units": "eye widths (float corner distance)",
+ "label": "host device-path; reference host float h_hyb mapped into the device frame",
+ "point_error": {
+  "tracker": {
+   "corners": {
+    "x": {
+     "median": 0.0217,
+     "p90": 0.056,
+     "n": 9512
+    },
+    "y": {
+     "median": 0.0189,
+     "p90": 0.05,
+     "n": 9512
+    }
+   },
+   "upper": {
+    "x": {
+     "median": 0.0196,
+     "p90": 0.0495,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0202,
+     "p90": 0.0506,
+     "n": 23780
+    }
+   },
+   "lower": {
+    "x": {
+     "median": 0.0196,
+     "p90": 0.0479,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0194,
+     "p90": 0.049,
+     "n": 23780
+    }
+   },
+   "iris_c": {
+    "x": {
+     "median": 0.0209,
+     "p90": 0.0541,
+     "n": 4756
+    },
+    "y": {
+     "median": 0.0204,
+     "p90": 0.0504,
+     "n": 4756
+    }
+   },
+   "iris_e": {
+    "x": {
+     "median": 0.0215,
+     "p90": 0.0561,
+     "n": 19024
+    },
+    "y": {
+     "median": 0.0209,
+     "p90": 0.0533,
+     "n": 19024
+    }
+   }
+  },
+  "detector": {
+   "corners": {
+    "x": {
+     "median": 0.0214,
+     "p90": 0.0552,
+     "n": 9512
+    },
+    "y": {
+     "median": 0.0188,
+     "p90": 0.0498,
+     "n": 9512
+    }
+   },
+   "upper": {
+    "x": {
+     "median": 0.0195,
+     "p90": 0.0491,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0204,
+     "p90": 0.0505,
+     "n": 23780
+    }
+   },
+   "lower": {
+    "x": {
+     "median": 0.0194,
+     "p90": 0.0471,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0195,
+     "p90": 0.049,
+     "n": 23780
+    }
+   },
+   "iris_c": {
+    "x": {
+     "median": 0.0209,
+     "p90": 0.0532,
+     "n": 4756
+    },
+    "y": {
+     "median": 0.0207,
+     "p90": 0.0515,
+     "n": 4756
+    }
+   },
+   "iris_e": {
+    "x": {
+     "median": 0.0215,
+     "p90": 0.0558,
+     "n": 19024
+    },
+    "y": {
+     "median": 0.0212,
+     "p90": 0.0539,
+     "n": 19024
+    }
+   }
+  },
+  "tracker_mesh": {
+   "corners": {
+    "x": {
+     "median": 0.0341,
+     "p90": 0.0921,
+     "n": 9512
+    },
+    "y": {
+     "median": 0.0387,
+     "p90": 0.1082,
+     "n": 9512
+    }
+   },
+   "upper": {
+    "x": {
+     "median": 0.0363,
+     "p90": 0.0965,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0321,
+     "p90": 0.0912,
+     "n": 23780
+    }
+   },
+   "lower": {
+    "x": {
+     "median": 0.0309,
+     "p90": 0.0838,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0317,
+     "p90": 0.0838,
+     "n": 23780
+    }
+   },
+   "iris_c": {
+    "x": {
+     "median": 0.0657,
+     "p90": 0.1384,
+     "n": 4756
+    },
+    "y": {
+     "median": 0.0299,
+     "p90": 0.0824,
+     "n": 4756
+    }
+   },
+   "iris_e": {
+    "x": {
+     "median": 0.0555,
+     "p90": 0.1364,
+     "n": 19024
+    },
+    "y": {
+     "median": 0.0326,
+     "p90": 0.0837,
+     "n": 19024
+    }
+   }
+  },
+  "detector_mesh": {
+   "corners": {
+    "x": {
+     "median": 0.032,
+     "p90": 0.0858,
+     "n": 9512
+    },
+    "y": {
+     "median": 0.033,
+     "p90": 0.0954,
+     "n": 9512
+    }
+   },
+   "upper": {
+    "x": {
+     "median": 0.0341,
+     "p90": 0.0919,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0275,
+     "p90": 0.0789,
+     "n": 23780
+    }
+   },
+   "lower": {
+    "x": {
+     "median": 0.0288,
+     "p90": 0.0776,
+     "n": 23780
+    },
+    "y": {
+     "median": 0.0291,
+     "p90": 0.0762,
+     "n": 23780
+    }
+   },
+   "iris_c": {
+    "x": {
+     "median": 0.0654,
+     "p90": 0.133,
+     "n": 4756
+    },
+    "y": {
+     "median": 0.03,
+     "p90": 0.0764,
+     "n": 4756
+    }
+   },
+   "iris_e": {
+    "x": {
+     "median": 0.0551,
+     "p90": 0.1317,
+     "n": 19024
+    },
+    "y": {
+     "median": 0.0307,
+     "p90": 0.076,
+     "n": 19024
+    }
+   }
+  }
+ },
+ "feature_difference_in_float_sd": {
+  "en_eng": {
+   "tracker_minus_detector": {
+    "median": 0.1237,
+    "p90": 0.4184,
+    "n": 71340
+   },
+   "tracker_minus_float": {
+    "median": 0.3574,
+    "p90": 1.0199,
+    "n": 71340
+   },
+   "detector_minus_float": {
+    "median": 0.3482,
+    "p90": 1.0029,
+    "n": 71340
+   }
+  },
+  "en_raw": {
+   "tracker_minus_detector": {
+    "median": 0.1883,
+    "p90": 0.6554,
+    "n": 275848
+   },
+   "tracker_minus_float": {
+    "median": 0.5161,
+    "p90": 1.5512,
+    "n": 275848
+   },
+   "detector_minus_float": {
+    "median": 0.495,
+    "p90": 1.4725,
+    "n": 275848
+   }
+  },
+  "mesh_eng": {
+   "tracker_minus_detector": {
+    "median": 0.2285,
+    "p90": 0.7401,
+    "n": 71340
+   },
+   "tracker_minus_float": {
+    "median": 0.9715,
+    "p90": 3.3575,
+    "n": 71340
+   },
+   "detector_minus_float": {
+    "median": 0.9359,
+    "p90": 3.202,
+    "n": 71340
+   }
+  },
+  "mesh_raw": {
+   "tracker_minus_detector": {
+    "median": 0.2653,
+    "p90": 1.0576,
+    "n": 275848
+   },
+   "tracker_minus_float": {
+    "median": 1.0378,
+    "p90": 3.2654,
+    "n": 275848
+   },
+   "detector_minus_float": {
+    "median": 0.9868,
+    "p90": 3.0742,
+    "n": 275848
+   }
+  },
+  "size": {
+   "tracker_minus_detector": {
+    "median": 0.1109,
+    "p90": 0.3191,
+    "n": 4756
+   },
+   "tracker_minus_float": {
+    "median": 0.1977,
+    "p90": 0.5519,
+    "n": 4756
+   },
+   "detector_minus_float": {
+    "median": 0.1916,
+    "p90": 0.5247,
+    "n": 4756
+   }
+  }
+ },
+ "prediction_difference_deg": {
+  "bins_gate_tracker_minus_float": {
+   "yaw": {
+    "median": 2.2562,
+    "p90": 6.1673,
+    "n": 2378
+   },
+   "pitch": {
+    "median": 1.9846,
+    "p90": 5.4721,
+    "n": 2378
+   },
+   "yaw_bias": -0.156,
+   "pitch_bias": -1.453
+  },
+  "bins_gate_detector_minus_float": {
+   "yaw": {
+    "median": 2.0862,
+    "p90": 5.8276,
+    "n": 2378
+   },
+   "pitch": {
+    "median": 1.6438,
+    "p90": 4.863,
+    "n": 2378
+   },
+   "yaw_bias": -0.302,
+   "pitch_bias": -1.025
+  },
+  "bins_both_tracker_minus_float": {
+   "yaw": {
+    "median": 2.3643,
+    "p90": 6.506,
+    "n": 2378
+   },
+   "pitch": {
+    "median": 2.1114,
+    "p90": 5.7208,
+    "n": 2378
+   },
+   "yaw_bias": -0.091,
+   "pitch_bias": -0.727
+  },
+  "bins_both_detector_minus_float": {
+   "yaw": {
+    "median": 2.2049,
+    "p90": 5.9105,
+    "n": 2378
+   },
+   "pitch": {
+    "median": 1.8793,
+    "p90": 4.9684,
+    "n": 2378
+   },
+   "yaw_bias": -0.178,
+   "pitch_bias": -0.182
+  }
+ },
+ "frames_scored": 2378
+}

@@ -22,6 +22,8 @@ Stages:
            (cv); chead ship fits vs the store's 'all' fits on the 100-Driver device frames -> results/rt3/g5_devpath_check.json
   predict  gaze_<head>_dp.npz per stream in build_engine/g5 (then: g5_engine replay --models <head>_dp --tag dp)
   float    the same heads on the host float stream frames -> gaze_<head>_fl.npz (comparison column)
+  faceloss sensitivity: device no-face frames as no-face (kind 0) [--pairs] -> g5_devpath.json face_loss_sensitivity
+  falseyaw LBW false warnings of --pairs with every head's yaw on the window -> g5_devpath.json lbw_false_warning_yaw
   table    replay_m720dp*.json / replay_m720.json, replay_m720fl*.json / replay_repro_m720.json -> results/rt3/g5_devpath.json and the rule's pick
 
   .venv/bin/python -B -m tools.gaze_eval.g5_devpath check|predict|float [--procs 6]
@@ -552,10 +554,126 @@ def table(glance=None):
     print("picked:", top)
 
 
+# ------------------------------------------------------------------------------------------------ sensitivity: device face loss
+def _device_noface(name):
+    """Stream frames the device ran without finding a face (devseq merged file)."""
+    with np.load(DEVSEQ / f"{name}.npz", allow_pickle=False) as z:
+        fr, ran, fl = z["frame"], z["ran"], z["flags"]
+    return fr[(ran == 1) & ((fl.astype(int) & 1) == 0)]
+
+
+def replay_faceloss(model, bound, workers=6):
+    """g5_engine.replay_one with one change: stream face frames where the device found no face become no-face frames (kind 0),
+    as the firmware would report them, instead of face frames with NaN gaze."""
+    import math
+    from dms import config as Cf
+    from tools import engine_replay as ER
+    gz = np.load(G5 / f"gaze_{model}.npz")
+    nof = {n: _device_noface(n) for n in GE.STREAM_NAMES}
+    real_load = ER.S.load
+    changed = {}
+
+    def load(pth):
+        d = real_load(pth)
+        stem = Path(pth).stem
+        d["gaze"] = gz[stem].astype(np.float64)
+        k = d["kind"].copy()
+        m = nof[stem][k[nof[stem]] == 1]
+        k[m] = 0
+        changed[stem] = int(len(m))
+        d["kind"] = k
+        return d
+
+    ER.S.load = load
+    try:
+        cfg = Cf.load()
+        g = list(cfg["decision"]["gain"])
+        g[3] = bound / cfg["decision"]["true_deg"][3]
+        cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
+        res = ER.replay(cfg, math.nan, workers)
+    finally:
+        ER.S.load = real_load
+    out = GE.summarize(res)
+    out["frames_set_no_face"] = changed
+    return out
+
+
+def faceloss(pairs, workers=6):
+    tab = json.loads(TABLE_OUT.read_text())
+    today = json.loads((G5 / "replay_repro_m720.json").read_text())[TODAY_KEY]
+    sens = tab.get("face_loss_sensitivity", {})
+    for key in pairs:
+        m, b = key.split("|")
+        t0 = time.time()
+        r = replay_faceloss(m, float(b), workers)
+        row = _row(r, today)
+        ref, cur = today["flags"]["Look_Down"], r["flags"]["Look_Down"]
+        g_ = sum(x == "1" and y == "0" for x, y in zip(cur, ref))
+        l_ = sum(x == "0" and y == "1" for x, y in zip(cur, ref))
+        base = tab["rows"][key]["device_path"]
+        sens[key] = dict(device_path_face_loss=row, frames_set_no_face=r["frames_set_no_face"], lbw_false_events=r["lbw"]["false_events"],
+                         look_down_vs_today=dict(gained=g_, lost=l_, sign_test_p_two_sided=_binom_two_sided(min(g_, l_), g_ + l_)),
+                         change_vs_nan_gaze=dict(lbw_false_per_h=row["lbw_false_per_h"] - base["lbw_false_per_h"],
+                                                 drive_safe_per_h=row["drive_safe_per_h"] - base["drive_safe_per_h"],
+                                                 look_down_share=row["look_down_share"] - base["look_down_share"],
+                                                 texting_caught=row["texting_caught"] - base["texting_caught"]))
+        print(key, f"face loss: LBW {row['lbw_false_per_h']:.2f}/h DS {row['drive_safe_per_h']:.1f}/h LD {row['look_down_share']:.3f} "
+              f"({row['look_down_warned']}/{row['look_down_clips']}) tx {row['texting_caught']}/{row['texting_clips']} ({time.time() - t0:.0f} s)",
+              flush=True)
+    tab["face_loss_sensitivity"] = sens
+    tab["face_loss_note"] = ("sensitivity: stream face frames where the device found no face replayed as no-face frames (kind 0) instead of "
+                             "face frames with NaN gaze; everything else as the device-path rows")
+    tmp = TABLE_OUT.with_name(TABLE_OUT.name + ".tmp")
+    tmp.write_text(json.dumps(tab, indent=1) + "\n")
+    os.replace(tmp, TABLE_OUT)
+
+
+# ------------------------------------------------------------------------------------------------ LBW false warnings, yaw
+def lbw_false_yaw(keys):
+    """Each LBW false warning of the given device-path pairs: drive, time, type, duration, direction, and the yaw (camera frame,
+    deg) of every head over the warning's glance window [t - duration, t], raw and minus that head's drive median (the engine
+    learns a centre), device path and host float; label: the frames' labelled deviation (lab_dev, deg)."""
+    tab = json.loads(TABLE_OUT.read_text())
+    dp = {}
+    for f in sorted(G5.glob("replay_m720dp*.json")):
+        dp.update(json.loads(f.read_text()))
+    with np.load(WT / "build_engine/streams/lbw_tune.npz", allow_pickle=False) as st:
+        t, sid, kind, labdev = st["t"], st["stream"], st["kind"], st["lab_dev"]
+    chans = {}
+    for h in ("V9_R192", "bins_gate_ship", "bins_both_v2ship"):
+        for v in ("dp", "fl"):
+            with np.load(G5 / f"gaze_{h}_{v}.npz", allow_pickle=False) as z:
+                chans[f"{h}_{v}"] = z["lbw_tune"]
+    yaw = {k: GE._yp(g)[0] for k, g in chans.items()}
+    out = []
+    for key in keys:
+        for drive, evs in dp[key]["lbw"]["false_events"].items():
+            for typ, te, dur, det in evs:
+                dm = sid == int(drive)
+                w = dm & (t >= te - dur - 1e-6) & (t <= te + 1e-6)
+                e = dict(pair=key, drive=int(drive), t=te, type=typ, duration_s=dur, direction=det or "(VATS)", frames=int(w.sum()),
+                         lab_dev_max=float(np.nanmax(labdev[w & (kind >= 0)])) if (w & (kind >= 0)).any() else None)
+                for k, y in yaw.items():
+                    yw = y[w]
+                    med = float(np.nanmedian(y[dm])) if np.isfinite(y[dm]).any() else float("nan")
+                    e[k] = dict(yaw_median=float(np.nanmedian(yw)) if np.isfinite(yw).any() else None,
+                                yaw_minus_drive_median=float(np.nanmedian(yw) - med) if np.isfinite(yw).any() else None,
+                                drive_yaw_sd=float(np.nanstd(y[dm])), valid_share=float(np.isfinite(yw).mean()) if len(yw) else None)
+                out.append(e)
+    tab["lbw_false_warning_yaw"] = out
+    tmp = TABLE_OUT.with_name(TABLE_OUT.name + ".tmp")
+    tmp.write_text(json.dumps(tab, indent=1) + "\n")
+    os.replace(tmp, TABLE_OUT)
+    for e in out:
+        print(e["pair"], e["drive"], e["t"], e["type"], e["duration_s"], e["direction"], "lab_dev_max", e["lab_dev_max"])
+        for k in yaw:
+            print("   ", f"{k:20s}", {kk: (round(vv, 2) if isinstance(vv, float) else vv) for kk, vv in e[k].items()})
+
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("check", "predict", "float", "table"))
+    ap.add_argument("stage", choices=("check", "predict", "float", "table", "faceloss", "falseyaw"))
+    ap.add_argument("--pairs", default="V9_R192_dp|8,V9_R192_dp|6,bins_gate_ship_dp|10")
     ap.add_argument("--glance", default="", help="head=value,... glance detection on unseen data (tie-break 3)")
     ap.add_argument("--procs", type=int, default=6)
     ap.add_argument("--heads", default=",".join(HEADS))
@@ -567,6 +685,10 @@ def main():
         check(a.procs)
     elif a.stage == "float":
         predict_float(tuple(a.heads.split(",")))
+    elif a.stage == "faceloss":
+        faceloss(a.pairs.split(","))
+    elif a.stage == "falseyaw":
+        lbw_false_yaw(a.pairs.split(","))
     elif a.stage == "table":
         table({kv.split("=")[0]: float(kv.split("=")[1]) for kv in a.glance.split(",") if kv})
     else:
