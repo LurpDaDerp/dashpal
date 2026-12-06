@@ -14,6 +14,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import ctypes as C  # noqa: E402
 import math  # noqa: E402
 
 import cv2  # noqa: E402
@@ -179,14 +180,21 @@ def test_detector_runs_every_frame_by_default(bench):
     assert len(nets.det_inputs) == 10 and s.state()["n_lmk"] == 10
 
 
-def test_tracking_roi_only_when_the_detector_misses(bench):
-    """A detector miss (no score above the threshold) keeps the tracked ROI of the previous frame's landmarks, so the
-    landmark model still runs and the face stays found; the next hit takes the detector ROI again."""
-    s = Sim()
-    nets = FloatNets(s)
-    assert s.check_nets() == 0
+def _landmark_chain(rgb_u8, n_frames):
+    """Configuration C on a held still (tracker association, DPV_TRACK_ASSOC_IOU 0.5): frame 0 crops at the detector ROI,
+    every later frame at the previous landmarks' ROI (a hit overlapping it keeps it; a miss keeps it too)."""
+    ref = R.image_mode(rgb_u8, uint8_warp=True)
+    n = R.nets()
+    lm = np.asarray(ref["lm"])
+    for _ in range(1, n_frames):
+        roi = R.roi_from_landmarks(lm, W, H)
+        raw, logit = n.landmarks(R.landmark_input(rgb_u8, roi, uint8_warp=True))
+        lm, _ = R.landmarks_decode(raw, logit, roi, W, H)
+    return lm
+
+
+def _miss_run(s, nets, bench, miss):
     real_det = s.nets[NET_DET]
-    miss = {3, 4, 5}
     frame_no = [0]
 
     def det():
@@ -206,6 +214,30 @@ def test_tracking_roi_only_when_the_detector_misses(bench):
         if i in miss:
             assert math.isnan(f.det_score)                        # no detection on this frame: tracked ROI
     assert s.state()["n_lmk"] == 8
+
+
+def test_tracking_roi_kept_through_misses_and_hits(bench):
+    """Configuration C (association on, the build default): a detector miss keeps the tracked ROI of the previous frame's
+    landmarks, so the landmark model still runs and the face stays found; hits overlapping that ROI keep it as well, so
+    from frame 1 on every crop is the previous landmarks' ROI (Python chain of the same rule)."""
+    s = Sim()
+    nets = FloatNets(s)
+    assert s.check_nets() == 0
+    _miss_run(s, nets, bench, {3, 4, 5})
+    ref = _landmark_chain(decoded_rgb(bench["i420"]), 8)
+    d = np.abs(s.landmarks()[:, :2] - ref[:, :2]) * [W, H]
+    assert d.max() < 0.35
+
+
+def test_tracking_roi_only_when_the_detector_misses_hhyb(bench):
+    """H_hyb (association off, -DDPV_TRACK_ASSOC_IOU=0.0f; host dpvh_track_assoc(0)): a detector miss keeps the tracked ROI
+    of the previous frame's landmarks, so the landmark model still runs and the face stays found; the next hit takes the
+    detector ROI again."""
+    s = Sim()
+    nets = FloatNets(s)
+    s.lib.dpvh_track_assoc(C.c_float(0.0))
+    assert s.check_nets() == 0
+    _miss_run(s, nets, bench, {3, 4, 5})
     d = np.abs(s.landmarks()[:, :2] - bench["lm"][:, :2]) * [W, H]
     assert d.max() < 0.35
 

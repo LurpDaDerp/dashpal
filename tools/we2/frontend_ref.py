@@ -124,6 +124,16 @@ def face_window(roi, W, H, win_mode=False):
     return (float(roi[0]), float(roi[1]), float(side))
 
 
+def _roi_iou(a, b):
+    """mpg_roi_iou: IoU of the two ROIs' axis-aligned boxes (centre, width, height; rotation ignored)."""
+    ax0, ax1, ay0, ay1 = a[0] - a[2] / 2, a[0] + a[2] / 2, a[1] - a[3] / 2, a[1] + a[3] / 2
+    bx0, bx1, by0, by1 = b[0] - b[2] / 2, b[0] + b[2] / 2, b[1] - b[3] / 2, b[1] + b[3] / 2
+    iw, ih = max(0.0, min(ax1, bx1) - max(ax0, bx0)), max(0.0, min(ay1, by1) - max(ay0, by0))
+    inter = iw * ih
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / union if union > 0 else 0.0
+
+
 class FrontEnd:
     """The WE2 front end on RGB frames (dpv_pipe.c), one face, no orientation search.
 
@@ -135,11 +145,15 @@ class FrontEnd:
                  whose detections must be at least ACQ_MIN_SIZE_RATIO of the last tracked face (driver-size rule).
     mode 'track' (MediaPipe VIDEO): the detector only without a track (full frame, then as 'zoom' when it misses), the
                  tracking ROI otherwise.
+    assoc_iou (default 0.5, the firmware's DPV_TRACK_ASSOC_IOU, configuration C): while a face is tracked, a detection
+                 whose ROI overlaps the tracked (landmark) ROI by IoU > assoc_iou (axis-aligned boxes, as mpg_roi_iou) keeps
+                 the landmark ROI (roi_src 'assoc_<src>'); 0 = the detector ROI whenever it finds a face (H_hyb).
     step() returns dict(lm (478 x 3 image-normalised), matrix, presence, roi, roi_src, det_runs, windows) or None, and
     always sets self.last (the same fields plus det_runs for frames without a face)."""
 
-    def __init__(self, nets, mode="zoom", W=640, H=480, tiles=2, geometry=True):
+    def __init__(self, nets, mode="zoom", W=640, H=480, tiles=2, geometry=True, assoc_iou=0.5):
         self.nets, self.mode, self.W, self.H, self.tiles, self.geometry = nets, mode, W, H, tiles, geometry
+        self.assoc_iou = float(assoc_iou)
         self.tile_seq = tile_list(W, H)
         self.reset()
 
@@ -225,7 +239,10 @@ class FrontEnd:
                 if det is not None:
                     self.wlast = det
         roi_src = "det_" + src if det is not None else ("track" if self.roi is not None else "none")
-        if det is not None:
+        if det is not None and self.roi is not None and self.assoc_iou > 0.0 and \
+                _roi_iou(R.roi_from_detection(det, W, H), self.roi) > self.assoc_iou:
+            roi, roi_src = self.roi, "assoc_" + src      # the detector sees the tracked face: the landmark ROI stays
+        elif det is not None:
             roi = R.roi_from_detection(det, W, H)
         elif self.roi is not None:
             roi = self.roi

@@ -32,22 +32,31 @@ def run():
     lens = E.M.lens_from_fov(E.M.LENS_PINHOLE, 62.0, E.W, E.H)
     we2 = E.we2_run(frames, lens)
     rgbs = [E.decoded_rgb(E.i420(rgb)) for _, rgb in frames]
-    fe_q = E.py_front_end(rgbs, E.IntNets())
+    fe = E.FR.FrontEnd(E.IntNets(), mode="zoom", W=E.W, H=E.H)   # E.py_front_end, keeping each frame's presence
+    fe_q, pres = [], []
+    for i, rgb in enumerate(rgbs):
+        fe_q.append(fe.step(rgb, int(round(i * 1000.0 / 15))))
+        pres.append(float(fe.last.get("presence", float("nan"))))
     gz_q = E.py_gaze(fe_q, lens)
-    return dict(frames=frames, lens=lens, we2=we2, fe_q=fe_q, gz_q=gz_q, rgbs=rgbs)
+    return dict(frames=frames, lens=lens, we2=we2, fe_q=fe_q, gz_q=gz_q, rgbs=rgbs, pres=pres)
 
 
 def test_we2_frames_match_the_python_reference_of_the_same_pipeline(run):
     we2, fe_q, gz_q = run["we2"], run["fe_q"], run["gz_q"]
     assert len(we2) == 24
     face = [bool(r["frame"].flags & E.L.FF_FACE) for r in we2]
-    assert face == [r is not None for r in fe_q]                      # the same frames have a face
+    ref_face = [r is not None for r in fe_q]
+    # the same frames have a face, except where the reference's presence is within 0.05 of the 0.5 threshold (the C and
+    # OpenCV samplers' crops differ by rounding; configuration C's tracked crop on frame 23 of this sequence gives 0.515)
+    differ = [i for i in range(len(face)) if face[i] != ref_face[i]]
+    assert all(abs(run["pres"][i] - 0.5) < 0.05 for i in differ), [(i, run["pres"][i]) for i in differ]
+    assert len(differ) <= 1
     assert sum(face) >= 20
     g, lm = [], []
-    for r, q, gq in zip(we2, fe_q, gz_q):
+    for r, q, gq, fc in zip(we2, fe_q, gz_q, face):
         f = r["frame"]
         assert f.flags & E.L.FF_DET_RAN                               # detector every frame
-        if q is None:
+        if q is None or not fc:
             continue
         assert f.flags & E.L.FF_GAZE_RAN and f.flags & E.L.FF_GAZE and gq is not None
         g.append(E.ang(f.gaze, gq))
