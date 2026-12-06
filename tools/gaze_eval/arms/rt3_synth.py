@@ -504,8 +504,9 @@ def _fit_chunk(args):
 def fits_parallel(lm, K, ray, procs=12):
     Kfit = K - np.array([0, 0, 0.5, 0.5])
     parts = np.array_split(np.arange(len(lm)), max(1, len(lm) // 2000))
+    cuts = [slice(int(j[0]), int(j[-1]) + 1) for j in parts if len(j)]    # contiguous ranges: views, no parent-side copies
     with ProcessPoolExecutor(procs, mp_context=get_context("fork")) as ex:
-        res = list(ex.map(_fit_chunk, [(lm[j], Kfit[j], ray[j]) for j in parts]))
+        res = list(ex.map(_fit_chunk, ((lm[c], Kfit[c], ray[c]) for c in cuts)))
     return np.concatenate(res)
 
 
@@ -535,7 +536,9 @@ def head_response(Rfit0, Rt, ray, src, dev, rng):
 def eye_points_noisy(Sz, idx, dR, donors, liod_d, rng, pick=None):
     """Eye-net points of synthetic rows idx: clean eye points + one donor's head-frame residual (x eye width, IOD units),
     donor among the KNN donors nearest in log face size. -> lm (len(idx), 478, 3)."""
-    lm = Sz["lm"][idx].astype(np.float64).copy()
+    lm = Sz["lm"][idx].astype(np.float64, copy=False)        # idx is an index array: already a private copy
+    if np.may_share_memory(lm, Sz["lm"]):
+        lm = lm.copy()
     order = donors[np.argsort(liod_d[donors])]
     ls = liod_d[order]
     pos = np.searchsorted(ls, np.log(Sz["iod_px"][idx]))
@@ -564,20 +567,28 @@ def eye_points_noisy(Sz, idx, dR, donors, liod_d, rng, pick=None):
     return lm, pick
 
 
-def synth_features(Sz, idx, dR, donors, liod_d, rng, dR_mesh=None):
+def synth_features(Sz, idx, dR, donors, liod_d, rng, dR_mesh=None, keep_lm=True):
     """Eye-net features (73 per eye) of synthetic rows; with dR_mesh also the mesh slot (same donor row, its mesh-minus-float
-    residual; rt3_g2 run_both layout: [eye net 73, mesh 73, log outer-corner distance px] = 147 per eye)."""
+    residual; rt3_g2 run_both layout: [eye net 73, mesh 73, log outer-corner distance px] = 147 per eye). keep_lm=False returns
+    None for lm and frees it before the mesh pass (memory; the features are the same)."""
     lm, pick = eye_points_noisy(Sz, idx, dR, donors, liod_d, rng)
     n = len(idx)
-    eng, raw, vis, Hr = B.featurize(lm, np.full(n, CW), np.full(n, CH), Sz["K"][idx], Sz["ray"][idx], Sz["Rfit"][idx])
-    Y = eye_target(Hr, Sz["ray"][idx], Sz["label"][idx])
+    K, ray, Rfit = Sz["K"][idx], Sz["ray"][idx], Sz["Rfit"][idx]
+    eng, raw, vis, Hr = B.featurize(lm, np.full(n, CW), np.full(n, CH), K, ray, Rfit)
+    Y = eye_target(Hr, ray, Sz["label"][idx])
     X = np.concatenate([eng, raw], 2).astype(np.float64)
+    del eng, raw
     if dR_mesh is not None:
-        lmm, _ = eye_points_noisy(Sz, idx, dR_mesh, donors, liod_d, rng, pick=pick)
-        em, rm, _, _ = B.featurize(lmm, np.full(n, CW), np.full(n, CH), Sz["K"][idx], Sz["ray"][idx], Sz["Rfit"][idx])
         px = lm[:, [33, 263], :2] * [CW, CH]
         size = np.log(np.linalg.norm(px[:, 0] - px[:, 1], axis=-1))
+        if not keep_lm:
+            lm = None
+        lmm, _ = eye_points_noisy(Sz, idx, dR_mesh, donors, liod_d, rng, pick=pick)
+        em, rm, _, _ = B.featurize(lmm, np.full(n, CW), np.full(n, CH), K, ray, Rfit)
+        del lmm
         X = np.concatenate([X, np.concatenate([em, rm], 2), np.repeat(size[:, None, None], 2, 1)], 2)
+    if not keep_lm:
+        lm = None
     return X, vis.astype(np.float64), Y, Hr, lm, pick
 
 
@@ -627,8 +638,9 @@ def gen(points, n_target):
         Sz[k_] = np.concatenate([q[k_] for q in keep["scene"]])
     n = len(Sz["lm"])
     fi = Sz["face_i"]
-    Sz["We"] = np.stack([np.linalg.norm(src["face"][fi][:, eye_ids(k)[0][0]] - src["face"][fi][:, eye_ids(k)[0][8]], axis=-1)
-                         for k in (0, 1)], 1)
+    cw = [src["face"][:, eye_ids(k)[0][[0, 8]]][fi] for k in (0, 1)]   # corner points only (not all 478 points of every row)
+    Sz["We"] = np.stack([np.linalg.norm(c[:, 0] - c[:, 1], axis=-1) for c in cw], 1)
+    del cw
     # mesh points: one board-minus-twin residual on the 98 tokens (pixels x row IOD px), as rt3_g1b
     pick = rng.integers(len(res), size=n)
     lm_mesh = Sz["lm"].copy()
@@ -844,7 +856,7 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
     both = any(v in ("bins_both", "bins_gate") for v, _ in lines)
     if both:                                               # rt3_g2 run_both inputs: [eye net, mesh, log outer-corner distance px]
         from tools.gaze_eval.arms import rt3_g1b as B_
-        mesh = G1.load("mesh")
+        mesh = {"device": {k: v for k, v in G1.load("mesh")["device"].items() if k in ("eng_fit", "raw_fit")}}   # only these are used
         P = np.load(B_.PREP, allow_pickle=False)
         px_d = P["lm_dev"][:, [33, 263], :2].astype(np.float64) * [CW, CH]
         px_f = P["lm_fl"][:, [33, 263], :2].astype(np.float64) * np.stack([P["W_fl"], P["H_fl"]], 1)[:, None]
@@ -855,7 +867,8 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
     Vv = t["vis_fit"].astype(np.float64)
     Y = eye_target(Hr, ray, t["label"])
     ok = np.isfinite(Xp).all((1, 2)) & np.isfinite(Vv).all(1) & np.isfinite(Y).all(1)
-    Sz = dict(np.load(BLD / f"synth_{points}.npz", allow_pickle=False))
+    with np.load(BLD / f"synth_{points}.npz", allow_pickle=False) as z:      # only the arrays run() uses (not lm_mesh, lm_en, Rfit0)
+        Sz = {k: z[k] for k in ("lm", "iod_px", "Rt", "iod_m", "K", "dist", "We", "Xeye", "Xeye_rep", "ray", "Rfit", "label", "src_key")}
     okS = np.isfinite(Sz["Rfit"]).all((1, 2))
     dR, okd, liod = donor_table(t, blk, nd, points)
     dRm = None
@@ -892,7 +905,7 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
         donors = np.flatnonzero(okd & tr[:nd])
         sidx = np.flatnonzero(allow)
         rng = np.random.default_rng([SEED, zlib.crc32(fname.encode())])
-        Xs, Vs, Ys, _, _, _ = synth_features(Sz, sidx, dR, donors, liod, rng, dR_mesh=dRm)
+        Xs, Vs, Ys, _, _, _ = synth_features(Sz, sidx, dR, donors, liod, rng, dR_mesh=dRm, keep_lm=False)
         good = np.isfinite(Xs).all((1, 2)) & np.isfinite(Vs).all(1) & np.isfinite(Ys).all(1)
         Xs, Vs, Ys = Xs[good], Vs[good], Ys[good]
         info["synth_rows_per_fold"][fname] = int(len(Xs))
