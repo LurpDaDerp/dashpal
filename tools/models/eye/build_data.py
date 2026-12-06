@@ -31,6 +31,7 @@ Sealed subjects are refused by tools/gaze_eval/adapters.load.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -131,9 +132,31 @@ def y_of(rgb):
 _D = {}
 
 
-def _init(set_name, subjects, mode):
-    _D["d"] = A.load(set_name, subjects)
+def _init(d, mode):
+    """Worker initializer: d is the parent's row subset (_rows_subset), so no worker loads the set record itself."""
+    _D["d"] = d
     _D["mode"] = mode
+
+
+def _rows_subset(d, jobs):
+    """Copy of d holding only the rows the jobs use (every per-row array indexed by those rows; other entries as they are), and the
+    jobs with their row index (first field) remapped into it. Workers receive this small dict instead of loading the whole record."""
+    rows = sorted({int(j[0]) for j in jobs})
+    pos = {i: n for n, i in enumerate(rows)}
+    n = len(d["subject"])
+    ix = np.asarray(rows, np.int64)
+    sub = {k: (v[ix] if isinstance(v, np.ndarray) and v.ndim >= 1 and len(v) == n else v) for k, v in d.items()}
+    return sub, [(pos[int(j[0])],) + tuple(j[1:]) for j in jobs]
+
+
+def _save_npz(out: Path, **arrays) -> None:
+    """np.savez to a temp name, then os.replace (a crash never leaves a half-written file under the final name)."""
+    if out.suffix != ".npz":
+        out = out.with_name(out.name + ".npz")          # what np.savez(path) does
+    tmp = out.with_name(out.name + ".tmp")
+    with open(tmp, "wb") as f:
+        np.savez(f, **arrays)
+    os.replace(tmp, out)
 
 
 def _row_train(args):
@@ -238,9 +261,10 @@ def build_train(out: Path, procs: int, k: int) -> None:
             idx = np.flatnonzero((d["subject"] == s) & np.isfinite(d["lm"][:, 0, 0]))
             pick = rng.choice(idx, min(len(idx), ROWS_PER_SUBJECT[set_name]), replace=False) if len(idx) else []
             jobs += [(int(i), int(rng.integers(1 << 31)), k) for i in sorted(pick)]
+        dsub, jobs = _rows_subset(d, jobs)
         del d
         t0 = time.time()
-        with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=_init, initargs=(set_name, subs, "train")) as ex:
+        with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=_init, initargs=(dsub, "train")) as ex:
             res = [r for r in ex.map(_row_train, jobs, chunksize=8) if r is not None]
         print(set_name, len(subs), "subjects", len(jobs), "rows ->", len(res), f"{time.time() - t0:.0f} s", flush=True)
         for r in res:
@@ -253,7 +277,7 @@ def build_train(out: Path, procs: int, k: int) -> None:
     sub = np.repeat([f'{r["set"]}:{r["sub"]}' for r in rows], n_per)
     iod = np.repeat([r["iod"] for r in rows], n_per).astype(np.float32)
     out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(out, x=x, t=t, wr=wr, sub=sub, iod=iod)
+    _save_npz(out, x=x, t=t, wr=wr, sub=sub, iod=iod)
     print("train crops", x.shape, "->", out)
 
 
@@ -271,17 +295,22 @@ def build_val(out: Path, procs: int) -> None:
             if not p.exists():
                 print("no shipped cache", set_name, s)
                 continue
-            z = np.load(p, allow_pickle=True)
-            ok = np.flatnonzero(z["frame_ok"].astype(bool) & np.isfinite(z["lm"][:, 0, 0]))
+            # each array read once (indexing the lazy archive per row decompressed the whole array every time, and the kept lm
+            # rows were views pinning every copy); kept rows are copied
+            with np.load(p, allow_pickle=True) as z:
+                fo, lmz, sz, rz, simz = z["frame_ok"], z["lm"], z["subject"], z["row_index"], z["sim"]
+            ok = np.flatnonzero(fo.astype(bool) & np.isfinite(lmz[:, 0, 0]))
             pick = rng.choice(ok, min(len(ok), 150), replace=False)
             for j in sorted(pick):
-                i = rmap.get((str(z["subject"][j]), int(z["row_index"][j])))
+                i = rmap.get((str(sz[j]), int(rz[j])))
                 if i is None:
                     continue
-                jobs.append((i, int(j), int(rng.integers(1 << 31)), tuple(float(v) for v in z["sim"][j]), z["lm"][j]))
-        del d
+                jobs.append((i, int(j), int(rng.integers(1 << 31)), tuple(float(v) for v in simz[j]), lmz[j].copy()))
+            del fo, lmz, sz, rz, simz
+        dsub, jobs = _rows_subset(d, jobs)
+        del d, rmap
         t0 = time.time()
-        with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=_init, initargs=(set_name, subs, "val")) as ex:
+        with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=_init, initargs=(dsub, "val")) as ex:
             res = [r for r in ex.map(_row_val, jobs, chunksize=8) if r is not None]
         print(set_name, "val rows", len(jobs), "->", len(res), f"{time.time() - t0:.0f} s", flush=True)
         for k in res[0]:
@@ -290,7 +319,7 @@ def build_val(out: Path, procs: int) -> None:
             else:
                 parts.setdefault(k, []).append(np.concatenate([r[k] for r in res]))
     out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(out, **{k: (np.concatenate(v) if isinstance(v[0], np.ndarray) else np.array(v)) for k, v in parts.items()})
+    _save_npz(out, **{k: (np.concatenate(v) if isinstance(v[0], np.ndarray) else np.array(v)) for k, v in parts.items()})
     print("val ->", out)
 
 
