@@ -1,0 +1,236 @@
+{
+ "what": "Track S synthetic rows (rt3_synth.py gen)",
+ "points": "cf",
+ "label": "synthetic",
+ "rows": 60000,
+ "fits_finite": 60000,
+ "sources": {
+  "faces": 756,
+  "subjects": 194,
+  "per_set": {
+   "columbia": 56,
+   "gaze4hri": 44,
+   "lbw": 18,
+   "mobilepog": 27,
+   "mpiifacegaze": 10,
+   "rgbdgaze": 29,
+   "sjtugaze": 10
+  }
+ },
+ "ranges": {
+  "eye_yaw": [
+   -40.0,
+   40.0
+  ],
+  "eye_pitch": [
+   -32.0,
+   32.0
+  ],
+  "head_yaw": [
+   -50.0,
+   50.0
+  ],
+  "head_pitch": [
+   -25.0,
+   20.0
+  ],
+  "head_roll": [
+   -12.0,
+   12.0
+  ],
+  "cam_az": [
+   -60.0,
+   60.0
+  ],
+  "cam_el": [
+   -35.0,
+   25.0
+  ],
+  "cam_roll": [
+   -10.0,
+   10.0
+  ],
+  "cam_dist_m": [
+   0.45,
+   1.1
+  ],
+  "fx_over_w": [
+   0.45,
+   2.0
+  ],
+  "iod_m": [
+   0.056,
+   0.07
+  ],
+  "iod_px": [
+   18.0,
+   170.0
+  ],
+  "head_ray_max": [
+   65.0,
+   45.0
+  ],
+  "gaze_cam_max": 75.0,
+  "margin_iod": 1.6
+ },
+ "drawn": {
+  "eye_yaw": [
+   -39.997271574055574,
+   39.99800361973166
+  ],
+  "eye_pitch": [
+   -31.99950237547776,
+   31.99779614528797
+  ],
+  "head_yaw": [
+   -49.98917037430722,
+   49.99874712378433
+  ],
+  "head_pitch": [
+   -24.997928356024413,
+   19.99949093866701
+  ],
+  "cam_az": [
+   -59.999768524777906,
+   59.999794167261655
+  ],
+  "cam_el": [
+   -34.99937642520141,
+   24.99991143451095
+  ],
+  "dist": [
+   0.4500079775634155,
+   1.0999989523374398
+  ],
+  "fx": [
+   288.00578169823973,
+   1279.9780050364395
+  ],
+  "iod_px": [
+   18.003210291531627,
+   169.62697545852183
+  ],
+  "gaze_cam_yaw_p5_p95": [
+   -63.91415635347746,
+   64.07083610023005
+  ],
+  "gaze_cam_pitch_p5_p95": [
+   -42.59944547581451,
+   45.4840176456634
+  ],
+  "target_pitch_p5_p95": [
+   -28.84309888041445,
+   30.841012736686793
+  ]
+ },
+ "head_fit": {
+  "device": {
+   "label": "host device-path, SJTUgaze device rows with head truth (convention {\"sign_diag\": [1.0, 1.0, 1.0], \"mean_trace\": 2.8804453153304728, \"rows\": 17461})",
+   "rows": 17461,
+   "yaw": {
+    "gain_within": 0.9805595989150356,
+    "resid_sd_within": 1.6565760530447846,
+    "offset_sd": 0.9827627298478313,
+    "bias": 0.09603642462892131,
+    "truth_sd_within": 14.612215700744386
+   },
+   "pitch": {
+    "gain_within": 0.9599794302850501,
+    "resid_sd_within": 2.084610838666566,
+    "offset_sd": 1.5776776700636301,
+    "bias": 3.182889279112076,
+    "truth_sd_within": 6.725958656407205
+   }
+  },
+  "synthetic_raw_fit": {
+   "yaw": {
+    "gain_within": 1.03898507542794,
+    "resid_sd_within": 1.6623281272846095,
+    "offset_sd": 0.513361976051068,
+    "bias": 0.04209895572253061,
+    "truth_sd_within": 31.42749302161685
+   },
+   "pitch": {
+    "gain_within": 1.1047894885153937,
+    "resid_sd_within": 1.9111336250551112,
+    "offset_sd": 1.3765197253274468,
+    "bias": -0.8353174995203924,
+    "truth_sd_within": 19.681727672937757
+   }
+  },
+  "synthetic_after_response": {
+   "yaw": {
+    "gain_within": 0.9805595989150357,
+    "resid_sd_within": 1.6623281272846098,
+    "offset_sd": 1.0029005610458308,
+    "bias": 0.037432471754534964,
+    "truth_sd_within": 31.42749302161685
+   },
+   "pitch": {
+    "gain_within": 0.9600174968191784,
+    "resid_sd_within": 2.0853434068376484,
+    "offset_sd": 1.496083480202051,
+    "bias": -1.0558676114844758,
+    "truth_sd_within": 19.681727672937757
+   }
+  },
+  "vs_gaze": {
+   "note": "synthetic: raw fit minus true head, ray-frame angle per degree of eye-in-head",
+   "yaw_per_deg_yaw": 0.004,
+   "pitch_per_deg_pitch_up": -0.045,
+   "pitch_per_deg_pitch_down": -0.046,
+   "device_columbia": {
+    "note": "fitted head (relief 0.9) ray-frame angle per degree of gaze, head still",
+    "yaw_per_deg_yaw": 0.018,
+    "pitch_per_deg_pitch_up": -0.066,
+    "pitch_per_deg_pitch_down": -0.068
+   }
+  }
+ },
+ "face_moves": true,
+ "depth": {
+  "iris": 0.5,
+  "lower": 0.0,
+  "upper": 1.0
+ },
+ "closure": {
+  "note": "within-source slopes on synthetic rows with |target yaw| < 20 and |pitch| < 15 deg (synthetic), against the device's (host device-path) slopes against the model's target",
+  "rows": 14699,
+  "synthetic_vs_model_target": {
+   "iris_plane_x|yaw": 0.00379,
+   "iris_plane_y|pitch_up": -0.00107,
+   "iris_plane_y|pitch_down": -0.00127,
+   "eyeball_y|pitch_up": -0.00286,
+   "eyeball_y|pitch_down": -0.00336,
+   "upper_lid_mean|pitch_up": -0.00198,
+   "upper_lid_mean|pitch_down": -0.00286,
+   "lower_lid_mean|pitch_up": -0.00056,
+   "lower_lid_mean|pitch_down": -0.00058,
+   "iris_ratio|pitch_down": 0.00086
+  },
+  "synthetic_vs_true_eye": {
+   "iris_plane_x|yaw": 0.00338,
+   "iris_plane_y|pitch_up": -0.00044,
+   "iris_plane_y|pitch_down": -0.00124,
+   "eyeball_y|pitch_up": -0.00195,
+   "eyeball_y|pitch_down": -0.00361,
+   "upper_lid_mean|pitch_up": -0.0019,
+   "upper_lid_mean|pitch_down": -0.00278,
+   "lower_lid_mean|pitch_up": -0.00109,
+   "lower_lid_mean|pitch_down": -0.00051,
+   "iris_ratio|pitch_down": 0.00202
+  },
+  "device_vs_model_target": {
+   "iris_plane_x|yaw": 0.00388,
+   "iris_plane_y|pitch_up": -0.00141,
+   "iris_plane_y|pitch_down": -0.00119,
+   "eyeball_y|pitch_up": -0.00351,
+   "eyeball_y|pitch_down": -0.00367,
+   "upper_lid_mean|pitch_up": -0.00177,
+   "upper_lid_mean|pitch_down": -0.00261,
+   "lower_lid_mean|pitch_up": -0.00031,
+   "lower_lid_mean|pitch_down": -0.00049,
+   "iris_ratio|pitch_down": 0.00124
+  }
+ }
+}

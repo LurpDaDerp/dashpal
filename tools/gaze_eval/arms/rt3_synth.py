@@ -83,7 +83,7 @@ SHARES = (0.1, 0.25, 0.5)
 # Eye depths used for the 2-D projection, relative to the corner midpoint (stage 'twin' on SJTUgaze: real iris parallax is half of
 # what MediaPipe's iris z implies, real lower-lid points behave as flat, upper-lid points as 3-D); reported z unchanged
 DEPTH = dict(iris=0.5, lower=0.0, upper=1.0)
-LINES = (("base", False), ("bins", True))
+LINES = (("base", False), ("bins", True), ("bins_both", True), ("bins_gate", True))
 TAG = ""
 FACE_MOVES = True          # corners, bridge, brows follow the gaze by Columbia's measured fraction (stage fit face_response)
 
@@ -525,7 +525,7 @@ def head_response(Rfit0, Rt, ray, src, dev, rng):
     return np.einsum("nji,njk,nkl,nlm->nim", Rn, Q, Rn, Rfit0), syn
 
 
-def eye_points_noisy(Sz, idx, dR, donors, liod_d, rng):
+def eye_points_noisy(Sz, idx, dR, donors, liod_d, rng, pick=None):
     """Eye-net points of synthetic rows idx: clean eye points + one donor's head-frame residual (x eye width, IOD units),
     donor among the KNN donors nearest in log face size. -> lm (len(idx), 478, 3)."""
     lm = Sz["lm"][idx].astype(np.float64).copy()
@@ -533,7 +533,8 @@ def eye_points_noisy(Sz, idx, dR, donors, liod_d, rng):
     ls = liod_d[order]
     pos = np.searchsorted(ls, np.log(Sz["iod_px"][idx]))
     lo = np.clip(pos - KNN // 2, 0, max(len(order) - KNN, 0))
-    pick = order[np.clip(lo + rng.integers(0, min(KNN, len(order)), len(idx)), 0, len(order) - 1)]
+    if pick is None:
+        pick = order[np.clip(lo + rng.integers(0, min(KNN, len(order)), len(idx)), 0, len(order) - 1)]
     Rm = Sz["Rt"][idx] * Sz["iod_m"][idx][:, None, None]
     K = Sz["K"][idx]
     dist = Sz["dist"][idx]
@@ -556,12 +557,20 @@ def eye_points_noisy(Sz, idx, dR, donors, liod_d, rng):
     return lm, pick
 
 
-def synth_features(Sz, idx, dR, donors, liod_d, rng):
+def synth_features(Sz, idx, dR, donors, liod_d, rng, dR_mesh=None):
+    """Eye-net features (73 per eye) of synthetic rows; with dR_mesh also the mesh slot (same donor row, its mesh-minus-float
+    residual; rt3_g2 run_both layout: [eye net 73, mesh 73, log outer-corner distance px] = 147 per eye)."""
     lm, pick = eye_points_noisy(Sz, idx, dR, donors, liod_d, rng)
     n = len(idx)
     eng, raw, vis, Hr = B.featurize(lm, np.full(n, CW), np.full(n, CH), Sz["K"][idx], Sz["ray"][idx], Sz["Rfit"][idx])
     Y = eye_target(Hr, Sz["ray"][idx], Sz["label"][idx])
     X = np.concatenate([eng, raw], 2).astype(np.float64)
+    if dR_mesh is not None:
+        lmm, _ = eye_points_noisy(Sz, idx, dR_mesh, donors, liod_d, rng, pick=pick)
+        em, rm, _, _ = B.featurize(lmm, np.full(n, CW), np.full(n, CH), Sz["K"][idx], Sz["ray"][idx], Sz["Rfit"][idx])
+        px = lm[:, [33, 263], :2] * [CW, CH]
+        size = np.log(np.linalg.norm(px[:, 0] - px[:, 1], axis=-1))
+        X = np.concatenate([X, np.concatenate([em, rm], 2), np.repeat(size[:, None, None], 2, 1)], 2)
     return X, vis.astype(np.float64), Y, Hr, lm, pick
 
 
@@ -796,7 +805,7 @@ def glance(pred, lab, sub, m):
     return out
 
 
-def run(points, shares, steps, lines=LINES):
+def run(points, shares, steps, lines=LINES, only=None):
     import torch
     from tools.gaze_eval.arms import rt3_g2 as G2
     from tools.gaze_eval.arms.run import folds
@@ -806,15 +815,32 @@ def run(points, shares, steps, lines=LINES):
     n = len(t["label"])
     ray, Hr = t["ray_used"], t["Hr_fit"]
     Xp = np.concatenate([t["eng_fit"], t["raw_fit"]], 2).astype(np.float64)
+    both = any(v in ("bins_both", "bins_gate") for v, _ in lines)
+    if both:                                               # rt3_g2 run_both inputs: [eye net, mesh, log outer-corner distance px]
+        from tools.gaze_eval.arms import rt3_g1b as B_
+        mesh = G1.load("mesh")
+        P = np.load(B_.PREP, allow_pickle=False)
+        px_d = P["lm_dev"][:, [33, 263], :2].astype(np.float64) * [CW, CH]
+        px_f = P["lm_fl"][:, [33, 263], :2].astype(np.float64) * np.stack([P["W_fl"], P["H_fl"]], 1)[:, None]
+        size = np.log(np.concatenate([np.linalg.norm(px_d[:, 0] - px_d[:, 1], axis=-1), np.linalg.norm(px_f[:, 0] - px_f[:, 1], axis=-1)]))
+        Xme = Xp.copy()
+        Xme[:nd] = np.concatenate([mesh["device"]["eng_fit"], mesh["device"]["raw_fit"]], 2)
+        Xp = np.concatenate([Xp, Xme, np.repeat(size[:, None, None], 2, 1)], 2)
     Vv = t["vis_fit"].astype(np.float64)
     Y = eye_target(Hr, ray, t["label"])
     ok = np.isfinite(Xp).all((1, 2)) & np.isfinite(Vv).all(1) & np.isfinite(Y).all(1)
     Sz = dict(np.load(BLD / f"synth_{points}.npz", allow_pickle=False))
     okS = np.isfinite(Sz["Rfit"]).all((1, 2))
     dR, okd, liod = donor_table(t, blk, nd, points)
+    dRm = None
+    if both:
+        dRm = (mesh["device"]["raw_fit"] - blk["pair"]["raw_fit"]).astype(np.float64)
+        okd &= np.isfinite(dRm).all((1, 2))
     keys = np.char.add(np.char.add(t["set"].astype(str), ":"), t["subject"].astype(str))
     fl = folds(t)
     fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
+    if only:                                               # smoke tests only; the table needs every fold
+        fl = {k: v for k, v in fl.items() if k in only}
     names = [f"pereye_{v}_s{int(round(100 * s))}" for v, _ in lines for s in (0.0,) + tuple(shares)] + [f"pereye_{v}_synth_only" for v, _ in lines]
     preds = {a: {k: np.full((n, 3), np.nan) for k in ("cv", "loco", "lodo", "lbw_held_out")} for a in names}
     info = dict(synth_rows_per_fold={}, donors_per_fold={})
@@ -829,15 +855,17 @@ def run(points, shares, steps, lines=LINES):
         donors = np.flatnonzero(okd & tr[:nd])
         sidx = np.flatnonzero(allow)
         rng = np.random.default_rng([SEED, zlib.crc32(fname.encode())])
-        Xs, Vs, Ys, _, _, _ = synth_features(Sz, sidx, dR, donors, liod, rng)
+        Xs, Vs, Ys, _, _, _ = synth_features(Sz, sidx, dR, donors, liod, rng, dR_mesh=dRm)
         good = np.isfinite(Xs).all((1, 2)) & np.isfinite(Vs).all(1) & np.isfinite(Ys).all(1)
         Xs, Vs, Ys = Xs[good], Vs[good], Ys[good]
         info["synth_rows_per_fold"][fname] = int(len(Xs))
         info["donors_per_fold"][fname] = int(len(donors))
-        mu, sd = X_tr.reshape(-1, 73).mean(0), X_tr.reshape(-1, 73).std(0) + 1e-9
-        mus, sds = Xs.reshape(-1, 73).mean(0), Xs.reshape(-1, 73).std(0) + 1e-9
+        nf = Xp.shape[-1]
+        mu, sd = X_tr.reshape(-1, nf).mean(0), X_tr.reshape(-1, nf).std(0) + 1e-9
+        mus, sds = Xs.reshape(-1, nf).mean(0), Xs.reshape(-1, nf).std(0) + 1e-9
         idx = np.flatnonzero(te & ok)
         for v, nb in lines:
+            cols = slice(0, 73) if v == "bins" or v == "base" else slice(0, nf)
             for s in (0.0,) + tuple(shares) + (1.0,):
                 if s == 0.0:
                     XX, VV, YY, ww, m_, s_ = X_tr, V_tr, Y_tr, w_tr, mu, sd
@@ -852,10 +880,17 @@ def run(points, shares, steps, lines=LINES):
                     ww = np.concatenate([(1 - s) * w_tr, np.full(len(Xs), s / len(Xs))])
                     m_, s_ = mu, sd
                     name = f"pereye_{v}_s{int(round(100 * s))}"
-                m = G2.train((XX - m_) / s_, YY, ww, VV, nb, steps=steps, dev=dev)
-                e = G2.predict(m, (Xp[idx] - m_) / s_, Vv[idx], nb, dev=dev)
+                m = G2.train(((XX - m_) / s_)[..., cols], YY, ww, VV, nb, steps=steps, dev=dev, gate=v == "bins_gate")
+                e = G2.predict(m, ((Xp[idx] - m_) / s_)[..., cols], Vv[idx], nb, dev=dev)
                 preds[name][kd][idx] = G1.to_cam(e, Hr[idx], ray[idx])
         print(fname, "done", "synth", len(Xs), "donors", len(donors), flush=True)
+    if only:
+        from tools.gaze_eval.arms.rt3_glance import glance_block
+        for a_, Pp in preds.items():
+            m_ = np.isfinite(Pp["cv"]).all(1)
+            g_ = glance_block(Pp["cv"][m_], t["label"][m_], t["subject"][m_].astype(str), t["subject"][m_].astype(str))
+            print("smoke", a_, int(m_.sum()), round(g_[">10|down"]["auc"], 3), flush=True)
+        return
     g2 = np.load(BLD / "preds_g2.npz", allow_pickle=False)
     for a in ("pereye_bins", "pereye_base", "V9", "shipped"):
         preds[f"g2_{a}" if a.startswith("pereye") else a] = {k: g2[f"{a}__{k}"].astype(np.float64) for k in ("cv", "loco", "lodo", "lbw_held_out")}
@@ -865,10 +900,17 @@ def run(points, shares, steps, lines=LINES):
     res = dict(what="Track S: real only vs real + synthetic (rt3_synth.py run)", points=points, shares=list(shares), steps=steps,
                labels=dict(device="host device-path", float="host float", synthetic_training_rows="synthetic"),
                rows=dict(common=int(cm.sum())), info=info, table=G1.report(preds, t, cm), depth=DEPTH)
-    sjm = cm & (t["set"] == "sjtugaze") & (t["kind"] == 1)
-    res["glance_loco_sjtugaze"] = {a: glance(Pp["loco"], t["label"], t["subject"].astype(str), sjm) for a, Pp in preds.items()}
-    res["glance_loco_sjtugaze_eyenet_unseen"] = {a: glance(Pp["loco"], t["label"], t["subject"].astype(str), sjm & t["eyenet_unseen"])
-                                                 for a, Pp in preds.items()}
+    from tools.gaze_eval.arms.rt3_glance import glance_block
+    sets, sub, cam, kind = t["set"].astype(str), t["subject"].astype(str), t["camera"].astype(str), t["kind"]
+    grp = np.array([f"{a}|{b}|{c}" for a, b, c in zip(sets, sub, cam)])
+    drv = np.array([f"{a}|{b}" for a, b in zip(sets, sub)])
+    dvm = cm & (kind == 1)
+    sj, un = dvm & (sets == "sjtugaze"), dvm & t["eyenet_unseen"]
+    lo = cm & np.isin(sets, D.LODO_SETS) & np.where(np.isin(sets, G1.FLOAT_ONLY), kind == 0, kind == 1)
+    res["glance"] = {a: dict(loco_sjtugaze=glance_block(Pp["loco"][sj], t["label"][sj], grp[sj], drv[sj]),
+                             eyenet_unseen_cv=glance_block(Pp["cv"][un], t["label"][un], grp[un], drv[un]),
+                             lodo_all_sets=glance_block(Pp["lodo"][lo], t["label"][lo], grp[lo], drv[lo])) for a, Pp in preds.items()}
+    res["glance_doc"] = "tools/gaze_eval/arms/rt3_glance.py glance_block (Track G's definition), same blocks as glance.json"
     (RES / f"s_table_{points}{TAG}.json").write_text(json.dumps(res, indent=1, default=float) + "\n")
     np.savez(BLD / f"preds_s_{points}{TAG}.npz", **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, common=cm)
     for a, r in res["table"].items():
@@ -887,6 +929,7 @@ def main():
     ap.add_argument("--steps", type=int, default=2500)
     ap.add_argument("--lines", default="base,bins")
     ap.add_argument("--tag", default="", help="suffix of the output files")
+    ap.add_argument("--only", default="", help="comma-separated folds (smoke test)")
     a = ap.parse_args()
     pts = set_points(a.points)
     if a.stage == "fit":
@@ -900,7 +943,8 @@ def main():
     else:
         global TAG
         TAG = a.tag
-        run(pts, tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")))
+        run(pts, tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")),
+            [x for x in a.only.split(",") if x])
 
 
 if __name__ == "__main__":

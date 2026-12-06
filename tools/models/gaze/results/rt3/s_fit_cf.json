@@ -1,0 +1,265 @@
+{
+ "what": "Track S device-matching numbers (rt3_synth.py fit)",
+ "points": "cf",
+ "label": "host device-path (device rows of rt3_feats with the eye net's points), non-sealed rows only",
+ "eye_response": {
+  "units": "per-eye input units (eye widths, head frame) per sin-degree of eye-in-head rotation; within subject-eye OLS, set-equal weights; regressors u(yaw) (eye 1 mirrored), u(pitch)+, u(pitch)-",
+  "rows": 43311,
+  "pooled_vs_model_target": {
+   "iris_plane_x|yaw": 0.00388,
+   "iris_plane_y|pitch_up": -0.00141,
+   "iris_plane_y|pitch_down": -0.00119,
+   "eyeball_y|pitch_up": -0.00351,
+   "eyeball_y|pitch_down": -0.00367,
+   "upper_lid_mean|pitch_up": -0.00177,
+   "upper_lid_mean|pitch_down": -0.00261,
+   "lower_lid_mean|pitch_up": -0.00031,
+   "lower_lid_mean|pitch_down": -0.00049,
+   "iris_ratio|pitch_down": 0.00124
+  },
+  "per_set_vs_model_target": {
+   "lbw": {
+    "rows": 15454,
+    "iris_plane_x|yaw": 0.00272,
+    "iris_plane_y|pitch_up": -0.00013,
+    "iris_plane_y|pitch_down": -0.00064,
+    "eyeball_y|pitch_up": -0.00105,
+    "eyeball_y|pitch_down": -0.00284,
+    "upper_lid_mean|pitch_up": -0.00144,
+    "upper_lid_mean|pitch_down": -0.0022,
+    "lower_lid_mean|pitch_up": -0.0015,
+    "lower_lid_mean|pitch_down": -0.00138,
+    "iris_ratio|pitch_down": 0.00184
+   },
+   "mpiifacegaze": {
+    "rows": 5054,
+    "iris_plane_x|yaw": 0.00361,
+    "iris_plane_y|pitch_up": -0.00112,
+    "iris_plane_y|pitch_down": -0.00114,
+    "eyeball_y|pitch_up": -0.00409,
+    "eyeball_y|pitch_down": -0.00377,
+    "upper_lid_mean|pitch_up": -0.00279,
+    "upper_lid_mean|pitch_down": -0.00301,
+    "lower_lid_mean|pitch_up": -0.00181,
+    "lower_lid_mean|pitch_down": -0.00061,
+    "iris_ratio|pitch_down": 0.00133
+   },
+   "sjtugaze": {
+    "rows": 17461,
+    "iris_plane_x|yaw": 0.00401,
+    "iris_plane_y|pitch_up": -0.00206,
+    "iris_plane_y|pitch_down": -0.00193,
+    "eyeball_y|pitch_up": -0.00415,
+    "eyeball_y|pitch_down": -0.00414,
+    "upper_lid_mean|pitch_up": -0.00186,
+    "upper_lid_mean|pitch_down": -0.00196,
+    "lower_lid_mean|pitch_up": 0.00106,
+    "lower_lid_mean|pitch_down": 0.0011,
+    "iris_ratio|pitch_down": 0.00037
+   },
+   "columbia": {
+    "rows": 5342,
+    "iris_plane_x|yaw": 0.00408,
+    "iris_plane_y|pitch_up": -0.0014,
+    "iris_plane_y|pitch_down": -0.00147,
+    "eyeball_y|pitch_up": -0.00348,
+    "eyeball_y|pitch_down": -0.00403,
+    "upper_lid_mean|pitch_up": -0.00172,
+    "upper_lid_mean|pitch_down": -0.00244,
+    "lower_lid_mean|pitch_up": -0.00028,
+    "lower_lid_mean|pitch_down": -0.00012,
+    "iris_ratio|pitch_down": 0.00104
+   }
+  },
+  "r2_raw_median": 0.27076203596731263,
+  "sjtugaze_vs_head_truth": {
+   "rows": 17461,
+   "iris_plane_x|yaw": 0.0038,
+   "iris_plane_y|pitch_up": -0.0021,
+   "iris_plane_y|pitch_down": -0.00188,
+   "eyeball_y|pitch_up": -0.00399,
+   "eyeball_y|pitch_down": -0.00395,
+   "upper_lid_mean|pitch_up": -0.0015,
+   "upper_lid_mean|pitch_down": -0.00174,
+   "lower_lid_mean|pitch_up": 0.00127,
+   "lower_lid_mean|pitch_down": 0.0014,
+   "iris_ratio|pitch_down": -0.00016
+  },
+  "sjtugaze_vs_model_target": {
+   "iris_plane_x|yaw": 0.00401,
+   "iris_plane_y|pitch_up": -0.00206,
+   "iris_plane_y|pitch_down": -0.00193,
+   "eyeball_y|pitch_up": -0.00415,
+   "eyeball_y|pitch_down": -0.00414,
+   "upper_lid_mean|pitch_up": -0.00186,
+   "upper_lid_mean|pitch_down": -0.00196,
+   "lower_lid_mean|pitch_up": 0.00106,
+   "lower_lid_mean|pitch_down": 0.0011,
+   "iris_ratio|pitch_down": 0.00037
+  },
+  "float_pair_vs_model_target": {
+   "rows": 43200,
+   "iris_plane_x|yaw": 0.00411,
+   "iris_plane_y|pitch_up": -0.00179,
+   "iris_plane_y|pitch_down": -0.00134,
+   "eyeball_y|pitch_up": -0.00444,
+   "eyeball_y|pitch_down": -0.00404,
+   "upper_lid_mean|pitch_up": -0.00208,
+   "upper_lid_mean|pitch_down": -0.00296,
+   "lower_lid_mean|pitch_up": -0.00032,
+   "lower_lid_mean|pitch_down": -0.00051,
+   "iris_ratio|pitch_down": 0.00147
+  }
+ },
+ "head_fit": {
+  "label": "host device-path, SJTUgaze device rows with head truth (convention {\"sign_diag\": [1.0, 1.0, 1.0], \"mean_trace\": 2.8804453153304728, \"rows\": 17461})",
+  "rows": 17461,
+  "yaw": {
+   "gain_within": 0.9805595989150356,
+   "resid_sd_within": 1.6565760530447846,
+   "offset_sd": 0.9827627298478313,
+   "bias": 0.09603642462892131,
+   "truth_sd_within": 14.612215700744386
+  },
+  "pitch": {
+   "gain_within": 0.9599794302850501,
+   "resid_sd_within": 2.084610838666566,
+   "offset_sd": 1.5776776700636301,
+   "bias": 3.182889279112076,
+   "truth_sd_within": 6.725958656407205
+  }
+ },
+ "person_gain": {
+  "log_sd_h": 0.2781571824964562,
+  "subjects_h": 94,
+  "median_slope_h": 0.0038220750940819023,
+  "slope_sd_raw_h": 0.001068570685213913,
+  "log_sd_v": 0.4090395119796577,
+  "subjects_v": 94,
+  "median_slope_v": -0.0013630060911046405,
+  "slope_sd_raw_v": 0.0005630286249292441,
+  "label": "host device-path, eye-net points, per-subject iris slopes"
+ },
+ "noise": {
+  "label": "host device-path; donor = eye-net raw features minus the float landmarks' raw features of the same frame, eye widths, head frame (rt3_g1b transplant); all rows (cross-fitted points)",
+  "donors": 43200,
+  "by_face_size": {
+   "0-30px": {
+    "rows": 4118,
+    "iris_centre_rms": 0.0357,
+    "upper_lid_y_sd": 0.0197,
+    "lower_lid_y_sd": 0.0156,
+    "corner_rms": 0.0166
+   },
+   "30-36px": {
+    "rows": 6973,
+    "iris_centre_rms": 0.0486,
+    "upper_lid_y_sd": 0.0261,
+    "lower_lid_y_sd": 0.0175,
+    "corner_rms": 0.0192
+   },
+   "36-45px": {
+    "rows": 11694,
+    "iris_centre_rms": 0.0428,
+    "upper_lid_y_sd": 0.0282,
+    "lower_lid_y_sd": 0.0166,
+    "corner_rms": 0.0172
+   },
+   "45-80px": {
+    "rows": 1040,
+    "iris_centre_rms": 0.0644,
+    "upper_lid_y_sd": 0.0224,
+    "lower_lid_y_sd": 0.0179,
+    "corner_rms": 0.0202
+   },
+   "80-110px": {
+    "rows": 15764,
+    "iris_centre_rms": 0.037,
+    "upper_lid_y_sd": 0.0182,
+    "lower_lid_y_sd": 0.0145,
+    "corner_rms": 0.0166
+   },
+   "110-infpx": {
+    "rows": 3611,
+    "iris_centre_rms": 0.0314,
+    "upper_lid_y_sd": 0.02,
+    "lower_lid_y_sd": 0.0155,
+    "corner_rms": 0.0173
+   }
+  },
+  "board_stills": 200,
+  "board_rms_iod": 0.0047,
+  "f4a_eyenet_vs_float_labels": {
+   "source": "tools/models/eye/README.md (E64m a16w8 placed by shipped 256, validation subjects, true eye widths, median / p95)",
+   "iris_centre": [
+    0.0334,
+    0.11
+   ],
+   "iris_edge": [
+    0.0356,
+    0.112
+   ],
+   "upper_lid": [
+    0.036,
+    0.109
+   ],
+   "lower_lid": [
+    0.035,
+    0.105
+   ],
+   "corners": [
+    0.0404,
+    0.116
+   ]
+  }
+ },
+ "face_response": {
+  "label": "host float, Columbia P+0 float rows (chin rest)",
+  "rows": 1176,
+  "subjects": 56,
+  "geometric_iod_per_deg": 0.00291,
+  "fraction_of_geometric": {
+   "corner_mid": {
+    "y_up_frac": 0.387,
+    "y_down_frac": 0.415,
+    "x_frac": 0.348
+   },
+   "bridge_168": {
+    "y_up_frac": 0.281,
+    "y_down_frac": 0.295,
+    "x_frac": 0.275
+   },
+   "brows": {
+    "y_up_frac": 0.305,
+    "y_down_frac": 0.252,
+    "x_frac": 0.235
+   },
+   "nose_tip_1": {
+    "y_up_frac": 0.134,
+    "y_down_frac": 0.157,
+    "x_frac": 0.236
+   },
+   "chin_152": {
+    "y_up_frac": -0.034,
+    "y_down_frac": 0.097,
+    "x_frac": 0.186
+   },
+   "iris_468": {
+    "y_up_frac": 0.61,
+    "y_down_frac": 0.658,
+    "x_frac": 0.938
+   },
+   "iris_473": {
+    "y_up_frac": 0.633,
+    "y_down_frac": 0.635,
+    "x_frac": 0.929
+   },
+   "head_fit_vs_gaze": {
+    "note": "fitted head (relief 0.9) ray-frame angle per degree of gaze, head still",
+    "yaw_per_deg_yaw": 0.018,
+    "pitch_per_deg_pitch_up": -0.066,
+    "pitch_per_deg_pitch_down": -0.068
+   }
+  }
+ }
+}
