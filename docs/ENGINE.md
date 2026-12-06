@@ -56,7 +56,7 @@ The centre follows changes. A camera bump moves the gaze and the face position i
 
 ## The attentive zone
 
-The zone is an ellipse around the centre, set in true degrees (30 degrees each way) and carried into the gaze model's own output degrees with its measured gain: 0.692 left and right, 0.412 up, and 0.2667 down (the down value was set on the device-path replay, not measured). No boundary is allowed below 3 times the model's measured on-road noise (2.326 degrees sideways, 1.62 degrees vertically). This gives 20.76 degrees left and right, 12.36 up and 8.0 down in model degrees. The head has its own zone of 30 degrees each way. A frame is off-road when the gaze or the head is outside its ellipse; once off-road, it stays off until it is back inside 90 % of the boundary (10 % hysteresis). The gain and noise are measurements of the float model: they must be measured again on the quantised device pipeline (architecture section 7).
+The zone is an ellipse around the centre, set in true degrees (30 degrees each way) and carried into the gaze model's own output degrees with its measured gain: 0.692 left, 0.5333 right, 0.412 up and 0.2667 down (the right and down values were set on the real-feed device-path replay of the E1 gaze head, not measured). No boundary is allowed below 3 times the model's measured on-road noise (2.326 degrees sideways, 1.62 degrees vertically). This gives 20.76 degrees left, 16.0 right, 12.36 up and 8.0 down in model degrees. The head has its own zone of 30 degrees each way. A frame is off-road when the gaze or the head is outside its ellipse; once off-road, it stays off until it is back inside 90 % of the boundary (10 % hysteresis). The gain and noise are measurements of the float model: they must be measured again on the quantised device pipeline (architecture section 7).
 
 A face that disappears right after the head turned away by at least 10 degrees (and rose by at least 5 degrees in the last second) counts as off-road for up to 5 s; a face that just disappears (a hand over the lens) does not, and becomes FACE_LOST after 2 s.
 
@@ -125,7 +125,7 @@ S = published source, T = tuned or measured in gaze-deploy, D = design choice, C
 | Mount shift | 6 deg, 5 s, short mass 10 s, ray 2.5 deg or half the gaze shift | T/D (gaze-deploy) |
 | Young centre | 120 face-s, shift held 20 s | T (gaze-deploy) |
 | Gap check | after 10 s away, collect 20 s, 6 deg | D (gaze-deploy) |
-| Zone | 30 true deg each way; gain 0.692 / 0.692 / 0.412 / 0.2667; floor 3 x noise 2.326 / 1.62 deg | T (gaze-deploy); float-model values |
+| Zone | 30 true deg each way; gain 0.692 / 0.5333 / 0.412 / 0.2667 (left / right / up / down); floor 3 x noise 2.326 / 1.62 deg | T (gaze-deploy); float-model values |
 | Head zone | 30 deg each way | T (gaze-deploy) |
 | Hysteresis | 10 % | D and C |
 | Face-lost rule | turn 10 deg, rise 5 deg, up to 5 s; FACE_LOST after 2 s | T/D (gaze-deploy) |
