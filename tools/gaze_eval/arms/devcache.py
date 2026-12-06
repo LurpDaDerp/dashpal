@@ -39,7 +39,10 @@ def pick(n, set_name, subject):
 
 
 def path(set_name, subject):
-    return DP.CACHE / NAME / set_name / f"{subject}.npz"
+    return DP.CACHE / _NAME[0] / set_name / f"{subject}.npz"
+
+
+_NAME = [NAME]   # --name: another cache folder for a front-end variant on the same rows
 
 
 def pinned_variant(lib, extra=None):
@@ -47,7 +50,7 @@ def pinned_variant(lib, extra=None):
     cannot change the front end in the middle of a run."""
     src = Path(lib)
     h = hashlib.sha256(src.read_bytes()).hexdigest()
-    dst = DP.CACHE / NAME / "lib" / f"{src.stem}_{h[:12]}.so"
+    dst = DP.CACHE / _NAME[0] / "lib" / f"{src.stem}_{h[:12]}.so"
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not dst.exists():
         shutil.copy2(src, dst)
@@ -111,10 +114,13 @@ def main(argv=None):
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--lib", default="", help="host library to pin (copied, sha256 in every meta)")
     ap.add_argument("--variant-json", default="", help="devpath variant overrides, e.g. the association settings")
+    ap.add_argument("--name", default=NAME, help="cache folder (default pool_k); another name for a front-end variant")
+    ap.add_argument("--subjects", default="", help="only these subjects (comma list)")
     ap.add_argument("--rebuild-validation", action="store_true", help="validation subjects rebuilt at the subsample rows")
     a = ap.parse_args(argv)
     p = load_protocol()
-    todo = [(s, sub, v) for s, sub, v in plan(p) if s in a.sets.split(",")]
+    _NAME[0] = a.name
+    todo = [(s, sub, v) for s, sub, v in plan(p) if s in a.sets.split(",") and (not a.subjects or sub in a.subjects.split(","))]
     print(f"{len(todo)} subjects ({sum(v for *_, v in todo)} validation, from full caches)", flush=True)
     if a.dry:
         return

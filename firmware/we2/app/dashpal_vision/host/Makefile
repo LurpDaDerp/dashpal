@@ -11,6 +11,8 @@ DPL := $(ROOT)/firmware/common/dp_link
 SDK := $(ROOT)/firmware/we2/third_party/Seeed_Grove_Vision_AI_Module_V2/EPII_CM55M_APP_S
 TFLM := $(SDK)/library/inference/tflmtag2412_u55tag2411
 OUT ?= $(ROOT)/build_we2app
+# EXTRA: build options for a variant library (e.g. OUT=$(ROOT)/build_we2app_f1 EXTRA=-DDPV_TRACK_ONLY=1)
+EXTRA ?=
 
 CORE := $(APP)/dpv_core.c $(APP)/dpv_pipe.c $(APP)/dpv_acq.c $(APP)/dpv_view.c $(APP)/dpv_orient.c $(APP)/dpv_linkio.c $(APP)/dpv_sha256.c \
         $(APP)/dp_prelu.c $(APP)/gaze_runner.c $(APP)/dpv_gaze.c $(APP)/dpv_models.c $(APP)/dpv_stagedbg.c \
@@ -31,7 +33,7 @@ all: lib prelu m55check tflm_plan
 lib: $(OUT)/libdpv_host.so
 $(OUT)/libdpv_host.so: $(CORE) $(APP)/host/dpv_host.c $(MPGSRC) $(DPL)/dp_link.c $(wildcard $(APP)/*.h) $(MPG)/include/mpgraph.h $(DPL)/dp_link.h
 	@mkdir -p $(OUT)
-	$(HOSTCC) $(WARN) $(FPC) -O2 -fPIC -shared -DDPV_STAGE_DBG=1 $(INC) -o $@ $(CORE) $(APP)/host/dpv_host.c $(MPGSRC) $(DPL)/dp_link.c -lm
+	$(HOSTCC) $(WARN) $(FPC) -O2 -fPIC -shared -DDPV_STAGE_DBG=1 $(EXTRA) $(INC) -o $@ $(CORE) $(APP)/host/dpv_host.c $(MPGSRC) $(DPL)/dp_link.c -lm
 
 prelu: $(OUT)/prelu_ref_test
 $(OUT)/prelu_ref_test: $(APP)/dp_prelu.c $(APP)/dp_prelu.h $(APP)/host/prelu_ref_test.cc

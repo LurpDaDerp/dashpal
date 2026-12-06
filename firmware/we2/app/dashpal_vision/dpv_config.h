@@ -170,6 +170,13 @@
                                         * recommendation (tracking ROIs change the eye features from the first tracked frame) */
 #endif
 #define DPV_DET_REFRESH_MS 1000u       /* det_refresh_ms, used only with DPV_DET_EVERY_FRAME=0 */
+#ifndef DPV_TRACK_ONLY
+#define DPV_TRACK_ONLY 0               /* 1: tracker-only mode at boot (F1, mpgraph.h mpg_track_opts_t.track_only): no detector
+                                        * while the mesh tracks; console 'trk on|off' switches it at run time */
+#endif
+#ifndef DPV_TRACK_REDETECT_MS
+#define DPV_TRACK_REDETECT_MS 3000u    /* tracker-only mode: periodic detector check (0 = none) */
+#endif
 #define DPV_ORIENT_SEARCH_MS 3000u     /* orient_search_s */
 #define DPV_ORIENT_LOCK_MS 2000u       /* face at the same quarter-turn for 2 s locks it */
 #define DPV_ORIENT_GAP_MS 500u         /* face gaps shorter than this do not restart the lock timer */

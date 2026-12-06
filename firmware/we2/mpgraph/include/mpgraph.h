@@ -338,7 +338,25 @@ typedef struct {
                                   * overlaps it by IoU > assoc_iou (rotation ignored, as MediaPipe's ToRectangle) does not
                                   * replace it; a detection elsewhere still re-anchors. 0 (default): every detection replaces
                                   * the ROI. */
+    /* Tracker-only mode (run-through 3, F1): the detector runs only to acquire or re-acquire; on a tracked frame the next
+     * ROI comes from the last landmarks alone (mpg_roi_from_landmarks: box of the 478 points, squared, x1.5, rotation from
+     * the eye corners, so aspect and size follow the mesh, not a drifting box). The next frame runs the detector (with the
+     * association above) when: the track is lost (presence < min_presence); conf_frames frames in a row have presence below
+     * conf_presence; the ROI side changes by more than a factor jump_size against the previous frame's ROI, or its centre
+     * moves by more than jump_pos x the side; the ROI side has drifted by more than a factor drift_size from the side
+     * recorded at the last detector frame; or redetect_ms has passed since the last detector run. Overrides det_every_frame
+     * and det_refresh_ms. */
+    int track_only;              /* 1 = tracker-only mode; 0 (default) = the rules above */
+    uint32_t redetect_ms;        /* periodic detector check while tracking (0 = none) */
+    float conf_presence;         /* presence below this is "not confident" (0.9) */
+    int conf_frames;             /* this many non-confident frames in a row -> detector (2) */
+    float jump_size;             /* ROI side ratio to the previous frame's beyond this (or below 1/this) -> detector (1.25) */
+    float jump_pos;              /* ROI centre move beyond this x the previous side -> detector (0.25) */
+    float drift_size;            /* ROI side ratio to the side at the last detector frame beyond this (or 1/this) (1.3) */
 } mpg_track_opts_t;
+
+/* Tracker-only re-detect causes (mpg_tracker_t.n_redet). */
+enum { MPG_REDET_PERIODIC = 0, MPG_REDET_CONF, MPG_REDET_SIZE, MPG_REDET_POS, MPG_REDET_DRIFT, MPG_REDET_LOST, MPG_REDET_N };
 
 typedef struct {
     mpg_track_opts_t opt;
@@ -348,6 +366,12 @@ typedef struct {
     uint32_t t_last_det_ms;
     int det_ever;
     float det_score;             /* score of the detection that last set the ROI */
+    /* tracker-only mode state */
+    int redetect;                /* 1 = the next frame runs the detector */
+    int low_run;                 /* non-confident frames in a row */
+    float ref_side;              /* ROI side (sqrt(w h), px) at the last detector frame; 0 = take the next landmark ROI's */
+    uint32_t n_redet[MPG_REDET_N];   /* re-detect causes since init (statistics; not cleared by mpg_track_reset) */
+    uint32_t n_track_frames, n_det_frames;   /* tracker-only mode: frames with a kept landmark ROI, detector runs (statistics) */
 } mpg_tracker_t;
 
 void mpg_track_default_opts(mpg_track_opts_t *o);

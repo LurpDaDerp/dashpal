@@ -474,6 +474,32 @@ void dpvh_track_assoc(float iou)
 {
     H.pipe.tr.opt.assoc_iou = iou;
 }
+/* Tracker-only mode (F1, mpgraph.h): on, periodic check (ms, 0 = none), conf_presence, conf_frames, jump_size, jump_pos,
+ * drift_size; a negative value keeps that option as it is. */
+void dpvh_track_only(int on, int redetect_ms, float conf_presence, int conf_frames, float jump_size, float jump_pos,
+                     float drift_size);
+void dpvh_track_only(int on, int redetect_ms, float conf_presence, int conf_frames, float jump_size, float jump_pos,
+                     float drift_size)
+{
+    mpg_track_opts_t *o = &H.pipe.tr.opt;
+    if (on >= 0) o->track_only = on;
+    if (redetect_ms >= 0) o->redetect_ms = (uint32_t)redetect_ms;
+    if (conf_presence >= 0.0f) o->conf_presence = conf_presence;
+    if (conf_frames >= 0) o->conf_frames = conf_frames;
+    if (jump_size >= 0.0f) o->jump_size = jump_size;
+    if (jump_pos >= 0.0f) o->jump_pos = jump_pos;
+    if (drift_size >= 0.0f) o->drift_size = drift_size;
+}
+/* Tracker-only statistics: n_redet[MPG_REDET_N], n_track_frames, n_det_frames; returns the count written. */
+int dpvh_track_stats(uint32_t *v, int cap);
+int dpvh_track_stats(uint32_t *v, int cap)
+{
+    int i, n = 0;
+    for (i = 0; i < MPG_REDET_N && n < cap; ++i) v[n++] = H.pipe.tr.n_redet[i];
+    if (n < cap) v[n++] = H.pipe.tr.n_track_frames;
+    if (n < cap) v[n++] = H.pipe.tr.n_det_frames;
+    return n;
+}
 void dpvh_det_every_frame(int on, uint32_t refresh_ms);
 void dpvh_det_every_frame(int on, uint32_t refresh_ms)
 {
