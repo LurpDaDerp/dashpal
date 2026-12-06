@@ -4,7 +4,8 @@ Run with the reference project's interpreter (like tools/engine_streams_ref.py; 
 repeats the frame order of engine_streams_ref.py (LBW: drives sorted, the 15 Hz index with unlabelled slots; 100-Driver: units
 sorted, the Drive_Safe prefix then every target clip, then the held-out Drive_Safe clip; units with a short prefix skipped) without
 running the monitor, and writes, per stream file, the record row of every frame (-1 = no observation) and, for each face row, the
-record's landmarks, image size, camera (fx, fy, cx, cy) and face matrix. TUNE rows only (the record loader's role filter); never
+record's landmarks, image size, camera (fx, fy, cx, cy), face matrix and image source (src_frame / w_frame / h_frame / K_frame: every
+observed frame, face or not, for the device path). TUNE rows only (the record loader's role filter); never
 sealed. Reads the reference project; writes only to --out.
 
 Usage: <ref python> -B engine_stream_rows_ref.py --out DIR [--sets lbw,d100]
@@ -22,7 +23,7 @@ REF_ROOT = os.environ["DMS_REF_ROOT"]
 LBW_REC = os.path.join(REF_ROOT, "cache", "records", "lbw__h_hyb.npz")
 D100_DIR = "/mnt/c/gaze-datasets/deploy/records"
 D100_STEMS = [f"{t}_{c}" for t in ("Day", "Night") for c in ("Cam1", "Cam2", "Cam3")]
-KEYS = ["subject", "session", "order", "lm", "detected", "w", "h", "matrix", "K", "camera", "label", "x_tod", "x_vehicle", "x_clip"]
+KEYS = ["subject", "session", "order", "lm", "detected", "w", "h", "matrix", "K", "camera", "label", "x_tod", "x_vehicle", "x_clip", "src"]
 
 
 def dump(out_dir, name, rec, face, K, rows, info):
@@ -34,6 +35,11 @@ def dump(out_dir, name, rec, face, K, rows, info):
     np.savez(os.path.join(out_dir, f"rows_{name}.npz"), row=rows, face_pos=np.where(rows >= 0, pos[np.maximum(rows, 0)], -1),
              lm=rec["lm"][used].astype(np.float32), w=rec["w"][used].astype(np.float32), h=rec["h"][used].astype(np.float32),
              K=K[used].astype(np.float64), matrix=rec["matrix"][used].astype(np.float32), subject=np.asarray(rec["subject"])[used].astype(str),
+             src=np.asarray(rec["src"])[used].astype(str),
+             src_frame=np.where(rows >= 0, np.asarray(rec["src"]).astype(str)[np.maximum(rows, 0)], ""),
+             w_frame=np.where(rows >= 0, rec["w"][np.maximum(rows, 0)], np.nan).astype(np.float32),
+             h_frame=np.where(rows >= 0, rec["h"][np.maximum(rows, 0)], np.nan).astype(np.float32),
+             K_frame=np.where((rows >= 0)[:, None], K[np.maximum(rows, 0)], np.nan),
              info=json.dumps(info))
     print(f"rows_{name}: {len(rows)} frames, {len(used)} face rows", flush=True)
 
