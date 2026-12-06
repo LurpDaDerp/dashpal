@@ -1,0 +1,237 @@
+{
+ "what": "F1 host gate (tools/gaze_eval/f1_track.py gate)",
+ "label": "host device-path",
+ "caches": [
+  "pool_k",
+  "pool_k_f1",
+  "pool_k_hhyb"
+ ],
+ "sets": {
+  "sjtugaze": {
+   "subjects": [
+    "p02",
+    "p03",
+    "p04",
+    "p05",
+    "p06",
+    "p07",
+    "p08",
+    "p09",
+    "p13",
+    "p15"
+   ],
+   "rows": 17511,
+   "common_rows": 17461,
+   "fronts": {
+    "pool_k": {
+     "face_share": 0.9971446519330707,
+     "valid_share": 0.9971446519330707,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 14.954902829044727,
+      "frame_mean": 15.438157507217767,
+      "frames": 17461
+     },
+     "error_common": {
+      "subject_mean": 14.954902829044727,
+      "frame_mean": 15.438157507217767,
+      "frames": 17461
+     },
+     "per_camera": {
+      "GP1": {
+       "face_share": 0.9925034075420264,
+       "error_common": {
+        "subject_mean": 11.615030296554872,
+        "frame_mean": 12.178864180058047,
+        "frames": 4369
+       },
+       "error_own": {
+        "subject_mean": 11.615030296554872,
+        "frame_mean": 12.178864180058047,
+        "frames": 4369
+       }
+      },
+      "GP2": {
+       "face_share": 0.9986279442030642,
+       "error_common": {
+        "subject_mean": 12.37351848239824,
+        "frame_mean": 12.409901207442173,
+        "frames": 4367
+       },
+       "error_own": {
+        "subject_mean": 12.37351848239824,
+        "frame_mean": 12.409901207442173,
+        "frames": 4367
+       }
+      },
+      "GP3": {
+       "face_share": 0.9993077988001846,
+       "error_common": {
+        "subject_mean": 17.40896499487183,
+        "frame_mean": 18.035054304824303,
+        "frames": 4331
+       },
+       "error_own": {
+        "subject_mean": 17.40896499487183,
+        "frame_mean": 18.035054304824303,
+        "frames": 4331
+       }
+      },
+      "GP4": {
+       "face_share": 0.9981826442526125,
+       "error_common": {
+        "subject_mean": 18.35243512465664,
+        "frame_mean": 19.128892094620337,
+        "frames": 4394
+       },
+       "error_own": {
+        "subject_mean": 18.35243512465664,
+        "frame_mean": 19.128892094620337,
+        "frames": 4394
+       }
+      }
+     }
+    },
+    "pool_k_f1": {
+     "face_share": 0.9971446519330707,
+     "valid_share": 0.9971446519330707,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 14.956372480936128,
+      "frame_mean": 15.439844227560455,
+      "frames": 17461
+     },
+     "error_common": {
+      "subject_mean": 14.956372480936128,
+      "frame_mean": 15.439844227560455,
+      "frames": 17461
+     },
+     "per_camera": {
+      "GP1": {
+       "face_share": 0.9925034075420264,
+       "error_common": {
+        "subject_mean": 11.615030296554872,
+        "frame_mean": 12.178864180058047,
+        "frames": 4369
+       },
+       "error_own": {
+        "subject_mean": 11.615030296554872,
+        "frame_mean": 12.178864180058047,
+        "frames": 4369
+       }
+      },
+      "GP2": {
+       "face_share": 0.9986279442030642,
+       "error_common": {
+        "subject_mean": 12.37351848239824,
+        "frame_mean": 12.409901207442173,
+        "frames": 4367
+       },
+       "error_own": {
+        "subject_mean": 12.37351848239824,
+        "frame_mean": 12.409901207442173,
+        "frames": 4367
+       }
+      },
+      "GP3": {
+       "face_share": 0.9993077988001846,
+       "error_common": {
+        "subject_mean": 17.40896499487183,
+        "frame_mean": 18.035054304824303,
+        "frames": 4331
+       },
+       "error_own": {
+        "subject_mean": 17.40896499487183,
+        "frame_mean": 18.035054304824303,
+        "frames": 4331
+       }
+      },
+      "GP4": {
+       "face_share": 0.9981826442526125,
+       "error_common": {
+        "subject_mean": 18.35838498807152,
+        "frame_mean": 19.13559483105722,
+        "frames": 4394
+       },
+       "error_own": {
+        "subject_mean": 18.35838498807152,
+        "frame_mean": 19.13559483105722,
+        "frames": 4394
+       }
+      }
+     }
+    },
+    "pool_k_hhyb": {
+     "face_share": 0.9971446519330707,
+     "valid_share": 0.9971446519330707,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 13.130697974360052,
+      "frame_mean": 13.345280693717655,
+      "frames": 17461
+     },
+     "error_common": {
+      "subject_mean": 13.130697974360052,
+      "frame_mean": 13.345280693717655,
+      "frames": 17461
+     },
+     "per_camera": {
+      "GP1": {
+       "face_share": 0.9925034075420264,
+       "error_common": {
+        "subject_mean": 10.645185767263325,
+        "frame_mean": 10.905919335640647,
+        "frames": 4369
+       },
+       "error_own": {
+        "subject_mean": 10.645185767263325,
+        "frame_mean": 10.905919335640647,
+        "frames": 4369
+       }
+      },
+      "GP2": {
+       "face_share": 0.9986279442030642,
+       "error_common": {
+        "subject_mean": 11.313761766481694,
+        "frame_mean": 10.897931497642254,
+        "frames": 4367
+       },
+       "error_own": {
+        "subject_mean": 11.313761766481694,
+        "frame_mean": 10.897931497642254,
+        "frames": 4367
+       }
+      },
+      "GP3": {
+       "face_share": 0.9993077988001846,
+       "error_common": {
+        "subject_mean": 15.902850413820275,
+        "frame_mean": 16.48199187864933,
+        "frames": 4331
+       },
+       "error_own": {
+        "subject_mean": 15.902850413820275,
+        "frame_mean": 16.48199187864933,
+        "frames": 4331
+       }
+      },
+      "GP4": {
+       "face_share": 0.9981826442526125,
+       "error_common": {
+        "subject_mean": 14.608883577413128,
+        "frame_mean": 15.111336126298584,
+        "frames": 4394
+       },
+       "error_own": {
+        "subject_mean": 14.608883577413128,
+        "frame_mean": 15.111336126298584,
+        "frames": 4394
+       }
+      }
+     }
+    }
+   },
+   "rows_differing_pool_k_f1_vs_pool_k": 2
+  }
+ }
+}

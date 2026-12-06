@@ -1,0 +1,116 @@
+{
+ "what": "F1 host gate (tools/gaze_eval/f1_track.py gate)",
+ "label": "host device-path",
+ "caches": [
+  "pool_k",
+  "pool_k_f1"
+ ],
+ "sets": {
+  "lbw": {
+   "subjects": [
+    "02",
+    "04",
+    "05",
+    "07",
+    "08",
+    "09",
+    "10",
+    "13",
+    "14",
+    "16",
+    "18",
+    "21",
+    "22",
+    "23",
+    "24",
+    "25",
+    "26",
+    "27"
+   ],
+   "rows": 15666,
+   "common_rows": 15454,
+   "fronts": {
+    "pool_k": {
+     "face_share": 0.986467509255713,
+     "valid_share": 0.986467509255713,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 6.885913039973321,
+      "frame_mean": 6.773716449859712,
+      "frames": 15454
+     },
+     "error_common": {
+      "subject_mean": 6.885913039973321,
+      "frame_mean": 6.773716449859712,
+      "frames": 15454
+     }
+    },
+    "pool_k_f1": {
+     "face_share": 0.986467509255713,
+     "valid_share": 0.986467509255713,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 6.885913039973321,
+      "frame_mean": 6.773716449859712,
+      "frames": 15454
+     },
+     "error_common": {
+      "subject_mean": 6.885913039973321,
+      "frame_mean": 6.773716449859712,
+      "frames": 15454
+     }
+    }
+   },
+   "rows_differing_pool_k_f1_vs_pool_k": 0
+  },
+  "mpiifacegaze": {
+   "subjects": [
+    "p00",
+    "p02",
+    "p03",
+    "p05",
+    "p07",
+    "p08",
+    "p09",
+    "p10",
+    "p12",
+    "p13"
+   ],
+   "rows": 5054,
+   "common_rows": 5054,
+   "fronts": {
+    "pool_k": {
+     "face_share": 1.0,
+     "valid_share": 1.0,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 9.044005344005223,
+      "frame_mean": 9.135380141336334,
+      "frames": 5054
+     },
+     "error_common": {
+      "subject_mean": 9.044005344005223,
+      "frame_mean": 9.135380141336334,
+      "frames": 5054
+     }
+    },
+    "pool_k_f1": {
+     "face_share": 1.0,
+     "valid_share": 1.0,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 9.044005344005223,
+      "frame_mean": 9.135380141336334,
+      "frames": 5054
+     },
+     "error_common": {
+      "subject_mean": 9.044005344005223,
+      "frame_mean": 9.135380141336334,
+      "frames": 5054
+     }
+    }
+   },
+   "rows_differing_pool_k_f1_vs_pool_k": 0
+  }
+ }
+}
