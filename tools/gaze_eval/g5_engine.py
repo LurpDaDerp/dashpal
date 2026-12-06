@@ -487,19 +487,47 @@ def table():
     allres = json.loads((G5 / "replay.json").read_text())
     sub = json.loads((G5 / "replay_sub2.json").read_text()) if (G5 / "replay_sub2.json").exists() else {}
     diag = json.loads((G5 / "predict_diag.json").read_text())
-    ok = {}
-    for key, r in allres.items():
-        lbw_ok = r["lbw"]["false_per_h"] <= TODAY["lbw_false_per_h"] + 1e-9
-        ds_ok = r["d100"]["all"]["drive_safe_per_h"] <= TODAY["drive_safe_per_h"] + 1e-9
-        ok[key] = dict(lbw_ok=lbw_ok, drive_safe_ok=ds_ok, look_down=r["d100"]["all"]["Look_Down"]["share"])
-    elig = {k: v for k, v in ok.items() if v["lbw_ok"] and v["drive_safe_ok"]}
-    best = max(elig, key=lambda k: (elig[k]["look_down"], -allres[k]["d100"]["all"]["drive_safe_per_h"])) if elig else None
-    res = dict(what=__doc__.split("\n")[0], label="host float (record float landmarks, h_hyb); engine: Python, product configuration, "
-               "speed unknown; LBW 5 Hz labelled frames on the 15 Hz index, 100-Driver 7.5 Hz assumed", today=TODAY,
-               rule="highest pooled Look_Down warning share with LBW false warnings <= 0.23/h and held-out Drive_Safe warnings <= 17.4/h",
-               chosen=best, eligible=sorted(elig), grid=allres, subsampled_half_rate=sub, predict_diag=diag)
+    noise_diag = json.loads((G5 / "noise_diag.json").read_text()) if (G5 / "noise_diag.json").exists() else {}
+
+    def fits_budget(r):
+        return r["lbw"]["false_per_h"] <= TODAY["lbw_false_per_h"] + 1e-9 and r["d100"]["all"]["drive_safe_per_h"] <= TODAY["drive_safe_per_h"] + 1e-9
+
+    def rank(k):
+        r = allres[k]["d100"]["all"]
+        return (r["Look_Down"]["share"], -r["drive_safe_per_h"], -allres[k]["lbw"]["false_per_h"], r["texting"]["share"])
+
+    host = {k: r for k, r in allres.items() if not k.split("|")[0].endswith("_dn")}
+    elig = sorted((k for k, r in host.items() if fits_budget(r)), key=rank, reverse=True)
+    over_lbw = sorted(k for k, r in host.items() if r["lbw"]["false_per_h"] > TODAY["lbw_false_per_h"] + 1e-9)
+    noisy = {}
+    for k in elig:
+        m, b = k.split("|")
+        kn = f"{m}_dn|{b}"
+        if kn in allres:
+            noisy[k] = dict(key=kn, fits_budget=fits_budget(allres[kn]), look_down=allres[kn]["d100"]["all"]["Look_Down"]["share"],
+                            lbw_false_per_h=allres[kn]["lbw"]["false_per_h"], drive_safe_per_h=allres[kn]["d100"]["all"]["drive_safe_per_h"])
+    best_model = {}
+    for k in elig:
+        best_model.setdefault(k.split("|")[0], k)
+    res = dict(what=__doc__.split("\n")[0], label="host float (record float landmarks, h_hyb); '_dn' rows: host float plus resampled "
+               "host device-path noise (derived); engine: Python, product configuration, speed unknown; LBW 5 Hz labelled frames on "
+               "the 15 Hz index, 100-Driver 7.5 Hz assumed", today=TODAY,
+               rule="highest pooled Look_Down warning share with LBW false warnings <= 0.23/h and held-out Drive_Safe warnings <= 17.4/h; "
+                    "ties: fewer Drive_Safe warnings, fewer LBW false warnings, higher texting share",
+               ranked_eligible=elig, best_bound_per_model=best_model, device_noise_check=noisy, over_lbw_budget=over_lbw,
+               grid=allres, subsampled_half_rate=sub, predict_diag=diag, noise_diag=noise_diag)
     OUT.write_text(json.dumps(res, indent=1) + "\n")
-    print("chosen", best)
+    hdr = "model|bound          LBW f/h  DS f/h(all)  LD all  Tx all | " + " | ".join(f"{s}: LD/Tx/DS" for s in STEMS)
+    print(hdr)
+    for k in sorted(allres, key=lambda x: (x.split("|")[0], float(x.split("|")[1]))):
+        r = allres[k]
+        a = r["d100"]["all"]
+        cells = " | ".join(f"{r['d100'][s]['Look_Down']['share']:.2f}/{r['d100'][s]['texting']['share']:.2f}/{r['d100'][s]['drive_safe_per_h']:.0f}"
+                           for s in STEMS)
+        print(f"{k:20s} {r['lbw']['false_per_h']:6.2f}  {a['drive_safe_per_h']:8.1f}  {a['Look_Down']['share']:.3f}  {a['texting']['share']:.3f} | {cells}"
+              f"{'  *' if k in elig else ''}")
+    print("best per model:", best_model)
+    print("device-noise check of the eligible pairs:", {k: v for k, v in list(noisy.items())[:8]})
 
 
 if __name__ == "__main__":
