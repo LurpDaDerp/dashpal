@@ -59,6 +59,8 @@ def _init(variant):
     import cv2
     cv2.setNumThreads(1)
     sys.path.insert(0, str(WT))
+    if variant.get("harness"):          # the harness (tests/we2app_lib.py) of the commit the library was built from
+        sys.path.insert(0, str(variant["harness"]))
     import tests.we2app_lib as WL
     from dms import dp_link as L
     WL.SO = Path(variant["lib"])

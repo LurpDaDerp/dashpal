@@ -28,8 +28,9 @@ from tools.gaze_eval.g5_lbwloss import cfg_for
 G5 = GE.G5
 OUT = P.WT / "tools/models/gaze/results/rt3/g5_closure.json"
 LINES = {"R": ("R", 13.62, None), "FM": ("FM", 8.0, None), "FM50": ("FM", 8.0, (0.50, 0.40)), "route_i": ("F", 8.0, (0.36, 0.29)),
-         "FMEAN": ("FMEAN", 8.0, None)}
+         "FMEAN": ("FMEAN", 8.0, None), "C": ("C", 13.62, None)}
 CLOSURE = ("MICROSLEEP", "SLEEP", "UNRESPONSIVE")
+HOLD = [0.0]
 _G = {}
 
 
@@ -64,8 +65,9 @@ def stream_events(name, line, workers, mode):
         cfg["drowsy"]["close_on"], cfg["drowsy"]["close_off"] = co
     d, _ = FC.variant_stream(name, v)
     rec = S.load(S.STREAMS / f"{name}.npz")
-    with np.load(FC.built_path(name), allow_pickle=False) as z:
-        b = {k: z[k] for k in ("r_drowsy", "r_drowsy_mesh", "kind")}
+    with np.load(FC.built_path(name, "c" if v == "C" else "f4"), allow_pickle=False) as z:
+        b = {k: z[k] for k in ("r_drowsy", "kind")}
+        b["r_drowsy_mesh"] = z["r_drowsy_mesh"] if "r_drowsy_mesh" in z.files else np.full(len(b["kind"]), np.nan)
     hours = 0.0
     if mode == "prefix":
         nd = DX.swapped(d, d["gaze"])
@@ -100,6 +102,9 @@ def stream_events(name, line, workers, mode):
     else:
         _G.update(score_segs=lambda sid: {0}, startup={})
         idx_map = None
+    if HOLD[0]:                       # sample-and-hold onto the board tick (after the prefix swap, which assumes 7.5 Hz rows)
+        d, _, src = FC.hold(d, None, HOLD[0])
+        idx_map = src if idx_map is None else idx_map[src]
     sls = S.stream_slices(d)
     _G.update(d=d, cfg=cfg, sls=sls)
     rr = ER.run_pool(_job, sorted(sls), workers)
@@ -135,8 +140,10 @@ def _mn(x):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--lines", default=",".join(LINES))
+    ap.add_argument("--lines", default="R,FM,FM50,route_i,FMEAN")
+    ap.add_argument("--hold-ms", type=float, default=0.0, help="sample-and-hold onto this board tick (73.5 = F4 at 13.6 fps)")
     a = ap.parse_args()
+    HOLD[0] = a.hold_ms / 1000.0
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
     res.setdefault("lines", {})
@@ -156,7 +163,7 @@ def main():
                 allrows += rows
                 h += hh
             hrs[setname] = h
-        res["lines"][line] = dict(alerts=allrows, hours=hrs)
+        res["lines"][line if not HOLD[0] else f"{line}@hold{a.hold_ms:g}ms"] = dict(alerts=allrows, hours=hrs, hold_ms=a.hold_ms)
         print(line, len(allrows), "closure alerts", hrs, flush=True)
     # against the recording
     R = res["lines"].get("R", {}).get("alerts", [])

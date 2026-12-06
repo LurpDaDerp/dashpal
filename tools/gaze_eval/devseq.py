@@ -17,6 +17,8 @@ chosen clip classes (default Look_Down and the held-out Drive_Safe clip). Never 
 
 Per stream frame (NaN / 0 where not run): the FRAME fields, the merged landmarks (lm: after the eye-net merge in F4 mode) and, in
 F4 mode, the mesh's own landmarks before the merge (lm_mesh, dpvh_eye_last) and the eye-net ok flags.
+Board frame period: --period-ms P keeps, per clip segment, the newest stream frame at or before each tick (e.g. 196 for
+today's C at 5.1 fps); the clock still advances by the real time between kept frames. --lib: another host library (production commit).
 Variant: --variant c (the shipped build) or f4 (R192 parts a / b / h + E64m, early release; --eye-net to choose the eye net).
 Writes build_models/gaze/devseq/<variant>/<stream>.npz: rows = the planned frames only ('frame' = stream frame index),
 merged from per-sequence shards in <stream>_shards/ (a rerun resumes: existing shards are kept).
@@ -81,7 +83,7 @@ def _seq_render(lm_list, K):
     return sim
 
 
-def plan(name, classes=("Look_Down", "Drive_Safe_heldout")):
+def plan(name, classes=("Look_Down", "Drive_Safe_heldout"), period_ms=0.0):
     """Sequences of one stream file: list of dict(frames=[stream frame index], src, t, resets, K, sim, lens)."""
     from tools.gaze_eval import adapters as A
     # Read every array ONCE: indexing a lazy np.load(npz) archive (r["lm"][i]) decompresses the whole array on every access,
@@ -102,6 +104,15 @@ def plan(name, classes=("Look_Down", "Drive_Safe_heldout")):
         idx = np.flatnonzero((sid == s) & (kind >= 0))
         if keep_seg is not None:
             idx = idx[np.isin(seg[idx], list(keep_seg[int(s)]))]
+        if period_ms > 0 and len(idx):
+            # board frame period: per clip segment, the newest stream frame at or before each tick t0 + k * period
+            keep = []
+            for g in np.unique(seg[idx]):
+                ii = idx[seg[idx] == g]
+                ts = t[ii]
+                ticks = np.arange(ts[0], ts[-1] + 1e-9, period_ms / 1000.0)
+                keep.append(ii[np.unique(np.searchsorted(ts, ticks + 1e-9, "right") - 1)])
+            idx = np.concatenate(keep)
         if not len(idx):
             continue
         K = np.array(Klbw if lbw else K_frame[idx[0]], np.float64)
@@ -219,7 +230,7 @@ def merge(name, od, seqs, n_all, info):
     return info
 
 
-def run(streams, var, procs=8, classes=("Look_Down", "Drive_Safe_heldout"), limit_seq=0, limit_frames=0):
+def run(streams, var, procs=8, classes=("Look_Down", "Drive_Safe_heldout"), limit_seq=0, limit_frames=0, period_ms=0.0):
     """Each sequence is written to its own shard (<variant>/<stream>[_test]_shards/s<sid>.npz) by the worker that ran it; a rerun
     skips shards that exist (resume after a crash). The parent never holds full-stream arrays; merge() then writes the compact
     stream file (planned frames only, 'frame' = stream frame index)."""
@@ -227,7 +238,7 @@ def run(streams, var, procs=8, classes=("Look_Down", "Drive_Safe_heldout"), limi
     od.mkdir(parents=True, exist_ok=True)
     test = bool(limit_seq or limit_frames)
     for name in streams:
-        seqs = plan(name, classes)
+        seqs = plan(name, classes, period_ms)
         if limit_seq:
             seqs = seqs[:limit_seq]
         if limit_frames:
@@ -263,7 +274,7 @@ def run(streams, var, procs=8, classes=("Look_Down", "Drive_Safe_heldout"), limi
                         print(json.dumps(dict(stream=name, sid=sid, frames=n, ran=nr, done=done, of=len(todo),
                                               t=round(time.time() - t0, 1))), flush=True)
         info = dict(stream=name, variant=var, sequences=len(seqs), shards_run_now=len(todo), seconds=round(time.time() - t0, 1),
-                    classes=list(classes), test=test, label="host device-path, sequence mode", doc=__doc__.split("\n")[0])
+                    classes=list(classes), period_ms=period_ms, test=test, label="host device-path, sequence mode", doc=__doc__.split("\n")[0])
         info = merge(name, od, seqs, n_all, info)
         print(json.dumps({k: v for k, v in info.items() if k != "variant"}), flush=True)
 
@@ -277,13 +288,21 @@ def main():
     ap.add_argument("--procs", type=int, default=8)
     ap.add_argument("--limit-seq", type=int, default=0)
     ap.add_argument("--limit-frames", type=int, default=0)
+    ap.add_argument("--lib", default=None, help="host library to use instead of the variant's (e.g. a build of the production commit)")
+    ap.add_argument("--harness", default=None, help="directory holding tests/we2app_lib.py of the commit --lib was built from")
+    ap.add_argument("--period-ms", type=float, default=0.0,
+                    help="board frame period: keep, per clip segment, the newest stream frame at or before each tick (0 = every frame)")
     ap.add_argument("--suffix", default="", help="output directory <variant name>_<suffix> (another class set beside an existing run)")
     a = ap.parse_args()
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     v = variant(a.variant, a.eye_net)
+    if a.lib:
+        v["lib"] = str(Path(a.lib).resolve())
+    if a.harness:
+        v["harness"] = str(Path(a.harness).resolve())
     if a.suffix:
         v["name"] = f"{v['name']}_{a.suffix}"
-    run(a.streams.split(","), v, a.procs, tuple(a.classes.split(",")), a.limit_seq, a.limit_frames)
+    run(a.streams.split(","), v, a.procs, tuple(a.classes.split(",")), a.limit_seq, a.limit_frames, a.period_ms)
 
 
 if __name__ == "__main__":

@@ -34,14 +34,14 @@ OUT = P.WT / "tools/models/gaze/results/rt3/g5_lbwloss.json"
 _G = {}
 
 
-def cfg_for(down, yaw=None, base=None):
+def cfg_for(down, yaw=None, base=None, yaw_r=None):
     from dms import config as Cf
     cfg = copy.deepcopy(base) if base is not None else Cf.load()
     g = list(cfg["decision"]["gain"])
     td = cfg["decision"]["true_deg"]
     g[3] = down / td[3]
-    if yaw is not None:
-        g[0], g[1] = yaw / td[0], yaw / td[1]
+    if yaw is not None:                  # gain[0] = left (dev_yaw > 0), gain[1] = right (dev_yaw < 0) (dms/decision.py _norm / _zone)
+        g[0], g[1] = yaw / td[0], (yaw if yaw_r is None else yaw_r) / td[1]
     cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
     return cfg
 
@@ -267,65 +267,160 @@ def ds_warnings(v, cfg, workers):
     return k_h, h_h, k_x, h_x
 
 
-def sweep(workers, yaws=(20.76, 18.0, 16.0, 14.0), downs=(8.0,), heads=("FM",)):
+def ld_text(v, cfg, workers):
+    """Look_Down clips warned (of 165) and texting clips warned: each unit's prefix + Look_Down + Text_Left + Text_Right segments."""
+    from dms import streams as S
+    from tools import engine_replay as ER
+    clips = []
+    for stem in GE.STEMS:
+        name = f"d100_tune_{stem}"
+        d, _ = FC.variant_stream(name, v)
+        sls0 = S.stream_slices(d)
+        units, sls = {}, {}
+        for u in d["meta"]["units"]:
+            segs = [sg for sg in u[2]["segs"] if sg["seg"] == 0 or sg["cls"] in ("Look_Down", "Text_Left", "Text_Right")]
+            segs = [sg for sg in segs if sg["seg"] in sls0[u[0]]]
+            if len(segs) < 2:
+                continue
+            units[u[0]] = dict(u[2], segs=segs)
+            sls[u[0]] = {sg["seg"]: sls0[u[0]][sg["seg"]] for sg in segs}
+        ER._G.update(d=d, sls=sls, cfg=cfg, speed=math.nan, units=units)
+        rr = ER.run_pool(ER.d100_job, sorted(sls), workers)
+        for rows in rr.values():
+            clips += [r for r in rows if r["cls"] in ("Look_Down", "Text_Left", "Text_Right")]
+        ER._G.clear()
+    out = {}
+    for c in ("Look_Down", "Text_Left", "Text_Right"):
+        cs = [r for r in clips if r["cls"] == c]
+        out[c] = dict(clips=len(cs), warned=sum(r["warnings"] > 0 for r in cs))
+    return out
+
+
+def sweep(workers, settings=((20.76, 20.76, 8.0),), heads=("FMEAN",)):
+    """settings: (left yaw, right yaw, down) boundaries in degrees."""
     from tools import engine_replay as ER
     from tools.gaze_eval.g5_ds_extra import rate
-    out = json.loads(OUT.read_text()).get("sweep", {}) if OUT.exists() else {}
-    base_rec = None
+    out = json.loads(OUT.read_text()).get("sweep2", {}) if OUT.exists() else {}
     for head in heads:
-        for yaw in yaws:
-            for down in downs:
-                key = f"{head}|yaw{yaw:g}|down{down:g}"
-                if key in out:
-                    continue
-                cfg = cfg_for(down, yaw)
-                load_variants(("R", head))
-                _G["cfg"][head] = cfg
-                vs = (head,) if base_rec is not None else ("R", head)
-                res = pool([(s, v) for s in sorted(_G["sls"]) for v in vs], workers)
-                rc = recall_of(res, vs)
-                if base_rec is None:
-                    base_rec = rc["R"]
-                    out["R_recall"] = base_rec
-                # LBW false warnings with engine_replay's rule (no label frame >= LABEL_TH within [t - 2 s, t + 1 s])
-                rec = _G["d"]["R"]
-                nw = nf = 0
-                for s_ in sorted(_G["sls"]):
-                    a_, b_ = _G["sls"][s_][0]
-                    lab = rec["kind"][a_:b_] >= 0
-                    tl, dl = rec["t"][a_:b_][lab], rec["lab_dev"][a_:b_][lab]
-                    for typ, te, _ in res[(s_, head)][0]:
-                        nw += 1
-                        w = (tl >= te - ER.FALSE_WIN[0] - 1e-9) & (tl <= te + ER.FALSE_WIN[1] + 1e-9)
-                        nf += not (dl[w] >= ER.LABEL_TH).any()
-                lp = dict(warnings=nw, false_warnings=nf, hours_calibrated=4.3855)
-                k_h, h_h, k_x, h_x = ds_warnings(head, cfg, workers)
-                lk, lh = lp["false_warnings"], lp["hours_calibrated"]
-                out[key] = dict(bounds=bounds(cfg), recall=rc[head], lbw_warnings=lp["warnings"], lbw_false=lk, lbw_hours=lh,
-                                ds_heldout=[k_h, h_h], ds_prefix=[k_x, h_x], normal_pooled=rate(lk + k_h + k_x, lh + h_h + h_x))
-                r = out[key]
-                print(key, "recall th20", {dd: f"{x['warned']}/{x['n']}" for dd, x in r["recall"]["theta20"].items()},
-                      "th30", {dd: f"{x['warned']}/{x['n']}" for dd, x in r["recall"]["theta30"].items()},
-                      "| LBW warn", r["lbw_warnings"], "false", lk, "| DS", k_h + k_x, f"/ {h_h + h_x:.3f} h", "| pooled", json.dumps(r["normal_pooled"]), flush=True)
-                save("sweep", out)
+        for yl, yr, down in settings:
+            key = f"{head}|L{yl:g}|R{yr:g}|D{down:g}"
+            if key in out:
+                continue
+            cfg = cfg_for(down, yl, yaw_r=yr)
+            load_variants(("R", head))
+            _G["cfg"][head] = cfg
+            vs = ("R", head) if "R_recall" not in out else (head,)
+            res = pool([(s, v) for s in sorted(_G["sls"]) for v in vs], workers)
+            rc = recall_of(res, vs)
+            if "R_recall" not in out:
+                out["R_recall"] = rc["R"]
+            rec = _G["d"]["R"]
+            nw = nf = 0
+            for s_ in sorted(_G["sls"]):
+                a_, b_ = _G["sls"][s_][0]
+                lab = rec["kind"][a_:b_] >= 0
+                tl, dl = rec["t"][a_:b_][lab], rec["lab_dev"][a_:b_][lab]
+                for typ, te, _ in res[(s_, head)][0]:
+                    nw += 1
+                    w = (tl >= te - ER.FALSE_WIN[0] - 1e-9) & (tl <= te + ER.FALSE_WIN[1] + 1e-9)
+                    nf += not (dl[w] >= ER.LABEL_TH).any()
+            k_h, h_h, k_x, h_x = ds_warnings(head, cfg, workers)
+            lt = ld_text(head, cfg, workers)
+            out[key] = dict(bounds=bounds(cfg), recall=rc[head], lbw_warnings=nw, lbw_false=nf, lbw_hours=4.3855,
+                            ds_heldout=[k_h, h_h], ds_prefix=[k_x, h_x], normal_pooled=rate(nf + k_h + k_x, 4.3855 + h_h + h_x), ld_text=lt)
+            r = out[key]
+            print(key, "th20", {dd: f"{x['warned']}/{x['n']}" for dd, x in r["recall"]["theta20"].items()},
+                  "th30", {dd: f"{x['warned']}/{x['n']}" for dd, x in r["recall"]["theta30"].items()},
+                  "| LBW warn", nw, "false", nf, "| DS", k_h + k_x, f"/ {h_h + h_x:.3f} h", "| pooled", r["normal_pooled"]["warnings"],
+                  round(r["normal_pooled"]["per_h"], 2), [round(x, 2) for x in r["normal_pooled"]["ci95"]],
+                  "| LD", lt["Look_Down"]["warned"], "/", lt["Look_Down"]["clips"], "| text", lt["Text_Left"]["warned"] + lt["Text_Right"]["warned"], "/",
+                  lt["Text_Left"]["clips"] + lt["Text_Right"]["clips"], flush=True)
+            save("sweep2", out)
+
+
+def label_yaw():
+    """Signed label yaw (deg) of every LBW stream frame, relative to the drive's label centre (Weiszfeld spherical median of
+    the label gaze), from the record's gaze_cam; checked against the stream's lab_dev."""
+    from dms import streams as S
+    rec = S.load(S.STREAMS / "lbw_tune.npz")
+    with np.load(G5 / "rows_lbw_tune.npz", allow_pickle=False) as r:
+        row = r["row"]
+    import sys
+    sys.path.append("/home/lurpd/DevelopmentWSL2/gaze-deploy")
+    from bench import records as RC          # 'row' indexes the tune-role record (as tools/engine_streams_ref.py loads it)
+    rr, _ = RC.load_record("/home/lurpd/DevelopmentWSL2/gaze-deploy/cache/records/lbw__h_hyb.npz", keys=["gaze_cam", "session", "order"], roles=("tune",))
+    gc = np.asarray(rr["gaze_cam"], np.float64)
+    del rr
+    n = len(rec["t"])
+    ly, lp, ld = np.full(n, np.nan), np.full(n, np.nan), np.full(n, np.nan)
+    for sid in np.unique(rec["stream"]):
+        ii = np.flatnonzero((rec["stream"] == sid) & (row >= 0) & np.isfinite(rec["lab_dev"]))
+        g = gc[row[ii]]
+        g /= np.linalg.norm(g, axis=1, keepdims=True)
+        c = g.mean(0)
+        for _ in range(50):
+            c /= np.linalg.norm(c)
+            ang = np.arccos(np.clip(g @ c, -1, 1)) + 1e-6
+            c = (g / ang[:, None]).sum(0)
+        c /= np.linalg.norm(c)
+        yaw = np.degrees(np.arctan2(g[:, 0], -g[:, 2]) - np.arctan2(c[0], -c[2]))
+        pit = np.degrees(np.arcsin(np.clip(-g[:, 1], -1, 1)) - np.arcsin(np.clip(-c[1], -1, 1)))
+        ly[ii], lp[ii] = (yaw + 180) % 360 - 180, pit
+        ld[ii] = np.degrees(np.arccos(np.clip(g @ c, -1, 1)))
+    m = np.isfinite(ld) & np.isfinite(rec["lab_dev"])
+    chk = dict(n=int(m.sum()), corr=float(np.corrcoef(ld[m], rec["lab_dev"][m])[0, 1]), med_abs_diff=float(np.median(np.abs(ld[m] - rec["lab_dev"][m]))))
+    return ly, lp, chk
+
+
+def gain(workers, heads=("R", "FMEAN", "FMEANE1")):
+    """Each head's engine dev_yaw against the label yaw on LBW off-road frames (lab_dev >= 20, calibrated, face, |label yaw| >= 10)."""
+    ly, lp, chk = label_yaw()
+    print("label yaw check", chk, flush=True)
+    load_variants(heads)
+    res = pool([(s, v) for s in sorted(_G["sls"]) for v in heads], workers)
+    rec = _G["d"]["R"]
+    out = dict(label_check=chk, def_="LBW off-road label frames: lab_dev >= 20 deg, engine calibrated, device / recorded face, |label yaw| >= 10 deg; "
+               "label yaw relative to the drive's label centre (spherical median); head = engine dev_yaw (relative to its learned centre)")
+    for v in heads:
+        X, Y = [], []
+        for s in sorted(_G["sls"]):
+            a, b = _G["sls"][s][0]
+            _, st, _ = res[(s, v)]
+            dy = st["dev_yaw"]
+            m = (rec["lab_dev"][a:b] >= 20) & st["cal"] & np.isfinite(dy) & np.isfinite(ly[a:b]) & (np.abs(ly[a:b]) >= 10) & (_G["d"][v]["kind"][a:b] == 1)
+            X.append(ly[a:b][m]), Y.append(dy[m])
+        X, Y = np.concatenate(X), np.concatenate(Y)
+        o = dict(n=int(len(X)), slope_all=float(np.polyfit(X, Y, 1)[0]), corr=float(np.corrcoef(X, Y)[0, 1]))
+        for side, sm in (("label_yaw_pos", X > 0), ("label_yaw_neg", X < 0)):
+            xs, ys = X[sm], Y[sm]
+            bins = {}
+            for lo, hi in ((10, 20), (20, 30), (30, 40), (40, 60), (60, 120)):
+                bm = (np.abs(xs) >= lo) & (np.abs(xs) < hi)
+                if bm.sum() >= 20:
+                    bins[f"{lo}-{hi}"] = dict(n=int(bm.sum()), median_ratio=float(np.median(ys[bm] / xs[bm])), median_head=float(np.median(ys[bm])))
+            o[side] = dict(n=int(sm.sum()), slope_through_0=float((xs * ys).sum() / (xs * xs).sum()) if sm.any() else None,
+                           share_head_same_sign=float(np.mean(np.sign(ys) == np.sign(xs))) if sm.any() else None, bins=bins)
+        out[v] = o
+        print(v, json.dumps(o), flush=True)
+    save("yaw_gain", out)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("loss", "recall", "sweep"))
+    ap.add_argument("stage", choices=("loss", "recall", "sweep", "gain"))
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--heads", default="FM")
-    ap.add_argument("--yaws", default="20.76,18,16,14")
-    ap.add_argument("--downs", default="8")
+    ap.add_argument("--heads", default="FMEAN,FMEANE1")
+    ap.add_argument("--settings", default="20.76/20.76/8", help="left/right/down boundaries (deg), comma separated")
     a = ap.parse_args()
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     if a.stage == "loss":
         loss(a.workers)
     elif a.stage == "recall":
         recall(a.workers)
+    elif a.stage == "gain":
+        gain(a.workers, heads=tuple(a.heads.split(",")))
     else:
-        sweep(a.workers, yaws=tuple(float(x) for x in a.yaws.split(",")), downs=tuple(float(x) for x in a.downs.split(",")),
-              heads=tuple(a.heads.split(",")))
+        sweep(a.workers, settings=tuple(tuple(float(x) for x in st.split("/")) for st in a.settings.split(",")), heads=tuple(a.heads.split(",")))
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ Variants (all on the same frames and counting; tools/engine_replay.py jobs):
   F   full channel as above, down 8
   FL  full channel with the recorded lids (lid, r_drowsy, eye_ok) where the recording has a face, down 8 (attribution)
   FM  full channel with the whole mpg_measure eye block (visibility, eye width, lid_sep, eye_ok, EAR / lid / r_drowsy) on the mesh's own
-      points (lm_mesh), down 8, default close_on (F4 route ii); FME: only EAR moved (eye_ok as F); FMVE1: FM with E1 gaze; FMEAN: EAR per eye = mean of merged and lm_mesh EAR,
+      points (lm_mesh), down 8, default close_on (F4 route ii); FME: only EAR moved (eye_ok as F); FMVE1: FM with E1 gaze; FMEANE1: FMEAN with E1 gaze; FMEAN: EAR per eye = mean of merged and lm_mesh EAR,
       eye_ok as FM; FMC: FM with --close-on / --close-off
   FC  full channel with drowsy.close_on / close_off given on the command line (a test of a proposed value; the config is unchanged)
 
@@ -43,14 +43,19 @@ G5 = GE.G5
 DIRS = (P.DEVSEQ, P.DEVSEQ.parent / "seq_f4_rest")
 OUT = P.WT / "tools/models/gaze/results/rt3/g5_fullchan.json"
 FIELDS = ("frame", "ran", "flags", "ray", "head_R", "lid", "eye_px", "iod_px", "face_box", "lm_box", "eye_ok", "lm", "lm_mesh")
-BOUND = dict(R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0, FM=8.0, FME=8.0, FMV=8.0, FMVE1=8.0, FMC=8.0, FMEAN=8.0)
+BOUND = dict(C=13.62, R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0, FM=8.0, FME=8.0, FMV=8.0, FMVE1=8.0, FMC=8.0, FMEAN=8.0, FMEANE1=8.0)
 EAR_IDX = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))   # mpg_measure.c EAR_IDX (right, left)
 CLOSE_FC = [None, None]                # FC: full channel with drowsy.close_on / close_off from --close-on / --close-off (a test, not the config)
 VW, VH = 640.0, 480.0
 
 
-def built_path(name):
-    return G5 / f"fullchan_{name}.npz"
+SEQ = ["f4"]       # build --seq c: today's production C path (devseq seq_c_e960939: the e960939 twin of output_c.img 59abdc9e)
+DIRS_C = (P.DEVSEQ.parent / "seq_c_e960939",)
+
+
+def built_path(name, seq=None):
+    seq = seq or SEQ[0]
+    return G5 / (f"fullchan_{name}.npz" if seq == "f4" else f"fullchan_{seq}_{name}.npz")
 
 
 RIGHT_EYE = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246]
@@ -124,7 +129,7 @@ def load_rows(name, nf):
     """Device rows of one stream from every devseq directory that holds it (first directory wins on a frame)."""
     have = np.zeros(nf, bool)
     parts = []
-    for dd in DIRS:
+    for dd in (DIRS if SEQ[0] == "f4" else DIRS_C):
         p = dd / f"{name}.npz"
         if not p.exists():
             continue
@@ -142,6 +147,8 @@ def load_rows(name, nf):
 
 def build(names):
     from dms import streams as S
+    if SEQ[0] == "c":
+        return build_c(names)
     store, nets, Wz = P.load_heads()
     fold_of = store["lbw_fold_of"]
     diag = {}
@@ -211,6 +218,48 @@ def build(names):
     return diag
 
 
+def build_c(names):
+    """Today's production C path: every FRAME field as the board sends it (gaze = the shipped head pair's FRAME gaze, lid = the
+    board's per-eye EAR, eye_ok = FRAME EYE_OK bits), MAR from the board's landmarks (as the F4 build)."""
+    from dms import streams as S
+    diag = {}
+    for name in names:
+        d = S.load(S.STREAMS / f"{name}.npz")
+        nf = len(d["t"])
+        parts, cov = load_rows(name, nf)
+        out = dict(cov=cov, kind=d["kind"].copy(), gaze=np.full((nf, 3), np.nan), ray=np.full((nf, 3), np.nan), head_R=np.full((nf, 9), np.nan),
+                   lid=np.full((nf, 2), np.nan), eye_ok=np.zeros((nf, 2), bool), r_drowsy=np.full(nf, np.nan), mar=np.full(nf, np.nan),
+                   face_box=np.full((nf, 4), np.nan), lm_box=np.full((nf, 4), np.nan), eye_px=np.full((nf, 2), np.nan), iod_px=np.full(nf, np.nan))
+        for q in parts:
+            fr = q["frame"]
+            fl = q["flags"].astype(int)
+            face = (q["ran"] == 1) & ((fl & 1) > 0)
+            out["kind"][fr] = np.where(face, 1, 0)
+            for k in ("ray", "head_R", "lid", "face_box", "lm_box", "eye_px", "iod_px", "gaze"):
+                v = q[k].astype(np.float64)
+                v[~face] = np.nan
+                out[k][fr] = v
+            g = out["gaze"][fr]
+            g[(fl & 0x2) == 0] = np.nan          # FRAME GAZE bit
+            out["gaze"][fr] = g
+            out["eye_ok"][fr] = np.stack([(fl & 0x08) > 0, (fl & 0x10) > 0], 1) & face[:, None]
+            lid = out["lid"][fr]
+            both = np.isfinite(lid).all(1)
+            out["r_drowsy"][fr] = np.where(both, 0.5 * (lid[:, 0] + lid[:, 1]), np.nan)
+            out["mar"][fr] = np.where(face, mar_of(q["lm"]), np.nan)
+        rec_face = (d["kind"] == 1) & cov
+        dev_face = (out["kind"] == 1) & cov
+        diag[name] = dict(seq="c", frames=nf, covered=int(cov.sum()), observed=int((d["kind"] >= 0).sum()), recorded_face=int(rec_face.sum()),
+                          device_face=int(dev_face.sum()), device_face_on_recorded_face=float(dev_face[rec_face].mean()) if rec_face.any() else None,
+                          gaze_valid_on_device_face=float(np.isfinite(out["gaze"][dev_face]).all(1).mean()) if dev_face.any() else None,
+                          classes=sorted({c for q in parts for c in q["classes"]}))
+        tmp = built_path(name).with_name(built_path(name).stem + ".tmp.npz")
+        np.savez_compressed(tmp, **out)
+        os.replace(tmp, built_path(name))
+        print(name, json.dumps(diag[name]), flush=True)
+    return diag
+
+
 def variant_stream(name, v):
     """The engine stream of one variant (the recorded stream with fields replaced)."""
     from dms import streams as S
@@ -221,7 +270,7 @@ def variant_stream(name, v):
         with np.load(G5 / "gaze_V9_R192_dp.npz", allow_pickle=False) as z:
             d["gaze"] = z[name].astype(np.float64)
         return d, None
-    with np.load(built_path(name), allow_pickle=False) as z:
+    with np.load(built_path(name, "c" if v == "C" else "f4"), allow_pickle=False) as z:
         b = {k: z[k] for k in z.files}
     cov = b["cov"]
     rec_kind, rec_lid, rec_rd, rec_eok = d["kind"].copy(), d["lid"].copy(), d["r_drowsy"].copy(), d["eye_ok"].copy()
@@ -231,16 +280,16 @@ def variant_stream(name, v):
     d["head_pitch"][cov] = np.nan
     d["w"][cov] = VW
     d["h"][cov] = VH
-    if v in ("FM", "FME", "FMV", "FMVE1", "FMC", "FMEAN"):  # EAR as mpg_ear on the R192 mesh's own points (lm_mesh); FM*: also eye_ok (whole eye block)
+    if v in ("FM", "FME", "FMV", "FMVE1", "FMC", "FMEAN", "FMEANE1"):  # EAR as mpg_ear on the R192 mesh's own points (lm_mesh); FM*: also eye_ok (whole eye block)
         d["lid"][cov], d["r_drowsy"][cov] = b["lid_mesh"][cov], b["r_drowsy_mesh"][cov]
         if v != "FME":
             d["eye_ok"][cov] = b["eye_ok_mesh"][cov]
-    if v == "FMEAN":                      # EAR per eye = mean of the merged-point EAR and the lm_mesh EAR; eye_ok as FM
+    if v in ("FMEAN", "FMEANE1"):         # EAR per eye = mean of the merged-point EAR and the lm_mesh EAR; eye_ok as FM
         lm_ = 0.5 * (b["lid"][cov] + b["lid_mesh"][cov])
         d["lid"][cov] = lm_
         both = np.isfinite(lm_).all(1)
         d["r_drowsy"][cov] = np.where(both, 0.5 * (lm_[:, 0] + lm_[:, 1]), np.nan)
-    if v == "FMVE1":                      # gaze E1 = unit V9 + unit bins_gate (device path); bins_gate invalid -> V9 alone
+    if v in ("FMVE1", "FMEANE1"):         # gaze E1 = unit V9 + unit bins_gate (device path); bins_gate invalid -> V9 alone
         from tools.gaze_eval import g5_combo as CB
         with np.load(G5 / "gaze_bins_gate_ship_dp.npz", allow_pickle=False) as z:
             gb = z[name].astype(np.float64)
@@ -301,6 +350,39 @@ def d100_job(sid):
     return sid, (rows, closed)
 
 
+HOLD = [0.0]       # --hold-ms: board tick (s); 0 = the stream's own rows
+SUBSET = []        # --classes: 100-Driver replay on each unit's prefix + these classes only (the C-path scope)
+
+
+def hold(d, cov=None, period=0.0735, max_hold=1.0):
+    """Sample-and-hold onto a board tick: per (stream, seg) slice, one row per tick t0 + k * period holding the newest
+    observed row (kind >= 0) at or before the tick if it is at most max_hold old, else the newest row (a no-data row).
+    No new image information between real frames: the engine timer, sample counts and closure timing run at 1 / period.
+    Returns the held stream, the held coverage and src (held row -> source row). Segment 'n' (seconds = n / 7.5) is kept."""
+    from dms import streams as S
+    n = len(d["t"])
+    keys = [k for k, v in d.items() if isinstance(v, np.ndarray) and v.ndim >= 1 and len(v) == n]
+    src, tt = [], []
+    for sid, sl in sorted(S.stream_slices(d).items()):
+        for seg, (a, b) in sorted(sl.items()):
+            t = d["t"][a:b]
+            obs = np.flatnonzero(d["kind"][a:b] >= 0)
+            ticks = t[0] + np.arange(int(np.floor((t[-1] - t[0]) / period + 1e-9)) + 1) * period
+            j_all = np.searchsorted(t, ticks + 1e-9, "right") - 1
+            if len(obs):
+                jo = np.searchsorted(t[obs], ticks + 1e-9, "right") - 1
+                ok = (jo >= 0) & (ticks - t[obs[np.maximum(jo, 0)]] <= max_hold)
+                j = np.where(ok, obs[np.maximum(jo, 0)], j_all)
+            else:
+                j = j_all
+            src.append(a + j)
+            tt.append(ticks)
+    src = np.concatenate(src)
+    out = {k: (d[k][src].copy() if k in keys else d[k]) for k in d}
+    out["t"] = np.concatenate(tt)
+    return out, (cov[src] if cov is not None else None), src
+
+
 def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
     from dms import config as Cf
     from dms import streams as S
@@ -313,6 +395,12 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
         g[3] = BOUND[v] / cfg["decision"]["true_deg"][3]
         cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
         rv = dict(down_boundary=BOUND[v])
+        vkey = v if not HOLD[0] else f"{v}@hold{HOLD[0] * 1000:g}ms"
+        if SUBSET:
+            vkey += "@sub"
+            rv["classes"] = list(SUBSET)
+        if HOLD[0]:
+            rv["hold_s"] = HOLD[0]
         if v in ("FC", "FMC"):
             cfg["drowsy"]["close_on"], cfg["drowsy"]["close_off"] = CLOSE_FC
             rv["close_on_off"] = list(CLOSE_FC)
@@ -320,6 +408,10 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
         clips = []
         for name in names:
             d, cov = variant_stream(name, v)
+            nf0 = len(d["t"])
+            src = None
+            if HOLD[0]:
+                d, cov, src = hold(d, cov, HOLD[0])
             sls = S.stream_slices(d)
             nf = len(d["t"])
             cl = np.full(nf, -2, np.int8)
@@ -333,6 +425,13 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
                 rv["lbw"] = dict(pooled=ER.pool_lbw(pr), per_drive={str(k): {kk: vv for kk, vv in r.items() if kk != "glances"} for k, r in pr.items()})
             else:
                 units = {u[0]: u[2] for u in d["meta"]["units"]}
+                if SUBSET:
+                    for sid in list(sls):
+                        keep = {sg["seg"] for sg in units[sid]["segs"] if sg["seg"] == 0 or sg["cls"] in SUBSET}
+                        sls[sid] = {k: x for k, x in sls[sid].items() if k in keep}
+                        units[sid] = dict(units[sid], segs=[sg for sg in units[sid]["segs"] if sg["seg"] in keep and sg["seg"] in sls[sid]])
+                        if len(sls[sid]) < 2:
+                            del sls[sid]
                 covered_cls = None
                 if cov is not None:
                     covered_cls = set()
@@ -355,6 +454,11 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
                         r["device_inputs"] = covered_cls is None or r["cls"] in covered_cls
                         clips.append(r)
             ER._G.clear()
+            if src is not None:                 # back onto the source rows: the first held copy of each source row
+                c0 = np.full(nf0, -2, np.int8)
+                first = np.r_[True, src[1:] != src[:-1]]
+                c0[src[first]] = cl[first]
+                cl = c0
             closed_all[name] = cl
             del d
         if clips:
@@ -373,11 +477,11 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
                 for k, n in r["counts"].items():
                     lt[k] = lt.get(k, 0) + n
             rv["lbw"]["event_counts"] = lt
-        prev = res["variants"].get(v, {})
+        prev = res["variants"].get(vkey, {})
         prev.update(rv)
         rv = prev
-        res["variants"][v] = rv
-        cp = G5 / f"fullchan_closed_{v}.npz"
+        res["variants"][vkey] = rv
+        cp = G5 / f"fullchan_closed_{vkey}.npz"
         tmp = cp.with_name(cp.stem + ".tmp.npz")
         if cp.exists():
             with np.load(cp, allow_pickle=False) as z:
@@ -564,7 +668,13 @@ def main():
     ap.add_argument("--src", choices=("merged", "mesh"), default="merged", help="ear / closemap: device EAR from the merged or the mesh points")
     ap.add_argument("--close-on", type=float, default=None)
     ap.add_argument("--close-off", type=float, default=None)
+    ap.add_argument("--seq", choices=("f4", "c"), default="f4", help="build / variant C: which devseq run (c = today's production path)")
+    ap.add_argument("--classes", default="", help="replay: 100-Driver prefix + these classes only")
+    ap.add_argument("--hold-ms", type=float, default=0.0, help="replay: sample-and-hold every stream onto this board tick (73.5 = F4 at 13.6 fps)")
     a = ap.parse_args()
+    HOLD[0] = a.hold_ms / 1000.0
+    SEQ[0] = a.seq
+    SUBSET[:] = [c for c in a.classes.split(",") if c]
     CLOSE_FC[:] = [a.close_on, a.close_off]
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     if a.stage == "build":
