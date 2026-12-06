@@ -108,6 +108,9 @@ mpg_roi_t mpg_roi_from_detection(const mpg_detection_t *det_img, int img_w, int 
  * from landmark 33 to 263, square on the long side in pixels, x1.5. lm: 478 x 3 image-normalised. */
 mpg_roi_t mpg_roi_from_landmarks(const float *lm, int img_w, int img_h);
 
+/* Detector-equivalent ROI from landmarks (mpg_track_opts_t.roi_mode 1): see there. deq = {width, height, dx, dy}. */
+mpg_roi_t mpg_roi_from_landmarks_deq(const float *lm, int img_w, int img_h, const float deq[4]);
+
 /* IoU of two ROIs ignoring rotation (AssociationNormRectCalculator), in pixels; 0 when they do not overlap. */
 float mpg_roi_iou(const mpg_roi_t *a, const mpg_roi_t *b);
 
@@ -353,6 +356,12 @@ typedef struct {
     float jump_size;             /* ROI side ratio to the previous frame's beyond this (or below 1/this) -> detector (1.25) */
     float jump_pos;              /* ROI centre move beyond this x the previous side -> detector (0.25) */
     float drift_size;            /* ROI side ratio to the side at the last detector frame beyond this (or 1/this) (1.3) */
+    /* ROI from landmarks (any mode): 0 = MediaPipe's (mpg_roi_from_landmarks); 1 = detector-equivalent box from the landmark
+     * box (mpg_roi_from_landmarks_deq: width deq[0] x, height deq[1] x the axis-aligned box of the 478 points, centre moved by
+     * deq[2] x its width and deq[3] x its height, not squared, x1.5, rotation from the eye corners), so a tracked crop frames
+     * the face as the detector's crop does; deq fitted on training subjects (tools/gaze_eval/f1_track.py fitroi) */
+    int roi_mode;
+    float deq[4];
 } mpg_track_opts_t;
 
 /* Tracker-only re-detect causes (mpg_tracker_t.n_redet). */
@@ -372,6 +381,8 @@ typedef struct {
     float ref_side;              /* ROI side (sqrt(w h), px) at the last detector frame; 0 = take the next landmark ROI's */
     uint32_t n_redet[MPG_REDET_N];   /* re-detect causes since init (statistics; not cleared by mpg_track_reset) */
     uint32_t n_track_frames, n_det_frames;   /* tracker-only mode: frames with a kept landmark ROI, detector runs (statistics) */
+    mpg_roi_t last_det_roi;      /* ROI of the largest detection on the last detector frame that found one (tests, fits) */
+    int have_det_roi;
 } mpg_tracker_t;
 
 void mpg_track_default_opts(mpg_track_opts_t *o);

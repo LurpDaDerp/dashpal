@@ -16,6 +16,12 @@ device-path subject-mean absolute error on each front end's own valid rows and o
 SJTUgaze also per camera. Gate (ADDENDUM_3 F1): F1 own and common error at most 0.2 deg above C, face share not below C.
 Usage: python -m tools.gaze_eval.f1_track gate [--caches pool_k pool_k_f1 pool_k_hhyb] [--sets lbw mpiifacegaze sjtugaze]
 Writes tools/models/gaze/results/m1/f1_gate.json.
+
+fitroi: the detector-equivalent tracking ROI (mpgraph.h roi_mode 1). Train-fit subjects of LBW and MPIIFaceGaze (never
+validation or sealed), rows of the pool_k subsample, through the device path with the detector's ROI on every frame
+(association off): per still, the final frame's detection ROI against the box of its 478 landmarks; deq = medians of
+width / box width / 1.5, height / box height / 1.5, centre offset / box width, / box height.
+Usage: python -m tools.gaze_eval.f1_track fitroi --lib <host lib> [--per-subject 40]. Writes results/m1/f1_roi_fit.json.
 """
 from __future__ import annotations
 
@@ -204,6 +210,54 @@ def _gate_set(set_name, caches):
     return out
 
 
+def _init_hyb(variant):
+    DP._init(variant)
+    DP._W["s"].lib.dpvh_track_assoc.argtypes = [C.c_float]
+    DP._W["s"].lib.dpvh_track_assoc(0.0)
+
+
+def _still_det(job):
+    r = DP._still(job)
+    o = np.zeros(5, np.float32)
+    have = DP._W["s"].lib.dpvh_track_last_det(o.ctypes.data_as(C.POINTER(C.c_float)))
+    return dict(lm=r.get("lm"), det=o if have else None, face=int(r.get("flags", 0)) & 1)
+
+
+def cmd_fitroi(a):
+    from tools.gaze_eval.arms import devcache as DC
+    p = load_protocol()
+    jobs = []
+    for set_name in ("lbw", "mpiifacegaze"):
+        val = set(p["sets"][set_name]["subjects"]["validation"]) | set(p["sets"][set_name]["subjects"]["sealed"])
+        for sub in p["sets"][set_name]["subjects"]["train_fit"]:
+            assert sub not in val
+            d = A.load(set_name, [sub])
+            keep = DC.pick(len(d["subject"]), set_name, sub)
+            sel = keep[np.linspace(0, len(keep) - 1, min(a.per_subject, len(keep))).round().astype(int)]
+            js, _ = DP.plan_rows(d, sel)
+            jobs += js
+    v = dict(DP.SHIPPED, name="fitroi", lib=a.lib)
+    with ProcessPoolExecutor(a.procs, mp_context=get_context("spawn"), initializer=_init_hyb, initargs=(v,)) as ex:
+        res = list(ex.map(_still_det, jobs, chunksize=4))
+    rows = []
+    for r in res:
+        if not r.get("face") or r["det"] is None or r["lm"] is None or not np.isfinite(r["lm"]).all():
+            continue
+        px = r["lm"][:, :2].astype(np.float64) * [G.DEV_W, G.DEV_H]
+        x0, y0 = px.min(0)
+        x1, y1 = px.max(0)
+        bw, bh = x1 - x0, y1 - y0
+        cx, cy, w, h, _ = r["det"].astype(np.float64)
+        rows.append((w / 1.5 / bw, h / 1.5 / bh, (cx - 0.5 * (x0 + x1)) / bw, (cy - 0.5 * (y0 + y1)) / bh))
+    R = np.array(rows)
+    deq = np.median(R, 0)
+    out = dict(what="detector-equivalent tracking ROI fit (tools/gaze_eval/f1_track.py fitroi)", label="host device-path",
+               subjects="LBW and MPIIFaceGaze train_fit", stills=len(jobs), pairs=len(R), deq=deq.tolist(),
+               p10=np.percentile(R, 10, 0).tolist(), p90=np.percentile(R, 90, 0).tolist(), lib=a.lib)
+    print(json.dumps(out), flush=True)
+    (M1 / "f1_roi_fit.json").write_text(json.dumps(out, indent=1) + "\n")
+
+
 def cmd_gate(a):
     out = dict(what="F1 host gate (tools/gaze_eval/f1_track.py gate)", label="host device-path", caches=a.caches, sets={})
     for set_name in a.sets:
@@ -228,8 +282,12 @@ def main(argv=None):
     gt.add_argument("--caches", nargs="+", default=["pool_k", "pool_k_f1", "pool_k_hhyb"])
     gt.add_argument("--sets", nargs="+", default=["lbw", "mpiifacegaze", "sjtugaze"])
     gt.add_argument("--out", default="f1_gate.json")
+    fr = sub.add_parser("fitroi")
+    fr.add_argument("--lib", required=True)
+    fr.add_argument("--per-subject", type=int, default=40)
+    fr.add_argument("--procs", type=int, default=8)
     a = ap.parse_args(argv)
-    {"occlusion": cmd_occlusion, "gate": cmd_gate}[a.cmd](a)
+    {"occlusion": cmd_occlusion, "gate": cmd_gate, "fitroi": cmd_fitroi}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -41,6 +41,11 @@ void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t 
     to.assoc_iou = DPV_TRACK_ASSOC_IOU;
     to.track_only = DPV_TRACK_ONLY;
     to.redetect_ms = DPV_TRACK_REDETECT_MS;
+    to.roi_mode = DPV_TRACK_ROI_MODE;
+    to.deq[0] = DPV_TRACK_DEQ0;
+    to.deq[1] = DPV_TRACK_DEQ1;
+    to.deq[2] = DPV_TRACK_DEQ2;
+    to.deq[3] = DPV_TRACK_DEQ3;
     mpg_track_init(&p->tr, &to);
     dpv_acq_init(&p->acq, DPV_ACQ_ZOOM);
     dpv_orient_init(&p->orient, t_ms);

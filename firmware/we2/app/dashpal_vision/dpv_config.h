@@ -202,6 +202,15 @@
 #define DPV_TRACK_ONLY 0               /* 1: tracker-only mode at boot (F1, mpgraph.h mpg_track_opts_t.track_only): no detector
                                         * while the mesh tracks; console 'trk on|off' switches it at run time */
 #endif
+#ifndef DPV_TRACK_ROI_MODE
+#define DPV_TRACK_ROI_MODE 0           /* tracking ROI: 0 = MediaPipe's landmark box, 1 = detector-equivalent (mpgraph.h) */
+#endif
+#ifndef DPV_TRACK_DEQ0
+#define DPV_TRACK_DEQ0 1.0f            /* detector-equivalent box: width, height (x landmark box), centre dx, dy (x its size) */
+#define DPV_TRACK_DEQ1 1.0f
+#define DPV_TRACK_DEQ2 0.0f
+#define DPV_TRACK_DEQ3 0.0f
+#endif
 #ifndef DPV_TRACK_REDETECT_MS
 #define DPV_TRACK_REDETECT_MS 3000u    /* tracker-only mode: periodic detector check (0 = none) */
 #endif

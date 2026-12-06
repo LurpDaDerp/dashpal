@@ -252,6 +252,25 @@ mpg_roi_t mpg_roi_from_landmarks(const float *lm, int img_w, int img_h)
     return rect_from_box(x0, y0, x1 - x0, y1 - y0, lm[3 * 33], lm[3 * 33 + 1], lm[3 * 263], lm[3 * 263 + 1], 1, img_w, img_h);
 }
 
+mpg_roi_t mpg_roi_from_landmarks_deq(const float *lm, int img_w, int img_h, const float deq[4])
+{
+    float x0 = FLT_MAX, y0 = FLT_MAX, x1 = FLT_MIN, y1 = FLT_MIN;
+    for (int i = 0; i < MPG_NUM_LANDMARKS; ++i) {
+        const float x = lm[3 * i], y = lm[3 * i + 1];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    {
+        const float bw = x1 - x0, bh = y1 - y0;
+        const float cx = 0.5f * (x0 + x1) + deq[2] * bw, cy = 0.5f * (y0 + y1) + deq[3] * bh;
+        const float w = deq[0] * bw, h = deq[1] * bh;
+        return rect_from_box(cx - 0.5f * w, cy - 0.5f * h, w, h, lm[3 * 33], lm[3 * 33 + 1], lm[3 * 263], lm[3 * 263 + 1], 0, img_w,
+                             img_h);
+    }
+}
+
 float mpg_roi_iou(const mpg_roi_t *a, const mpg_roi_t *b)
 {
     mpg_detection_t da, db;

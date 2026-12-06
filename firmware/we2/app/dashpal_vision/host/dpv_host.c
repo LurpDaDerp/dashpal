@@ -498,6 +498,27 @@ void dpvh_track_only(int on, int redetect_ms, float conf_presence, int conf_fram
     if (jump_pos >= 0.0f) o->jump_pos = jump_pos;
     if (drift_size >= 0.0f) o->drift_size = drift_size;
 }
+/* Tracking ROI rule: mode 0 MediaPipe, 1 detector-equivalent with deq[4] (NULL keeps it). */
+void dpvh_track_roi_mode(int mode, const float *deq);
+void dpvh_track_roi_mode(int mode, const float *deq)
+{
+    int i;
+    H.pipe.tr.opt.roi_mode = mode;
+    if (deq)
+        for (i = 0; i < 4; ++i) H.pipe.tr.opt.deq[i] = deq[i];
+}
+/* The last detection ROI (cx, cy, w, h, rotation; px) and whether there is one. */
+int dpvh_track_last_det(float *out);
+int dpvh_track_last_det(float *out)
+{
+    const mpg_roi_t *r = &H.pipe.tr.last_det_roi;
+    out[0] = r->cx;
+    out[1] = r->cy;
+    out[2] = r->w;
+    out[3] = r->h;
+    out[4] = r->rotation;
+    return H.pipe.tr.have_det_roi;
+}
 /* Tracker-only statistics: n_redet[MPG_REDET_N], n_track_frames, n_det_frames; returns the count written. */
 int dpvh_track_stats(uint32_t *v, int cap);
 int dpvh_track_stats(uint32_t *v, int cap)

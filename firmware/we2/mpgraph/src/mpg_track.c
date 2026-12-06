@@ -18,6 +18,9 @@ void mpg_track_default_opts(mpg_track_opts_t *o)
     o->jump_size = 1.25f;
     o->jump_pos = 0.25f;
     o->drift_size = 1.3f;
+    o->roi_mode = 0;
+    o->deq[0] = o->deq[1] = 1.0f;
+    o->deq[2] = o->deq[3] = 0.0f;
 }
 
 void mpg_track_init(mpg_tracker_t *tr, const mpg_track_opts_t *o)
@@ -40,6 +43,7 @@ void mpg_track_reset(mpg_tracker_t *tr)
     tr->redetect = 0;
     tr->low_run = 0;
     tr->ref_side = 0.0f;
+    tr->have_det_roi = 0;
     tr->roi.cx = tr->roi.cy = tr->roi.w = tr->roi.h = tr->roi.rotation = 0.0f;
 }
 
@@ -85,6 +89,8 @@ int mpg_track_detections(mpg_tracker_t *tr, const mpg_detection_t *dets, int n, 
     }
     if (k >= 0) {
         const mpg_roi_t r = mpg_roi_from_detection(&dets[k], img_w, img_h);
+        tr->last_det_roi = r;
+        tr->have_det_roi = 1;
         if (roi_ok(&r) && from_landmarks && tr->opt.assoc_iou > 0.0f && mpg_roi_iou(&r, &tr->roi) > tr->opt.assoc_iou) {
             tr->det_score = dets[k].score;   /* the detector sees the tracked face: the landmark ROI stays (association) */
             tr->ref_side = sqrtf(tr->roi.w * tr->roi.h);   /* the detector confirmed this landmark ROI's size */
@@ -136,7 +142,8 @@ int mpg_track_landmarks(mpg_tracker_t *tr, const float *lm, float presence, int 
         int fin = 1;
         for (int i = 0; i < MPG_NUM_LANDMARKS && fin; ++i) fin = isfinite(lm[3 * i]) && isfinite(lm[3 * i + 1]);
         if (fin) {
-            const mpg_roi_t r = mpg_roi_from_landmarks(lm, img_w, img_h);
+            const mpg_roi_t r = tr->opt.roi_mode == 1 ? mpg_roi_from_landmarks_deq(lm, img_w, img_h, tr->opt.deq)
+                                                       : mpg_roi_from_landmarks(lm, img_w, img_h);
             if (roi_ok(&r)) {
                 if (tr->opt.track_only) track_only_checks(tr, &r, presence);
                 tr->roi = r;

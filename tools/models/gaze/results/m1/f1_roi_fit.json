@@ -1,0 +1,26 @@
+{
+ "what": "detector-equivalent tracking ROI fit (tools/gaze_eval/f1_track.py fitroi)",
+ "label": "host device-path",
+ "subjects": "LBW and MPIIFaceGaze train_fit",
+ "stills": 880,
+ "pairs": 877,
+ "deq": [
+  1.079978704272796,
+  0.9279052240656527,
+  0.022658758743989864,
+  0.04777441800879877
+ ],
+ "p10": [
+  0.9988903225942429,
+  0.897592975198175,
+  -0.0019715715831623683,
+  0.016516245415625307
+ ],
+ "p90": [
+  1.162248496113733,
+  0.9773293392101899,
+  0.04707850538911512,
+  0.07824026546409595
+ ],
+ "lib": "/home/lurpd/.claude/jobs/6f0f0c5c/tmp/lib_roi.so"
+}
