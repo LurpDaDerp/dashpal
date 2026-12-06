@@ -12,7 +12,7 @@ points  rt3_eyenet.work for every row with the net of the row subject's fold (rt
         (the net's fold id per row), and tools/models/gaze/results/rt3/eyenet_points_cf.json.
 
     .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_eyenet_cf folds
-    .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_eyenet_cf points [--procs 12]
+    .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_eyenet_cf points [--procs 4]
 
 Sealed subjects: none is in any list used here (train_fit / train_pool only); tools/gaze_eval/adapters refuses them anyway.
 """
@@ -161,7 +161,9 @@ def points(procs: int) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["folds", "points"])
-    ap.add_argument("--procs", type=int, default=12)
+    # Memory ceiling: each worker job still runs a whole-record A.load (up to about 1.7 GB, SJTUgaze), plus about 3.3 GB
+    # in the parent; 4 workers keep the tree near 10 GB, under the 12 GB per-job cap. More is refused (2026-12-06 review).
+    ap.add_argument("--procs", type=int, default=4, choices=range(1, 5), metavar="1-4")
     a = ap.parse_args()
     if a.cmd == "folds":
         rep = make_folds()

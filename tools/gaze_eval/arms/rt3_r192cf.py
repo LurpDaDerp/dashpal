@@ -4,7 +4,7 @@ that never saw the row's subject (rt3_eyenet_cf folds and nets), with rt3_eyenet
 outer-corner midpoint, rigid fit relief 0.9 on R192's landmarks, rt3_feats features on the substituted landmarks ('en').
 Writes build_models/gaze/rt3/feats_r192_cf.npz (feats_r192.npz layout; mesh__ fields copied, en__ fields and lm_e out of fold).
 
-    .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_r192cf [--procs 10]
+    .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_r192cf [--procs 4]
 """
 from __future__ import annotations
 
@@ -58,7 +58,9 @@ def work(job):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--procs", type=int, default=10)
+    # Memory ceiling: each worker job still runs a whole-record A.load (up to about 1.7 GB, SJTUgaze), plus about 3.3 GB
+    # in the parent; 4 workers keep the tree near 10 GB, under the 12 GB per-job cap. More is refused (2026-12-06 review).
+    ap.add_argument("--procs", type=int, default=4, choices=range(1, 5), metavar="1-4")
     a = ap.parse_args()
     TMP.mkdir(parents=True, exist_ok=True)
     p = load_protocol()
