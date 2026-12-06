@@ -111,16 +111,16 @@
    169.62697545852183
   ],
   "gaze_cam_yaw_p5_p95": [
-   -63.88523343987939,
-   64.08146700917504
+   -63.91415635347746,
+   64.07083610023005
   ],
   "gaze_cam_pitch_p5_p95": [
    -42.59944547581451,
-   45.48081794975729
+   45.4840176456634
   ],
   "target_pitch_p5_p95": [
-   -27.889878872872238,
-   29.645802274810872
+   -28.842944317402104,
+   30.840538863479352
   ]
  },
  "head_fit": {
@@ -144,63 +144,81 @@
   },
   "synthetic_raw_fit": {
    "yaw": {
-    "gain_within": 1.0385639066795975,
-    "resid_sd_within": 1.603308349356236,
-    "offset_sd": 0.5218088176587138,
-    "bias": -0.030389751218518026,
-    "truth_sd_within": 31.438279490200802
+    "gain_within": 1.0389847492260191,
+    "resid_sd_within": 1.662327371829584,
+    "offset_sd": 0.5133645005823553,
+    "bias": 0.04209852673202231,
+    "truth_sd_within": 31.427482588145487
    },
    "pitch": {
-    "gain_within": 1.1059734882098065,
-    "resid_sd_within": 1.7245442787634686,
-    "offset_sd": 1.3145200745167904,
-    "bias": -0.7587540583871422,
-    "truth_sd_within": 19.684431212855316
+    "gain_within": 1.1047892342353418,
+    "resid_sd_within": 1.9111341804093271,
+    "offset_sd": 1.3765244818458837,
+    "bias": -0.835250371340523,
+    "truth_sd_within": 19.681728420375503
    }
   },
   "synthetic_after_response": {
    "yaw": {
-    "gain_within": 0.9805132257881148,
-    "resid_sd_within": 1.6576253547381046,
-    "offset_sd": 1.005701348813561,
-    "bias": -0.03415424722507855,
-    "truth_sd_within": 31.438279490200802
+    "gain_within": 0.9805595989150356,
+    "resid_sd_within": 1.662327371829584,
+    "offset_sd": 1.0028973000593429,
+    "bias": 0.037432139721643595,
+    "truth_sd_within": 31.427482588145487
    },
    "pitch": {
-    "gain_within": 0.9602141919394117,
-    "resid_sd_within": 2.087673193261489,
-    "offset_sd": 1.473743553756884,
-    "bias": -0.9778876191514136,
-    "truth_sd_within": 19.684431212855316
+    "gain_within": 0.9600174887520933,
+    "resid_sd_within": 2.0853432874475484,
+    "offset_sd": 1.4960854890785693,
+    "bias": -1.055737747725037,
+    "truth_sd_within": 19.681728420375503
+   }
+  },
+  "vs_gaze": {
+   "note": "synthetic: raw fit minus true head, ray-frame angle per degree of eye-in-head",
+   "yaw_per_deg_yaw": 0.004,
+   "pitch_per_deg_pitch_up": -0.045,
+   "pitch_per_deg_pitch_down": -0.046,
+   "device_columbia": {
+    "note": "fitted head (relief 0.9) ray-frame angle per degree of gaze, head still",
+    "yaw_per_deg_yaw": 0.018,
+    "pitch_per_deg_pitch_up": -0.066,
+    "pitch_per_deg_pitch_down": -0.068
    }
   }
  },
+ "face_moves": true,
+ "depth": {
+  "iris": 0.5,
+  "lower": 0.0,
+  "upper": 1.0
+ },
  "closure": {
   "note": "within-source slopes on synthetic rows with |target yaw| < 20 and |pitch| < 15 deg (synthetic), against the device's (host device-path) slopes against the model's target",
-  "rows": 15108,
+  "rows": 14699,
   "synthetic_vs_model_target": {
-   "iris_plane_x|yaw": 0.00381,
-   "iris_plane_y|pitch_up": -0.0013,
-   "iris_plane_y|pitch_down": -0.00139,
-   "eyeball_y|pitch_up": -0.00373,
-   "eyeball_y|pitch_down": -0.0035,
-   "upper_lid_mean|pitch_up": -0.00209,
+   "iris_plane_x|yaw": 0.00386,
+   "iris_plane_y|pitch_up": -0.00131,
+   "iris_plane_y|pitch_down": -0.00136,
+   "eyeball_y|pitch_up": -0.0037,
+   "eyeball_y|pitch_down": -0.00352,
+   "upper_lid_mean|pitch_up": -0.0022,
    "upper_lid_mean|pitch_down": -0.00304,
-   "lower_lid_mean|pitch_up": -0.00053,
-   "lower_lid_mean|pitch_down": -0.00056,
-   "iris_ratio|pitch_down": 0.00206
+   "lower_lid_mean|pitch_up": -0.00054,
+   "lower_lid_mean|pitch_down": -0.00062,
+   "iris_ratio|pitch_down": 0.00121
   },
   "synthetic_vs_true_eye": {
-   "iris_plane_x|yaw": 0.00341,
-   "iris_plane_y|pitch_up": -0.00077,
-   "iris_plane_y|pitch_down": -0.00118,
-   "eyeball_y|pitch_up": -0.00294,
-   "eyeball_y|pitch_down": -0.00336,
-   "upper_lid_mean|pitch_up": -0.00185,
-   "upper_lid_mean|pitch_down": -0.00289,
-   "lower_lid_mean|pitch_up": -0.00085,
-   "lower_lid_mean|pitch_down": -0.00057,
-   "iris_ratio|pitch_down": 0.00331
+   "iris_plane_x|yaw": 0.00344,
+   "iris_plane_y|pitch_up": -0.00066,
+   "iris_plane_y|pitch_down": -0.00135,
+   "eyeball_y|pitch_up": -0.00279,
+   "eyeball_y|pitch_down": -0.00381,
+   "upper_lid_mean|pitch_up": -0.00209,
+   "upper_lid_mean|pitch_down": -0.00299,
+   "lower_lid_mean|pitch_up": -0.00102,
+   "lower_lid_mean|pitch_down": -0.00058,
+   "iris_ratio|pitch_down": 0.00226
   },
   "device_vs_model_target": {
    "iris_plane_x|yaw": 0.00398,

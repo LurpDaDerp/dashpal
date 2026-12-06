@@ -85,6 +85,7 @@ SHARES = (0.1, 0.25, 0.5)
 DEPTH = dict(iris=0.5, lower=0.0, upper=1.0)
 LINES = (("base", False), ("bins", True))
 TAG = ""
+FACE_MOVES = True          # corners, bridge, brows follow the gaze by Columbia's measured fraction (stage fit face_response)
 
 
 def set_points(name):
@@ -192,6 +193,52 @@ def head_stats(Rfit, Rt, ray, subs):
         out[name] = dict(gain_within=g, resid_sd_within=float(r.std()), offset_sd=float(off.std()), bias=float(np.mean(a[:, ax] - b[:, ax])),
                          truth_sd_within=float(x.std()))
     return out
+
+
+FACE_PTS = dict(corner_mid=[33, 133, 263, 362], bridge_168=[168], brows=[70, 63, 105, 66, 107, 300, 293, 334, 296, 336],
+                nose_tip_1=[1], chin_152=[152])
+
+
+def face_response():
+    """Absolute response of every landmark to gaze with the head still: Columbia float rows of the frontal camera (P+0, chin rest,
+    non-sealed train_pool subjects; host float, quarter-resolution FaceLandmarker), pixel x, y / the subject's mean outer-corner
+    IOD, within subject, on [u(yaw), u(pitch)+, u(pitch)-] of the label (= eye-in-head: head on the chin rest facing the camera).
+    -> B (478, 2, 3) in IOD per sin-degree (image axes = head axes for the frontal head) and a summary for key points as a fraction
+    of geometric (iris 10.5 mm from the rotation centre, IOD 63 mm: 0.00291 IOD per degree, estimate)."""
+    from tools.gaze_eval.arms import rt3_g1b as B_
+    z = np.load(F.OUT, allow_pickle=False)
+    P = np.load(B_.PREP, allow_pickle=False)
+    m = np.flatnonzero((z["float__set"] == "columbia") & (z["float__camera"] == "P+0"))
+    lm = P["lm_fl"][m][..., :2].astype(np.float64) * np.stack([P["W_fl"][m], P["H_fl"][m]], 1)[:, None]
+    subs = z["float__subject"][m].astype(str)
+    yaw, pitch = G.yaw_pitch_deg(z["float__label"][m])
+    ok = np.isfinite(lm).all((1, 2))
+    lm, subs, yaw, pitch = lm[ok], subs[ok], yaw[ok], pitch[ok]
+    iod = np.linalg.norm(lm[:, 33] - lm[:, 263], axis=-1)
+    for u in np.unique(subs):
+        k = subs == u
+        lm[k] /= iod[k].mean()
+    X = within(regressors(yaw, pitch, 0), subs)
+    Y = within(lm.reshape(len(lm), -1), subs)
+    Bc = np.linalg.lstsq(X, Y, rcond=None)[0]                       # (3, 956)
+    Bf = Bc.T.reshape(478, 2, 3)
+    geom = 10.5 / 63.0 * np.pi / 180
+    summ = {}
+    for name, ids in FACE_PTS.items():
+        b = Bf[ids].mean(0)
+        summ[name] = dict(y_up_frac=round(float(-b[1, 1] / geom), 3), y_down_frac=round(float(-b[1, 2] / geom), 3),
+                          x_frac=round(float(b[0, 0] / geom), 3))
+    for k, nm in ((0, "iris_468"), (1, "iris_473")):
+        b = Bf[468 if k == 0 else 473]
+        summ[nm] = dict(y_up_frac=round(float(-b[1, 1] / geom), 3), y_down_frac=round(float(-b[1, 2] / geom), 3), x_frac=round(float(b[0, 0] / geom), 3))
+    Hr = z["float__Hr_fit"][m][ok]
+    ray = z["float__ray_used"][m][ok]
+    ah = FX.ray_angles(np.einsum("nji,njk->nik", ray_rotation(ray), Hr), ray)
+    hc = np.linalg.lstsq(X, within(ah, subs), rcond=None)[0]                 # (3 regressors, yaw / pitch of the fitted head)
+    summ["head_fit_vs_gaze"] = dict(note="fitted head (relief 0.9) ray-frame angle per degree of gaze, head still", yaw_per_deg_yaw=round(float(hc[0, 0]), 3),
+                                    pitch_per_deg_pitch_up=round(float(hc[1, 1]), 3), pitch_per_deg_pitch_down=round(float(hc[2, 1]), 3))
+    return Bf, dict(label="host float, Columbia P+0 float rows (chin rest)", rows=int(len(lm)), subjects=int(len(np.unique(subs))),
+                    geometric_iod_per_deg=round(geom, 5), fraction_of_geometric=summ)
 
 
 def person_gain(eng, e, sets, subs):
@@ -312,7 +359,9 @@ def fit(points):
                                                                "subjects, true eye widths, median / p95)",
                                                         iris_centre=[0.0334, 0.110], iris_edge=[0.0356, 0.112], upper_lid=[0.0360, 0.109],
                                                         lower_lid=[0.0350, 0.105], corners=[0.0404, 0.116]))
-    np.savez(BLD / f"s_fit_{points}.npz", A=A, A_sjtu_truth=At, A_float_pair=Ap)
+    Bf, fr = face_response()
+    out["face_response"] = fr
+    np.savez(BLD / f"s_fit_{points}.npz", A=A, A_sjtu_truth=At, A_float_pair=Ap, B_face=Bf)
     (RES / f"s_fit_{points}.json").write_text(json.dumps(out, indent=1) + "\n")
     print(json.dumps(out, indent=1)[:5000])
 
@@ -357,9 +406,21 @@ def eye_ids(k):
     return np.array(e["contour"]), np.array(e["iris"])
 
 
-def move_eyes(face, e_src, e_new, A, gain=None):
-    """Head-frame eye points moved by the response A (73, 3; rows 0..57 = raw layout) from e_src to e_new (n, 2 yaw / pitch)."""
+def move_eyes(face, e_src, e_new, A, gain=None, Bf=None):
+    """Head-frame eye points moved by the response A (73, 3; rows 0..57 = raw layout) from e_src to e_new (n, 2 yaw / pitch).
+    Bf (478, 2, 3): the whole face's absolute x, y response (IOD per sin-degree, stage fit face_response): every landmark first moves
+    by Bf du (corners, bridge, brows follow the gaze as MediaPipe's do); the eye points' motion relative to their corner midpoint stays
+    A's (Bf's relative part is taken out again)."""
     face = face.copy()
+    if Bf is not None:
+        du0 = regressors(e_new[:, 0], e_new[:, 1], 0) - regressors(e_src[:, 0], e_src[:, 1], 0)
+        dB = np.einsum("pac,nc->npa", Bf, du0)                                   # (n, 478, 2)
+        face[..., :2] += dB
+        for k in (0, 1):
+            cont, iris = eye_ids(k)
+            ids = np.concatenate([cont, iris])
+            dBo = 0.5 * (dB[:, cont[0]] + dB[:, cont[8]])
+            face[:, ids, :2] -= dB[:, ids] - dBo[:, None]
     for k in (0, 1):
         cont, iris = eye_ids(k)
         o = 0.5 * (face[:, cont[0]] + face[:, cont[8]])
@@ -508,6 +569,7 @@ def gen(points, n_target):
     fz = np.load(BLD / f"s_fit_{points}.npz")
     fj = json.loads((RES / f"s_fit_{points}.json").read_text())
     A = fz["A"]
+    Bf = fz["B_face"] if FACE_MOVES else None
     src = sources(points)
     rng = np.random.default_rng(SEED)
     # lift / project closure on the sources themselves (camera of the source row): pixel error must be ~0
@@ -526,7 +588,7 @@ def gen(points, n_target):
         s = sample_scene(rng, m)
         e_new = np.stack([s["eye_yaw"], s["eye_pitch"]], 1)
         gain = pg[fi]
-        face = move_eyes(src["face"][fi], src["e_src"][fi], e_new, A, gain)
+        face = move_eyes(src["face"][fi], src["e_src"][fi], e_new, A, gain, Bf)
         lm, K, Rcam, label, rc, X, Xp = render(face, s)
         ah = FX.ray_angles(Rcam, rc)
         gc = np.degrees(np.arccos(np.clip(-(label * rc).sum(-1), -1, 1)))
@@ -565,6 +627,12 @@ def gen(points, n_target):
     Sz.update(lm_mesh=lm_mesh, ray=ray, Rfit0=Rfit0, Rfit=Rfit, board_pick=pick, src_key=src["key"][fi], src_set=src["set"][fi],
               src_subject=src["subject"][fi], src_row=src["row"][fi], e_src=src["e_src"][fi])
     after = head_stats(Rfit[okf], Sz["Rt"][okf], ray[okf], src["key"][fi][okf])
+    d_ = FX.ray_angles(Rfit0[okf], ray[okf]) - FX.ray_angles(Sz["Rt"][okf], ray[okf])
+    g_ = src["key"][fi][okf]
+    hc = np.linalg.lstsq(within(regressors(Sz["e_new"][okf, 0], Sz["e_new"][okf, 1], 0), g_), within(d_, g_), rcond=None)[0]
+    head_vs_gaze = dict(note="synthetic: raw fit minus true head, ray-frame angle per degree of eye-in-head", yaw_per_deg_yaw=round(float(hc[0, 0]), 3),
+                        pitch_per_deg_pitch_up=round(float(hc[1, 1]), 3), pitch_per_deg_pitch_down=round(float(hc[2, 1]), 3),
+                        device_columbia=fj.get("face_response", {}).get("fraction_of_geometric", {}).get("head_fit_vs_gaze"))
     # default eye-net points (donors: the whole donor pool) and closure: synthetic response against the device's
     p, blk, t, nd = prepare_table(points)
     dR, okd, liod = donor_table(t, blk, nd, points)
@@ -589,7 +657,8 @@ def gen(points, n_target):
                 sources=dict(faces=int(len(src["key"])), subjects=int(len(subj_keys)),
                              per_set={s_: int(len(np.unique(src["key"][src["set"] == s_]))) for s_ in np.unique(src["set"])}),
                 ranges=RANGES, drawn=rng_info,
-                head_fit=dict(device=fj["head_fit"], synthetic_raw_fit=syn_head, synthetic_after_response=after),
+                head_fit=dict(device=fj["head_fit"], synthetic_raw_fit=syn_head, synthetic_after_response=after, vs_gaze=head_vs_gaze),
+                face_moves=FACE_MOVES, depth=DEPTH,
                 closure=dict(note="within-source slopes on synthetic rows with |target yaw| < 20 and |pitch| < 15 deg (synthetic), against "
                                   "the device's (host device-path) slopes against the model's target",
                              rows=nsyn, synthetic_vs_model_target=key_slopes(A_syn), synthetic_vs_true_eye=key_slopes(A_syn_t),
@@ -606,6 +675,7 @@ def twin(points, depths=None):
     parallax leakage: within-subject slope of each feature on u(head-to-ray angle) next to u(eye-in-head), for each DEPTH setting."""
     from tools.gaze_eval.arms import rt3_g1b as B_
     A = np.load(BLD / f"s_fit_{points}.npz")["A"]
+    Bf = np.load(BLD / f"s_fit_{points}.npz")["B_face"] if FACE_MOVES else None
     blk = G1.load("eyenet")
     mesh = G1.load("mesh")["device"]
     dv, pr = blk["device"], blk["pair"]
@@ -624,7 +694,7 @@ def twin(points, depths=None):
     iod_px = np.linalg.norm(px[:, 0] - px[:, 1], axis=-1)
     subs, cams = dv["subject"][sj].astype(str), dv["camera"][sj].astype(str)
     fi = rng.integers(0, len(src["face"]), n)
-    face0 = move_eyes(src["face"][fi], src["e_src"][fi], np.stack([ye, pe], 1), A)
+    face0 = move_eyes(src["face"][fi], src["e_src"][fi], np.stack([ye, pe], 1), A, None, Bf)
     iod_m = np.full(n, 0.063)
     dist = K[:, 0] * iod_m / iod_px
 

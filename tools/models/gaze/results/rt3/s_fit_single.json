@@ -212,5 +212,54 @@
     0.116
    ]
   }
+ },
+ "face_response": {
+  "label": "host float, Columbia P+0 float rows (chin rest)",
+  "rows": 1176,
+  "subjects": 56,
+  "geometric_iod_per_deg": 0.00291,
+  "fraction_of_geometric": {
+   "corner_mid": {
+    "y_up_frac": 0.387,
+    "y_down_frac": 0.415,
+    "x_frac": 0.348
+   },
+   "bridge_168": {
+    "y_up_frac": 0.281,
+    "y_down_frac": 0.295,
+    "x_frac": 0.275
+   },
+   "brows": {
+    "y_up_frac": 0.305,
+    "y_down_frac": 0.252,
+    "x_frac": 0.235
+   },
+   "nose_tip_1": {
+    "y_up_frac": 0.134,
+    "y_down_frac": 0.157,
+    "x_frac": 0.236
+   },
+   "chin_152": {
+    "y_up_frac": -0.034,
+    "y_down_frac": 0.097,
+    "x_frac": 0.186
+   },
+   "iris_468": {
+    "y_up_frac": 0.61,
+    "y_down_frac": 0.658,
+    "x_frac": 0.938
+   },
+   "iris_473": {
+    "y_up_frac": 0.633,
+    "y_down_frac": 0.635,
+    "x_frac": 0.929
+   },
+   "head_fit_vs_gaze": {
+    "note": "fitted head (relief 0.9) ray-frame angle per degree of gaze, head still",
+    "yaw_per_deg_yaw": 0.018,
+    "pitch_per_deg_pitch_up": -0.066,
+    "pitch_per_deg_pitch_down": -0.068
+   }
+  }
  }
 }
