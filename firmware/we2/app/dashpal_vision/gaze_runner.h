@@ -97,8 +97,10 @@ typedef struct {
     uint8_t head_rfit;         /* C head only: 1 = H from the rigid mesh fit's R_fit (MPG_M_RESID) instead of head_R
                                 * (console 'x hr 0|1'; the shipped V9 weights were fitted on head_R) */
     uint8_t head_sel;          /* 0 = graphs A and B, 1 = the C head (DPV_GAZE_CHEAD builds), 2 = Track G's per-eye binned
-                                * head (DPV_GAZE_EYE builds: dpv_gze.h features, dpv_gz_eye_fuse_bins, g = R_fit e');
-                                * gaze_runner_set_head */
+                                * head (DPV_GAZE_EYE builds: dpv_gze.h features, dpv_gz_eye_fuse_bins, g = R_fit e'),
+                                * 3 = E1 (builds with both): gaze_cam = normalise(c + e) of the two heads' unit camera gaze
+                                * c (C head) and e (eye head); eye head invalid -> normalise(c); C head invalid -> the
+                                * frame is invalid (the C head's why); gaze_runner_set_head */
     uint8_t graphs_ok;         /* the graphs passed the I/O check (gaze_runner_init) */
     /* resolved I/O (indices into the dpv_net_t arrays) */
     int a_in, a_out, b_tok, b_R, b_out;
@@ -125,6 +127,7 @@ typedef struct {
     const float *lm_me;        /* the landmark model's own points before the eye network's substitution (F4), else NULL */
     float K[4];                /* lens fx, fy, cx, cy of the frame the landmarks are in */
     float gze_x[2][2 * 73 + 1], gze_vis[2], gze_ray[3];   /* last eye-head inputs (host tests) */
+    uint8_t e1_eye_ok;         /* head_sel 3: the eye head was valid on the last frame (else the C head alone) */
 } gaze_runner_t;
 
 /* Checks the two graphs' I/O against the manifest's shapes (int16; 80 -> 6 values; 248 + 9 -> 3 values) and resets the rate

@@ -53,7 +53,9 @@ const char *gaze_runner_eye_name(void)
 
 const char *gaze_runner_head_name(void)
 {
-#if DPV_GAZE_HEAD_BOOT == 2
+#if DPV_GAZE_HEAD_BOOT == 3
+    return "E1: unit mean of the C head and the eye head";
+#elif DPV_GAZE_HEAD_BOOT == 2
     return gaze_runner_eye_name();
 #elif DPV_GAZE_HEAD_BOOT
     return gaze_runner_chead_name();
@@ -66,7 +68,8 @@ int gaze_runner_set_head(gaze_runner_t *g, int head)
 {
     if (head == 1 && !DPV_GAZE_CHEAD) return -1;
     if (head == 2 && !DPV_GAZE_EYE) return -1;
-    if (head < 0 || head > 2) return -1;
+    if (head == 3 && !(DPV_GAZE_CHEAD && DPV_GAZE_EYE)) return -1;   /* E1 needs both heads */
+    if (head < 0 || head > 3) return -1;
     g->head_sel = (uint8_t)head;
     g->present = head != 0 ? 1u : g->graphs_ok;
     return 0;
@@ -194,11 +197,68 @@ static int invoke_timed(dpv_net_t *n, uint32_t *t_us, uint32_t *cpu_us, const ga
     return rc;
 }
 
+#if DPV_GAZE_EYE
+/* Eye head: per-eye features on the substituted landmarks (and the mesh's own), the binned fuse, g = R_fit e'; g_ray in the
+ * measurement's ray frame (ray_to_cam gives g_cam back). DPV_GZ_OK, DPV_GZ_RULE_C (no rigid mesh fit) or DPV_GZ_RULE_D. */
+static int eye_head(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, float g_ray[3])
+{
+    const float *lme = g->lm_me ? g->lm_me : lm;
+    float xm[2][DPV_GZE_NF], vm[2], gc[3], Rn[9];
+    int i, s, ok;
+    (void)vm;
+    if (!(m->flags & MPG_M_RESID)) return DPV_GZ_RULE_C;   /* no rigid mesh fit: no head frame */
+    ok = dpv_gze_ray(lme, img_w, img_h, g->K, g->gze_ray) &&
+         dpv_gze_features(lm, img_w, img_h, g->K, g->gze_ray, m->R_fit, xm, g->gze_vis);
+    for (s = 0; ok && s < 2; ++s)
+        for (i = 0; i < DPV_GZE_NF; ++i) g->gze_x[s][i] = xm[s][i];
+    if (ok && dpv_gze_w.n_in != DPV_GZE_NF) {   /* the mesh's own eye points (same ray and head), then log(outer-corner distance, px) */
+        const float du = (lme[3 * 33] - lme[3 * 263]) * (float)img_w, dv = (lme[3 * 33 + 1] - lme[3 * 263 + 1]) * (float)img_h;
+        const float lsz = logf(sqrtf(du * du + dv * dv));
+        ok = dpv_gze_features(lme, img_w, img_h, g->K, g->gze_ray, m->R_fit, xm, vm) && isfinite(lsz);
+        for (s = 0; ok && s < 2; ++s) {
+            for (i = 0; i < DPV_GZE_NF; ++i) g->gze_x[s][DPV_GZE_NF + i] = xm[s][i];
+            g->gze_x[s][2 * DPV_GZE_NF] = lsz;
+        }
+    }
+    ok = ok && dpv_gz_eye_fuse_bins((const dpv_gz_head_t *)dpv_gze_w.net, (const dpv_gz_head_t *)dpv_gze_w.net_me, dpv_gze_w.gk,
+                                    dpv_gze_w.gb, dpv_gze_w.centers, dpv_gze_w.nb, g->gze_x[0], g->gze_x[1], g->gze_vis[0],
+                                    g->gze_vis[1], m->R_fit, gc);
+    if (!ok) return DPV_GZ_RULE_D;
+    mpg_ray_rotation(m->ray, Rn);
+    for (i = 0; i < 3; ++i) g_ray[i] = Rn[3 * i] * gc[0] + Rn[3 * i + 1] * gc[1] + Rn[3 * i + 2] * gc[2];
+    return DPV_GZ_OK;
+}
+#endif
+
+#if DPV_GAZE_CHEAD
+/* C head: [standardised features, H = Rn(ray) head_R] -> g_ray. DPV_GZ_OK, DPV_GZ_RULE_C (no head_R) or DPV_GZ_RULE_D. */
+static int ridge_head(gaze_runner_t *g, const mpg_measure_t *m, float g_ray[3])
+{
+    float Rn[9], H[9];
+    int i, j;
+    const float *hR = (g->head_rfit && (m->flags & MPG_M_RESID)) ? m->R_fit : m->head_R;
+    if (!(m->flags & MPG_M_HEAD_R) && hR == m->head_R) return DPV_GZ_RULE_C;
+    mpg_ray_rotation(m->ray, Rn);
+    for (i = 0; i < 3; ++i)
+        for (j = 0; j < 3; ++j)
+            H[3 * i + j] = Rn[3 * i] * hR[j] + Rn[3 * i + 1] * hR[3 + j] + Rn[3 * i + 2] * hR[6 + j];
+#if DPV_STAGE_DBG
+    dpv_sd_add(DPV_SD_GZ_IN, g->feat, sizeof(g->feat));
+    dpv_sd_add(DPV_SD_GZ_IN, H, sizeof(H));
+#endif
+    if (!dpv_gz_head(&dpv_gzr_head, g->feat, H, g_ray)) return DPV_GZ_RULE_D;
+#if DPV_STAGE_DBG
+    dpv_sd_add(DPV_SD_GZ_OUT, g_ray, sizeof(float) * 3);
+#endif
+    return DPV_GZ_OK;
+}
+#endif
+
 int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out)
 {
     const uint32_t t0 = now(g);
     dpv_net_t *a = g->graph_a, *b = g->graph_b;
-    int run;
+    int run, cam_set = 0;
     memset(out, 0, sizeof(*out));
     g->frames++;
     if (!g->present) {
@@ -239,73 +299,53 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
     g->ran_last = 1;
     g->runs++;
     out->ran = 1;
+#if DPV_GAZE_CHEAD && DPV_GAZE_EYE
+    if (g->head_sel == 3) {   /* E1: unit mean of the C head's and the eye head's camera gaze; eye head invalid -> C head alone */
+        const uint32_t t1 = now(g);
+        float ge[3], gc_c[3], gc_e[3], sm[3], n;
+        int i, why = ridge_head(g, m, g->g_ray);
+        if (why != DPV_GZ_OK) {   /* C head invalid: the frame is invalid */
+            if (why != DPV_GZ_RULE_C) out->t_a_us = out->t_cpu_a_us = now(g) - t1;
+            invalid_out(g, out, why);
+            out->t_us = now(g) - t0;
+            return 0;
+        }
+        mpg_ray_to_cam(g->g_ray, m->ray, gc_c);
+        g->e1_eye_ok = (uint8_t)(eye_head(g, lm, img_w, img_h, m, ge) == DPV_GZ_OK);
+        if (g->e1_eye_ok) {
+            mpg_ray_to_cam(ge, m->ray, gc_e);
+            for (i = 0; i < 3; ++i) sm[i] = gc_c[i] + gc_e[i];
+        } else {
+            for (i = 0; i < 3; ++i) sm[i] = gc_c[i];
+        }
+        n = sqrtf(sm[0] * sm[0] + sm[1] * sm[1] + sm[2] * sm[2]);
+        for (i = 0; i < 3; ++i) out->gaze_cam[i] = sm[i] / n;
+        out->t_a_us = out->t_cpu_a_us = now(g) - t1;
+        cam_set = 1;
+    } else
+#endif
 #if DPV_GAZE_EYE
     if (g->head_sel == 2) {   /* eye head: per-eye features on the substituted landmarks (and the mesh's own), R_fit */
         const uint32_t t1 = now(g);
-        const float *lme = g->lm_me ? g->lm_me : lm;
-        float xm[2][DPV_GZE_NF], vm[2], gc[3], Rn[9];
-        int i, s, ok;
-        (void)vm;
-        if (!(m->flags & MPG_M_RESID)) {   /* no rigid mesh fit: no head frame */
-            invalid_out(g, out, DPV_GZ_RULE_C);
+        const int why = eye_head(g, lm, img_w, img_h, m, g->g_ray);
+        if (why != DPV_GZ_RULE_C) out->t_a_us = out->t_cpu_a_us = now(g) - t1;   /* rule C: before the head ran */
+        if (why != DPV_GZ_OK) {
+            invalid_out(g, out, why);
             out->t_us = now(g) - t0;
             return 0;
         }
-        ok = dpv_gze_ray(lme, img_w, img_h, g->K, g->gze_ray) &&
-             dpv_gze_features(lm, img_w, img_h, g->K, g->gze_ray, m->R_fit, xm, g->gze_vis);
-        for (s = 0; ok && s < 2; ++s)
-            for (i = 0; i < DPV_GZE_NF; ++i) g->gze_x[s][i] = xm[s][i];
-        if (ok && dpv_gze_w.n_in != DPV_GZE_NF) {   /* the mesh's own eye points (same ray and head), then log(outer-corner distance, px) */
-            const float du = (lme[3 * 33] - lme[3 * 263]) * (float)img_w, dv = (lme[3 * 33 + 1] - lme[3 * 263 + 1]) * (float)img_h;
-            const float lsz = logf(sqrtf(du * du + dv * dv));
-            ok = dpv_gze_features(lme, img_w, img_h, g->K, g->gze_ray, m->R_fit, xm, vm) && isfinite(lsz);
-            for (s = 0; ok && s < 2; ++s) {
-                for (i = 0; i < DPV_GZE_NF; ++i) g->gze_x[s][DPV_GZE_NF + i] = xm[s][i];
-                g->gze_x[s][2 * DPV_GZE_NF] = lsz;
-            }
-        }
-        ok = ok && dpv_gz_eye_fuse_bins((const dpv_gz_head_t *)dpv_gze_w.net, (const dpv_gz_head_t *)dpv_gze_w.net_me, dpv_gze_w.gk,
-                                        dpv_gze_w.gb, dpv_gze_w.centers, dpv_gze_w.nb, g->gze_x[0], g->gze_x[1], g->gze_vis[0],
-                                        g->gze_vis[1], m->R_fit, gc);
-        out->t_a_us = out->t_cpu_a_us = now(g) - t1;
-        if (!ok) {
-            invalid_out(g, out, DPV_GZ_RULE_D);
-            out->t_us = now(g) - t0;
-            return 0;
-        }
-        mpg_ray_rotation(m->ray, Rn);   /* g_ray in the measurement's ray frame: ray_to_cam below gives g_cam back */
-        for (i = 0; i < 3; ++i) g->g_ray[i] = Rn[3 * i] * gc[0] + Rn[3 * i + 1] * gc[1] + Rn[3 * i + 2] * gc[2];
     } else
 #endif
 #if DPV_GAZE_CHEAD
     if (g->head_sel == 1) {   /* C head: [standardised features, H = Rn(ray) head_R] -> g_ray (tools/gaze_eval/arms device_rows) */
         const uint32_t t1 = now(g);
-        float Rn[9], H[9];
-        int i, j, ok;
-        const float *hR = (g->head_rfit && (m->flags & MPG_M_RESID)) ? m->R_fit : m->head_R;
-        if (!(m->flags & MPG_M_HEAD_R) && hR == m->head_R) {
-            invalid_out(g, out, DPV_GZ_RULE_C);
+        const int why = ridge_head(g, m, g->g_ray);
+        if (why != DPV_GZ_RULE_C) out->t_a_us = out->t_cpu_a_us = now(g) - t1;   /* rule C: before the head ran */
+        if (why != DPV_GZ_OK) {
+            invalid_out(g, out, why);
             out->t_us = now(g) - t0;
             return 0;
         }
-        mpg_ray_rotation(m->ray, Rn);
-        for (i = 0; i < 3; ++i)
-            for (j = 0; j < 3; ++j)
-                H[3 * i + j] = Rn[3 * i] * hR[j] + Rn[3 * i + 1] * hR[3 + j] + Rn[3 * i + 2] * hR[6 + j];
-#if DPV_STAGE_DBG
-        dpv_sd_add(DPV_SD_GZ_IN, g->feat, sizeof(g->feat));
-        dpv_sd_add(DPV_SD_GZ_IN, H, sizeof(H));
-#endif
-        ok = dpv_gz_head(&dpv_gzr_head, g->feat, H, g->g_ray);
-        out->t_a_us = out->t_cpu_a_us = now(g) - t1;
-        if (!ok) {
-            invalid_out(g, out, DPV_GZ_RULE_D);
-            out->t_us = now(g) - t0;
-            return 0;
-        }
-#if DPV_STAGE_DBG
-        dpv_sd_add(DPV_SD_GZ_OUT, g->g_ray, sizeof(g->g_ray));
-#endif
     } else
 #endif
     {
@@ -344,7 +384,7 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         return 0;
     }
     }
-    mpg_ray_to_cam(g->g_ray, m->ray, out->gaze_cam);
+    if (!cam_set) mpg_ray_to_cam(g->g_ray, m->ray, out->gaze_cam);
     if (!(isfinite(out->gaze_cam[0]) && isfinite(out->gaze_cam[1]) && isfinite(out->gaze_cam[2]))) {
         invalid_out(g, out, DPV_GZ_NO_RAY);
         out->t_us = now(g) - t0;
