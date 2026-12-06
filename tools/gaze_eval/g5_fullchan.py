@@ -19,6 +19,9 @@ Variants (all on the same frames and counting; tools/engine_replay.py jobs):
   G   recorded stream, gaze = V9_R192 device-path (NaN on device no-face frames), down 8 (the earlier gaze-only replay)
   F   full channel as above, down 8
   FL  full channel with the recorded lids (lid, r_drowsy, eye_ok) where the recording has a face, down 8 (attribution)
+  FM  full channel with the whole mpg_measure eye block (visibility, eye width, lid_sep, eye_ok, EAR / lid / r_drowsy) on the mesh's own
+      points (lm_mesh), down 8, default close_on (F4 route ii); FME: only EAR moved (eye_ok as F); FMVE1: FM with E1 gaze; FMEAN: EAR per eye = mean of merged and lm_mesh EAR,
+      eye_ok as FM; FMC: FM with --close-on / --close-off
   FC  full channel with drowsy.close_on / close_off given on the command line (a test of a proposed value; the config is unchanged)
 
     .venv/bin/python -B -m tools.gaze_eval.g5_fullchan build|replay|ear|closemap [--variants R,G,F,FL,FC --close-on x --close-off y] [--workers 3]
@@ -39,14 +42,70 @@ from tools.gaze_eval import g5_engine as GE
 G5 = GE.G5
 DIRS = (P.DEVSEQ, P.DEVSEQ.parent / "seq_f4_rest")
 OUT = P.WT / "tools/models/gaze/results/rt3/g5_fullchan.json"
-FIELDS = ("frame", "ran", "flags", "ray", "head_R", "lid", "eye_px", "iod_px", "face_box", "lm_box", "eye_ok", "lm")
-BOUND = dict(R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0)
+FIELDS = ("frame", "ran", "flags", "ray", "head_R", "lid", "eye_px", "iod_px", "face_box", "lm_box", "eye_ok", "lm", "lm_mesh")
+BOUND = dict(R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0, FM=8.0, FME=8.0, FMV=8.0, FMVE1=8.0, FMC=8.0, FMEAN=8.0)
+EAR_IDX = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))   # mpg_measure.c EAR_IDX (right, left)
 CLOSE_FC = [None, None]                # FC: full channel with drowsy.close_on / close_off from --close-on / --close-off (a test, not the config)
 VW, VH = 640.0, 480.0
 
 
 def built_path(name):
     return G5 / f"fullchan_{name}.npz"
+
+
+RIGHT_EYE = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246]
+LEFT_EYE = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466]
+OUTER, INNER, IRIS = (33, 263), (133, 362), (468, 473)
+UPPER_MID, LOWER_MID = (159, 386), (145, 374)
+
+
+def eye_block(lm, eye_min_px=10.0, lid_cross_tol=0.05):
+    """mpg_measure.c eye block (visibility, eye width, lid_sep, eye_ok, EAR) on landmarks (n, 478, 3) normalised to the view."""
+    lm = lm.astype(np.float64)
+    X, Y = lm[..., 0] * VW, lm[..., 1] * VH
+    def dx(a, b): return X[:, a] - X[:, b]
+    def dy(a, b): return Y[:, a] - Y[:, b]
+    ux0, uy0 = dx(263, 33), dy(263, 33)
+    iod = np.hypot(ux0, uy0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ux, uy = ux0 / iod, uy0 / iod
+        sbx = 0.5 * (dx(168, 33) + dx(6, 33)); sby = 0.5 * (dy(168, 33) + dy(6, 33))
+        sb = sbx * ux + sby * uy
+        vis, eyew, lsep, eok, ear = (np.zeros((len(lm), 2)) for _ in range(5))
+        for e in (0, 1):
+            si = dx(IRIS[e], 33) * ux + dy(IRIS[e], 33) * uy
+            hidden = (sb < si) if e == 0 else (sb > si)
+            idx = RIGHT_EYE if e == 0 else LEFT_EYE
+            px = X[:, idx] - X[:, [idx[0]]]; py = Y[:, idx] - Y[:, [idx[0]]]
+            a = 0.5 * (px * np.roll(py, -1, 1) - np.roll(px, -1, 1) * py).sum(1) / (iod * iod)
+            sg = np.sign(a)
+            folded = sg != (-1.0 if e == 0 else 1.0)
+            bad = ~np.isfinite(a) | ~np.isfinite(sb)
+            v = ~hidden & ~(folded | bad)
+            ax0, ay0 = dx(INNER[e], OUTER[e]), dy(INNER[e], OUTER[e])
+            w = np.hypot(ax0, ay0)
+            axx, axy = ax0 / w, ay0 / w
+            nx, ny = (-axy, axx) if e == 0 else (axy, -axx)
+            ls = (dx(LOWER_MID[e], UPPER_MID[e]) * nx + dy(LOWER_MID[e], UPPER_MID[e]) * ny) / w
+            vis[:, e], eyew[:, e], lsep[:, e] = v, w, ls
+            eok[:, e] = v & (w >= eye_min_px) & (ls >= -lid_cross_tol)
+            p = EAR_IDX[e]
+            d_ = lambda i, j: np.hypot(X[:, p[i]] - X[:, p[j]], Y[:, p[i]] - Y[:, p[j]])
+            ear[:, e] = (d_(1, 5) + d_(2, 4)) / (2 * d_(0, 3))
+    return dict(vis=vis.astype(bool), eye_w=eyew, lid_sep=lsep, eye_ok=eok.astype(bool), ear=ear)
+
+
+def ear_of(lm):
+    """mpg_ear (mpg_measure.c): per eye (|p1-p5| + |p2-p4|) / (2 |p0-p3|), 2-D pixel distances in the 640 x 480 view."""
+    out = []
+    for p in EAR_IDX:
+        q = lm[:, list(p), :2].astype(np.float64) * [VW, VH]
+
+        def dd(a, b):
+            return np.linalg.norm(q[:, a] - q[:, b], axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out.append((dd(1, 5) + dd(2, 4)) / (2 * dd(0, 3)))
+    return np.stack(out, 1)
 
 
 def mar_of(lm):
@@ -91,7 +150,8 @@ def build(names):
         nf = len(d["t"])
         parts, cov = load_rows(name, nf)
         out = dict(cov=cov, kind=d["kind"].copy(), gaze=np.full((nf, 3), np.nan), ray=np.full((nf, 3), np.nan), head_R=np.full((nf, 9), np.nan),
-                   lid=np.full((nf, 2), np.nan), eye_ok=np.zeros((nf, 2), bool), r_drowsy=np.full(nf, np.nan), mar=np.full(nf, np.nan),
+                   lid=np.full((nf, 2), np.nan), lid_mesh=np.full((nf, 2), np.nan), r_drowsy_mesh=np.full(nf, np.nan), eye_ok_mesh=np.zeros((nf, 2), bool),
+                   eye_w_mesh=np.full((nf, 2), np.nan), eye_ok=np.zeros((nf, 2), bool), r_drowsy=np.full(nf, np.nan), mar=np.full(nf, np.nan),
                    face_box=np.full((nf, 4), np.nan), lm_box=np.full((nf, 4), np.nan), eye_px=np.full((nf, 2), np.nan), iod_px=np.full(nf, np.nan))
         subj = P.lbw_subject_of_sid(name) if name == "lbw_tune" else None
         for q in parts:
@@ -102,7 +162,20 @@ def build(names):
                 v = q[k].astype(np.float64)
                 v[~face] = np.nan
                 out[k][fr] = v
-            out["eye_ok"][fr] = (q["eye_ok"] > 0) & face[:, None]
+            fl = q["flags"].astype(int)       # FRAME EYE_OK_R / EYE_OK_L (mpg_measure on the merged points), not the eye net's own ok flags
+            out["eye_ok"][fr] = np.stack([(fl & 0x08) > 0, (fl & 0x10) > 0], 1) & face[:, None]
+            ch = [eye_block(q["lm_mesh"][i:i + 8000]) for i in range(0, len(fr), 8000)]   # chunks: bounded float64 copies
+            eb = {k: np.concatenate([c[k] for c in ch]) for k in ch[0]} if ch else dict(eye_ok=np.zeros((0, 2), bool), eye_w=np.zeros((0, 2)))
+            # the whole mpg_measure eye block on the mesh's own points (F4 route ii)
+            out["eye_ok_mesh"][fr] = eb["eye_ok"] & face[:, None]
+            ew = eb["eye_w"].copy()
+            ew[~face] = np.nan
+            out["eye_w_mesh"][fr] = ew
+            em = np.concatenate([ear_of(q["lm_mesh"][i:i + 8000]) for i in range(0, len(fr), 8000)]) if len(fr) else np.zeros((0, 2))
+            em[~face] = np.nan
+            out["lid_mesh"][fr] = em
+            bm = np.isfinite(em).all(1)
+            out["r_drowsy_mesh"][fr] = np.where(bm, 0.5 * (em[:, 0] + em[:, 1]), np.nan)
             lid = out["lid"][fr]
             both = np.isfinite(lid).all(1)
             out["r_drowsy"][fr] = np.where(both, 0.5 * (lid[:, 0] + lid[:, 1]), np.nan)
@@ -158,6 +231,21 @@ def variant_stream(name, v):
     d["head_pitch"][cov] = np.nan
     d["w"][cov] = VW
     d["h"][cov] = VH
+    if v in ("FM", "FME", "FMV", "FMVE1", "FMC", "FMEAN"):  # EAR as mpg_ear on the R192 mesh's own points (lm_mesh); FM*: also eye_ok (whole eye block)
+        d["lid"][cov], d["r_drowsy"][cov] = b["lid_mesh"][cov], b["r_drowsy_mesh"][cov]
+        if v != "FME":
+            d["eye_ok"][cov] = b["eye_ok_mesh"][cov]
+    if v == "FMEAN":                      # EAR per eye = mean of the merged-point EAR and the lm_mesh EAR; eye_ok as FM
+        lm_ = 0.5 * (b["lid"][cov] + b["lid_mesh"][cov])
+        d["lid"][cov] = lm_
+        both = np.isfinite(lm_).all(1)
+        d["r_drowsy"][cov] = np.where(both, 0.5 * (lm_[:, 0] + lm_[:, 1]), np.nan)
+    if v == "FMVE1":                      # gaze E1 = unit V9 + unit bins_gate (device path); bins_gate invalid -> V9 alone
+        from tools.gaze_eval import g5_combo as CB
+        with np.load(G5 / "gaze_bins_gate_ship_dp.npz", allow_pickle=False) as z:
+            gb = z[name].astype(np.float64)
+        e1, _, _ = CB.combine(d["gaze"], gb)
+        d["gaze"] = e1
     if v == "FL":
         rf = cov & (rec_kind == 1)
         d["lid"][rf], d["r_drowsy"][rf], d["eye_ok"][rf] = rec_lid[rf], rec_rd[rf], rec_eok[rf]
@@ -225,7 +313,7 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
         g[3] = BOUND[v] / cfg["decision"]["true_deg"][3]
         cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
         rv = dict(down_boundary=BOUND[v])
-        if v == "FC":
+        if v in ("FC", "FMC"):
             cfg["drowsy"]["close_on"], cfg["drowsy"]["close_off"] = CLOSE_FC
             rv["close_on_off"] = list(CLOSE_FC)
         closed_all = {}
@@ -322,13 +410,13 @@ def _q(x):
 IOD_BINS = (0, 50, 70, 90, 110, 1e9)
 
 
-def ear(names):
+def ear(names, src="merged"):
     """EAR (r_drowsy, mean of both eyes) device vs recorded on the same frames; MAR likewise; open / closed agreement of the
     engine's eyes_closed between F (device lids) and FL (recorded lids, same everything else) and between F and R."""
     from dms import streams as S
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
     cz = {}
-    for v in ("F", "FL", "R"):
+    for v in ("F", "FL", "R", "FM"):
         p = G5 / f"fullchan_closed_{v}.npz"
         if p.exists():
             with np.load(p, allow_pickle=False) as z:
@@ -337,7 +425,9 @@ def ear(names):
     for name in names:
         d = S.load(S.STREAMS / f"{name}.npz")
         with np.load(built_path(name), allow_pickle=False) as z:
-            b = {k: z[k] for k in ("cov", "kind", "r_drowsy", "mar", "iod_px", "lid")}
+            b = {k: z[k] for k in ("cov", "kind", "r_drowsy", "mar", "iod_px", "lid", "r_drowsy_mesh")}
+        if src == "mesh":
+            b["r_drowsy"] = b["r_drowsy_mesh"]
         m = b["cov"] & (d["kind"] == 1) & (b["kind"] == 1) & np.isfinite(d["r_drowsy"]) & np.isfinite(b["r_drowsy"]) & (d["r_drowsy"] > 0)
         if name == "lbw_tune":
             subj_of = P.lbw_subject_of_sid(name)
@@ -362,6 +452,9 @@ def ear(names):
                                rec_p5_over_p70=float(np.percentile(rr[k], 5) / np.percentile(rr[k], 70)),
                                dev_p5_over_p70=float(np.percentile(rd[k], 5) / np.percentile(rd[k], 70)))
         st["per_driver"] = per
+        zr = np.concatenate([1 - rr[drv[m] == u] / np.percentile(rr[drv[m] == u], 70) for u in np.unique(drv[m])])
+        zd = np.concatenate([1 - rd[drv[m] == u] / np.percentile(rd[drv[m] == u], 70) for u in np.unique(drv[m])])
+        st["closed_share_z045_vs_driver_p70"] = dict(recorded=float((zr >= 0.45).mean()), device=float((zd >= 0.45).mean()))
         ratios = np.array([v["dev_median"] / v["rec_median"] for v in per.values()])
         st["per_driver_median_ratio"] = _q(ratios)
         st["per_driver_p5_over_p70"] = dict(recorded=_q(np.array([v["rec_p5_over_p70"] for v in per.values()])),
@@ -379,7 +472,8 @@ def ear(names):
                 if k.any():
                     st[f"ear_{c}"] = dict(recorded=_q(d["r_drowsy"][k]), device=_q(b["r_drowsy"][k]))
         agree = {}
-        for a_, b_ in (("F", "FL"), ("F", "R")):
+        dv = "FM" if src == "mesh" else "F"
+        for a_, b_ in ((dv, "FL"), (dv, "R")):
             if a_ in cz and b_ in cz and name in cz[a_] and name in cz[b_]:
                 x, y = cz[a_][name], cz[b_][name]
                 k = m & (x >= 0) & (y >= 0)
@@ -394,8 +488,8 @@ def ear(names):
                                                                 closed_rec=int(((y == 1) & (cls[k] == c)).sum()),
                                                                 both=int(((x == 1) & (y == 1) & (cls[k] == c)).sum())) for c in np.unique(cls[k])})
         st["eyes_closed_agreement"] = agree
-        out[name] = st
-        print(name, json.dumps({k: v for k, v in st.items() if k not in ("per_driver", "by_face_size_iod_px")})[:1500], flush=True)
+        out[name if src == "merged" else f"{name}|mesh"] = st
+        print(name, src, json.dumps({k: v for k, v in st.items() if k not in ("per_driver", "by_face_size_iod_px")})[:1500], flush=True)
         print("   by face size", json.dumps({k: (v["recorded"].get("median"), v["device"].get("median"), v["recorded"]["n"]) for k, v in st["by_face_size_iod_px"].items()}), flush=True)
     res["ear"] = out
     tmp = OUT.with_name(OUT.name + ".tmp")
@@ -404,7 +498,7 @@ def ear(names):
 
 
 
-def close_map(names, close_on=0.45, close_off=0.36):
+def close_map(names, close_on=0.45, close_off=0.36, src="merged"):
     """Offline derivation of a device-side close_on: relative closure z = 1 - r / level, level = the driver's 0.7 quantile of r
     over awake frames (LBW: the drive; 100-Driver: the unit's prefix and Drive_Safe_heldout), recorded r vs device r on the same
     frames (both have a face, both finite). z_dev threshold with the same share of closed frames as z_rec >= close_on, per
@@ -414,7 +508,9 @@ def close_map(names, close_on=0.45, close_off=0.36):
     for name in names:
         d = S.load(S.STREAMS / f"{name}.npz")
         with np.load(built_path(name), allow_pickle=False) as z:
-            b = {k: z[k] for k in ("cov", "kind", "r_drowsy")}
+            b = {k: z[k] for k in ("cov", "kind", "r_drowsy", "r_drowsy_mesh")}
+        if src == "mesh":
+            b["r_drowsy"] = b["r_drowsy_mesh"]
         m = b["cov"] & (d["kind"] == 1) & (b["kind"] == 1) & np.isfinite(d["r_drowsy"]) & np.isfinite(b["r_drowsy"]) & (d["r_drowsy"] > 0) & (b["r_drowsy"] > 0)
         if name == "lbw_tune":
             unit = d["stream"].astype(str)
@@ -453,7 +549,7 @@ def close_map(names, close_on=0.45, close_off=0.36):
         out[nm] = o
         print(nm, json.dumps(o), flush=True)
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
-    res["close_map"] = out
+    res["close_map" if src == "merged" else "close_map_mesh"] = out
     tmp = OUT.with_name(OUT.name + ".tmp")
     tmp.write_text(json.dumps(res, indent=1) + "\n")
     os.replace(tmp, OUT)
@@ -465,6 +561,7 @@ def main():
     ap.add_argument("--variants", default="R,G,F,FL")
     ap.add_argument("--streams", default=",".join(GE.STREAM_NAMES))
     ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--src", choices=("merged", "mesh"), default="merged", help="ear / closemap: device EAR from the merged or the mesh points")
     ap.add_argument("--close-on", type=float, default=None)
     ap.add_argument("--close-off", type=float, default=None)
     a = ap.parse_args()
@@ -478,9 +575,9 @@ def main():
         tmp.write_text(json.dumps(res, indent=1) + "\n")
         os.replace(tmp, OUT)
     elif a.stage == "ear":
-        ear(a.streams.split(","))
+        ear(a.streams.split(","), a.src)
     elif a.stage == "closemap":
-        close_map(a.streams.split(","))
+        close_map(a.streams.split(","), src=a.src)
     else:
         replay(a.variants.split(","), a.workers, a.streams.split(","))
 

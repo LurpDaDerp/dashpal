@@ -1,0 +1,2989 @@
+{
+ "loss": {
+  "rows": [
+   {
+    "drive": 1,
+    "type": "LONG_GLANCE",
+    "t": 393.8,
+    "value": 3.5,
+    "label_dev_median": 27.458958630957255,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -36.4069552920792,
+     "dev_pitch": -0.125209717749808,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.935230156081754,
+     "dev_pitch": -0.2323696447968932,
+     "offroad_share": 0.2641509433962264,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.929952118659042,
+     "dev_pitch": -0.07503107547699524,
+     "offroad_share": 0.2641509433962264,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.930067079774894,
+     "dev_pitch": -0.07812891231976514,
+     "offroad_share": 0.2641509433962264,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 1,
+    "type": "VATS",
+    "t": 398.8,
+    "value": 10.1,
+    "label_dev_median": 18.96548356526338,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -18.804723845848294,
+     "dev_pitch": 1.095764314548229,
+     "offroad_share": 0.16393442622950818,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [
+      [
+       "LONG_GLANCE",
+       401.8
+      ]
+     ],
+     "dev_yaw": -7.927244423790757,
+     "dev_pitch": 1.7305587475269772,
+     "offroad_share": 0.04918032786885246,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [
+      [
+       "LONG_GLANCE",
+       401.8
+      ]
+     ],
+     "dev_yaw": -7.89198344547799,
+     "dev_pitch": 1.7729162098629985,
+     "offroad_share": 0.04918032786885246,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [
+      [
+       "LONG_GLANCE",
+       401.8
+      ]
+     ],
+     "dev_yaw": -7.892643009044134,
+     "dev_pitch": 1.772129900042747,
+     "offroad_share": 0.04918032786885246,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G timing / type (G warns nearby: LONG_GLANCE@401.8)",
+    "cause_FM": "R->G timing / type (G warns nearby: LONG_GLANCE@401.8)"
+   },
+   {
+    "drive": 1,
+    "type": "LONG_GLANCE",
+    "t": 400.8,
+    "value": 3.5,
+    "label_dev_median": 34.97111347284322,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -40.28931223362484,
+     "dev_pitch": 0.922807042872533,
+     "offroad_share": 0.24528301886792453,
+     "noface_share": 0.07692307692307693,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -37.258770563559914,
+     "dev_pitch": 2.472173661787498,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.07692307692307693,
+     "gaze_nan_share": 0.25,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.05660377358490566
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -39.974016056678394,
+     "dev_pitch": 4.310473476851586,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.23076923076923078,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -39.972823145695436,
+     "dev_pitch": 4.303411557358044,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.23076923076923078,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 2,
+    "type": "LONG_GLANCE",
+    "t": 347.4,
+    "value": 3.5,
+    "label_dev_median": 29.242752837548437,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -36.077729055550414,
+     "dev_pitch": 2.482551368469701,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -28.2102804051412,
+     "dev_pitch": 1.9206025193598601,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.08333333333333333,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.018867924528301886
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -27.925616431184068,
+     "dev_pitch": 2.094067767508652,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.08333333333333333,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -27.919633655978995,
+     "dev_pitch": 2.076063519825401,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.08333333333333333,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 2,
+    "type": "VATS",
+    "t": 365.2,
+    "value": 10.1,
+    "label_dev_median": 38.02225871774111,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -46.444857594785624,
+     "dev_pitch": -1.0497804229621261,
+     "offroad_share": 0.13114754098360656,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.600655532839866,
+     "dev_pitch": 3.749116367803196,
+     "offroad_share": 0.13114754098360656,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.25,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.03278688524590164
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.67951717536852,
+     "dev_pitch": 3.9610203412074627,
+     "offroad_share": 0.11475409836065574,
+     "noface_share": 0.25,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.662632440942325,
+     "dev_pitch": 3.954731674135865,
+     "offroad_share": 0.11475409836065574,
+     "noface_share": 0.25,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 2,
+    "type": "LONG_GLANCE",
+    "t": 366.2,
+    "value": 3.8,
+    "label_dev_median": 31.936997494747843,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -45.822060113315075,
+     "dev_pitch": 0.24482306522290825,
+     "offroad_share": 0.1896551724137931,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -23.798975672936,
+     "dev_pitch": 0.5547105198362838,
+     "offroad_share": 0.1724137931034483,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.08333333333333333,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.017241379310344827
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -23.877954842280737,
+     "dev_pitch": 0.7741495003527713,
+     "offroad_share": 0.1724137931034483,
+     "noface_share": 0.08333333333333333,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -23.861072207473864,
+     "dev_pitch": 0.7679016828513427,
+     "offroad_share": 0.1724137931034483,
+     "noface_share": 0.08333333333333333,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 3,
+    "type": "LONG_GLANCE",
+    "t": 399.07,
+    "value": 3.5,
+    "label_dev_median": 32.19689371295851,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -30.39676368258899,
+     "dev_pitch": 2.2776158447680857,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.743979514209542,
+     "dev_pitch": 3.422405546431595,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.611204692934148,
+     "dev_pitch": 3.4305600180597833,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.61593473097907,
+     "dev_pitch": 3.4362458606856,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 5,
+    "type": "LONG_GLANCE",
+    "t": 145.27,
+    "value": 3.5,
+    "label_dev_median": 33.54462687146308,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.942842622321525,
+     "dev_pitch": 1.1571984297685927,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.16839847983507,
+     "dev_pitch": 2.606489731874142,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.52507560092493,
+     "dev_pitch": 2.6843185337642237,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.523356311188614,
+     "dev_pitch": 2.6764344888525495,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 5,
+    "type": "VATS",
+    "t": 146.27,
+    "value": 10.1,
+    "label_dev_median": 34.898657629487836,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -30.460435659705425,
+     "dev_pitch": 1.1784880846308625,
+     "offroad_share": 0.3442622950819672,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.739447957172338,
+     "dev_pitch": 0.9962079421735931,
+     "offroad_share": 0.3442622950819672,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -30.09804074422023,
+     "dev_pitch": 1.0781375475171207,
+     "offroad_share": 0.3442622950819672,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -30.09582661050184,
+     "dev_pitch": 1.0692081403471054,
+     "offroad_share": 0.3442622950819672,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 5,
+    "type": "LONG_GLANCE",
+    "t": 156.67,
+    "value": 3.6,
+    "label_dev_median": 43.17464446464374,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -41.1052014342758,
+     "dev_pitch": -4.254372170646247,
+     "offroad_share": 0.2727272727272727,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.19320963388179,
+     "dev_pitch": -0.42854969436176915,
+     "offroad_share": 0.2727272727272727,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.06666666666666667,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.01818181818181818
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.63142464378329,
+     "dev_pitch": -0.3883852864530339,
+     "offroad_share": 0.2545454545454545,
+     "noface_share": 0.06666666666666667,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.617688617073576,
+     "dev_pitch": -0.394485760751352,
+     "offroad_share": 0.2545454545454545,
+     "noface_share": 0.06666666666666667,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 6,
+    "type": "LONG_GLANCE",
+    "t": 92.87,
+    "value": 3.5,
+    "label_dev_median": 36.371727329817084,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -31.82560798856973,
+     "dev_pitch": 3.5442438679897315,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -26.628473833686158,
+     "dev_pitch": -0.01641920830587517,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -26.61441161606767,
+     "dev_pitch": 0.16854034320062997,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -26.614426577112507,
+     "dev_pitch": 0.1690000526863527,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 6,
+    "type": "LONG_GLANCE",
+    "t": 413.53,
+    "value": 3.8,
+    "label_dev_median": 29.147462306343108,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -34.22882782724866,
+     "dev_pitch": 2.2078108867221142,
+     "offroad_share": 0.29310344827586204,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.13610511384584,
+     "dev_pitch": 2.5098087547429255,
+     "offroad_share": 0.25862068965517243,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.25280750955379,
+     "dev_pitch": 2.8783062215688027,
+     "offroad_share": 0.25862068965517243,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.0756883263406,
+     "dev_pitch": 2.7619241148756695,
+     "offroad_share": 0.25862068965517243,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 6,
+    "type": "VATS",
+    "t": 423.33,
+    "value": 10.4,
+    "label_dev_median": 24.843780638485796,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.55335478985821,
+     "dev_pitch": 3.5452987914319585,
+     "offroad_share": 0.22950819672131148,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -18.845053074089204,
+     "dev_pitch": 1.9096697999457266,
+     "offroad_share": 0.16393442622950818,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -18.83166644867063,
+     "dev_pitch": 2.1375728278322574,
+     "offroad_share": 0.16393442622950818,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -18.663821745796387,
+     "dev_pitch": 2.0029164372722326,
+     "offroad_share": 0.16393442622950818,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 8,
+    "type": "LONG_GLANCE",
+    "t": 293.67,
+    "value": 3.5,
+    "label_dev_median": 34.45349150794288,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -26.524830168213217,
+     "dev_pitch": 4.850521171944653,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.24869922238121,
+     "dev_pitch": 0.8834278757026959,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.31342536897278,
+     "dev_pitch": 1.2238296980116452,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.244754628168316,
+     "dev_pitch": 1.2139669600557779,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 10,
+    "type": "LONG_GLANCE",
+    "t": 219.07,
+    "value": 3.5,
+    "label_dev_median": 27.42497077646985,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.381076897867793,
+     "dev_pitch": 5.740538529517975,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.997292875688473,
+     "dev_pitch": 4.150090425002972,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.961524780601984,
+     "dev_pitch": 4.112634789841675,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.96384105997076,
+     "dev_pitch": 4.160526770825749,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 11,
+    "type": "LONG_GLANCE",
+    "t": 160.27,
+    "value": 3.6,
+    "label_dev_median": 32.739367372590955,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.325071455423334,
+     "dev_pitch": 2.3037093423269495,
+     "offroad_share": 0.34545454545454546,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.673991982501338,
+     "dev_pitch": 3.067894927860142,
+     "offroad_share": 0.34545454545454546,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.680348299879494,
+     "dev_pitch": 3.0225934292490444,
+     "offroad_share": 0.34545454545454546,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.69189904148896,
+     "dev_pitch": 3.0607533526699338,
+     "offroad_share": 0.34545454545454546,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 11,
+    "type": "LONG_GLANCE",
+    "t": 208.87,
+    "value": 3.7,
+    "label_dev_median": 42.54971264525423,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.354735742221138,
+     "dev_pitch": 0.4623374076713755,
+     "offroad_share": 0.125,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -14.752562859745101,
+     "dev_pitch": 2.16483503763149,
+     "offroad_share": 0.125,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.14285714285714285,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.017857142857142856
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -14.753114696584717,
+     "dev_pitch": 2.195627206500763,
+     "offroad_share": 0.125,
+     "noface_share": 0.14285714285714285,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -14.536420377912169,
+     "dev_pitch": 2.240926768808201,
+     "offroad_share": 0.125,
+     "noface_share": 0.14285714285714285,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 12,
+    "type": "LONG_GLANCE",
+    "t": 263.47,
+    "value": 4.1,
+    "label_dev_median": 28.023953474185205,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.87494209028415,
+     "dev_pitch": 3.9380532264307417,
+     "offroad_share": 0.27419354838709675,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       264.67
+      ]
+     ],
+     "dev_yaw": -25.299681829561116,
+     "dev_pitch": 0.03620108872629028,
+     "offroad_share": 0.22580645161290322,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.90871965930597,
+     "dev_pitch": -0.18919224581009184,
+     "offroad_share": 0.27419354838709675,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.83969988706517,
+     "dev_pitch": -0.18643007330338573,
+     "offroad_share": 0.27419354838709675,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 12,
+    "type": "VATS",
+    "t": 264.67,
+    "value": 10.6,
+    "label_dev_median": 28.917928293625558,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.99588134778161,
+     "dev_pitch": 4.9149547906430815,
+     "offroad_share": 0.22950819672131148,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -30.223088031464023,
+     "dev_pitch": -0.06057289413748837,
+     "offroad_share": 0.21311475409836064,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.840765034398167,
+     "dev_pitch": -0.27401704512814257,
+     "offroad_share": 0.2459016393442623,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -29.771482410773245,
+     "dev_pitch": -0.27174059143337653,
+     "offroad_share": 0.2459016393442623,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 12,
+    "type": "LONG_GLANCE",
+    "t": 272.07,
+    "value": 3.5,
+    "label_dev_median": 32.758969199825856,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -30.011941230039362,
+     "dev_pitch": 6.818620135703864,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.53324890079659,
+     "dev_pitch": -0.5468018664191647,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.451393267474266,
+     "dev_pitch": -0.26147860681234925,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.44875865580926,
+     "dev_pitch": -0.245344900923944,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 12,
+    "type": "VATS",
+    "t": 433.4,
+    "value": 10.0,
+    "label_dev_median": 21.394455733709602,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.343737992971246,
+     "dev_pitch": 2.401858125939021,
+     "offroad_share": 0.26229508196721313,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -32.07536955909749,
+     "dev_pitch": 1.7569392858231423,
+     "offroad_share": 0.22950819672131148,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -32.03830191191703,
+     "dev_pitch": 1.9352566303921754,
+     "offroad_share": 0.2459016393442623,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -32.02807540168276,
+     "dev_pitch": 1.9506135923187287,
+     "offroad_share": 0.2459016393442623,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 14,
+    "type": "VATS",
+    "t": 456.73,
+    "value": 10.0,
+    "label_dev_median": 20.898676043505276,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -16.34856013955714,
+     "dev_pitch": 0.29820073783018464,
+     "offroad_share": 0.09836065573770492,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.784805659700673,
+     "dev_pitch": 2.6252091573204,
+     "offroad_share": 0.19672131147540983,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.905402903093584,
+     "dev_pitch": 2.826524736673552,
+     "offroad_share": 0.19672131147540983,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -21.077761373048943,
+     "dev_pitch": 2.4001846448073603,
+     "offroad_share": 0.19672131147540983,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.01639344262295082
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 14,
+    "type": "VATS",
+    "t": 470.53,
+    "value": 10.0,
+    "label_dev_median": 20.59020620944632,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": 7.966855965140237,
+     "dev_pitch": -1.357579763467615,
+     "offroad_share": 0.03278688524590164,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": 6.071037466653284,
+     "dev_pitch": -0.7931098843684495,
+     "offroad_share": 0.03278688524590164,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": 5.978379092050028,
+     "dev_pitch": -0.8445916350251668,
+     "offroad_share": 0.03278688524590164,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": 5.9714801894434615,
+     "dev_pitch": -0.845426451887372,
+     "offroad_share": 0.03278688524590164,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 15,
+    "type": "VATS",
+    "t": 87.47,
+    "value": 10.1,
+    "label_dev_median": 7.835838480449175,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": 1.9419761244171825,
+     "dev_pitch": -12.233222428562982,
+     "offroad_share": 0.16393442622950818,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": 0.6037795596068588,
+     "dev_pitch": -0.45786098764379174,
+     "offroad_share": 0.0,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": 0.5363346450400025,
+     "dev_pitch": -0.4479838951396606,
+     "offroad_share": 0.0,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": 0.6031759304691736,
+     "dev_pitch": -0.4474738701085605,
+     "offroad_share": 0.0,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 15,
+    "type": "LONG_GLANCE",
+    "t": 112.27,
+    "value": 3.5,
+    "label_dev_median": 19.355623963344843,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.193920560613655,
+     "dev_pitch": 4.660503299519336,
+     "offroad_share": 0.24528301886792453,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -16.142119464739224,
+     "dev_pitch": 1.7734133783328665,
+     "offroad_share": 0.018867924528301886,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -16.20755012112653,
+     "dev_pitch": 1.7854525941458337,
+     "offroad_share": 0.018867924528301886,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -16.082928232379032,
+     "dev_pitch": 1.7501051209210967,
+     "offroad_share": 0.018867924528301886,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 16,
+    "type": "VATS",
+    "t": 119.93,
+    "value": 10.1,
+    "label_dev_median": 22.492042966549924,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -22.483111799542343,
+     "dev_pitch": 2.92540314051554,
+     "offroad_share": 0.13114754098360656,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -13.759504345645814,
+     "dev_pitch": -0.017153149859863076,
+     "offroad_share": 0.09836065573770492,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -13.759269893201388,
+     "dev_pitch": -0.0896464225325217,
+     "offroad_share": 0.09836065573770492,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -13.656925111909361,
+     "dev_pitch": -0.0942154932438941,
+     "offroad_share": 0.09836065573770492,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 16,
+    "type": "LONG_GLANCE",
+    "t": 120.73,
+    "value": 3.9,
+    "label_dev_median": 26.95905025742532,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.51099566567247,
+     "dev_pitch": 2.439240756731174,
+     "offroad_share": 0.1694915254237288,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.728986187335728,
+     "dev_pitch": 1.43199668697775,
+     "offroad_share": 0.13559322033898305,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.734346196420255,
+     "dev_pitch": 1.3626285413076176,
+     "offroad_share": 0.13559322033898305,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.631593879119542,
+     "dev_pitch": 1.3576626530988607,
+     "offroad_share": 0.11864406779661017,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 16,
+    "type": "LONG_GLANCE",
+    "t": 283.73,
+    "value": 3.5,
+    "label_dev_median": 27.305486549809274,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -37.77825344895301,
+     "dev_pitch": 1.599476120634921,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.170393115752223,
+     "dev_pitch": 0.10909726506968798,
+     "offroad_share": 0.18867924528301888,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -21.517546041802692,
+     "dev_pitch": 0.0756363525153036,
+     "offroad_share": 0.18867924528301888,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.040037890394956,
+     "dev_pitch": 0.08716326005388829,
+     "offroad_share": 0.18867924528301888,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 16,
+    "type": "VATS",
+    "t": 286.13,
+    "value": 10.0,
+    "label_dev_median": 15.913912947293959,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -18.71744394163458,
+     "dev_pitch": 0.9308724405772896,
+     "offroad_share": 0.14754098360655737,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -10.178088493554222,
+     "dev_pitch": -0.8170555071527585,
+     "offroad_share": 0.04918032786885246,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -9.520729318825651,
+     "dev_pitch": -0.899009879959575,
+     "offroad_share": 0.04918032786885246,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -10.049934077322208,
+     "dev_pitch": -0.8172866800882661,
+     "offroad_share": 0.04918032786885246,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 16,
+    "type": "LONG_GLANCE",
+    "t": 293.73,
+    "value": 3.5,
+    "label_dev_median": 26.29850735961366,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.07338961981399,
+     "dev_pitch": 4.392500692327787,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -20.57642805369164,
+     "dev_pitch": 2.7510925937535475,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -20.42701400309912,
+     "dev_pitch": 2.727841165186092,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -20.472579254005865,
+     "dev_pitch": 2.7198177142776965,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 19,
+    "type": "LONG_GLANCE",
+    "t": 145.07,
+    "value": 3.8,
+    "label_dev_median": 44.54921088164552,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -43.98010506372623,
+     "dev_pitch": 2.3069751939334004,
+     "offroad_share": 0.20689655172413793,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -39.3858009477549,
+     "dev_pitch": 5.65063937861337,
+     "offroad_share": 0.1896551724137931,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.16666666666666666,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.034482758620689655
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -39.3766338642758,
+     "dev_pitch": 5.867176315116418,
+     "offroad_share": 0.1896551724137931,
+     "noface_share": 0.16666666666666666,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -39.37705340514736,
+     "dev_pitch": 5.865622734826612,
+     "offroad_share": 0.1896551724137931,
+     "noface_share": 0.16666666666666666,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 19,
+    "type": "LONG_GLANCE",
+    "t": 211.87,
+    "value": 3.5,
+    "label_dev_median": 22.94942918179312,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -34.212300134812054,
+     "dev_pitch": 6.373789918645542,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.353025484609454,
+     "dev_pitch": -1.0265813591009803,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.28377699640266,
+     "dev_pitch": -0.8039762198737013,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.283748142395005,
+     "dev_pitch": -0.8049033759654335,
+     "offroad_share": 0.22641509433962265,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 19,
+    "type": "LONG_GLANCE",
+    "t": 227.27,
+    "value": 3.5,
+    "label_dev_median": 37.205613262856005,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -31.771788208110543,
+     "dev_pitch": 5.10609694216007,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -28.79444317058362,
+     "dev_pitch": 1.5302579460691712,
+     "offroad_share": 0.3018867924528302,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -28.774543033273165,
+     "dev_pitch": 1.656827801210278,
+     "offroad_share": 0.3018867924528302,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -28.774594973652704,
+     "dev_pitch": 1.6561653166368369,
+     "offroad_share": 0.3018867924528302,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 19,
+    "type": "LONG_GLANCE",
+    "t": 316.4,
+    "value": 4.1,
+    "label_dev_median": 28.41397913188752,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.57022359751968,
+     "dev_pitch": 2.896297744314786,
+     "offroad_share": 0.20967741935483872,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -39.77684267454752,
+     "dev_pitch": 3.496275827951396,
+     "offroad_share": 0.1935483870967742,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -39.389621672559095,
+     "dev_pitch": 3.65327980434909,
+     "offroad_share": 0.1935483870967742,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -39.39128028500602,
+     "dev_pitch": 3.690134463052555,
+     "offroad_share": 0.1935483870967742,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 22,
+    "type": "LONG_GLANCE",
+    "t": 124.8,
+    "value": 3.6,
+    "label_dev_median": 45.95098911326746,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -37.18370562965827,
+     "dev_pitch": 1.7344911474763367,
+     "offroad_share": 0.3090909090909091,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.8368440533158,
+     "dev_pitch": 1.1558113254848088,
+     "offroad_share": 0.3090909090909091,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.823764477331544,
+     "dev_pitch": 1.0930608928318968,
+     "offroad_share": 0.3090909090909091,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.811572929410346,
+     "dev_pitch": 1.038641476106636,
+     "offroad_share": 0.3090909090909091,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 26,
+    "type": "LONG_GLANCE",
+    "t": 461.0,
+    "value": 3.5,
+    "label_dev_median": 39.10875581490441,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.944220484684717,
+     "dev_pitch": -0.6736424479414357,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.89512074392272,
+     "dev_pitch": -0.2748727990682005,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.84668569908359,
+     "dev_pitch": -0.40402268180731987,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.8466829867496,
+     "dev_pitch": -0.40384620895255274,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 28,
+    "type": "LONG_GLANCE",
+    "t": 134.67,
+    "value": 3.5,
+    "label_dev_median": 36.5810005399116,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -31.151696452206167,
+     "dev_pitch": 3.1691005365321505,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -25.853795721396413,
+     "dev_pitch": -0.4853492381446,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -25.927577867980396,
+     "dev_pitch": -0.6123698658876943,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -25.905348049015107,
+     "dev_pitch": -0.6184960114009382,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 29,
+    "type": "LONG_GLANCE",
+    "t": 67.87,
+    "value": 3.5,
+    "label_dev_median": 37.286536334522594,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -25.439433711569215,
+     "dev_pitch": 5.70457965042122,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -14.407980962564153,
+     "dev_pitch": 0.03853356137204034,
+     "offroad_share": 0.09433962264150944,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.979957232789175,
+     "dev_pitch": 1.5028471572920814,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -22.74634812857193,
+     "dev_pitch": 1.4759792522442736,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 31,
+    "type": "LONG_GLANCE",
+    "t": 124.87,
+    "value": 3.5,
+    "label_dev_median": 29.789161569616837,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -31.726040053667898,
+     "dev_pitch": 4.842545623485791,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -22.45693548624898,
+     "dev_pitch": -2.2219576151863425,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -22.41686817758014,
+     "dev_pitch": -2.4309401342312937,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -22.41686817758014,
+     "dev_pitch": -2.4309401342312937,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 31,
+    "type": "LONG_GLANCE",
+    "t": 309.27,
+    "value": 3.5,
+    "label_dev_median": 38.14746262943711,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -30.6422137342773,
+     "dev_pitch": 5.753939068171823,
+     "offroad_share": 0.24528301886792453,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.838230295639306,
+     "dev_pitch": -1.0475142392912458,
+     "offroad_share": 0.24528301886792453,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.79833150202888,
+     "dev_pitch": -1.102296369888649,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -24.79833150202888,
+     "dev_pitch": -1.102296369888649,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "G->F head / gaze on device frames (deviation inside the boundary)",
+    "cause_FM": "G->FM head / gaze on device frames (deviation inside the boundary)"
+   },
+   {
+    "drive": 32,
+    "type": "LONG_GLANCE",
+    "t": 267.67,
+    "value": 3.5,
+    "label_dev_median": 34.83150594260084,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.56180248382175,
+     "dev_pitch": 3.9438537043660054,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.14742808673031,
+     "dev_pitch": -3.7104309608929302,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.251286601469463,
+     "dev_pitch": -3.672863091709408,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.227215079253572,
+     "dev_pitch": -3.6737872631330113,
+     "offroad_share": 0.20754716981132076,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 32,
+    "type": "LONG_GLANCE",
+    "t": 369.47,
+    "value": 3.5,
+    "label_dev_median": 21.77280202759767,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -32.313022834504764,
+     "dev_pitch": 3.807040264478741,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -21.284215036920983,
+     "dev_pitch": -0.5377171976931828,
+     "offroad_share": 0.2641509433962264,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -21.28506282714593,
+     "dev_pitch": -0.5816441677116506,
+     "offroad_share": 0.2641509433962264,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -21.285018658939244,
+     "dev_pitch": -0.5821536407856616,
+     "offroad_share": 0.2641509433962264,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 32,
+    "type": "VATS",
+    "t": 388.67,
+    "value": 10.1,
+    "label_dev_median": 21.544698912545215,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -4.036208309650634,
+     "dev_pitch": -0.6735155681802025,
+     "offroad_share": 0.11475409836065574,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -6.990480809817856,
+     "dev_pitch": -3.013802210351156,
+     "offroad_share": 0.13114754098360656,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -6.696848798232008,
+     "dev_pitch": -3.0780806619550476,
+     "offroad_share": 0.14754098360655737,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -6.6946508150038735,
+     "dev_pitch": -3.079836360725115,
+     "offroad_share": 0.14754098360655737,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 35,
+    "type": "LONG_GLANCE",
+    "t": 207.73,
+    "value": 3.5,
+    "label_dev_median": 30.729028155393586,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -43.92869327360259,
+     "dev_pitch": 4.648995047752581,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -36.208424430525454,
+     "dev_pitch": -0.6777958563938976,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.925581844071004,
+     "dev_pitch": -0.5861622169383383,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.925581844071004,
+     "dev_pitch": -0.5861622169383383,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 40,
+    "type": "LONG_GLANCE",
+    "t": 60.6,
+    "value": 3.5,
+    "label_dev_median": 38.9093154560516,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -33.97198386630339,
+     "dev_pitch": 2.2944555899211707,
+     "offroad_share": 0.3018867924528302,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -31.112846133658778,
+     "dev_pitch": 2.332938441471286,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -31.116122076947647,
+     "dev_pitch": 2.2969335283058308,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -31.11167258157173,
+     "dev_pitch": 2.2996205618711794,
+     "offroad_share": 0.2830188679245283,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 40,
+    "type": "VATS",
+    "t": 83.13,
+    "value": 10.33,
+    "label_dev_median": 7.352745648129089,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -4.030523635307693,
+     "dev_pitch": -0.19658786969529143,
+     "offroad_share": 0.04918032786885246,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       77.33
+      ]
+     ],
+     "dev_yaw": -6.110754406420396,
+     "dev_pitch": 2.0207243581874033,
+     "offroad_share": 0.03278688524590164,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       78.13
+      ]
+     ],
+     "dev_yaw": -5.984806183217566,
+     "dev_pitch": 1.9403197838117767,
+     "offroad_share": 0.03278688524590164,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       78.13
+      ]
+     ],
+     "dev_yaw": -5.38159035104145,
+     "dev_pitch": 1.8983750919804572,
+     "offroad_share": 0.03278688524590164,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G timing / type (G warns nearby: VATS@77.33)",
+    "cause_FM": "R->G timing / type (G warns nearby: VATS@77.33)"
+   },
+   {
+    "drive": 40,
+    "type": "VATS",
+    "t": 460.4,
+    "value": 10.0,
+    "label_dev_median": 18.011256692077417,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -25.001589000489517,
+     "dev_pitch": 1.1364295880549005,
+     "offroad_share": 0.2786885245901639,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.01639344262295082
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -14.361404257767848,
+     "dev_pitch": 1.367234476640017,
+     "offroad_share": 0.11475409836065574,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.01639344262295082
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -14.504200514482966,
+     "dev_pitch": 0.6607342022599123,
+     "offroad_share": 0.11475409836065574,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -14.450407488279325,
+     "dev_pitch": 1.3423069020488239,
+     "offroad_share": 0.11475409836065574,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.01639344262295082
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 40,
+    "type": "LONG_GLANCE",
+    "t": 461.6,
+    "value": 3.5,
+    "label_dev_median": 23.35230523225696,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -28.236067573179987,
+     "dev_pitch": 1.4994694878847528,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -19.870591250482388,
+     "dev_pitch": 2.4329925806849135,
+     "offroad_share": 0.16981132075471697,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -20.031221856250312,
+     "dev_pitch": 2.407849460339912,
+     "offroad_share": 0.16981132075471697,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -19.960576456130845,
+     "dev_pitch": 2.4059201267986956,
+     "offroad_share": 0.16981132075471697,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 41,
+    "type": "LONG_GLANCE",
+    "t": 90.87,
+    "value": 3.5,
+    "label_dev_median": 20.218092912491404,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -23.84363012480221,
+     "dev_pitch": 2.556609905934015,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -16.2464528555988,
+     "dev_pitch": 1.5300313104882235,
+     "offroad_share": 0.1320754716981132,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -16.776933167954585,
+     "dev_pitch": 1.7078145190541245,
+     "offroad_share": 0.1320754716981132,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -17.101685763931282,
+     "dev_pitch": 1.8293656596607621,
+     "offroad_share": 0.1320754716981132,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 41,
+    "type": "VATS",
+    "t": 343.07,
+    "value": 10.1,
+    "label_dev_median": 32.98614544761973,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -33.148410656944684,
+     "dev_pitch": -1.2010616062618875,
+     "offroad_share": 0.2459016393442623,
+     "noface_share": 0.0625,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -27.854671029514655,
+     "dev_pitch": -0.6659781191574565,
+     "offroad_share": 0.2459016393442623,
+     "noface_share": 0.0625,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -27.797419490545508,
+     "dev_pitch": -0.5929308256256592,
+     "offroad_share": 0.21311475409836064,
+     "noface_share": 0.0625,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -27.88658802153385,
+     "dev_pitch": -0.5817835779640899,
+     "offroad_share": 0.21311475409836064,
+     "noface_share": 0.0625,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   },
+   {
+    "drive": 41,
+    "type": "LONG_GLANCE",
+    "t": 365.47,
+    "value": 4.0,
+    "label_dev_median": 23.51234535690167,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -24.28566829868053,
+     "dev_pitch": 1.630737957765138,
+     "offroad_share": 0.26229508196721313,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -19.290462543661654,
+     "dev_pitch": -0.13737048909984462,
+     "offroad_share": 0.2459016393442623,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       367.27
+      ]
+     ],
+     "dev_yaw": -4.536915562364977,
+     "dev_pitch": -3.193554495202522,
+     "offroad_share": 0.19672131147540983,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       367.27
+      ]
+     ],
+     "dev_yaw": -4.535291959256444,
+     "dev_pitch": -3.193584678955011,
+     "offroad_share": 0.19672131147540983,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "G->F timing / type (warns nearby: VATS@367.27)",
+    "cause_FM": "G->FM timing / type (warns nearby: VATS@367.27)"
+   },
+   {
+    "drive": 41,
+    "type": "LONG_GLANCE",
+    "t": 370.67,
+    "value": 3.5,
+    "label_dev_median": 28.60289105181976,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -26.65051857830009,
+     "dev_pitch": 0.08043478672981577,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.05555555555555555,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [
+      [
+       "LONG_GLANCE",
+       365.27
+      ]
+     ],
+     "dev_yaw": -8.58451928600865,
+     "dev_pitch": -2.381291846110066,
+     "offroad_share": 0.16981132075471697,
+     "noface_share": 0.05555555555555555,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       367.27
+      ],
+      [
+       "VATS",
+       376.33
+      ]
+     ],
+     "dev_yaw": -7.050231228781013,
+     "dev_pitch": -2.483942260875658,
+     "offroad_share": 0.16981132075471697,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [
+      [
+       "VATS",
+       367.27
+      ]
+     ],
+     "dev_yaw": -6.407588283974189,
+     "dev_pitch": -2.367521028001163,
+     "offroad_share": 0.16981132075471697,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G timing / type (G warns nearby: LONG_GLANCE@365.27)",
+    "cause_FM": "R->G timing / type (G warns nearby: LONG_GLANCE@365.27)"
+   },
+   {
+    "drive": 41,
+    "type": "LONG_GLANCE",
+    "t": 448.0,
+    "value": 3.6,
+    "label_dev_median": 35.397799276786955,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -40.90773198807604,
+     "dev_pitch": -1.3450505999793436,
+     "offroad_share": 0.2909090909090909,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.31970311007504,
+     "dev_pitch": -2.0396398736366503,
+     "offroad_share": 0.2545454545454545,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.11098935119807,
+     "dev_pitch": -2.2603567860897313,
+     "offroad_share": 0.2545454545454545,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -35.10948369798997,
+     "dev_pitch": -2.2144531052055436,
+     "offroad_share": 0.2545454545454545,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "kept",
+    "cause_FM": "kept"
+   },
+   {
+    "drive": 44,
+    "type": "LONG_GLANCE",
+    "t": 122.0,
+    "value": 3.5,
+    "label_dev_median": 33.32749093726025,
+    "R": {
+     "kept": true,
+     "near": [],
+     "dev_yaw": -27.205737932037096,
+     "dev_pitch": -0.38396442813606696,
+     "offroad_share": 0.33962264150943394,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "G": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -30.535097502915967,
+     "dev_pitch": -0.997935839267186,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "F": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -30.57447266878978,
+     "dev_pitch": -1.1245635118690291,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "FM": {
+     "kept": false,
+     "near": [],
+     "dev_yaw": -30.520719253200397,
+     "dev_pitch": -1.1424742093355849,
+     "offroad_share": 0.32075471698113206,
+     "noface_share": 0.0,
+     "gaze_nan_share": 0.0,
+     "eye_ok_none_share": 0.0,
+     "head_only_share": 0.0
+    },
+    "cause_F": "R->G gaze head (deviation inside the boundary)",
+    "cause_FM": "R->G gaze head (deviation inside the boundary)"
+   }
+  ],
+  "summary": {
+   "F": {
+    "LONG_GLANCE | G->F head / gaze on device frames": 1,
+    "LONG_GLANCE | G->F timing / type": 1,
+    "LONG_GLANCE | R->G gaze head": 17,
+    "LONG_GLANCE | R->G timing / type": 1,
+    "LONG_GLANCE | kept": 19,
+    "VATS | R->G gaze head": 10,
+    "VATS | R->G timing / type": 2,
+    "VATS | kept": 3
+   },
+   "FM": {
+    "LONG_GLANCE | G->FM head / gaze on device frames": 1,
+    "LONG_GLANCE | G->FM timing / type": 1,
+    "LONG_GLANCE | R->G gaze head": 17,
+    "LONG_GLANCE | R->G timing / type": 1,
+    "LONG_GLANCE | kept": 19,
+    "VATS | R->G gaze head": 10,
+    "VATS | R->G timing / type": 2,
+    "VATS | kept": 3
+   },
+   "R_to_G_gaze_head_lost": {
+    "n": 27,
+    "R_dev_yaw_abs_median": 28.51099566567247,
+    "G_dev_yaw_abs_median": 22.935230156081754,
+    "R_dev_pitch_median": 2.3069751939334004,
+    "G_dev_pitch_median": 0.5547105198362838
+   },
+   "bounds": {
+    "R": [
+     20.76,
+     20.76,
+     12.36,
+     13.62
+    ],
+    "G": [
+     20.76,
+     20.76,
+     12.36,
+     8.0
+    ],
+    "F": [
+     20.76,
+     20.76,
+     12.36,
+     8.0
+    ],
+    "FM": [
+     20.76,
+     20.76,
+     12.36,
+     8.0
+    ]
+   }
+  }
+ },
+ "doc": "G5 LBW warning loss (54 -> 33): which channel loses each of R's warnings, recall against the labels, and the boundaries that",
+ "label": "host device-path (F4 FRAME fields) / recorded; Python engine, product configuration, speed unknown"
+}
