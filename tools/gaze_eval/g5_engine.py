@@ -28,6 +28,7 @@ Stages:
   feats    features of the stream face frames (float landmarks) -> build_engine/g5/feats_<stream>.npz
   fit      fold + all-row fits of bins_both / bins_gate, gains for *_gc
   predict  per-frame gaze of every model -> build_engine/g5/gaze_<model>.npz
+  noise    device-path noise added to the bins predictions (derived) -> gaze_<model>_dn.npz
   replay   engine runs, model x boundary grid [--models a,b] [--bounds 10,13.62] [--sub 2] -> build_engine/g5/replay_*.json
   table    the per-camera table -> tools/models/gaze/results/rt3/g5_engine.json
 
@@ -317,6 +318,79 @@ def predict():
     (G5 / "predict_diag.json").write_text(json.dumps(dict(diag=diag, gains=store["gains"], check=store["check"]), indent=1))
 
 
+# ------------------------------------------------------------------------------------------------ device noise
+def _nets(store):
+    from tools.gaze_eval.arms import rt3_g2 as R2
+    nets = {}
+    for key, sd_ in store["models"].items():
+        v = key.split("|")[0]
+        m = R2.Gate(73, 32, len(R2.CENTERS)) if v == "bins_gate" else R2.EyeNet(147, 32, len(R2.CENTERS))
+        m.load_state_dict(sd_["state"])
+        m.eval()
+        nets[key] = (m, sd_["mu"], sd_["sd"])
+    return nets
+
+
+def _gc(e, store, v):
+    yw, pt = _yp(e)
+    yw, pt = np.radians(yw / store["gains"][v]["yaw"]), np.radians(np.clip(pt / store["gains"][v]["pitch"], -89, 89))
+    return np.stack([np.cos(pt) * np.sin(yw), -np.sin(pt), -np.cos(pt) * np.cos(yw)], -1)
+
+
+def noise(seed=20261205):
+    """Device-path landmark noise added to the host-float stream predictions ("derived"): per model, the difference
+    device-path prediction minus float prediction on the SAME device frames (rt3 feats: device rows = eye-net + mesh points of the
+    host device-path front end; pair rows = the float landmarks mapped into the same device frame, both slots), yaw and pitch in
+    the camera frame, each subject's mean difference removed (a constant offset is absorbed by the learned centre); the 'all'
+    fold model. Each stream face frame gets one independent draw (resampled rows, seeded): iid in time, which the real device
+    noise is not (tracker smoothing correlates it); bins lines only (V9 / shipped have no paired float features here)."""
+    import torch
+    from tools.gaze_eval.arms import rt3_g1 as G1
+    from tools.gaze_eval.arms import rt3_g2 as R2
+    store = torch.load(MODELS_PT, weights_only=False)
+    nets = _nets(store)
+    X, V, Y, ok, t, n = _table()
+    z = np.load(G1.FEATS, allow_pickle=False)
+    nd = int((t["kind"] == 1).sum())
+    Xp_e = np.concatenate([z["pair__eng_fit"], z["pair__raw_fit"]], 2).astype(np.float64)
+    Xp = np.concatenate([Xp_e, Xp_e, X[:nd, :, -1:]], 2)              # size: the device frame's corner distance
+    Vp, Hp, rp = z["pair__vis_fit"].astype(np.float64), z["pair__Hr_fit"], z["pair__ray_used"]
+    m_ok = ok[:nd] & np.isfinite(Xp).all((1, 2)) & np.isfinite(Vp).all(1) & np.isfinite(Hp).all((1, 2)) & np.isfinite(rp).all(1)
+    idx = np.flatnonzero(m_ok)
+    sub = np.char.add(t["set"][:nd].astype(str), t["subject"][:nd].astype(str))[idx]
+    rng = np.random.default_rng(seed)
+    info = {}
+    for v in LINES:
+        m, mu, sd = nets[f"{v}|all"]
+        ed = R2.predict(m, (X[idx] - mu) / sd, V[idx], True, dev="cpu")
+        ep = R2.predict(m, (Xp[idx] - mu) / sd, Vp[idx], True, dev="cpu")
+        for name, a, b in ((v, ed, ep), (f"{v}_gc", _gc(ed, store, v), _gc(ep, store, v))):
+            gd = G1.to_cam(a, t["Hr_fit"][idx], t["ray_used"][idx])
+            gp = G1.to_cam(b, Hp[idx], rp[idx])
+            dy, dp = _yp(gd)[0] - _yp(gp)[0], _yp(gd)[1] - _yp(gp)[1]
+            for u in np.unique(sub):
+                k = sub == u
+                dy[k] -= dy[k].mean()
+                dp[k] -= dp[k].mean()
+            good = np.isfinite(dy) & np.isfinite(dp)
+            dy, dp = dy[good], dp[good]
+            info[name] = dict(rows=int(good.sum()), yaw_sd=float(dy.std()), pitch_sd=float(dp.std()),
+                              pitch_p05_p95=[float(np.percentile(dp, 5)), float(np.percentile(dp, 95))])
+            src = np.load(G5 / f"gaze_{name}.npz")
+            out = {}
+            for k_ in src.files:
+                g = src[k_].astype(np.float64)
+                f = np.isfinite(g).all(1)
+                j = rng.integers(0, len(dy), int(f.sum()))
+                yw, pt = _yp(g[f])
+                yw, pt = np.radians(yw + dy[j]), np.radians(np.clip(pt + dp[j], -89, 89))
+                g[f] = np.stack([np.cos(pt) * np.sin(yw), -np.sin(pt), -np.cos(pt) * np.cos(yw)], -1)
+                out[k_] = g
+            np.savez_compressed(G5 / f"gaze_{name}_dn.npz", **out)
+            print(name, info[name], flush=True)
+    (G5 / "noise_diag.json").write_text(json.dumps(dict(doc=noise.__doc__, models=info), indent=1))
+
+
 # ------------------------------------------------------------------------------------------------ replay
 def _subsample(d, k):
     """Keep every k-th observed frame of each stream segment (others become 'no observation'): a lower frame rate."""
@@ -432,6 +506,8 @@ if __name__ == "__main__":
     st = sys.argv[1]
     if st == "rows":
         sys.exit(rows())
+    elif st == "noise":
+        noise()
     elif st == "feats":
         feats()
     elif st == "fit":
