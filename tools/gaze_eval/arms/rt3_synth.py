@@ -908,7 +908,7 @@ def synth_features_chunked(Sz, idx, dR, donors, liod_d, rng, dR_mesh=None, chunk
     return np.concatenate(Xs), np.concatenate(Vs), np.concatenate(Ys)
 
 
-def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4, front="256", synth_subset=0):
+def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4, front="256", synth_subset=0, glance=True):
     import torch
     from tools.gaze_eval.arms import rt3_g2 as G2
     from tools.gaze_eval.arms.run import folds
@@ -1074,7 +1074,7 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4,
     dvm = cm & (kind == 1)
     sj, un = dvm & (sets == "sjtugaze"), dvm & t["eyenet_unseen"]
     lo = cm & np.isin(sets, D.LODO_SETS) & np.where(np.isin(sets, G1.FLOAT_ONLY), kind == 0, kind == 1)
-    res["glance"] = {a: dict(loco_sjtugaze=glance_block(Pp["loco"][sj], t["label"][sj], grp[sj], drv[sj]),
+    res["glance"] = {} if not glance else {a: dict(loco_sjtugaze=glance_block(Pp["loco"][sj], t["label"][sj], grp[sj], drv[sj]),
                              eyenet_unseen_cv=glance_block(Pp["cv"][un], t["label"][un], grp[un], drv[un]),
                              lodo_all_sets=glance_block(Pp["lodo"][lo], t["label"][lo], grp[lo], drv[lo])) for a, Pp in preds.items()}
     res["glance_doc"] = "tools/gaze_eval/arms/rt3_glance.py glance_block (Track G's definition), same blocks as glance.json"
@@ -1106,6 +1106,7 @@ def main():
     ap.add_argument("--no-synth-only", action="store_true", help="skip the synthetic-only line")
     ap.add_argument("--procs", type=int, default=4, help="torch CPU threads")
     ap.add_argument("--front", choices=("256", "r192cf"), default="256", help="r192cf: device rows on the cross-fitted R192 front")
+    ap.add_argument("--no-glance", action="store_true", help="skip the glance block (slow; rt3_synth_cmp scores down > 15 deg)")
     ap.add_argument("--synth-subset", type=int, default=0, help="synthetic rows per fold (memory / time measurement only)")
     a = ap.parse_args()
     pts = set_points(a.points)
@@ -1122,7 +1123,7 @@ def main():
         TAG = a.tag
         run(pts, () if a.shares == "none" else tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")),
             [x for x in a.only.split(",") if x], synth_only=not a.no_synth_only, procs=a.procs, front=a.front,
-            synth_subset=a.synth_subset)
+            synth_subset=a.synth_subset, glance=not a.no_glance)
 
 
 if __name__ == "__main__":
