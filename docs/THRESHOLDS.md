@@ -172,6 +172,7 @@ within the longest frame gap at 12 fps with every fifth frame dropped. The rule 
 was dropped by product decision (the product leaves 15 fps); the tests that pinned 15 fps timing are pinned at 12 fps.
 Replay check: on the LBW tune drives (15 Hz index) every event is unchanged; on the 100-Driver clips (7.5 Hz, 2-30 s
 prefixes) the changes are listed in "Downward glances", before/after table.
+Note: these LBW counts were measured with no-data rows on two of every three ticks (the 15 Hz index carries a labelled frame on every third tick); the boards send data on every frame, so the LBW counts are understated, and real-feed figures replace them at the next flash.
 
 Left as they are:
 - F1 (gaze median of 3 frames): the glance onset reaches the decision layer one frame late (125 ms at 8 fps, inside the
@@ -249,6 +250,8 @@ samplers; "rate fixes only" turns off the fallback (both runs include the half-w
 | 100-Driver Look_Down clips | warning share | 0.655 | 0.661 | 0.661 | 0.667 |
 | 100-Driver Sleep clips (166) | closure recall; no alert | 0.000; 0.898 | 0.000; 0.892 | 0.006; 0.898 | 0.006; 0.898 |
 | 100-Driver, all classes | clips with more / fewer warnings | | 3 / 0 | 18 / 19 | 20 / 19 |
+
+Note: these LBW counts were measured with no-data rows on two of every three ticks (the 15 Hz index carries a labelled frame on every third tick); the boards send data on every frame, so the LBW counts are understated, and real-feed figures replace them at the next flash.
 
 Reading. Normal driving gets no new warning from the fallback: no LBW drive and no Drive_Safe clip changed. The fallback
 adds a warning in 3 acted clips: a Look_Down clip (0 to 2), a Text_Left clip (1 to 2) and a Sleep clip (0 to 1; the driver
