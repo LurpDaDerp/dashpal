@@ -406,32 +406,12 @@ static float polygon_area(const float *lm, const int *idx, float W, float H)
     return 0.5f * a;
 }
 
-int mpg_measure(const float *lm, int img_w, int img_h, const float *matrix, const mpg_lens_t *lens, const mpg_measure_opts_t *opt,
-                mpg_measure_t *m)
+/* Eye block of mpg_measure (visibility, eye width, lid separation, eye_ok, EAR, lid, r_drowsy and their flags) on landmarks lm;
+ * returns the IOD in pixels it used. Shared by mpg_measure and mpg_measure_eyes (same arithmetic, same order). */
+static float measure_eyes(const float *lm, float W, float H, int img_w, int img_h, const mpg_measure_opts_t *opt, mpg_measure_t *m)
 {
-    const float NaN = mpg_nanf();
-    memset(m, 0, sizeof *m);
-    m->resid = m->r_drowsy = m->head_pitch_deg = m->iod_px = m->mar = m->mouth_w = NaN;
-    for (int i = 0; i < 9; ++i) m->head_R[i] = m->R_fit[i] = NaN;
-    for (int i = 0; i < 3; ++i) m->ray[i] = m->head_ypr_deg[i] = NaN;
-    for (int i = 0; i < 4; ++i) m->face_box[i] = m->lm_box[i] = NaN;
-    m->lid[0] = m->lid[1] = m->ear[0] = m->ear[1] = m->eye_w_px[0] = m->eye_w_px[1] = m->lid_sep[0] = m->lid_sep[1] = NaN;
-    m->eye_px[0] = m->eye_px[1] = NaN;
-    if (!lm || img_w <= 0 || img_h <= 0 || !lens) return MPG_ERR_ARG;
-    mpg_measure_opts_t dflt;
-    if (!opt) {
-        mpg_measure_default_opts(&dflt);
-        opt = &dflt;
-    }
-    for (int i = 0; i < MPG_NUM_LANDMARKS; ++i)
-        if (!isfinite(LX(lm, i)) || !isfinite(LY(lm, i))) return MPG_ERR_NOFACE;
-    m->flags |= MPG_M_FACE;
-    const float W = (float)img_w, H = (float)img_h;
-
-    /* visibility (eye_visibility_px) */
     const float ux0 = dpx(lm, 263, 33, W), uy0 = dpy(lm, 263, 33, H);
     const float iod = sqrtf(ux0 * ux0 + uy0 * uy0);
-    m->iod_px = iod;
     const float ux = ux0 / iod, uy = uy0 / iod;
     /* s(q) = (q - p33) . u; bridge = midpoint of 168 and 6 */
     const float sbx = 0.5f * (dpx(lm, 168, 33, W) + dpx(lm, 6, 33, W)), sby = 0.5f * (dpy(lm, 168, 33, H) + dpy(lm, 6, 33, H));
@@ -462,6 +442,34 @@ int mpg_measure(const float *lm, int img_w, int img_h, const float *matrix, cons
         m->flags |= MPG_M_LID | MPG_M_R_DROWSY;
         m->r_drowsy = 0.5f * (m->ear[0] + m->ear[1]);
     }
+
+    return iod;
+}
+
+int mpg_measure(const float *lm, int img_w, int img_h, const float *matrix, const mpg_lens_t *lens, const mpg_measure_opts_t *opt,
+                mpg_measure_t *m)
+{
+    const float NaN = mpg_nanf();
+    memset(m, 0, sizeof *m);
+    m->resid = m->r_drowsy = m->head_pitch_deg = m->iod_px = m->mar = m->mouth_w = NaN;
+    for (int i = 0; i < 9; ++i) m->head_R[i] = m->R_fit[i] = NaN;
+    for (int i = 0; i < 3; ++i) m->ray[i] = m->head_ypr_deg[i] = NaN;
+    for (int i = 0; i < 4; ++i) m->face_box[i] = m->lm_box[i] = NaN;
+    m->lid[0] = m->lid[1] = m->ear[0] = m->ear[1] = m->eye_w_px[0] = m->eye_w_px[1] = m->lid_sep[0] = m->lid_sep[1] = NaN;
+    m->eye_px[0] = m->eye_px[1] = NaN;
+    if (!lm || img_w <= 0 || img_h <= 0 || !lens) return MPG_ERR_ARG;
+    mpg_measure_opts_t dflt;
+    if (!opt) {
+        mpg_measure_default_opts(&dflt);
+        opt = &dflt;
+    }
+    for (int i = 0; i < MPG_NUM_LANDMARKS; ++i)
+        if (!isfinite(LX(lm, i)) || !isfinite(LY(lm, i))) return MPG_ERR_NOFACE;
+    m->flags |= MPG_M_FACE;
+    const float W = (float)img_w, H = (float)img_h;
+
+    /* visibility (eye_visibility_px), eye width, lid separation, EAR */
+    m->iod_px = measure_eyes(lm, W, H, img_w, img_h, opt, m);
 
     /* face ray through the pixel midpoint of the outer corners */
     face_ray_px(lm, W, H, lens, m->ray);
@@ -536,5 +544,27 @@ int mpg_measure(const float *lm, int img_w, int img_h, const float *matrix, cons
     const float mouth = dist3_px(lm, 61, 291, W, H), eyes3 = dist3_px(lm, 33, 263, W, H);
     m->mar = mouth > 1e-9f ? dist3_px(lm, 13, 14, W, H) / mouth : NaN;
     m->mouth_w = eyes3 > 1e-9f ? mouth / eyes3 : NaN;
+    return MPG_OK;
+}
+
+int mpg_measure_eyes(const float *lm, int img_w, int img_h, const mpg_measure_opts_t *opt, mpg_measure_t *m)
+{
+    const float NaN = mpg_nanf();
+    if (!m) return MPG_ERR_ARG;
+    m->flags &= ~(uint32_t)(MPG_M_LID | MPG_M_R_DROWSY);
+    m->r_drowsy = NaN;
+    for (int e = 0; e < 2; ++e) {
+        m->lid[e] = m->ear[e] = m->eye_w_px[e] = m->lid_sep[e] = NaN;
+        m->vis[e] = m->reasons[e] = m->eye_ok[e] = 0;
+    }
+    if (!lm || img_w <= 0 || img_h <= 0) return MPG_ERR_ARG;
+    mpg_measure_opts_t dflt;
+    if (!opt) {
+        mpg_measure_default_opts(&dflt);
+        opt = &dflt;
+    }
+    for (int i = 0; i < MPG_NUM_LANDMARKS; ++i)
+        if (!isfinite(LX(lm, i)) || !isfinite(LY(lm, i))) return MPG_ERR_NOFACE;
+    (void)measure_eyes(lm, (float)img_w, (float)img_h, img_w, img_h, opt, m);
     return MPG_OK;
 }

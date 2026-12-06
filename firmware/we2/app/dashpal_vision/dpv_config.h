@@ -129,6 +129,21 @@
 #if DPV_F4_BOOT && !DPV_F4
 #error "DPV_F4_BOOT needs DPV_F4"
 #endif
+/* DPV_F4_EAR_SRC: the landmarks behind the F4 stage's eye fields (lid[2], r_drowsy, eye_ok, eye visibility / width / lid
+ * separation); the gaze heads always read the eye-network-merged landmarks, and configuration C (256) is unaffected.
+ *   0: the merged landmarks (mpg_measure on p->lm)
+ *   1: R192's own points (mpg_measure_eyes on p->lm_mesh): the whole eye block
+ *   2: as 1, but EAR per eye = 0.5 (EAR on the merged points + EAR on the mesh's own), lid[2] and r_drowsy from that */
+#ifndef DPV_F4_EAR_SRC
+#if defined(DPV_GAZE_HEAD_BOOT) && DPV_GAZE_HEAD_BOOT == 3
+#define DPV_F4_EAR_SRC 2   /* E1 builds (gaze head 3 at boot): the mean EAR */
+#else
+#define DPV_F4_EAR_SRC 0
+#endif
+#endif
+#if DPV_F4_EAR_SRC < 0 || DPV_F4_EAR_SRC > 2
+#error "DPV_F4_EAR_SRC is 0, 1 or 2"
+#endif
 #if DPV_F4
 #define DPV_F4_ARENA_LIMIT (904u * 1024u)        /* R192 part a: Vela arena 885280 B, plus margin */
 #define DPV_F4_EYE_COPY_BYTES (112u * 1024u)     /* E64m a16w8 Vela file (WE2_Sram_Only): 106384 B */
@@ -267,6 +282,9 @@
 #endif
 #if DPV_GAZE_HEAD_BOOT == 2 && !DPV_GAZE_EYE
 #error "DPV_GAZE_HEAD_BOOT 2 needs DPV_GAZE_EYE 1"
+#endif
+#if DPV_GAZE_HEAD_BOOT == 3 && !(DPV_GAZE_CHEAD && DPV_GAZE_EYE)
+#error "DPV_GAZE_HEAD_BOOT 3 (E1) needs DPV_GAZE_CHEAD 1 and DPV_GAZE_EYE 1"
 #endif
 #ifndef DPV_TRACK_ASSOC_IOU
 #define DPV_TRACK_ASSOC_IOU 0.5f   /* MediaPipe's association (mpg_track_opts_t.assoc_iou): a detection overlapping the

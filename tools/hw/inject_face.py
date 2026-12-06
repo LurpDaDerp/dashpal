@@ -555,8 +555,15 @@ def twin_still(s, WL, L, y: np.ndarray, lens, fid: int, sd: bool = False) -> tup
         out["sd"] = sds
     if last is not None:
         out.update(flags=int(last.flags), why=int(s.gaze_state()["why"]), det=float(last.det_score), pres=float(last.presence),
-                   gaze=list(map(float, last.gaze)), ypr=list(map(float, last.head_ypr_deg)), iod=float(last.iod_px))
+                   gaze=list(map(float, last.gaze)), ypr=list(map(float, last.head_ypr_deg)), iod=float(last.iod_px),
+                   lid=list(map(float, last.lid)), r_drowsy=float(last.r_drowsy), mar=float(last.mar))
     out["lm"] = s.landmarks().copy() if out["face"] else np.full((478, 3), np.nan, np.float32)
+    out["lm_mesh"] = np.full((478, 3), np.nan, np.float32)
+    if out["face"] and getattr(s, "_f4", False):   # F4: the mesh's own landmarks before the eye-network merge
+        import ctypes as C
+        lmm, cnt = np.zeros((478, 3), np.float32), np.zeros(6, np.uint32)
+        s.lib.dpvh_eye_last(None, None, None, lmm.ctypes.data_as(C.POINTER(C.c_float)), cnt.ctypes.data_as(C.POINTER(C.c_uint32)))
+        out["lm_mesh"] = lmm
     return out, fid
 
 
@@ -593,6 +600,7 @@ def cmd_prepare(a) -> int:
     plan = host_pre_plan(a.pre)
     D._init(v)
     s, WL, L = D._W["s"], D._W["WL"], D._W["L"]
+    s._f4 = bool(a.f4) and not any(c.split()[:3] == ["x", "lm", "256"] for c in (a.pre or []))
     import ctypes as C
     s.lib.dpvh_track_only.argtypes = [C.c_int, C.c_int, C.c_float, C.c_int, C.c_float, C.c_float, C.c_float]
     s.lib.dpvh_track_roi_mode.argtypes = [C.c_int, C.c_void_p]
@@ -613,7 +621,11 @@ def cmd_prepare(a) -> int:
                twin_lib=str(Path(a.lib).resolve()) if a.lib else str(D.SHIPPED["lib"]), pre=np.array(list(a.pre or []), dtype=str),
                half=np.array(bool(a.half)), f4=np.array(json.dumps(v.get("f4", {}))), lm=np.stack([r["lm"] for r in res]).astype(np.float32),
                gaze=np.array([r.get("gaze", [np.nan] * 3) for r in res], np.float32),
-               ypr=np.array([r.get("ypr", [np.nan] * 3) for r in res], np.float32))
+               ypr=np.array([r.get("ypr", [np.nan] * 3) for r in res], np.float32),
+               lid=np.array([r.get("lid", [np.nan] * 2) for r in res], np.float32),
+               r_drowsy=np.array([r.get("r_drowsy", np.nan) for r in res], np.float32),
+               mar=np.array([r.get("mar", np.nan) for r in res], np.float32),
+               lm_mesh=np.stack([r["lm_mesh"] for r in res]).astype(np.float32))
     for k in keys:
         out[k] = np.array([r.get(k, -1 if k in ("flags", "why") else np.nan) for r in res])
     a.out.parent.mkdir(parents=True, exist_ok=True)

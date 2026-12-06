@@ -318,6 +318,11 @@ void mpg_measure_default_opts(mpg_measure_opts_t *o);
  * or NULL; lens: the virtual camera (mpg_lens_to_virtual). Returns MPG_OK or MPG_ERR_NOFACE (non-finite landmarks). */
 int mpg_measure(const float *lm, int img_w, int img_h, const float *matrix, const mpg_lens_t *lens, const mpg_measure_opts_t *o,
                 mpg_measure_t *m);
+/* The eye fields of mpg_measure from another landmark set (F4: R192's own mesh points, whose lids follow the recording, while
+ * the gaze stage keeps the eye-network-merged ones): vis, reasons, eye_w_px, lid_sep, eye_ok, ear, lid, r_drowsy and the
+ * MPG_M_LID / MPG_M_R_DROWSY flags are rewritten (the same arithmetic as mpg_measure); every other field of m is kept. Returns
+ * MPG_OK, or MPG_ERR_NOFACE / MPG_ERR_ARG with those fields left invalid (NaN, eye_ok 0, flags cleared). */
+int mpg_measure_eyes(const float *lm, int img_w, int img_h, const mpg_measure_opts_t *o, mpg_measure_t *m);
 
 /* Pieces of mpg_measure, exposed for tests and reuse. */
 void mpg_ear(const float *lm, int img_w, int img_h, float ear[2]);

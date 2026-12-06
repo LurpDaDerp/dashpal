@@ -745,6 +745,23 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                         if (mpg_measure(p->lm, vw, vh, mat, &lv, &p->mopts, &p->meas) == MPG_OK) {
                             gaze_result_t gr;
                             face = 1;
+#if DPV_F4_EAR_SRC
+                            if (p->eye) {   /* F4 eye fields from R192's own points (DPV_F4_EAR_SRC, dpv_config.h); gaze keeps lm */
+#if DPV_F4_EAR_SRC == 2
+                                const float em[2] = {p->meas.ear[0], p->meas.ear[1]};   /* EAR on the merged points */
+#endif
+                                (void)mpg_measure_eyes(p->lm_mesh, vw, vh, &p->mopts, &p->meas);
+#if DPV_F4_EAR_SRC == 2
+                                p->meas.flags &= ~(uint32_t)(MPG_M_LID | MPG_M_R_DROWSY);
+                                p->meas.r_drowsy = NAN;
+                                for (int e = 0; e < 2; ++e) p->meas.lid[e] = p->meas.ear[e] = 0.5f * (em[e] + p->meas.ear[e]);
+                                if (isfinite(p->meas.ear[0]) && isfinite(p->meas.ear[1])) {
+                                    p->meas.flags |= MPG_M_LID | MPG_M_R_DROWSY;
+                                    p->meas.r_drowsy = 0.5f * (p->meas.ear[0] + p->meas.ear[1]);
+                                }
+#endif
+                            }
+#endif
                             if (p->fit_every && (!(p->meas.flags & MPG_M_RESID) || p->eye)) {   /* F4: on the mesh's own points */   /* compute_resid 1, timed */
                                 const uint32_t tf = now(p);
                                 float tv[3];
