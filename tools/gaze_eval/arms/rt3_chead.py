@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 
 import numpy as np
@@ -126,7 +127,9 @@ def main():
             npz[f"Wm{i}"], npz[f"bm{i}"] = wl, bl
         npz["gk"], npz["gb"], npz["n_each"] = ex["gk"], ex["gb"], np.int32(ex["n_each"])
     path = NPZ.with_name(NPZ.name.format(tag))
-    np.savez(path, **npz)
+    tmp = path.with_name(path.stem + ".tmp.npz")          # atomic: temp name, then rename
+    np.savez(tmp, **npz)
+    os.replace(tmp, path)
     nparam = int(sum(v.size for kk, v in npz.items() if kk[0] in "Wb" or kk in ("gk", "gb")))
     res = dict(what=__doc__.split("\n")[0], doc=__doc__, line=line, rows=int(len(idx)), params=nparam, float_kb=round(nparam * 4 / 1024, 1),
                input_per_eye=int(ex["W"][0].shape[0]) if line != "bins_gate" else 2 * int(ex["n_each"]) + 1,
@@ -134,7 +137,10 @@ def main():
                numpy_vs_torch_deg=dict(max=float(np.nanmax(ang)), p99=float(np.nanpercentile(ang, 99)), median=float(np.nanmedian(ang))),
                label="host float (ship fit); check on host device-path / host float rows")
     res["excluded_subjects"] = [":".join(x) for x in excl]
-    OUT.with_name(OUT.name.format(tag)).write_text(json.dumps(res, indent=1) + "\n")
+    jp = OUT.with_name(OUT.name.format(tag))
+    jt = jp.with_name(jp.name + ".tmp")
+    jt.write_text(json.dumps(res, indent=1) + "\n")
+    os.replace(jt, jp)
     print(json.dumps({k: v for k, v in res.items() if k != "doc"}), flush=True)
 
 
