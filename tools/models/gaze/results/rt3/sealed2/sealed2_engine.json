@@ -1,0 +1,527 @@
+{
+ "lines": {
+  "E1@hold73.5ms-short": {
+   "line": "E1",
+   "tick_s": 0.0735,
+   "hold_max": "short",
+   "boundaries_deg": [
+    20.76,
+    16.0,
+    12.36,
+    8.0
+   ],
+   "gain": [
+    0.692,
+    0.5333,
+    0.412,
+    0.2667
+   ],
+   "close_on_off": [
+    0.45,
+    0.36
+   ],
+   "look_down_deg": null,
+   "drives": 28,
+   "hours_calibrated": 2.4834,
+   "hours_covered": 2.7149,
+   "recall_theta20": {
+    ">=2s": {
+     "n": 58,
+     "warned": 17
+    },
+    ">=3s": {
+     "n": 22,
+     "warned": 10
+    },
+    ">=3.5s": {
+     "n": 7,
+     "warned": 6
+    },
+    ">=5s": {
+     "n": 0,
+     "warned": 0
+    }
+   },
+   "warnings": 51,
+   "warnings_rate": {
+    "warnings": 51,
+    "hours": 2.4834,
+    "per_h": 20.536759606565205,
+    "ci80": [
+     16.948316529805684,
+     24.73632191727256
+    ],
+    "ci95": [
+     15.290966445199528,
+     27.002046176662407
+    ]
+   },
+   "false_lbw_unsupported": {
+    "warnings": 2,
+    "hours": 2.4834,
+    "per_h": 0.8053631218260865,
+    "ci80": [
+     0.214150728578005,
+     2.1432002613183156
+    ],
+    "ci95": [
+     0.09753321035170594,
+     2.9092485071482983
+    ]
+   },
+   "false_events": [
+    {
+     "drive": "Subject17_2_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 83.59
+    },
+    {
+     "drive": "Subject17_2_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 94.76
+    }
+   ],
+   "event_types": {
+    "CALIBRATED": 28,
+    "GLANCE": 108,
+    "LONG_GLANCE:right": 26,
+    "VATS": 19,
+    "UNRESPONSIVE:no_return": 5,
+    "LONG_GLANCE:left": 6,
+    "RECENTRED": 2,
+    "FACE_LOST": 1,
+    "MONITORING_LIMITED": 1,
+    "MONITORING_RESTORED": 1
+   },
+   "face_lost": 1,
+   "face_lost_per_h_covered": 0.36833919947613974,
+   "closure_alerts": [],
+   "build": {
+    "line": "E1",
+    "devseq": "build_models/gaze/devseq/seq_f4_sealed/lbw_sealed.npz",
+    "devseq_lib": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_models/gaze/devpath/pool_k_f4/lib/libdpv_host_1ce85c302906.so",
+    "period_ms": 0.0,
+    "frames_run": 44512,
+    "device_face": 44350,
+    "v9_valid": 44350,
+    "bins_valid": 44350,
+    "e1_both": 44350,
+    "frame_gaze_note": "FRAME gaze of this library is the shipped pair; the E1 gaze is computed from the device fields"
+   },
+   "label": "host device-path (FRAME fields of the host twin, devseq sequence mode); Python engine, speed unknown; REPORT, not a choice"
+  },
+  "E1@hold73.5ms-1s": {
+   "line": "E1",
+   "tick_s": 0.0735,
+   "hold_max": "1s",
+   "boundaries_deg": [
+    20.76,
+    16.0,
+    12.36,
+    8.0
+   ],
+   "gain": [
+    0.692,
+    0.5333,
+    0.412,
+    0.2667
+   ],
+   "close_on_off": [
+    0.45,
+    0.36
+   ],
+   "look_down_deg": null,
+   "drives": 28,
+   "hours_calibrated": 2.5276,
+   "hours_covered": 2.7149,
+   "recall_theta20": {
+    ">=2s": {
+     "n": 62,
+     "warned": 22
+    },
+    ">=3s": {
+     "n": 25,
+     "warned": 12
+    },
+    ">=3.5s": {
+     "n": 8,
+     "warned": 6
+    },
+    ">=5s": {
+     "n": 1,
+     "warned": 0
+    }
+   },
+   "warnings": 98,
+   "warnings_rate": {
+    "warnings": 98,
+    "hours": 2.5276,
+    "per_h": 38.77263935291014,
+    "ci80": [
+     33.84559893605223,
+     44.290297993910855
+    ],
+    "ci95": [
+     31.477502798889077,
+     47.25142837340503
+    ]
+   },
+   "false_lbw_unsupported": {
+    "warnings": 6,
+    "hours": 2.5276,
+    "per_h": 2.37383506242307,
+    "ci80": [
+     1.247014342717138,
+     4.1669003410623695
+    ],
+    "ci95": [
+     0.871155630447409,
+     5.166839555243017
+    ]
+   },
+   "false_events": [
+    {
+     "drive": "Subject06_1_data",
+     "type": "LONG_GLANCE",
+     "zone": "right",
+     "t": 65.24
+    },
+    {
+     "drive": "Subject11_2_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 432.03
+    },
+    {
+     "drive": "Subject15_2_data",
+     "type": "LONG_GLANCE",
+     "zone": "right",
+     "t": 311.31
+    },
+    {
+     "drive": "Subject15_3_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 190.14
+    },
+    {
+     "drive": "Subject15_3_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 384.91
+    },
+    {
+     "drive": "Subject17_3_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 338.39
+    }
+   ],
+   "event_types": {
+    "CALIBRATED": 28,
+    "LONG_GLANCE:right": 43,
+    "GLANCE": 159,
+    "LONG_GLANCE:left": 15,
+    "VATS": 40,
+    "FACE_LOST": 3,
+    "UNRESPONSIVE:no_return": 10,
+    "MONITORING_LIMITED": 2,
+    "MONITORING_RESTORED": 2,
+    "RECENTRED": 3
+   },
+   "face_lost": 3,
+   "face_lost_per_h_covered": 1.1050175984284192,
+   "closure_alerts": [],
+   "build": {
+    "line": "E1",
+    "devseq": "build_models/gaze/devseq/seq_f4_sealed/lbw_sealed.npz",
+    "devseq_lib": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_models/gaze/devpath/pool_k_f4/lib/libdpv_host_1ce85c302906.so",
+    "period_ms": 0.0,
+    "frames_run": 44512,
+    "device_face": 44350,
+    "v9_valid": 44350,
+    "bins_valid": 44350,
+    "e1_both": 44350,
+    "frame_gaze_note": "FRAME gaze of this library is the shipped pair; the E1 gaze is computed from the device fields"
+   },
+   "label": "host device-path (FRAME fields of the host twin, devseq sequence mode); Python engine, speed unknown; REPORT, not a choice"
+  },
+  "C@hold196ms-short": {
+   "line": "C",
+   "tick_s": 0.196,
+   "hold_max": "short",
+   "boundaries_deg": [
+    20.76,
+    20.76,
+    12.36,
+    13.62
+   ],
+   "gain": [
+    0.692,
+    0.692,
+    0.412,
+    0.454
+   ],
+   "close_on_off": [
+    0.45,
+    0.36
+   ],
+   "look_down_deg": null,
+   "drives": 28,
+   "hours_calibrated": 2.4754,
+   "hours_covered": 2.7149,
+   "recall_theta20": {
+    ">=2s": {
+     "n": 57,
+     "warned": 12
+    },
+    ">=3s": {
+     "n": 22,
+     "warned": 7
+    },
+    ">=3.5s": {
+     "n": 7,
+     "warned": 4
+    },
+    ">=5s": {
+     "n": 0,
+     "warned": 0
+    }
+   },
+   "warnings": 34,
+   "warnings_rate": {
+    "warnings": 34,
+    "hours": 2.4754,
+    "per_h": 13.7349073118183,
+    "ci80": [
+     10.81584854299582,
+     17.275088299157204
+    ],
+    "ci95": [
+     9.511822589036779,
+     19.193156284250982
+    ]
+   },
+   "false_lbw_unsupported": {
+    "warnings": 4,
+    "hours": 2.4754,
+    "per_h": 1.6158714484492118,
+    "ci80": [
+     0.7048308301729967,
+     3.2291532956808506
+    ],
+    "ci95": [
+     0.4402705849740528,
+     4.137272681836403
+    ]
+   },
+   "false_events": [
+    {
+     "drive": "Subject06_3_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 362.27
+    },
+    {
+     "drive": "Subject17_2_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 85.55
+    },
+    {
+     "drive": "Subject17_3_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 73.57
+    },
+    {
+     "drive": "Subject17_3_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 74.15
+    }
+   ],
+   "event_types": {
+    "CALIBRATED": 28,
+    "GLANCE": 87,
+    "LONG_GLANCE:right": 18,
+    "MONITORING_LIMITED": 6,
+    "MONITORING_RESTORED": 6,
+    "VATS": 12,
+    "LONG_GLANCE:left": 4,
+    "UNRESPONSIVE:no_return": 5,
+    "FACE_LOST": 1
+   },
+   "face_lost": 1,
+   "face_lost_per_h_covered": 0.36833919947613974,
+   "closure_alerts": [],
+   "build": {
+    "line": "C",
+    "devseq": "build_models/gaze/devseq/seq_c_e960939_sealed/lbw_sealed.npz",
+    "devseq_lib": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_we2app_e960939/libdpv_host.so",
+    "period_ms": 196.0,
+    "frames_run": 44484,
+    "device_face": 44308,
+    "dropped_by_board_period": 28
+   },
+   "label": "host device-path (FRAME fields of the host twin, devseq sequence mode); Python engine, speed unknown; REPORT, not a choice"
+  },
+  "C@hold196ms-1s": {
+   "line": "C",
+   "tick_s": 0.196,
+   "hold_max": "1s",
+   "boundaries_deg": [
+    20.76,
+    20.76,
+    12.36,
+    13.62
+   ],
+   "gain": [
+    0.692,
+    0.692,
+    0.412,
+    0.454
+   ],
+   "close_on_off": [
+    0.45,
+    0.36
+   ],
+   "look_down_deg": null,
+   "drives": 28,
+   "hours_calibrated": 2.5226,
+   "hours_covered": 2.7149,
+   "recall_theta20": {
+    ">=2s": {
+     "n": 63,
+     "warned": 21
+    },
+    ">=3s": {
+     "n": 25,
+     "warned": 11
+    },
+    ">=3.5s": {
+     "n": 8,
+     "warned": 4
+    },
+    ">=5s": {
+     "n": 1,
+     "warned": 0
+    }
+   },
+   "warnings": 72,
+   "warnings_rate": {
+    "warnings": 72,
+    "hours": 2.5226,
+    "per_h": 28.542064307737476,
+    "ci80": [
+     24.32505886706021,
+     33.355097968983245
+    ],
+    "ci95": [
+     22.332407482529508,
+     35.94400630165562
+    ]
+   },
+   "false_lbw_unsupported": {
+    "warnings": 7,
+    "hours": 2.5226,
+    "per_h": 2.7749229188078104,
+    "ci80": [
+     1.5439539528946846,
+     4.666197187810855
+    ],
+    "ci95": [
+     1.1156629333583379,
+     5.717401773101807
+    ]
+   },
+   "false_events": [
+    {
+     "drive": "Subject06_3_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 357.18
+    },
+    {
+     "drive": "Subject11_2_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 432.05
+    },
+    {
+     "drive": "Subject15_3_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 191.36
+    },
+    {
+     "drive": "Subject15_3_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 385.01
+    },
+    {
+     "drive": "Subject17_2_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 83.19
+    },
+    {
+     "drive": "Subject17_3_data",
+     "type": "LONG_GLANCE",
+     "zone": "left",
+     "t": 73.76
+    },
+    {
+     "drive": "Subject28_1_data",
+     "type": "VATS",
+     "zone": "",
+     "t": 363.26
+    }
+   ],
+   "event_types": {
+    "CALIBRATED": 28,
+    "LONG_GLANCE:down": 1,
+    "GLANCE": 144,
+    "LONG_GLANCE:right": 30,
+    "LONG_GLANCE:left": 16,
+    "VATS": 25,
+    "UNRESPONSIVE:no_return": 11,
+    "MONITORING_LIMITED": 6,
+    "MONITORING_RESTORED": 6,
+    "MICROSLEEP": 1,
+    "FACE_LOST": 1
+   },
+   "face_lost": 1,
+   "face_lost_per_h_covered": 0.36833919947613974,
+   "closure_alerts": [
+    {
+     "drive": "Subject28_1_data",
+     "driver": "28",
+     "type": "MICROSLEEP",
+     "t": 171.57,
+     "onset": 169.51,
+     "value": 2.0579999999999927,
+     "ear_min_right": 0.034890033304691315,
+     "ear_min_left": 0.04741458594799042,
+     "r_drowsy_min": 0.041152309626340866,
+     "recorded_closed_frames": null
+    }
+   ],
+   "build": {
+    "line": "C",
+    "devseq": "build_models/gaze/devseq/seq_c_e960939_sealed/lbw_sealed.npz",
+    "devseq_lib": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_we2app_e960939/libdpv_host.so",
+    "period_ms": 196.0,
+    "frames_run": 44484,
+    "device_face": 44308,
+    "dropped_by_board_period": 28
+   },
+   "label": "host device-path (FRAME fields of the host twin, devseq sequence mode); Python engine, speed unknown; REPORT, not a choice"
+  }
+ },
+ "doc": "Sealed LBW engine replay (PROTOCOL 17.7; released by dashpal-2c after the closure route was fixed). A REPORT, not a choice: no",
+ "note": "REPORT, not a choice: no fit, threshold or choice may use these numbers"
+}
