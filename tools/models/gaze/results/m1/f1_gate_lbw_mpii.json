@@ -3,7 +3,8 @@
  "label": "host device-path",
  "caches": [
   "pool_k",
-  "pool_k_f1"
+  "pool_k_f1",
+  "pool_k_f1d"
  ],
  "sets": {
   "lbw": {
@@ -59,6 +60,21 @@
       "frame_mean": 6.773716449859712,
       "frames": 15454
      }
+    },
+    "pool_k_f1d": {
+     "face_share": 0.986467509255713,
+     "valid_share": 0.986467509255713,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 6.986512530466293,
+      "frame_mean": 6.77477086276427,
+      "frames": 15454
+     },
+     "error_common": {
+      "subject_mean": 6.986512530466293,
+      "frame_mean": 6.77477086276427,
+      "frames": 15454
+     }
     }
    },
    "rows_differing_pool_k_f1_vs_pool_k": 0
@@ -106,6 +122,21 @@
      "error_common": {
       "subject_mean": 9.044005344005223,
       "frame_mean": 9.135380141336334,
+      "frames": 5054
+     }
+    },
+    "pool_k_f1d": {
+     "face_share": 1.0,
+     "valid_share": 1.0,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 8.958142921003008,
+      "frame_mean": 9.022118026867116,
+      "frames": 5054
+     },
+     "error_common": {
+      "subject_mean": 8.958142921003008,
+      "frame_mean": 9.022118026867116,
       "frames": 5054
      }
     }
