@@ -50,7 +50,7 @@ class FastFrame(unittest.TestCase):
         cam = preprocess(CAM / "dpv_cam.c", FF)
         self.assertIn("hx_drv_xdma_set_WDMA3Ch2AddrSize", cam)
         cap = cam[cam.index("void dpv_cam_capture(void)"):]
-        cap = cap[:cap.index("}") + 1]
+        cap = cap[:cap.index("\n}") + 2]   # to the function's closing brace (it holds an inner block)
         self.assertEqual(cap.count("apply_uv()"), 2)   # around the retrigger
         self.assertIn(" age=%lu/%lu sk=%lu", preprocess(APP / "dpv_core.c", FF))
 
