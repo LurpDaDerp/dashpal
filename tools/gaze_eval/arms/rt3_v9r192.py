@@ -17,6 +17,7 @@ Outputs:
 from __future__ import annotations
 
 import json
+import os
 
 import numpy as np
 import torch
@@ -37,6 +38,18 @@ WOUT = D.WT / "build_models/gaze/rt3/W_ridge_v9r192.npz"
 RES = D.WT / "tools/models/gaze/results/rt3/v9r192.json"
 PRED = D.WT / "build_models/gaze/rt3/preds_glance_{}_V9R192.npz"
 TKEYS = ("cv", "loco", "lodo", "lbw_held_out")
+
+
+def savez_atomic(path, **arrs):
+    tmp = path.with_name(path.stem + ".tmp.npz")
+    np.savez(tmp, **arrs)
+    os.replace(tmp, path)
+
+
+def write_atomic(path, text):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
 
 
 def fh(c):
@@ -70,7 +83,7 @@ def device_pool_f4(p):
 
 
 def main():
-    torch.set_num_threads(8)
+    torch.set_num_threads(int(os.environ.get("RT3_THREADS", "5")))
     p = load_protocol()
     d, _ = D.load_pool()
     D.check_pool(d, p)
@@ -94,7 +107,7 @@ def main():
             idx = np.flatnonzero(te)
             pred[kd][idx] = AB.to_cam(AB.g_ray(pool, W, dm["F"][idx], dm["H"][idx]), dm["ray"][idx])
         print(fname, "lambda", lam, flush=True)
-    np.savez(WOUT, **Ws, lambdas=json.dumps(lams), mu=pool.mu.numpy(), sd=pool.sd.numpy())
+    savez_atomic(WOUT, **Ws, lambdas=json.dumps(lams), mu=pool.mu.numpy(), sd=pool.sd.numpy())
     # onto the rt3 table rows (the G1 table: device rows of the four adapter sets, then float rows)
     from tools.gaze_eval.arms import rt3_g1 as G1
     t = G1.table(G1.load("eyenet"))
@@ -106,7 +119,7 @@ def main():
         a[j >= 0] = pred[key][j[j >= 0]]
         out[f"V9_R192__{key}"] = a
     for fr in ("r192", "r192cf"):
-        np.savez(PRED.with_name(PRED.name.format(fr)), **out)
+        savez_atomic(PRED.with_name(PRED.name.format(fr)), **out)
     res = dict(what=__doc__.split("\n")[0], doc=__doc__, label="host device-path (device rows); host float (float rows)", lambdas=lams,
                rows=dict(float=int(nf), device=int((kind == 1).sum()), device_per_set={s: int(((dm["set"] == s) & (kind == 1)).sum())
                                                                                       for s in ("lbw", "mpiifacegaze", "sjtugaze")},
@@ -127,7 +140,7 @@ def main():
             res["far"][f"{dd.name}|{s}:{sub}"] = dict(error_valid_subject_mean=sc["valid_frames"].get("subject_mean"),
                                                       pitch_gain=sc.get("pitch_gain"), valid_share=sc["valid_share"])
             print("far", dd.name, s, sub, res["far"][f"{dd.name}|{s}:{sub}"], flush=True)
-    RES.write_text(json.dumps(res, indent=1) + "\n")
+    write_atomic(RES, json.dumps(res, indent=1) + "\n")
 
 
 if __name__ == "__main__":
