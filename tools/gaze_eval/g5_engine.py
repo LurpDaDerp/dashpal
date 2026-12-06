@@ -454,6 +454,12 @@ def summarize(res, sub=1):
         cell["target8_share"] = float(np.mean([c["warnings"] > 0 for c in x])) if x else None
         cells[stem] = cell
     out["d100"] = cells
+    # per-clip warned flags (clip order of the replay: deterministic), for paired comparisons between runs
+    out["flags"] = {cl: "".join("1" if c["warnings"] > 0 else "0" for c in clips if c["cls"] == cl)
+                    for cl in ("Look_Down",) + TEXT + ("Drive_Safe_heldout",)}
+    out["drive_safe_warnings"] = {stem: sum(c["warnings"] for c in clips if c["cls"] == "Drive_Safe_heldout" and (stem == "all" or c["stem"] == stem))
+                                  for stem in STEMS + ["all"]}
+    out["lbw"]["false_events"] = {k: v["false_events"] for k, v in res["lbw"]["per_drive"].items() if v["false_events"]}
     return out
 
 
