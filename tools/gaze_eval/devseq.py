@@ -83,11 +83,14 @@ def _seq_render(lm_list, K):
 def plan(name, classes=("Look_Down", "Drive_Safe_heldout")):
     """Sequences of one stream file: list of dict(frames=[stream frame index], src, t, resets, K, sim, lens)."""
     from tools.gaze_eval import adapters as A
-    r = np.load(G5 / f"rows_{name}.npz", allow_pickle=False)
-    st = np.load(STREAMS / f"{name}.npz", allow_pickle=False)
-    kind, t, sid, seg = st["kind"], st["t"], st["stream"], st["seg"]
-    meta = json.loads(str(st["meta"]))
-    fpos = r["face_pos"]
+    # Read every array ONCE: indexing a lazy np.load(npz) archive (r["lm"][i]) decompresses the whole array on every access,
+    # and a row taken from it is a view that pins that full copy (the 2026-12-06 out-of-memory crashes: 43 and 53 GB).
+    with np.load(STREAMS / f"{name}.npz", allow_pickle=False) as st:
+        kind, t, sid, seg = st["kind"], st["t"], st["stream"], st["seg"]
+        meta = json.loads(str(st["meta"]))
+    with np.load(G5 / f"rows_{name}.npz", allow_pickle=False) as r:
+        fpos, lm_all, w_all, h_all = r["face_pos"], r["lm"], r["w"], r["h"]
+        src_frame, K_frame = r["src_frame"], r["K_frame"]
     lbw = name == "lbw_tune"
     Klbw = A.lbw_K() if lbw else None
     keep_seg = None
@@ -100,10 +103,11 @@ def plan(name, classes=("Look_Down", "Drive_Safe_heldout")):
             idx = idx[np.isin(seg[idx], list(keep_seg[int(s)]))]
         if not len(idx):
             continue
-        K = np.asarray(Klbw if lbw else r["K_frame"][idx[0]], np.float64)
-        lm_list = [(r["lm"][fpos[i]], float(r["w"][fpos[i]]), float(r["h"][fpos[i]])) for i in idx[::10] if fpos[i] >= 0]
+        K = np.array(Klbw if lbw else K_frame[idx[0]], np.float64)
+        lm_list = [(lm_all[fpos[i]].copy(), float(w_all[fpos[i]]), float(h_all[fpos[i]])) for i in idx[::10] if fpos[i] >= 0]
         sim = _seq_render(lm_list, K)
-        src = [str(r["src_frame"][i]).split("#")[0] if lbw else str(D100_ROOT / str(r["src_frame"][i])) for i in idx]
+        del lm_list
+        src = [str(src_frame[i]).split("#")[0] if lbw else str(D100_ROOT / str(src_frame[i])) for i in idx]
         resets = [0] + [k for k in range(1, len(idx)) if seg[idx[k]] != seg[idx[k - 1]]]
         seqs.append(dict(stream=name, sid=int(s), frames=idx.tolist(), src=src, t=t[idx].tolist(), resets=resets, K=K.tolist(),
                          sim=sim.as_tuple(), lens=list(map(float, G.mpg_lens(sim.device_K(K))))))
@@ -167,22 +171,32 @@ def run(streams, var, procs=8, classes=("Look_Down", "Drive_Safe_heldout"), limi
                 for key in ("frames", "src", "t"):
                     q[key] = q[key][:limit_frames]
                 q["resets"] = [x for x in q["resets"] if x < limit_frames]
-        n_all = len(np.load(STREAMS / f"{name}.npz", allow_pickle=False)["t"])
+        with np.load(STREAMS / f"{name}.npz", allow_pickle=False) as st:
+            n_all = len(st["t"])
         res = {k: np.full((n_all,) + shp, fill, dt) for k, (shp, dt, fill) in FIELDS.items()}
         t0 = time.time()
-        if procs <= 1:
-            DP._init(var)
-            outs = [_sequence(q) for q in seqs]
-        else:
-            with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=DP._init, initargs=(var,)) as ex:
-                outs = list(ex.map(_sequence, seqs, chunksize=1))
-        for _, frames, o in outs:
+
+        def put(item):  # fill each sequence's result as it arrives; never hold all of them at once
+            _, frames, o = item
             for k in FIELDS:
                 res[k][frames] = o[k]
+
+        if procs <= 1:
+            DP._init(var)
+            for q in seqs:
+                put(_sequence(q))
+        else:
+            with ProcessPoolExecutor(procs, mp_context=get_context("spawn"), initializer=DP._init, initargs=(var,)) as ex:
+                for item in ex.map(_sequence, seqs, chunksize=1):
+                    put(item)
         info = dict(stream=name, variant=var, sequences=len(seqs), frames_run=int(res["ran"].sum()), seconds=round(time.time() - t0, 1),
                     face_share=float((res["flags"][res["ran"] == 1] & 1).astype(bool).mean()) if res["ran"].any() else None,
                     classes=list(classes), label="host device-path, sequence mode", doc=__doc__.split("\n")[0])
-        np.savez_compressed(od / f"{name}{'_test' if (limit_seq or limit_frames) else ''}.npz", meta=json.dumps(info), **res)
+        final = od / f"{name}{'_test' if (limit_seq or limit_frames) else ''}.npz"
+        tmp = final.with_name(final.stem + ".tmp.npz")
+        np.savez_compressed(tmp, meta=json.dumps(info), **res)
+        os.replace(tmp, final)  # atomic: a crash never leaves a half-written result under the final name
+        del res
         print(json.dumps({k: v for k, v in info.items() if k != "variant"}), flush=True)
 
 
