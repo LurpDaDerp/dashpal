@@ -172,7 +172,7 @@ within the longest frame gap at 12 fps with every fifth frame dropped. The rule 
 was dropped by product decision (the product leaves 15 fps); the tests that pinned 15 fps timing are pinned at 12 fps.
 Replay check: on the LBW tune drives (15 Hz index) every event is unchanged; on the 100-Driver clips (7.5 Hz, 2-30 s
 prefixes) the changes are listed in "Downward glances", before/after table.
-Note: these LBW counts were measured with no-data rows on two of every three ticks (the 15 Hz index carries a labelled frame on every third tick); the boards send data on every frame, so the LBW counts are understated, and real-feed figures replace them at the next flash.
+Note: these LBW counts were measured with no-data rows on two of every three ticks of the 15 Hz index; the boards send data on every frame. The boards' figures at their real feed are in "Today's boards at their real feed" below.
 
 Left as they are:
 - F1 (gaze median of 3 frames): the glance onset reaches the decision layer one frame late (125 ms at 8 fps, inside the
@@ -252,7 +252,31 @@ samplers; "rate fixes only" turns off the fallback (both runs include the half-w
 | 100-Driver Sleep clips (166) | closure recall; no alert | 0.000; 0.898 | 0.000; 0.892 | 0.006; 0.898 | 0.006; 0.898 |
 | 100-Driver, all classes | clips with more / fewer warnings | | 3 / 0 | 18 / 19 | 20 / 19 |
 
-Note: these LBW counts were measured with no-data rows on two of every three ticks (the 15 Hz index carries a labelled frame on every third tick); the boards send data on every frame, so the LBW counts are understated, and real-feed figures replace them at the next flash.
+Note: the LBW counts in this table were measured with no-data rows on two of every three ticks of the 15 Hz index; the
+boards send data on every frame, so they are understated. The boards' figures follow.
+
+### Today's boards at their real feed
+
+What the boards on the car do now (production C: 256 front end, the shipped gaze pair, about 5 fps; engine at
+left / right / up / down 20.76 / 20.76 / 12.36 / 13.62 model degrees), replayed full channel at the board's own frame
+period (196 ms tick, the newest real frame held at most 250 ms on LBW and 167 ms on 100-Driver; longer gaps are gaps).
+Host device-path: the host twin of the production image (`git archive e960939`, DPV_FAST_CROP=1), Python engine,
+product configuration, speed unknown; tune data only (G5, commits 0cdd424, 24e73c7, 34fe3bf; `tools/models/gaze/
+results/rt3/g5_feedrule.json`, `g5_sleeparm.json`).
+
+| Measure | Today's boards |
+|---|---|
+| Distraction warnings with no real glance, normal driving (LBW 4.38 h + 100-Driver Drive_Safe 0.49 h = 4.87 h) | 18 (LBW 1, Drive_Safe 17) = 3.69 per hour (95 % 2.19-5.84) |
+| Label glances (gaze 20 deg or more off the drive's centre) warned, by length >= 2 / 3 / 3.5 / 5 s (LBW) | 20 of 98 / 16 of 36 / 13 of 22 / 6 of 6 |
+| LBW distraction warnings (LONG_GLANCE + VATS) | 50 (36 + 14) |
+| 100-Driver Look_Down clips warned | 66 of 165 |
+| 100-Driver Look_Left / Look_Right clips warned | 101 / 80 |
+| 100-Driver Text_Left + Text_Right clips warned | 72 of 319 |
+| Closure alerts on normal driving (4.87 h) | 1 (a 1.6 s squint on LBW drive 15) |
+| Sleep clips with a closure alert, engine armed on the driver's own normal driving first (164 clips) | 73.8 % (95 % 66.6-79.9); day 86.2 %, night 59.7 % |
+| Closure alerts on awake drivers, engine armed (Talk, Yawning, Drive_Safe clips; 685 clips, 1.28 h) | 168 alerts in 76 clips (131.6 per clip-hour) |
+| Median time from the first closed frame to the closure alert | 1.57 s |
+
 
 Reading. Normal driving gets no new warning from the fallback: no LBW drive and no Drive_Safe clip changed. The fallback
 adds a warning in 3 acted clips: a Look_Down clip (0 to 2), a Text_Left clip (1 to 2) and a Sleep clip (0 to 1; the driver
