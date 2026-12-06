@@ -744,6 +744,8 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
             g_pipe.fit_sum = g_pipe.fit_max = g_pipe.fit_n = 0;
         } else if (strcmp(key, "relief") == 0 && val >= 500 && val <= 1500) {
             g_pipe.mopts.fit_relief = (float)val / 1000.0f;   /* mesh fit: z scaled about the rigid mesh's mean z */
+        } else if (strcmp(key, "gzr") == 0 && (val == 0 || val == 1)) {
+            g_gaze.rate_mode = val ? DPV_GZ_RATE_EVERY : DPV_GZ_RATE_AUTO;   /* gaze on every face frame, or AUTO */
         } else if (strcmp(key, "hr") == 0 && (val == 0 || val == 1)) {
             g_gaze.head_rfit = (uint8_t)val;
         } else if (strcmp(key, "gz") == 0 && gaze_runner_set_head(&g_gaze, (int)val) == 0) {
@@ -752,7 +754,7 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
             rc = -1;
         }
     }
-    snprintf(out, (size_t)cap, "x trk=%d roi=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu gz=%d gzp=%d fs=%d up=%lu/%lu fit=%d:%lu/%lu/%lu relief=%d hr=%d",
+    snprintf(out, (size_t)cap, "x trk=%d roi=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu gz=%d gzp=%d fs=%d up=%lu/%lu fit=%d:%lu/%lu/%lu relief=%d hr=%d gzr=%d",
              tr->opt.track_only, tr->opt.roi_mode,
              (unsigned long)tr->opt.redetect_ms, (unsigned long)tr->n_redet[0], (unsigned long)tr->n_redet[1],
              (unsigned long)tr->n_redet[2], (unsigned long)tr->n_redet[3], (unsigned long)tr->n_redet[4],
@@ -760,7 +762,8 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
              (int)g_gaze.present, (int)g_pipe.release_before_lmk,
              (unsigned long)(s_con_up_n ? s_con_up_sum / s_con_up_n : 0u), (unsigned long)s_con_up_max, (int)g_pipe.fit_every,
              (unsigned long)(g_pipe.fit_n ? g_pipe.fit_sum / g_pipe.fit_n : 0u), (unsigned long)g_pipe.fit_max,
-             (unsigned long)g_pipe.fit_n, (int)(g_pipe.mopts.fit_relief * 1000.0f + 0.5f), (int)g_gaze.head_rfit);
+             (unsigned long)g_pipe.fit_n, (int)(g_pipe.mopts.fit_relief * 1000.0f + 0.5f), (int)g_gaze.head_rfit,
+             (int)(g_gaze.rate_mode == DPV_GZ_RATE_EVERY));
     return rc;
 }
 
@@ -1103,7 +1106,7 @@ int app_main(void)
     /* pipeline, gaze stage, core */
     g_gaze.arena_limit = g_shared_limit;
     g_gaze.now_us = pipe_now_us;
-    g_gaze.rate_mode = DPV_GZ_RATE_AUTO;
+    g_gaze.rate_mode = DPV_GAZE_RATE_BOOT ? DPV_GZ_RATE_EVERY : DPV_GZ_RATE_AUTO;
     if (gaze_runner_init(&g_gaze) != 0) xprintf("gaze stage off (graphs missing or I/O not as in gaze_manifest.json)\r\n");
 #if DPV_GAZE_CHEAD
     xprintf("gaze head at boot: %s; C head: %s (console 'x gz 0|1')\r\n", gaze_runner_head_name(), gaze_runner_chead_name());

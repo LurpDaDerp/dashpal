@@ -213,6 +213,10 @@
                                         * recommendation (tracking ROIs change the eye features from the first tracked frame) */
 #endif
 #define DPV_DET_REFRESH_MS 1000u       /* det_refresh_ms, used only with DPV_DET_EVERY_FRAME=0 */
+#ifndef DPV_GAZE_RATE_BOOT
+#define DPV_GAZE_RATE_BOOT 0   /* gaze rate at boot: 0 = AUTO (the no-gain guard may try half rate), 1 = every face frame;
+                                * console 'x gzr 0|1' */
+#endif
 #ifndef DPV_FIT_RELIEF
 #define DPV_FIT_RELIEF 1.0f   /* rigid mesh fit's relief scale (mpg_mesh_fit_relief; Track G: 0.9); console 'x relief <permille>' */
 #endif

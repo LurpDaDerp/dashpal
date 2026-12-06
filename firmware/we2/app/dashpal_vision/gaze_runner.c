@@ -210,7 +210,9 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         return 0;
     }
     /* rate: every frame, or every second face frame */
-    run = g->rate_mode == DPV_GZ_RATE_EVERY || (g->rate_mode == DPV_GZ_RATE_AUTO && g->every_frame) || !g->ran_last;
+    /* the C head (head_sel 1) costs well under a millisecond: skipping it gains nothing, so it runs on every face frame */
+    run = g->rate_mode == DPV_GZ_RATE_EVERY || (g->rate_mode == DPV_GZ_RATE_AUTO && (g->every_frame || g->head_sel == 1)) ||
+          !g->ran_last;
     if (!run) {
         g->skipped++;
         g->ran_last = 0;
