@@ -42,6 +42,7 @@ from tools.gaze_eval.arms import rt3_g2 as G2
 from tools.gaze_eval.arms.run import folds
 
 R192F = D.WT / "build_models/gaze/rt3/feats_r192.npz"
+R192CF = D.WT / "build_models/gaze/rt3/feats_r192_cf.npz"     # cross-fitted eye-net points on R192 crops (rt3_r192cf)
 OUT = D.WT / "tools/models/gaze/results/rt3/glance.json"
 TAB = D.WT / "tools/models/gaze/results/rt3/glance_lines.json"
 KEYS = ("cv", "loco", "lodo", "lbw_held_out")
@@ -108,8 +109,8 @@ def setup(front):
     Xme = Xe.copy()
     Xme[:nd] = np.concatenate([mesh["eng_fit"], mesh["raw_fit"]], 2)
     lmd = P["lm_dev"]
-    if front == "r192":
-        r = np.load(R192F, allow_pickle=False)
+    if front in ("r192", "r192cf"):
+        r = np.load(R192F if front == "r192" else R192CF, allow_pickle=False)
         assert (r["row_index"] == t["row_index"][:nd]).all() and (r["subject"] == t["subject"][:nd]).all()
         bad = ~(r["ok"] & np.isfinite(r["en__eng_fit"]).all((1, 2)) & np.isfinite(r["mesh__eng_fit"]).all((1, 2)))
         Xe[:nd] = np.concatenate([r["en__eng_fit"], r["en__raw_fit"]], 2)
@@ -139,7 +140,7 @@ def run(front, only=None, threads=12):
     ok = np.isfinite(Xb).all((1, 2)) & np.isfinite(Vv).all(1) & np.isfinite(Y).all(1)
     fl = folds(t)
     fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
-    lines = ("bins_split",) if front == "256" else ("bins", "bins_both", "bins_gate", "bins_split")
+    lines = ("bins_split",) if front == "256" else ("bins", "bins_both", "bins_gate") if front == "r192cf" else ("bins", "bins_both", "bins_gate", "bins_split")
     if only:
         lines = tuple(only)
     preds = {v: {k: np.full((n, 3), np.nan) for k in KEYS} for v in lines}
@@ -239,7 +240,7 @@ def glance():
     drv = np.array([f"{a}|{b}" for a, b in zip(sets, sub)])
     g2 = np.load(G2.PREDS, allow_pickle=False)
     gb = np.load(G2.BOTH_PREDS, allow_pickle=False)
-    lines = {"256": {}, "r192": {}}
+    lines = {"256": {}, "r192": {}, "r192cf": {}}
     L256 = {"bins": {k: g2[f"pereye_bins__{k}"] for k in KEYS}, "bins_both": {k: gb[f"pereye_bins_both__{k}"] for k in KEYS},
             "bins_gate": {k: gb[f"pereye_bins_gate__{k}"] for k in KEYS}, "V9": {k: g2[f"V9__{k}"] for k in KEYS},
             "shipped": {k: g2[f"shipped__{k}"] for k in KEYS}}
@@ -247,11 +248,15 @@ def glance():
         z = np.load(preds_path("256"), allow_pickle=False)
         L256["bins_split"] = {k: z[f"bins_split__{k}"] for k in KEYS}
     lines["256"] = L256
-    for fpath in sorted(preds_path("r192").parent.glob("preds_glance_r192*.npz")):
-        zr = np.load(fpath, allow_pickle=False)
-        for a in ("bins", "bins_both", "bins_gate", "bins_split"):
-            if f"{a}__cv" in zr.files:
-                lines["r192"][a] = {k: zr[f"{a}__{k}"] for k in KEYS}
+    for fr_ in ("r192", "r192cf"):
+        d_ = preds_path(fr_).parent
+        for fpath in sorted([d_ / f"preds_glance_{fr_}.npz"] + list(d_.glob(f"preds_glance_{fr_}_bins*.npz"))):
+            if not fpath.exists():
+                continue
+            zr = np.load(fpath, allow_pickle=False)
+            for a in ("bins", "bins_both", "bins_gate", "bins_split"):
+                if f"{a}__cv" in zr.files:
+                    lines[fr_][a] = {k: zr[f"{a}__{k}"] for k in KEYS}
     for f in lines:
         L = lines[f]
         for a in list(L):
