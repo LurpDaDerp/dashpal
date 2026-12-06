@@ -51,6 +51,9 @@ EYES = [dict(outer=33, inner=133, upper=[161, 160, 159, 158, 157], lower=[163, 1
         dict(outer=263, inner=362, upper=[388, 387, 386, 385, 384], lower=[390, 373, 374, 380, 381], iris=[473, 474, 475, 476, 477],
              contour=[263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466])]
 EYE_C, EYE_R = 0.35, 0.40
+CHUNK = 20000          # rows per features()/fits() call in build() (rows are independent; bounds the (n, 478, 3) float64 temporaries)
+DEV_KEYS = ("label", "flags", "feat", "head_R", "ray", "lm", "lens", "head_R_truth", "ray_annot", "camera", "row_index", "gaze",
+            "sim")
 
 
 def ray_points(lm, W, Hh, K, ray):
@@ -134,11 +137,20 @@ def fits(lm, W, Hh, K, ray):
 
 
 # ------------------------------------------------------------------------------------------------ rows
+def _concat_parts(parts):
+    """Concatenate per-part dicts key by key, dropping each key's parts as soon as it is joined."""
+    keys = list(parts[0])
+    return {k: np.concatenate([q.pop(k) for q in parts]) for k in keys}
+
+
 def device_rows(p):
+    """Landmarks (lm, lm_pair) stay float32 (the cache dtype and geometry.device_landmarks' output); build() up-casts per chunk,
+    which is exact."""
     ft = D.fold_table(p)
     parts = []
     for s, sub, _ in DC.plan(p):
-        c = np.load(DC.path(s, sub), allow_pickle=False)
+        with np.load(DC.path(s, sub), allow_pickle=False) as z:   # read each array once
+            c = {k: z[k] for k in DEV_KEYS}
         lab = c["label"].astype(np.float64)
         valid = ((c["flags"].astype(int) & 2) > 0) & np.isfinite(c["feat"]).all(1) & np.isfinite(c["head_R"]).all(1) \
             & np.isfinite(c["ray"]).all(1) & np.isfinite(lab).all(1) & np.isfinite(c["lm"]).all((1, 2))
@@ -150,7 +162,7 @@ def device_rows(p):
         K_cv = K_mpg - np.array([0, 0, 0.5, 0.5])
         n = len(i)
         W, Hh = np.full(n, 640.0), np.full(n, 480.0)
-        d = dict(lm=c["lm"][i].astype(np.float64), W=W, H=Hh, K=K_mpg, Kfit=K_cv, ray=c["ray"][i].astype(np.float64),
+        d = dict(lm=c["lm"][i], W=W, H=Hh, K=K_mpg, Kfit=K_cv, ray=c["ray"][i].astype(np.float64),
                  Rmat=c["head_R"][i].reshape(-1, 3, 3).astype(np.float64), label=lab[i], Rt=c["head_R_truth"][i].astype(np.float64),
                  ray_annot=c["ray_annot"][i].astype(np.float64), camera=c["camera"][i].astype(str), row_index=c["row_index"][i].astype(np.int64),
                  subject=np.full(n, str(sub)), set=np.full(n, s), shipped=c["gaze"][i].astype(np.float64),
@@ -158,16 +170,18 @@ def device_rows(p):
         # paired float landmarks in the same device frame (stage check)
         a = A.load(s, [sub])
         pos = {int(r): j for j, r in enumerate(a["row_index"])}
-        lmf = np.full_like(d["lm"], np.nan)
+        lmf = np.full(d["lm"].shape, np.nan, np.float32)
+        row_index, sim = c["row_index"], c["sim"]
         for k, ii in enumerate(i):
-            j = pos.get(int(c["row_index"][ii]))
+            j = pos.get(int(row_index[ii]))
             if j is None or not np.isfinite(a["lm"][j]).all():
                 continue
-            lmf[k] = G.device_landmarks(a["lm"][j], a["w"][j], a["h"][j], a["K"][j], a["dist"][j], G.Similarity(*c["sim"][ii]))
+            lmf[k] = G.device_landmarks(a["lm"][j], a["w"][j], a["h"][j], a["K"][j], a["dist"][j], G.Similarity(*sim[ii]))
         d["lm_pair"] = lmf
+        del a, c, pos
         parts.append(d)
         print("device", s, sub, n, flush=True)
-    return {k: np.concatenate([q[k] for q in parts]) for k in parts[0]}
+    return _concat_parts(parts)
 
 
 def float_rows(p):
@@ -195,8 +209,8 @@ def float_rows(p):
                 r = r[np.floor(off + np.arange(PER_SUBJECT_FLOAT) * step).astype(int).clip(0, len(r) - 1)]
             sel.append(r)
         i = np.concatenate(sel)
-        lm = rec["lm"][i].astype(np.float64)
-        mid = 0.5 * (lm[:, 33, :2] + lm[:, 263, :2]) * np.stack([w[i], h[i]], 1)
+        lm = rec["lm"][i]                # record dtype (float32); build() up-casts per chunk
+        mid = 0.5 * (lm[:, 33, :2].astype(np.float64) + lm[:, 263, :2].astype(np.float64)) * np.stack([w[i], h[i]], 1)
         ray = D.ray_from_px(mid, K[i])
         n = len(i)
         parts.append(dict(lm=lm, W=w[i], H=h[i], K=K[i], Kfit=K[i] - np.array([0, 0, 0.5, 0.5]), ray=ray,
@@ -206,7 +220,7 @@ def float_rows(p):
                           fold=np.array([ft[s][x] for x in subj[i]])))
         del rec
         print("float", s, n, flush=True)
-    return {k: np.concatenate([q[k] for q in parts]) for k in parts[0]}
+    return _concat_parts(parts)
 
 
 def build(d, lmkey="lm"):
@@ -215,12 +229,15 @@ def build(d, lmkey="lm"):
     n = len(lm)
     ray = d["ray"].copy()
     if lmkey == "lm_pair":           # the float landmarks' own ray in the device frame
-        mid = 0.5 * (lm[:, 33, :2] + lm[:, 263, :2]) * np.stack([d["W"], d["H"]], 1)
+        mid = 0.5 * (lm[:, 33, :2].astype(np.float64) + lm[:, 263, :2].astype(np.float64)) * np.stack([d["W"], d["H"]], 1)
         ray = np.full((n, 3), np.nan)
         ray[ok] = unit(np.stack([(mid[ok, 0] - d["K"][ok, 2]) / d["K"][ok, 0], (mid[ok, 1] - d["K"][ok, 3]) / d["K"][ok, 1],
                                  np.ones(ok.sum())], 1))
     Rfit = np.full((n, 3, 3), np.nan)
-    Rfit[ok] = fits(lm[ok], d["W"][ok], d["H"][ok], d["Kfit"][ok], ray[ok])
+    oi = np.flatnonzero(ok)
+    for a in range(0, len(oi), CHUNK):
+        j = oi[a:a + CHUNK]
+        Rfit[j] = fits(lm[j].astype(np.float64), d["W"][j], d["H"][j], d["Kfit"][j], ray[j])
     out = dict(ray_used=ray, Rfit=Rfit)
     for tag, Rc in (("fit", Rfit), ("mat", d["Rmat"] if lmkey == "lm" else np.full_like(Rfit, np.nan))):
         good = ok & np.isfinite(Rc).all((1, 2))
@@ -229,11 +246,14 @@ def build(d, lmkey="lm"):
         vis = np.full((n, 2), np.nan, np.float32)
         geo = dict(Hr=np.full((n, 3, 3), np.nan), c=np.full((n, 3), np.nan), o=np.full((n, 2, 3), np.nan), We=np.full((n, 2), np.nan),
                    iris=np.full((n, 2, 2), np.nan))
-        if good.any():
-            e, r, v, g = features(lm[good], d["W"][good], d["H"][good], d["K"][good], ray[good], Rc[good])
-            eng[good], raw[good], vis[good] = e, r, v
+        gi = np.flatnonzero(good)
+        for a in range(0, len(gi), CHUNK):      # chunked exactly like rt3_g1b.featurize
+            j = gi[a:a + CHUNK]
+            e, r, v, g = features(lm[j].astype(np.float64), d["W"][j], d["H"][j], d["K"][j], ray[j], Rc[j])
+            eng[j], raw[j], vis[j] = e, r, v
             for k in geo:
-                geo[k][good] = g[k]
+                geo[k][j] = g[k]
+            del e, r, v, g
         out.update({f"eng_{tag}": eng, f"raw_{tag}": raw, f"vis_{tag}": vis, **{f"{k}_{tag}": v for k, v in geo.items()}})
     return out
 
