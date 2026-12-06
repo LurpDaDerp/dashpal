@@ -79,7 +79,7 @@ class Lens(C.Structure):
 
 
 class MeasureOpts(C.Structure):
-    _fields_ = [("eye_min_px", C.c_float), ("lid_cross_tol", C.c_float), ("compute_resid", C.c_int)]
+    _fields_ = [("eye_min_px", C.c_float), ("lid_cross_tol", C.c_float), ("compute_resid", C.c_int), ("fit_relief", C.c_float)]
 
 
 class Measure(C.Structure):
@@ -187,6 +187,7 @@ def load():
         "mpg_head_pitch_deg": (C.c_float, [FP]),
         "mpg_euler": (None, [FP, FP]),
         "mpg_mesh_fit": (C.c_int, [FP, C.c_int, C.c_int, C.POINTER(Lens), FP, FP, FP]),
+        "mpg_mesh_fit_relief": (C.c_int, [FP, C.c_int, C.c_int, C.POINTER(Lens), C.c_float, FP, FP, FP]),
         "mpg_track_default_opts": (None, [C.POINTER(TrackOpts)]),
         "mpg_track_init": (None, [C.POINTER(Tracker), C.POINTER(TrackOpts)]),
         "mpg_track_need_detector": (C.c_int, [C.POINTER(Tracker), C.c_uint32]),
@@ -379,11 +380,12 @@ def lens_to_virtual(ln, k):
     return v
 
 
-def measure(lm, w, h, matrix, ln, compute_resid=True):
+def measure(lm, w, h, matrix, ln, compute_resid=True, fit_relief=1.0):
     L = load()
     o = MeasureOpts()
     L.mpg_measure_default_opts(C.byref(o))
     o.compute_resid = 1 if compute_resid else 0
+    o.fit_relief = float(fit_relief)
     m = Measure()
     M = None if matrix is None else f32(matrix).reshape(-1)
     rc = L.mpg_measure(fptr(f32(lm).reshape(-1)), w, h, None if M is None else fptr(M), C.byref(ln), C.byref(o), C.byref(m))

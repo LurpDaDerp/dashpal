@@ -54,7 +54,8 @@ void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t 
     p->have_wlast = 0;
     p->net_errors = DPV_NETERR_DET_MISSING | DPV_NETERR_LMK_MISSING;   /* until dpv_pipe_check_nets passes */
     p->fit_every = 1u;
-    p->mopts.compute_resid = 0;   /* the every-frame fit runs below, separately timed (same function and inputs) */
+    p->mopts.compute_resid = 0;
+    p->mopts.fit_relief = DPV_FIT_RELIEF;   /* the every-frame fit runs below, separately timed (same function and inputs) */
     p->release_before_lmk = DPV_FRAME_IN_ARENA ? 0u : (DPV_RELEASE_EARLY_BOOT ? 1u : 0u);
 }
 
@@ -717,7 +718,8 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             if (p->fit_every && !(p->meas.flags & MPG_M_RESID)) {   /* compute_resid 1, timed */
                                 const uint32_t tf = now(p);
                                 float tv[3];
-                                if (mpg_mesh_fit(p->lm, vw, vh, &lv, p->meas.R_fit, tv, &p->meas.resid) == 0)
+                                if (mpg_mesh_fit_relief(p->lm, vw, vh, &lv, p->mopts.fit_relief, p->meas.R_fit, tv,
+                                                        &p->meas.resid) == 0)
                                     p->meas.flags |= MPG_M_RESID;
                                 {
                                     const uint32_t dt = now(p) - tf;

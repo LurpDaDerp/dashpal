@@ -267,6 +267,7 @@ typedef struct {
     float lid_cross_tol;         /* system.lid_cross_tol (0.05) */
     int compute_resid;           /* run the rigid mesh fit (validity residual and R_fit); 1 = as gaze-deploy. With 0 the
                                   * fit still runs when no usable face matrix is given, because head_R then comes from it */
+    float fit_relief;            /* mesh fit's relief scale (mpg_mesh_fit_relief); 1 = the canonical rigid mesh */
 } mpg_measure_opts_t;
 
 enum {
@@ -325,6 +326,10 @@ float mpg_head_pitch_deg(const float matrix[16]);
 void mpg_euler(const float R[9], float ypr_deg[3]);
 /* Rigid mesh fit (dms/head.py mesh_fit, points 'rigid', method 'pnp'): returns 0 when ok. */
 int mpg_mesh_fit(const float *lm, int img_w, int img_h, const mpg_lens_t *lens, float R_cam[9], float t_cam[3], float *resid);
+/* The same fit against the rigid mesh with its relief scaled: z -> zc + relief (z - zc), zc the mean z of all of
+ * mpg_rigid_mesh_mm (x and y unchanged). relief 1 is mpg_mesh_fit exactly. */
+int mpg_mesh_fit_relief(const float *lm, int img_w, int img_h, const mpg_lens_t *lens, float relief, float R_cam[9],
+                        float t_cam[3], float *resid);
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* Tracker: the ROI policy of ARCHITECTURE.md section 3 (MediaPipe VIDEO mode with one face, plus a detector refresh).  */

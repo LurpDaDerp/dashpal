@@ -47,6 +47,7 @@ void mpg_measure_default_opts(mpg_measure_opts_t *o)
     o->eye_min_px = 10.0f;
     o->lid_cross_tol = 0.05f;
     o->compute_resid = 1;
+    o->fit_relief = 1.0f;
 }
 
 void mpg_ear(const float *lm, int img_w, int img_h, float ear[2])
@@ -230,7 +231,14 @@ static void face_ray_px(const float *lm, float W, float H, const mpg_lens_t *len
 
 int mpg_mesh_fit(const float *lm, int img_w, int img_h, const mpg_lens_t *lens, float R_cam[9], float t_cam[3], float *resid)
 {
+    return mpg_mesh_fit_relief(lm, img_w, img_h, lens, 1.0f, R_cam, t_cam, resid);
+}
+
+int mpg_mesh_fit_relief(const float *lm, int img_w, int img_h, const mpg_lens_t *lens, float relief, float R_cam[9],
+                        float t_cam[3], float *resid)
+{
     enum { N = MPG_NUM_RIGID };
+    float Xs[3 * N];
     const float W = (float)img_w, H = (float)img_h;
     float ray[3];
     face_ray_px(lm, W, H, lens, ray);
@@ -266,6 +274,17 @@ int mpg_mesh_fit(const float *lm, int img_w, int img_h, const mpg_lens_t *lens, 
     if (nuse < 6) return -1;
     const float iod = sqrtf((iod_m[0][0] - iod_m[1][0]) * (iod_m[0][0] - iod_m[1][0]) + (iod_m[0][1] - iod_m[1][1]) * (iod_m[0][1] - iod_m[1][1]));
     const float *X = mpg_rigid_mesh_mm;
+    if (relief != 1.0f) {   /* relief scale about the mesh's mean z */
+        float zc = 0.0f;
+        for (int i = 0; i < N; ++i) zc += mpg_rigid_mesh_mm[3 * i + 2];
+        zc /= (float)N;
+        for (int i = 0; i < N; ++i) {
+            Xs[3 * i] = mpg_rigid_mesh_mm[3 * i];
+            Xs[3 * i + 1] = mpg_rigid_mesh_mm[3 * i + 1];
+            Xs[3 * i + 2] = zc + relief * (mpg_rigid_mesh_mm[3 * i + 2] - zc);
+        }
+        X = Xs;
+    }
     /* weak perspective start (dms/head.py weak_perspective) */
     float mb[2] = {0, 0}, Xb[3] = {0, 0, 0};
     for (int i = 0; i < N; ++i)
@@ -471,7 +490,7 @@ int mpg_measure(const float *lm, int img_w, int img_h, const float *matrix, cons
      * because head_R then comes from it. */
     if (opt->compute_resid || !(m->flags & MPG_M_HEAD_R)) {
         float t[3];
-        if (mpg_mesh_fit(lm, img_w, img_h, lens, m->R_fit, t, &m->resid) == 0) m->flags |= MPG_M_RESID;
+        if (mpg_mesh_fit_relief(lm, img_w, img_h, lens, opt->fit_relief, m->R_fit, t, &m->resid) == 0) m->flags |= MPG_M_RESID;
     }
     if (!(m->flags & MPG_M_HEAD_R) && (m->flags & MPG_M_RESID)) {
         for (int i = 0; i < 9; ++i) m->head_R[i] = m->R_fit[i];

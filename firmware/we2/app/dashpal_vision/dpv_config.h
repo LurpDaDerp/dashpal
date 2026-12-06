@@ -213,6 +213,9 @@
                                         * recommendation (tracking ROIs change the eye features from the first tracked frame) */
 #endif
 #define DPV_DET_REFRESH_MS 1000u       /* det_refresh_ms, used only with DPV_DET_EVERY_FRAME=0 */
+#ifndef DPV_FIT_RELIEF
+#define DPV_FIT_RELIEF 1.0f   /* rigid mesh fit's relief scale (mpg_mesh_fit_relief; Track G: 0.9); console 'x relief <permille>' */
+#endif
 #ifndef DPV_TRACK_ONLY
 #define DPV_TRACK_ONLY 0               /* 1: tracker-only mode at boot (F1, mpgraph.h mpg_track_opts_t.track_only): no detector
                                         * while the mesh tracks; console 'trk on|off' switches it at run time */

@@ -110,3 +110,38 @@ def test_head_R_falls_back_to_mesh_fit():
     mat, _ = M.face_geometry(lm, W, H)
     m, _ = M.measure(lm, W, H, mat, ln, compute_resid=False)
     assert m["flags"] & 2 and not m["flags"] & (1 << 8) and not m["flags"] & (1 << 6) and np.isnan(m["resid"])
+
+
+def test_mesh_fit_relief_scale():
+    """mpg_mesh_fit_relief: relief 1 is mpg_mesh_fit bit for bit; relief 0.9 (Track G's head) is a nearby fit of the mesh
+    with z scaled about its mean z, and mpg_measure uses the option's relief for R_fit."""
+    import ctypes as C
+    import numpy as np
+    from tests import mpgraph_lib as M
+    from tests import mpgraph_ref as R
+    ref = R.image_mode(R.load_rgb(), uint8_warp=True)
+    H, W = R.load_rgb().shape[:2]
+    lm = np.ascontiguousarray(ref["lm"], np.float32)
+    lens = M.lens_from_fov(M.LENS_PINHOLE, 62.0, W, H)
+    lib = M.load()
+    fp = lambda a: a.ctypes.data_as(C.POINTER(C.c_float))  # noqa: E731
+    out = {}
+    for name, rel in (("plain", None), (1.0, 1.0), (0.9, 0.9)):
+        Rm, t, res = np.zeros(9, np.float32), np.zeros(3, np.float32), np.zeros(1, np.float32)
+        if rel is None:
+            rc = lib.mpg_mesh_fit(fp(lm), W, H, C.byref(lens), fp(Rm), fp(t), fp(res))
+        else:
+            rc = lib.mpg_mesh_fit_relief(fp(lm), W, H, C.byref(lens), C.c_float(rel), fp(Rm), fp(t), fp(res))
+        assert rc == 0
+        out[name] = (Rm.copy(), float(res[0]))
+    assert np.array_equal(out["plain"][0], out[1.0][0]) and out["plain"][1] == out[1.0][1]
+    Ra, Rb = out[1.0][0].reshape(3, 3).astype(np.float64), out[0.9][0].reshape(3, 3).astype(np.float64)
+    d = np.degrees(np.arccos(np.clip((np.trace(Ra @ Rb.T) - 1) / 2, -1, 1)))
+    assert 0.0 < d < 10.0, d
+    o = M.MeasureOpts()
+    lib.mpg_measure_default_opts(C.byref(o))
+    assert o.fit_relief == 1.0
+    o.fit_relief = 0.9
+    m = M.Measure()
+    assert lib.mpg_measure(fp(lm), W, H, None, C.byref(lens), C.byref(o), C.byref(m)) == 0
+    assert np.allclose(np.array(m.R_fit), out[0.9][0])
