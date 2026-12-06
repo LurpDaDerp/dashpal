@@ -51,6 +51,22 @@ typedef struct {
 /* Returns 1 when every input is finite, the head is well formed and |g| >= 1e-6 (g_ray set), else 0 (g_ray untouched). */
 int dpv_gz_head(const dpv_gz_head_t *m, const float feat[DPV_GZR_NFEAT], const float H[9], float g_ray[3]);
 
+/* The layer engine of dpv_gz_head on an input the caller built (no standardisation, mu / sd unused): dims[0] inputs (at most
+ * DPV_GZH_MAX_IN), dims[n_layers] outputs (at most DPV_GZH_MAX_OUT) written to out, ReLU between layers, the same summation
+ * order. 1 on success, 0 on bad dims or a non-finite input. */
+#define DPV_GZH_MAX_IN 512
+#define DPV_GZH_MAX_OUT 8
+int dpv_gz_mlp(const dpv_gz_head_t *m, const float *x, float *out);
+
+/* Per-eye shared head (Track G's shape, e.g. a 3,523-parameter MLP on the eye network's points; float weights 14 KB): the
+ * same MLP m on each eye's input (x_r, x_l: dims[0] values each, built and, for the left eye, mirrored by the caller), each
+ * output's first three values an eye-in-head direction (the caller's mirror_left = 1 flips the left eye's x back); the two
+ * unit directions are fused with weights vis_r^2 and vis_l^2, renormalised and rotated to the camera by R (row-major, e.g.
+ * the mesh fit's R_fit with relief 0.9): g = R e. An eye with vis <= 0 or a failed MLP is left out; 0 when neither eye is
+ * usable. */
+int dpv_gz_eye_fuse(const dpv_gz_head_t *m, const float *x_r, const float *x_l, float vis_r, float vis_l, int mirror_left,
+                    const float R[9], float g[3]);
+
 #ifdef __cplusplus
 }
 #endif
