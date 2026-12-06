@@ -2300,6 +2300,65 @@
      ]
     }
    }
+  },
+  "MAPBILall@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 1,
+    "not_in_recording": 1,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    },
+    "all_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    }
+   }
   }
  },
  "doc": "G5 closure alerts on normal driving for the F4 EAR routes: every MICROSLEEP / SLEEP / eyes-closed UNRESPONSIVE on LBW (4.39 h)",
