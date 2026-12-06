@@ -74,8 +74,8 @@ def rows():
 
 
 def load_rows(name):
-    z = np.load(G5 / f"rows_{name}.npz", allow_pickle=False)
-    return {k: z[k] for k in z.files}
+    with np.load(G5 / f"rows_{name}.npz", allow_pickle=False) as z:
+        return {k: z[k] for k in z.files}
 
 
 # ------------------------------------------------------------------------------------------------ fit
@@ -119,9 +119,13 @@ def _fit_job(job):
     tr = np.ones(n, bool) if fname == "all" else t["fold"] != int(fname[2:])
     trm = tr & ok
     w = G1.weights(t, trm)
-    mu, sd = X[trm].reshape(-1, 147).mean(0), X[trm].reshape(-1, 147).std(0) + 1e-9
+    Xs = X[trm]             # one private copy, standardised in place (same values as (X[trm] - mu) / sd)
+    mu, sd = Xs.reshape(-1, 147).mean(0), Xs.reshape(-1, 147).std(0) + 1e-9
+    Xs -= mu
+    Xs /= sd
     t0 = time.time()
-    m = R2.train((X[trm] - mu) / sd, Y[trm], w[trm], V[trm], True, dev="cpu", gate=v == "bins_gate")
+    m = R2.train(Xs, Y[trm], w[trm], V[trm], True, dev="cpu", gate=v == "bins_gate")
+    del Xs
     chk = None
     if fname != "all":      # check: LBW device rows of this fold against rt3_g2's own CV predictions (GPU fit)
         idx = np.flatnonzero(ok & (t["fold"] == int(fname[2:])) & (t["set"] == "lbw") & (t["kind"] == 1))
@@ -187,7 +191,7 @@ def _gain(pred, lab, sub, ax):
 def _fit_chunk(args):
     from tools.gaze_eval.arms import rt3_feats as F
     lm, W, H, Kfit, ray = args
-    return F.fits(lm, W, H, Kfit, ray)
+    return F.fits(lm.astype(np.float64), W, H, Kfit, ray)     # lm arrives as float32 rows; the up-cast is exact
 
 
 def frame_inputs(r, procs=8, name=None):
@@ -210,30 +214,41 @@ def feats():
         print(name, f"{time.time() - t0:.0f} s", flush=True)
 
 
+FEAT_CHUNK = 20000          # rows per F.features call: rows are independent; bounds the float64 (n, 478, 3) temporaries
+
+
 def _frame_inputs(r, procs=8):
     from tools.gaze_eval.arms import data as D
     from tools.gaze_eval.arms import rt3_feats as F
-    lm = r["lm"].astype(np.float64)
+    lm = r["lm"]            # stored float32; up-cast to float64 per chunk only (exact, same values as a whole-array up-cast)
     W, H, K = r["w"].astype(np.float64), r["h"].astype(np.float64), r["K"].astype(np.float64)
-    px = lm[:, :, :2] * np.stack([W, H], 1)[:, None]
-    ray = D.ray_from_px(0.5 * (px[:, 33] + px[:, 263]), K)
+    WH = np.stack([W, H], 1)[:, None]
+    px2 = lm[:, [33, 263], :2].astype(np.float64) * WH                  # pixel eye corners 33, 263
+    ray = D.ray_from_px(0.5 * (px2[:, 0] + px2[:, 1]), K)
     Kfit = K - np.array([0, 0, 0.5, 0.5])
     n = len(lm)
     cut = np.linspace(0, n, max(procs * 8, 1) + 1).astype(int)
     jobs = [(lm[a:b], W[a:b], H[a:b], Kfit[a:b], ray[a:b]) for a, b in zip(cut[:-1], cut[1:]) if b > a]
     with get_context("fork").Pool(procs) as pool:
         Rfit = np.concatenate(pool.map(_fit_chunk, jobs))
+    del jobs
     good = np.isfinite(Rfit).all((1, 2)) & np.isfinite(lm).all((1, 2))
     eng = np.full((n, 2, 15), np.nan)
     raw = np.full((n, 2, 58), np.nan)
     vis = np.full((n, 2), np.nan)
     Hr = np.full((n, 3, 3), np.nan)
-    e, rw, v, g = F.features(lm[good], W[good], H[good], K[good], ray[good], Rfit[good])
-    eng[good], raw[good], vis[good], Hr[good] = e, rw, v, g["Hr"]
-    size = np.log(np.linalg.norm(px[:, 33] - px[:, 263], axis=-1))
+    gi = np.flatnonzero(good)
+    for a in range(0, len(gi), FEAT_CHUNK):
+        i = gi[a:a + FEAT_CHUNK]
+        e, rw, v, g = F.features(lm[i].astype(np.float64), W[i], H[i], K[i], ray[i], Rfit[i])
+        eng[i], raw[i], vis[i], Hr[i] = e, rw, v, g["Hr"]
+        del e, rw, v, g
+    size = np.log(np.linalg.norm(px2[:, 0] - px2[:, 1], axis=-1))
     Xe = np.concatenate([eng, raw], 2)
+    del eng, raw
     X = np.concatenate([Xe, Xe, np.repeat(size[:, None, None], 2, 1)], 2)
-    Fv, iod = D.face_coords(px)
+    del Xe
+    Fv, iod = D.face_coords(lm[:, D.TOK, :2].astype(np.float64) * WH)   # the 98 token pixels (face_coords takes 478 or 98)
     Hv = D.head_ray_from_matrix(r["matrix"].astype(np.float64)).reshape(-1, 9)
     return dict(X=X, V=vis, Hr=Hr, ray=ray, Fv=Fv, Hv=Hv, iod=iod)
 
