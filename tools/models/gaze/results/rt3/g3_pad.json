@@ -1,0 +1,32 @@
+{
+ "label": "host float (FaceLandmarker IMAGE mode, the float cache's task file); rows: 20 per train_pool subject",
+ "rows": 2000,
+ "subjects": 100,
+ "pad_px": 448,
+ "found": {
+  "raw": {
+   "share": 0.357,
+   "subject_mean": 0.35700000000000004
+  },
+  "pad_grey": {
+   "share": 0.7235,
+   "subject_mean": 0.7234999999999999,
+   "raw_vs_pad_mean_dist_iod_median": 0.055426979437470436
+  },
+  "pad_replicate": {
+   "share": 0.3765,
+   "subject_mean": 0.3765,
+   "raw_vs_pad_mean_dist_iod_median": 0.05610555410385132
+  },
+  "float_cache": {
+   "share": 0.743
+  }
+ },
+ "device_path_shipped": {
+  "label": "host device-path, shipped cache, every cached row of the validation subjects",
+  "subjects": 20,
+  "rows": 6024,
+  "face_share": 1.0,
+  "valid_gaze_share": 0.5911354581673307
+ }
+}

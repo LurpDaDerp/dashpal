@@ -163,14 +163,28 @@ def fwd(m, X, V, nb):
     return e, lp
 
 
-def train(X, Y, w, V, nb, steps=2500, batch=4096, dev="cuda"):
+class Gate(torch.nn.Module):
+    """Two per-eye nets (eye-net features, mesh features) mixed by a learned gate on the face size: out = a net_en + (1 - a) net_mesh,
+    a = sigmoid(k * size + b), size = the standardised log outer-corner distance in image px (last input)."""
+    def __init__(self, n_each, h, nb):
+        super().__init__()
+        self.n = n_each
+        self.en, self.me = EyeNet(n_each, h, nb), EyeNet(n_each, h, nb)
+        self.gate = torch.nn.Linear(1, 1)
+
+    def forward(self, x):
+        a = torch.sigmoid(self.gate(x[:, -1:]))
+        return a * self.en(x[:, :self.n]) + (1 - a) * self.me(x[:, self.n:2 * self.n])
+
+
+def train(X, Y, w, V, nb, steps=2500, batch=4096, dev="cuda", gate=False):
     torch.manual_seed(G1.SEED)
     X = torch.as_tensor(X, dtype=torch.float32, device=dev)
     Y = torch.as_tensor(Y, dtype=torch.float32, device=dev)
     V = torch.as_tensor(V, dtype=torch.float32, device=dev)
     p = torch.as_tensor(w / w.sum(), dtype=torch.float32, device=dev)
     ctr = torch.as_tensor(CENTERS, dtype=torch.float32, device=dev)
-    m = EyeNet(X.shape[-1], 32, len(CENTERS) if nb else 0).to(dev)
+    m = (Gate(73, 32, len(CENTERS) if nb else 0) if gate else EyeNet(X.shape[-1], 32, len(CENTERS) if nb else 0)).to(dev)
     opt = torch.optim.AdamW(m.parameters(), lr=3e-3, weight_decay=1e-4)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=3e-3, total_steps=steps, pct_start=0.05)
     g = torch.Generator(device=dev).manual_seed(G1.SEED)
@@ -373,5 +387,80 @@ def run():
               "lbwheld", round(r["lbw_held_out"]["subject_mean"], 2), flush=True)
 
 
+BOTH_OUT = D.WT / "tools/models/gaze/results/rt3/g2_both_table.json"
+BOTH_PREDS = D.WT / "build_models/gaze/rt3/preds_g2_both.npz"
+
+
+def run_both():
+    """pereye_bins with both point sets: per eye [eye-net features (73), the mesh's own features (73), log outer-corner distance in
+    image px] ('bins_both', one net), and the gated pair ('bins_gate'); float rows carry their float landmarks in both slots. Same
+    rows, folds and scoring; reference lines from preds_g2.npz."""
+    torch.set_num_threads(6)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    p = load_protocol()
+    blk_ = G1.load("eyenet")
+    mesh = G1.load("mesh")["device"]
+    t = G1.table(blk_)
+    n = len(t["label"])
+    nd = int((t["kind"] == 1).sum())
+    for s in np.unique(t["set"]):
+        assert not set(t["subject"][t["set"] == s].tolist()) & set(p["sets"][s]["subjects"]["sealed"])
+    t["eyenet_unseen"] = np.zeros(n, bool)
+    for s_ in G1.DEVSETS:
+        t["eyenet_unseen"] |= (t["set"] == s_) & np.isin(t["subject"].astype(str), p["sets"][s_]["subjects"]["validation"])
+    P = np.load(B.PREP, allow_pickle=False)
+    px_d = P["lm_dev"][:, [33, 263], :2].astype(np.float64) * [640.0, 480.0]
+    px_f = P["lm_fl"][:, [33, 263], :2].astype(np.float64) * np.stack([P["W_fl"], P["H_fl"]], 1)[:, None]
+    size = np.log(np.concatenate([np.linalg.norm(px_d[:, 0] - px_d[:, 1], axis=-1), np.linalg.norm(px_f[:, 0] - px_f[:, 1], axis=-1)]))
+    Xe = np.concatenate([t["eng_fit"], t["raw_fit"]], 2).astype(np.float64)
+    Xme = Xe.copy()
+    Xme[:nd] = np.concatenate([mesh["eng_fit"], mesh["raw_fit"]], 2)
+    Xb = np.concatenate([Xe, Xme, np.repeat(size[:, None, None], 2, 1)], 2)        # (n, 2, 147)
+    Vv = t["vis_fit"].astype(np.float64)
+    ray, Hr = t["ray_used"], t["Hr_fit"]
+    Y = np.einsum("nji,nj->ni", Hr, np.einsum("nij,nj->ni", ray_rotation(ray), t["label"]))
+    ok = np.isfinite(Xb).all((1, 2)) & np.isfinite(Vv).all(1) & np.isfinite(Y).all(1)
+    fl = folds(t)
+    fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
+    lines = ("bins_both", "bins_gate")
+    preds = {f"pereye_{v}": {k: np.full((n, 3), np.nan) for k in ("cv", "loco", "lodo", "lbw_held_out")} for v in lines}
+    gates = {}
+    for fname, (tr, te) in fl.items():
+        kd = "cv" if fname.startswith("cv") else "lbw_held_out" if fname == "lodo_lbw" else fname.split("_")[0]
+        trm = tr & ok
+        w = G1.weights(t, trm)
+        mu, sd = Xb[trm].reshape(-1, 147).mean(0), Xb[trm].reshape(-1, 147).std(0) + 1e-9
+        idx = np.flatnonzero(te & ok)
+        for v in lines:
+            m = train((Xb[trm] - mu) / sd, Y[trm], w[trm], Vv[trm], True, dev=dev, gate=v == "bins_gate")
+            e = predict(m, (Xb[idx] - mu) / sd, Vv[idx], True, dev=dev)
+            preds[f"pereye_{v}"][kd][idx] = G1.to_cam(e, Hr[idx], ray[idx])
+            if v == "bins_gate":
+                k_, b_ = float(m.gate.weight.item()), float(m.gate.bias.item())
+                gates[fname] = dict(k=k_, b=b_, size_mu=float(mu[-1]), size_sd=float(sd[-1]),
+                                    eyenet_share_at_px={str(q): float(1 / (1 + np.exp(-(k_ * (np.log(q) - mu[-1]) / sd[-1] + b_))))
+                                                        for q in (30, 45, 60, 90, 120)})
+        print(fname, "done", flush=True)
+    g2 = np.load(PREDS, allow_pickle=False)
+    for a in ("pereye_bins", "pereye_base", "V9", "shipped"):
+        preds[a] = {k: g2[f"{a}__{k}"].astype(np.float64) for k in ("cv", "loco", "lodo", "lbw_held_out")}
+    base = np.load(D.WT / "build_models/gaze/rt3/preds_g1.npz", allow_pickle=False)
+    preds["pereye_mesh_g1"] = {k: base[f"pereye__{k}"].astype(np.float64) for k in ("cv", "loco", "lodo", "lbw_held_out")}
+    cm = g2["common"].copy()
+    for a, Pp in preds.items():
+        cm &= np.isfinite(Pp["cv"]).all(1)
+    res = dict(what=run_both.__doc__.split("\n")[0], doc=run_both.__doc__, labels=dict(device="host device-path", float="host float"),
+               rows=dict(common=int(cm.sum())), gates=gates,
+               params=dict(bins_both=147 * 32 + 32 + 32 * 32 + 32 + 32 * (3 + len(CENTERS)) + 3 + len(CENTERS),
+                           bins_gate=2 * (73 * 32 + 32 + 32 * 32 + 32 + 32 * (3 + len(CENTERS)) + 3 + len(CENTERS)) + 2),
+               table=G1.report(preds, t, cm))
+    BOTH_OUT.write_text(json.dumps(res, indent=1, default=float) + "\n")
+    np.savez(BOTH_PREDS, **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, common=cm)
+    for a, r in res["table"].items():
+        print(a, {s: round(r["cv"][s]["subject_mean"], 2) for s in ("lbw", "mpiifacegaze", "sjtugaze", "columbia")},
+              "loco", round(r["loco_aggregate"], 2), round(r["loco_pooled_pitch"]["pitch_gain"], 2), "lodo", round(r["lodo_aggregate"], 2),
+              "lbwheld", round(r["lbw_held_out"]["subject_mean"], 2), flush=True)
+
+
 if __name__ == "__main__":
-    {"response": response, "prep": prep, "run": run}[sys.argv[1]]()
+    {"response": response, "prep": prep, "run": run, "both": run_both}[sys.argv[1]]()

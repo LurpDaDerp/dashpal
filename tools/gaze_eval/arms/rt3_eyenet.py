@@ -64,8 +64,8 @@ def edge_order(pts_crop):
 
 
 def work(job):
-    s, sub = job
-    c = np.load(DC.path(s, sub), allow_pickle=False)
+    s, sub = job[:2]
+    c = np.load(job[2] if len(job) > 2 else DC.path(s, sub), allow_pickle=False)     # optional third item: another cache file
     idx = valid_rows(c)
     a = A.load(s, [sub])
     pos = {int(r): j for j, r in enumerate(a["row_index"])}
