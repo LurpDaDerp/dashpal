@@ -1,0 +1,352 @@
+{
+ "what": "G1.0 fix (d) of ADDENDUM_3B 1.1: a small learned correction of the head rotation, trained and judged on head truth only.",
+ "doc": "G1.0 fix (d) of ADDENDUM_3B 1.1: a small learned correction of the head rotation, trained and judged on head truth only.\n\nRows (non-sealed only, as g10_head.py): SJTUgaze device rows (host device-path: every valid row of the 10 train_pool\nsubjects' amendment-6 caches) and BIWI float rows (host float: every detected open / tune / train row). No gaze label is read.\nBase head: the device mesh fit with the real lens on the rigid points (g10_head 'device_meshfit' / 'meshfit_float'), and for\nreference MediaPipe's matrix (device_matrix / mp_native). All angles are of the head forward axis in the RAY frame\n(Rn(ray) R_cam (0, 0, -1)), so the camera position does not enter.\nCorrection: ridge from x = [base yaw, base pitch, the 36 non-eye tokens (face contour, nose, chin; gdref TOKEN_SIDE -1) in the\nnormalised virtual camera of the face ray (token pixel rays rotated by Rn(ray), projected), centred on the outer-corner midpoint\nand divided by the outer-corner distance, 72 numbers] to the truth-minus-base yaw and pitch; inputs standardised on the training\nrows, lambda by 3-group subject-grouped inner CV (grid 1e-4 .. 1e2 times the mean diagonal), design choice.\nJudged: SJTUgaze leave-one-camera-out (train on the other three cameras of SJTUgaze plus BIWI; score the held-out camera),\nBIWI held out (train on SJTUgaze only), each also with the subjects split so a scored subject is never in training (SJTUgaze:\nLOCO folds also hold out half the subjects by sorted id parity). Reported: yaw / pitch gain, r, bias, MAE, offset-removed MAE.\nWrites tools/models/gaze/results/rt3/g10_fix.json.\n",
+ "conventions": {
+  "sjtugaze": {
+   "sign_diag": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean_trace": 2.8804453153304728,
+   "rows": 17461
+  },
+  "biwi": {
+   "sign_diag": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "mean_trace": 2.6353036791570728,
+   "rows": 11316
+  }
+ },
+ "labels": {
+  "sjtugaze": "host device-path",
+  "biwi": "host float"
+ },
+ "folds": {
+  "loco GP1 (top)": {
+   "lambdas": [
+    0.1,
+    0.1
+   ],
+   "corrected": {
+    "rows": 4369,
+    "yaw": {
+     "gain": 0.8312827061420335,
+     "r": 0.946960805708946,
+     "bias": 0.2060000096536284,
+     "mae": 1.3050323165279132,
+     "mae_subject_offset_removed": 1.000541652678115
+    },
+    "pitch": {
+     "gain": 0.8121099205091251,
+     "r": 0.8904785142394624,
+     "bias": -0.5247625673738826,
+     "mae": 1.7032107815619322,
+     "mae_subject_offset_removed": 1.2775415011381732
+    }
+   },
+   "meshfit": {
+    "rows": 4369,
+    "yaw": {
+     "gain": 0.7833322901444759,
+     "r": 0.9443815103781953,
+     "bias": 0.3639962885803237,
+     "mae": 1.394236930885343,
+     "mae_subject_offset_removed": 1.0337595235604384
+    },
+    "pitch": {
+     "gain": 0.6198417960999069,
+     "r": 0.8563682446117132,
+     "bias": 4.047478509458343,
+     "mae": 4.247039464111302,
+     "mae_subject_offset_removed": 1.2343462403464276
+    }
+   },
+   "mediapipe_matrix": {
+    "rows": 4369,
+    "yaw": {
+     "gain": 0.7953393783627096,
+     "r": 0.9384490582858817,
+     "bias": 0.5353462769670913,
+     "mae": 1.4728762068433203,
+     "mae_subject_offset_removed": 1.002527629980693
+    },
+    "pitch": {
+     "gain": 0.7558577363347686,
+     "r": 0.8056672741245169,
+     "bias": -3.9946368064779336,
+     "mae": 4.069172473247482,
+     "mae_subject_offset_removed": 1.127035814839378
+    }
+   }
+  },
+  "loco GP2 (left)": {
+   "lambdas": [
+    0.1,
+    0.1
+   ],
+   "corrected": {
+    "rows": 4367,
+    "yaw": {
+     "gain": 1.1234678054685756,
+     "r": 0.8938878833545223,
+     "bias": 1.1071968111478478,
+     "mae": 2.07901978284993,
+     "mae_subject_offset_removed": 1.2170382079304578
+    },
+    "pitch": {
+     "gain": 0.7812923354562065,
+     "r": 0.9116789626930336,
+     "bias": 0.6344202426336146,
+     "mae": 1.8261964075787127,
+     "mae_subject_offset_removed": 1.20452740231027
+    }
+   },
+   "meshfit": {
+    "rows": 4367,
+    "yaw": {
+     "gain": 1.0637435140945233,
+     "r": 0.8916331528522967,
+     "bias": 1.8408442438120682,
+     "mae": 2.35456293105523,
+     "mae_subject_offset_removed": 1.1081915766132138
+    },
+    "pitch": {
+     "gain": 0.6317739960511282,
+     "r": 0.8723441613226717,
+     "bias": 3.35306696432289,
+     "mae": 3.5587058713964526,
+     "mae_subject_offset_removed": 1.1223285690476144
+    }
+   },
+   "mediapipe_matrix": {
+    "rows": 4367,
+    "yaw": {
+     "gain": 1.7697918211069612,
+     "r": 0.7565155115346567,
+     "bias": 8.684362075202243,
+     "mae": 9.96051740640298,
+     "mae_subject_offset_removed": 1.283385905291315
+    },
+    "pitch": {
+     "gain": 0.9012320480013972,
+     "r": 0.9077909619009485,
+     "bias": -2.8141918423511876,
+     "mae": 3.02009343154328,
+     "mae_subject_offset_removed": 1.1854444438757596
+    }
+   }
+  },
+  "loco GP3 (right)": {
+   "lambdas": [
+    0.01,
+    0.1
+   ],
+   "corrected": {
+    "rows": 4331,
+    "yaw": {
+     "gain": 0.9617907782425182,
+     "r": 0.9206070976221922,
+     "bias": -1.7816345461670027,
+     "mae": 2.1584498699185097,
+     "mae_subject_offset_removed": 1.1388455831022077
+    },
+    "pitch": {
+     "gain": 0.6676681472178116,
+     "r": 0.8954830740559268,
+     "bias": -0.4560226329532914,
+     "mae": 2.4700893325035413,
+     "mae_subject_offset_removed": 1.413063789423784
+    }
+   },
+   "meshfit": {
+    "rows": 4331,
+    "yaw": {
+     "gain": 0.8921281503178138,
+     "r": 0.9217229491284896,
+     "bias": -2.1836391842938823,
+     "mae": 2.3985316548288487,
+     "mae_subject_offset_removed": 1.1364287340956523
+    },
+    "pitch": {
+     "gain": 0.5711108795959793,
+     "r": 0.9004462369141746,
+     "bias": 1.7463607371112282,
+     "mae": 3.0100430357221533,
+     "mae_subject_offset_removed": 1.3889513604029713
+    }
+   },
+   "mediapipe_matrix": {
+    "rows": 4331,
+    "yaw": {
+     "gain": 1.0829015263418056,
+     "r": 0.6475920728328114,
+     "bias": -5.298457409981304,
+     "mae": 6.904139275301155,
+     "mae_subject_offset_removed": 1.1504771804021372
+    },
+    "pitch": {
+     "gain": 0.697129771611859,
+     "r": 0.803472968504898,
+     "bias": -1.938987884551304,
+     "mae": 3.1586529239514753,
+     "mae_subject_offset_removed": 1.35033853273365
+    }
+   }
+  },
+  "loco GP4 (bottom)": {
+   "lambdas": [
+    0.01,
+    0.1
+   ],
+   "corrected": {
+    "rows": 4394,
+    "yaw": {
+     "gain": 1.0307232975317568,
+     "r": 0.9539275460244884,
+     "bias": 0.07589376852852774,
+     "mae": 1.1608069258381826,
+     "mae_subject_offset_removed": 0.8415452297408619
+    },
+    "pitch": {
+     "gain": 0.9845352565090613,
+     "r": 0.9008369808044089,
+     "bias": 1.7933975716034463,
+     "mae": 2.4271365128157654,
+     "mae_subject_offset_removed": 1.2377796415719378
+    }
+   },
+   "meshfit": {
+    "rows": 4394,
+    "yaw": {
+     "gain": 0.9243120734278484,
+     "r": 0.9507270165956869,
+     "bias": 0.15410298006266016,
+     "mae": 1.1089695101295287,
+     "mae_subject_offset_removed": 0.8400090292453644
+    },
+    "pitch": {
+     "gain": 0.8054946112459834,
+     "r": 0.8960151304837303,
+     "bias": 2.687914115374635,
+     "mae": 2.863740018178371,
+     "mae_subject_offset_removed": 1.074015870027301
+    }
+   },
+   "mediapipe_matrix": {
+    "rows": 4394,
+    "yaw": {
+     "gain": 1.003849821534301,
+     "r": 0.905694837620942,
+     "bias": 2.6357110366052012,
+     "mae": 2.820621595069465,
+     "mae_subject_offset_removed": 0.8631473725644535
+    },
+    "pitch": {
+     "gain": 1.2102661608965803,
+     "r": 0.5763130404269068,
+     "bias": -0.43931239806013944,
+     "mae": 8.105815583269074,
+     "mae_subject_offset_removed": 1.229302932697946
+    }
+   }
+  },
+  "biwi held out (trained on SJTUgaze)": {
+   "lambdas": [
+    10.0
+   ],
+   "corrected": {
+    "rows": 11316,
+    "yaw": {
+     "gain": 1.0206568302134043,
+     "r": 0.9849349165068169,
+     "bias": 0.4003894379845334,
+     "mae": 3.0892530115420938,
+     "mae_subject_offset_removed": 2.96112015330376
+    },
+    "pitch": {
+     "gain": 0.7800311927480044,
+     "r": 0.9326915291188983,
+     "bias": -1.9783293174480983,
+     "mae": 4.590756014338011,
+     "mae_subject_offset_removed": 3.932105216886547
+    }
+   },
+   "meshfit": {
+    "rows": 11316,
+    "yaw": {
+     "gain": 0.9381078927578338,
+     "r": 0.9894722718368816,
+     "bias": 0.3459643943131899,
+     "mae": 3.05438957916337,
+     "mae_subject_offset_removed": 2.8805256785630635
+    },
+    "pitch": {
+     "gain": 0.7140568059230471,
+     "r": 0.943210621487533,
+     "bias": -0.10311124384779723,
+     "mae": 4.652911866774219,
+     "mae_subject_offset_removed": 4.2664215605300955
+    }
+   },
+   "mediapipe_matrix": {
+    "rows": 11316,
+    "yaw": {
+     "gain": 0.9297854563970454,
+     "r": 0.987878504488331,
+     "bias": 3.2568947153244423,
+     "mae": 4.295859537856338,
+     "mae_subject_offset_removed": 2.7327307415655286
+    },
+    "pitch": {
+     "gain": 0.8350937702218919,
+     "r": 0.9533187233662214,
+     "bias": -4.016812098897179,
+     "mae": 4.990074018963346,
+     "mae_subject_offset_removed": 2.9867800099830264
+    }
+   }
+  }
+ },
+ "sjtugaze_loco_mean_over_cameras": {
+  "corrected": {
+   "yaw_gain": 0.9868161468462211,
+   "yaw_r": 0.9288458331775372,
+   "yaw_bias": -0.0981359892092497,
+   "yaw_mae": 1.6758272237836338,
+   "yaw_mae_subject_offset_removed": 1.0494926683629107,
+   "pitch_gain": 0.8114014149230511,
+   "pitch_r": 0.8996193829482079,
+   "pitch_bias": 0.36175815347747176,
+   "pitch_mae": 2.106658258614988,
+   "pitch_mae_subject_offset_removed": 1.2832280836110412
+  },
+  "meshfit": {
+   "yaw_gain": 0.9158790069961653,
+   "yaw_r": 0.927116157238667,
+   "yaw_bias": 0.04382608204029244,
+   "yaw_mae": 1.8140752567247376,
+   "yaw_mae_subject_offset_removed": 1.0295972158786673,
+   "pitch_gain": 0.6570553207482495,
+   "pitch_r": 0.8812934433330725,
+   "pitch_bias": 2.958705081566774,
+   "pitch_mae": 3.41988209735207,
+   "pitch_mae_subject_offset_removed": 1.2049105099560786
+  },
+  "mediapipe_matrix": {
+   "yaw_gain": 1.1629706368364443,
+   "yaw_r": 0.8120628700685729,
+   "yaw_bias": 1.639240494698308,
+   "yaw_mae": 5.2895386209042305,
+   "yaw_mae_subject_offset_removed": 1.0748845220596497,
+   "pitch_gain": 0.8911214292111513,
+   "pitch_r": 0.7733110612393177,
+   "pitch_bias": -2.296782232860141,
+   "pitch_mae": 4.588433603002828,
+   "pitch_mae_subject_offset_removed": 1.2230304310366833
+  }
+ }
+}
