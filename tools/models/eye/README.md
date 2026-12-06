@@ -74,3 +74,87 @@ Build notes:
 - The SDK copy has no `.git` folder, so build.sh compares a file listing. It then reports that the image tool's own files
   in the copy got new timestamps, and exits 1 after the image is written. Sizes do not change.
 - The parts go at 0x600000-0x79FFFF (`flash_plan_eye.json`, 64 KiB aligned). Nothing is written below 0x600000.
+
+## Board sizing (on-device, from dashpal-impl's probe run, build_orch/hw/grove_l0eye.log)
+
+Per eye, int8, median of 20 runs:
+
+| candidate | weights in SRAM | weights in flash |
+|---|---:|---:|
+| E64s | 1.00 ms | 2.32 ms |
+| E64m | 2.98 ms | 6.37 ms |
+| E64l | 6.65 ms | 13.0 ms |
+
+The board runs about 2.6 times the Vela estimate on these small graphs. int8 with a 16-bit head costs the same as all-int8.
+
+## First distillation (E64m, E64s; 60 epochs each)
+
+Data (`build_data.py`):
+
+- Training: 68,480 crops from the train_fit subjects of MPIIFaceGaze (8), Columbia (54), LBW (14) and SJTUgaze (8). That is
+  8,560 rows, 2 eyes each, 4 jittered crops per eye.
+- Validation: the validation subjects of the same sets, from the shipped device-path cache: 1,308 rows, 2,616 eyes.
+- Labels: the float FaceLandmarker on the dataset image.
+- Validation face sizes (median outer-corner IOD at protocol scale): Columbia 27.6 px, SJTUgaze 38.5 px, LBW 91.3 px,
+  MPIIFaceGaze 122.3 px.
+
+All errors are in true eye widths against the labels, on host LiteRT. "Placed by" says where the crop centre comes from:
+
+- shipped 256: the shipped model's device-path landmarks;
+- R192 jitter: the label corners plus the jitter model;
+- labels: the label corners, no jitter.
+
+| model | placed by | iris centre median / p95 | iris edge | upper lid | lower lid | corners |
+|---|---|---|---|---|---|---|
+| **shipped 256, device path (to beat)** | - | **0.0436** / 0.140 | 0.0452 / 0.139 | 0.0405 / 0.132 | 0.0426 / 0.135 | 0.0446 / 0.145 |
+| E64m float | shipped 256 | 0.0331 / 0.110 | 0.0354 / 0.113 | 0.0359 / 0.109 | 0.0350 / 0.104 | 0.0402 / 0.116 |
+| E64m a16w8 | shipped 256 | **0.0334** / 0.110 | 0.0356 / 0.112 | 0.0360 / 0.109 | 0.0350 / 0.105 | 0.0404 / 0.116 |
+| E64m a16w8 | R192 jitter | 0.0365 / 0.111 | 0.0384 / 0.113 | 0.0373 / 0.110 | 0.0366 / 0.106 | 0.0417 / 0.117 |
+| E64m a16w8 | labels | 0.0322 / 0.102 | 0.0347 / 0.103 | 0.0338 / 0.097 | 0.0330 / 0.090 | 0.0372 / 0.098 |
+| E64m int8 + 16-bit head, min/max | shipped 256 | 0.0518 / 0.134 | 0.0596 / 0.145 | 0.0668 / 0.153 | 0.0584 / 0.147 | 0.0767 / 0.173 |
+| E64m int8 + 16-bit head, pctl 99.99 | shipped 256 | 0.0479 / 0.127 | 0.0515 / 0.131 | 0.0500 / 0.130 | 0.0477 / 0.122 | 0.0552 / 0.141 |
+| E64s float | shipped 256 | 0.0376 / 0.118 | 0.0392 / 0.121 | 0.0383 / 0.114 | 0.0388 / 0.110 | 0.0423 / 0.117 |
+| E64s a16w8 | shipped 256 | 0.0380 / 0.116 | 0.0393 / 0.122 | 0.0387 / 0.115 | 0.0391 / 0.109 | 0.0426 / 0.117 |
+| E64s a16w8 | R192 jitter | 0.0411 / 0.119 | 0.0428 / 0.124 | 0.0417 / 0.119 | 0.0428 / 0.113 | 0.0461 / 0.123 |
+| E64s int8 + 16-bit head, pctl 99.99 | shipped 256 | 0.0399 / 0.120 | 0.0428 / 0.126 | 0.0405 / 0.118 | 0.0415 / 0.114 | 0.0443 / 0.120 |
+
+Iris-centre median per set (shipped 256 against E64m a16w8 placed by shipped 256):
+
+| set | shipped 256 | E64m a16w8 |
+|---|---:|---:|
+| Columbia | 0.070 | 0.029 |
+| SJTUgaze | 0.078 | 0.047 |
+| LBW | 0.040 | 0.036 |
+| MPIIFaceGaze | 0.023 | 0.026 |
+
+- The student gains most on small faces. It is slightly worse on the large MPIIFaceGaze faces, which are above the
+  product's IOD range.
+- a16w8 loses almost nothing against float. Post-training int8 activations lose 0.015-0.025 eye widths on E64m and about
+  0.002 on E64s.
+- Open/closed agreement with the labels (EAR < 0.2; 303 of 2,616 label eyes are below 0.2, mostly narrow or downward eyes,
+  not real closures):
+
+  | model | agreement | eyes predicted closed |
+  |---|---:|---:|
+  | shipped 256 | 0.932 | 466 |
+  | E64m a16w8 | 0.932 | 408 |
+  | E64s a16w8 | 0.933 | 409 |
+
+- Vela, weights in SRAM:
+
+  | model | time | arena |
+  |---|---:|---:|
+  | E64m a16w8 | 1.62 ms | 196,608 B |
+  | E64m int8 | 1.18 ms | 98,304 B |
+  | E64s a16w8 | 0.76 ms | 98,304 B |
+  | E64s int8 | 0.54 ms | 49,152 B |
+
+  Board estimate for E64m a16w8: about 4.2 ms per eye (the on-device int8 time scaled by the Vela ratio).
+- Second probe for the trained models: `build_models/eye/probe2/flash_plan_eye.json` (0x600000-0x6BFFFF) and image
+  `output_l0eye2`, built as above with `DPV_OUT_TAG=_l0eye2`.
+
+Not yet done:
+
+- R192's own device-path eye positions. The jitter model stands in for them.
+- Gaze4HRI eye-state truth.
+- The end-to-end F4 gate.
