@@ -1,0 +1,139 @@
+{
+ "what": "Run-through 3, G3: IVGaze. Non-sealed subjects only (protocol train_pool; the device-path part uses the 20 validation subjects, the",
+ "doc": "Run-through 3, G3: IVGaze. Non-sealed subjects only (protocol train_pool; the device-path part uses the 20 validation subjects, the\nonly IVGaze subjects with a shipped device-path cache).\n\n  pad    face-found share of the float FaceLandmarker (gaze-deploy data/mp.py Detector, IMAGE mode, the float cache's task file) on\n         the 224 px crops as stored and after padding each crop to 448 x 448 (crop centred; constant grey 128, and edge-replicated),\n         20 rows per train_pool subject (evenly spaced, design choice). Host float. Also the device path's own face share (shipped\n         cache frame_ok, every cached row of the 20 validation subjects; the device render already places the crop inside a\n         640 x 480 frame). Writes tools/models/gaze/results/rt3/g3_pad.json.\n  eyes   the eye net's points on the shipped IVGaze device-path rows (rt3_eyenet.work on those caches) -> build_models/gaze/rt3/g3_iv.npz\n  run    leave-IVGaze-out (IVGaze was never in any training set): ship fits (all non-sealed training rows, no folds) of the best lines\n         (pereye_bins, pereye base on eye-net points, pereye_bins_both) scored on the IVGaze device-path rows, with the device's ray\n         replaced by the annotated ray for the camera frame (protocol ray policy 'annot': crop position unknown). Shipped on the same\n         rows the same way. Pitch convention check: pooled and within-subject pitch gain / r against the main label and against the\n         published label, yaw for contrast; rule (design choice): the convention counts as resolved only if every line's\n         within-subject pitch r against the main label is >= 0.5 with a positive gain; otherwise pitch is masked (yaw-only error\n         reported as the IVGaze headline, full angle alongside, never used to choose). Writes tools/models/gaze/results/rt3/g3_ivgaze.json.\n\n    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_g3 pad\n    .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_g3 eyes\n    flock .../gpu.lock .venv/bin/python -B -m tools.gaze_eval.arms.rt3_g3 run\n",
+ "label": "host device-path (shipped IVGaze caches, validation subjects); camera frame by the annotated ray",
+ "rows": 3561,
+ "subjects": 20,
+ "lines": {
+  "pereye_bins": {
+   "main": {
+    "pitch_gain": -0.02227937862918837,
+    "pitch_r": -0.034203159102245584,
+    "pitch_gain_within": -0.030574168907933016,
+    "pitch_r_within": -0.04892142128704225,
+    "yaw_gain": 0.51343419805299,
+    "yaw_r": 0.7788962139623731,
+    "yaw_r_within": 0.773698058758726,
+    "label_pitch_sd": 12.85265428759726,
+    "label_yaw_sd": 24.420071857931166
+   },
+   "published": {
+    "pitch_gain": -0.028335274932170012,
+    "pitch_r": -0.04735145761517567,
+    "pitch_gain_within": -0.03580671107088836,
+    "pitch_r_within": -0.062320874454382405,
+    "yaw_gain": 0.4989173106543012,
+    "yaw_r": 0.7695931672665902,
+    "yaw_r_within": 0.7636871225545302,
+    "label_pitch_sd": 13.990576196664938,
+    "label_yaw_sd": 24.830460125069184
+   },
+   "error_full_angle": 25.947194941176498,
+   "error_yaw_only_abs": 13.507140551529034,
+   "rows": 3561,
+   "no_label_baseline": {
+    "subject_mean": 18.330472275764958,
+    "pitch_gain": -0.030414131230452057,
+    "pitch_r": -0.048381188367640514
+   }
+  },
+  "pereye_base": {
+   "main": {
+    "pitch_gain": -0.03533879830687602,
+    "pitch_r": -0.046461692814356255,
+    "pitch_gain_within": -0.04787138359872907,
+    "pitch_r_within": -0.07140445519144822,
+    "yaw_gain": 0.434807494865828,
+    "yaw_r": 0.7392129201982133,
+    "yaw_r_within": 0.7385240619814117,
+    "label_pitch_sd": 12.85265428759726,
+    "label_yaw_sd": 24.420071857931166
+   },
+   "published": {
+    "pitch_gain": -0.038860245726019205,
+    "pitch_r": -0.0556149523453154,
+    "pitch_gain_within": -0.05043776350309447,
+    "pitch_r_within": -0.08183325995010998,
+    "yaw_gain": 0.4225055823987712,
+    "yaw_r": 0.7303698026039199,
+    "yaw_r_within": 0.7290998578603359,
+    "label_pitch_sd": 13.990576196664938,
+    "label_yaw_sd": 24.830460125069184
+   },
+   "error_full_angle": 24.92600539681602,
+   "error_yaw_only_abs": 13.67164687464334,
+   "rows": 3561,
+   "no_label_baseline": {
+    "subject_mean": 19.09113644324176,
+    "pitch_gain": -0.04826135644937878,
+    "pitch_r": -0.07183848730187625
+   }
+  },
+  "pereye_bins_both": {
+   "main": {
+    "pitch_gain": -0.022267283713288614,
+    "pitch_r": -0.033625482803556615,
+    "pitch_gain_within": -0.03900030891275564,
+    "pitch_r_within": -0.06218747679706594,
+    "yaw_gain": 0.4681897300513244,
+    "yaw_r": 0.7627341743274615,
+    "yaw_r_within": 0.7637601973468084,
+    "label_pitch_sd": 12.85265428759726,
+    "label_yaw_sd": 24.420071857931166
+   },
+   "published": {
+    "pitch_gain": -0.030630567333950292,
+    "pitch_r": -0.05034995677929756,
+    "pitch_gain_within": -0.044866864371553836,
+    "pitch_r_within": -0.07781893971011868,
+    "yaw_gain": 0.4542718672005094,
+    "yaw_r": 0.7524973836171324,
+    "yaw_r_within": 0.7528476320916194,
+    "label_pitch_sd": 13.990576196664938,
+    "label_yaw_sd": 24.830460125069184
+   },
+   "error_full_angle": 27.82952723787585,
+   "error_yaw_only_abs": 13.141746603474747,
+   "rows": 3561,
+   "no_label_baseline": {
+    "subject_mean": 18.467510320177464,
+    "pitch_gain": -0.03870400554874889,
+    "pitch_r": -0.06125440353037975
+   }
+  },
+  "shipped": {
+   "main": {
+    "pitch_gain": -0.0637653107238705,
+    "pitch_r": -0.0857184741782607,
+    "pitch_gain_within": -0.06885803931420897,
+    "pitch_r_within": -0.09772048543975694,
+    "yaw_gain": 0.33320007527711837,
+    "yaw_r": 0.6437568914727951,
+    "yaw_r_within": 0.6454787934446049,
+    "label_pitch_sd": 12.85265428759726,
+    "label_yaw_sd": 24.420071857931166
+   },
+   "published": {
+    "pitch_gain": -0.06774694158999872,
+    "pitch_r": -0.09913395218058438,
+    "pitch_gain_within": -0.07136984062184944,
+    "pitch_r_within": -0.11017178644378182,
+    "yaw_gain": 0.32506533030185525,
+    "yaw_r": 0.6385946601555726,
+    "yaw_r_within": 0.6403904681491746,
+    "label_pitch_sd": 13.990576196664938,
+    "label_yaw_sd": 24.830460125069184
+   },
+   "error_full_angle": 27.812638425813805,
+   "error_yaw_only_abs": 14.857272627083997,
+   "rows": 3561,
+   "no_label_baseline": {
+    "subject_mean": 20.482530581881303,
+    "pitch_gain": -0.06984299162626594,
+    "pitch_r": -0.09826492265211006
+   }
+  }
+ },
+ "pitch_convention_resolved": false,
+ "decision": "pitch masked: IVGaze headline = yaw-only error; full angle reported alongside, never used to choose; IVGaze stays out of training (a pitch-masked loss would be needed to train on it)"
+}
