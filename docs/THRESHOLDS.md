@@ -42,7 +42,7 @@ result text only, document not read). The reference list follows the table.
 | 9 | VATS | 10 s off-road within 30 s | J:139-140 / C:108-109; `dms_decision.c:319` | [EN] 1.2.2: "a driver who glances away from the forward road view for a cumulative 10 seconds within a 30 second time period" | agrees | time (sums intervals) |
 | 10 | VATS clears | total below 10 s and 2 s back on the road | J:142 / C:111 | [EN] 1.2.2 ends the event "when the driver's attention returns to the forward road view for a period long enough for the driver to fully interpret the road situation" (no number). The 2023 protocol's 2 s reset cited in the config was not fetched in this run | design choice (2 s fills EN's unnumbered "long enough") | time |
 | 11 | Mirror glances count toward VATS and the single glance | yes | J:141 | [ADDW] 3.3.1.3: "by default, any area considered in Area 2 [windscreen and windows, plus 10 deg] is excluded from Area 3". [EN] lists mirrors among the "Driving task" gaze locations | stricter than ADDW. Justified for a camera-only unit: it does not know where the windows are | - |
-| 12 | Attentive zone (gaze), true degrees each way from the learned centre | 30 deg (model: 20.76 left/right, 12.36 up, 13.62 down after gain) | J:102-117 / C:89; `dms/decision.py:117` | [ADDW] 3.3.1.3: "Area 3 is designated by any area below a plane, 30 deg downward from the driver's ocular reference point". Area 1 starts at "+55 deg (to the right) and ... -55 deg (to the left)". EN gives no angle | downward agrees with ADDW. Sideways and upward stricter (ADDW counts nothing within +-55 deg, or on the glazing, as Area 3). See "Downward glances" for the gain | - |
+| 12 | Attentive zone (gaze), true degrees each way from the learned centre | 30 deg (model: 20.76 left, 16.0 right, 12.36 up, 8.0 down after gain) | J:102-117 / C:89; `dms/decision.py:117` | [ADDW] 3.3.1.3: "Area 3 is designated by any area below a plane, 30 deg downward from the driver's ocular reference point". Area 1 starts at "+55 deg (to the right) and ... -55 deg (to the left)". EN gives no angle | downward agrees with ADDW. Sideways and upward stricter (ADDW counts nothing within +-55 deg, or on the glazing, as Area 3). See "Downward glances" for the gain | - |
 | 13 | Gaze-model gain and noise floor | gain 0.692 / 0.5333 / 0.412 / 0.2667 (right and down set on the real-feed device-path replay of E1, M7.26); floor 3 x 2.326 / 1.62 deg | J:108-118 | measured (gaze-deploy, float model); no published source applies | design choice / measured; host-float gains on downward sets differ (see "Downward glances") | - |
 | 14 | Head zone | 30 deg each way | J:119 / C:93 | design choice (gaze-deploy refit). No standard rules on head angle; ADDW speaks only of "the gaze of the driver" | design choice | - |
 | 15 | Zone hysteresis | 10 % | J:125 / C:94 | design choice (gaze-deploy) | design choice | - |
@@ -172,7 +172,7 @@ within the longest frame gap at 12 fps with every fifth frame dropped. The rule 
 was dropped by product decision (the product leaves 15 fps); the tests that pinned 15 fps timing are pinned at 12 fps.
 Replay check: on the LBW tune drives (15 Hz index) every event is unchanged; on the 100-Driver clips (7.5 Hz, 2-30 s
 prefixes) the changes are listed in "Downward glances", before/after table.
-Note: these LBW counts were measured with no-data rows on two of every three ticks of the 15 Hz index; the boards send data on every frame. The boards' figures at their real feed are in "Today's boards at their real feed" below.
+Note: these LBW counts were measured with no-data rows on two of every three ticks of the 15 Hz index; the boards send data on every frame. The boards' figures at their real feed are in "The boards at their real feed (F4 + E1, flashed 2026-12-06)" below.
 
 Left as they are:
 - F1 (gaze median of 3 frames): the glance onset reaches the decision layer one frame late (125 ms at 8 fps, inside the
@@ -198,9 +198,9 @@ Rules that act on a downward pitch, in the units the engine compares:
 | Gaze right boundary | 16.0 deg right of the learned centre = 30 true deg (`decision.true_deg[1]`) x right gain 0.5333 (`decision.gain[1]`, chosen by a rule fixed before the numbers on the real-feed device-path replay of the E1 head: the most label glances of 3 s or more warned with no more pooled normal-driving false warnings than today's board; the E1 head reads right-side yaw at about 0.66 of label yaw, the old head about 0.75); left stays 20.76 deg (gain 0.692) | gaze-model output degrees, with the measured gain applied | `dms/decision.py` `gaze_bounds()`; C `dms_decision.c` |
 | Gaze down boundary | 8.0 deg below the learned centre = 30 true deg (`decision.true_deg[3]`) x down gain 0.2667 (`decision.gain[3]`, chosen on the G5 device-path replay of V9_R192: the most Look_Down clips within the LBW and Drive_Safe false-warning budget); floor 3 x 1.62 deg on-road noise = 4.86 deg | gaze-model output degrees, with the measured gain applied | `dms/decision.py` `gaze_bounds()`, config lines 102-117; C `dms_decision.c` |
 | Head down boundary | 30 deg below the resting head direction (`decision.head_deg[3]`) | head-pose degrees (WE2 head rotation); no gain measured | config line 119 |
-| Hysteresis | back on road inside 90 % of the boundary (12.26 model deg gaze, 27 deg head) | | `decision.hyst_frac` |
-| Look-down closure | eyes close (relative closure >= 0.45) while the last readable gaze, at most 2 s old (`drowsy.look_down_max_age_s`), was below -13.62 model deg: the closure counts as an off-road glance, zone "down" | model degrees | `dms/engine.py:322-339` |
-| Unreadable-eye downward fallback | a face frame with no readable eye and no closure episode open, while the last readable gaze, at most 2 s old, was below -13.62 model deg, starts a run that counts as off-road, zone "down", until a readable gaze returns or the face is lost; a closure that begins inside the run is a look-down closure | model degrees | `drowsy.look_down_unreadable`, `dms/engine.py` step 2-3 |
+| Hysteresis | back on road inside 90 % of the boundary (gaze 18.68 left / 14.4 right / 11.12 up / 7.2 down model deg; 27 deg head) | | `decision.hyst_frac` |
+| Look-down closure | eyes close (relative closure >= 0.45) while the last readable gaze, at most 2 s old (`drowsy.look_down_max_age_s`), was below the gaze down boundary (-8.0 model deg; `drowsy.look_down_deg` null = the down boundary): the closure counts as an off-road glance, zone "down" | model degrees | `dms/engine.py:322-339` |
+| Unreadable-eye downward fallback | a face frame with no readable eye and no closure episode open, while the last readable gaze, at most 2 s old, was below the gaze down boundary (-8.0 model deg), starts a run that counts as off-road, zone "down", until a readable gaze returns or the face is lost; a closure that begins inside the run is a look-down closure | model degrees | `drowsy.look_down_unreadable`, `dms/engine.py` step 2-3 |
 | Closure after an off-road gaze | a closure that begins within 2 s of a readable off-road gaze keeps that gaze's deviation until the eyes reopen | | `decision.closure_holds_offroad`, `dms/engine.py:331-342` |
 | Suspension of MICROSLEEP and SLEEP | the look-down closure above, or head pitched down more than 30 head deg at the episode's onset (`drowsy.head_down_onset_only`) | | `dms/engine.py:324`, `dms/drowsy.py` |
 | Eyes-closed UNRESPONSIVE (6 s) | never suspended | | `drowsy.unresponsive_suspended` false |
@@ -255,16 +255,36 @@ samplers; "rate fixes only" turns off the fallback (both runs include the half-w
 Note: the LBW counts in this table were measured with no-data rows on two of every three ticks of the 15 Hz index; the
 boards send data on every frame, so they are understated. The boards' figures follow.
 
-### Today's boards at their real feed
+### The boards at their real feed (F4 + E1, flashed 2026-12-06)
 
-What the boards on the car do now (production C: 256 front end, the shipped gaze pair, about 5 fps; engine at
+The boards run the F4 front end (192 px face mesh + E64m eye model) with the E1 gaze (unit mean of the V9_R192 ridge
+head and the bins_gate eye head) at 13.6 fps with a face, eye openness FMEAN (the mean of the mesh and merged EARs),
+closure 0.45 / 0.36, boundaries left / right / up / down 20.76 / 16.0 / 12.36 / 8.0 model degrees, `look_down_deg` null
+(the look-down cue follows the down boundary). Host device-path, Python engine, product configuration, speed unknown.
+
+| Measure | F4 + E1 | Source |
+|---|---|---|
+| Sealed LBW (28 drives, 10 drivers, 2.48 h; 73.5 ms tick, hold short): label glances warned >= 2 / 3 / 3.5 / 5 s | 17 of 58 / 10 of 22 / 6 of 7 / 0 of 0 | REPORTS M7.27, PROTOCOL 17.7 |
+| Sealed LBW: warnings with no real glance | 2 = 0.81 per hour (95 % 0.10-2.91) | same |
+| Sealed LBW: closure alerts | 0 | same |
+| Sleep clips with a closure alert, engine armed on the driver's own normal driving first (164 clips, tune) | 62.2 %; day 81.6 %, night 40.3 % | armed Sleep test, FMEAN 0.45 |
+| Closure alerts on awake drivers, engine armed (685 clips) | 92.4 per clip-hour | same |
+| Closure alerts on normal driving (4.87 h, tune) | 0 | same; M7.29 |
+
+Reading. These figures are a report on the shipped configuration; none of them chose it. The night sleep catch is
+lower than C's (40.3 % against 59.7 %): the eye model's lid points read a closing eye less deeply at night. Yawns are
+not detected with the 192 px mesh.
+
+### The previous production configuration (C) at its real feed
+
+What production C did (256 front end, the shipped gaze pair, about 5 fps; engine at 256 front end, the shipped gaze pair, about 5 fps; engine at
 left / right / up / down 20.76 / 20.76 / 12.36 / 13.62 model degrees), replayed full channel at the board's own frame
 period (196 ms tick, the newest real frame held at most 250 ms on LBW and 167 ms on 100-Driver; longer gaps are gaps).
 Host device-path: the host twin of the production image (`git archive e960939`, DPV_FAST_CROP=1), Python engine,
 product configuration, speed unknown; tune data only (G5, commits 0cdd424, 24e73c7, 34fe3bf; `tools/models/gaze/
 results/rt3/g5_feedrule.json`, `g5_sleeparm.json`).
 
-| Measure | Today's boards |
+| Measure | Production C |
 |---|---|
 | Distraction warnings with no real glance, normal driving (LBW 4.38 h + 100-Driver Drive_Safe 0.49 h = 4.87 h) | 18 (LBW 1, Drive_Safe 17) = 3.69 per hour (95 % 2.19-5.84) |
 | Label glances (gaze 20 deg or more off the drive's centre) warned, by length >= 2 / 3 / 3.5 / 5 s (LBW) | 20 of 98 / 16 of 36 / 13 of 22 / 6 of 6 |
