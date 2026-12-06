@@ -93,6 +93,12 @@ def _init(variant):
     wire(m["gaze_a"], WL.NET_GAZE_A)
     wire(m["gaze_b"], WL.NET_GAZE_B)
     assert s.check_nets() == 0 and s.gaze_init() == 1
+    if "f4" in variant:          # F4 two-stage landmark stage ('x lm 192'): R192 parts a, b, h (nets 4-6) and the eye net (7)
+        f4 = variant["f4"]
+        for key, nid in (("a", 4), ("b", 5), ("h", 6), ("eye", 7)):
+            wire(f4[key], nid)
+        assert s.lib.dpvh_lm_mode(192) == 0
+        s.lib.dpvh_release_early(int(f4.get("fs", 1)))
     s.lib.dpvh_acq_enable(int(variant.get("acq", 1)))
     s.lib.dpvh_gaze_rate(WL.GZ_RATE_EVERY, 0)
     s.lib.dpvh_orient_flags(0, 0)
