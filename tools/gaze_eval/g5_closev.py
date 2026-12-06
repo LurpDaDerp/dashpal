@@ -36,7 +36,10 @@ LINES = {"C": ("C", 0.196, None, False, None, 13.62),
          "FM45": ("FM", 0.0735, None, True, 16.0, 8.0),
          "FM50": ("FM", 0.0735, (0.50, 0.40), True, 16.0, 8.0),
          "merged36": ("F", 0.0735, (0.36, 0.29), True, 16.0, 8.0),
-         "FMEAN45@196": ("FMEAN", 0.196, None, True, 16.0, 8.0)}
+         "FMEAN45@196": ("FMEAN", 0.196, None, True, 16.0, 8.0),
+         # hold 0: the source rows at their own times (7.5 Hz, no board tick): every real frame once, no held copies, none skipped
+         "FMEAN45@real": ("FMEAN", 0.0, None, True, 16.0, 8.0),
+         "FM50@real": ("FM", 0.0, (0.50, 0.40), True, 16.0, 8.0)}
 TYPES = ("MICROSLEEP", "SLEEP", "UNRESPONSIVE:eyes_closed", "FATIGUE_DROWSY")
 _G = {}
 
@@ -89,7 +92,8 @@ def run_line(line, workers, want):
     for stem in GE.STEMS:
         name = f"d100_tune_{stem}"
         d, _ = FC.variant_stream(name, v)
-        d = FC.hold(d, None, hold_s)[0]
+        if hold_s:
+            d = FC.hold(d, None, hold_s)[0]
         sls0 = S.stream_slices(d)
         units, sls = {}, {}
         for u in d["meta"]["units"]:
@@ -130,12 +134,13 @@ def diag(x, t0, close_on):
     f = x["face"][m]
     eok = x["eok"][m]
     k = np.searchsorted(t, t0, "right") - 1
+    armed = x["armed"][m]             # index the window (t, k are window-relative)
     return dict(z_min=None if not np.isfinite(z).any() else round(float(np.nanmax(z)), 3),
                 z_note="z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
                 ear_min=None if not np.isfinite(x["ear"][m]).any() else round(float(np.nanmin(x["ear"][m])), 3),
                 longest_above_close_on_s=round(best, 2), closure_s_max=round(float(np.nanmax(x["cs"][m])), 2) if len(t) else None,
                 eye_ok_both=round(float(eok.all(1)[f].mean()), 2) if f.any() else None, eye_ok_any=round(float(eok.any(1)[f].mean()), 2) if f.any() else None,
-                face=round(float(f.mean()), 2), armed_at_t=bool(x["armed"][max(k, 0)]))
+                face=round(float(f.mean()), 2), armed_at_t=bool(armed[max(k, 0)]))
 
 
 def main():

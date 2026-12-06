@@ -1614,6 +1614,164 @@
      ]
     }
    }
+  },
+  "FMEAN@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 0.0,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "FM50@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 153.47,
+     "value": 1.5,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.095,
+     "ear_min_rec": 0.14,
+     "rec_closed": "5/11",
+     "rec_closed_share": 0.45454545454545453,
+     "label_dev_median": 3.4021998016362,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.8,
+     "value": 1.5,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/5",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 8.101021450340394,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 0.0,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 2,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "FMEANsusp13.62@hold73.5ms-short@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
   }
  },
  "doc": "G5 closure alerts on normal driving for the F4 EAR routes: every MICROSLEEP / SLEEP / eyes-closed UNRESPONSIVE on LBW (4.39 h)",
