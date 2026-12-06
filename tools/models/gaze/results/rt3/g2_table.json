@@ -1,0 +1,3278 @@
+{
+ "what": "Run-through 3, G2: vertical-shrinkage remedies on the per-eye single-stream model with the eye net's points (rt3_g1b.py rows,",
+ "doc": "Run-through 3, G2: vertical-shrinkage remedies on the per-eye single-stream model with the eye net's points (rt3_g1b.py rows,\nfeatures, folds and scoring; host device-path on device rows, host float on the float-only sets).\n\nStages:\n  response  the measured vertical (and horizontal) response of the eye features against the device landmark noise, numbers only:\n            per set, within-subject slope of each feature on the eye-in-head target angle (feature units = eye widths per degree)\n            on the float landmarks of the device frames (pair block, the response without device noise), and the SD of the\n            device-minus-float difference of the same feature on the same frames (the device noise); noise / slope = the noise\n            in degrees of eye rotation. For the mesh's points and the eye net's points. Also the synthesis table's fitted\n            iris / lid response (gaze-deploy cache/gaze2_ref/response_constants.json, 48 Columbia meshes) where it exists.\n  prep      the focal sweep's refits: rigid fit and ray with fx, fy x {0.8, 0.9, 1.1, 1.2} (principal point kept) on the device rows\n            -> build_models/gaze/rt3/g2_focal.npz (CPU)\n  run       per-eye lines (GPU):\n            base     per-eye on eye-net points (with G1b noise when --aug, as rt3_g1b 'aug'); the reference;\n            lds      inverse-density pitch weights (label distribution smoothing, Yang et al. 2021): per set, density of the\n                     eye-in-head target pitch in 1 deg bins smoothed by a Gaussian of SD 2 deg, weight 1 / density normalised to\n                     mean 1 within the set and clipped to [0.2, 5] (design choices), set totals unchanged;\n            bins     L2CS-style pitch head (Abdelrahman et al. 2022): each eye also outputs logits over eye-in-head pitch bins (3 deg,\n                     -42 .. +42, design choice), visibility-weighted fusion of the log-probabilities as for the vectors; loss =\n                     cosine + 0.05 CE (bin of the target pitch) + 0.5 MSE (expected pitch vs target, radians) (weights: design\n                     choice, the MSE term at the cosine loss's small-angle scale); output = yaw of the fused vector, pitch = the\n                     expected pitch;\n            lds_bins both;\n            post-hoc per-axis pitch gain (last step, LOCO only): for each held-out camera, pitch deviation from the mean scaled by\n            1 / slope, slope = pitch gain of the CV predictions on the OTHER cameras' validation subjects (labels of the\n            held-out camera never read); reported with its error effect;\n            focal sweep: the CV fold models of 'base' re-run on device rows whose head fit, ray and features use fx, fy x f.\n            Writes tools/models/gaze/results/rt3/g2_table.json, build_models/gaze/rt3/preds_g2.npz.\n\n    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_g2 response\n    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_g2 prep\n    flock .../gpu.lock .venv/bin/python -B -m tools.gaze_eval.arms.rt3_g2 run [--aug]\n",
+ "aug": false,
+ "labels": {
+  "device": "host device-path",
+  "float": "host float"
+ },
+ "rows": {
+  "common": 97179
+ },
+ "table": {
+  "pereye_base": {
+   "cv": {
+    "lbw": {
+     "subject_mean": 6.684230014443111,
+     "frames": 15454,
+     "subjects": 18,
+     "pitch_gain": 0.13905822741860696,
+     "pitch_r": 0.16228511959330474,
+     "yaw_gain": 0.7269147526288035,
+     "no_label_baseline": {
+      "subject_mean": 5.944020469162413,
+      "pitch_gain": 0.12588878380396343,
+      "pitch_r": 0.16565220029199046
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 6.79053211510593,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.6177161661164282,
+     "pitch_r": 0.7086284665091608,
+     "yaw_gain": 0.7838419774335476,
+     "no_label_baseline": {
+      "subject_mean": 5.408128557636653,
+      "pitch_gain": 0.6471289011010032,
+      "pitch_r": 0.7581813854104358
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.101526233122844,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.8116000779089488,
+     "pitch_r": 0.8223716196577142,
+     "yaw_gain": 0.9358147923977098,
+     "no_label_baseline": {
+      "subject_mean": 6.03597814360065,
+      "pitch_gain": 0.819788661156725,
+      "pitch_r": 0.8548292781796532
+     }
+    },
+    "columbia": {
+     "subject_mean": 7.059948609835462,
+     "frames": 770,
+     "subjects": 8,
+     "pitch_gain": 0.6329486489385947,
+     "pitch_r": 0.7196915467737669,
+     "yaw_gain": 0.8529506367366211,
+     "no_label_baseline": {
+      "subject_mean": 5.2720028871235805,
+      "pitch_gain": 0.6407484302101922,
+      "pitch_r": 0.8248517931344865
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 7.196042618315787,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6227112712699259,
+     "pitch_r": 0.648702244218795,
+     "yaw_gain": 0.5604731623432356,
+     "no_label_baseline": {
+      "subject_mean": 6.34553249748239,
+      "pitch_gain": 0.5781880578780653,
+      "pitch_r": 0.6691462263566139
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 8.077637005789992,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.8759934352931636,
+     "pitch_r": 0.9002367027038028,
+     "yaw_gain": 0.932064610098418,
+     "no_label_baseline": {
+      "subject_mean": 8.329599629878603,
+      "pitch_gain": 0.8783030629077038,
+      "pitch_r": 0.9206748663572131
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 5.321952080697944,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.7688228414996033,
+     "pitch_r": 0.7734936643094685,
+     "yaw_gain": 0.7643484649492357,
+     "no_label_baseline": {
+      "subject_mean": 4.4719856391996355,
+      "pitch_gain": 0.7318588419831054,
+      "pitch_r": 0.7951366649821862
+     }
+    }
+   },
+   "cv_sjtu_per_camera": {
+    "GP1": {
+     "subject_mean": 6.862698533745416,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.617870044919172,
+     "pitch_r": 0.4735912783918323,
+     "yaw_gain": 0.7214540255745697,
+     "no_label_baseline": {
+      "subject_mean": 5.1920978199780405,
+      "pitch_gain": 0.3932662249556995,
+      "pitch_r": 0.45051237473349093
+     }
+    },
+    "GP2": {
+     "subject_mean": 7.428725760543573,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.557405137931732,
+     "pitch_r": 0.4444817863767287,
+     "yaw_gain": 0.9361115532227686,
+     "no_label_baseline": {
+      "subject_mean": 4.799240541480829,
+      "pitch_gain": 0.4857422237898821,
+      "pitch_r": 0.5298533462109108
+     }
+    },
+    "GP3": {
+     "subject_mean": 7.587553001735264,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.6238718367547796,
+     "pitch_r": 0.47176314800811536,
+     "yaw_gain": 0.8191773359178574,
+     "no_label_baseline": {
+      "subject_mean": 5.469515465761791,
+      "pitch_gain": 0.40407057055834755,
+      "pitch_r": 0.4516003058088516
+     }
+    },
+    "GP4": {
+     "subject_mean": 6.55566538729138,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.8378097391561067,
+     "pitch_r": 0.8207564254673329,
+     "yaw_gain": 0.8700081900627867,
+     "no_label_baseline": {
+      "subject_mean": 4.885928563214324,
+      "pitch_gain": 0.4203396338309771,
+      "pitch_r": 0.4427320877388778
+     }
+    }
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 10.056155689454394,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.9123857429862557,
+     "pitch_r": 0.403117971027543,
+     "yaw_gain": 0.808412250038935,
+     "no_label_baseline": {
+      "subject_mean": 5.342799995505056,
+      "pitch_gain": 0.47077647963906183,
+      "pitch_r": 0.4790271646202066
+     }
+    },
+    "GP2": {
+     "subject_mean": 10.145641405316173,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.5222090687907175,
+     "pitch_r": 0.3248559169649682,
+     "yaw_gain": 0.9788380665330763,
+     "no_label_baseline": {
+      "subject_mean": 5.313752658162778,
+      "pitch_gain": 0.45366443343113727,
+      "pitch_r": 0.4701643407359889
+     }
+    },
+    "GP3": {
+     "subject_mean": 10.772948926731589,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.7485958770757715,
+     "pitch_r": 0.4270784317500909,
+     "yaw_gain": 0.8499491741024386,
+     "no_label_baseline": {
+      "subject_mean": 5.467388456869594,
+      "pitch_gain": 0.5469763791671372,
+      "pitch_r": 0.5213709435224787
+     }
+    },
+    "GP4": {
+     "subject_mean": 11.998631639026947,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.7018183000919561,
+     "pitch_r": 0.8129112458093684,
+     "yaw_gain": 0.9034948290604993,
+     "no_label_baseline": {
+      "subject_mean": 4.621062311413725,
+      "pitch_gain": 0.29835355355166754,
+      "pitch_r": 0.41089049962920654
+     }
+    }
+   },
+   "lodo": {
+    "mpiifacegaze": {
+     "subject_mean": 8.014870209586933,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.5846292882506691,
+     "pitch_r": 0.7076345364122231,
+     "yaw_gain": 0.6847090320005649,
+     "no_label_baseline": {
+      "subject_mean": 5.84240818563425,
+      "pitch_gain": 0.6337606312426597,
+      "pitch_r": 0.7401488576201326
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 8.764307810948328,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6134729826439317,
+     "pitch_r": 0.5962888894725977,
+     "yaw_gain": 0.4939394849030528,
+     "no_label_baseline": {
+      "subject_mean": 7.242971147134617,
+      "pitch_gain": 0.5590757678939487,
+      "pitch_r": 0.5906791540377376
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 13.164283684486014,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.7563776608515855,
+     "pitch_r": 0.7764989690384655,
+     "yaw_gain": 1.0034289938316907,
+     "no_label_baseline": {
+      "subject_mean": 6.651971573163015,
+      "pitch_gain": 0.7788023881890507,
+      "pitch_r": 0.8577740927494923
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 16.294308381267818,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.48125972627274666,
+     "pitch_r": 0.7511220829346864,
+     "yaw_gain": 0.5849283372933909,
+     "no_label_baseline": {
+      "subject_mean": 15.448740952967755,
+      "pitch_gain": 0.4712160108938499,
+      "pitch_r": 0.7934478193661929
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 6.645676930934607,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.7350098209304038,
+     "pitch_r": 0.7361144723807274,
+     "yaw_gain": 0.853552736197077,
+     "no_label_baseline": {
+      "subject_mean": 5.040597633567093,
+      "pitch_gain": 0.6735775510133806,
+      "pitch_r": 0.7391685109438048
+     }
+    }
+   },
+   "loco_pooled_pitch": {
+    "pitch_gain": 0.6817825567085887,
+    "pitch_r": 0.6559028697309293,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 9.528963742358057
+   },
+   "lbw_held_out": {
+    "subject_mean": 7.740464531165013,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.17798847944726198,
+    "pitch_r": 0.14753586474847152,
+    "yaw_gain": 0.7799381192802906,
+    "no_label_baseline": {
+     "subject_mean": 6.49256506433065,
+     "pitch_gain": 0.18228387778952637,
+     "pitch_r": 0.17402376237322673
+    }
+   },
+   "cv_eyenet_unseen": {
+    "lbw": {
+     "subject_mean": 9.015040546434577,
+     "frames": 3204,
+     "subjects": 4,
+     "pitch_gain": 0.05164456016037503,
+     "pitch_r": 0.05302946438486231,
+     "yaw_gain": 0.7093335271119356,
+     "no_label_baseline": {
+      "subject_mean": 6.578302960513518,
+      "pitch_gain": 0.08686167798513265,
+      "pitch_r": 0.11645042802033005
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 6.043532404159736,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.6489121229655257,
+     "pitch_r": 0.7741428036452267,
+     "yaw_gain": 0.8498334402934054,
+     "no_label_baseline": {
+      "subject_mean": 5.046391521784109,
+      "pitch_gain": 0.6582182394830656,
+      "pitch_r": 0.7983020324246693
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.192819148803794,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.9413453014949479,
+     "pitch_r": 0.8258514251383167,
+     "yaw_gain": 0.9021959894479862,
+     "no_label_baseline": {
+      "subject_mean": 6.777252319869218,
+      "pitch_gain": 0.9926945577941025,
+      "pitch_r": 0.8580378543433775
+     }
+    },
+    "columbia": {
+     "subject_mean": 11.698882508168392,
+     "frames": 160,
+     "subjects": 2,
+     "pitch_gain": 0.38212216274792515,
+     "pitch_r": 0.46764310064061615,
+     "yaw_gain": 0.7500985139053173,
+     "no_label_baseline": {
+      "subject_mean": 7.6479262378883845,
+      "pitch_gain": 0.3722169473574254,
+      "pitch_r": 0.5257997362389673
+     }
+    }
+   },
+   "loco_eyenet_unseen_pooled": {
+    "subject_mean": 11.272495129031562,
+    "frames": 3374,
+    "subjects": 2,
+    "pitch_gain": 0.8119681314418001,
+    "pitch_r": 0.7071356923254997,
+    "yaw_gain": 0.8992680015872545,
+    "no_label_baseline": {
+     "subject_mean": 8.020166938064792,
+     "pitch_gain": 0.9043501293024817,
+     "pitch_r": 0.803505226011626
+    }
+   },
+   "lodo_eyenet_unseen": {
+    "mpiifacegaze": {
+     "subject_mean": 8.619520899543458,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.5771985674499235,
+     "pitch_r": 0.7405800078176411,
+     "yaw_gain": 0.75088321853973,
+     "no_label_baseline": {
+      "subject_mean": 5.509355997033817,
+      "pitch_gain": 0.5877037914625493,
+      "pitch_r": 0.7655614198520485
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 14.069682146795548,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.8061256566356654,
+     "pitch_r": 0.8124113382865359,
+     "yaw_gain": 1.0272351153898203,
+     "no_label_baseline": {
+      "subject_mean": 6.950474918627832,
+      "pitch_gain": 0.859641977803898,
+      "pitch_r": 0.8583938341304075
+     }
+    }
+   },
+   "lbw_held_out_eyenet_unseen": {
+    "subject_mean": 9.606796259404017,
+    "frames": 3204,
+    "subjects": 4,
+    "pitch_gain": 0.21028536111617935,
+    "pitch_r": 0.18777149796906703,
+    "yaw_gain": 0.783197095801468,
+    "no_label_baseline": {
+     "subject_mean": 7.095507972108299,
+     "pitch_gain": 0.19961753743400723,
+     "pitch_r": 0.18433820015403163
+    }
+   },
+   "loco_aggregate": 10.743344415132276,
+   "lodo_aggregate": 10.57668940344474
+  },
+  "pereye_lds": {
+   "cv": {
+    "lbw": {
+     "subject_mean": 6.960094639024727,
+     "frames": 15454,
+     "subjects": 18,
+     "pitch_gain": 0.18407653872600158,
+     "pitch_r": 0.16535202529962628,
+     "yaw_gain": 0.7255675678376965,
+     "no_label_baseline": {
+      "subject_mean": 6.071705668304218,
+      "pitch_gain": 0.19797481905510175,
+      "pitch_r": 0.20592484605543235
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 7.2283813791833795,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.6095929103562558,
+     "pitch_r": 0.6701795549626517,
+     "yaw_gain": 0.7785213852737897,
+     "no_label_baseline": {
+      "subject_mean": 5.6064408843387366,
+      "pitch_gain": 0.6564041418581176,
+      "pitch_r": 0.7354197954478421
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.448766100094493,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.8494043845380341,
+     "pitch_r": 0.7994575158161501,
+     "yaw_gain": 0.9343839944028263,
+     "no_label_baseline": {
+      "subject_mean": 6.295152560760513,
+      "pitch_gain": 0.8605436336850502,
+      "pitch_r": 0.8404662097336847
+     }
+    },
+    "columbia": {
+     "subject_mean": 6.614418095750188,
+     "frames": 770,
+     "subjects": 8,
+     "pitch_gain": 0.538592716331626,
+     "pitch_r": 0.6712391843570016,
+     "yaw_gain": 0.8559647764710004,
+     "no_label_baseline": {
+      "subject_mean": 5.616512131983617,
+      "pitch_gain": 0.5429574674653279,
+      "pitch_r": 0.7726382589738064
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 7.460162880514578,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6143689782480232,
+     "pitch_r": 0.6207521960289657,
+     "yaw_gain": 0.555782218980141,
+     "no_label_baseline": {
+      "subject_mean": 6.723854703259819,
+      "pitch_gain": 0.5770831462782463,
+      "pitch_r": 0.6307691265182243
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 8.317927592778727,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.9291575608006906,
+     "pitch_r": 0.8933007357242007,
+     "yaw_gain": 0.9139217434764062,
+     "no_label_baseline": {
+      "subject_mean": 8.55712599886282,
+      "pitch_gain": 0.932127388593905,
+      "pitch_r": 0.9138868210613044
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 5.679519663589232,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.7879814273210224,
+     "pitch_r": 0.7475357895344511,
+     "yaw_gain": 0.7713506065028368,
+     "no_label_baseline": {
+      "subject_mean": 4.726224614151881,
+      "pitch_gain": 0.7499435450172163,
+      "pitch_r": 0.7734958927714031
+     }
+    }
+   },
+   "cv_sjtu_per_camera": {
+    "GP1": {
+     "subject_mean": 7.27135743972169,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.7946349120165217,
+     "pitch_r": 0.5055120600166909,
+     "yaw_gain": 0.7382786891167958,
+     "no_label_baseline": {
+      "subject_mean": 5.429891840925852,
+      "pitch_gain": 0.5459111845883272,
+      "pitch_r": 0.4961833746360074
+     }
+    },
+    "GP2": {
+     "subject_mean": 7.789609343637579,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.6034638441482922,
+     "pitch_r": 0.4334917337722819,
+     "yaw_gain": 0.9160413996848996,
+     "no_label_baseline": {
+      "subject_mean": 5.083694502899897,
+      "pitch_gain": 0.5437860877719849,
+      "pitch_r": 0.5252443776179223
+     }
+    },
+    "GP3": {
+     "subject_mean": 7.905550304555268,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.640963267192404,
+     "pitch_r": 0.42054366219565886,
+     "yaw_gain": 0.859921050486241,
+     "no_label_baseline": {
+      "subject_mean": 5.584898824389716,
+      "pitch_gain": 0.4845200300877447,
+      "pitch_r": 0.46449946903237127
+     }
+    },
+    "GP4": {
+     "subject_mean": 6.864852913523821,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.8089428678465715,
+     "pitch_r": 0.7949997690859866,
+     "yaw_gain": 0.8439592494051745,
+     "no_label_baseline": {
+      "subject_mean": 5.180330211400632,
+      "pitch_gain": 0.46153752460329506,
+      "pitch_r": 0.41074770872681154
+     }
+    }
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 8.952140172175195,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.7775553060660849,
+     "pitch_r": 0.39123495563000277,
+     "yaw_gain": 0.7006263133800247,
+     "no_label_baseline": {
+      "subject_mean": 5.741775259801327,
+      "pitch_gain": 0.42726531263381085,
+      "pitch_r": 0.39139408899739714
+     }
+    },
+    "GP2": {
+     "subject_mean": 9.77555385859322,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.6836581431595247,
+     "pitch_r": 0.3694681268763294,
+     "yaw_gain": 1.0084721215984853,
+     "no_label_baseline": {
+      "subject_mean": 4.958074104391298,
+      "pitch_gain": 0.5983593733352568,
+      "pitch_r": 0.5462234096292319
+     }
+    },
+    "GP3": {
+     "subject_mean": 11.084325905034783,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.8252574850034723,
+     "pitch_r": 0.3978378253573075,
+     "yaw_gain": 0.7978568327839625,
+     "no_label_baseline": {
+      "subject_mean": 5.753880031982706,
+      "pitch_gain": 0.5912726661450799,
+      "pitch_r": 0.5014477947243166
+     }
+    },
+    "GP4": {
+     "subject_mean": 11.69658392554435,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.5807537671008322,
+     "pitch_r": 0.6518303944497782,
+     "yaw_gain": 0.8656387101445563,
+     "no_label_baseline": {
+      "subject_mean": 4.749168640570023,
+      "pitch_gain": 0.3526742908626721,
+      "pitch_r": 0.4036376747590635
+     }
+    }
+   },
+   "lodo": {
+    "mpiifacegaze": {
+     "subject_mean": 8.825371865398168,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.5361050512223392,
+     "pitch_r": 0.6665127643276266,
+     "yaw_gain": 0.655696634013076,
+     "no_label_baseline": {
+      "subject_mean": 6.145366430011575,
+      "pitch_gain": 0.5984217733145825,
+      "pitch_r": 0.7030020647625044
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 9.351406832038325,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6161703471649027,
+     "pitch_r": 0.5745727191429976,
+     "yaw_gain": 0.5196298713465344,
+     "no_label_baseline": {
+      "subject_mean": 7.5073602311559124,
+      "pitch_gain": 0.5572146833599528,
+      "pitch_r": 0.5580586301404186
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 11.822585331930625,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.7487719042594586,
+     "pitch_r": 0.7068057921642208,
+     "yaw_gain": 0.8608279152638235,
+     "no_label_baseline": {
+      "subject_mean": 7.136070881620141,
+      "pitch_gain": 0.7657106040039838,
+      "pitch_r": 0.7846645609649848
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 18.694116544133045,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.3785660097396201,
+     "pitch_r": 0.635543629634609,
+     "yaw_gain": 0.5233013116874161,
+     "no_label_baseline": {
+      "subject_mean": 17.709903450485676,
+      "pitch_gain": 0.3639181775457843,
+      "pitch_r": 0.6455333935805037
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 6.582307111334885,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.8035969665637854,
+     "pitch_r": 0.7146681918598258,
+     "yaw_gain": 0.8530288810911337,
+     "no_label_baseline": {
+      "subject_mean": 5.354809295490398,
+      "pitch_gain": 0.7494972267985871,
+      "pitch_r": 0.7259087503492623
+     }
+    }
+   },
+   "loco_pooled_pitch": {
+    "pitch_gain": 0.5642153674908492,
+    "pitch_r": 0.5581762021596337,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 9.266439919167878
+   },
+   "lbw_held_out": {
+    "subject_mean": 7.613845409101946,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.25103138306348516,
+    "pitch_r": 0.17663839612980792,
+    "yaw_gain": 0.7248220283748762,
+    "no_label_baseline": {
+     "subject_mean": 6.741612889104666,
+     "pitch_gain": 0.24114124804403872,
+     "pitch_r": 0.1866193154876346
+    }
+   },
+   "cv_eyenet_unseen": {
+    "lbw": {
+     "subject_mean": 8.565720756995756,
+     "frames": 3204,
+     "subjects": 4,
+     "pitch_gain": 0.21674457317604842,
+     "pitch_r": 0.1958258353881027,
+     "yaw_gain": 0.7207804508149219,
+     "no_label_baseline": {
+      "subject_mean": 6.517191524755374,
+      "pitch_gain": 0.25490066714767556,
+      "pitch_r": 0.24696404745437037
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 7.167648280287848,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.6140825468608077,
+     "pitch_r": 0.7132362342482929,
+     "yaw_gain": 0.7507320346431,
+     "no_label_baseline": {
+      "subject_mean": 5.708526286370335,
+      "pitch_gain": 0.6235301459628642,
+      "pitch_r": 0.7380978900830715
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 8.270515656264793,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.9752748504338146,
+     "pitch_r": 0.822604171205624,
+     "yaw_gain": 0.8567029462856871,
+     "no_label_baseline": {
+      "subject_mean": 6.814165893007738,
+      "pitch_gain": 1.037102076055718,
+      "pitch_r": 0.8543052635211792
+     }
+    },
+    "columbia": {
+     "subject_mean": 9.521573206301595,
+     "frames": 160,
+     "subjects": 2,
+     "pitch_gain": 0.3574586298013357,
+     "pitch_r": 0.5117743195015229,
+     "yaw_gain": 0.7891149721964861,
+     "no_label_baseline": {
+      "subject_mean": 7.428207968649899,
+      "pitch_gain": 0.3495695231094234,
+      "pitch_r": 0.5526812267354473
+     }
+    }
+   },
+   "loco_eyenet_unseen_pooled": {
+    "subject_mean": 10.813626056648271,
+    "frames": 3374,
+    "subjects": 2,
+    "pitch_gain": 0.6057707030338088,
+    "pitch_r": 0.6062863189446656,
+    "yaw_gain": 0.8985805172841095,
+    "no_label_baseline": {
+     "subject_mean": 7.7141127616422285,
+     "pitch_gain": 0.7089626779597616,
+     "pitch_r": 0.7500832663594709
+    }
+   },
+   "lodo_eyenet_unseen": {
+    "mpiifacegaze": {
+     "subject_mean": 9.733040766846825,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.5366968790786617,
+     "pitch_r": 0.7434658149916203,
+     "yaw_gain": 0.6742307687764576,
+     "no_label_baseline": {
+      "subject_mean": 5.689517015053763,
+      "pitch_gain": 0.54465243646544,
+      "pitch_r": 0.761858961470716
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 13.262614129789448,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.9592800633167671,
+     "pitch_r": 0.7766396639993148,
+     "yaw_gain": 0.878147012026426,
+     "no_label_baseline": {
+      "subject_mean": 7.675509844076889,
+      "pitch_gain": 1.0198135008377143,
+      "pitch_r": 0.8112652224516134
+     }
+    }
+   },
+   "lbw_held_out_eyenet_unseen": {
+    "subject_mean": 8.830847156709465,
+    "frames": 3204,
+    "subjects": 4,
+    "pitch_gain": 0.1721320596436444,
+    "pitch_r": 0.12746451659701372,
+    "yaw_gain": 0.7300243667266555,
+    "no_label_baseline": {
+     "subject_mean": 7.343237697780589,
+     "pitch_gain": 0.1912370785194878,
+     "pitch_r": 0.1463685113908694
+    }
+   },
+   "loco_aggregate": 10.377150965336888,
+   "lodo_aggregate": 11.05515753696701
+  },
+  "pereye_bins": {
+   "cv": {
+    "lbw": {
+     "subject_mean": 6.465588346046155,
+     "frames": 15454,
+     "subjects": 18,
+     "pitch_gain": 0.1013474790768701,
+     "pitch_r": 0.14561230694150895,
+     "yaw_gain": 0.7136843697634923,
+     "no_label_baseline": {
+      "subject_mean": 5.834813598366703,
+      "pitch_gain": 0.10017391996169102,
+      "pitch_r": 0.1681556493160267
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 7.076131894576582,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.5851254775089344,
+     "pitch_r": 0.6889554898642025,
+     "yaw_gain": 0.7562902203902037,
+     "no_label_baseline": {
+      "subject_mean": 5.356151462965321,
+      "pitch_gain": 0.6311832192018004,
+      "pitch_r": 0.7543353193984725
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.2504702968840915,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.7291924097651656,
+     "pitch_r": 0.8172641265001686,
+     "yaw_gain": 0.9255599156475175,
+     "no_label_baseline": {
+      "subject_mean": 5.918851119424437,
+      "pitch_gain": 0.7462436503785552,
+      "pitch_r": 0.8896153934241823
+     }
+    },
+    "columbia": {
+     "subject_mean": 6.532459366311418,
+     "frames": 770,
+     "subjects": 8,
+     "pitch_gain": 0.5375408305709971,
+     "pitch_r": 0.7485169242743664,
+     "yaw_gain": 0.7704217768840388,
+     "no_label_baseline": {
+      "subject_mean": 5.5344918979075075,
+      "pitch_gain": 0.5373993250276744,
+      "pitch_r": 0.8373220685566994
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 7.212332258886865,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6837400375346466,
+     "pitch_r": 0.661897267992086,
+     "yaw_gain": 0.5656446072190461,
+     "no_label_baseline": {
+      "subject_mean": 6.40421850056937,
+      "pitch_gain": 0.634211407399729,
+      "pitch_r": 0.678657627148025
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 8.012842946946138,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.8281433121278221,
+     "pitch_r": 0.9033154741589511,
+     "yaw_gain": 0.9192555446107478,
+     "no_label_baseline": {
+      "subject_mean": 8.229619239947878,
+      "pitch_gain": 0.8284636018231465,
+      "pitch_r": 0.9264959151833299
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 5.669551569325928,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.7825952768479189,
+     "pitch_r": 0.7637908326693053,
+     "yaw_gain": 0.7484401317233591,
+     "no_label_baseline": {
+      "subject_mean": 4.4790265126660405,
+      "pitch_gain": 0.7310936942666482,
+      "pitch_r": 0.7949715276321461
+     }
+    }
+   },
+   "cv_sjtu_per_camera": {
+    "GP1": {
+     "subject_mean": 7.486287635538543,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.5115205625825228,
+     "pitch_r": 0.40877720355099806,
+     "yaw_gain": 0.6598630065716065,
+     "no_label_baseline": {
+      "subject_mean": 5.3047933604754745,
+      "pitch_gain": 0.31479851065616477,
+      "pitch_r": 0.4921441615987977
+     }
+    },
+    "GP2": {
+     "subject_mean": 6.897499013283704,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.44044454695103685,
+     "pitch_r": 0.4368545935175904,
+     "yaw_gain": 0.8430391822444906,
+     "no_label_baseline": {
+      "subject_mean": 4.797875906209538,
+      "pitch_gain": 0.3108695335588559,
+      "pitch_r": 0.48990657910200436
+     }
+    },
+    "GP3": {
+     "subject_mean": 7.823121800944932,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.496317953596887,
+     "pitch_r": 0.42546933905470924,
+     "yaw_gain": 0.8397375955843825,
+     "no_label_baseline": {
+      "subject_mean": 5.498303763683671,
+      "pitch_gain": 0.30142381003032215,
+      "pitch_r": 0.5021685006301879
+     }
+    },
+    "GP4": {
+     "subject_mean": 6.820123683714267,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.7312371237194198,
+     "pitch_r": 0.8126506856201596,
+     "yaw_gain": 0.8001427880713365,
+     "no_label_baseline": {
+      "subject_mean": 4.749661976492948,
+      "pitch_gain": 0.26363697218634724,
+      "pitch_r": 0.43365695471373705
+     }
+    }
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 10.686852963142174,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.8237982475375913,
+     "pitch_r": 0.36856764399214315,
+     "yaw_gain": 0.7210689179418891,
+     "no_label_baseline": {
+      "subject_mean": 5.518831489949854,
+      "pitch_gain": 0.4502445143321398,
+      "pitch_r": 0.4739996788461868
+     }
+    },
+    "GP2": {
+     "subject_mean": 9.48098129281836,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.44564396021094843,
+     "pitch_r": 0.2923938717156383,
+     "yaw_gain": 0.9710061075096911,
+     "no_label_baseline": {
+      "subject_mean": 5.114728801112827,
+      "pitch_gain": 0.32971984452048675,
+      "pitch_r": 0.4678229218065988
+     }
+    },
+    "GP3": {
+     "subject_mean": 9.118485345264746,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.5985505072834809,
+     "pitch_r": 0.38168556553672855,
+     "yaw_gain": 0.8659835336271061,
+     "no_label_baseline": {
+      "subject_mean": 5.1698461407211305,
+      "pitch_gain": 0.3432589442542507,
+      "pitch_r": 0.5236386863323123
+     }
+    },
+    "GP4": {
+     "subject_mean": 9.735864094267047,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.7545256205025644,
+     "pitch_r": 0.8375647159748574,
+     "yaw_gain": 0.875042630004345,
+     "no_label_baseline": {
+      "subject_mean": 4.585836793013452,
+      "pitch_gain": 0.26622392470219697,
+      "pitch_r": 0.42898738391777613
+     }
+    }
+   },
+   "lodo": {
+    "mpiifacegaze": {
+     "subject_mean": 8.457088831257227,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.5761801050675157,
+     "pitch_r": 0.6802936112138168,
+     "yaw_gain": 0.7055751417235634,
+     "no_label_baseline": {
+      "subject_mean": 5.762315526705431,
+      "pitch_gain": 0.6175996905618553,
+      "pitch_r": 0.7231736505426604
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 8.746973401102252,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6786600202518748,
+     "pitch_r": 0.6168690119142958,
+     "yaw_gain": 0.4994812082571924,
+     "no_label_baseline": {
+      "subject_mean": 7.233196200319173,
+      "pitch_gain": 0.6271141582712989,
+      "pitch_r": 0.6114553473654326
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 10.973822902592511,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.8073378299698438,
+     "pitch_r": 0.8019333969817465,
+     "yaw_gain": 0.978258091453855,
+     "no_label_baseline": {
+      "subject_mean": 6.214028980713924,
+      "pitch_gain": 0.8327960397430977,
+      "pitch_r": 0.8814389041117376
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 17.232987910486738,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.4388495876258446,
+     "pitch_r": 0.7281569827019714,
+     "yaw_gain": 0.6097171877945542,
+     "no_label_baseline": {
+      "subject_mean": 15.723405720988048,
+      "pitch_gain": 0.4267656027407862,
+      "pitch_r": 0.7568890555175367
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 7.018567059313869,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.7421573243500261,
+     "pitch_r": 0.7405733686083606,
+     "yaw_gain": 0.8238005573148006,
+     "no_label_baseline": {
+      "subject_mean": 4.89507519685679,
+      "pitch_gain": 0.6762891066136554,
+      "pitch_r": 0.7504751267691252
+     }
+    }
+   },
+   "loco_pooled_pitch": {
+    "pitch_gain": 0.7043339351507488,
+    "pitch_r": 0.6783658807874804,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 9.51818050927585
+   },
+   "lbw_held_out": {
+    "subject_mean": 7.25344939158772,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.14276532638050868,
+    "pitch_r": 0.135917373428722,
+    "yaw_gain": 0.730966345011829,
+    "no_label_baseline": {
+     "subject_mean": 6.30941074076377,
+     "pitch_gain": 0.13963306367381467,
+     "pitch_r": 0.15441482092317543
+    }
+   },
+   "cv_eyenet_unseen": {
+    "lbw": {
+     "subject_mean": 7.740527780515604,
+     "frames": 3204,
+     "subjects": 4,
+     "pitch_gain": 0.04646272433682398,
+     "pitch_r": 0.06782848546245192,
+     "yaw_gain": 0.7000939557851741,
+     "no_label_baseline": {
+      "subject_mean": 6.207102907690949,
+      "pitch_gain": 0.07493525705239258,
+      "pitch_r": 0.12459324736555917
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 7.0413618705955585,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.6418940002057468,
+     "pitch_r": 0.7876240934883468,
+     "yaw_gain": 0.8147306579200773,
+     "no_label_baseline": {
+      "subject_mean": 4.800545583814396,
+      "pitch_gain": 0.6515079735662916,
+      "pitch_r": 0.8173325355086998
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.247822580144502,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.7323506384714048,
+     "pitch_r": 0.8018282828830171,
+     "yaw_gain": 0.8602263332243925,
+     "no_label_baseline": {
+      "subject_mean": 6.1194756004973065,
+      "pitch_gain": 0.8060841379497554,
+      "pitch_r": 0.8896060833045385
+     }
+    },
+    "columbia": {
+     "subject_mean": 9.970326765326043,
+     "frames": 160,
+     "subjects": 2,
+     "pitch_gain": 0.3828683086961488,
+     "pitch_r": 0.5539720078752493,
+     "yaw_gain": 0.6885401458748667,
+     "no_label_baseline": {
+      "subject_mean": 7.341939511592965,
+      "pitch_gain": 0.37448970953666877,
+      "pitch_r": 0.5909161468770876
+     }
+    }
+   },
+   "loco_eyenet_unseen_pooled": {
+    "subject_mean": 9.888610790848466,
+    "frames": 3374,
+    "subjects": 2,
+    "pitch_gain": 0.7637448423087955,
+    "pitch_r": 0.6849407564119644,
+    "yaw_gain": 0.8935648229936659,
+    "no_label_baseline": {
+     "subject_mean": 7.064714582773167,
+     "pitch_gain": 0.8747946664664895,
+     "pitch_r": 0.825448824142795
+    }
+   },
+   "lodo_eyenet_unseen": {
+    "mpiifacegaze": {
+     "subject_mean": 8.501389800887235,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.6298670896735831,
+     "pitch_r": 0.8122666726966683,
+     "yaw_gain": 0.7799713427745232,
+     "no_label_baseline": {
+      "subject_mean": 4.846549005621371,
+      "pitch_gain": 0.6381975079832313,
+      "pitch_r": 0.8299250140527032
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 10.831548732511393,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.8299236521201849,
+     "pitch_r": 0.7500257874058183,
+     "yaw_gain": 0.9396759958299952,
+     "no_label_baseline": {
+      "subject_mean": 6.767515731442575,
+      "pitch_gain": 0.929827013661734,
+      "pitch_r": 0.8552557496943195
+     }
+    }
+   },
+   "lbw_held_out_eyenet_unseen": {
+    "subject_mean": 8.323011014185903,
+    "frames": 3204,
+    "subjects": 4,
+    "pitch_gain": 0.05727659465992448,
+    "pitch_r": 0.05893132864229098,
+    "yaw_gain": 0.7235420545782029,
+    "no_label_baseline": {
+     "subject_mean": 6.810463396544403,
+     "pitch_gain": 0.07279430185185562,
+     "pitch_r": 0.0782121678146194
+    }
+   },
+   "loco_aggregate": 9.755545923873083,
+   "lodo_aggregate": 10.48588802095052
+  },
+  "pereye_lds_bins": {
+   "cv": {
+    "lbw": {
+     "subject_mean": 6.766520317017311,
+     "frames": 15454,
+     "subjects": 18,
+     "pitch_gain": 0.1623038622228203,
+     "pitch_r": 0.17467064196054732,
+     "yaw_gain": 0.690043135732727,
+     "no_label_baseline": {
+      "subject_mean": 6.070980838665225,
+      "pitch_gain": 0.1533719413789655,
+      "pitch_r": 0.19554656688848532
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 7.269348486216098,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.6038917045112008,
+     "pitch_r": 0.7147006365873968,
+     "yaw_gain": 0.7426540899074758,
+     "no_label_baseline": {
+      "subject_mean": 5.451451093309273,
+      "pitch_gain": 0.6398198450159939,
+      "pitch_r": 0.753464891040289
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.2717809837496485,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.7932297093713956,
+     "pitch_r": 0.8153686598068314,
+     "yaw_gain": 0.932370452932,
+     "no_label_baseline": {
+      "subject_mean": 6.107108756581804,
+      "pitch_gain": 0.8229469563550956,
+      "pitch_r": 0.8788658803203762
+     }
+    },
+    "columbia": {
+     "subject_mean": 6.806440244005042,
+     "frames": 770,
+     "subjects": 8,
+     "pitch_gain": 0.4781282328008393,
+     "pitch_r": 0.6937587195431206,
+     "yaw_gain": 0.7808730109491276,
+     "no_label_baseline": {
+      "subject_mean": 5.947708960263379,
+      "pitch_gain": 0.4821219730260784,
+      "pitch_r": 0.8030005085243015
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 7.517369416819558,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6754716222268977,
+     "pitch_r": 0.6378993934308131,
+     "yaw_gain": 0.5316868698196793,
+     "no_label_baseline": {
+      "subject_mean": 6.739612494029135,
+      "pitch_gain": 0.6272551052834815,
+      "pitch_r": 0.650584259997036
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 8.366691675236815,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.883127585202359,
+     "pitch_r": 0.8946083371342464,
+     "yaw_gain": 0.9034091736522363,
+     "no_label_baseline": {
+      "subject_mean": 8.525124044152784,
+      "pitch_gain": 0.8865155698238988,
+      "pitch_r": 0.919288242601585
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 5.733776249944937,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.8080064251595649,
+     "pitch_r": 0.7585521201124553,
+     "yaw_gain": 0.7442321267709834,
+     "no_label_baseline": {
+      "subject_mean": 4.55618260411787,
+      "pitch_gain": 0.7533121263545512,
+      "pitch_r": 0.7894839982714033
+     }
+    }
+   },
+   "cv_sjtu_per_camera": {
+    "GP1": {
+     "subject_mean": 7.721291085664193,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.6901574654794767,
+     "pitch_r": 0.46510545208085036,
+     "yaw_gain": 0.587260871399789,
+     "no_label_baseline": {
+      "subject_mean": 5.304070940460572,
+      "pitch_gain": 0.47075740389101567,
+      "pitch_r": 0.5539567453983806
+     }
+    },
+    "GP2": {
+     "subject_mean": 6.934844658104484,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.5465910256618504,
+     "pitch_r": 0.4998266396404437,
+     "yaw_gain": 0.8514255815123605,
+     "no_label_baseline": {
+      "subject_mean": 4.92084551838008,
+      "pitch_gain": 0.4151155030526408,
+      "pitch_r": 0.5300631023758992
+     }
+    },
+    "GP3": {
+     "subject_mean": 8.121848376636958,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.5955649646726157,
+     "pitch_r": 0.42631467220398683,
+     "yaw_gain": 0.8279677855237018,
+     "no_label_baseline": {
+      "subject_mean": 5.3792311395331325,
+      "pitch_gain": 0.3953482435535668,
+      "pitch_r": 0.5188725788311034
+     }
+    },
+    "GP4": {
+     "subject_mean": 6.358989867889092,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.7725767930111352,
+     "pitch_r": 0.8263267589191894,
+     "yaw_gain": 0.7659060192758247,
+     "no_label_baseline": {
+      "subject_mean": 4.711362006019926,
+      "pitch_gain": 0.4299254456235977,
+      "pitch_r": 0.4932533085656487
+     }
+    }
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 9.85772026167996,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.811743038217654,
+     "pitch_r": 0.39717232505182093,
+     "yaw_gain": 0.5864677897238656,
+     "no_label_baseline": {
+      "subject_mean": 5.339014290224614,
+      "pitch_gain": 0.44734310790533005,
+      "pitch_r": 0.5359412688506581
+     }
+    },
+    "GP2": {
+     "subject_mean": 9.436503252059996,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.46150731560912833,
+     "pitch_r": 0.3022715796114178,
+     "yaw_gain": 0.8511944916041531,
+     "no_label_baseline": {
+      "subject_mean": 5.158031660246669,
+      "pitch_gain": 0.38426857691189825,
+      "pitch_r": 0.4991587362381236
+     }
+    },
+    "GP3": {
+     "subject_mean": 9.905605670563297,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.6463982559589166,
+     "pitch_r": 0.3635580008297072,
+     "yaw_gain": 0.7782220001099901,
+     "no_label_baseline": {
+      "subject_mean": 5.503533479894556,
+      "pitch_gain": 0.43253229745784066,
+      "pitch_r": 0.5469380755687793
+     }
+    },
+    "GP4": {
+     "subject_mean": 11.076064533066901,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.6092936193528563,
+     "pitch_r": 0.7436902097294998,
+     "yaw_gain": 0.7870893773621573,
+     "no_label_baseline": {
+      "subject_mean": 4.647174701414073,
+      "pitch_gain": 0.2841598376529729,
+      "pitch_r": 0.4215649786636719
+     }
+    }
+   },
+   "lodo": {
+    "mpiifacegaze": {
+     "subject_mean": 8.677196771597435,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.5847799861144249,
+     "pitch_r": 0.7171843873698711,
+     "yaw_gain": 0.6649116598341646,
+     "no_label_baseline": {
+      "subject_mean": 5.821345870342453,
+      "pitch_gain": 0.5997266370434797,
+      "pitch_r": 0.7531408774571015
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 8.62566771331973,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6623700909445686,
+     "pitch_r": 0.6018539594558894,
+     "yaw_gain": 0.4760156638654599,
+     "no_label_baseline": {
+      "subject_mean": 7.375859692436315,
+      "pitch_gain": 0.6110219853984008,
+      "pitch_r": 0.5982377696620876
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 9.978870718545235,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.72104277648578,
+     "pitch_r": 0.7652219885197623,
+     "yaw_gain": 0.9705132741110856,
+     "no_label_baseline": {
+      "subject_mean": 6.57205366480611,
+      "pitch_gain": 0.7441373393489742,
+      "pitch_r": 0.850371811664215
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 16.982866407658104,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.43592375053084154,
+     "pitch_r": 0.7550130387521325,
+     "yaw_gain": 0.626574351985993,
+     "no_label_baseline": {
+      "subject_mean": 14.927645802816194,
+      "pitch_gain": 0.4254929230327885,
+      "pitch_r": 0.787906253279243
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 6.810871035427924,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.8131747482512851,
+     "pitch_r": 0.7292051915189782,
+     "yaw_gain": 0.8169155198322775,
+     "no_label_baseline": {
+      "subject_mean": 4.986693732674479,
+      "pitch_gain": 0.7579622251288801,
+      "pitch_r": 0.7538155345947761
+     }
+    }
+   },
+   "loco_pooled_pitch": {
+    "pitch_gain": 0.6029029776259253,
+    "pitch_r": 0.6207557638735551,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 8.903607114258248
+   },
+   "lbw_held_out": {
+    "subject_mean": 7.610083458104423,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.17305883473943456,
+    "pitch_r": 0.13673879933174307,
+    "yaw_gain": 0.7292213018916428,
+    "no_label_baseline": {
+     "subject_mean": 6.496440361340913,
+     "pitch_gain": 0.18597951045228323,
+     "pitch_r": 0.1738461012085772
+    }
+   },
+   "cv_eyenet_unseen": {
+    "lbw": {
+     "subject_mean": 8.14088769604151,
+     "frames": 3204,
+     "subjects": 4,
+     "pitch_gain": 0.16652709035526156,
+     "pitch_r": 0.1893830970038455,
+     "yaw_gain": 0.6881098280439363,
+     "no_label_baseline": {
+      "subject_mean": 6.383629757795055,
+      "pitch_gain": 0.18945513262273098,
+      "pitch_r": 0.22840690531622065
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 7.781321218818102,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.6022924098121061,
+     "pitch_r": 0.7514482425790389,
+     "yaw_gain": 0.7642082790693099,
+     "no_label_baseline": {
+      "subject_mean": 5.259785226191019,
+      "pitch_gain": 0.6113645042336897,
+      "pitch_r": 0.7766807173607518
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.960103728692195,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.8908656375107923,
+     "pitch_r": 0.7919473112667877,
+     "yaw_gain": 0.8713605865579971,
+     "no_label_baseline": {
+      "subject_mean": 6.852285991179185,
+      "pitch_gain": 0.9798327175460663,
+      "pitch_r": 0.8802666828672568
+     }
+    },
+    "columbia": {
+     "subject_mean": 8.674853924850119,
+     "frames": 160,
+     "subjects": 2,
+     "pitch_gain": 0.36054981373495865,
+     "pitch_r": 0.6047222695666574,
+     "yaw_gain": 0.6792576515855003,
+     "no_label_baseline": {
+      "subject_mean": 7.399538034834075,
+      "pitch_gain": 0.35444746011469486,
+      "pitch_r": 0.6263989712503493
+     }
+    }
+   },
+   "loco_eyenet_unseen_pooled": {
+    "subject_mean": 10.215956130828253,
+    "frames": 3374,
+    "subjects": 2,
+    "pitch_gain": 0.6679881980012665,
+    "pitch_r": 0.6528975848861047,
+    "yaw_gain": 0.8784327718429293,
+    "no_label_baseline": {
+     "subject_mean": 7.147355141699018,
+     "pitch_gain": 0.7836452766711507,
+     "pitch_r": 0.8232524394644591
+    }
+   },
+   "lodo_eyenet_unseen": {
+    "mpiifacegaze": {
+     "subject_mean": 9.39156490935747,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.5770593014886478,
+     "pitch_r": 0.7794904972242599,
+     "yaw_gain": 0.6312042786970149,
+     "no_label_baseline": {
+      "subject_mean": 5.772056188855747,
+      "pitch_gain": 0.5854877137841317,
+      "pitch_r": 0.7970753642849496
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 10.333682695329951,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.7352833956580881,
+     "pitch_r": 0.7373362138609351,
+     "yaw_gain": 0.934491023571322,
+     "no_label_baseline": {
+      "subject_mean": 7.261099543404945,
+      "pitch_gain": 0.8063515895739524,
+      "pitch_r": 0.8111199726807725
+     }
+    }
+   },
+   "lbw_held_out_eyenet_unseen": {
+    "subject_mean": 8.890051000341877,
+    "frames": 3204,
+    "subjects": 4,
+    "pitch_gain": 0.13871534323316306,
+    "pitch_r": 0.12216643339888052,
+    "yaw_gain": 0.7190904507710247,
+    "no_label_baseline": {
+     "subject_mean": 6.771865951250426,
+     "pitch_gain": 0.18072981445861053,
+     "pitch_r": 0.170824879734477
+    }
+   },
+   "loco_aggregate": 10.068973429342538,
+   "lodo_aggregate": 10.215094529309685
+  },
+  "V9": {
+   "cv": {
+    "lbw": {
+     "subject_mean": 6.896203135031149,
+     "frames": 15454,
+     "subjects": 18,
+     "pitch_gain": 0.15397759647099898,
+     "pitch_r": 0.14913275989160968,
+     "yaw_gain": 0.7383257645566486,
+     "no_label_baseline": {
+      "subject_mean": 6.164202442553989,
+      "pitch_gain": 0.13226429563157724,
+      "pitch_r": 0.1491626781826661
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 6.279270367214955,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.5995023030655022,
+     "pitch_r": 0.7509609708040341,
+     "yaw_gain": 0.7312751782538858,
+     "no_label_baseline": {
+      "subject_mean": 5.42247812723659,
+      "pitch_gain": 0.6088400287999292,
+      "pitch_r": 0.7726062966156334
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.808666035541966,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.6989893010972938,
+     "pitch_r": 0.7868536359762818,
+     "yaw_gain": 0.8625117669987136,
+     "no_label_baseline": {
+      "subject_mean": 6.342214828568406,
+      "pitch_gain": 0.7376710732631356,
+      "pitch_r": 0.8727236636440653
+     }
+    },
+    "columbia": {
+     "subject_mean": 8.370323368175184,
+     "frames": 770,
+     "subjects": 8,
+     "pitch_gain": 0.4614634500621321,
+     "pitch_r": 0.61655153636346,
+     "yaw_gain": 0.7282649922777322,
+     "no_label_baseline": {
+      "subject_mean": 6.392837489286003,
+      "pitch_gain": 0.46820306890793123,
+      "pitch_r": 0.7987363455441044
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 7.7360634674097195,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.5909612124040942,
+     "pitch_r": 0.6098593185689994,
+     "yaw_gain": 0.48149102363649665,
+     "no_label_baseline": {
+      "subject_mean": 6.853079347144093,
+      "pitch_gain": 0.5422482015040364,
+      "pitch_r": 0.6117457853233392
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 9.392496805301763,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.7228172280125186,
+     "pitch_r": 0.8764548613089327,
+     "yaw_gain": 0.8517035199869779,
+     "no_label_baseline": {
+      "subject_mean": 9.544408927851466,
+      "pitch_gain": 0.7275233681012239,
+      "pitch_r": 0.9150691638193255
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 5.645016317037427,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.6531534385344263,
+     "pitch_r": 0.7103137094039864,
+     "yaw_gain": 0.7813634218578753,
+     "no_label_baseline": {
+      "subject_mean": 4.595032574221565,
+      "pitch_gain": 0.6068192460286359,
+      "pitch_r": 0.7536547747856653
+     }
+    }
+   },
+   "cv_sjtu_per_camera": {
+    "GP1": {
+     "subject_mean": 7.601056087293815,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.6785935904166142,
+     "pitch_r": 0.4839641678468521,
+     "yaw_gain": 0.4791885385975471,
+     "no_label_baseline": {
+      "subject_mean": 5.852001124420226,
+      "pitch_gain": 0.42931250698376633,
+      "pitch_r": 0.5605297171220451
+     }
+    },
+    "GP2": {
+     "subject_mean": 7.542025046451803,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.3632484995569634,
+     "pitch_r": 0.3202222202508767,
+     "yaw_gain": 0.5629213961063255,
+     "no_label_baseline": {
+      "subject_mean": 5.695866918591689,
+      "pitch_gain": 0.38127028503666704,
+      "pitch_r": 0.49265881298292563
+     }
+    },
+    "GP3": {
+     "subject_mean": 8.530587611299213,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.3041289149056346,
+     "pitch_r": 0.28472004147487373,
+     "yaw_gain": 0.6668138099775326,
+     "no_label_baseline": {
+      "subject_mean": 5.44574850230934,
+      "pitch_gain": 0.4359728745724323,
+      "pitch_r": 0.5397483494294665
+     }
+    },
+    "GP4": {
+     "subject_mean": 7.588901202628835,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.5249812134252962,
+     "pitch_r": 0.7364782076115679,
+     "yaw_gain": 0.6355597245911675,
+     "no_label_baseline": {
+      "subject_mean": 4.861793835532451,
+      "pitch_gain": 0.4426057273252062,
+      "pitch_r": 0.5825994767874428
+     }
+    }
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 9.630339047563334,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.8933266520525334,
+     "pitch_r": 0.43284911205346777,
+     "yaw_gain": 0.488875246877157,
+     "no_label_baseline": {
+      "subject_mean": 5.87525243974761,
+      "pitch_gain": 0.48149611580868135,
+      "pitch_r": 0.5764204957994494
+     }
+    },
+    "GP2": {
+     "subject_mean": 9.828998732852959,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.3089614651362002,
+     "pitch_r": 0.19507162167669298,
+     "yaw_gain": 0.5437094522583856,
+     "no_label_baseline": {
+      "subject_mean": 5.80408999001229,
+      "pitch_gain": 0.42176341446578525,
+      "pitch_r": 0.5114794210207013
+     }
+    },
+    "GP3": {
+     "subject_mean": 11.25840328591866,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.3439880712053148,
+     "pitch_r": 0.23818822284286317,
+     "yaw_gain": 0.6648581103099218,
+     "no_label_baseline": {
+      "subject_mean": 5.501936478264506,
+      "pitch_gain": 0.47443516593404145,
+      "pitch_r": 0.5368236742139136
+     }
+    },
+    "GP4": {
+     "subject_mean": 10.879951546016251,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.4153018406862175,
+     "pitch_r": 0.614688402494568,
+     "yaw_gain": 0.6174516055363017,
+     "no_label_baseline": {
+      "subject_mean": 4.9092463560916775,
+      "pitch_gain": 0.4471409890532038,
+      "pitch_r": 0.6009654850258095
+     }
+    }
+   },
+   "lodo": {
+    "mpiifacegaze": {
+     "subject_mean": 7.607878908578044,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.567901629849823,
+     "pitch_r": 0.7220930418674153,
+     "yaw_gain": 0.6872036102278656,
+     "no_label_baseline": {
+      "subject_mean": 5.857264654132804,
+      "pitch_gain": 0.5739514312706561,
+      "pitch_r": 0.7325422523012262
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 9.49782306460548,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.5724828265871652,
+     "pitch_r": 0.5798520898696473,
+     "yaw_gain": 0.4261245112460208,
+     "no_label_baseline": {
+      "subject_mean": 7.731573427857987,
+      "pitch_gain": 0.5192982521742573,
+      "pitch_r": 0.5620535257928777
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 13.667982112308096,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.6691371069346784,
+     "pitch_r": 0.6984033382816848,
+     "yaw_gain": 0.8684509986943718,
+     "no_label_baseline": {
+      "subject_mean": 6.390486827743832,
+      "pitch_gain": 0.7282973153023256,
+      "pitch_r": 0.8691998441614842
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 18.76085767526345,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.37164793100893306,
+     "pitch_r": 0.7451190220559867,
+     "yaw_gain": 0.4714578962929006,
+     "no_label_baseline": {
+      "subject_mean": 17.940064643727695,
+      "pitch_gain": 0.3622780700680783,
+      "pitch_r": 0.7912052856301035
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 7.03198130395394,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.6559682998124993,
+     "pitch_r": 0.7032090853881974,
+     "yaw_gain": 0.8036533939674982,
+     "no_label_baseline": {
+      "subject_mean": 4.8090167699731845,
+      "pitch_gain": 0.603491324627299,
+      "pitch_r": 0.729388702837195
+     }
+    }
+   },
+   "loco_pooled_pitch": {
+    "pitch_gain": 0.6276866952967487,
+    "pitch_r": 0.6444766035649637,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 8.928429779187734
+   },
+   "lbw_held_out": {
+    "subject_mean": 7.458877162560977,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.202203486087832,
+    "pitch_r": 0.15498954879218996,
+    "yaw_gain": 0.7545961462755032,
+    "no_label_baseline": {
+     "subject_mean": 6.55894094313438,
+     "pitch_gain": 0.16364335363114146,
+     "pitch_r": 0.13830615918980818
+    }
+   },
+   "cv_eyenet_unseen": {
+    "lbw": {
+     "subject_mean": 8.644808410153887,
+     "frames": 3204,
+     "subjects": 4,
+     "pitch_gain": 0.03005446060465403,
+     "pitch_r": 0.0283187132158453,
+     "yaw_gain": 0.7119459510276461,
+     "no_label_baseline": {
+      "subject_mean": 6.797680477142169,
+      "pitch_gain": 0.08588942580454562,
+      "pitch_r": 0.09080882334735717
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 5.192708143105875,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.6327099335666071,
+     "pitch_r": 0.8319162539609014,
+     "yaw_gain": 0.7631811318572189,
+     "no_label_baseline": {
+      "subject_mean": 4.933659154363388,
+      "pitch_gain": 0.6319090988649203,
+      "pitch_r": 0.8319189461857494
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 9.617830235647471,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.6953503691274929,
+     "pitch_r": 0.7551667357152259,
+     "yaw_gain": 0.8034397648210965,
+     "no_label_baseline": {
+      "subject_mean": 6.839593963995622,
+      "pitch_gain": 0.7878135611368274,
+      "pitch_r": 0.8660054074344976
+     }
+    },
+    "columbia": {
+     "subject_mean": 13.152745324113893,
+     "frames": 160,
+     "subjects": 2,
+     "pitch_gain": 0.3139906112162744,
+     "pitch_r": 0.580042030177953,
+     "yaw_gain": 0.539897019119335,
+     "no_label_baseline": {
+      "subject_mean": 8.825941777618006,
+      "pitch_gain": 0.3103006387471369,
+      "pitch_r": 0.585067194688997
+     }
+    }
+   },
+   "loco_eyenet_unseen_pooled": {
+    "subject_mean": 12.122006933138984,
+    "frames": 3374,
+    "subjects": 2,
+    "pitch_gain": 0.6219909394388499,
+    "pitch_r": 0.5919005312098253,
+    "yaw_gain": 0.7182198166149699,
+    "no_label_baseline": {
+     "subject_mean": 7.120887537538318,
+     "pitch_gain": 0.7803643028808525,
+     "pitch_r": 0.8706183343873063
+    }
+   },
+   "lodo_eyenet_unseen": {
+    "mpiifacegaze": {
+     "subject_mean": 6.601071115735083,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.5802767158476642,
+     "pitch_r": 0.8013251655222381,
+     "yaw_gain": 0.7266498904894328,
+     "no_label_baseline": {
+      "subject_mean": 5.384844140137082,
+      "pitch_gain": 0.5828608520751922,
+      "pitch_r": 0.8016094443418162
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 15.741689054814795,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.6742611559662341,
+     "pitch_r": 0.6199510844138574,
+     "yaw_gain": 0.8065934446585519,
+     "no_label_baseline": {
+      "subject_mean": 6.693257457540286,
+      "pitch_gain": 0.8331321554722275,
+      "pitch_r": 0.8734019852840585
+     }
+    }
+   },
+   "lbw_held_out_eyenet_unseen": {
+    "subject_mean": 8.674982708953339,
+    "frames": 3204,
+    "subjects": 4,
+    "pitch_gain": 0.04507551711947728,
+    "pitch_r": 0.03772322630059227,
+    "yaw_gain": 0.7654700182292866,
+    "no_label_baseline": {
+     "subject_mean": 7.088417763110993,
+     "pitch_gain": 0.07879686030968301,
+     "pitch_r": 0.06883369023551991
+    }
+   },
+   "loco_aggregate": 10.3994231530878,
+   "lodo_aggregate": 11.313304612941803
+  },
+  "shipped": {
+   "cv": {
+    "lbw": {
+     "subject_mean": 6.885913039973321,
+     "frames": 15454,
+     "subjects": 18,
+     "pitch_gain": 0.0962922782803558,
+     "pitch_r": 0.11770917156527662,
+     "yaw_gain": 0.759258493935294,
+     "no_label_baseline": {
+      "subject_mean": 6.341490057049155,
+      "pitch_gain": 0.08252793197617428,
+      "pitch_r": 0.11966146703120968
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 9.044005344005223,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.4869317260528025,
+     "pitch_r": 0.6452486017621439,
+     "yaw_gain": 0.6484277924890831,
+     "no_label_baseline": {
+      "subject_mean": 6.393380262051944,
+      "pitch_gain": 0.48264961503363535,
+      "pitch_r": 0.6820648164691935
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 14.954902829044727,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.6198642400472324,
+     "pitch_r": 0.6443693847076188,
+     "yaw_gain": 0.9270266458367887,
+     "no_label_baseline": {
+      "subject_mean": 8.382109407571035,
+      "pitch_gain": 0.6580925151900383,
+      "pitch_r": 0.7349053238129486
+     }
+    },
+    "columbia": {
+     "subject_mean": 9.601981636939424,
+     "frames": 770,
+     "subjects": 8,
+     "pitch_gain": 0.39278844777763655,
+     "pitch_r": 0.6582281054773108,
+     "yaw_gain": 0.6241688132159983,
+     "no_label_baseline": {
+      "subject_mean": 7.66168270257345,
+      "pitch_gain": 0.389682917660222,
+      "pitch_r": 0.6956570410704811
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 10.119274866425634,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.4946682881816403,
+     "pitch_r": 0.4462319231471889,
+     "yaw_gain": 0.4034581125399823,
+     "no_label_baseline": {
+      "subject_mean": 9.578280510484646,
+      "pitch_gain": 0.4324422532484003,
+      "pitch_r": 0.4140253226013808
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 14.477593846061405,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.5440394419429845,
+     "pitch_r": 0.8174573656705648,
+     "yaw_gain": 0.7627541112089746,
+     "no_label_baseline": {
+      "subject_mean": 11.973257552707873,
+      "pitch_gain": 0.5317977278903546,
+      "pitch_r": 0.8535852992959289
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 10.508691387283625,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.5316430849989734,
+     "pitch_r": 0.5710486590915738,
+     "yaw_gain": 0.769493093212715,
+     "no_label_baseline": {
+      "subject_mean": 6.179023445304507,
+      "pitch_gain": 0.43401143467177755,
+      "pitch_r": 0.5345204515768538
+     }
+    }
+   },
+   "cv_sjtu_per_camera": {
+    "GP1": {
+     "subject_mean": 11.615030296554872,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.8031906746613534,
+     "pitch_r": 0.5454454153122772,
+     "yaw_gain": 0.4903077409111592,
+     "no_label_baseline": {
+      "subject_mean": 5.96273213571736,
+      "pitch_gain": 0.673446814078744,
+      "pitch_r": 0.5961398316567599
+     }
+    },
+    "GP2": {
+     "subject_mean": 12.37351848239824,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.4392414495312182,
+     "pitch_r": 0.3293153565986763,
+     "yaw_gain": 1.0290092098705665,
+     "no_label_baseline": {
+      "subject_mean": 6.219378251408792,
+      "pitch_gain": 0.5528659849628101,
+      "pitch_r": 0.5471565962530077
+     }
+    },
+    "GP3": {
+     "subject_mean": 17.40896499487183,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.728270604885662,
+     "pitch_r": 0.4313376146048482,
+     "yaw_gain": 1.0087888341433828,
+     "no_label_baseline": {
+      "subject_mean": 6.403918230008989,
+      "pitch_gain": 0.6738889844717944,
+      "pitch_r": 0.5116720974851428
+     }
+    },
+    "GP4": {
+     "subject_mean": 18.35243512465664,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.5866519673978003,
+     "pitch_r": 0.5918766992542489,
+     "yaw_gain": 0.5704710013289933,
+     "no_label_baseline": {
+      "subject_mean": 6.251871569918981,
+      "pitch_gain": 0.547597943996905,
+      "pitch_r": 0.4320195900755274
+     }
+    }
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 11.615030296554872,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.8031906746613534,
+     "pitch_r": 0.5454454153122772,
+     "yaw_gain": 0.4903077409111592,
+     "no_label_baseline": {
+      "subject_mean": 5.96273213571736,
+      "pitch_gain": 0.673446814078744,
+      "pitch_r": 0.5961398316567599
+     }
+    },
+    "GP2": {
+     "subject_mean": 12.37351848239824,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.4392414495312182,
+     "pitch_r": 0.3293153565986763,
+     "yaw_gain": 1.0290092098705665,
+     "no_label_baseline": {
+      "subject_mean": 6.219378251408792,
+      "pitch_gain": 0.5528659849628101,
+      "pitch_r": 0.5471565962530077
+     }
+    },
+    "GP3": {
+     "subject_mean": 17.40896499487183,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.728270604885662,
+     "pitch_r": 0.4313376146048482,
+     "yaw_gain": 1.0087888341433828,
+     "no_label_baseline": {
+      "subject_mean": 6.403918230008989,
+      "pitch_gain": 0.6738889844717944,
+      "pitch_r": 0.5116720974851428
+     }
+    },
+    "GP4": {
+     "subject_mean": 18.35243512465664,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.5866519673978003,
+     "pitch_r": 0.5918766992542489,
+     "yaw_gain": 0.5704710013289933,
+     "no_label_baseline": {
+      "subject_mean": 6.251871569918981,
+      "pitch_gain": 0.547597943996905,
+      "pitch_r": 0.4320195900755274
+     }
+    }
+   },
+   "lodo": {
+    "mpiifacegaze": {
+     "subject_mean": 9.044005344005223,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.4869317260528025,
+     "pitch_r": 0.6452486017621439,
+     "yaw_gain": 0.6484277924890831,
+     "no_label_baseline": {
+      "subject_mean": 6.393380262051944,
+      "pitch_gain": 0.48264961503363535,
+      "pitch_r": 0.6820648164691935
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 10.119274866425634,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.4946682881816403,
+     "pitch_r": 0.4462319231471889,
+     "yaw_gain": 0.4034581125399823,
+     "no_label_baseline": {
+      "subject_mean": 9.578280510484646,
+      "pitch_gain": 0.4324422532484003,
+      "pitch_r": 0.4140253226013808
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 14.954902829044727,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.6198642400472324,
+     "pitch_r": 0.6443693847076188,
+     "yaw_gain": 0.9270266458367887,
+     "no_label_baseline": {
+      "subject_mean": 8.382109407571035,
+      "pitch_gain": 0.6580925151900383,
+      "pitch_r": 0.7349053238129486
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 14.477593846061405,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.5440394419429845,
+     "pitch_r": 0.8174573656705648,
+     "yaw_gain": 0.7627541112089746,
+     "no_label_baseline": {
+      "subject_mean": 11.973257552707873,
+      "pitch_gain": 0.5317977278903546,
+      "pitch_r": 0.8535852992959289
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 10.508691387283625,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.5316430849989734,
+     "pitch_r": 0.5710486590915738,
+     "yaw_gain": 0.769493093212715,
+     "no_label_baseline": {
+      "subject_mean": 6.179023445304507,
+      "pitch_gain": 0.43401143467177755,
+      "pitch_r": 0.5345204515768538
+     }
+    }
+   },
+   "loco_pooled_pitch": {
+    "pitch_gain": 0.6198642400472324,
+    "pitch_r": 0.6443693847076188,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 8.81862762389153
+   },
+   "lbw_held_out": {
+    "subject_mean": 6.885913039973321,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.0962922782803558,
+    "pitch_r": 0.11770917156527662,
+    "yaw_gain": 0.759258493935294,
+    "no_label_baseline": {
+     "subject_mean": 6.341490057049155,
+     "pitch_gain": 0.08252793197617428,
+     "pitch_r": 0.11966146703120968
+    }
+   },
+   "cv_eyenet_unseen": {
+    "lbw": {
+     "subject_mean": 7.121003497158474,
+     "frames": 3204,
+     "subjects": 4,
+     "pitch_gain": 0.03072816815903463,
+     "pitch_r": 0.04253935596511716,
+     "yaw_gain": 0.7407663752061121,
+     "no_label_baseline": {
+      "subject_mean": 6.81298080534175,
+      "pitch_gain": 0.04833656525821205,
+      "pitch_r": 0.07227564874025258
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 8.95710477215387,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.5079402689024405,
+     "pitch_r": 0.7167098630503268,
+     "yaw_gain": 0.6328659360122841,
+     "no_label_baseline": {
+      "subject_mean": 6.139031452299001,
+      "pitch_gain": 0.5004312995125701,
+      "pitch_r": 0.7410839392023331
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 14.848749885666454,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.6125624080771345,
+     "pitch_r": 0.6576434429408652,
+     "yaw_gain": 0.9098922442472134,
+     "no_label_baseline": {
+      "subject_mean": 7.22841586693213,
+      "pitch_gain": 0.708314897703514,
+      "pitch_r": 0.793852860581836
+     }
+    },
+    "columbia": {
+     "subject_mean": 12.43071095816722,
+     "frames": 160,
+     "subjects": 2,
+     "pitch_gain": 0.30253306959723125,
+     "pitch_r": 0.6239204303008785,
+     "yaw_gain": 0.5412187647302578,
+     "no_label_baseline": {
+      "subject_mean": 8.537297493575554,
+      "pitch_gain": 0.30013835846916176,
+      "pitch_r": 0.6387975143649721
+     }
+    }
+   },
+   "loco_eyenet_unseen_pooled": {
+    "subject_mean": 14.848749885666454,
+    "frames": 3374,
+    "subjects": 2,
+    "pitch_gain": 0.6125624080771345,
+    "pitch_r": 0.6576434429408652,
+    "yaw_gain": 0.9098922442472134,
+    "no_label_baseline": {
+     "subject_mean": 7.22841586693213,
+     "pitch_gain": 0.708314897703514,
+     "pitch_r": 0.793852860581836
+    }
+   },
+   "lodo_eyenet_unseen": {
+    "mpiifacegaze": {
+     "subject_mean": 8.95710477215387,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.5079402689024405,
+     "pitch_r": 0.7167098630503268,
+     "yaw_gain": 0.6328659360122841,
+     "no_label_baseline": {
+      "subject_mean": 6.139031452299001,
+      "pitch_gain": 0.5004312995125701,
+      "pitch_r": 0.7410839392023331
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 14.848749885666454,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.6125624080771345,
+     "pitch_r": 0.6576434429408652,
+     "yaw_gain": 0.9098922442472134,
+     "no_label_baseline": {
+      "subject_mean": 7.22841586693213,
+      "pitch_gain": 0.708314897703514,
+      "pitch_r": 0.793852860581836
+     }
+    }
+   },
+   "lbw_held_out_eyenet_unseen": {
+    "subject_mean": 7.121003497158474,
+    "frames": 3204,
+    "subjects": 4,
+    "pitch_gain": 0.03072816815903463,
+    "pitch_r": 0.04253935596511716,
+    "yaw_gain": 0.7407663752061121,
+    "no_label_baseline": {
+     "subject_mean": 6.81298080534175,
+     "pitch_gain": 0.04833656525821205,
+     "pitch_r": 0.07227564874025258
+    }
+   },
+   "loco_aggregate": 14.937487224620394,
+   "lodo_aggregate": 11.820893654564122
+  },
+  "pereye_g1": {
+   "cv": {
+    "lbw": {
+     "subject_mean": 6.558714950125644,
+     "frames": 15454,
+     "subjects": 18,
+     "pitch_gain": 0.13720997818377162,
+     "pitch_r": 0.16335349048699652,
+     "yaw_gain": 0.7246049266238377,
+     "no_label_baseline": {
+      "subject_mean": 5.917589138535004,
+      "pitch_gain": 0.12511674504838058,
+      "pitch_r": 0.16543191785563344
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 6.727052353160556,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.6130391608771341,
+     "pitch_r": 0.7098259135398746,
+     "yaw_gain": 0.7901151713775051,
+     "no_label_baseline": {
+      "subject_mean": 5.432364507530856,
+      "pitch_gain": 0.6446716034725645,
+      "pitch_r": 0.7530302654041312
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.05989388591683,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.807974814973213,
+     "pitch_r": 0.8278719602066332,
+     "yaw_gain": 0.9365519492277855,
+     "no_label_baseline": {
+      "subject_mean": 5.992853654875503,
+      "pitch_gain": 0.8152082708688132,
+      "pitch_r": 0.862218594253084
+     }
+    },
+    "columbia": {
+     "subject_mean": 7.000181536216994,
+     "frames": 770,
+     "subjects": 8,
+     "pitch_gain": 0.6386998387209271,
+     "pitch_r": 0.7168854740441989,
+     "yaw_gain": 0.8427918078563522,
+     "no_label_baseline": {
+      "subject_mean": 5.234771797114124,
+      "pitch_gain": 0.6461889375472467,
+      "pitch_r": 0.82706220635678
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 7.185410572580069,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6281840261733554,
+     "pitch_r": 0.6523208032861733,
+     "yaw_gain": 0.5610971183855221,
+     "no_label_baseline": {
+      "subject_mean": 6.3255062196563925,
+      "pitch_gain": 0.5874709545331696,
+      "pitch_r": 0.6748624420715561
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 8.016964582223117,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.8766878144851966,
+     "pitch_r": 0.9010379864002225,
+     "yaw_gain": 0.9331127411308908,
+     "no_label_baseline": {
+      "subject_mean": 8.260197708681433,
+      "pitch_gain": 0.8788986125444408,
+      "pitch_r": 0.9218188160597129
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 5.2565219210061445,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.7675345012632365,
+     "pitch_r": 0.7772560906988515,
+     "yaw_gain": 0.7596162469152277,
+     "no_label_baseline": {
+      "subject_mean": 4.442269388697736,
+      "pitch_gain": 0.7316968728633818,
+      "pitch_r": 0.7962939022050738
+     }
+    }
+   },
+   "cv_sjtu_per_camera": {
+    "GP1": {
+     "subject_mean": 6.785635243609209,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.6087118664857994,
+     "pitch_r": 0.47896952488091304,
+     "yaw_gain": 0.7060834787943318,
+     "no_label_baseline": {
+      "subject_mean": 5.338285032835531,
+      "pitch_gain": 0.4113720391549458,
+      "pitch_r": 0.46275387509113924
+     }
+    },
+    "GP2": {
+     "subject_mean": 7.431975873721482,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.5694698888108228,
+     "pitch_r": 0.46503450164077054,
+     "yaw_gain": 0.9347922282740587,
+     "no_label_baseline": {
+      "subject_mean": 4.907711075447471,
+      "pitch_gain": 0.48025784737979255,
+      "pitch_r": 0.5255594591844377
+     }
+    },
+    "GP3": {
+     "subject_mean": 7.45374986087038,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.6405641122858292,
+     "pitch_r": 0.49352529920003413,
+     "yaw_gain": 0.816142711497968,
+     "no_label_baseline": {
+      "subject_mean": 5.456389682365836,
+      "pitch_gain": 0.42483297065909564,
+      "pitch_r": 0.4774969956885894
+     }
+    },
+    "GP4": {
+     "subject_mean": 6.587438990713321,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.8141958996301092,
+     "pitch_r": 0.8112312059978353,
+     "yaw_gain": 0.8673560032492985,
+     "no_label_baseline": {
+      "subject_mean": 4.799997766952005,
+      "pitch_gain": 0.407799554923313,
+      "pitch_r": 0.4485014253149666
+     }
+    }
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 10.060034590383676,
+     "frames": 4369,
+     "subjects": 10,
+     "pitch_gain": 0.92233601654853,
+     "pitch_r": 0.40929096198207665,
+     "yaw_gain": 0.8084045268812141,
+     "no_label_baseline": {
+      "subject_mean": 5.318592950803811,
+      "pitch_gain": 0.47804266661481915,
+      "pitch_r": 0.4874183043446136
+     }
+    },
+    "GP2": {
+     "subject_mean": 10.207260898748258,
+     "frames": 4367,
+     "subjects": 10,
+     "pitch_gain": 0.5243246188857541,
+     "pitch_r": 0.3245681172090553,
+     "yaw_gain": 0.9800459325741188,
+     "no_label_baseline": {
+      "subject_mean": 5.277016495108556,
+      "pitch_gain": 0.4587019783197023,
+      "pitch_r": 0.4919147245840654
+     }
+    },
+    "GP3": {
+     "subject_mean": 10.239236740074052,
+     "frames": 4331,
+     "subjects": 10,
+     "pitch_gain": 0.7050305053751886,
+     "pitch_r": 0.43122668539289744,
+     "yaw_gain": 0.8530510102051365,
+     "no_label_baseline": {
+      "subject_mean": 5.391310189765659,
+      "pitch_gain": 0.5290443677761473,
+      "pitch_r": 0.5235902968005149
+     }
+    },
+    "GP4": {
+     "subject_mean": 11.800462797684053,
+     "frames": 4394,
+     "subjects": 10,
+     "pitch_gain": 0.7212541595640577,
+     "pitch_r": 0.827592479625313,
+     "yaw_gain": 0.9098688551936572,
+     "no_label_baseline": {
+      "subject_mean": 4.598385537566716,
+      "pitch_gain": 0.29878898019276495,
+      "pitch_r": 0.41518791411897404
+     }
+    }
+   },
+   "lodo": {
+    "mpiifacegaze": {
+     "subject_mean": 8.170894429583889,
+     "frames": 5054,
+     "subjects": 10,
+     "pitch_gain": 0.5794059537323865,
+     "pitch_r": 0.7119246752131835,
+     "yaw_gain": 0.6789527488642163,
+     "no_label_baseline": {
+      "subject_mean": 5.871972337451772,
+      "pitch_gain": 0.6268577106907391,
+      "pitch_r": 0.7411090573507679
+     }
+    },
+    "mobilepog": {
+     "subject_mean": 8.722067204248301,
+     "frames": 10800,
+     "subjects": 27,
+     "pitch_gain": 0.6096323234546024,
+     "pitch_r": 0.5950569659020526,
+     "yaw_gain": 0.4981066326911059,
+     "no_label_baseline": {
+      "subject_mean": 7.238036923920107,
+      "pitch_gain": 0.5553397668488589,
+      "pitch_r": 0.5887916443897622
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 12.962011101119296,
+     "frames": 17461,
+     "subjects": 10,
+     "pitch_gain": 0.7532608990567448,
+     "pitch_r": 0.7769695855954764,
+     "yaw_gain": 1.003848248752979,
+     "no_label_baseline": {
+      "subject_mean": 6.645514663728491,
+      "pitch_gain": 0.775274279735249,
+      "pitch_r": 0.8558264157317192
+     }
+    },
+    "gaze4hri": {
+     "subject_mean": 16.39174972936248,
+     "frames": 17600,
+     "subjects": 44,
+     "pitch_gain": 0.48023849619097997,
+     "pitch_r": 0.7453993825952376,
+     "yaw_gain": 0.5775780589823192,
+     "no_label_baseline": {
+      "subject_mean": 15.606537385623026,
+      "pitch_gain": 0.470993783856628,
+      "pitch_r": 0.7899283467305683
+     }
+    },
+    "rgbdgaze": {
+     "subject_mean": 6.6785073951091425,
+     "frames": 14000,
+     "subjects": 35,
+     "pitch_gain": 0.7466859551718835,
+     "pitch_r": 0.7361771464791954,
+     "yaw_gain": 0.8274715892644572,
+     "no_label_baseline": {
+      "subject_mean": 5.008295608506724,
+      "pitch_gain": 0.6918147369649501,
+      "pitch_r": 0.7423385177693929
+     }
+    }
+   },
+   "loco_pooled_pitch": {
+    "pitch_gain": 0.6862630528417342,
+    "pitch_r": 0.6667116951590404,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 9.436085434185776
+   },
+   "lbw_held_out": {
+    "subject_mean": 7.823705601887015,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.1744047972544066,
+    "pitch_r": 0.13593327228457922,
+    "yaw_gain": 0.7389615722355796,
+    "no_label_baseline": {
+     "subject_mean": 6.536918766569951,
+     "pitch_gain": 0.19259938844315586,
+     "pitch_r": 0.17245525052258268
+    }
+   },
+   "cv_eyenet_unseen": {
+    "lbw": {
+     "subject_mean": 8.28963623643358,
+     "frames": 3204,
+     "subjects": 4,
+     "pitch_gain": 0.05530916829334933,
+     "pitch_r": 0.06135757490513217,
+     "yaw_gain": 0.7109220517946685,
+     "no_label_baseline": {
+      "subject_mean": 6.404237164691352,
+      "pitch_gain": 0.08011243575595922,
+      "pitch_r": 0.10817848025945546
+     }
+    },
+    "mpiifacegaze": {
+     "subject_mean": 6.0208088638610455,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.6539502751338409,
+     "pitch_r": 0.7738092855007132,
+     "yaw_gain": 0.8547966938129395,
+     "no_label_baseline": {
+      "subject_mean": 5.105215760942702,
+      "pitch_gain": 0.6627396154030147,
+      "pitch_r": 0.7949382518889297
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 7.222864898615006,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.9221478525801744,
+     "pitch_r": 0.8333194387523557,
+     "yaw_gain": 0.8885167875129787,
+     "no_label_baseline": {
+      "subject_mean": 6.78420912611155,
+      "pitch_gain": 0.964447716764854,
+      "pitch_r": 0.857490533241675
+     }
+    },
+    "columbia": {
+     "subject_mean": 11.54185875712961,
+     "frames": 160,
+     "subjects": 2,
+     "pitch_gain": 0.38167627185126063,
+     "pitch_r": 0.46156943131527817,
+     "yaw_gain": 0.7742241646664872,
+     "no_label_baseline": {
+      "subject_mean": 7.495513620795488,
+      "pitch_gain": 0.3731419288562411,
+      "pitch_r": 0.5116436434502649
+     }
+    }
+   },
+   "loco_eyenet_unseen_pooled": {
+    "subject_mean": 10.900003291819477,
+    "frames": 3374,
+    "subjects": 2,
+    "pitch_gain": 0.808708462778319,
+    "pitch_r": 0.7206293792954818,
+    "yaw_gain": 0.8913417195746148,
+    "no_label_baseline": {
+     "subject_mean": 7.801234377152051,
+     "pitch_gain": 0.8905670292910408,
+     "pitch_r": 0.8021697961155161
+    }
+   },
+   "lodo_eyenet_unseen": {
+    "mpiifacegaze": {
+     "subject_mean": 8.56555873550607,
+     "frames": 739,
+     "subjects": 2,
+     "pitch_gain": 0.5824505905413998,
+     "pitch_r": 0.7510656663994109,
+     "yaw_gain": 0.7597376595996294,
+     "no_label_baseline": {
+      "subject_mean": 5.437458787935855,
+      "pitch_gain": 0.5907368497307498,
+      "pitch_r": 0.7690666603182064
+     }
+    },
+    "sjtugaze": {
+     "subject_mean": 13.795775675309624,
+     "frames": 3374,
+     "subjects": 2,
+     "pitch_gain": 0.803730888233623,
+     "pitch_r": 0.8155425629653658,
+     "yaw_gain": 1.0435245542010116,
+     "no_label_baseline": {
+      "subject_mean": 7.037872294319019,
+      "pitch_gain": 0.855687133866332,
+      "pitch_r": 0.8600051009148509
+     }
+    }
+   },
+   "lbw_held_out_eyenet_unseen": {
+    "subject_mean": 9.695241159490578,
+    "frames": 3204,
+    "subjects": 4,
+    "pitch_gain": 0.20683266333179062,
+    "pitch_r": 0.16659344428523976,
+    "yaw_gain": 0.7421129338173037,
+    "no_label_baseline": {
+     "subject_mean": 7.160234067305064,
+     "pitch_gain": 0.21672715560856737,
+     "pitch_r": 0.18434744441789847
+    }
+   },
+   "loco_aggregate": 10.576748756722509,
+   "lodo_aggregate": 10.585045971884622
+  }
+ },
+ "posthoc_pitch_gain_loco": {
+  "pereye_base": {
+   "slopes": {
+    "GP1": 0.9239496895434093,
+    "GP2": 0.9771432752300999,
+    "GP3": 0.9272683732447993,
+    "GP4": 0.8929292927208949
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 10.616728882519649,
+     "pitch_gain": 0.9874842248576668,
+     "pitch_r": 0.40311797102754304
+    },
+    "GP2": {
+     "subject_mean": 10.236853444289975,
+     "pitch_gain": 0.5344242569419992,
+     "pitch_r": 0.32485591696496807
+    },
+    "GP3": {
+     "subject_mean": 11.05591577843802,
+     "pitch_gain": 0.8073130699542811,
+     "pitch_r": 0.427078431750091
+    },
+    "GP4": {
+     "subject_mean": 11.98364875451689,
+     "pitch_gain": 0.7859729833180924,
+     "pitch_r": 0.8129112458093686
+    }
+   },
+   "loco_aggregate": 10.973286714941134,
+   "pooled": {
+    "pitch_gain": 0.7060660921363188,
+    "pitch_r": 0.6432595046758279,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 10.062327851654622
+   }
+  },
+  "pereye_lds": {
+   "slopes": {
+    "GP1": 0.9140165228841257,
+    "GP2": 1.0155485904925305,
+    "GP3": 0.9778227492150742,
+    "GP4": 0.9196521999234466
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 9.470228520743245,
+     "pitch_gain": 0.8507015864577095,
+     "pitch_r": 0.3912349556300027
+    },
+    "GP2": {
+     "subject_mean": 9.703836702330936,
+     "pitch_gain": 0.6731909724063099,
+     "pitch_r": 0.3694681268763301
+    },
+    "GP3": {
+     "subject_mean": 11.198326187359665,
+     "pitch_gain": 0.8439745195802913,
+     "pitch_r": 0.39783782535730766
+    },
+    "GP4": {
+     "subject_mean": 11.70763104312481,
+     "pitch_gain": 0.6314928264719805,
+     "pitch_r": 0.6518303944497779
+    }
+   },
+   "loco_aggregate": 10.520005613389664,
+   "pooled": {
+    "pitch_gain": 0.5782305422677142,
+    "pitch_r": 0.5517030340492024,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 9.60804381674997
+   }
+  },
+  "pereye_bins": {
+   "slopes": {
+    "GP1": 0.6519080573630962,
+    "GP2": 0.7681414532336716,
+    "GP3": 0.7235831238765299,
+    "GP4": 0.7169106843590755
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 14.860756981526535,
+     "pitch_gain": 1.26367244311993,
+     "pitch_r": 0.36856764399214287
+    },
+    "GP2": {
+     "subject_mean": 10.894580709853674,
+     "pitch_gain": 0.5801587172973225,
+     "pitch_r": 0.29239387171563824
+    },
+    "GP3": {
+     "subject_mean": 10.765919690854004,
+     "pitch_gain": 0.8272035202767053,
+     "pitch_r": 0.38168556553672867
+    },
+    "GP4": {
+     "subject_mean": 9.880921754638335,
+     "pitch_gain": 1.0524680925590013,
+     "pitch_r": 0.8375647159748574
+    }
+   },
+   "loco_aggregate": 11.600544784218137,
+   "pooled": {
+    "pitch_gain": 0.8071057138511019,
+    "pitch_r": 0.5942412240304515,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 12.451078323983808
+   }
+  },
+  "pereye_lds_bins": {
+   "slopes": {
+    "GP1": 0.7760224127251114,
+    "GP2": 0.9222137929965089,
+    "GP3": 0.8758548661915954,
+    "GP4": 0.9330535954250654
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 11.835542749695358,
+     "pitch_gain": 1.0460304044146156,
+     "pitch_r": 0.39717232505182104
+    },
+    "GP2": {
+     "subject_mean": 9.844613668680022,
+     "pitch_gain": 0.5004341933659142,
+     "pitch_r": 0.3022715796114176
+    },
+    "GP3": {
+     "subject_mean": 10.573218469416371,
+     "pitch_gain": 0.7380198260124933,
+     "pitch_r": 0.3635580008297072
+    },
+    "GP4": {
+     "subject_mean": 11.081584479098641,
+     "pitch_gain": 0.6530103118838361,
+     "pitch_r": 0.7436902097294996
+    }
+   },
+   "loco_aggregate": 10.833739841722597,
+   "pooled": {
+    "pitch_gain": 0.6324840684698481,
+    "pitch_r": 0.5762963119497829,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 10.061044506150532
+   }
+  },
+  "pereye_g1": {
+   "slopes": {
+    "GP1": 0.8868550125503708,
+    "GP2": 0.9525166991520493,
+    "GP3": 0.9120858555253036,
+    "GP4": 0.8937618020004126
+   },
+   "loco": {
+    "GP1": {
+     "subject_mean": 10.93267329088754,
+     "pitch_gain": 1.0400076714863742,
+     "pitch_r": 0.40929096198207643
+    },
+    "GP2": {
+     "subject_mean": 10.40935951933826,
+     "pitch_gain": 0.5504623901633631,
+     "pitch_r": 0.32456811720905543
+    },
+    "GP3": {
+     "subject_mean": 10.55621898317116,
+     "pitch_gain": 0.7729869958011087,
+     "pitch_r": 0.4312266853928974
+    },
+    "GP4": {
+     "subject_mean": 11.79355380104852,
+     "pitch_gain": 0.8069870047587072,
+     "pitch_r": 0.8275924796253121
+    }
+   },
+   "loco_aggregate": 10.922951398611369,
+   "pooled": {
+    "pitch_gain": 0.7146945684580035,
+    "pitch_r": 0.6460416877301849,
+    "n": 17461,
+    "pitch_sd_label": 9.167255164678652,
+    "pitch_sd_pred": 10.141431425088975
+   }
+  }
+ },
+ "focal_sweep_cv": {
+  "0.8": {
+   "lbw": {
+    "subject_mean": 6.727944516809961,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.14340486159922888,
+    "pitch_r": 0.1609183395593775,
+    "yaw_gain": 0.705344611321473,
+    "no_label_baseline": {
+     "subject_mean": 5.959512478634533,
+     "pitch_gain": 0.1351448746162063,
+     "pitch_r": 0.17561262738275737
+    }
+   },
+   "mpiifacegaze": {
+    "subject_mean": 6.801682647042559,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.6848830827204568,
+    "pitch_r": 0.7252656986846373,
+    "yaw_gain": 0.7892150070319295,
+    "no_label_baseline": {
+     "subject_mean": 5.515892904632241,
+     "pitch_gain": 0.6987415350313474,
+     "pitch_r": 0.7559650713328127
+    }
+   },
+   "sjtugaze": {
+    "subject_mean": 7.197085096295656,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.836608113524818,
+    "pitch_r": 0.8201742908632506,
+    "yaw_gain": 0.9605829604805607,
+    "no_label_baseline": {
+     "subject_mean": 6.1989875592741,
+     "pitch_gain": 0.8388314618090512,
+     "pitch_r": 0.8447852367118734
+    }
+   },
+   "columbia": {
+    "subject_mean": 7.064779511596816,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.6312787363623009,
+    "pitch_r": 0.718673462645382,
+    "yaw_gain": 0.8546540721746736,
+    "no_label_baseline": {
+     "subject_mean": 5.248331868440724,
+     "pitch_gain": 0.6387660164344872,
+     "pitch_r": 0.8269494598413878
+    }
+   }
+  },
+  "0.9": {
+   "lbw": {
+    "subject_mean": 6.692754246197962,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.14108849872773965,
+    "pitch_r": 0.16222387370168828,
+    "yaw_gain": 0.7173138233368551,
+    "no_label_baseline": {
+     "subject_mean": 5.945524598692852,
+     "pitch_gain": 0.12997830294001858,
+     "pitch_r": 0.17026764788275928
+    }
+   },
+   "mpiifacegaze": {
+    "subject_mean": 6.768638338989339,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.6487103606012675,
+    "pitch_r": 0.7178409352440825,
+    "yaw_gain": 0.786646789347378,
+    "no_label_baseline": {
+     "subject_mean": 5.435469099725385,
+     "pitch_gain": 0.6710221685688539,
+     "pitch_r": 0.7585455436074128
+    }
+   },
+   "sjtugaze": {
+    "subject_mean": 7.1117603263259515,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.8226982166759668,
+    "pitch_r": 0.8225524698694837,
+    "yaw_gain": 0.9471250922863483,
+    "no_label_baseline": {
+     "subject_mean": 6.077360243952379,
+     "pitch_gain": 0.8281183479141444,
+     "pitch_r": 0.8512918918363697
+    }
+   },
+   "columbia": {
+    "subject_mean": 7.059944000539793,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.6323422514201262,
+    "pitch_r": 0.7194245288838137,
+    "yaw_gain": 0.8537991623458512,
+    "no_label_baseline": {
+     "subject_mean": 5.258989690336995,
+     "pitch_gain": 0.6400148632926802,
+     "pitch_r": 0.8260862522199386
+    }
+   }
+  },
+  "1.1": {
+   "lbw": {
+    "subject_mean": 6.690825601874726,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.13736682836739825,
+    "pitch_r": 0.16171972618229266,
+    "yaw_gain": 0.7348011278001869,
+    "no_label_baseline": {
+     "subject_mean": 5.945975543526357,
+     "pitch_gain": 0.12268923861723775,
+     "pitch_r": 0.1618108902313569
+    }
+   },
+   "mpiifacegaze": {
+    "subject_mean": 6.843555437603778,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.5909279454677043,
+    "pitch_r": 0.6980904228618564,
+    "yaw_gain": 0.7809845794613308,
+    "no_label_baseline": {
+     "subject_mean": 5.417329136155406,
+     "pitch_gain": 0.6260891022441955,
+     "pitch_r": 0.7554723562351878
+    }
+   },
+   "sjtugaze": {
+    "subject_mean": 7.131877775068247,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.8028282786698554,
+    "pitch_r": 0.8209110556448352,
+    "yaw_gain": 0.9259811801690483,
+    "no_label_baseline": {
+     "subject_mean": 6.034627625012801,
+     "pitch_gain": 0.8133204218538913,
+     "pitch_r": 0.856548671265586
+    }
+   },
+   "columbia": {
+    "subject_mean": 7.060502198096735,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.6325855254362355,
+    "pitch_r": 0.7194297380648319,
+    "yaw_gain": 0.8527143875649579,
+    "no_label_baseline": {
+     "subject_mean": 5.286283765961479,
+     "pitch_gain": 0.6404396460618547,
+     "pitch_r": 0.8233972119700613
+    }
+   }
+  },
+  "1.2": {
+   "lbw": {
+    "subject_mean": 6.706247007101382,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.1359174294900613,
+    "pitch_r": 0.16078917715213623,
+    "yaw_gain": 0.7413409863055145,
+    "no_label_baseline": {
+     "subject_mean": 5.951194415366962,
+     "pitch_gain": 0.12001546773698436,
+     "pitch_r": 0.1584401650301551
+    }
+   },
+   "mpiifacegaze": {
+    "subject_mean": 6.913612676705034,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.5675657476704743,
+    "pitch_r": 0.6868851378972091,
+    "yaw_gain": 0.778150263279994,
+    "no_label_baseline": {
+     "subject_mean": 5.448943940385081,
+     "pitch_gain": 0.6075323550110999,
+     "pitch_r": 0.751283739636962
+    }
+   },
+   "sjtugaze": {
+    "subject_mean": 7.184363131089066,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.7961697814296821,
+    "pitch_r": 0.8190002078002417,
+    "yaw_gain": 0.9173244004616717,
+    "no_label_baseline": {
+     "subject_mean": 6.055792619312422,
+     "pitch_gain": 0.8088659335668258,
+     "pitch_r": 0.85733683540678
+    }
+   },
+   "columbia": {
+    "subject_mean": 7.064196794137176,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.6323902491670318,
+    "pitch_r": 0.7190268502606958,
+    "yaw_gain": 0.852280259576334,
+    "no_label_baseline": {
+     "subject_mean": 5.293057948677397,
+     "pitch_gain": 0.6403252401102503,
+     "pitch_r": 0.8225825404702205
+    }
+   }
+  },
+  "1.0": {
+   "lbw": {
+    "subject_mean": 6.684230014443111,
+    "frames": 15454,
+    "subjects": 18,
+    "pitch_gain": 0.13905822741860696,
+    "pitch_r": 0.16228511959330474,
+    "yaw_gain": 0.7269147526288035,
+    "no_label_baseline": {
+     "subject_mean": 5.944020469162413,
+     "pitch_gain": 0.12588878380396343,
+     "pitch_r": 0.16565220029199046
+    }
+   },
+   "mpiifacegaze": {
+    "subject_mean": 6.79053211510593,
+    "frames": 5054,
+    "subjects": 10,
+    "pitch_gain": 0.6177161661164282,
+    "pitch_r": 0.7086284665091608,
+    "yaw_gain": 0.7838419774335476,
+    "no_label_baseline": {
+     "subject_mean": 5.408128557636653,
+     "pitch_gain": 0.6471289011010032,
+     "pitch_r": 0.7581813854104358
+    }
+   },
+   "sjtugaze": {
+    "subject_mean": 7.101526233122844,
+    "frames": 17461,
+    "subjects": 10,
+    "pitch_gain": 0.8116000779089488,
+    "pitch_r": 0.8223716196577142,
+    "yaw_gain": 0.9358147923977098,
+    "no_label_baseline": {
+     "subject_mean": 6.03597814360065,
+     "pitch_gain": 0.819788661156725,
+     "pitch_r": 0.8548292781796532
+    }
+   },
+   "columbia": {
+    "subject_mean": 7.059948609835462,
+    "frames": 770,
+    "subjects": 8,
+    "pitch_gain": 0.6329486489385947,
+    "pitch_r": 0.7196915467737669,
+    "yaw_gain": 0.8529506367366211,
+    "no_label_baseline": {
+     "subject_mean": 5.2720028871235805,
+     "pitch_gain": 0.6407484302101922,
+     "pitch_r": 0.8248517931344865
+    }
+   }
+  }
+ }
+}
