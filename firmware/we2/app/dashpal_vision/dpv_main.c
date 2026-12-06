@@ -721,6 +721,8 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
             tr->redetect = 1;   /* the next frame runs the detector either way (a clean start for the new mode) */
         } else if (strcmp(key, "trk_ms") == 0 && val >= 0 && val <= 600000) {
             tr->opt.redetect_ms = (uint32_t)val;
+        } else if (strcmp(key, "roi") == 0 && (val == 0 || val == 1)) {
+            tr->opt.roi_mode = (int)val;   /* tracking ROI: 0 MediaPipe's landmark box, 1 detector-equivalent (build's deq) */
         } else if (strcmp(key, "fs") == 0 && (val == 0 || (val == 1 && !DPV_FRAME_IN_ARENA))) {
             g_pipe.release_before_lmk = (uint8_t)val;   /* between frames: the next frame follows the new order */
         } else if (strcmp(key, "gz") == 0 && gaze_runner_set_head(&g_gaze, (int)val) == 0) {
@@ -729,8 +731,8 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
             rc = -1;
         }
     }
-    snprintf(out, (size_t)cap, "x trk=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu gz=%d gzp=%d fs=%d up=%lu/%lu",
-             tr->opt.track_only,
+    snprintf(out, (size_t)cap, "x trk=%d roi=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu gz=%d gzp=%d fs=%d up=%lu/%lu",
+             tr->opt.track_only, tr->opt.roi_mode,
              (unsigned long)tr->opt.redetect_ms, (unsigned long)tr->n_redet[0], (unsigned long)tr->n_redet[1],
              (unsigned long)tr->n_redet[2], (unsigned long)tr->n_redet[3], (unsigned long)tr->n_redet[4],
              (unsigned long)tr->n_redet[5], (unsigned long)tr->n_track_frames, (unsigned long)tr->n_det_frames, (int)g_gaze.head_sel,

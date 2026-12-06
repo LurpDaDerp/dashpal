@@ -40,10 +40,13 @@
  *   cam aec <lines>          one change: AEC maximum exposure, 60 and 50 Hz, in lines (4..vts-4; written x16)
  *   cam night <0|1>          one change: AEC night mode (0x3A00 bit 2, frame extension)
  *   cam restore              the values the board booted with
- *   x                        experiment switches, state line "x trk=<0|1> trk_ms=<ms> redet=<periodic>/<conf>/<size>/<pos>/
+ *   x                        experiment switches, state line "x trk=<0|1> roi=<0|1> trk_ms=<ms> redet=<periodic>/<conf>/<size>/<pos>/
  *                            <drift>/<lost> tf=<tracked frames> dr=<detector runs> ..." (build-dependent keys after these)
  *   x <key> <int>            set one: trk 0|1 (tracker-only front end, F1: no detector while the mesh tracks), trk_ms <ms>
- *                            (its periodic detector check, 0 = none); nothing is kept: a reset boots the build's defaults
+ *                            (its periodic detector check, 0 = none), roi 0|1 (tracking ROI: MediaPipe's landmark box or the
+ *                            detector-equivalent box, build constants DPV_TRACK_DEQ0-3), gz 0|1 (gaze: graphs or the C head,
+ *                            DPV_GAZE_CHEAD builds), fs 0|1 (frame released after / before the landmark Invoke; frame outside
+ *                            the arena only); nothing is kept: a reset boots the build's defaults
  *                            Every change reads the registers back and prints the state line; a readback that differs
  *                            restores the boot values at once. Nothing is kept: a reset boots the good configuration.
  */
