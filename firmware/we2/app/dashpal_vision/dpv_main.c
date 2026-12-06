@@ -657,7 +657,7 @@ static void con_hex_f32(char *o, const float *v, int n)
 }
 
 /* Result of one still: the FRAME fields in float32 hex bits, then the 478 landmarks (x, y, z as the pipeline holds them) in
- * lines of 32 values, then a CRC-32 over the landmark bytes. Parsed by tools/hw/inject_face.py. */
+ * lines of 32 values, then a CRC-32 over the landmark bytes. Parsed by tools/hw/inject_face.py. Console builds only. */
 static void con_still_end(void *ctx, int frames, int face_at)
 {
     static char line[600];
@@ -680,7 +680,13 @@ static void con_still_end(void *ctx, int frames, int face_at)
     o += strlen(o);
     o += sprintf(o, " iod=");
     con_hex_f32(o, &fr->iod_px, 1);
-    xprintf("%s\r\n", line);
+    o += strlen(o);
+    o += sprintf(o, " lid=");   /* EAR per eye and their mean, as the FRAME carries them (DPV_F4_EAR_SRC) */
+    con_hex_f32(o, fr->lid, 2);
+    o += strlen(o);
+    o += sprintf(o, " r_drowsy=");
+    con_hex_f32(o, &fr->r_drowsy, 1);
+    xprintf("%s\r\n", line);   /* at most 189 characters of the 600 */
     if (face) {
         for (i = 0; i < MPG_NUM_LANDMARKS * 3; i += 32) {
             const int n = MPG_NUM_LANDMARKS * 3 - i < 32 ? MPG_NUM_LANDMARKS * 3 - i : 32;

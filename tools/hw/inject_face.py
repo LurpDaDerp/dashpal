@@ -914,7 +914,39 @@ def compare(twin: dict, device: list[dict]) -> dict:
             return None
         return dict(n=int(len(x)), mean=float(x.mean()), median=float(np.median(x)), p95=float(np.percentile(x, 95)), max=float(x.max()))
     return dict(stills=len(device), face_both=both, face_device_only=dev_only, face_twin_only=twin_only, face_neither=none,
-                lm_bit_identical=exact, lm_mean_px=stats(lm_mean), lm_max_px=stats(lm_max), gaze_deg=stats(gz))
+                lm_bit_identical=exact, lm_mean_px=stats(lm_mean), lm_max_px=stats(lm_max), gaze_deg=stats(gz),
+                ear=compare_ear(twin, device))
+
+
+FF_EYE_OK = (0x0008, 0x0010)   # FRAME EYE_OK_R, EYE_OK_L
+
+
+def compare_ear(twin: dict, device: list[dict]) -> dict | None:
+    """Board vs twin eye fields on stills where both found a face: |lid| (EAR per eye, both eyes pooled) and |r_drowsy|
+    differences (median / p95 / max; where both are finite), and agreement of the FRAME EYE_OK_R / EYE_OK_L bits. None if
+    the twin file or the board lines carry no lid (twin files before 1e20209, console images before the inj lid field)."""
+    if "lid" not in twin or not any("lid" in r for r in device):
+        return None
+    dl, dr, agree, n_ok, bit_exact = [], [], [0, 0], 0, 0
+    for r in device:
+        i = r["index"]
+        if not (int(twin["face"][i]) and int(r["face"])) or r.get("lid") is None:
+            continue
+        a, b = np.asarray(r["lid"], np.float64).reshape(2), np.asarray(twin["lid"][i], np.float64).reshape(2)
+        dl += [float(v) for v in np.abs(a - b) if np.isfinite(v)]
+        bit_exact += int(np.array_equal(a.astype(np.float32).view(np.uint32), b.astype(np.float32).view(np.uint32)))
+        if r.get("r_drowsy") is not None and np.isfinite(r["r_drowsy"]) and np.isfinite(twin["r_drowsy"][i]):
+            dr.append(abs(float(r["r_drowsy"]) - float(twin["r_drowsy"][i])))
+        if "flags" in twin and "flags" in r:
+            n_ok += 1
+            for e in (0, 1):
+                agree[e] += int(bool(int(r["flags"]) & FF_EYE_OK[e]) == bool(int(twin["flags"][i]) & FF_EYE_OK[e]))
+
+    def st(x):
+        x = np.asarray(x)
+        return dict(n=int(len(x)), median=float(np.median(x)), p95=float(np.percentile(x, 95)), max=float(x.max())) if len(x) else None
+    return dict(lid_abs=st(dl), r_drowsy_abs=st(dr), lid_bit_identical=bit_exact, eye_ok_stills=n_ok,
+                eye_ok_agree_right=agree[0], eye_ok_agree_left=agree[1])
 
 
 GATE_DEG = 0.3
@@ -1006,7 +1038,7 @@ def cmd_stages(a) -> int:
 def cmd_compare(a) -> int:
     z = np.load(a.twin)
     dev = [json.loads(x) for x in Path(a.device).read_text().splitlines() if x.strip()]
-    rep = compare({k: z[k] for k in ("face", "lm", "gaze")}, dev)
+    rep = compare({k: z[k] for k in ("face", "lm", "gaze", "lid", "r_drowsy", "flags") if k in z.files}, dev)
     print(json.dumps(rep, indent=1))
     return 0
 
