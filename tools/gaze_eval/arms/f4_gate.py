@@ -37,6 +37,7 @@ SETS = ("lbw", "mpiifacegaze", "sjtugaze")
 REF = D.WT / "build_models/gaze/f4/ref200.npz"
 RES = D.WT / "tools/models/gaze/results/f4/f4_gate.json"
 N_REF = 200
+REF_BATCH = 3   # subjects per A.load call in cmd_ref (memory bound, design choice)
 SEED = 20261205
 EYE_IDS = None   # filled from build_data (contour + iris)
 
@@ -83,17 +84,28 @@ def cmd_ref():
         by_sub = {}
         for k in pick:
             by_sub.setdefault(keys[k][0], []).append(keys[k][1])
+        # A.load REF_BATCH subjects per call (each call reads the whole set record, ~1.2 GB peak; one call per subject repeated
+        # that read, one call per set goes past 2 GB on SJTUgaze); keep only the per-row columns used, per subject
+        ads, subs_l = {}, list(by_sub)
+        for b0 in range(0, len(subs_l), REF_BATCH):
+            ad_all = A.load(s, subs_l[b0:b0 + REF_BATCH])
+            ad_sub = np.asarray(ad_all["subject"]).astype(str)
+            for sub in subs_l[b0:b0 + REF_BATCH]:
+                m = np.flatnonzero(ad_sub == str(sub))
+                ads[sub] = dict(set=ad_all["set"], **{k: np.asarray(ad_all[k])[m].copy() for k in ("row_index", "src", "K", "dist")})
+            del ad_all, ad_sub
         for sub, rows in by_sub.items():
             a, b = load_pair(s, sub)
-            ad = A.load(s, [sub])
+            a_lm, b_ri, b_sim = a["lm"], b["row_index"], b["sim"]     # each cache member read once, not once per row
+            ad = ads.pop(sub)
             pos = {int(r): j for j, r in enumerate(ad["row_index"])}
             for ii in rows:
-                j = pos[int(b["row_index"][ii])]
-                sim = G.Similarity(*b["sim"][ii])
+                j = pos[int(b_ri[ii])]
+                sim = G.Similarity(*b_sim[ii])
                 frame = G.render(A.read_src(ad["set"], str(ad["src"][j])), np.asarray(ad["K"][j], np.float64),
                                  np.asarray(ad["dist"][j], np.float64), sim)
                 im = FE.i420_image(frame)
-                lm_c = a["lm"][ii].astype(np.float64)
+                lm_c = a_lm[ii].astype(np.float64)
                 ok = np.isfinite(lm_c).all()
                 lmn, pres = None, 0.0
                 if ok:
@@ -129,7 +141,7 @@ def cmd_ref():
                         ids = list(BD.EYE_R if side == "R" else BD.EYE_L) + list(iris)
                         new_lm[ids, 0] = (nw[:, 0] + 0.5) / G.DEV_W
                         new_lm[ids, 1] = (nw[:, 1] + 0.5) / G.DEV_H
-                for k, v in (("set", s), ("subject", str(sub)), ("row_index", int(b["row_index"][ii])), ("lm_ref", new_lm),
+                for k, v in (("set", s), ("subject", str(sub)), ("row_index", int(b_ri[ii])), ("lm_ref", new_lm),
                              ("lm_r192", lm_r), ("ok", bool(ok))):
                     out[k].append(v)
         print("ref", s, len(pick), flush=True)
