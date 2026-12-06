@@ -166,5 +166,268 @@
    }
   },
   "status": "pereye best: beats V9 on CV LBW/SJTU/Columbia, LODO, LOCO pitch gain; LOCO error 10.58 vs V9 10.40; LBW held out 7.82 vs shipped 6.89 fails the 0.5 deg LBW rule"
+ },
+ "rt3_G1b": {
+  "label": "host device-path (device rows) / host float (float-only sets); G1 rows and folds",
+  "what": "G1b: per-eye and MLP on eye-net points with V9's two noise sources (aug), the per-fold learned head correction (d), and both (rt3_g1b.py)",
+  "variants": {
+   "mlp_aug": {
+    "cv": {
+     "lbw": 6.49,
+     "mpiifacegaze": 7.09,
+     "sjtugaze": 7.07,
+     "columbia": 6.75,
+     "mobilepog": 7.37,
+     "gaze4hri": 8.22,
+     "rgbdgaze": 5.54
+    },
+    "cv_no_label": {
+     "lbw": 5.78,
+     "mpiifacegaze": 5.56,
+     "sjtugaze": 6.04,
+     "columbia": 5.1,
+     "mobilepog": 6.5,
+     "gaze4hri": 8.58,
+     "rgbdgaze": 4.63
+    },
+    "loco": 10.32,
+    "loco_pooled_pitch_gain": 0.56,
+    "lodo": 10.85,
+    "lbw_held_out": 7.55,
+    "eyenet_unseen_cv": {
+     "lbw": 8.61,
+     "mpiifacegaze": 6.2,
+     "sjtugaze": 7.67,
+     "columbia": 10.45
+    },
+    "eyenet_unseen_loco": 12.44,
+    "eyenet_unseen_loco_pitch_gain": 0.6
+   },
+   "pereye_aug": {
+    "cv": {
+     "lbw": 6.47,
+     "mpiifacegaze": 6.89,
+     "sjtugaze": 6.93,
+     "columbia": 6.76,
+     "mobilepog": 7.16,
+     "gaze4hri": 8.0,
+     "rgbdgaze": 5.38
+    },
+    "cv_no_label": {
+     "lbw": 5.84,
+     "mpiifacegaze": 5.49,
+     "sjtugaze": 5.83,
+     "columbia": 5.15,
+     "mobilepog": 6.28,
+     "gaze4hri": 8.27,
+     "rgbdgaze": 4.5
+    },
+    "loco": 10.93,
+    "loco_pooled_pitch_gain": 0.57,
+    "lodo": 10.48,
+    "lbw_held_out": 7.49,
+    "eyenet_unseen_cv": {
+     "lbw": 8.07,
+     "mpiifacegaze": 6.35,
+     "sjtugaze": 7.1,
+     "columbia": 10.43
+    },
+    "eyenet_unseen_loco": 11.02,
+    "eyenet_unseen_loco_pitch_gain": 0.62
+   },
+   "mlp_d": {
+    "cv": {
+     "lbw": 6.67,
+     "mpiifacegaze": 7.17,
+     "sjtugaze": 7.31,
+     "columbia": 7.32,
+     "mobilepog": 7.39,
+     "gaze4hri": 8.17,
+     "rgbdgaze": 5.42
+    },
+    "cv_no_label": {
+     "lbw": 5.88,
+     "mpiifacegaze": 5.49,
+     "sjtugaze": 6.26,
+     "columbia": 5.3,
+     "mobilepog": 6.5,
+     "gaze4hri": 8.54,
+     "rgbdgaze": 4.63
+    },
+    "loco": 10.65,
+    "loco_pooled_pitch_gain": 0.66,
+    "lodo": 10.74,
+    "lbw_held_out": 7.92,
+    "eyenet_unseen_cv": {
+     "lbw": 8.96,
+     "mpiifacegaze": 6.99,
+     "sjtugaze": 7.72,
+     "columbia": 11.63
+    },
+    "eyenet_unseen_loco": 12.5,
+    "eyenet_unseen_loco_pitch_gain": 0.73
+   },
+   "pereye_d": {
+    "cv": {
+     "lbw": 6.56,
+     "mpiifacegaze": 6.92,
+     "sjtugaze": 7.12,
+     "columbia": 6.97,
+     "mobilepog": 7.3,
+     "gaze4hri": 8.03,
+     "rgbdgaze": 5.4
+    },
+    "cv_no_label": {
+     "lbw": 5.86,
+     "mpiifacegaze": 5.49,
+     "sjtugaze": 6.29,
+     "columbia": 5.41,
+     "mobilepog": 6.39,
+     "gaze4hri": 8.29,
+     "rgbdgaze": 4.48
+    },
+    "loco": 10.81,
+    "loco_pooled_pitch_gain": 0.62,
+    "lodo": 10.68,
+    "lbw_held_out": 7.62,
+    "eyenet_unseen_cv": {
+     "lbw": 8.07,
+     "mpiifacegaze": 6.13,
+     "sjtugaze": 7.07,
+     "columbia": 11.66
+    },
+    "eyenet_unseen_loco": 11.59,
+    "eyenet_unseen_loco_pitch_gain": 0.59
+   },
+   "mlp_aug_d": {
+    "cv": {
+     "lbw": 6.58,
+     "mpiifacegaze": 7.07,
+     "sjtugaze": 6.98,
+     "columbia": 6.83,
+     "mobilepog": 7.44,
+     "gaze4hri": 8.23,
+     "rgbdgaze": 5.55
+    },
+    "cv_no_label": {
+     "lbw": 5.84,
+     "mpiifacegaze": 5.52,
+     "sjtugaze": 5.94,
+     "columbia": 5.21,
+     "mobilepog": 6.53,
+     "gaze4hri": 8.62,
+     "rgbdgaze": 4.7
+    },
+    "loco": 10.28,
+    "loco_pooled_pitch_gain": 0.6,
+    "lodo": 11.35,
+    "lbw_held_out": 7.88,
+    "eyenet_unseen_cv": {
+     "lbw": 8.24,
+     "mpiifacegaze": 6.24,
+     "sjtugaze": 7.29,
+     "columbia": 10.12
+    },
+    "eyenet_unseen_loco": 11.72,
+    "eyenet_unseen_loco_pitch_gain": 0.67
+   },
+   "pereye_aug_d": {
+    "cv": {
+     "lbw": 6.62,
+     "mpiifacegaze": 7.0,
+     "sjtugaze": 7.16,
+     "columbia": 6.62,
+     "mobilepog": 7.34,
+     "gaze4hri": 7.99,
+     "rgbdgaze": 5.19
+    },
+    "cv_no_label": {
+     "lbw": 5.89,
+     "mpiifacegaze": 5.44,
+     "sjtugaze": 6.04,
+     "columbia": 5.24,
+     "mobilepog": 6.43,
+     "gaze4hri": 8.28,
+     "rgbdgaze": 4.46
+    },
+    "loco": 10.55,
+    "loco_pooled_pitch_gain": 0.64,
+    "lodo": 11.05,
+    "lbw_held_out": 7.53,
+    "eyenet_unseen_cv": {
+     "lbw": 8.38,
+     "mpiifacegaze": 6.54,
+     "sjtugaze": 7.45,
+     "columbia": 10.6
+    },
+    "eyenet_unseen_loco": 11.36,
+    "eyenet_unseen_loco_pitch_gain": 0.68
+   },
+   "mlp_base": {
+    "cv": {
+     "lbw": 6.82,
+     "mpiifacegaze": 7.23,
+     "sjtugaze": 7.32,
+     "columbia": 6.99,
+     "mobilepog": 7.27,
+     "gaze4hri": 8.29,
+     "rgbdgaze": 5.51
+    },
+    "cv_no_label": {
+     "lbw": 5.91,
+     "mpiifacegaze": 5.65,
+     "sjtugaze": 6.35,
+     "columbia": 5.05,
+     "mobilepog": 6.47,
+     "gaze4hri": 8.64,
+     "rgbdgaze": 4.67
+    },
+    "loco": 10.48,
+    "loco_pooled_pitch_gain": 0.59,
+    "lodo": 10.97,
+    "lbw_held_out": 7.96,
+    "eyenet_unseen_cv": {
+     "lbw": 9.39,
+     "mpiifacegaze": 6.97,
+     "sjtugaze": 7.27,
+     "columbia": 10.91
+    },
+    "eyenet_unseen_loco": 12.74,
+    "eyenet_unseen_loco_pitch_gain": 0.68
+   },
+   "pereye_base": {
+    "cv": {
+     "lbw": 6.56,
+     "mpiifacegaze": 6.73,
+     "sjtugaze": 7.06,
+     "columbia": 7.0,
+     "mobilepog": 7.19,
+     "gaze4hri": 8.02,
+     "rgbdgaze": 5.26
+    },
+    "cv_no_label": {
+     "lbw": 5.92,
+     "mpiifacegaze": 5.43,
+     "sjtugaze": 5.99,
+     "columbia": 5.23,
+     "mobilepog": 6.33,
+     "gaze4hri": 8.26,
+     "rgbdgaze": 4.44
+    },
+    "loco": 10.58,
+    "loco_pooled_pitch_gain": 0.69,
+    "lodo": 10.59,
+    "lbw_held_out": 7.82,
+    "eyenet_unseen_cv": {
+     "lbw": 8.29,
+     "mpiifacegaze": 6.02,
+     "sjtugaze": 7.22,
+     "columbia": 11.54
+    },
+    "eyenet_unseen_loco": 10.9,
+    "eyenet_unseen_loco_pitch_gain": 0.81
+   }
+  },
+  "status": "noise raises LBW CV slightly (per-eye 6.56 -> 6.47) but lowers LOCO pitch gain (0.69 -> 0.57); (d) no gain beyond 0.3 deg; none reaches MPII CV 6.5; G2 built on plain per-eye"
  }
 }
