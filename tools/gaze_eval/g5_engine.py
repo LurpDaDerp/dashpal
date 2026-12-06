@@ -564,16 +564,29 @@ def table():
         r = allres[k]["d100"]["all"]
         return (r["Look_Down"]["share"], -r["drive_safe_per_h"], -allres[k]["lbw"]["false_per_h"], r["texting"]["share"])
 
-    host = {k: r for k, r in allres.items() if not k.split("|")[0].endswith("_dn")}
+    host = {k: r for k, r in allres.items() if not k.split("|")[0].endswith(("_dn", "_dg"))}
     elig = sorted((k for k, r in host.items() if fits_budget(r)), key=rank, reverse=True)
     over_lbw = sorted(k for k, r in host.items() if r["lbw"]["false_per_h"] > TODAY["lbw_false_per_h"] + 1e-9)
     noisy = {}
-    for k in elig:
+    for k in host:
         m, b = k.split("|")
-        kn = f"{m}_dn|{b}"
-        if kn in allres:
-            noisy[k] = dict(key=kn, fits_budget=fits_budget(allres[kn]), look_down=allres[kn]["d100"]["all"]["Look_Down"]["share"],
-                            lbw_false_per_h=allres[kn]["lbw"]["false_per_h"], drive_safe_per_h=allres[kn]["d100"]["all"]["drive_safe_per_h"])
+        for suf in ("_dn", "_dg"):
+            kn = f"{m}{suf}|{b}"
+            if kn in allres:
+                noisy.setdefault(k, {})[suf] = dict(fits_budget=fits_budget(allres[kn]), look_down=allres[kn]["d100"]["all"]["Look_Down"]["share"],
+                                                    texting=allres[kn]["d100"]["all"]["texting"]["share"],
+                                                    lbw_false_per_h=allres[kn]["lbw"]["false_per_h"],
+                                                    drive_safe_per_h=allres[kn]["d100"]["all"]["drive_safe_per_h"])
+    fl = json.loads((G5 / "replay_flags.json").read_text()) if (G5 / "replay_flags.json").exists() else {}
+    paired = {}
+    if "shipped|13.62" in fl:
+        ref = fl["shipped|13.62"]["flags"]
+        for k, r in fl.items():
+            paired[k] = {cl: dict(gained=sum(a == "1" and b == "0" for a, b in zip(r["flags"][cl], ref[cl])),
+                                  lost=sum(a == "0" and b == "1" for a, b in zip(r["flags"][cl], ref[cl])), clips=len(ref[cl]))
+                         for cl in ref}
+            paired[k]["drive_safe_warnings"] = r["drive_safe_warnings"]
+            paired[k]["lbw_false_events"] = r["lbw"]["false_events"]
     best_model = {}
     for k in elig:
         best_model.setdefault(k.split("|")[0], k)
@@ -583,6 +596,7 @@ def table():
                rule="highest pooled Look_Down warning share with LBW false warnings <= 0.23/h and held-out Drive_Safe warnings <= 17.4/h; "
                     "ties: fewer Drive_Safe warnings, fewer LBW false warnings, higher texting share",
                ranked_eligible=elig, best_bound_per_model=best_model, device_noise_check=noisy, over_lbw_budget=over_lbw,
+               paired_vs_today=paired,
                grid=allres, subsampled_half_rate=sub, predict_diag=diag, noise_diag=noise_diag)
     OUT.write_text(json.dumps(res, indent=1) + "\n")
     hdr = "model|bound          LBW f/h  DS f/h(all)  LD all  Tx all | " + " | ".join(f"{s}: LD/Tx/DS" for s in STEMS)
@@ -595,7 +609,8 @@ def table():
         print(f"{k:20s} {r['lbw']['false_per_h']:6.2f}  {a['drive_safe_per_h']:8.1f}  {a['Look_Down']['share']:.3f}  {a['texting']['share']:.3f} | {cells}"
               f"{'  *' if k in elig else ''}")
     print("best per model:", best_model)
-    print("device-noise check of the eligible pairs:", {k: v for k, v in list(noisy.items())[:8]})
+    print("device-noise checks:", json.dumps(noisy))
+    print("paired vs shipped|13.62:", json.dumps(paired))
 
 
 if __name__ == "__main__":
