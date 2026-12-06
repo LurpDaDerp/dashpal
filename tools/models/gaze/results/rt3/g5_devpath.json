@@ -1,0 +1,3982 @@
+{
+ "what": "G5 device-path replay (M7.20): candidate gaze heads on the HOST DEVICE-PATH landmarks of devseq's F4 sequence run, written as",
+ "label": "engine: Python product configuration, speed unknown; gaze channel: host device-path (F4 sequence mode: R192 + E64m, tracker per sequence, every observed frame) or host float (record float landmarks), same heads and folds; LBW 5 Hz labelled frames on the 15 Hz index, 100-Driver 7.5 Hz assumed, Cam1-3, unseen drivers only",
+ "today": {
+  "key": "shipped|13.62",
+  "label": "host float (stream gaze)",
+  "reproduces_thresholds": true,
+  "row": {
+   "lbw_false_per_h": 0.22802224483677408,
+   "lbw_false": 1,
+   "lbw_hours": 4.385537037037037,
+   "drive_safe_per_h": 17.40531829170024,
+   "drive_safe_warnings": 4,
+   "drive_safe_h": 0.22981481481481483,
+   "look_down_share": 0.6666666666666666,
+   "look_down_warned": 110,
+   "look_down_clips": 165,
+   "texting_caught": 76,
+   "texting_clips": 319,
+   "per_camera": {
+    "Day_Cam1": {
+     "look_down": 0.48484848484848486,
+     "look_down_clips": 33,
+     "drive_safe_per_h": 0.0,
+     "texting": 0.1875
+    },
+    "Day_Cam2": {
+     "look_down": 0.6666666666666666,
+     "look_down_clips": 30,
+     "drive_safe_per_h": 0.0,
+     "texting": 0.1694915254237288
+    },
+    "Day_Cam3": {
+     "look_down": 0.6451612903225806,
+     "look_down_clips": 31,
+     "drive_safe_per_h": 0.0,
+     "texting": 0.19672131147540983
+    },
+    "Night_Cam1": {
+     "look_down": 0.8076923076923077,
+     "look_down_clips": 26,
+     "drive_safe_per_h": 44.73902236951118,
+     "texting": 0.35185185185185186
+    },
+    "Night_Cam2": {
+     "look_down": 0.8260869565217391,
+     "look_down_clips": 23,
+     "drive_safe_per_h": 0.0,
+     "texting": 0.36363636363636365
+    },
+    "Night_Cam3": {
+     "look_down": 0.6363636363636364,
+     "look_down_clips": 22,
+     "drive_safe_per_h": 55.04587155963302,
+     "texting": 0.22916666666666666
+    }
+   },
+   "camera_cells_worse_than_today": []
+  }
+ },
+ "rule": "(1) LBW false warnings <= 0.23/h and Drive_Safe <= 17.4/h (device path); (2) highest Look_Down share (device path); (3) glance detection on unseen data; (4) error; within one head: fewer Drive_Safe, fewer LBW false, more texting",
+ "glance_tiebreak": {
+  "bins_both": 0.49,
+  "bins_both_v2ship": 0.49,
+  "bins_both_ship": 0.49,
+  "bins_gate": 0.58,
+  "bins_gate_ship": 0.58,
+  "V9_R192": 0.17
+ },
+ "eligible_ranked": [
+  "V9_R192_dp|8",
+  "V9_R192_dp|6",
+  "V9_R192_dp|10",
+  "V9_R192_dp|12",
+  "V9_R192_dp|14"
+ ],
+ "picked": [
+  "V9_R192_dp|8"
+ ],
+ "rows": {
+  "bins_both_dp|8": {
+   "head": "bins_both",
+   "bound": 8.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6303030303030303,
+    "look_down_warned": 104,
+    "look_down_clips": 165,
+    "texting_caught": 81,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.234375
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.19672131147540983
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2962962962962963
+     },
+     "Night_Cam2": {
+      "look_down": 0.7391304347826086,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.25
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.739 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 26.10797743755036,
+    "drive_safe_warnings": 6,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 109,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.28125
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.3050847457627119
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2786885245901639
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.5370370370370371
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_both|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.048484848484848575,
+    "gained": 7,
+    "lost": 15,
+    "sign_test_p_two_sided": 0.13380050659179688
+   },
+   "look_down_vs_today": {
+    "gained": 6,
+    "lost": 12,
+    "sign_test_p_two_sided": 0.237884521484375
+   },
+   "texting_vs_today": {
+    "gained": 28,
+    "lost": 23
+   }
+  },
+  "bins_both_dp|10": {
+   "head": "bins_both",
+   "bound": 10.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6242424242424243,
+    "look_down_warned": 103,
+    "look_down_clips": 165,
+    "texting_caught": 71,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.21875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.16393442622950818
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.24074074074074073
+     },
+     "Night_Cam2": {
+      "look_down": 0.7391304347826086,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.22916666666666666
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.455 < today 0.485",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.739 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 21.7566478646253,
+    "drive_safe_warnings": 5,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 107,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.28125
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.3050847457627119
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2786885245901639
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.5
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_both|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.048484848484848464,
+    "gained": 6,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.11531829833984375
+   },
+   "look_down_vs_today": {
+    "gained": 5,
+    "lost": 12,
+    "sign_test_p_two_sided": 0.143463134765625
+   },
+   "texting_vs_today": {
+    "gained": 20,
+    "lost": 25
+   }
+  },
+  "bins_both_dp|12": {
+   "head": "bins_both",
+   "bound": 12.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.593939393939394,
+    "look_down_warned": 98,
+    "look_down_clips": 165,
+    "texting_caught": 61,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.3939393939393939,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.24074074074074073
+     },
+     "Night_Cam2": {
+      "look_down": 0.7391304347826086,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.2727272727272727
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.394 < today 0.485",
+     "Day_Cam2: Look_Down 0.633 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.739 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 99,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.23728813559322035
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.26229508196721313
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.48148148148148145
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_both|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.07878787878787874,
+    "gained": 5,
+    "lost": 18,
+    "sign_test_p_two_sided": 0.010622024536132812
+   },
+   "look_down_vs_today": {
+    "gained": 3,
+    "lost": 15,
+    "sign_test_p_two_sided": 0.007537841796875
+   },
+   "texting_vs_today": {
+    "gained": 13,
+    "lost": 28
+   }
+  },
+  "bins_both_dp|14": {
+   "head": "bins_both",
+   "bound": 14.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5757575757575758,
+    "look_down_warned": 95,
+    "look_down_clips": 165,
+    "texting_caught": 54,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.3939393939393939,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.171875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1694915254237288
+     },
+     "Day_Cam3": {
+      "look_down": 0.5806451612903226,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.11475409836065574
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2222222222222222
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.2727272727272727
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.10416666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.394 < today 0.485",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.581 < today 0.645",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 93,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.25
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.42592592592592593
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_both|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.09696969696969693,
+    "gained": 4,
+    "lost": 20,
+    "sign_test_p_two_sided": 0.001543879508972168
+   },
+   "look_down_vs_today": {
+    "gained": 2,
+    "lost": 17,
+    "sign_test_p_two_sided": 0.000728607177734375
+   },
+   "texting_vs_today": {
+    "gained": 10,
+    "lost": 32
+   }
+  },
+  "bins_gate_dp|8": {
+   "head": "bins_gate",
+   "bound": 8.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6545454545454545,
+    "look_down_warned": 108,
+    "look_down_clips": 165,
+    "texting_caught": 84,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.28125
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.18032786885245902
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.5909090909090909,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22916666666666666
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.591 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.696969696969697,
+    "look_down_warned": 115,
+    "look_down_clips": 165,
+    "texting_caught": 111,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5454545454545454,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 53.20197044334975,
+      "texting": 0.328125
+     },
+     "Day_Cam2": {
+      "look_down": 0.7,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.29508196721311475
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.5185185185185185
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.45454545454545453
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3541666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 53.2/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_gate|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.042424242424242475,
+    "gained": 7,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.18924713134765625
+   },
+   "look_down_vs_today": {
+    "gained": 8,
+    "lost": 10,
+    "sign_test_p_two_sided": 0.8145294189453125
+   },
+   "texting_vs_today": {
+    "gained": 32,
+    "lost": 24
+   }
+  },
+  "bins_gate_dp|10": {
+   "head": "bins_gate",
+   "bound": 10.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6181818181818182,
+    "look_down_warned": 102,
+    "look_down_clips": 165,
+    "texting_caught": 78,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.16393442622950818
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2962962962962963
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.36363636363636365
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.20833333333333334
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam2: Look_Down 0.633 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 99,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 53.20197044334975,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.46296296296296297
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2916666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 53.2/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_gate|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.06060606060606066,
+    "gained": 6,
+    "lost": 16,
+    "sign_test_p_two_sided": 0.052478790283203125
+   },
+   "look_down_vs_today": {
+    "gained": 6,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.11531829833984375
+   },
+   "texting_vs_today": {
+    "gained": 27,
+    "lost": 25
+   }
+  },
+  "bins_gate_dp|12": {
+   "head": "bins_gate",
+   "bound": 12.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6060606060606061,
+    "look_down_warned": 100,
+    "look_down_clips": 165,
+    "texting_caught": 72,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1864406779661017
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.16393442622950818
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.36363636363636365
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.16666666666666666
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 94,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 53.20197044334975,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.4444444444444444
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 53.2/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_gate|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.06666666666666665,
+    "gained": 5,
+    "lost": 16,
+    "sign_test_p_two_sided": 0.02660369873046875
+   },
+   "look_down_vs_today": {
+    "gained": 4,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.0308837890625
+   },
+   "texting_vs_today": {
+    "gained": 23,
+    "lost": 27
+   }
+  },
+  "bins_gate_dp|14": {
+   "head": "bins_gate",
+   "bound": 14.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5878787878787879,
+    "look_down_warned": 97,
+    "look_down_clips": 165,
+    "texting_caught": 63,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.203125
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1694915254237288
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.7307692307692307,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.455 < today 0.485",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam1: Look_Down 0.731 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6666666666666666,
+    "look_down_warned": 110,
+    "look_down_clips": 165,
+    "texting_caught": 92,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 53.20197044334975,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.4074074074074074
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 53.2/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_gate|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.07878787878787874,
+    "gained": 4,
+    "lost": 17,
+    "sign_test_p_two_sided": 0.007197380065917969
+   },
+   "look_down_vs_today": {
+    "gained": 3,
+    "lost": 16,
+    "sign_test_p_two_sided": 0.004425048828125
+   },
+   "texting_vs_today": {
+    "gained": 16,
+    "lost": 29
+   }
+  },
+  "V9_R192_dp|8": {
+   "head": "V9_R192",
+   "bound": 8.0,
+   "device_path": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 87,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.7,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.21311475409836064
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.36363636363636365
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.25
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.703030303030303,
+    "look_down_warned": 116,
+    "look_down_clips": 165,
+    "texting_caught": 101,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5757575757575758,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.7333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.23728813559322035
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2786885245901639
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.42592592592592593
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3333333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "W_ridge_v9r192.npz cv<fold>",
+   "d100_model": "W_ridge_v9r192.npz 'all' (a37dace8)",
+   "look_down_device_minus_float": {
+    "share": -0.030303030303030276,
+    "gained": 3,
+    "lost": 8,
+    "sign_test_p_two_sided": 0.2265625
+   },
+   "look_down_vs_today": {
+    "gained": 7,
+    "lost": 6,
+    "sign_test_p_two_sided": 1.0
+   },
+   "texting_vs_today": {
+    "gained": 32,
+    "lost": 21
+   }
+  },
+  "V9_R192_dp|10": {
+   "head": "V9_R192",
+   "bound": 10.0,
+   "device_path": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6606060606060606,
+    "look_down_warned": 109,
+    "look_down_clips": 165,
+    "texting_caught": 77,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.28125
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.19672131147540983
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.20833333333333334
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6909090909090909,
+    "look_down_warned": 114,
+    "look_down_clips": 165,
+    "texting_caught": 97,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5757575757575758,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.25
+     },
+     "Day_Cam2": {
+      "look_down": 0.7,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.23728813559322035
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2786885245901639
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.4074074074074074
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam3: Look_Down 0.613 < today 0.645"
+    ]
+   },
+   "lbw_model": "W_ridge_v9r192.npz cv<fold>",
+   "d100_model": "W_ridge_v9r192.npz 'all' (a37dace8)",
+   "look_down_device_minus_float": {
+    "share": -0.030303030303030276,
+    "gained": 3,
+    "lost": 8,
+    "sign_test_p_two_sided": 0.2265625
+   },
+   "look_down_vs_today": {
+    "gained": 7,
+    "lost": 8,
+    "sign_test_p_two_sided": 1.0
+   },
+   "texting_vs_today": {
+    "gained": 27,
+    "lost": 26
+   }
+  },
+  "V9_R192_dp|12": {
+   "head": "V9_R192",
+   "bound": 12.0,
+   "device_path": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6424242424242425,
+    "look_down_warned": 106,
+    "look_down_clips": 165,
+    "texting_caught": 68,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.234375
+     },
+     "Day_Cam2": {
+      "look_down": 0.6333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1864406779661017
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.18032786885245902
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2727272727272727
+     },
+     "Night_Cam3": {
+      "look_down": 0.5909090909090909,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.16666666666666666
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam2: Look_Down 0.633 < today 0.667",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.783 < today 0.826",
+     "Night_Cam3: Look_Down 0.591 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 92,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5757575757575758,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.21875
+     },
+     "Day_Cam2": {
+      "look_down": 0.7,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.23728813559322035
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.3888888888888889
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "W_ridge_v9r192.npz cv<fold>",
+   "d100_model": "W_ridge_v9r192.npz 'all' (a37dace8)",
+   "look_down_device_minus_float": {
+    "share": -0.036363636363636376,
+    "gained": 3,
+    "lost": 9,
+    "sign_test_p_two_sided": 0.14599609375
+   },
+   "look_down_vs_today": {
+    "gained": 5,
+    "lost": 9,
+    "sign_test_p_two_sided": 0.4239501953125
+   },
+   "texting_vs_today": {
+    "gained": 22,
+    "lost": 30
+   }
+  },
+  "V9_R192_dp|14": {
+   "head": "V9_R192",
+   "bound": 14.0,
+   "device_path": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6303030303030303,
+    "look_down_warned": 104,
+    "look_down_clips": 165,
+    "texting_caught": 61,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.203125
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.13559322033898305
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.18032786885245902
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.24074074074074073
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.24242424242424243
+     },
+     "Night_Cam3": {
+      "look_down": 0.5909090909090909,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.16666666666666666
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.783 < today 0.826",
+     "Night_Cam3: Look_Down 0.591 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 88,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5757575757575758,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.21875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.3888888888888889
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2916666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "W_ridge_v9r192.npz cv<fold>",
+   "d100_model": "W_ridge_v9r192.npz 'all' (a37dace8)",
+   "look_down_device_minus_float": {
+    "share": -0.042424242424242475,
+    "gained": 3,
+    "lost": 10,
+    "sign_test_p_two_sided": 0.09228515625
+   },
+   "look_down_vs_today": {
+    "gained": 5,
+    "lost": 11,
+    "sign_test_p_two_sided": 0.210113525390625
+   },
+   "texting_vs_today": {
+    "gained": 17,
+    "lost": 32
+   }
+  },
+  "bins_both_ship_dp|8": {
+   "head": "bins_both_ship",
+   "bound": 8.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6363636363636364,
+    "look_down_warned": 105,
+    "look_down_clips": 165,
+    "texting_caught": 78,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.234375
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.3148148148148148
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.45454545454545453
+     },
+     "Night_Cam3": {
+      "look_down": 0.5454545454545454,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.20833333333333334
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.545 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 34.81063658340048,
+    "drive_safe_warnings": 8,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6848484848484848,
+    "look_down_warned": 113,
+    "look_down_clips": 165,
+    "texting_caught": 115,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3220338983050847
+     },
+     "Day_Cam3": {
+      "look_down": 0.7419354838709677,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3114754098360656
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.5370370370370371
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 94.07665505226481,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.3125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Night_Cam2: Drive_Safe 94.1/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "old CPU fit, not shipping chead_bins_both.npz (d3ece5d3)",
+   "look_down_device_minus_float": {
+    "share": -0.048484848484848464,
+    "gained": 6,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.11531829833984375
+   },
+   "look_down_vs_today": {
+    "gained": 6,
+    "lost": 11,
+    "sign_test_p_two_sided": 0.332305908203125
+   },
+   "texting_vs_today": {
+    "gained": 26,
+    "lost": 24
+   }
+  },
+  "bins_both_ship_dp|10": {
+   "head": "bins_both_ship",
+   "bound": 10.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6181818181818182,
+    "look_down_warned": 102,
+    "look_down_clips": 165,
+    "texting_caught": 70,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.203125
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1864406779661017
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1875
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.455 < today 0.485",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 21.7566478646253,
+    "drive_safe_warnings": 5,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6666666666666666,
+    "look_down_warned": 110,
+    "look_down_clips": 165,
+    "texting_caught": 109,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.288135593220339
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.29508196721311475
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.5185185185185185
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 47.038327526132406,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.3125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Night_Cam2: Drive_Safe 47.0/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "old CPU fit, not shipping chead_bins_both.npz (d3ece5d3)",
+   "look_down_device_minus_float": {
+    "share": -0.048484848484848464,
+    "gained": 6,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.11531829833984375
+   },
+   "look_down_vs_today": {
+    "gained": 5,
+    "lost": 13,
+    "sign_test_p_two_sided": 0.09625244140625
+   },
+   "texting_vs_today": {
+    "gained": 23,
+    "lost": 29
+   }
+  },
+  "bins_both_ship_dp|12": {
+   "head": "bins_both_ship",
+   "bound": 12.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6060606060606061,
+    "look_down_warned": 100,
+    "look_down_clips": 165,
+    "texting_caught": 61,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.42424242424242425,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.171875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1694915254237288
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.13114754098360656
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.24074074074074073
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.36363636363636365
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14583333333333334
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.424 < today 0.485",
+     "Day_Cam2: Look_Down 0.633 < today 0.667",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6666666666666666,
+    "look_down_warned": 110,
+    "look_down_clips": 165,
+    "texting_caught": 101,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.288135593220339
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.26229508196721313
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.4444444444444444
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2916666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "old CPU fit, not shipping chead_bins_both.npz (d3ece5d3)",
+   "look_down_device_minus_float": {
+    "share": -0.06060606060606055,
+    "gained": 5,
+    "lost": 15,
+    "sign_test_p_two_sided": 0.04138946533203125
+   },
+   "look_down_vs_today": {
+    "gained": 4,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.0308837890625
+   },
+   "texting_vs_today": {
+    "gained": 16,
+    "lost": 31
+   }
+  },
+  "bins_both_ship_dp|14": {
+   "head": "bins_both_ship",
+   "bound": 14.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5878787878787879,
+    "look_down_warned": 97,
+    "look_down_clips": 165,
+    "texting_caught": 54,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.42424242424242425,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.171875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.15254237288135594
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.11475409836065574
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2222222222222222
+     },
+     "Night_Cam2": {
+      "look_down": 0.6521739130434783,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.30303030303030304
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.10416666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.424 < today 0.485",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.652 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6606060606060606,
+    "look_down_warned": 109,
+    "look_down_clips": 165,
+    "texting_caught": 94,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2542372881355932
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.3888888888888889
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "old CPU fit, not shipping chead_bins_both.npz (d3ece5d3)",
+   "look_down_device_minus_float": {
+    "share": -0.07272727272727275,
+    "gained": 4,
+    "lost": 16,
+    "sign_test_p_two_sided": 0.01181793212890625
+   },
+   "look_down_vs_today": {
+    "gained": 3,
+    "lost": 16,
+    "sign_test_p_two_sided": 0.004425048828125
+   },
+   "texting_vs_today": {
+    "gained": 11,
+    "lost": 33
+   }
+  },
+  "bins_gate_ship_dp|8": {
+   "head": "bins_gate_ship",
+   "bound": 8.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6606060606060606,
+    "look_down_warned": 109,
+    "look_down_clips": 165,
+    "texting_caught": 83,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.18032786885245902
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.3148148148148148
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.36363636363636365
+     },
+     "Night_Cam3": {
+      "look_down": 0.5909090909090909,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22916666666666666
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.591 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.703030303030303,
+    "look_down_warned": 116,
+    "look_down_clips": 165,
+    "texting_caught": 113,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5454545454545454,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.328125
+     },
+     "Day_Cam2": {
+      "look_down": 0.7333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3114754098360656
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.5370370370370371
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.45454545454545453
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3541666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_gate.npz (659a0707)",
+   "look_down_device_minus_float": {
+    "share": -0.042424242424242364,
+    "gained": 6,
+    "lost": 13,
+    "sign_test_p_two_sided": 0.1670684814453125
+   },
+   "look_down_vs_today": {
+    "gained": 8,
+    "lost": 9,
+    "sign_test_p_two_sided": 1.0
+   },
+   "texting_vs_today": {
+    "gained": 31,
+    "lost": 24
+   }
+  },
+  "bins_gate_ship_dp|10": {
+   "head": "bins_gate_ship",
+   "bound": 10.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6181818181818182,
+    "look_down_warned": 102,
+    "look_down_clips": 165,
+    "texting_caught": 78,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.28125
+     },
+     "Day_Cam2": {
+      "look_down": 0.6333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.18032786885245902
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2777777777777778
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.20833333333333334
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam2: Look_Down 0.633 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6848484848484848,
+    "look_down_warned": 113,
+    "look_down_clips": 165,
+    "texting_caught": 102,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.7,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2786885245901639
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.48148148148148145
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2916666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_gate.npz (659a0707)",
+   "look_down_device_minus_float": {
+    "share": -0.06666666666666665,
+    "gained": 6,
+    "lost": 17,
+    "sign_test_p_two_sided": 0.03468966484069824
+   },
+   "look_down_vs_today": {
+    "gained": 6,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.11531829833984375
+   },
+   "texting_vs_today": {
+    "gained": 26,
+    "lost": 24
+   }
+  },
+  "bins_gate_ship_dp|12": {
+   "head": "bins_gate_ship",
+   "bound": 12.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6060606060606061,
+    "look_down_warned": 100,
+    "look_down_clips": 165,
+    "texting_caught": 73,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.28125
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1864406779661017
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.16393442622950818
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1875
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6848484848484848,
+    "look_down_warned": 113,
+    "look_down_clips": 165,
+    "texting_caught": 98,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.7,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.26229508196721313
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.48148148148148145
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_gate.npz (659a0707)",
+   "look_down_device_minus_float": {
+    "share": -0.07878787878787874,
+    "gained": 4,
+    "lost": 17,
+    "sign_test_p_two_sided": 0.007197380065917969
+   },
+   "look_down_vs_today": {
+    "gained": 4,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.0308837890625
+   },
+   "texting_vs_today": {
+    "gained": 24,
+    "lost": 27
+   }
+  },
+  "bins_gate_ship_dp|14": {
+   "head": "bins_gate_ship",
+   "bound": 14.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5878787878787879,
+    "look_down_warned": 97,
+    "look_down_clips": 165,
+    "texting_caught": 63,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.21875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1694915254237288
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.7307692307692307,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.30303030303030304
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.455 < today 0.485",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam1: Look_Down 0.731 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6666666666666666,
+    "look_down_warned": 110,
+    "look_down_clips": 165,
+    "texting_caught": 93,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.42592592592592593
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_gate.npz (659a0707)",
+   "look_down_device_minus_float": {
+    "share": -0.07878787878787874,
+    "gained": 4,
+    "lost": 17,
+    "sign_test_p_two_sided": 0.007197380065917969
+   },
+   "look_down_vs_today": {
+    "gained": 3,
+    "lost": 16,
+    "sign_test_p_two_sided": 0.004425048828125
+   },
+   "texting_vs_today": {
+    "gained": 15,
+    "lost": 28
+   }
+  },
+  "bins_both_v2ship_dp|8": {
+   "head": "bins_both_v2ship",
+   "bound": 8.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6242424242424243,
+    "look_down_warned": 103,
+    "look_down_clips": 165,
+    "texting_caught": 79,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.21875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.18032786885245902
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2962962962962963
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 47.038327526132406,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.5454545454545454,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.25
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.455 < today 0.485",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.783 < today 0.826",
+     "Night_Cam2: Drive_Safe 47.0/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.545 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 26.10797743755036,
+    "drive_safe_warnings": 6,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 114,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.34375
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.3220338983050847
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2786885245901639
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.5185185185185185
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2916666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_both_v2.npz (ce92e832)",
+   "look_down_device_minus_float": {
+    "share": -0.054545454545454564,
+    "gained": 4,
+    "lost": 13,
+    "sign_test_p_two_sided": 0.049041748046875
+   },
+   "look_down_vs_today": {
+    "gained": 6,
+    "lost": 13,
+    "sign_test_p_two_sided": 0.1670684814453125
+   },
+   "texting_vs_today": {
+    "gained": 26,
+    "lost": 23
+   }
+  },
+  "bins_both_v2ship_dp|10": {
+   "head": "bins_both_v2ship",
+   "bound": 10.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6121212121212121,
+    "look_down_warned": 101,
+    "look_down_clips": 165,
+    "texting_caught": 70,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.42424242424242425,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.21875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.24074074074074073
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 47.038327526132406,
+      "texting": 0.36363636363636365
+     },
+     "Night_Cam3": {
+      "look_down": 0.5,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.20833333333333334
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.424 < today 0.485",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam2: Look_Down 0.783 < today 0.826",
+     "Night_Cam2: Drive_Safe 47.0/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.500 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 110,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.3220338983050847
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2786885245901639
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.5185185185185185
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_both_v2.npz (ce92e832)",
+   "look_down_device_minus_float": {
+    "share": -0.06666666666666676,
+    "gained": 4,
+    "lost": 15,
+    "sign_test_p_two_sided": 0.0192108154296875
+   },
+   "look_down_vs_today": {
+    "gained": 5,
+    "lost": 14,
+    "sign_test_p_two_sided": 0.063568115234375
+   },
+   "texting_vs_today": {
+    "gained": 19,
+    "lost": 25
+   }
+  },
+  "bins_both_v2ship_dp|12": {
+   "head": "bins_both_v2ship",
+   "bound": 12.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5878787878787879,
+    "look_down_warned": 97,
+    "look_down_clips": 165,
+    "texting_caught": 60,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.3939393939393939,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1875
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2033898305084746
+     },
+     "Day_Cam3": {
+      "look_down": 0.6129032258064516,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2222222222222222
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 47.038327526132406,
+      "texting": 0.2727272727272727
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.394 < today 0.485",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam3: Look_Down 0.613 < today 0.645",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.783 < today 0.826",
+     "Night_Cam2: Drive_Safe 47.0/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 101,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.2542372881355932
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.26229508196721313
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.46296296296296297
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_both_v2.npz (ce92e832)",
+   "look_down_device_minus_float": {
+    "share": -0.09090909090909094,
+    "gained": 3,
+    "lost": 18,
+    "sign_test_p_two_sided": 0.0014896392822265625
+   },
+   "look_down_vs_today": {
+    "gained": 3,
+    "lost": 16,
+    "sign_test_p_two_sided": 0.004425048828125
+   },
+   "texting_vs_today": {
+    "gained": 12,
+    "lost": 28
+   }
+  },
+  "bins_both_v2ship_dp|14": {
+   "head": "bins_both_v2ship",
+   "bound": 14.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5757575757575758,
+    "look_down_warned": 95,
+    "look_down_clips": 165,
+    "texting_caught": 55,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.3939393939393939,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.171875
+     },
+     "Day_Cam2": {
+      "look_down": 0.5333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1864406779661017
+     },
+     "Day_Cam3": {
+      "look_down": 0.5806451612903226,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.13114754098360656
+     },
+     "Night_Cam1": {
+      "look_down": 0.7692307692307693,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2222222222222222
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.2727272727272727
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.08333333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.394 < today 0.485",
+     "Day_Cam2: Look_Down 0.533 < today 0.667",
+     "Day_Cam3: Look_Down 0.581 < today 0.645",
+     "Night_Cam1: Look_Down 0.769 < today 0.808",
+     "Night_Cam2: Look_Down 0.783 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 95,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.23728813559322035
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2459016393442623
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.42592592592592593
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.2708333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_both_v2.npz (ce92e832)",
+   "look_down_device_minus_float": {
+    "share": -0.10303030303030303,
+    "gained": 2,
+    "lost": 19,
+    "sign_test_p_two_sided": 0.00022125244140625
+   },
+   "look_down_vs_today": {
+    "gained": 2,
+    "lost": 17,
+    "sign_test_p_two_sided": 0.000728607177734375
+   },
+   "texting_vs_today": {
+    "gained": 11,
+    "lost": 32
+   }
+  },
+  "bins_both_v2ship_dp|16": {
+   "head": "bins_both_v2ship",
+   "bound": 16.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5575757575757576,
+    "look_down_warned": 92,
+    "look_down_clips": 165,
+    "texting_caught": 52,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.3939393939393939,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.171875
+     },
+     "Day_Cam2": {
+      "look_down": 0.5333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1694915254237288
+     },
+     "Day_Cam3": {
+      "look_down": 0.5806451612903226,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.13114754098360656
+     },
+     "Night_Cam1": {
+      "look_down": 0.7307692307692307,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2037037037037037
+     },
+     "Night_Cam2": {
+      "look_down": 0.6956521739130435,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.24242424242424243
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.08333333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.394 < today 0.485",
+     "Day_Cam2: Look_Down 0.533 < today 0.667",
+     "Day_Cam3: Look_Down 0.581 < today 0.645",
+     "Night_Cam1: Look_Down 0.731 < today 0.808",
+     "Night_Cam2: Look_Down 0.696 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6787878787878788,
+    "look_down_warned": 112,
+    "look_down_clips": 165,
+    "texting_caught": 92,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.23728813559322035
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22950819672131148
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.4074074074074074
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.25
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_both_v2.npz (ce92e832)",
+   "look_down_device_minus_float": {
+    "share": -0.12121212121212122,
+    "gained": 2,
+    "lost": 22,
+    "sign_test_p_two_sided": 3.5881996154785156e-05
+   },
+   "look_down_vs_today": {
+    "gained": 2,
+    "lost": 20,
+    "sign_test_p_two_sided": 0.00012111663818359375
+   },
+   "texting_vs_today": {
+    "gained": 9,
+    "lost": 33
+   }
+  },
+  "bins_both_dp|16": {
+   "head": "bins_both",
+   "bound": 16.0,
+   "device_path": {
+    "lbw_false_per_h": 0.45604448967354816,
+    "lbw_false": 2,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5636363636363636,
+    "look_down_warned": 93,
+    "look_down_clips": 165,
+    "texting_caught": 51,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.3939393939393939,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.171875
+     },
+     "Day_Cam2": {
+      "look_down": 0.6,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1694915254237288
+     },
+     "Day_Cam3": {
+      "look_down": 0.5806451612903226,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.11475409836065574
+     },
+     "Night_Cam1": {
+      "look_down": 0.7307692307692307,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.2037037037037037
+     },
+     "Night_Cam2": {
+      "look_down": 0.6521739130434783,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 23.519163763066203,
+      "texting": 0.24242424242424243
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.08333333333333333
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.394 < today 0.485",
+     "Day_Cam2: Look_Down 0.600 < today 0.667",
+     "Day_Cam3: Look_Down 0.581 < today 0.645",
+     "Night_Cam1: Look_Down 0.731 < today 0.808",
+     "Night_Cam2: Look_Down 0.652 < today 0.826",
+     "Night_Cam2: Drive_Safe 23.5/h > today 0.0/h",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 89,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.25
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 27.921406411582215,
+      "texting": 0.22033898305084745
+     },
+     "Day_Cam3": {
+      "look_down": 0.7096774193548387,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22950819672131148
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.3888888888888889
+     },
+     "Night_Cam2": {
+      "look_down": 0.8695652173913043,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 27.52293577981651,
+      "texting": 0.25
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam2: Drive_Safe 27.9/h > today 0.0/h"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_both|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.10909090909090913,
+    "gained": 4,
+    "lost": 22,
+    "sign_test_p_two_sided": 0.0005335211753845215
+   },
+   "look_down_vs_today": {
+    "gained": 2,
+    "lost": 19,
+    "sign_test_p_two_sided": 0.00022125244140625
+   },
+   "texting_vs_today": {
+    "gained": 8,
+    "lost": 33
+   }
+  },
+  "bins_gate_dp|16": {
+   "head": "bins_gate",
+   "bound": 16.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5696969696969697,
+    "look_down_warned": 94,
+    "look_down_clips": 165,
+    "texting_caught": 60,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.203125
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.13559322033898305
+     },
+     "Day_Cam3": {
+      "look_down": 0.5806451612903226,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.7307692307692307,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.6521739130434783,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.10416666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.455 < today 0.485",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam3: Look_Down 0.581 < today 0.645",
+     "Night_Cam1: Look_Down 0.731 < today 0.808",
+     "Night_Cam2: Look_Down 0.652 < today 0.826",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 13.05398871877518,
+    "drive_safe_warnings": 3,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6666666666666666,
+    "look_down_warned": 110,
+    "look_down_clips": 165,
+    "texting_caught": 84,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 53.20197044334975,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1694915254237288
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.21311475409836064
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.35185185185185186
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.25
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 53.2/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "store g5_models_r192.pt 'bins_gate|all' (b06d636d)",
+   "look_down_device_minus_float": {
+    "share": -0.09696969696969693,
+    "gained": 3,
+    "lost": 19,
+    "sign_test_p_two_sided": 0.0008554458618164062
+   },
+   "look_down_vs_today": {
+    "gained": 2,
+    "lost": 18,
+    "sign_test_p_two_sided": 0.0004024505615234375
+   },
+   "texting_vs_today": {
+    "gained": 15,
+    "lost": 31
+   }
+  },
+  "bins_gate_ship_dp|16": {
+   "head": "bins_gate_ship",
+   "bound": 16.0,
+   "device_path": {
+    "lbw_false_per_h": 0.6840667345103223,
+    "lbw_false": 3,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 4.35132957292506,
+    "drive_safe_warnings": 1,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.5696969696969697,
+    "look_down_warned": 94,
+    "look_down_clips": 165,
+    "texting_caught": 59,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.203125
+     },
+     "Day_Cam2": {
+      "look_down": 0.5666666666666667,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.13559322033898305
+     },
+     "Day_Cam3": {
+      "look_down": 0.5806451612903226,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.14754098360655737
+     },
+     "Night_Cam1": {
+      "look_down": 0.7307692307692307,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.25925925925925924
+     },
+     "Night_Cam2": {
+      "look_down": 0.6521739130434783,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.30303030303030304
+     },
+     "Night_Cam3": {
+      "look_down": 0.45454545454545453,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.10416666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Look_Down 0.455 < today 0.485",
+     "Day_Cam2: Look_Down 0.567 < today 0.667",
+     "Day_Cam3: Look_Down 0.581 < today 0.645",
+     "Night_Cam1: Look_Down 0.731 < today 0.808",
+     "Night_Cam2: Look_Down 0.652 < today 0.826",
+     "Night_Cam3: Look_Down 0.455 < today 0.636"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6666666666666666,
+    "look_down_warned": 110,
+    "look_down_clips": 165,
+    "texting_caught": 87,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.48484848484848486,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.265625
+     },
+     "Day_Cam2": {
+      "look_down": 0.6666666666666666,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.1864406779661017
+     },
+     "Day_Cam3": {
+      "look_down": 0.6774193548387096,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.22950819672131148
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 22.36951118475559,
+      "texting": 0.37037037037037035
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3939393939393939
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.25
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "lbw_model": "g5_models_r192.pt cv<fold>",
+   "d100_model": "ship C head chead_bins_gate.npz (659a0707)",
+   "look_down_device_minus_float": {
+    "share": -0.09696969696969693,
+    "gained": 3,
+    "lost": 19,
+    "sign_test_p_two_sided": 0.0008554458618164062
+   },
+   "look_down_vs_today": {
+    "gained": 2,
+    "lost": 18,
+    "sign_test_p_two_sided": 0.0004024505615234375
+   },
+   "texting_vs_today": {
+    "gained": 14,
+    "lost": 31
+   }
+  },
+  "V9_R192_dp|6": {
+   "head": "V9_R192",
+   "bound": 6.0,
+   "device_path": {
+    "lbw_false_per_h": 0.0,
+    "lbw_false": 0,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 8.70265914585012,
+    "drive_safe_warnings": 2,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.6727272727272727,
+    "look_down_warned": 111,
+    "look_down_clips": 165,
+    "texting_caught": 96,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5151515151515151,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.7,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2711864406779661
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.26229508196721313
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 44.73902236951118,
+      "texting": 0.3333333333333333
+     },
+     "Night_Cam2": {
+      "look_down": 0.782608695652174,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.36363636363636365
+     },
+     "Night_Cam3": {
+      "look_down": 0.6363636363636364,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3125
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Night_Cam2: Look_Down 0.783 < today 0.826"
+    ]
+   },
+   "host_float": {
+    "lbw_false_per_h": 0.22802224483677408,
+    "lbw_false": 1,
+    "lbw_hours": 4.385537037037037,
+    "drive_safe_per_h": 17.40531829170024,
+    "drive_safe_warnings": 4,
+    "drive_safe_h": 0.22981481481481483,
+    "look_down_share": 0.703030303030303,
+    "look_down_warned": 116,
+    "look_down_clips": 165,
+    "texting_caught": 107,
+    "texting_clips": 319,
+    "per_camera": {
+     "Day_Cam1": {
+      "look_down": 0.5757575757575758,
+      "look_down_clips": 33,
+      "drive_safe_per_h": 26.600985221674875,
+      "texting": 0.296875
+     },
+     "Day_Cam2": {
+      "look_down": 0.7333333333333333,
+      "look_down_clips": 30,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.2542372881355932
+     },
+     "Day_Cam3": {
+      "look_down": 0.6451612903225806,
+      "look_down_clips": 31,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3114754098360656
+     },
+     "Night_Cam1": {
+      "look_down": 0.8076923076923077,
+      "look_down_clips": 26,
+      "drive_safe_per_h": 67.10853355426677,
+      "texting": 0.42592592592592593
+     },
+     "Night_Cam2": {
+      "look_down": 0.8260869565217391,
+      "look_down_clips": 23,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.42424242424242425
+     },
+     "Night_Cam3": {
+      "look_down": 0.6818181818181818,
+      "look_down_clips": 22,
+      "drive_safe_per_h": 0.0,
+      "texting": 0.3541666666666667
+     }
+    },
+    "camera_cells_worse_than_today": [
+     "Day_Cam1: Drive_Safe 26.6/h > today 0.0/h",
+     "Night_Cam1: Drive_Safe 67.1/h > today 44.7/h"
+    ]
+   },
+   "lbw_model": "W_ridge_v9r192.npz cv<fold>",
+   "d100_model": "W_ridge_v9r192.npz 'all' (a37dace8)",
+   "look_down_device_minus_float": {
+    "share": -0.030303030303030276,
+    "gained": 3,
+    "lost": 8,
+    "sign_test_p_two_sided": 0.2265625
+   },
+   "look_down_vs_today": {
+    "gained": 7,
+    "lost": 6,
+    "sign_test_p_two_sided": 1.0
+   },
+   "texting_vs_today": {
+    "gained": 38,
+    "lost": 18
+   }
+  }
+ }
+}

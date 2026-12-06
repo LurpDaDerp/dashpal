@@ -1,0 +1,44 @@
+{
+ "rows": 400,
+ "ok": 400,
+ "label": "host device-path rows of the pool (LBW, non-sealed)",
+ "features_vs_feats_r192_maxabs": {
+  "en_eng": 3.826618194580078e-05,
+  "en_raw": 3.701448440551758e-05,
+  "mesh_eng": 4.0903687477111816e-05,
+  "mesh_raw": 3.94284725189209e-05,
+  "vis": 0.0,
+  "ray": 0.0
+ },
+ "bins_both_vs_preds_glance_r192_cv_deg": {
+  "n": 400,
+  "median": 0.13634567588123642,
+  "p99": 1.2672573393120554,
+  "max": 3.3274548338258985
+ },
+ "bins_gate_vs_preds_glance_r192_cv_deg": {
+  "n": 400,
+  "median": 0.18636958648737573,
+  "p99": 1.4079582742881744,
+  "max": 2.5859184354050404
+ },
+ "V9_R192_vs_preds_glance_r192_V9R192_cv_deg": {
+  "n": 398,
+  "median": 0.0,
+  "p99": 0.012987099021873384,
+  "max": 0.013701739811546154
+ },
+ "V9_tokens_vs_firmware_feat_maxabs": 8.60498362786899e-07,
+ "bins_both_chead_ship_vs_store_all_deg_d100_Day_Cam1": {
+  "n": 3000,
+  "median": 2.456930433960097,
+  "p99": 9.272025616023646,
+  "max": 24.286070937114403
+ },
+ "bins_gate_chead_ship_vs_store_all_deg_d100_Day_Cam1": {
+  "n": 3000,
+  "median": 0.5130729549316401,
+  "p99": 2.5044090803238945,
+  "max": 7.361417318065867
+ }
+}

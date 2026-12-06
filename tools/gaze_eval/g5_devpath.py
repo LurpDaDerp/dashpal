@@ -22,6 +22,7 @@ Stages:
            (cv); chead ship fits vs the store's 'all' fits on the 100-Driver device frames -> results/rt3/g5_devpath_check.json
   predict  gaze_<head>_dp.npz per stream in build_engine/g5 (then: g5_engine replay --models <head>_dp --tag dp)
   float    the same heads on the host float stream frames -> gaze_<head>_fl.npz (comparison column)
+  table    replay_m720dp*.json / replay_m720.json, replay_m720fl*.json / replay_repro_m720.json -> results/rt3/g5_devpath.json and the rule's pick
 
   .venv/bin/python -B -m tools.gaze_eval.g5_devpath check|predict|float [--procs 6]
 """
@@ -32,6 +33,7 @@ import json
 import os
 import time
 from multiprocessing import get_context
+from pathlib import Path
 
 import numpy as np
 
@@ -45,7 +47,12 @@ V9W = WT / "build_models/gaze/rt3/W_ridge_v9r192.npz"
 CHEAD = WT / "build_models/gaze/rt3/chead_{}.npz"
 CHECK_OUT = WT / "tools/models/gaze/results/rt3/g5_devpath_check.json"
 CLASSES = ("Look_Down", "Drive_Safe_heldout", "Text_Left", "Text_Right")
-HEADS = ("bins_both", "bins_gate", "V9_R192")
+HEADS = ("bins_both", "bins_gate", "V9_R192", "bins_both_ship", "bins_gate_ship", "bins_both_v2ship")
+# *_ship: LBW by the same CV-fold models (the ship fit has seen every LBW tune driver), 100-Driver by the C-head ship fit
+# (chead_<line>.npz, numpy reference = the firmware arithmetic) instead of the store's all-row refit. bins_both_ship uses the
+# old CPU fit chead_bins_both.npz (d3ece5d3: not shipping); bins_both_v2ship the GPU refit chead_bins_both_v2.npz (ships).
+SHIP_FILE = {"bins_both_ship": ("bins_both", "chead_bins_both.npz"), "bins_gate_ship": ("bins_gate", "chead_bins_gate.npz"),
+             "bins_both_v2ship": ("bins_both", "chead_bins_both_v2.npz")}
 CHUNK = 20000
 DEV_WH = np.array([640.0, 480.0])
 
@@ -169,10 +176,11 @@ def v9_predict(Wz, fk, Fv, H, ray):
     return AB.to_cam(AB.g_ray(pool, torch.as_tensor(Wz[fk]), Fv, H), ray)
 
 
-def chead_predict(line, X, V, Hr, ray):
+def chead_predict(line, X, V, Hr, ray, fname=None):
     from tools.gaze_eval.a1_ceiling import ray_rotation
     from tools.gaze_eval.arms import rt3_chead as CH
-    with np.load(str(CHEAD).format(line), allow_pickle=False) as z:
+    path = CHEAD.with_name(fname) if fname else Path(str(CHEAD).format(line))
+    with np.load(path, allow_pickle=False) as z:
         ex = {k: z[k] for k in z.files}
     nl = sum(1 for k in ex if k.startswith("W") and k[1:].isdigit())
     e = dict(centers=ex["centers"], W=[ex[f"W{i}"] for i in range(nl)], b=[ex[f"b{i}"] for i in range(nl)])
@@ -239,7 +247,7 @@ def lbw_subject_of_sid(name):
 
 
 # ------------------------------------------------------------------------------------------------ predict
-def predict(procs=6):
+def predict(procs=6, heads=HEADS):
     store, nets, Wz = load_heads()
     fold_of = store["lbw_fold_of"]
     diag = {}
@@ -269,10 +277,14 @@ def predict(procs=6):
             i = np.flatnonzero(j & okv)
             if len(i):
                 res["V9_R192"][i] = v9_predict(Wz, fk, Fv[i], Hv[i], ray9[i])
+            for hs, (line, fn) in SHIP_FILE.items():
+                i = np.flatnonzero(j & okb)
+                if len(i):
+                    res[hs][i] = chead_predict(line, X[i], V[i], Hr[i], ray[i], fn) if fk == "all" else res[line][i]
         k1 = kind[d["frame"]] == 1
         diag[name] = dict(planned=int(len(d["frame"])), stream_face_frames=int(k1.sum()), device_face_on_stream_face=float(face[k1].mean()),
                           seconds=round(time.time() - t0, 1), folds=sorted(set(fkey.tolist())))
-        for h in HEADS:
+        for h in heads:
             g = np.full((nf, 3), np.nan)
             g[d["frame"]] = res[h]
             g[kind != 1] = np.nan
@@ -288,15 +300,15 @@ def predict(procs=6):
             os.replace(tmp, out)
         print(name, json.dumps(diag[name]), flush=True)
         del d, X, V, Hr, ray, Fv, Hv, lm_e, lm_r, res
-    done = {h: sorted(np.load(G5 / f"gaze_{h}_dp.npz").files) for h in HEADS}
-    for h in HEADS:
+    done = {h: sorted(np.load(G5 / f"gaze_{h}_dp.npz").files) for h in heads}
+    for h in heads:
         assert done[h] == sorted(GE.STREAM_NAMES), (h, done[h])
-    p = G5 / "predict_dp_diag.json"
+    p = G5 / f"predict_dp_diag{'' if tuple(heads) == HEADS else '_' + '_'.join(heads)}.json"
     p.write_text(json.dumps(dict(diag=diag, label="host device-path (F4 sequence mode)", store=str(STORE), v9=str(V9W)), indent=1))
 
 
 # ------------------------------------------------------------------------------------------------ host float, same heads
-def predict_float():
+def predict_float(heads=HEADS):
     """The same three heads on the HOST FLOAT stream frames (g5_engine's feats_<stream>.npz: record float landmarks in both slots,
     as the float training rows; V9_R192 on the float tokens and the record matrix head, as g5_engine's V9), same folds ->
     gaze_<head>_fl.npz. The float twin of the device-path pair for the comparison column."""
@@ -322,6 +334,10 @@ def predict_float():
                 res[line][i] = bins_predict(nets, line, fk, inp["X"][i], inp["V"][i], inp["Hr"][i], inp["ray"][i])
             i = np.flatnonzero(j & okv)
             res["V9_R192"][i] = v9_predict(Wz, fk, inp["Fv"][i], inp["Hv"][i], inp["ray"][i])
+            for hs, (line, fn) in SHIP_FILE.items():
+                i = np.flatnonzero(j & okb)
+                res[hs][i] = chead_predict(line, inp["X"][i], inp["V"][i], inp["Hr"][i], inp["ray"][i], fn) if fk == "all" \
+                    else res[line][i]
         fi = np.flatnonzero(fpos >= 0)
         for h in HEADS:
             g = np.full((len(kind), 3), np.nan)
@@ -330,7 +346,7 @@ def predict_float():
             outs[h][name] = g
         print(name, {h: float(np.isfinite(outs[h][name][kind == 1]).all(1).mean()) for h in HEADS}, flush=True)
         del inp, res
-    for h in HEADS:
+    for h in heads:
         out = G5 / f"gaze_{h}_fl.npz"
         tmp = out.with_name(out.stem + ".tmp.npz")
         np.savez_compressed(tmp, **outs[h])
@@ -414,11 +430,135 @@ def check(procs=6, n_rows=400):
     os.replace(tmp, CHECK_OUT)
     print(json.dumps(out, indent=1))
 
+# ------------------------------------------------------------------------------------------------ table
+TABLE_OUT = WT / "tools/models/gaze/results/rt3/g5_devpath.json"
+TODAY_KEY = "shipped|13.62"
+
+
+def _binom_two_sided(k, n):
+    from math import comb
+    if n == 0:
+        return 1.0
+    lo = min(k, n - k)
+    return min(1.0, 2 * sum(comb(n, i) for i in range(lo + 1)) / 2 ** n)
+
+
+def _row(r, today):
+    a = r["d100"]["all"]
+    ld, tx = a["Look_Down"], a["texting"]
+    cams, fails = {}, []
+    for stem in GE.STEMS:
+        c, t = r["d100"][stem], today["d100"][stem]
+        cams[stem] = dict(look_down=c["Look_Down"]["share"], look_down_clips=c["Look_Down"]["clips"], drive_safe_per_h=c["drive_safe_per_h"],
+                          texting=c["texting"]["share"])
+        if c["Look_Down"]["share"] < t["Look_Down"]["share"] - 1e-9:
+            fails.append(f"{stem}: Look_Down {c['Look_Down']['share']:.3f} < today {t['Look_Down']['share']:.3f}")
+        if (c["drive_safe_per_h"] or 0) > (t["drive_safe_per_h"] or 0) + 1e-9:
+            fails.append(f"{stem}: Drive_Safe {c['drive_safe_per_h']:.1f}/h > today {t['drive_safe_per_h']:.1f}/h")
+    return dict(lbw_false_per_h=r["lbw"]["false_per_h"], lbw_false=r["lbw"]["false"], lbw_hours=r["lbw"]["hours"],
+                drive_safe_per_h=a["drive_safe_per_h"], drive_safe_warnings=r["drive_safe_warnings"]["all"], drive_safe_h=a["drive_safe_h"],
+                look_down_share=ld["share"], look_down_warned=int(round(ld["share"] * ld["clips"])), look_down_clips=ld["clips"],
+                texting_caught=int(round(tx["share"] * tx["clips"])), texting_clips=tx["clips"], per_camera=cams, camera_cells_worse_than_today=fails)
+
+
+def _sha8(p):
+    import hashlib
+    return hashlib.sha256(p.read_bytes()).hexdigest()[:8] if p.exists() else "missing"
+
+
+def _d100_file(h):
+    if h.startswith("V9"):
+        return f"W_ridge_v9r192.npz 'all' ({_sha8(V9W)})"
+    if h in SHIP_FILE:
+        f = CHEAD.with_name(SHIP_FILE[h][1])
+        tag = "old CPU fit, not shipping" if h == "bins_both_ship" else "ship C head"
+        return f"{tag} {f.name} ({_sha8(f)})"
+    return f"store g5_models_r192.pt '{h}|all' ({_sha8(STORE)})"
+
+
+def table(glance=None):
+    dp, fl = {}, {}
+    for f in sorted(G5.glob("replay_m720dp*.json")):          # device-path grids (several runs, disjoint keys)
+        dp.update(json.loads(f.read_text()))
+    for f in [G5 / "replay_m720.json"] + sorted(G5.glob("replay_m720fl*.json")):   # host float grids
+        fl.update(json.loads(f.read_text()))
+    rep = json.loads((G5 / "replay_repro_m720.json").read_text())
+    today = rep[TODAY_KEY]
+    ok_repro = abs(today["lbw"]["false_per_h"] - GE.TODAY["lbw_false_per_h"]) < 0.005 and \
+        abs(today["d100"]["all"]["drive_safe_per_h"] - GE.TODAY["drive_safe_per_h"]) < 0.05 and \
+        abs(today["d100"]["all"]["Look_Down"]["share"] - GE.TODAY["look_down_share"]) < 0.0005
+    rows = {}
+    for k, r in dp.items():
+        m, b = k.split("|")
+        h = m[:-3]
+        if h.startswith("shipped"):
+            continue
+        kf = f"{h}_fl|{b}"
+        row = dict(head=h, bound=float(b), device_path=_row(r, today), host_float=_row(fl[kf], today) if kf in fl else None,
+                   lbw_model=("W_ridge_v9r192.npz cv<fold>" if h.startswith("V9") else "g5_models_r192.pt cv<fold>"),
+                   d100_model=_d100_file(h))
+        if kf in fl:
+            fd, ff = r["flags"]["Look_Down"], fl[kf]["flags"]["Look_Down"]
+            row["look_down_device_minus_float"] = dict(
+                share=row["device_path"]["look_down_share"] - row["host_float"]["look_down_share"],
+                gained=sum(x == "1" and y == "0" for x, y in zip(fd, ff)), lost=sum(x == "0" and y == "1" for x, y in zip(fd, ff)))
+            g_, l_ = row["look_down_device_minus_float"]["gained"], row["look_down_device_minus_float"]["lost"]
+            row["look_down_device_minus_float"]["sign_test_p_two_sided"] = _binom_two_sided(min(g_, l_), g_ + l_)
+        ref = today["flags"]["Look_Down"]
+        cur = r["flags"]["Look_Down"]
+        assert len(ref) == len(cur)
+        g = sum(x == "1" and y == "0" for x, y in zip(cur, ref))
+        lo = sum(x == "0" and y == "1" for x, y in zip(cur, ref))
+        row["look_down_vs_today"] = dict(gained=g, lost=lo, sign_test_p_two_sided=_binom_two_sided(min(g, lo), g + lo))
+        rt, ct = today["flags"]["Text_Left"] + today["flags"]["Text_Right"], r["flags"]["Text_Left"] + r["flags"]["Text_Right"]
+        row["texting_vs_today"] = dict(gained=sum(x == "1" and y == "0" for x, y in zip(ct, rt)), lost=sum(x == "0" and y == "1" for x, y in zip(ct, rt)))
+        rows[k] = row
+
+    def budget(x):
+        return x["lbw_false_per_h"] <= GE.TODAY["lbw_false_per_h"] + 1e-9 and x["drive_safe_per_h"] <= GE.TODAY["drive_safe_per_h"] + 1e-9
+
+    elig = [k for k, r in rows.items() if budget(r["device_path"])]
+    glance = glance or {}
+    def rank(k):
+        r = rows[k]
+        d = r["device_path"]
+        # (2) Look_Down share, (3) glance detection on unseen data (per head), then within a head: fewer Drive_Safe warnings,
+        # fewer LBW false warnings, more texting caught (g5_engine.table's ties)
+        return (d["look_down_share"], glance.get(r["head"], 0.0), -d["drive_safe_per_h"], -d["lbw_false_per_h"], d["texting_caught"])
+    elig.sort(key=rank, reverse=True)
+    top = elig[:1]
+    res = dict(what=__doc__.split("\n")[0], label="engine: Python product configuration, speed unknown; gaze channel: host device-path (F4 "
+               "sequence mode: R192 + E64m, tracker per sequence, every observed frame) or host float (record float landmarks), same heads "
+               "and folds; LBW 5 Hz labelled frames on the 15 Hz index, 100-Driver 7.5 Hz assumed, Cam1-3, unseen drivers only",
+               today=dict(key=TODAY_KEY, label="host float (stream gaze)", reproduces_thresholds=ok_repro, row=_row(today, today)),
+               rule="(1) LBW false warnings <= 0.23/h and Drive_Safe <= 17.4/h (device path); (2) highest Look_Down share (device path); "
+                    "(3) glance detection on unseen data; (4) error; within one head: fewer Drive_Safe, fewer LBW false, more texting",
+               glance_tiebreak=glance, eligible_ranked=elig, picked=top, rows=rows)
+    tmp = TABLE_OUT.with_name(TABLE_OUT.name + ".tmp")
+    tmp.write_text(json.dumps(res, indent=1) + "\n")
+    os.replace(tmp, TABLE_OUT)
+    print(f"today {TODAY_KEY}: reproduces THRESHOLDS {ok_repro}")
+    print("head|bound          dev: LBW/h  DS/h   LD (n/N)        tx n/N  | float: LBW/h DS/h  LD    tx  | LD vs today +/- p | cams worse")
+    for k in sorted(rows, key=lambda x: (rows[x]["head"], rows[x]["bound"])):
+        r = rows[k]
+        d, f = r["device_path"], r["host_float"] or {}
+        print(f"{r['head']:9s}@{r['bound']:<5g} {d['lbw_false_per_h']:5.2f} {d['drive_safe_per_h']:5.1f}  {d['look_down_share']:.3f} "
+              f"({d['look_down_warned']}/{d['look_down_clips']})  {d['texting_caught']}/{d['texting_clips']} | "
+              f"{f.get('lbw_false_per_h', float('nan')):5.2f} {f.get('drive_safe_per_h', float('nan')):5.1f} {f.get('look_down_share', float('nan')):.3f} "
+              f"{f.get('texting_caught', -1)} | +{r['look_down_vs_today']['gained']}/-{r['look_down_vs_today']['lost']} "
+              f"p={r['look_down_vs_today']['sign_test_p_two_sided']:.3f} | dev-fl LD {r.get('look_down_device_minus_float', {}).get('share', float('nan')):+.3f} | "
+              f"{'; '.join(d['camera_cells_worse_than_today']) or '-'}"
+              f"{'  *' if k in elig else ''}")
+    print("picked:", top)
+
+
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("check", "predict", "float"))
+    ap.add_argument("stage", choices=("check", "predict", "float", "table"))
+    ap.add_argument("--glance", default="", help="head=value,... glance detection on unseen data (tie-break 3)")
     ap.add_argument("--procs", type=int, default=6)
+    ap.add_argument("--heads", default=",".join(HEADS))
     a = ap.parse_args()
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     import torch
@@ -426,9 +566,11 @@ def main():
     if a.stage == "check":
         check(a.procs)
     elif a.stage == "float":
-        predict_float()
+        predict_float(tuple(a.heads.split(",")))
+    elif a.stage == "table":
+        table({kv.split("=")[0]: float(kv.split("=")[1]) for kv in a.glance.split(",") if kv})
     else:
-        predict(a.procs)
+        predict(a.procs, tuple(a.heads.split(",")))
 
 
 if __name__ == "__main__":
