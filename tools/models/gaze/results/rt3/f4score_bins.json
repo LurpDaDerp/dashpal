@@ -1,0 +1,219 @@
+{
+ "what": "Run-through 3: score an exported per-eye head (rt3_chead npz, eye-net-point line 'bins') on the F4 firmware twin's device-path",
+ "doc": "Run-through 3: score an exported per-eye head (rt3_chead npz, eye-net-point line 'bins') on the F4 firmware twin's device-path\ncaches (host device-path): the twin's stored landmarks (R192 mesh with the E64m points substituted), its lens, ray from the outer-\ncorner midpoint, rigid fit relief 0.9 on those landmarks, rt3_feats features, rt3_chead.reference. The twin keeps only the\nsubstituted landmarks, so the rigid fit sees the eye net's four corners where the firmware would use R192's (and lines that need\nR192's own eye points, bins_both / bins_gate, cannot be scored on these caches).\n\n  pool   pool_k_f4 rows (LBW, MPIIFaceGaze, SJTUgaze): per-row angle between the head on the twin rows and on rt3_r192's rows\n         (the same rows; host R192 chain vs firmware twin), and the error of each, rows valid in both (twin flags bit 2)\n  far    (--far-head <tag>: a ship fit without the far-seat subjects, rt3_chead --exclude; --far-only keeps the pool block)\n         far-seat caches shipped_iod{45,60}_{f3,f8}_s*_f4 (cli farseat with the F4 variant): error and pitch gain, valid frames\n         (twin flags bit 2), next to the twin's shipped head on the same frames\nWrites tools/models/gaze/results/rt3/f4score_<line>.json.\n\n    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_f4score bins\n",
+ "line": "bins",
+ "far_head": "bins_x26_p13",
+ "label": "host device-path",
+ "pool": {
+  "lbw": {
+   "rows": 15454,
+   "both": 15422,
+   "twin_vs_host_deg": {
+    "median": 0.7897603770012621,
+    "p90": 2.0859573725228633,
+    "mean": 1.0941117416981911
+   },
+   "twin": {
+    "valid_share": 0.9979293386825417,
+    "error_valid_subject_mean": 6.108352585731251,
+    "pitch_gain": 0.1079020640860095
+   },
+   "host": {
+    "valid_share": 0.9979293386825417,
+    "error_valid_subject_mean": 6.074080133723401,
+    "pitch_gain": 0.10722425322853708
+   },
+   "shipped_head_twin": {
+    "valid_share": 0.9979293386825417,
+    "error_valid_subject_mean": 6.947444258293167,
+    "pitch_gain": 0.03327635724025098
+   }
+  },
+  "mpiifacegaze": {
+   "rows": 5054,
+   "both": 5054,
+   "twin_vs_host_deg": {
+    "median": 1.0800769038804205,
+    "p90": 2.6094073053504525,
+    "mean": 1.336488952885357
+   },
+   "twin": {
+    "valid_share": 1.0,
+    "error_valid_subject_mean": 5.964010497448193,
+    "pitch_gain": 0.6849083602450988
+   },
+   "host": {
+    "valid_share": 1.0,
+    "error_valid_subject_mean": 5.949091078349384,
+    "pitch_gain": 0.6803881498826728
+   },
+   "shipped_head_twin": {
+    "valid_share": 1.0,
+    "error_valid_subject_mean": 8.773383650703398,
+    "pitch_gain": 0.4746255918120745
+   }
+  },
+  "sjtugaze": {
+   "rows": 17461,
+   "both": 17454,
+   "twin_vs_host_deg": {
+    "median": 0.7576172175285357,
+    "p90": 1.9196731172343264,
+    "mean": 0.9652777777232493
+   },
+   "twin": {
+    "valid_share": 0.9995991065803791,
+    "error_valid_subject_mean": 5.808967219457459,
+    "pitch_gain": 0.7534994503722624
+   },
+   "host": {
+    "valid_share": 0.9995991065803791,
+    "error_valid_subject_mean": 5.799922773487474,
+    "pitch_gain": 0.7529829926959043
+   },
+   "shipped_head_twin": {
+    "valid_share": 0.9995991065803791,
+    "error_valid_subject_mean": 9.926604938065713,
+    "pitch_gain": 0.5979903640819403
+   }
+  }
+ },
+ "far": {
+  "shipped_iod45_f3_s1_f4": {
+   "subjects": [
+    "p13"
+   ],
+   "stills": 1498,
+   "face_share": 0.9806408544726302,
+   "model": {
+    "valid_share": 0.9806408544726302,
+    "error_valid_subject_mean": 7.473580538530246,
+    "pitch_gain": 0.6996846784483333
+   },
+   "shipped_head": {
+    "valid_share": 0.9806408544726302,
+    "error_valid_subject_mean": 8.26571293500221,
+    "pitch_gain": 0.6225532405641367
+   }
+  },
+  "shipped_iod45_f3_s4_f4": {
+   "subjects": [
+    "26"
+   ],
+   "stills": 484,
+   "face_share": 0.9462809917355371,
+   "model": {
+    "valid_share": 0.9462809917355371,
+    "error_valid_subject_mean": 12.003710107873099,
+    "pitch_gain": 0.06236468644706354
+   },
+   "shipped_head": {
+    "valid_share": 0.9462809917355371,
+    "error_valid_subject_mean": 12.624745053892077,
+    "pitch_gain": 0.051713708484034976
+   }
+  },
+  "shipped_iod45_f8_s2_f4": {
+   "subjects": [
+    "p13"
+   ],
+   "stills": 749,
+   "face_share": 0.9799732977303071,
+   "model": {
+    "valid_share": 0.9799732977303071,
+    "error_valid_subject_mean": 7.632375511225993,
+    "pitch_gain": 0.6947881573137493
+   },
+   "shipped_head": {
+    "valid_share": 0.9799732977303071,
+    "error_valid_subject_mean": 8.35262797482363,
+    "pitch_gain": 0.6277048880077043
+   }
+  },
+  "shipped_iod45_f8_s8_f4": {
+   "subjects": [
+    "26"
+   ],
+   "stills": 242,
+   "face_share": 0.8842975206611571,
+   "model": {
+    "valid_share": 0.8842975206611571,
+    "error_valid_subject_mean": 11.215086396344477,
+    "pitch_gain": -0.04435438739193086
+   },
+   "shipped_head": {
+    "valid_share": 0.8842975206611571,
+    "error_valid_subject_mean": 11.112330829100452,
+    "pitch_gain": -0.0647297032967193
+   }
+  },
+  "shipped_iod60_f3_s1_f4": {
+   "subjects": [
+    "p13"
+   ],
+   "stills": 1498,
+   "face_share": 0.9979973297730307,
+   "model": {
+    "valid_share": 0.9979973297730307,
+    "error_valid_subject_mean": 7.519472671603989,
+    "pitch_gain": 0.6881956051283552
+   },
+   "shipped_head": {
+    "valid_share": 0.9979973297730307,
+    "error_valid_subject_mean": 8.481379056254916,
+    "pitch_gain": 0.6144655803933561
+   }
+  },
+  "shipped_iod60_f3_s4_f4": {
+   "subjects": [
+    "26"
+   ],
+   "stills": 484,
+   "face_share": 0.8057851239669421,
+   "model": {
+    "valid_share": 0.8057851239669421,
+    "error_valid_subject_mean": 11.322159065713622,
+    "pitch_gain": 0.004756288047665118
+   },
+   "shipped_head": {
+    "valid_share": 0.8057851239669421,
+    "error_valid_subject_mean": 11.592956981444518,
+    "pitch_gain": -0.10968339197239797
+   }
+  },
+  "shipped_iod60_f8_s2_f4": {
+   "subjects": [
+    "p13"
+   ],
+   "stills": 749,
+   "face_share": 0.9946595460614153,
+   "model": {
+    "valid_share": 0.9946595460614153,
+    "error_valid_subject_mean": 7.637094599792721,
+    "pitch_gain": 0.6894070699626377
+   },
+   "shipped_head": {
+    "valid_share": 0.9946595460614153,
+    "error_valid_subject_mean": 8.622834299109668,
+    "pitch_gain": 0.6269711198195443
+   }
+  },
+  "shipped_iod60_f8_s8_f4": {
+   "subjects": [
+    "26"
+   ],
+   "stills": 242,
+   "face_share": 0.7231404958677686,
+   "model": {
+    "valid_share": 0.7231404958677686,
+    "error_valid_subject_mean": 11.037516570148332,
+    "pitch_gain": -0.1805216240849462
+   },
+   "shipped_head": {
+    "valid_share": 0.7231404958677686,
+    "error_valid_subject_mean": 11.058311864106763,
+    "pitch_gain": -0.09404891156291854
+   }
+  }
+ }
+}
