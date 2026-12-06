@@ -34,7 +34,7 @@ def test_plan_fits_in_4gb(stream):
             f"s = D.plan({stream!r})\n"
             f"assert s and all(len(q['frames']) == len(q['src']) == len(q['t']) for q in s)\n"
             f"print('planned', len(s), sum(len(q['frames']) for q in s))\n")
-    cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=0",
+    cmd = ["systemd-run", "--user", "--scope", "-q", "--slice", "dashpal-jobs.slice", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=0",
            "/usr/bin/time", "-v", str(PY), "-B", "-c", code]
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=900)
     peak = [ln for ln in p.stderr.splitlines() if "Maximum resident set size" in ln]
