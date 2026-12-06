@@ -294,6 +294,17 @@ static int plat_camera_run(void *ctx, int on)
 static int plat_camera_restart(void *ctx)
 {
     (void)ctx;
+    {   /* stall diagnosis: datapath event counters and, in split-frame builds, where WDMA3 points now */
+        uint32_t a[3] = {0u, 0u, 0u};
+#if DPV_FRAME_SPLIT
+        dpv_cam_wdma3_addrs(a);
+#endif
+        xprintf("cam diag frames=%lu spurious=%lu dma_err=%lu other=%lu last_event=%lu uv_reapplied=%lu "
+                "wdma3=0x%08lx/0x%08lx/0x%08lx\r\n",
+                (unsigned long)g_dpv_cam_ev.frames, (unsigned long)g_dpv_cam_ev.spurious,
+                (unsigned long)g_dpv_cam_ev.dma_errors, (unsigned long)g_dpv_cam_ev.other,
+                (unsigned long)g_dpv_cam_ev.last_event, (unsigned long)g_dpv_cam_ev.uv_reapplied, (unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
+    }
     dpv_cam_stop();
     return camera_up();
 }

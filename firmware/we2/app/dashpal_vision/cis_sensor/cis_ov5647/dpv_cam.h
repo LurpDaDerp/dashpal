@@ -27,6 +27,8 @@ typedef struct {
     volatile uint32_t frames;        /* frame-ready interrupts */
     volatile uint32_t dma_errors;    /* xDMA / datapath abnormal events */
     volatile uint32_t other;
+    volatile uint32_t uv_reapplied;  /* split frame: retriggers after which WDMA3 channel 2/3 no longer held our U/V */
+    volatile uint32_t last_event;    /* the last abnormal / other datapath event code (SENSORDPLIB_STATUS_E), 0 = none */
     volatile uint32_t spurious;      /* frame-ready events with no capture outstanding (ignored) */
     volatile uint8_t frame_ready;    /* set by the interrupt, cleared by the main loop */
     volatile uint32_t t_ready_lo;    /* low 32 bits of the microsecond clock at frame-ready (filled by the app hook) */

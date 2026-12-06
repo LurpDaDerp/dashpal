@@ -75,6 +75,7 @@ static void dp_cb(SENSORDPLIB_STATUS_E event)
             g_dpv_cam_ev.dma_errors++;
         else
             g_dpv_cam_ev.other++;
+        g_dpv_cam_ev.last_event = (uint32_t)event;
         break;
     }
 }
@@ -299,6 +300,11 @@ void dpv_cam_capture(void)
 #if defined(DPV_FRAME_SPLIT) && DPV_FRAME_SPLIT
     apply_uv();
     sensordplib_retrigger_capture();
+    {   /* did the library put its own (SRAM2-overrunning) U/V addresses back? */
+        uint32_t a, sz;
+        hx_drv_xdma_get_WDMA3Ch3AddrSize(&a, &sz);
+        if (a != s_v_addr) g_dpv_cam_ev.uv_reapplied++;
+    }
     apply_uv();   /* before the next frame start: the datapath writes nothing until then */
 #else
     sensordplib_retrigger_capture();
