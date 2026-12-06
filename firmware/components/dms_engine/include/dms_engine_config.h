@@ -195,6 +195,7 @@ typedef struct {
     uint8_t unresponsive_suspended;
     uint8_t perclos_skip_suspended;
     double look_down_max_age_s;
+    double look_down_deg;
     uint8_t look_down_unreadable;
     uint8_t sample_grid;
     double arm_level_s;

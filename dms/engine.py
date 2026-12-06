@@ -328,8 +328,9 @@ class Engine:
         # 2. drowsiness with the suspension cues (before the decision layer: a look-down closure is an off-road glance)
         if o.gaze_ok and math.isfinite(o.dev_pitch):
             self.last_gaze = (t, o.dev_pitch)
-        b_down = self.dec.gaze_bounds()[3]
         dc = c["drowsy"]
+        ld = dc.get("look_down_deg")
+        b_down = self.dec.gaze_bounds()[3] if ld is None or not math.isfinite(ld) else ld   # the look-down cue's own limit (null = the gaze down boundary)
         look_down = (math.isfinite(self.last_gaze[0]) and t - self.last_gaze[0] <= dc["look_down_max_age_s"] + 1e-9
                      and self.last_gaze[1] < -b_down)
         # unreadable-eye downward fallback: a readable gaze or a frame without a face ends the run; a closure that begins

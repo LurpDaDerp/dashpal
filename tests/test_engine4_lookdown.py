@@ -70,6 +70,29 @@ class UnreadableDown(unittest.TestCase):
                 run_out = [o for o in outs if WARM_S + 1.0 + EPS < o.t <= WARM_S + 6.0 - EPS]
                 self.assertTrue(all(o.offroad is True and o.zone == "down" for o in run_out))
 
+    def test_look_down_deg_sets_the_cue_alone(self):
+        """drowsy.look_down_deg gives the look-down cue its own limit (null = the gaze down boundary). With the cue limit at
+        30 model deg, a readable gaze at -25 is still off-road 'down' for the decision layer, but no longer a look-down cue, so
+        the unreadable-eye run never starts: the unreadable frames after it are not judged 'down' by the fallback. Python and C
+        agree on every frame."""
+        base = C.load()
+        for fps in RATES:
+            with self.subTest(fps=fps):
+                st = _stream(fps, [Seg(1.0, **DOWN), Seg(5.0, eyes_ok=DARK, **DOWN)])
+                cfg = C.load()
+                cfg["drowsy"]["look_down_deg"] = 30.0
+                eng, outs = _run(st, cfg)
+                self._assert_parity(eng)
+                run_out = [o for o in outs if WARM_S + 2.0 + EPS < o.t <= WARM_S + 6.0 - EPS]
+                self.assertTrue(run_out)
+                self.assertFalse(any(o.offroad is True and o.zone == "down" for o in run_out))
+                readable = [o for o in outs if WARM_S + 0.5 < o.t <= WARM_S + 1.0 - EPS]
+                self.assertTrue(any(o.offroad is True and o.zone == "down" for o in readable))
+                eng0, outs0 = _run(st, base)   # null: the gaze down boundary, as before
+                self._assert_parity(eng0)
+                self.assertTrue(all(o.offroad is True and o.zone == "down"
+                                    for o in outs0 if WARM_S + 2.0 + EPS < o.t <= WARM_S + 6.0 - EPS))
+
     def test_lowered_lids_caught(self):
         """The same with the lids lowered over the iris (EAR 0.20 of an open 0.30: relative closure 0.33, under close_on 0.45)."""
         for fps in RATES:

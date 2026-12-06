@@ -145,6 +145,7 @@ const dms_config_t dms_config_default = {
         .unresponsive_suspended = 0,
         .perclos_skip_suspended = 1,
         .look_down_max_age_s = 2.0,
+        .look_down_deg = NAN,
         .look_down_unreadable = 1,
         .sample_grid = 1,
         .arm_level_s = 30.0,

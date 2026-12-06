@@ -461,7 +461,8 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     }
     double b[4];
     dec_gaze_bounds(e, b);
-    int look_down = isfinite(e->last_gaze_t) && t - e->last_gaze_t <= c->drowsy.look_down_max_age_s + 1e-9 && e->last_gaze_p < -b[3];
+    const double b_down = isnan(c->drowsy.look_down_deg) ? b[3] : c->drowsy.look_down_deg;   /* the look-down cue's own limit (NaN = the gaze down boundary) */
+    int look_down = isfinite(e->last_gaze_t) && t - e->last_gaze_t <= c->drowsy.look_down_max_age_s + 1e-9 && e->last_gaze_p < -b_down;
     /* unreadable-eye downward fallback: a readable gaze or a frame without a face ends the run; a closure that begins inside
      * the run is a look-down closure */
     if (o.gaze_ok || o.level != DMS_LEVEL_HEAD) e->down_run = 0;
