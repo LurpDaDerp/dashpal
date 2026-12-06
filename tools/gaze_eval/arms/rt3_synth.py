@@ -43,12 +43,18 @@ Eye-net points: --points single (build_models/gaze/rt3/feats_eyenet.npz, rt3_g1 
 
     .venv/bin/python -B -m tools.gaze_eval.arms.rt3_synth fit  [--points single|cf]
     .venv/bin/python -B -m tools.gaze_eval.arms.rt3_synth gen  [--points single|cf] [--n 60000]
-    flock /home/lurpd/DevelopmentWSL2/gaze-deploy/runs/gpu.lock .venv/bin/python -B -m tools.gaze_eval.arms.rt3_synth run [--points ...]
+    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_synth run [--points ...] [--lines bins,bins_both] [--shares 0.25,0.5,0.75]
+                                                                    [--no-synth-only] [--procs 4]
+run takes GPU_LOCK per fold, only around the fold's trainings (the synthetic features are made outside the lock). Each fold's
+predictions go to build_models/gaze/rt3/s_folds_<points><tag>/<fold>.npz (temp name, then rename); a rerun skips every fold whose
+file loads and holds every line asked for, so a crash loses at most one fold. The table is written only when every fold is in.
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
+import os
 import sys
 import zlib
 from concurrent.futures import ProcessPoolExecutor
@@ -85,6 +91,7 @@ SHARES = (0.1, 0.25, 0.5)
 DEPTH = dict(iris=0.5, lower=0.0, upper=1.0)
 LINES = (("base", False), ("bins", True), ("bins_both", True), ("bins_gate", True))
 TAG = ""
+GPU_LOCK = "/home/lurpd/DevelopmentWSL2/gaze-deploy/runs/gpu.lock"
 FACE_MOVES = True          # corners, bridge, brows follow the gaze by Columbia's measured fraction (stage fit face_response)
 
 
@@ -805,11 +812,30 @@ def glance(pred, lab, sub, m):
     return out
 
 
-def run(points, shares, steps, lines=LINES, only=None):
+def _fold_load(path, names):
+    """A saved fold -> (idx, {name: preds}, synth rows, donors), or None when the file is missing, unreadable or lacks a line."""
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            if not set(names) <= set(z["names"].tolist()):
+                return None
+            return z["idx"], {a: z[a] for a in names}, int(z["synth_rows"]), int(z["donors"])
+    except Exception:
+        return None
+
+
+def _fold_save(path, idx, fp, nsyn, ndon, meta):
+    tmp = path.with_name(path.stem + ".tmp.npz")
+    np.savez(tmp, idx=idx, names=np.array(sorted(fp)), synth_rows=nsyn, donors=ndon, meta=json.dumps(meta), **fp)
+    with open(tmp, "rb") as fh:
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4):
     import torch
     from tools.gaze_eval.arms import rt3_g2 as G2
     from tools.gaze_eval.arms.run import folds
-    torch.set_num_threads(6)
+    torch.set_num_threads(procs)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     p, blk, t, nd = prepare_table(points)
     n = len(t["label"])
@@ -841,11 +867,22 @@ def run(points, shares, steps, lines=LINES, only=None):
     fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
     if only:                                               # smoke tests only; the table needs every fold
         fl = {k: v for k, v in fl.items() if k in only}
-    names = [f"pereye_{v}_s{int(round(100 * s))}" for v, _ in lines for s in (0.0,) + tuple(shares)] + [f"pereye_{v}_synth_only" for v, _ in lines]
+    names = [f"pereye_{v}_s{int(round(100 * s))}" for v, _ in lines for s in (0.0,) + tuple(shares)]
+    names += [f"pereye_{v}_synth_only" for v, _ in lines] if synth_only else []
     preds = {a: {k: np.full((n, 3), np.nan) for k in ("cv", "loco", "lodo", "lbw_held_out")} for a in names}
     info = dict(synth_rows_per_fold={}, donors_per_fold={})
+    fdir = BLD / f"s_folds_{points}{TAG}"
+    fdir.mkdir(exist_ok=True)
+    meta = dict(points=points, steps=steps, seed=SEED, depth=DEPTH)
     for fname, (tr, te) in fl.items():
         kd = "cv" if fname.startswith("cv") else "lbw_held_out" if fname == "lodo_lbw" else fname.split("_")[0]
+        got = _fold_load(fdir / f"{fname}.npz", names)
+        if got is not None:
+            idx_, fp_, info["synth_rows_per_fold"][fname], info["donors_per_fold"][fname] = got
+            for a in names:
+                preds[a][kd][idx_] = fp_[a]
+            print(fname, "loaded", flush=True)
+            continue
         trm = tr & ok
         w = G1.weights(t, trm)
         idx_tr = np.flatnonzero(trm)
@@ -864,9 +901,13 @@ def run(points, shares, steps, lines=LINES, only=None):
         mu, sd = X_tr.reshape(-1, nf).mean(0), X_tr.reshape(-1, nf).std(0) + 1e-9
         mus, sds = Xs.reshape(-1, nf).mean(0), Xs.reshape(-1, nf).std(0) + 1e-9
         idx = np.flatnonzero(te & ok)
+        fp = {}
+        lk = open(GPU_LOCK, "a") if dev == "cuda" else None
+        if lk is not None:
+            fcntl.flock(lk, fcntl.LOCK_EX)                 # per fold, trainings only
         for v, nb in lines:
             cols = slice(0, 73) if v == "bins" or v == "base" else slice(0, nf)
-            for s in (0.0,) + tuple(shares) + (1.0,):
+            for s in (0.0,) + tuple(shares) + ((1.0,) if synth_only else ()):
                 if s == 0.0:
                     XX, VV, YY, ww, m_, s_ = X_tr, V_tr, Y_tr, w_tr, mu, sd
                     name = f"pereye_{v}_s0"
@@ -882,7 +923,13 @@ def run(points, shares, steps, lines=LINES, only=None):
                     name = f"pereye_{v}_s{int(round(100 * s))}"
                 m = G2.train(((XX - m_) / s_)[..., cols], YY, ww, VV, nb, steps=steps, dev=dev, gate=v == "bins_gate")
                 e = G2.predict(m, ((Xp[idx] - m_) / s_)[..., cols], Vv[idx], nb, dev=dev)
-                preds[name][kd][idx] = G1.to_cam(e, Hr[idx], ray[idx])
+                fp[name] = G1.to_cam(e, Hr[idx], ray[idx])
+                preds[name][kd][idx] = fp[name]
+        if lk is not None:
+            torch.cuda.empty_cache()
+            fcntl.flock(lk, fcntl.LOCK_UN)
+            lk.close()
+        _fold_save(fdir / f"{fname}.npz", idx, fp, len(Xs), len(donors), dict(meta, fold=fname, shares=list(shares)))
         print(fname, "done", "synth", len(Xs), "donors", len(donors), flush=True)
     if only:
         from tools.gaze_eval.arms.rt3_glance import glance_block
@@ -930,6 +977,8 @@ def main():
     ap.add_argument("--lines", default="base,bins")
     ap.add_argument("--tag", default="", help="suffix of the output files")
     ap.add_argument("--only", default="", help="comma-separated folds (smoke test)")
+    ap.add_argument("--no-synth-only", action="store_true", help="skip the synthetic-only line")
+    ap.add_argument("--procs", type=int, default=4, help="torch CPU threads")
     a = ap.parse_args()
     pts = set_points(a.points)
     if a.stage == "fit":
@@ -944,7 +993,7 @@ def main():
         global TAG
         TAG = a.tag
         run(pts, tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")),
-            [x for x in a.only.split(",") if x])
+            [x for x in a.only.split(",") if x], synth_only=not a.no_synth_only, procs=a.procs)
 
 
 if __name__ == "__main__":
