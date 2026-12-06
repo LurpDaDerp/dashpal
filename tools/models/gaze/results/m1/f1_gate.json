@@ -4,6 +4,7 @@
  "caches": [
   "pool_k",
   "pool_k_f1",
+  "pool_k_f1d",
   "pool_k_hhyb"
  ],
  "sets": {
@@ -156,6 +157,75 @@
        "error_own": {
         "subject_mean": 18.35838498807152,
         "frame_mean": 19.13559483105722,
+        "frames": 4394
+       }
+      }
+     }
+    },
+    "pool_k_f1d": {
+     "face_share": 0.9971446519330707,
+     "valid_share": 0.9971446519330707,
+     "track_drop_share": 0.0,
+     "error_own": {
+      "subject_mean": 13.331348352046732,
+      "frame_mean": 13.577032329937195,
+      "frames": 17461
+     },
+     "error_common": {
+      "subject_mean": 13.331348352046732,
+      "frame_mean": 13.577032329937195,
+      "frames": 17461
+     },
+     "per_camera": {
+      "GP1": {
+       "face_share": 0.9925034075420264,
+       "error_common": {
+        "subject_mean": 10.745581643613813,
+        "frame_mean": 11.153562427859042,
+        "frames": 4369
+       },
+       "error_own": {
+        "subject_mean": 10.745581643613813,
+        "frame_mean": 11.153562427859042,
+        "frames": 4369
+       }
+      },
+      "GP2": {
+       "face_share": 0.9986279442030642,
+       "error_common": {
+        "subject_mean": 11.522180750134893,
+        "frame_mean": 10.847735616489947,
+        "frames": 4367
+       },
+       "error_own": {
+        "subject_mean": 11.522180750134893,
+        "frame_mean": 10.847735616489947,
+        "frames": 4367
+       }
+      },
+      "GP3": {
+       "face_share": 0.9993077988001846,
+       "error_common": {
+        "subject_mean": 15.404637463237702,
+        "frame_mean": 15.914625999954813,
+        "frames": 4331
+       },
+       "error_own": {
+        "subject_mean": 15.404637463237702,
+        "frame_mean": 15.914625999954813,
+        "frames": 4331
+       }
+      },
+      "GP4": {
+       "face_share": 0.9981826442526125,
+       "error_common": {
+        "subject_mean": 15.61573530033279,
+        "frame_mean": 16.39516172569442,
+        "frames": 4394
+       },
+       "error_own": {
+        "subject_mean": 15.61573530033279,
+        "frame_mean": 16.39516172569442,
         "frames": 4394
        }
       }
