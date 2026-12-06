@@ -596,5 +596,172 @@
    }
   },
   "status": "pereye_bins best on unseen-camera / unseen-dataset: LOCO 9.76 (pitch gain 0.70), LODO 10.49, leave-LBW-out 7.25, LBW CV 6.47; MPII CV 7.08 misses 6.5; LDS lowers pitch gain; post-hoc gain worsens error"
+ },
+ "rt3_G2_both": {
+  "label": "host device-path (device rows) / host float (float-only sets); G1 rows and folds",
+  "what": "pereye_bins with both point sets per eye (eye net 73 + mesh 73 + log corner distance px; one net 'bins_both', 6,815 params) and a face-size gate between two nets ('bins_gate', 8,896 params); rt3_g2.py both",
+  "variants": {
+   "pereye_bins_both": {
+    "cv": {
+     "lbw": 6.43,
+     "mpiifacegaze": 6.44,
+     "sjtugaze": 6.87,
+     "columbia": 6.54,
+     "mobilepog": 7.44,
+     "gaze4hri": 7.91,
+     "rgbdgaze": 5.29
+    },
+    "cv_no_label": {
+     "lbw": 5.88,
+     "mpiifacegaze": 5.12,
+     "sjtugaze": 5.87,
+     "columbia": 5.11,
+     "mobilepog": 6.58,
+     "gaze4hri": 8.21,
+     "rgbdgaze": 4.39
+    },
+    "loco": 9.35,
+    "loco_pooled_pitch_gain": 0.52,
+    "lodo": 9.56,
+    "lbw_held_out": 7.6,
+    "eyenet_unseen_cv": {
+     "lbw": 8.27,
+     "mpiifacegaze": 5.32,
+     "sjtugaze": 7.24,
+     "columbia": 10.32
+    },
+    "eyenet_unseen_loco": 9.37,
+    "eyenet_unseen_loco_pitch_gain": 0.51
+   },
+   "pereye_bins_gate": {
+    "cv": {
+     "lbw": 6.47,
+     "mpiifacegaze": 6.37,
+     "sjtugaze": 6.9,
+     "columbia": 6.24,
+     "mobilepog": 7.31,
+     "gaze4hri": 7.73,
+     "rgbdgaze": 5.28
+    },
+    "cv_no_label": {
+     "lbw": 5.74,
+     "mpiifacegaze": 4.92,
+     "sjtugaze": 5.74,
+     "columbia": 5.49,
+     "mobilepog": 6.52,
+     "gaze4hri": 8.02,
+     "rgbdgaze": 4.39
+    },
+    "loco": 9.63,
+    "loco_pooled_pitch_gain": 0.5,
+    "lodo": 9.37,
+    "lbw_held_out": 7.19,
+    "eyenet_unseen_cv": {
+     "lbw": 8.23,
+     "mpiifacegaze": 4.97,
+     "sjtugaze": 7.16,
+     "columbia": 9.0
+    },
+    "eyenet_unseen_loco": 9.84,
+    "eyenet_unseen_loco_pitch_gain": 0.49
+   },
+   "pereye_bins": {
+    "cv": {
+     "lbw": 6.47,
+     "mpiifacegaze": 7.08,
+     "sjtugaze": 7.25,
+     "columbia": 6.53,
+     "mobilepog": 7.21,
+     "gaze4hri": 8.01,
+     "rgbdgaze": 5.67
+    },
+    "cv_no_label": {
+     "lbw": 5.83,
+     "mpiifacegaze": 5.36,
+     "sjtugaze": 5.92,
+     "columbia": 5.53,
+     "mobilepog": 6.4,
+     "gaze4hri": 8.23,
+     "rgbdgaze": 4.48
+    },
+    "loco": 9.76,
+    "loco_pooled_pitch_gain": 0.7,
+    "lodo": 10.49,
+    "lbw_held_out": 7.25,
+    "eyenet_unseen_cv": {
+     "lbw": 7.74,
+     "mpiifacegaze": 7.04,
+     "sjtugaze": 7.25,
+     "columbia": 9.97
+    },
+    "eyenet_unseen_loco": 9.89,
+    "eyenet_unseen_loco_pitch_gain": 0.76
+   },
+   "pereye_base": {
+    "cv": {
+     "lbw": 6.68,
+     "mpiifacegaze": 6.79,
+     "sjtugaze": 7.1,
+     "columbia": 7.06,
+     "mobilepog": 7.2,
+     "gaze4hri": 8.08,
+     "rgbdgaze": 5.32
+    },
+    "cv_no_label": {
+     "lbw": 5.94,
+     "mpiifacegaze": 5.41,
+     "sjtugaze": 6.04,
+     "columbia": 5.27,
+     "mobilepog": 6.35,
+     "gaze4hri": 8.33,
+     "rgbdgaze": 4.47
+    },
+    "loco": 10.74,
+    "loco_pooled_pitch_gain": 0.68,
+    "lodo": 10.58,
+    "lbw_held_out": 7.74,
+    "eyenet_unseen_cv": {
+     "lbw": 9.02,
+     "mpiifacegaze": 6.04,
+     "sjtugaze": 7.19,
+     "columbia": 11.7
+    },
+    "eyenet_unseen_loco": 11.27,
+    "eyenet_unseen_loco_pitch_gain": 0.81
+   },
+   "pereye_mesh_g1": {
+    "cv": {
+     "lbw": 6.69,
+     "mpiifacegaze": 6.86,
+     "sjtugaze": 8.36,
+     "columbia": 8.27,
+     "mobilepog": 7.14,
+     "gaze4hri": 8.2,
+     "rgbdgaze": 5.28
+    },
+    "cv_no_label": {
+     "lbw": 6.22,
+     "mpiifacegaze": 5.38,
+     "sjtugaze": 6.93,
+     "columbia": 5.98,
+     "mobilepog": 6.26,
+     "gaze4hri": 8.47,
+     "rgbdgaze": 4.49
+    },
+    "loco": 12.14,
+    "loco_pooled_pitch_gain": 0.5,
+    "lodo": 10.77,
+    "lbw_held_out": 8.84,
+    "eyenet_unseen_cv": {
+     "lbw": 7.72,
+     "mpiifacegaze": 5.57,
+     "sjtugaze": 10.08,
+     "columbia": 12.11
+    },
+    "eyenet_unseen_loco": 13.99,
+    "eyenet_unseen_loco_pitch_gain": 0.6
+   }
+  },
+  "status": "both reach LBW CV and MPII CV <= 6.5 (6.43/6.44; gate 6.47/6.37) with LOCO 9.35/9.63 and LODO 9.56/9.37, but LOCO pooled pitch gain falls to 0.52/0.50 (bins 0.70); no R192 device-path cache exists for these rows"
  }
 }
