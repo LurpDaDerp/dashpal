@@ -41,7 +41,7 @@ def main() -> int:
     ap.add_argument("--folds", help="cross-fit: calibrate without the subjects of --fold (as the training)")
     ap.add_argument("--fold", type=int)
     a = ap.parse_args()
-    d = Path(a.dir) / a.name
+    d = Path(a.dir).resolve() / a.name
     fp = d / f"{a.name}_f32.tflite"
     z = dict(np.load(WT / "build_models/eye/data/train.npz"))
     if a.folds:

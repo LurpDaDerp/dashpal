@@ -132,7 +132,7 @@ def main() -> int:
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
     import tensorflow as tf
     tf.keras.utils.set_random_seed(20261205)
-    out = Path(a.out) / a.name
+    out = Path(a.out).resolve() / a.name
     out.mkdir(parents=True, exist_ok=True)
 
     z = dict(np.load(a.train))
