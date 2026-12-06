@@ -46,7 +46,9 @@
  *                            (its periodic detector check, 0 = none), roi 0|1 (tracking ROI: MediaPipe's landmark box or the
  *                            detector-equivalent box, build constants DPV_TRACK_DEQ0-3), gz 0|1 (gaze: graphs or the C head,
  *                            DPV_GAZE_CHEAD builds), fs 0|1 (frame released after / before the landmark Invoke; frame outside
- *                            the arena only); nothing is kept: a reset boots the build's defaults
+ *                            the arena only), fit 0|1 (rigid mesh fit on every face frame, default 1; the state line's
+ *                            fit=<on>:<mean>/<max>/<n> us is its time, reset by 'x fit'), hr 0|1 (C head's rotation from
+ *                            the mesh fit's R_fit instead of head_R); nothing is kept: a reset boots the build's defaults
  *                            Every change reads the registers back and prints the state line; a readback that differs
  *                            restores the boot values at once. Nothing is kept: a reset boots the good configuration.
  */

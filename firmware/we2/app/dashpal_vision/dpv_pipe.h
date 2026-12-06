@@ -163,6 +163,10 @@ typedef struct {
     uint8_t release_before_lmk;    /* 1 = the camera frame has its own buffer (qat8 build): release it (start the next
                                     * capture) right after the last frame read, before the landmark Invoke; 0 = the frame
                                     * shares SRAM with the arena (a16w8 build): release it after the landmark Invoke */
+    uint8_t fit_every;             /* 1 (default, as gaze-deploy) = the rigid mesh fit (mpg_mesh_fit: resid, R_fit) on every
+                                    * face frame, run and timed here after mpg_measure; 0 = only as mpg_measure's head
+                                    * fallback when there is no usable face matrix (console 'x fit 0|1') */
+    uint32_t fit_sum, fit_max, fit_n;   /* time of those separate fits (us), console 'x' fit=<mean>/<max> */
     /* resolved model I/O (indices into the dpv_net_t arrays) */
     int det_reg, det_cls, lmk_lm, lmk_presence;
     mpg_detection_t wlast;         /* the last face-window detection (refresh frames compare the full frame's face with it) */

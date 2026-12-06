@@ -62,6 +62,7 @@ int gaze_runner_init(gaze_runner_t *g)
     g->present = 0;
     g->a_in = g->a_out = g->b_tok = g->b_R = g->b_out = -1;
     g->every_frame = 1;
+    g->head_rfit = 0;
     g->ran_last = 0;
     g->ew_rest_us = g->ew_gaze_us = 0.0f;
     g->n_rest = g->n_gaze = g->rate_switches = 0;
@@ -225,7 +226,8 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         const uint32_t t1 = now(g);
         float Rn[9], H[9];
         int i, j, ok;
-        if (!(m->flags & MPG_M_HEAD_R)) {
+        const float *hR = (g->head_rfit && (m->flags & MPG_M_RESID)) ? m->R_fit : m->head_R;
+        if (!(m->flags & MPG_M_HEAD_R) && hR == m->head_R) {
             invalid_out(g, out, DPV_GZ_RULE_C);
             out->t_us = now(g) - t0;
             return 0;
@@ -233,7 +235,7 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         mpg_ray_rotation(m->ray, Rn);
         for (i = 0; i < 3; ++i)
             for (j = 0; j < 3; ++j)
-                H[3 * i + j] = Rn[3 * i] * m->head_R[j] + Rn[3 * i + 1] * m->head_R[3 + j] + Rn[3 * i + 2] * m->head_R[6 + j];
+                H[3 * i + j] = Rn[3 * i] * hR[j] + Rn[3 * i + 1] * hR[3 + j] + Rn[3 * i + 2] * hR[6 + j];
 #if DPV_STAGE_DBG
         dpv_sd_add(DPV_SD_GZ_IN, g->feat, sizeof(g->feat));
         dpv_sd_add(DPV_SD_GZ_IN, H, sizeof(H));

@@ -94,6 +94,8 @@ typedef struct {
     void *ctx;
     uint32_t arena_limit;      /* bytes of the shared arena a graph may use (checked by dpv_main.c) */
     uint8_t present;           /* HELLO capability bit 0; set by gaze_runner_init and gaze_runner_set_head */
+    uint8_t head_rfit;         /* C head only: 1 = H from the rigid mesh fit's R_fit (MPG_M_RESID) instead of head_R
+                                * (console 'x hr 0|1'; the shipped V9 weights were fitted on head_R) */
     uint8_t head_sel;          /* 0 = graphs A and B, 1 = the C head (DPV_GAZE_CHEAD builds; gaze_runner_set_head) */
     uint8_t graphs_ok;         /* the graphs passed the I/O check (gaze_runner_init) */
     /* resolved I/O (indices into the dpv_net_t arrays) */
