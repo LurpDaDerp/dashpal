@@ -20,8 +20,10 @@ against the float landmarks of the same rows (pair block), split by whether the 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import sys
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 
@@ -43,6 +45,8 @@ MODEL = D.WT / "build_models/eye/train/E64m/E64m_a16w8_minmax.tflite"
 OUT = D.WT / "build_models/gaze/rt3/feats_eyenet.npz"
 RES = D.WT / "tools/models/gaze/results/rt3/eyenet_points.json"
 SIDES = (("R", 0), ("L", 1))          # build_data side -> rt3_feats eye index (eye0 = 33/133, eye1 = 263/362)
+CACHE_KEYS = ("label", "flags", "feat", "head_R", "ray", "lm", "row_index", "sim", "lens")   # the cache members work() reads
+ADAPTER_KEYS = ("row_index", "lm", "w", "h", "K", "dist", "src")                            # the A.load keys work() reads
 
 
 def valid_rows(c):
@@ -63,11 +67,29 @@ def edge_order(pts_crop):
     return np.argsort(np.mod(ang + np.pi / 4, 2 * np.pi))
 
 
+def subject_rows(s, subs):
+    """A.load once for these subjects of set s, split per subject: {sub: rows} with the keys work() reads (ADAPTER_KEYS + set).
+    Every one of those keys is per row, so each subject's rows equal A.load(s, [sub]) row for row. One record read per set in
+    the parent instead of one whole-record read (about 1.3 GB transient for LBW / SJTUgaze) per subject in every worker."""
+    a = A.load(s, [str(x) for x in subs])
+    sj = np.asarray(a["subject"]).astype(str)
+    out = {}
+    for sub in subs:
+        m = sj == str(sub)
+        out[str(sub)] = dict(set=a["set"], **{k: np.asarray(a[k])[m] for k in ADAPTER_KEYS})
+    return out
+
+
 def work(job):
+    """job = (set, subject[, cache file or None[, rows or None]]): optional third item another cache file (default DC.path),
+    optional fourth item the subject's adapter rows from subject_rows (default: A.load(set, [subject]) here).
+    Returns dict(s, sub, lm, lm_mesh, lm_pair, K float64, pts float64, ok bool, row_index int64), one entry per valid cache row."""
     s, sub = job[:2]
-    c = np.load(job[2] if len(job) > 2 else DC.path(s, sub), allow_pickle=False)     # optional third item: another cache file
+    cpath = job[2] if len(job) > 2 and job[2] is not None else DC.path(s, sub)
+    with np.load(cpath, allow_pickle=False) as z:          # each member read once (no lazy-archive indexing in the row loop)
+        c = {k: z[k] for k in CACHE_KEYS}
     idx = valid_rows(c)
-    a = A.load(s, [sub])
+    a = job[3] if len(job) > 3 and job[3] is not None else A.load(s, [sub])
     pos = {int(r): j for j, r in enumerate(a["row_index"])}
     it = C.interpreter(MODEL)
     di, do = it.get_input_details()[0], it.get_output_details()[0]
@@ -152,24 +174,54 @@ def main():
         r = work(tuple(args.only.split(":")))
         print("rows", len(r["ok"]), "ok", int(r["ok"].sum()))
         return
+    with np.load(F.OUT, allow_pickle=False) as z:          # each member read once
+        ri0, sb0, st0 = z["device__row_index"], z["device__subject"], z["device__set"]
+        ray, Rfit, eng0 = z["device__ray_used"], z["device__Rfit"], z["device__eng_fit"]
+    n0 = len(ri0)
+    # worker results go straight into preallocated arrays in job order (no list of all results, no concatenation copies);
+    # lm_mesh is the cache's float32 lm, so float32 storage is exact
+    lm = np.empty((n0, 478, 3))
+    lm_mesh = np.empty((n0, 478, 3), np.float32)
+    lm_pair = np.empty((n0, 478, 3))
+    pts = np.empty((n0, 2, 21, 2))
+    K = np.empty((n0, 4))
+    ok = np.empty(n0, bool)
+    ri = np.empty(n0, np.int64)
+    sbl, stl = [], []
+    o = 0
+
+    def put(r):
+        nonlocal o
+        m = len(r["ok"])
+        if not m:
+            return
+        assert o + m <= n0, "row order differs from feats.npz"
+        sl = slice(o, o + m)
+        lm[sl], lm_pair[sl], pts[sl], K[sl], ok[sl], ri[sl] = r["lm"], r["lm_pair"], r["pts"], r["K"], r["ok"], r["row_index"]
+        lm_mesh[sl] = r["lm_mesh"]
+        assert np.array_equal(lm_mesh[sl], r["lm_mesh"], equal_nan=True)
+        sbl.append(np.full(m, r["sub"]))
+        stl.append(np.full(m, r["s"]))
+        o += m
+
+    # adapter rows read once per set in the parent (subject_rows), at most 2 x procs jobs in flight, results merged in job order
+    pending = deque()
     with ProcessPoolExecutor(args.procs, mp_context=get_context("spawn")) as ex:
-        res = [r for r in ex.map(work, jobs) if len(r["ok"])]
-    z = np.load(F.OUT, allow_pickle=False)
-    n0 = len(z["device__row_index"])
-    lm = np.concatenate([r["lm"] for r in res])
-    pts = np.concatenate([r["pts"] for r in res])
-    ok = np.concatenate([r["ok"] for r in res])
-    ri = np.concatenate([r["row_index"] for r in res])
-    sb = np.concatenate([np.full(len(r["ok"]), r["sub"]) for r in res])
-    st = np.concatenate([np.full(len(r["ok"]), r["s"]) for r in res])
-    assert len(ri) == n0 and (ri == z["device__row_index"]).all() and (sb == z["device__subject"]).all() \
-        and (st == z["device__set"]).all(), "row order differs from feats.npz"
+        for s, grp in itertools.groupby(jobs, key=lambda j: j[0]):
+            subs = [sub for _, sub in grp]
+            rows = subject_rows(s, subs)
+            for sub in subs:
+                pending.append(ex.submit(work, (s, sub, None, rows.pop(sub))))
+                while len(pending) > 2 * args.procs:
+                    put(pending.popleft().result())
+            del rows
+        while pending:
+            put(pending.popleft().result())
+    sb = np.concatenate(sbl)
+    st = np.concatenate(stl)
+    del sbl, stl
+    assert o == n0 and (ri == ri0).all() and (sb == sb0).all() and (st == st0).all(), "row order differs from feats.npz"
     # features on the substituted landmarks; head from the mesh's own rigid fit
-    lm_mesh = np.concatenate([r["lm_mesh"] for r in res])
-    lm_pair = np.concatenate([r["lm_pair"] for r in res])
-    K = np.concatenate([r["K"] for r in res])
-    ray = z["device__ray_used"]
-    Rfit = z["device__Rfit"]
     n = len(lm)
     W, Hh = np.full(n, 640.0), np.full(n, 480.0)
     good = ok & np.isfinite(Rfit).all((1, 2)) & np.isfinite(lm).all((1, 2))
@@ -179,8 +231,9 @@ def main():
     e, r, v, _ = F.features(lm[good], W[good], Hh[good], K[good], ray[good], Rfit[good])
     eng[good], raw[good], vis[good] = e, r, v
     # sanity: features of the mesh's own points through the same call equal feats.npz
-    e0, _, _, _ = F.features(lm_mesh[good][:500], W[:500], Hh[:500], K[good][:500], ray[good][:500], Rfit[good][:500])
-    same = float(np.nanmax(np.abs(e0 - z["device__eng_fit"][good][:500])))
+    e0, _, _, _ = F.features(lm_mesh[good][:500].astype(np.float64), W[:500], Hh[:500], K[good][:500], ray[good][:500],
+                             Rfit[good][:500])
+    same = float(np.nanmax(np.abs(e0 - eng0[good][:500])))
     trained = np.zeros(n, bool)
     for s in np.unique(st):
         tf = set(p["sets"][s]["subjects"]["train_fit"]) if s in BD.TRAIN_SETS else set()
