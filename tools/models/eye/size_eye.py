@@ -21,6 +21,7 @@ for build.sh DPV_L0_CAND_HDR (int8 and i8h16 only; the probe holds 6 candidates)
 
     .venv-models/bin/python -B tools/models/eye/size_eye.py --out build_models/eye [--parts] [--stock <iris_landmark.tflite>]
 
+--probe-models f.tflite ...: only the probe split, plan and table for given (trained) quantised models.
 --stock: the stock MediaPipe iris model as one data point (PReLU rewrite as the shipped mesh, int8 with int16 heads, Vela).
 """
 from __future__ import annotations
@@ -244,9 +245,20 @@ def main() -> int:
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--parts", action="store_true")
     ap.add_argument("--stock", type=Path)
+    ap.add_argument("--probe-models", nargs="*", type=Path,
+                    help="quantised .tflite files (e.g. trained ones): three-part split, flash plan and probe table only, in --out")
     a = ap.parse_args()
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if a.probe_models:
+        rep = {}
+        for q in a.probe_models:
+            q = q.resolve()
+            rep[q.stem] = {"file": str(q), "bytes": q.stat().st_size, "vela": run_vela(q), "parts": split_parts(q, out / "parts")}
+            print(q.stem, {p: v["vela"].get("time_ms") for p, v in rep[q.stem]["parts"].items()}, flush=True)
+        C.write_json(out / "probe_models.json", rep)
+        write_plan(rep, out)
+        return 0
     rng = np.random.default_rng(20261205)
     repf = out / "sizing.json"
     rep = json.loads(repf.read_text()) if repf.exists() else {}
