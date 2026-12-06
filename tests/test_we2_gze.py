@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 
 import ctypes as C  # noqa: E402
 import glob  # noqa: E402
+import os  # noqa: E402
 
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
@@ -24,7 +25,10 @@ from tests.we2app_lib import load  # noqa: E402
 
 F32 = C.POINTER(C.c_float)
 R192F = R.ROOT / "build_models/gaze/rt3/feats_r192.npz"
-CHEAD = sorted(glob.glob(str(R.ROOT / "build_models/gaze/rt3/chead_*.npz")))
+# DPV_CHEAD_NPZ=<path>: the export to check (tools/we2/build_f4_candidate.sh sets it to the line in the header);
+# default: the first chead_*.npz. DPV_GZE_ROWS: R192 rows in that check (default 300).
+CHEAD = [os.environ["DPV_CHEAD_NPZ"]] if os.environ.get("DPV_CHEAD_NPZ") else \
+    sorted(glob.glob(str(R.ROOT / "build_models/gaze/rt3/chead_*.npz")))
 
 
 def fp(a):
@@ -173,7 +177,7 @@ def test_chead_rows_match_python_chain():
     if gate:
         ex.update(W_me=[e[f"Wm{i}"] for i in range(nl)], b_me=[e[f"bm{i}"] for i in range(nl)], gk=float(e["gk"]), gb=float(e["gb"]),
                   n_each=int(e["n_each"]))
-    z, K = r192_rows()
+    z, K = r192_rows(int(os.environ.get("DPV_GZE_ROWS", "300")))
     L = lib()
     lm_r = z["lm_r"].astype(np.float64)
     size = np.log(np.linalg.norm((lm_r[:, 33, :2] - lm_r[:, 263, :2]) * [640.0, 480.0], axis=1))
@@ -189,4 +193,6 @@ def test_chead_rows_match_python_chain():
     g_c = c_bins(L, ex, Xc, Ve, z["Rfit"])
     assert np.isfinite(g_c).all()
     a = angle(g_c, g_ref)
+    print(f"\nchead parity {os.path.basename(CHEAD[0])}: {len(a)} R192 rows, C vs rt3_chead.reference max {a.max():.4f} deg, "
+          f"p99 {np.percentile(a, 99):.4f} deg, median {np.median(a):.4f} deg")
     assert a.max() < 0.05, float(a.max())
