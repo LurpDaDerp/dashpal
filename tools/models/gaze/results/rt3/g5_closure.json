@@ -321,6 +321,282 @@
      ]
     }
    }
+  },
+  "R@hold73.5ms": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 297.04,
+     "value": 1.51,
+     "ear_min_merged": 0.18,
+     "ear_min_mesh": 0.092,
+     "ear_min_rec": 0.136,
+     "rec_closed": "14/23",
+     "rec_closed_share": 0.6086956521739131,
+     "label_dev_median": 5.282401419929353,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "d100_tune_Night_Cam3",
+     "sid": 24,
+     "seg": 18,
+     "type": "MICROSLEEP",
+     "t": 33.44,
+     "value": 1.51,
+     "ear_min_merged": 0.144,
+     "ear_min_mesh": 0.052,
+     "ear_min_rec": 0.082,
+     "rec_closed": "21/28",
+     "rec_closed_share": 0.75,
+     "unit": "P077|Cam3|Night|V5",
+     "set": "DS_heldout",
+     "in_recording": true,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 1,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "FMEAN@hold73.5ms": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "C@hold196ms-short": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.79,
+     "value": 1.57,
+     "ear_min_merged": 0.117,
+     "ear_min_mesh": null,
+     "ear_min_rec": 0.14,
+     "rec_closed": "3/10",
+     "rec_closed_share": 0.3,
+     "label_dev_median": 4.150588894950402,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 196.0,
+   "summary": {
+    "alerts": 1,
+    "not_in_recording": 1,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    },
+    "all_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    }
+   }
+  },
+  "R@hold196ms-short": {
+   "alerts": [
+    {
+     "stream": "d100_tune_Night_Cam3",
+     "sid": 24,
+     "seg": 18,
+     "type": "MICROSLEEP",
+     "t": 33.61,
+     "value": 1.67,
+     "ear_min_merged": 0.144,
+     "ear_min_mesh": 0.052,
+     "ear_min_rec": 0.092,
+     "rec_closed": "9/12",
+     "rec_closed_share": 0.75,
+     "unit": "P077|Cam3|Night|V5",
+     "set": "DS_heldout",
+     "in_recording": true,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 196.0,
+   "summary": {
+    "alerts": 1,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    }
+   }
+  },
+  "FMEAN@hold73.5ms-short": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
   }
  },
  "doc": "G5 closure alerts on normal driving for the F4 EAR routes: every MICROSLEEP / SLEEP / eyes-closed UNRESPONSIVE on LBW (4.39 h)",

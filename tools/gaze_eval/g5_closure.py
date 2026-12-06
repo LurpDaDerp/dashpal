@@ -141,9 +141,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--lines", default="R,FM,FM50,route_i,FMEAN")
+    ap.add_argument("--hold-max", choices=("1s", "short"), default="1s")
     ap.add_argument("--hold-ms", type=float, default=0.0, help="sample-and-hold onto this board tick (73.5 = F4 at 13.6 fps)")
     a = ap.parse_args()
     HOLD[0] = a.hold_ms / 1000.0
+    FC.HOLD[0], FC.HOLD_MAX[0] = HOLD[0], a.hold_max
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
     res.setdefault("lines", {})
@@ -163,7 +165,7 @@ def main():
                 allrows += rows
                 h += hh
             hrs[setname] = h
-        res["lines"][line if not HOLD[0] else f"{line}@hold{a.hold_ms:g}ms"] = dict(alerts=allrows, hours=hrs, hold_ms=a.hold_ms)
+        res["lines"][line if not HOLD[0] else line + FC.hold_tag()] = dict(alerts=allrows, hours=hrs, hold_ms=a.hold_ms)
         print(line, len(allrows), "closure alerts", hrs, flush=True)
     # against the recording
     R = res["lines"].get("R", {}).get("alerts", [])

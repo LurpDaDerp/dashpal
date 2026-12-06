@@ -24,14 +24,16 @@ import math
 import os
 
 import numpy as np
+from pathlib import Path
 
 from tools.gaze_eval import g5_devpath as P
 from tools.gaze_eval import g5_engine as GE
 from tools.gaze_eval import g5_fullchan as FC
 
 G5 = GE.G5
-OUT = P.WT / "tools/models/gaze/results/rt3/g5_lbwloss.json"
+OUT = Path(os.environ["G5_LBWLOSS_OUT"]) if os.environ.get("G5_LBWLOSS_OUT") else P.WT / "tools/models/gaze/results/rt3/g5_lbwloss.json"
 _G = {}
+HOLD = [0.0]       # --hold-ms: every stream sample-and-held on a board tick (g5_fullchan.hold)
 
 
 def cfg_for(down, yaw=None, base=None, yaw_r=None):
@@ -61,7 +63,11 @@ def _run(job):
     outs = S.run_stream(d, sl, cfg, ctx_fn=lambda i: Context(speed_kmh=math.nan))[0]
     a, b = sl[0]
     ev = [(e.type, float(e.t), float(e.value)) for o in outs for e in o.events if e.type in ("LONG_GLANCE", "VATS")]
-    st = dict(dev_yaw=np.array([o.dev_yaw for o in outs]), dev_pitch=np.array([o.dev_pitch for o in outs]),
+    closure = [e.type if e.type != "UNRESPONSIVE" else "UNRESPONSIVE:eyes_closed" for o in outs for e in o.events
+               if e.type in ("MICROSLEEP", "SLEEP") or (e.type == "UNRESPONSIVE" and e.detail == "eyes_closed")]
+    st = dict(closure=closure, face_lost=sum(1 for o in outs for e in o.events if e.type == "FACE_LOST"),
+              types={t: sum(1 for o in outs for e in o.events if e.type == t) for t in ("LONG_GLANCE", "VATS", "UNRESPONSIVE", "MONITORING_LIMITED")},
+              dev_yaw=np.array([o.dev_yaw for o in outs]), dev_pitch=np.array([o.dev_pitch for o in outs]),
               offroad=np.array([bool(o.offroad) for o in outs]), quality=np.array([o.quality for o in outs]), cal=np.array([bool(o.calibrated) for o in outs]))
     from tools import engine_replay as ER
     iv = ER.intervals(outs, float(d["t"][b - 1]))
@@ -73,9 +79,13 @@ def load_variants(vs, down=None):
     _G["d"], _G["cfg"] = {}, {}
     for v in vs:
         d, _ = FC.variant_stream("lbw_tune", v)
+        if HOLD[0]:
+            d = FC.hold(d, None, HOLD[0])[0]
         _G["d"][v] = d
         _G["cfg"][v] = cfg_for(FC.BOUND[v] if down is None else down)
     _G["sls"] = S.stream_slices(next(iter(_G["d"].values())))
+    lab = S.load(S.STREAMS / "lbw_tune.npz")     # label frames always from the unheld recorded stream
+    _G["lab"], _G["lab_sls"] = {k: lab[k] for k in ("t", "lab_dev", "kind")}, S.stream_slices(lab)
 
 
 def pool(jobs, workers):
@@ -192,20 +202,22 @@ def episodes(t, dev, theta, gap=1.0, period=0.2):
 
 
 def recall_of(res, vs, thetas=(20.0, 30.0), durs=(2.0, 3.0, 3.5, 5.0)):
-    rec = _G["d"]["R"]
+    rec = _G["lab"]
     out = {}
     for v in vs:
         o = {}
         for th in thetas:
             ep = []
             for s in sorted(_G["sls"]):
-                a, b = _G["sls"][s][0]
+                a, b = _G["lab_sls"][s][0]
                 t, dv = rec["t"][a:b], rec["lab_dev"][a:b]
                 lab = rec["kind"][a:b] >= 0
                 _, st, iv = res[(s, v)]
-                cal = st["cal"][lab]
+                ha, hb = _G["sls"][s][0]
+                th_t = _G["d"][v]["t"][ha:hb]          # the engine's own rows (held or not)
+                cal = st["cal"]
                 for e0, e1 in episodes(t[lab], dv[lab], th):
-                    i = min(np.searchsorted(t[lab], e0), len(cal) - 1)
+                    i = min(max(np.searchsorted(th_t, e0 + 1e-9, "right") - 1, 0), len(cal) - 1)
                     if not cal[i]:
                         continue
                     ep.append((e1 - e0, any(ta <= e1 and tb >= e0 for ta, tb, _ in iv)))
@@ -225,6 +237,9 @@ def recall(workers):
         print(v, json.dumps({th: {d: f"{x['warned']}/{x['n']}" for d, x in oo.items()} for th, oo in o.items()}))
 
 
+DSX = {}
+
+
 def ds_warnings(v, cfg, workers):
     """All Drive_Safe warnings of one variant / config: held-out clips (engine_replay d100 jobs) and the swapped prefixes."""
     from dms import streams as S
@@ -232,9 +247,12 @@ def ds_warnings(v, cfg, workers):
     from tools.gaze_eval import g5_ds_extra as DX
     k_h = k_x = 0
     h_h = h_x = 0.0
+    DSX.clear()
+    DSX.update(closure_held=0, closure_prefix=0, face_lost_held=0, face_lost_prefix=0)
     for stem in GE.STEMS:
         name = f"d100_tune_{stem}"
-        d, _ = FC.variant_stream(name, v)
+        d0, _ = FC.variant_stream(name, v)
+        d = FC.hold(d0, None, HOLD[0])[0] if HOLD[0] else d0
         sls0 = S.stream_slices(d)
         units, sls = {}, {}
         for u in d["meta"]["units"]:
@@ -250,12 +268,15 @@ def ds_warnings(v, cfg, workers):
                 if r["cls"] == "Drive_Safe_heldout":
                     k_h += r["warnings"]
                     h_h += r["seconds"] / 3600
-        nd = DX.swapped(d, d["gaze"])
+                    DSX["closure_held"] += r["microsleep"] + r["sleep"] + r["unresp_closed"]
+        nd = DX.swapped(d0, d0["gaze"])
         gap = max(cfg["runtime"]["gap_reset_s"], cfg["decision"]["gap_reset_s"])
         for sid in np.unique(nd["stream"]):
             msk = (nd["stream"] == sid) & (nd["seg"] == 1)
             n0 = int(((nd["stream"] == sid) & (nd["seg"] == 0)).sum())
             nd["t"][msk] = n0 / 7.5 + max(gap, 2.0) + 1 / 7.5 + np.arange(msk.sum()) / 7.5
+        if HOLD[0]:
+            nd = FC.hold(nd, None, HOLD[0])[0]
         ER._G.update(d=nd, sls=S.stream_slices(nd), cfg=cfg, speed=math.nan, units={u[0]: u[2] for u in nd["meta"]["units"]})
         rr = ER.run_pool(ER.d100_job, sorted(ER._G["sls"]), workers)
         for rows in rr.values():
@@ -263,8 +284,12 @@ def ds_warnings(v, cfg, workers):
                 if r["cls"] == "Drive_Safe_prefix":
                     k_x += r["warnings"]
                     h_x += r["seconds"] / 3600
+                    DSX["closure_prefix"] += r["microsleep"] + r["sleep"] + r["unresp_closed"]
         ER._G.clear()
     return k_h, h_h, k_x, h_x
+
+
+LDT = ("Look_Down", "Look_Left", "Look_Right", "Text_Left", "Text_Right")
 
 
 def ld_text(v, cfg, workers):
@@ -275,10 +300,12 @@ def ld_text(v, cfg, workers):
     for stem in GE.STEMS:
         name = f"d100_tune_{stem}"
         d, _ = FC.variant_stream(name, v)
+        if HOLD[0]:
+            d = FC.hold(d, None, HOLD[0])[0]
         sls0 = S.stream_slices(d)
         units, sls = {}, {}
         for u in d["meta"]["units"]:
-            segs = [sg for sg in u[2]["segs"] if sg["seg"] == 0 or sg["cls"] in ("Look_Down", "Text_Left", "Text_Right")]
+            segs = [sg for sg in u[2]["segs"] if sg["seg"] == 0 or sg["cls"] in LDT]
             segs = [sg for sg in segs if sg["seg"] in sls0[u[0]]]
             if len(segs) < 2:
                 continue
@@ -287,10 +314,10 @@ def ld_text(v, cfg, workers):
         ER._G.update(d=d, sls=sls, cfg=cfg, speed=math.nan, units=units)
         rr = ER.run_pool(ER.d100_job, sorted(sls), workers)
         for rows in rr.values():
-            clips += [r for r in rows if r["cls"] in ("Look_Down", "Text_Left", "Text_Right")]
+            clips += [r for r in rows if r["cls"] in LDT]
         ER._G.clear()
     out = {}
-    for c in ("Look_Down", "Text_Left", "Text_Right"):
+    for c in LDT:
         cs = [r for r in clips if r["cls"] == c]
         out[c] = dict(clips=len(cs), warned=sum(r["warnings"] > 0 for r in cs))
     return out
@@ -303,21 +330,22 @@ def sweep(workers, settings=((20.76, 20.76, 8.0),), heads=("FMEAN",)):
     out = json.loads(OUT.read_text()).get("sweep2", {}) if OUT.exists() else {}
     for head in heads:
         for yl, yr, down in settings:
-            key = f"{head}|L{yl:g}|R{yr:g}|D{down:g}"
+            key = f"{head}|L{yl:g}|R{yr:g}|D{down:g}" + (FC.hold_tag() if HOLD[0] else "")
             if key in out:
                 continue
             cfg = cfg_for(down, yl, yaw_r=yr)
             load_variants(("R", head))
             _G["cfg"][head] = cfg
-            vs = ("R", head) if "R_recall" not in out else (head,)
+            rk = "R_recall"
+            vs = ("R", head) if rk not in out else (head,)
             res = pool([(s, v) for s in sorted(_G["sls"]) for v in vs], workers)
             rc = recall_of(res, vs)
-            if "R_recall" not in out:
-                out["R_recall"] = rc["R"]
-            rec = _G["d"]["R"]
+            if rk not in out:
+                out[rk] = rc["R"]
+            rec = _G["lab"]
             nw = nf = 0
             for s_ in sorted(_G["sls"]):
-                a_, b_ = _G["sls"][s_][0]
+                a_, b_ = _G["lab_sls"][s_][0]
                 lab = rec["kind"][a_:b_] >= 0
                 tl, dl = rec["t"][a_:b_][lab], rec["lab_dev"][a_:b_][lab]
                 for typ, te, _ in res[(s_, head)][0]:
@@ -326,7 +354,11 @@ def sweep(workers, settings=((20.76, 20.76, 8.0),), heads=("FMEAN",)):
                     nf += not (dl[w] >= ER.LABEL_TH).any()
             k_h, h_h, k_x, h_x = ds_warnings(head, cfg, workers)
             lt = ld_text(head, cfg, workers)
-            out[key] = dict(bounds=bounds(cfg), recall=rc[head], lbw_warnings=nw, lbw_false=nf, lbw_hours=4.3855,
+            lbw_closure = [c for s_ in sorted(_G["sls"]) for c in res[(s_, head)][1]["closure"]]
+            types = {t: sum(res[(s_, head)][1]["types"][t] for s_ in sorted(_G["sls"])) for t in ("LONG_GLANCE", "VATS", "UNRESPONSIVE", "MONITORING_LIMITED")}
+            fl = sum(res[(s_, head)][1]["face_lost"] for s_ in sorted(_G["sls"]))
+            out[key] = dict(bounds=bounds(cfg), recall=rc[head], lbw_warnings=nw, lbw_false=nf, lbw_hours=4.3855, lbw_types=types, lbw_face_lost=fl,
+                            lbw_closure=lbw_closure, ds_closure=dict(DSX), false_split=dict(lbw_unsupported=nf, ds_heldout=k_h, ds_prefix=k_x),
                             ds_heldout=[k_h, h_h], ds_prefix=[k_x, h_x], normal_pooled=rate(nf + k_h + k_x, 4.3855 + h_h + h_x), ld_text=lt)
             r = out[key]
             print(key, "th20", {dd: f"{x['warned']}/{x['n']}" for dd, x in r["recall"]["theta20"].items()},
@@ -334,7 +366,8 @@ def sweep(workers, settings=((20.76, 20.76, 8.0),), heads=("FMEAN",)):
                   "| LBW warn", nw, "false", nf, "| DS", k_h + k_x, f"/ {h_h + h_x:.3f} h", "| pooled", r["normal_pooled"]["warnings"],
                   round(r["normal_pooled"]["per_h"], 2), [round(x, 2) for x in r["normal_pooled"]["ci95"]],
                   "| LD", lt["Look_Down"]["warned"], "/", lt["Look_Down"]["clips"], "| text", lt["Text_Left"]["warned"] + lt["Text_Right"]["warned"], "/",
-                  lt["Text_Left"]["clips"] + lt["Text_Right"]["clips"], flush=True)
+                  lt["Text_Left"]["clips"] + lt["Text_Right"]["clips"], "| LL", lt["Look_Left"]["warned"], "LR", lt["Look_Right"]["warned"],
+                  "| closure LBW", len(lbw_closure), "DS", DSX["closure_held"] + DSX["closure_prefix"], "| FL", fl, "| types", types, flush=True)
             save("sweep2", out)
 
 
@@ -410,9 +443,13 @@ def main():
     ap.add_argument("stage", choices=("loss", "recall", "sweep", "gain"))
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--heads", default="FMEAN,FMEANE1")
+    ap.add_argument("--hold-ms", type=float, default=0.0)
+    ap.add_argument("--hold-max", choices=("1s", "short"), default="1s")
     ap.add_argument("--settings", default="20.76/20.76/8", help="left/right/down boundaries (deg), comma separated")
     a = ap.parse_args()
     os.environ.setdefault("OMP_NUM_THREADS", "1")
+    HOLD[0] = a.hold_ms / 1000.0
+    FC.HOLD[0], FC.HOLD_MAX[0] = HOLD[0], a.hold_max
     if a.stage == "loss":
         loss(a.workers)
     elif a.stage == "recall":

@@ -42,7 +42,7 @@ from tools.gaze_eval import g5_engine as GE
 G5 = GE.G5
 DIRS = (P.DEVSEQ, P.DEVSEQ.parent / "seq_f4_rest")
 OUT = P.WT / "tools/models/gaze/results/rt3/g5_fullchan.json"
-FIELDS = ("frame", "ran", "flags", "ray", "head_R", "lid", "eye_px", "iod_px", "face_box", "lm_box", "eye_ok", "lm", "lm_mesh")
+FIELDS = ("frame", "ran", "flags", "gaze", "ray", "head_R", "lid", "eye_px", "iod_px", "face_box", "lm_box", "eye_ok", "lm", "lm_mesh")
 BOUND = dict(C=13.62, R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0, FM=8.0, FME=8.0, FMV=8.0, FMVE1=8.0, FMC=8.0, FMEAN=8.0, FMEANE1=8.0)
 EAR_IDX = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))   # mpg_measure.c EAR_IDX (right, left)
 CLOSE_FC = [None, None]                # FC: full channel with drowsy.close_on / close_off from --close-on / --close-off (a test, not the config)
@@ -50,7 +50,7 @@ VW, VH = 640.0, 480.0
 
 
 SEQ = ["f4"]       # build --seq c: today's production C path (devseq seq_c_e960939: the e960939 twin of output_c.img 59abdc9e)
-DIRS_C = (P.DEVSEQ.parent / "seq_c_e960939",)
+DIRS_C = (P.DEVSEQ.parent / "seq_c_e960939", P.DEVSEQ.parent / "seq_c_e960939_lr")
 
 
 def built_path(name, seq=None):
@@ -278,6 +278,13 @@ def variant_stream(name, v):
         d[k][cov] = b[k][cov]
     d["resid"][cov] = np.nan
     d["head_pitch"][cov] = np.nan
+    if v == "C":
+        # frames the C board never saw (dropped by the 196 ms board period inside a covered segment) become no-observation
+        # rows: score C with --hold-ms 196 so the engine gets the board's frames on the board's tick
+        segkey = d["stream"].astype(np.int64) * 100000 + d["seg"].astype(np.int64)
+        touched = np.isin(segkey, np.unique(segkey[cov]))
+        drop = touched & ~cov & (d["kind"] >= 0)
+        d["kind"][drop] = -1
     d["w"][cov] = VW
     d["h"][cov] = VH
     if v in ("FM", "FME", "FMV", "FMVE1", "FMC", "FMEAN", "FMEANE1"):  # EAR as mpg_ear on the R192 mesh's own points (lm_mesh); FM*: also eye_ok (whole eye block)
@@ -351,10 +358,18 @@ def d100_job(sid):
 
 
 HOLD = [0.0]       # --hold-ms: board tick (s); 0 = the stream's own rows
+RIGHT = [0.0]      # --right: right yaw boundary (deg, gain[1]); 0 = the configuration's
 SUBSET = []        # --classes: 100-Driver replay on each unit's prefix + these classes only (the C-path scope)
 
 
-def hold(d, cov=None, period=0.0735, max_hold=1.0):
+HOLD_MAX = ["1s"]  # --hold-max: '1s' (hold the newest observed frame up to 1 s) or 'short' (up to 1.25 source periods)
+
+
+def hold_tag():
+    return f"@hold{HOLD[0] * 1000:g}ms" + ("-short" if HOLD_MAX[0] == "short" else "")
+
+
+def hold(d, cov=None, period=0.0735, max_hold=None):
     """Sample-and-hold onto a board tick: per (stream, seg) slice, one row per tick t0 + k * period holding the newest
     observed row (kind >= 0) at or before the tick if it is at most max_hold old, else the newest row (a no-data row).
     No new image information between real frames: the engine timer, sample counts and closure timing run at 1 / period.
@@ -362,6 +377,14 @@ def hold(d, cov=None, period=0.0735, max_hold=1.0):
     from dms import streams as S
     n = len(d["t"])
     keys = [k for k, v in d.items() if isinstance(v, np.ndarray) and v.ndim >= 1 and len(v) == n]
+    if max_hold is None:
+        if HOLD_MAX[0] == "short":           # 1.25 x the source period (median step between consecutive observed rows of a segment)
+            o = np.flatnonzero(d["kind"] >= 0)
+            dt = np.diff(d["t"][o])
+            same = (np.diff(d["stream"][o]) == 0) & (np.diff(d["seg"][o]) == 0) & (dt > 0)
+            max_hold = 1.25 * float(np.median(dt[same]))
+        else:
+            max_hold = 1.0
     src, tt = [], []
     for sid, sl in sorted(S.stream_slices(d).items()):
         for seg, (a, b) in sorted(sl.items()):
@@ -393,14 +416,18 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
         cfg = Cf.load()
         g = list(cfg["decision"]["gain"])
         g[3] = BOUND[v] / cfg["decision"]["true_deg"][3]
+        if RIGHT[0]:
+            g[1] = RIGHT[0] / cfg["decision"]["true_deg"][1]
         cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
-        rv = dict(down_boundary=BOUND[v])
-        vkey = v if not HOLD[0] else f"{v}@hold{HOLD[0] * 1000:g}ms"
+        rv = dict(down_boundary=BOUND[v], right_boundary=RIGHT[0] or None)
+        vkey = v if not HOLD[0] else v + hold_tag()
+        if RIGHT[0]:
+            vkey += f"@R{RIGHT[0]:g}"
         if SUBSET:
             vkey += "@sub"
             rv["classes"] = list(SUBSET)
         if HOLD[0]:
-            rv["hold_s"] = HOLD[0]
+            rv["hold_s"], rv["hold_max"] = HOLD[0], HOLD_MAX[0]
         if v in ("FC", "FMC"):
             cfg["drowsy"]["close_on"], cfg["drowsy"]["close_off"] = CLOSE_FC
             rv["close_on_off"] = list(CLOSE_FC)
@@ -669,11 +696,15 @@ def main():
     ap.add_argument("--close-on", type=float, default=None)
     ap.add_argument("--close-off", type=float, default=None)
     ap.add_argument("--seq", choices=("f4", "c"), default="f4", help="build / variant C: which devseq run (c = today's production path)")
+    ap.add_argument("--right", type=float, default=0.0, help="replay: right yaw boundary (deg)")
     ap.add_argument("--classes", default="", help="replay: 100-Driver prefix + these classes only")
+    ap.add_argument("--hold-max", choices=("1s", "short"), default="1s")
     ap.add_argument("--hold-ms", type=float, default=0.0, help="replay: sample-and-hold every stream onto this board tick (73.5 = F4 at 13.6 fps)")
     a = ap.parse_args()
     HOLD[0] = a.hold_ms / 1000.0
+    HOLD_MAX[0] = a.hold_max
     SEQ[0] = a.seq
+    RIGHT[0] = a.right
     SUBSET[:] = [c for c in a.classes.split(",") if c]
     CLOSE_FC[:] = [a.close_on, a.close_off]
     os.environ.setdefault("OMP_NUM_THREADS", "1")
