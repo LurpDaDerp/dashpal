@@ -76,14 +76,14 @@
  "drawn": {
   "eye_yaw": [
    -39.997271574055574,
-   39.99661604382891
+   39.99800361973166
   ],
   "eye_pitch": [
    -31.99950237547776,
    31.99779614528797
   ],
   "head_yaw": [
-   -49.98999939711464,
+   -49.98917037430722,
    49.99874712378433
   ],
   "head_pitch": [
@@ -92,7 +92,7 @@
   ],
   "cam_az": [
    -59.999768524777906,
-   59.998202978082546
+   59.999794167261655
   ],
   "cam_el": [
    -34.99937642520141,
@@ -100,27 +100,27 @@
   ],
   "dist": [
    0.4500079775634155,
-   1.0999984112483832
+   1.0999989523374398
   ],
   "fx": [
    288.00578169823973,
-   1279.9969225864102
+   1279.9780050364395
   ],
   "iod_px": [
    18.003210291531627,
-   169.6348583901775
+   169.62697545852183
   ],
   "gaze_cam_yaw_p5_p95": [
-   -63.87612775696737,
-   64.01845729514017
+   -63.88523343987939,
+   64.08146700917504
   ],
   "gaze_cam_pitch_p5_p95": [
-   -42.3240494652764,
-   45.44875792090771
+   -42.59944547581451,
+   45.48081794975729
   ],
   "target_pitch_p5_p95": [
-   -27.822778277194086,
-   29.81688824819945
+   -27.889878872872238,
+   29.645802274810872
   ]
  },
  "head_fit": {
@@ -144,63 +144,63 @@
   },
   "synthetic_raw_fit": {
    "yaw": {
-    "gain_within": 1.0391177508562826,
-    "resid_sd_within": 1.5960536095938478,
-    "offset_sd": 0.5202175324787598,
-    "bias": -0.024639081733466447,
-    "truth_sd_within": 31.442324132416864
+    "gain_within": 1.0385639066795975,
+    "resid_sd_within": 1.603308349356236,
+    "offset_sd": 0.5218088176587138,
+    "bias": -0.030389751218518026,
+    "truth_sd_within": 31.438279490200802
    },
    "pitch": {
-    "gain_within": 1.1061064832925083,
-    "resid_sd_within": 1.7143999016572533,
-    "offset_sd": 1.3224523461866373,
-    "bias": -0.757766714796994,
-    "truth_sd_within": 19.63642098128727
+    "gain_within": 1.1059734882098065,
+    "resid_sd_within": 1.7245442787634686,
+    "offset_sd": 1.3145200745167904,
+    "bias": -0.7587540583871422,
+    "truth_sd_within": 19.684431212855316
    }
   },
   "synthetic_after_response": {
    "yaw": {
-    "gain_within": 0.9805289299900342,
-    "resid_sd_within": 1.6538485570671764,
-    "offset_sd": 0.9938503256968204,
-    "bias": 0.04247579374442939,
-    "truth_sd_within": 31.442324132416864
+    "gain_within": 0.9805132257881148,
+    "resid_sd_within": 1.6576253547381046,
+    "offset_sd": 1.005701348813561,
+    "bias": -0.03415424722507855,
+    "truth_sd_within": 31.438279490200802
    },
    "pitch": {
-    "gain_within": 0.9595829130127294,
-    "resid_sd_within": 2.086119985380488,
-    "offset_sd": 1.5920871383912667,
-    "bias": -1.0988039434187424,
-    "truth_sd_within": 19.63642098128727
+    "gain_within": 0.9602141919394117,
+    "resid_sd_within": 2.087673193261489,
+    "offset_sd": 1.473743553756884,
+    "bias": -0.9778876191514136,
+    "truth_sd_within": 19.684431212855316
    }
   }
  },
  "closure": {
   "note": "within-source slopes on synthetic rows with |target yaw| < 20 and |pitch| < 15 deg (synthetic), against the device's (host device-path) slopes against the model's target",
-  "rows": 15084,
+  "rows": 15108,
   "synthetic_vs_model_target": {
-   "iris_plane_x|yaw": 0.00345,
-   "iris_plane_y|pitch_up": -0.00128,
-   "iris_plane_y|pitch_down": -0.00102,
-   "eyeball_y|pitch_up": -0.00351,
-   "eyeball_y|pitch_down": -0.00257,
-   "upper_lid_mean|pitch_up": -0.00194,
-   "upper_lid_mean|pitch_down": -0.00263,
-   "lower_lid_mean|pitch_up": -0.00044,
-   "lower_lid_mean|pitch_down": -0.00037,
-   "iris_ratio|pitch_down": 0.00104
+   "iris_plane_x|yaw": 0.00381,
+   "iris_plane_y|pitch_up": -0.0013,
+   "iris_plane_y|pitch_down": -0.00139,
+   "eyeball_y|pitch_up": -0.00373,
+   "eyeball_y|pitch_down": -0.0035,
+   "upper_lid_mean|pitch_up": -0.00209,
+   "upper_lid_mean|pitch_down": -0.00304,
+   "lower_lid_mean|pitch_up": -0.00053,
+   "lower_lid_mean|pitch_down": -0.00056,
+   "iris_ratio|pitch_down": 0.00206
   },
   "synthetic_vs_true_eye": {
-   "iris_plane_x|yaw": 0.00263,
-   "iris_plane_y|pitch_up": -0.00014,
-   "iris_plane_y|pitch_down": -0.00065,
-   "eyeball_y|pitch_up": -0.00189,
-   "eyeball_y|pitch_down": -0.00226,
-   "upper_lid_mean|pitch_up": -0.00167,
-   "upper_lid_mean|pitch_down": -0.00252,
-   "lower_lid_mean|pitch_up": -0.00027,
-   "lower_lid_mean|pitch_down": -0.00031,
-   "iris_ratio|pitch_down": 0.00234
+   "iris_plane_x|yaw": 0.00341,
+   "iris_plane_y|pitch_up": -0.00077,
+   "iris_plane_y|pitch_down": -0.00118,
+   "eyeball_y|pitch_up": -0.00294,
+   "eyeball_y|pitch_down": -0.00336,
+   "upper_lid_mean|pitch_up": -0.00185,
+   "upper_lid_mean|pitch_down": -0.00289,
+   "lower_lid_mean|pitch_up": -0.00085,
+   "lower_lid_mean|pitch_down": -0.00057,
+   "iris_ratio|pitch_down": 0.00331
   },
   "device_vs_model_target": {
    "iris_plane_x|yaw": 0.00398,

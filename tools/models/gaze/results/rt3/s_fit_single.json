@@ -129,6 +129,17 @@
    "truth_sd_within": 6.725958656407205
   }
  },
+ "person_gain": {
+  "log_sd_h": 0.27179676136880193,
+  "subjects_h": 94,
+  "median_slope_h": 0.003933856877997601,
+  "slope_sd_raw_h": 0.0010751670824493372,
+  "log_sd_v": 0.45890472386435616,
+  "subjects_v": 94,
+  "median_slope_v": -0.0013613464426212468,
+  "slope_sd_raw_v": 0.0006298569705661183,
+  "label": "host device-path, eye-net points, per-subject iris slopes"
+ },
  "noise": {
   "label": "host device-path; donor = eye-net raw features minus the float landmarks' raw features of the same frame, eye widths, head frame (rt3_g1b transplant); eye-net-unseen subjects only",
   "donors": 7391,

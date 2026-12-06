@@ -80,7 +80,11 @@ RANGES = dict(eye_yaw=(-40.0, 40.0), eye_pitch=(-32.0, 32.0),            # eye-i
               cam_dist_m=(0.45, 1.10), fx_over_w=(0.45, 2.0), iod_m=(0.056, 0.070),
               iod_px=(18.0, 170.0), head_ray_max=(65.0, 45.0), gaze_cam_max=75.0, margin_iod=1.6)
 SHARES = (0.1, 0.25, 0.5)
+# Eye depths used for the 2-D projection, relative to the corner midpoint (stage 'twin' on SJTUgaze: real iris parallax is half of
+# what MediaPipe's iris z implies, real lower-lid points behave as flat, upper-lid points as 3-D); reported z unchanged
+DEPTH = dict(iris=0.5, lower=0.0, upper=1.0)
 LINES = (("base", False), ("bins", True))
+TAG = ""
 
 
 def set_points(name):
@@ -190,6 +194,36 @@ def head_stats(Rfit, Rt, ray, subs):
     return out
 
 
+def person_gain(eng, e, sets, subs):
+    """Between-subject spread of the iris response: per subject OLS slope of the eye-mean iris_plane x on u(yaw) and y on u(pitch)
+    (subjects with target SD > 4 deg on that axis, >= 50 rows); log-SD of the gain = sqrt(max(var(slope) - mean(se^2), 0)) / |median
+    slope| (sampling error removed), capped at 0.5."""
+    yaw, pitch = G.yaw_pitch_deg(e)
+    out = {}
+    for name, j, ang, sg in (("h", 0, yaw, np.array([1.0, -1.0])), ("v", 1, pitch, np.array([1.0, 1.0]))):
+        f = (eng[:, :, j] * sg).mean(1)
+        sl, se = [], []
+        for s in np.unique(sets):
+            for u in np.unique(subs[sets == s]):
+                m = (sets == s) & (subs == u) & np.isfinite(f) & np.isfinite(ang)
+                x = u_deg(ang[m])
+                if m.sum() < 50 or x.std() < 4:
+                    continue
+                c = np.polyfit(x, f[m], 1)
+                r = f[m] - np.polyval(c, x)
+                sl.append(c[0])
+                se.append(r.std() / (x.std() * np.sqrt(m.sum())))
+        sl, se = np.array(sl), np.array(se)
+        med = float(np.median(sl))
+        lsd = float(min(np.sqrt(max(sl.var() - (se ** 2).mean(), 0)) / max(abs(med), 1e-9), 0.5))
+        out[f"log_sd_{name}"] = lsd
+        out[f"subjects_{name}"] = int(len(sl))
+        out[f"median_slope_{name}"] = med
+        out[f"slope_sd_raw_{name}"] = float(sl.std())
+    out["label"] = "host device-path, eye-net points, per-subject iris slopes"
+    return out
+
+
 def donor_table(t, blk, nd, points):
     """Device rows usable as noise donors: eye-net raw minus float raw of the same frame (pair block), log face size."""
     pair = blk["pair"]
@@ -252,6 +286,7 @@ def fit(points):
     m = sj & np.isfinite(Rcam).all((1, 2))
     out["head_fit"] = dict(label="host device-path, SJTUgaze device rows with head truth (convention " + json.dumps(conv) + ")",
                            rows=int(m.sum()), **head_stats(Rcam[m], Rt[m], dv["ray_used"][m], dv["subject"][m].astype(str)))
+    out["person_gain"] = person_gain(eng, e, dv["set"], dv["subject"])
     # noise donors by face size
     dR, okd, liod = donor_table(t, blk, nd, points)
     bins = [0, 30, 36, 45, 80, 110, 1e9]
@@ -322,7 +357,7 @@ def eye_ids(k):
     return np.array(e["contour"]), np.array(e["iris"])
 
 
-def move_eyes(face, e_src, e_new, A):
+def move_eyes(face, e_src, e_new, A, gain=None):
     """Head-frame eye points moved by the response A (73, 3; rows 0..57 = raw layout) from e_src to e_new (n, 2 yaw / pitch)."""
     face = face.copy()
     for k in (0, 1):
@@ -330,6 +365,8 @@ def move_eyes(face, e_src, e_new, A):
         o = 0.5 * (face[:, cont[0]] + face[:, cont[8]])
         We = np.linalg.norm(face[:, cont[0]] - face[:, cont[8]], axis=-1)
         du = regressors(e_new[:, 0], e_new[:, 1], k) - regressors(e_src[:, 0], e_src[:, 1], k)
+        if gain is not None:                                 # per-person gain: horizontal on u(yaw), vertical on both pitch terms
+            du = du * np.stack([gain[:, 0], gain[:, 1], gain[:, 1]], 1)
         d = du @ A[:58].T * We[:, None]                    # (n, 58)
         dc = d[:, :48].reshape(-1, 16, 3)
         di = np.concatenate([d[:, 48:].reshape(-1, 5, 2), np.zeros((len(d), 5, 1))], -1)
@@ -368,13 +405,26 @@ def render(face, s):
     Rpc = np.einsum("nji,njk,nkl->nil", ray_rotation(rc), rot_ypr(np.zeros(n), np.zeros(n), s["cam_roll"]), ray_rotation(-udir))
     Rcam = Rpc @ Rh
     X = np.einsum("nij,nkj->nki", Rcam, face * s["iod_m"][:, None, None]) + (s["dist"][:, None] * rc)[:, None]
-    u = K[:, None, 0] * X[..., 0] / X[..., 2] + K[:, None, 2]
-    v = K[:, None, 1] * X[..., 1] / X[..., 2] + K[:, None, 3]
+    Xp = np.einsum("nij,nkj->nki", Rcam, flatten_eyes(face) * s["iod_m"][:, None, None]) + (s["dist"][:, None] * rc)[:, None]
+    u = K[:, None, 0] * Xp[..., 0] / Xp[..., 2] + K[:, None, 2]
+    v = K[:, None, 1] * Xp[..., 1] / Xp[..., 2] + K[:, None, 3]
     zl = (X[..., 2] - s["dist"][:, None]) * K[:, None, 0] / s["dist"][:, None] / CW
     lm = np.stack([u / CW, v / CH, zl], -1)
     e = G.vec_from_yaw_pitch(s["eye_yaw"], s["eye_pitch"])
     label = np.einsum("nij,nj->ni", Rcam, e)
-    return lm, K, Rcam, label, rc, X
+    return lm, K, Rcam, label, rc, X, Xp
+
+
+def flatten_eyes(face):
+    """The 2-D projection's eye depths (DEPTH): iris and lower-lid points at a fraction of their head-frame depth relative to the
+    corner midpoint; the reported z (lm[..., 2]) keeps the full depth."""
+    face = face.copy()
+    for k in (0, 1):
+        cont, iris = eye_ids(k)
+        zo = 0.5 * (face[:, cont[0], 2] + face[:, cont[8], 2])[:, None]
+        for ids, kap in ((iris, DEPTH["iris"]), (cont[1:8], DEPTH["lower"]), (cont[9:16], DEPTH["upper"])):
+            face[:, ids, 2] = zo + kap * (face[:, ids, 2] - zo)
+    return face
 
 
 def _fit_chunk(args):
@@ -437,10 +487,11 @@ def eye_points_noisy(Sz, idx, dR, donors, liod_d, rng):
         We = Sz["We"][idx, k]
         ids = np.concatenate([cont, iris])
         dh = np.concatenate([dc, di], 1) * We[:, None, None]
-        X = Sz["Xeye"][idx, k] + np.einsum("nij,nkj->nki", Rm, dh)
+        X = Sz["Xeye"][idx, k] + np.einsum("nij,nkj->nki", Rm, dh)                  # projected (DEPTH) positions
+        Xr = Sz["Xeye_rep"][idx, k] + np.einsum("nij,nkj->nki", Rm, dh)              # reported depth
         lm[:, ids, 0] = (K[:, None, 0] * X[..., 0] / X[..., 2] + K[:, None, 2]) / CW
         lm[:, ids, 1] = (K[:, None, 1] * X[..., 1] / X[..., 2] + K[:, None, 3]) / CH
-        lm[:, ids, 2] = (X[..., 2] - dist[:, None]) * K[:, None, 0] / dist[:, None] / CW
+        lm[:, ids, 2] = (Xr[..., 2] - dist[:, None]) * K[:, None, 0] / dist[:, None] / CW
     return lm, pick
 
 
@@ -462,7 +513,9 @@ def gen(points, n_target):
     # lift / project closure on the sources themselves (camera of the source row): pixel error must be ~0
     from tools.gaze_eval.arms.v9 import board_residuals
     res = board_residuals()
-    keep = {k: [] for k in ("face_i", "lm", "K", "Rt", "label", "rc", "Xeye", "e_new", "scene")}
+    keep = {k: [] for k in ("face_i", "lm", "K", "Rt", "label", "rc", "Xeye", "Xeye_rep", "e_new", "gain", "scene")}
+    # per-person response gains (horizontal, vertical), one pair per source face, log-normal with the measured spread
+    pg = np.exp(rng.normal(0, 1, (len(src["face"]), 2)) * np.array([fj["person_gain"]["log_sd_h"], fj["person_gain"]["log_sd_v"]]))
     subj_keys, first, cnt = np.unique(src["key"], return_index=True, return_counts=True)
     assert (np.diff(np.searchsorted(src["key"], subj_keys)) >= 0).all() and (src["key"][:-1] <= src["key"][1:]).all()
     got = 0
@@ -472,8 +525,9 @@ def gen(points, n_target):
         fi = first[q] + (rng.random(m) * cnt[q]).astype(int)
         s = sample_scene(rng, m)
         e_new = np.stack([s["eye_yaw"], s["eye_pitch"]], 1)
-        face = move_eyes(src["face"][fi], src["e_src"][fi], e_new, A)
-        lm, K, Rcam, label, rc, X = render(face, s)
+        gain = pg[fi]
+        face = move_eyes(src["face"][fi], src["e_src"][fi], e_new, A, gain)
+        lm, K, Rcam, label, rc, X, Xp = render(face, s)
         ah = FX.ray_angles(Rcam, rc)
         gc = np.degrees(np.arccos(np.clip(-(label * rc).sum(-1), -1, 1)))
         px = lm[..., :2] * [CW, CH]
@@ -482,8 +536,10 @@ def gen(points, n_target):
             & (px[..., 0] > 0).all(1) & (px[..., 0] < CW).all(1) & (px[..., 1] > 0).all(1) & (px[..., 1] < CH).all(1) \
             & (X[..., 2] > 0.05).all(1)
         j = np.flatnonzero(ok)[:n_target - got]
-        Xe = np.stack([X[:, np.concatenate(eye_ids(k))] for k in (0, 1)], 1)
-        for k_, v_ in (("face_i", fi), ("lm", lm), ("K", K), ("Rt", Rcam), ("label", label), ("rc", rc), ("Xeye", Xe), ("e_new", e_new)):
+        Xe = np.stack([Xp[:, np.concatenate(eye_ids(k))] for k in (0, 1)], 1)
+        Xr = np.stack([X[:, np.concatenate(eye_ids(k))] for k in (0, 1)], 1)
+        for k_, v_ in (("face_i", fi), ("lm", lm), ("K", K), ("Rt", Rcam), ("label", label), ("rc", rc), ("Xeye", Xe), ("Xeye_rep", Xr),
+                       ("e_new", e_new), ("gain", gain)):
             keep[k_].append(v_[j])
         keep["scene"].append({k_: v_[j] for k_, v_ in s.items()})
         got += len(j)
@@ -543,6 +599,78 @@ def gen(points, n_target):
     print(json.dumps(info, indent=1, default=float)[:6000])
 
 
+def twin(points, depths=None):
+    """Per-camera geometry closure on SJTUgaze: a synthetic twin of each real device row (every 2nd-3rd row, ~8,000) with the real
+    row's lens, face position and size, head R (its R_fit) and eye-in-head (its target), a random source face, clean eye points (no
+    donor noise, no per-person gain). Reports per camera the mean per-eye features (synthetic / float pair / eye net) and the
+    parallax leakage: within-subject slope of each feature on u(head-to-ray angle) next to u(eye-in-head), for each DEPTH setting."""
+    from tools.gaze_eval.arms import rt3_g1b as B_
+    A = np.load(BLD / f"s_fit_{points}.npz")["A"]
+    blk = G1.load("eyenet")
+    mesh = G1.load("mesh")["device"]
+    dv, pr = blk["device"], blk["pair"]
+    P = np.load(B_.PREP)
+    src = sources(points)
+    rng = np.random.default_rng(1)
+    sj = np.flatnonzero((dv["set"] == "sjtugaze") & np.isfinite(dv["eng_fit"]).all((1, 2)) & np.isfinite(pr["eng_fit"]).all((1, 2)))
+    sj = sj[:: max(1, len(sj) // 8000)]
+    n = len(sj)
+    K, ray = P["K_dev"][sj], dv["ray_used"][sj]
+    Rc = np.einsum("nji,njk->nik", ray_rotation(ray), dv["Hr_fit"][sj])
+    e = eye_target(dv["Hr_fit"][sj], ray, dv["label"][sj])
+    ye, pe = G.yaw_pitch_deg(e)
+    ah = FX.ray_angles(Rc, ray)
+    px = P["lm_dev"][sj][:, [33, 263], :2].astype(float) * [CW, CH]
+    iod_px = np.linalg.norm(px[:, 0] - px[:, 1], axis=-1)
+    subs, cams = dv["subject"][sj].astype(str), dv["camera"][sj].astype(str)
+    fi = rng.integers(0, len(src["face"]), n)
+    face0 = move_eyes(src["face"][fi], src["e_src"][fi], np.stack([ye, pe], 1), A)
+    iod_m = np.full(n, 0.063)
+    dist = K[:, 0] * iod_m / iod_px
+
+    def feats(dep):
+        global DEPTH
+        keep = DEPTH
+        DEPTH = dep
+        fp = flatten_eyes(face0)
+        DEPTH = keep
+        Xp = np.einsum("nij,nkj->nki", Rc, fp * iod_m[:, None, None]) + (dist[:, None] * ray)[:, None]
+        X = np.einsum("nij,nkj->nki", Rc, face0 * iod_m[:, None, None]) + (dist[:, None] * ray)[:, None]
+        lm = np.stack([(K[:, None, 0] * Xp[..., 0] / Xp[..., 2] + K[:, None, 2]) / CW, (K[:, None, 1] * Xp[..., 1] / Xp[..., 2] + K[:, None, 3]) / CH,
+                       (X[..., 2] - dist[:, None]) * K[:, None, 0] / dist[:, None] / CW], -1)
+        eng, _, vis, _ = F.features(lm, np.full(n, CW), np.full(n, CH), K, ray_of(lm, K), Rc)
+        return eng, vis
+
+    def leak(E):
+        out = {}
+        for nm, j, ax in (("iris_plane_x", [0], 0), ("eyeball_x", [2], 0), ("iris_plane_y", [1], 1), ("eyeball_y", [3], 1),
+                          ("upper_lid", list(range(4, 9)), 1), ("lower_lid", list(range(9, 14)), 1)):
+            co = []
+            for k in (0, 1):
+                sg = -1 if (k == 1 and ax == 0) else 1
+                X_ = within(np.stack([u_deg(sg * (ye if ax == 0 else pe)), u_deg(sg * ah[:, ax])], 1), subs)
+                co.append(np.linalg.lstsq(X_, within(E[:, k, j].mean(-1).astype(float)[:, None], subs)[:, 0], rcond=None)[0])
+            c = np.mean(co, 0)
+            out[nm] = dict(per_deg_eye=round(float(c[0]), 4), per_deg_head_to_ray=round(float(c[1]), 4))
+        return out
+
+    def means(E, V):
+        S_ = np.concatenate([E[..., [0, 1, 2, 3]], E[..., 4:9].mean(-1, keepdims=True), E[..., 9:14].mean(-1, keepdims=True),
+                             E[..., 14:15], V[..., None]], -1)
+        return {c: np.round(S_[cams == c].mean(0), 3).tolist() for c in D.SJTU_CAMS}
+
+    res = dict(label="real: host device-path (eye net, mesh) / host float (pair) on SJTUgaze device rows; twins: synthetic",
+               rows=int(n), mean_columns=["iris_plane_x", "iris_plane_y", "eyeball_x", "eyeball_y", "upper_lid", "lower_lid", "iris_ratio", "vis"],
+               real=dict(eyenet=dict(leak=leak(dv["eng_fit"][sj]), means=means(dv["eng_fit"][sj], dv["vis_fit"][sj])),
+                         float_pair=dict(leak=leak(pr["eng_fit"][sj]), means=means(pr["eng_fit"][sj], pr["vis_fit"][sj])),
+                         mesh=dict(leak=leak(mesh["eng_fit"][sj]))), synthetic={})
+    for dep in depths or (dict(iris=1.0, lower=1.0, upper=1.0), DEPTH):
+        E, V = feats(dep)
+        res["synthetic"][json.dumps(dep)] = dict(leak=leak(E), means=means(E, V))
+    (RES / f"s_twin_{points}.json").write_text(json.dumps(res, indent=1) + "\n")
+    print(json.dumps(res, indent=1)[:8000])
+
+
 def check_lift(points="single", n=200):
     """Lift a few source rows and re-project them with their own camera: pixel error of every landmark (should be ~1e-9 px)."""
     z = np.load(F.OUT, allow_pickle=False)
@@ -568,7 +696,37 @@ def check_lift(points="single", n=200):
 
 
 # ------------------------------------------------------------------------------------------------ run
-def run(points, shares, steps):
+def glance(pred, lab, sub, m):
+    """Glance separation (no-label baseline frame): per-subject median yaw / pitch removed from prediction and label; negatives =
+    rows whose relative label is within 5 deg of the median; positives = relative label offset > T (15, 25 deg) whose dominant axis is
+    down (pitch < 0), up or sideways (|yaw|); score = the prediction's relative pitch (sign by direction) or |relative yaw|. AUC and
+    detection rate at the score threshold giving 1 % false alarms on the negatives."""
+    yp, pp = G.yaw_pitch_deg(pred[m])
+    yl, pl = G.yaw_pitch_deg(lab[m])
+    su = sub[m]
+    for u in np.unique(su):
+        k = su == u
+        yp[k] -= np.median(yp[k]); pp[k] -= np.median(pp[k])
+        yl[k] -= np.median(yl[k]); pl[k] -= np.median(pl[k])
+    off = np.hypot(yl, pl)
+    neg = off < 5
+    out = {}
+    for T in (15, 25):
+        for name, pos, score in (("down", (off > T) & (-pl >= np.abs(yl)), -pp), ("up", (off > T) & (pl >= np.abs(yl)), pp),
+                                 ("sideways", (off > T) & (np.abs(yl) > np.abs(pl)), np.abs(yp))):
+            sn = score if name != "sideways" else score
+            if pos.sum() < 20 or neg.sum() < 100:
+                out[f"{name}>{T}"] = dict(n_pos=int(pos.sum()))
+                continue
+            a, b = sn[pos], sn[neg]
+            auc = float((np.searchsorted(np.sort(b), a, side="left").sum() + 0.5 * (np.searchsorted(np.sort(b), a, side="right")
+                                                                                - np.searchsorted(np.sort(b), a, side="left")).sum()) / (len(a) * len(b)))
+            thr = np.quantile(b if name != "sideways" else b, 0.99)
+            out[f"{name}>{T}"] = dict(n_pos=int(pos.sum()), n_neg=int(neg.sum()), auc=round(auc, 3), det_at_1pct_fa=round(float((a > thr).mean()), 3))
+    return out
+
+
+def run(points, shares, steps, lines=LINES):
     import torch
     from tools.gaze_eval.arms import rt3_g2 as G2
     from tools.gaze_eval.arms.run import folds
@@ -587,8 +745,7 @@ def run(points, shares, steps):
     keys = np.char.add(np.char.add(t["set"].astype(str), ":"), t["subject"].astype(str))
     fl = folds(t)
     fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
-    names = [f"pereye_{v}_s{int(round(100 * s))}" for v, _ in LINES for s in (0.0,) + tuple(shares)] + ["pereye_bins_synth_only",
-                                                                                                        "pereye_base_synth_only"]
+    names = [f"pereye_{v}_s{int(round(100 * s))}" for v, _ in lines for s in (0.0,) + tuple(shares)] + [f"pereye_{v}_synth_only" for v, _ in lines]
     preds = {a: {k: np.full((n, 3), np.nan) for k in ("cv", "loco", "lodo", "lbw_held_out")} for a in names}
     info = dict(synth_rows_per_fold={}, donors_per_fold={})
     for fname, (tr, te) in fl.items():
@@ -610,7 +767,7 @@ def run(points, shares, steps):
         mu, sd = X_tr.reshape(-1, 73).mean(0), X_tr.reshape(-1, 73).std(0) + 1e-9
         mus, sds = Xs.reshape(-1, 73).mean(0), Xs.reshape(-1, 73).std(0) + 1e-9
         idx = np.flatnonzero(te & ok)
-        for v, nb in LINES:
+        for v, nb in lines:
             for s in (0.0,) + tuple(shares) + (1.0,):
                 if s == 0.0:
                     XX, VV, YY, ww, m_, s_ = X_tr, V_tr, Y_tr, w_tr, mu, sd
@@ -637,9 +794,13 @@ def run(points, shares, steps):
         cm &= np.isfinite(Pp["cv"]).all(1)
     res = dict(what="Track S: real only vs real + synthetic (rt3_synth.py run)", points=points, shares=list(shares), steps=steps,
                labels=dict(device="host device-path", float="host float", synthetic_training_rows="synthetic"),
-               rows=dict(common=int(cm.sum())), info=info, table=G1.report(preds, t, cm))
-    (RES / f"s_table_{points}.json").write_text(json.dumps(res, indent=1, default=float) + "\n")
-    np.savez(BLD / f"preds_s_{points}.npz", **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, common=cm)
+               rows=dict(common=int(cm.sum())), info=info, table=G1.report(preds, t, cm), depth=DEPTH)
+    sjm = cm & (t["set"] == "sjtugaze") & (t["kind"] == 1)
+    res["glance_loco_sjtugaze"] = {a: glance(Pp["loco"], t["label"], t["subject"].astype(str), sjm) for a, Pp in preds.items()}
+    res["glance_loco_sjtugaze_eyenet_unseen"] = {a: glance(Pp["loco"], t["label"], t["subject"].astype(str), sjm & t["eyenet_unseen"])
+                                                 for a, Pp in preds.items()}
+    (RES / f"s_table_{points}{TAG}.json").write_text(json.dumps(res, indent=1, default=float) + "\n")
+    np.savez(BLD / f"preds_s_{points}{TAG}.npz", **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, common=cm)
     for a, r in res["table"].items():
         print(a, {s: round(r["cv"][s]["subject_mean"], 2) for s in ("lbw", "mpiifacegaze", "sjtugaze", "columbia")},
               "loco", round(r["loco_aggregate"], 2), round(r["loco_pooled_pitch"]["pitch_gain"], 2),
@@ -649,21 +810,27 @@ def run(points, shares, steps):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("fit", "gen", "run", "check"))
+    ap.add_argument("stage", choices=("fit", "gen", "run", "check", "twin"))
     ap.add_argument("--points", choices=tuple(POINTS), default="single")
     ap.add_argument("--n", type=int, default=60000)
     ap.add_argument("--shares", default=",".join(str(s) for s in SHARES))
     ap.add_argument("--steps", type=int, default=2500)
+    ap.add_argument("--lines", default="base,bins")
+    ap.add_argument("--tag", default="", help="suffix of the output files")
     a = ap.parse_args()
     pts = set_points(a.points)
     if a.stage == "fit":
         fit(pts)
     elif a.stage == "gen":
         gen(pts, a.n)
+    elif a.stage == "twin":
+        twin(pts)
     elif a.stage == "check":
         check_lift(pts)
     else:
-        run(pts, tuple(float(x) for x in a.shares.split(",")), a.steps)
+        global TAG
+        TAG = a.tag
+        run(pts, tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")))
 
 
 if __name__ == "__main__":
