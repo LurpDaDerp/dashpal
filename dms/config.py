@@ -47,7 +47,8 @@ def reference_mode(cfg: dict | None = None) -> dict:
     c["guard"].update(median_window_s=0.15, median_frames=0)
     c["calibration"].update(refine="centroid", still_gate=False)
     c["decision"].update(single_glance_by_speed=False, single_mirror_s=3.0, single_cabin_s=2.0, speed_gate="simple",
-                         vats_clear_onroad_s=1.0, vats_clear_margin_s=0.0, speed_gate_on_kmh=20.0, closure_holds_offroad=False)
+                         vats_clear_onroad_s=1.0, vats_clear_margin_s=0.0, speed_gate_on_kmh=20.0, closure_holds_offroad=False,
+                         gain=[0.692, 0.692, 0.412, 0.454])   # the reference's zone gains (DashPal's down gain is 0.2667)
     c["alerts"].update(return_min_s=0.0)
     c["runtime"].update(head_fallback=False, head_fallback_handover_recent=False, head_fallback_handover_agree=False,
                         learn_gate_on_kmh=None, sample_grid=False)

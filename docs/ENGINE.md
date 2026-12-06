@@ -56,7 +56,7 @@ The centre follows changes. A camera bump moves the gaze and the face position i
 
 ## The attentive zone
 
-The zone is an ellipse around the centre, set in true degrees (30 degrees each way) and carried into the gaze model's own output degrees with its measured gain: 0.692 left and right, 0.412 up, 0.454 down. No boundary is allowed below 3 times the model's measured on-road noise (2.326 degrees sideways, 1.62 degrees vertically). This gives 20.76 degrees left and right, 12.36 up and 13.62 down in model degrees. The head has its own zone of 30 degrees each way. A frame is off-road when the gaze or the head is outside its ellipse; once off-road, it stays off until it is back inside 90 % of the boundary (10 % hysteresis). The gain and noise are measurements of the float model: they must be measured again on the quantised device pipeline (architecture section 7).
+The zone is an ellipse around the centre, set in true degrees (30 degrees each way) and carried into the gaze model's own output degrees with its measured gain: 0.692 left and right, 0.412 up, and 0.2667 down (the down value was set on the device-path replay, not measured). No boundary is allowed below 3 times the model's measured on-road noise (2.326 degrees sideways, 1.62 degrees vertically). This gives 20.76 degrees left and right, 12.36 up and 8.0 down in model degrees. The head has its own zone of 30 degrees each way. A frame is off-road when the gaze or the head is outside its ellipse; once off-road, it stays off until it is back inside 90 % of the boundary (10 % hysteresis). The gain and noise are measurements of the float model: they must be measured again on the quantised device pipeline (architecture section 7).
 
 A face that disappears right after the head turned away by at least 10 degrees (and rose by at least 5 degrees in the last second) counts as off-road for up to 5 s; a face that just disappears (a hand over the lens) does not, and becomes FACE_LOST after 2 s.
 
@@ -125,7 +125,7 @@ S = published source, T = tuned or measured in gaze-deploy, D = design choice, C
 | Mount shift | 6 deg, 5 s, short mass 10 s, ray 2.5 deg or half the gaze shift | T/D (gaze-deploy) |
 | Young centre | 120 face-s, shift held 20 s | T (gaze-deploy) |
 | Gap check | after 10 s away, collect 20 s, 6 deg | D (gaze-deploy) |
-| Zone | 30 true deg each way; gain 0.692 / 0.692 / 0.412 / 0.454; floor 3 x noise 2.326 / 1.62 deg | T (gaze-deploy); float-model values |
+| Zone | 30 true deg each way; gain 0.692 / 0.692 / 0.412 / 0.2667; floor 3 x noise 2.326 / 1.62 deg | T (gaze-deploy); float-model values |
 | Head zone | 30 deg each way | T (gaze-deploy) |
 | Hysteresis | 10 % | D and C |
 | Face-lost rule | turn 10 deg, rise 5 deg, up to 5 s; FACE_LOST after 2 s | T/D (gaze-deploy) |
@@ -142,7 +142,7 @@ S = published source, T = tuned or measured in gaze-deploy, D = design choice, C
 | Eyes closed escalation | 6.0 s | S (Euro NCAP v1.2 1.3.5) |
 | Closure-alert arming | open level resting on 30 s of EAR samples (151 on the 0.2 s grid in its 120 s window) | C (architect decision after T4) |
 | Open level re-learned | face back after 10 s or more without one; forced recalibration | D (10 s = the calibrator's gap check) |
-| Look-down suspension (microsleep and sleep only) | last readable gaze below 13.62 model deg down (at most 2 s old), or head down more than 30 deg | C (Stoller and Meyer 1994 cited, not verified); 2 s D |
+| Look-down suspension (microsleep and sleep only) | last readable gaze below 8.0 model deg down (at most 2 s old), or head down more than 30 deg | C (Stoller and Meyer 1994 cited, not verified); 2 s D |
 | Non-frontal suspension | head yaw against the camera over 45 deg | C; 45 deg D, measured on 100-Driver tune streams |
 | Eyes-closed escalation never suspended | 6.0 s of wall-clock closure | D (review fix; needs architect confirmation) |
 | PERCLOS advisory | relative closure 0.45 or more for 15 % of 60 s (12 % with 3 yawns in 15 min); pose-suspended frames left out | 60 s and 15 % C; the measure D (not P80); 15 % on this measure needs approval; 12 % and 3 yawns D |
