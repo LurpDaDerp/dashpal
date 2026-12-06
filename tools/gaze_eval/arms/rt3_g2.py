@@ -177,8 +177,11 @@ class Gate(torch.nn.Module):
         return a * self.en(x[:, :self.n]) + (1 - a) * self.me(x[:, self.n:2 * self.n])
 
 
-def train(X, Y, w, V, nb, steps=2500, batch=4096, dev="cuda", gate=False):
+def train(X, Y, w, V, nb, steps=2500, batch=4096, dev="cuda", gate=False, pmask=None):
+    """pmask (optional, n): 1 = pitch label usable, 0 = pitch masked (yaw-only loss: cosine of the x-z projections; no pitch-bin
+    terms for those rows). None = every row usable (the original loss, unchanged)."""
     torch.manual_seed(G1.SEED)
+    PM = None if pmask is None else torch.as_tensor(pmask, dtype=torch.float32, device=dev)
     X = torch.as_tensor(X, dtype=torch.float32, device=dev)
     Y = torch.as_tensor(Y, dtype=torch.float32, device=dev)
     V = torch.as_tensor(V, dtype=torch.float32, device=dev)
@@ -193,11 +196,22 @@ def train(X, Y, w, V, nb, steps=2500, batch=4096, dev="cuda", gate=False):
     for _ in range(steps):
         j = torch.multinomial(p, batch, replacement=True, generator=g)
         e, lp = fwd(m, X[j], V[j], nb)
-        loss = (1 - torch.nn.functional.cosine_similarity(e, Y[j], dim=-1)).mean()
-        if nb:
-            ce = torch.nn.functional.nll_loss(lp, bins_all[j])
-            pe = (lp.exp() * ctr).sum(-1)
-            loss = loss + W_CE * ce + W_MSE * (torch.deg2rad(pe - pt_all[j]) ** 2).mean()
+        if PM is None:
+            loss = (1 - torch.nn.functional.cosine_similarity(e, Y[j], dim=-1)).mean()
+            if nb:
+                ce = torch.nn.functional.nll_loss(lp, bins_all[j])
+                pe = (lp.exp() * ctr).sum(-1)
+                loss = loss + W_CE * ce + W_MSE * (torch.deg2rad(pe - pt_all[j]) ** 2).mean()
+        else:
+            pm = PM[j]
+            full = 1 - torch.nn.functional.cosine_similarity(e, Y[j], dim=-1)
+            xz = 1 - torch.nn.functional.cosine_similarity(e[:, [0, 2]], Y[j][:, [0, 2]], dim=-1)
+            loss = (pm * full + (1 - pm) * xz).mean()
+            if nb:
+                ce = torch.nn.functional.nll_loss(lp, bins_all[j], reduction="none")
+                pe = (lp.exp() * ctr).sum(-1)
+                den = pm.sum().clamp(min=1.0)
+                loss = loss + (W_CE * (pm * ce).sum() + W_MSE * (pm * torch.deg2rad(pe - pt_all[j]) ** 2).sum()) / den
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
