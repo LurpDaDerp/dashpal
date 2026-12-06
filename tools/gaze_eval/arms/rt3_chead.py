@@ -13,7 +13,7 @@ Arithmetic the firmware must run (the numpy reference below, float32):
   e' = (cos p sin y, -sin p, -cos p cos y);  g_cam = R_fit e'
 Check: numpy reference vs the torch model on every row (max angle difference). Writes results/rt3/chead_<line>.json.
 
-    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_chead <line>
+    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_chead <line> [--exclude set:subject,...]   (npz / json tag <line>_x<subjects>)
 """
 from __future__ import annotations
 
@@ -80,6 +80,8 @@ def reference(ex, X, V, R):
 
 def main():
     line = sys.argv[1]
+    excl = [x.split(":") for x in sys.argv[sys.argv.index("--exclude") + 1].split(",")] if "--exclude" in sys.argv else []
+    tag = line + ("_x" + "_".join(u for _, u in excl) if excl else "")
     torch.manual_seed(G1.SEED)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     p, t, n, nd, Xe, Xb = GL.setup("r192")
@@ -89,6 +91,9 @@ def main():
     ok = np.isfinite(Xb).all((1, 2)) & np.isfinite(V).all(1) & np.isfinite(Y).all(1)
     X = Xe if line == "bins" else Xb
     k = X.shape[-1]
+    for st_, u_ in excl:     # held-out subjects (e.g. the far-seat subjects): out of the fit, still in the numpy check
+        ok = ok & ~((t["set"] == st_) & (t["subject"].astype(str) == u_))
+    ok_all = np.isfinite(Xb).all((1, 2)) & np.isfinite(V).all(1) & np.isfinite(Y).all(1)
     w = G1.weights(t, ok)
     mu, sd = X[ok].reshape(-1, k).mean(0), X[ok].reshape(-1, k).std(0) + 1e-9
     m = G2.train((X[ok] - mu) / sd, Y[ok], w[ok], V[ok], True, dev=dev, gate=line == "bins_gate")
@@ -103,7 +108,7 @@ def main():
         ex["n_each"] = ne
     else:
         ex["W"], ex["b"] = layers(m, mu, sd)
-    idx = np.flatnonzero(ok)
+    idx = np.flatnonzero(ok_all)
     e_t = G2.predict(m, (X[idx] - mu) / sd, V[idx], True, dev=dev)
     g_t = G1.to_cam(e_t, Hr[idx], ray[idx])
     Rcam = np.einsum("nji,njk->nik", ray_rotation(ray[idx]), Hr[idx])
@@ -113,14 +118,14 @@ def main():
     else:
         g_r = reference(ex, X[idx].astype(np.float32), V[idx], Rcam.astype(np.float32))
     ang = np.degrees(np.arccos(np.clip((g_t * g_r).sum(1) / np.linalg.norm(g_t, axis=1) / np.linalg.norm(g_r, axis=1), -1, 1)))
-    npz = dict(line=line, n_in=np.int32(ex["W"][0].shape[0]), centers=ex["centers"], mirror_left=np.int32(1))
+    npz = dict(line=line, excluded=np.array([":".join(x) for x in excl] or [""]), n_in=np.int32(ex["W"][0].shape[0]), centers=ex["centers"], mirror_left=np.int32(1))
     for i, (wl, bl) in enumerate(zip(ex["W"], ex["b"])):
         npz[f"W{i}"], npz[f"b{i}"] = wl, bl
     if line == "bins_gate":
         for i, (wl, bl) in enumerate(zip(ex["W_me"], ex["b_me"])):
             npz[f"Wm{i}"], npz[f"bm{i}"] = wl, bl
         npz["gk"], npz["gb"], npz["n_each"] = ex["gk"], ex["gb"], np.int32(ex["n_each"])
-    path = NPZ.with_name(NPZ.name.format(line))
+    path = NPZ.with_name(NPZ.name.format(tag))
     np.savez(path, **npz)
     nparam = int(sum(v.size for kk, v in npz.items() if kk[0] in "Wb" or kk in ("gk", "gb")))
     res = dict(what=__doc__.split("\n")[0], doc=__doc__, line=line, rows=int(len(idx)), params=nparam, float_kb=round(nparam * 4 / 1024, 1),
@@ -128,7 +133,8 @@ def main():
                npz=str(path.relative_to(D.WT)), sha256=hashlib.sha256(path.read_bytes()).hexdigest()[:16],
                numpy_vs_torch_deg=dict(max=float(np.nanmax(ang)), p99=float(np.nanpercentile(ang, 99)), median=float(np.nanmedian(ang))),
                label="host float (ship fit); check on host device-path / host float rows")
-    OUT.with_name(OUT.name.format(line)).write_text(json.dumps(res, indent=1) + "\n")
+    res["excluded_subjects"] = [":".join(x) for x in excl]
+    OUT.with_name(OUT.name.format(tag)).write_text(json.dumps(res, indent=1) + "\n")
     print(json.dumps({k: v for k, v in res.items() if k != "doc"}), flush=True)
 
 

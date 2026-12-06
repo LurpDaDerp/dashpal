@@ -6,7 +6,8 @@ R192's own eye points, bins_both / bins_gate, cannot be scored on these caches).
 
   pool   pool_k_f4 rows (LBW, MPIIFaceGaze, SJTUgaze): per-row angle between the head on the twin rows and on rt3_r192's rows
          (the same rows; host R192 chain vs firmware twin), and the error of each, rows valid in both (twin flags bit 2)
-  far    far-seat caches shipped_iod{45,60}_{f3,f8}_s*_f4 (cli farseat with the F4 variant): error and pitch gain, valid frames
+  far    (--far-head <tag>: a ship fit without the far-seat subjects, rt3_chead --exclude; --far-only keeps the pool block)
+         far-seat caches shipped_iod{45,60}_{f3,f8}_s*_f4 (cli farseat with the F4 variant): error and pitch gain, valid frames
          (twin flags bit 2), next to the twin's shipped head on the same frames
 Writes tools/models/gaze/results/rt3/f4score_<line>.json.
 
@@ -32,8 +33,8 @@ DEV = D.WT / "build_models/gaze/devpath"
 OUT = D.WT / "tools/models/gaze/results/rt3/f4score_{}.json"
 
 
-def load_head(line):
-    w = np.load(CH.NPZ.with_name(CH.NPZ.name.format(line)), allow_pickle=False)
+def load_head(tag):
+    w = np.load(CH.NPZ.with_name(CH.NPZ.name.format(tag)), allow_pickle=False)
     n = sum(1 for k in w.files if k[0] == "W" and k[1:].isdigit())
     return dict(W=[w[f"W{i}"] for i in range(n)], b=[w[f"b{i}"] for i in range(n)], centers=w["centers"])
 
@@ -71,14 +72,19 @@ def cat(files):
 def main():
     line = sys.argv[1]
     ex = load_head(line)
-    res = dict(what=__doc__.split("\n")[0], doc=__doc__, line=line, label="host device-path", pool={}, far={})
+    far_tag = sys.argv[sys.argv.index("--far-head") + 1] if "--far-head" in sys.argv else line
+    ex_far = load_head(far_tag)
+    res = dict(what=__doc__.split("\n")[0], doc=__doc__, line=line, far_head=far_tag, label="host device-path", pool={}, far={})
+    if "--far-only" in sys.argv:
+        prev = OUT.with_name(OUT.name.format(line))
+        res["pool"] = json.loads(prev.read_text())["pool"] if prev.exists() else {}
     # pool rows: twin vs host R192 chain
     r = np.load(D.WT / "build_models/gaze/rt3/feats_r192.npz", allow_pickle=False)
     f = np.load(D.WT / "build_models/gaze/rt3/feats.npz", allow_pickle=False)
     sets, sub = f["device__set"].astype(str), f["device__subject"].astype(str)
     import tools.gaze_eval.arms.rt3_g1 as G1  # noqa: F401  (rt3_r192's K: the pool cache lens)
     P = np.load(B.PREP, allow_pickle=False)
-    for s in ("lbw", "mpiifacegaze", "sjtugaze"):
+    for s in (() if "--far-only" in sys.argv else ("lbw", "mpiifacegaze", "sjtugaze")):
         files = sorted((DEV / "pool_k_f4" / s).glob("*.npz"))
         c = cat(files)
         key = {(u, int(x)): i for i, (u, x) in enumerate(zip(sub, r["row_index"])) if sets[i] == s}
@@ -96,8 +102,8 @@ def main():
                               shipped_head_twin=score(c["gaze"], valid & both, c))
         print("pool", s, json.dumps(res["pool"][s]), flush=True)
     for d in sorted(DEV.glob("shipped_iod*_f4")):
-        c = cat(sorted(d.glob("*.npz")))
-        g = head_on(ex, c["lm"].astype(np.float64), c["lens"][:, :4].astype(np.float64))
+        c = cat(sorted(d.glob("*/*.npz")))
+        g = head_on(ex_far, c["lm"].astype(np.float64), c["lens"][:, :4].astype(np.float64))
         valid = (c["flags"].astype(int) & 2) > 0
         face = (c["flags"].astype(int) & 1) > 0
         res["far"][d.name] = dict(subjects=sorted(set(c["subject"].astype(str).tolist())), stills=int(len(face)), face_share=float(face.mean()),
