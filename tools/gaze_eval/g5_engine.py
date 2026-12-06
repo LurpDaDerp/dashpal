@@ -29,6 +29,7 @@ Stages:
   fit      fold + all-row fits of bins_both / bins_gate, gains for *_gc
   predict  per-frame gaze of every model -> build_engine/g5/gaze_<model>.npz
   noise    device-path noise added to the bins predictions (derived) -> gaze_<model>_dn.npz
+  noise_g  Gaussian device noise for every model alike (derived) -> gaze_<model>_dg.npz
   replay   engine runs, model x boundary grid [--models a,b] [--bounds 10,13.62] [--sub 2] -> build_engine/g5/replay_*.json
   table    the per-camera table -> tools/models/gaze/results/rt3/g5_engine.json
 
@@ -391,6 +392,59 @@ def noise(seed=20261205):
     (G5 / "noise_diag.json").write_text(json.dumps(dict(doc=noise.__doc__, models=info), indent=1))
 
 
+def noise_g(seed=20261206):
+    """Gaussian device noise for every model alike ("derived"): per device set (LBW, MPIIFaceGaze, SJTUgaze, Columbia) the
+    within-subject SD of the CV residual (prediction minus label, yaw and pitch, camera frame, each subject's mean removed) on the
+    host device-path rows and on the host float rows of the same set (preds_g2_both.npz 'cv'); extra noise SD =
+    sqrt(max(0, SD_device^2 - SD_float^2)), averaged over the sets weighted by device rows. Added iid per stream face frame to the
+    model's host-float stream gaze (shipped: the stream's own gaze; the stream model is the float control model, its device
+    counterpart the quantised shipped pipeline)."""
+    from dms import streams as S
+    from tools.gaze_eval.arms import rt3_g2 as R2
+    _, _, _, ok, t, n = _table()
+    z = np.load(R2.BOTH_PREDS)
+    sets, kind, sub = t["set"].astype(str), t["kind"], t["subject"].astype(str)
+    lab = t["label"]
+    rng = np.random.default_rng(seed)
+    info = {}
+    for name, key in (("shipped", "shipped"), ("V9", "V9"), ("bins_both", "pereye_bins_both"), ("bins_gate", "pereye_bins_gate")):
+        P = z[f"{key}__cv"].astype(np.float64)
+        per, wsum, acc = {}, 0.0, np.zeros(2)
+        for s in ("lbw", "mpiifacegaze", "sjtugaze", "columbia"):
+            sd = {}
+            for kd in (1, 0):
+                m = (sets == s) & (kind == kd) & z["common"] & np.isfinite(P).all(1)
+                if m.sum() < 100:
+                    break
+                r = np.stack([_yp(P[m])[0] - _yp(lab[m])[0], _yp(P[m])[1] - _yp(lab[m])[1]], 1)
+                for u in np.unique(sub[m]):
+                    k = sub[m] == u
+                    r[k] -= r[k].mean(0)
+                sd[kd] = r.std(0)
+            if len(sd) < 2:
+                continue
+            extra = np.sqrt(np.maximum(0.0, sd[1] ** 2 - sd[0] ** 2))
+            nd = int(((sets == s) & (kind == 1) & z["common"]).sum())
+            per[s] = dict(device_sd=sd[1].round(2).tolist(), float_sd=sd[0].round(2).tolist(), extra_sd=extra.round(2).tolist(), rows=nd)
+            acc += nd * extra
+            wsum += nd
+        ex = acc / wsum
+        info[name] = dict(extra_sd_yaw=float(ex[0]), extra_sd_pitch=float(ex[1]), per_set=per)
+        src = {k: S.load(S.STREAMS / f"{k}.npz")["gaze"] for k in STREAM_NAMES} if name == "shipped" else dict(np.load(G5 / f"gaze_{name}.npz"))
+        out = {}
+        for k_ in STREAM_NAMES:
+            g = src[k_].astype(np.float64).copy()
+            f = np.isfinite(g).all(1)
+            yw, pt = _yp(g[f])
+            yw = np.radians(yw + rng.normal(0, ex[0], f.sum()))
+            pt = np.radians(np.clip(pt + rng.normal(0, ex[1], f.sum()), -89, 89))
+            g[f] = np.stack([np.cos(pt) * np.sin(yw), -np.sin(pt), -np.cos(pt) * np.cos(yw)], -1)
+            out[k_] = g
+        np.savez_compressed(G5 / f"gaze_{name}_dg.npz", **out)
+        print(name, json.dumps(info[name]), flush=True)
+    (G5 / "noise_g_diag.json").write_text(json.dumps(dict(doc=noise_g.__doc__, models=info), indent=1))
+
+
 # ------------------------------------------------------------------------------------------------ replay
 def _subsample(d, k):
     """Keep every k-th observed frame of each stream segment (others become 'no observation'): a lower frame rate."""
@@ -408,8 +462,12 @@ def _subsample(d, k):
 
 
 def replay_one(model, bound, workers=8, sub=1):
+    """model 'X+m': gaze of X with the left / right / up boundaries matched to a gain-corrected model (decision.gain[0:3] divided
+    by the model's yaw / pitch gain), so they sit at the same true degrees as for the uncorrected model."""
     from dms import config as C
     from tools import engine_replay as ER
+    match = model.endswith("+m")
+    model = model[:-2] if match else model
     gz = None if model == "shipped" else np.load(G5 / f"gaze_{model}.npz")
     real_load = ER.S.load
 
@@ -424,6 +482,10 @@ def replay_one(model, bound, workers=8, sub=1):
         cfg = C.load()
         g = list(cfg["decision"]["gain"])
         g[3] = bound / cfg["decision"]["true_deg"][3]
+        if match:
+            import torch
+            gm = torch.load(MODELS_PT, weights_only=False)["gains"][model.split("_gc")[0]]
+            g[0], g[1], g[2] = g[0] / gm["yaw"], g[1] / gm["yaw"], g[2] / gm["pitch"]
         cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
         res = ER.replay(cfg, math.nan, workers)
     finally:
@@ -540,6 +602,8 @@ if __name__ == "__main__":
     st = sys.argv[1]
     if st == "rows":
         sys.exit(rows())
+    elif st == "noise_g":
+        noise_g()
     elif st == "noise":
         noise()
     elif st == "feats":
