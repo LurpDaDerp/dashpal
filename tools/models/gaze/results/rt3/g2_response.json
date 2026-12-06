@@ -1,0 +1,386 @@
+{
+ "label": "host device-path (device features) and host float landmarks of the same device frames (pair); slopes in eye widths per degree of eye-in-head rotation, within subject; noise = SD of device minus float on the same frames; noise_deg = noise / |slope|",
+ "sets": {
+  "lbw": {
+   "iris_plane_x|yaw": {
+    "mesh": {
+     "noise": 0.02367,
+     "noise_deg": 8.19
+    },
+    "float_slope_per_deg": 0.00289,
+    "target_sd_deg": 8.43,
+    "eyenet": {
+     "noise": 0.02646,
+     "noise_deg": 9.15
+    }
+   },
+   "iris_plane_y|pitch": {
+    "mesh": {
+     "noise": 0.01703,
+     "noise_deg": 35.59
+    },
+    "float_slope_per_deg": -0.00048,
+    "target_sd_deg": 5.75,
+    "eyenet": {
+     "noise": 0.01717,
+     "noise_deg": 35.86
+    }
+   },
+   "eyeball_x|yaw": {
+    "mesh": {
+     "noise": 0.05471,
+     "noise_deg": 6.88
+    },
+    "float_slope_per_deg": 0.00795,
+    "target_sd_deg": 8.43,
+    "eyenet": {
+     "noise": 0.06087,
+     "noise_deg": 7.65
+    }
+   },
+   "eyeball_y|pitch": {
+    "mesh": {
+     "noise": 0.03684,
+     "noise_deg": 15.71
+    },
+    "float_slope_per_deg": -0.00235,
+    "target_sd_deg": 5.75,
+    "eyenet": {
+     "noise": 0.03779,
+     "noise_deg": 16.11
+    }
+   },
+   "upper_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.01087,
+     "noise_deg": 4.85
+    },
+    "float_slope_per_deg": -0.00224,
+    "target_sd_deg": 5.75,
+    "eyenet": {
+     "noise": 0.01221,
+     "noise_deg": 5.44
+    }
+   },
+   "lower_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.0078,
+     "noise_deg": 6.25
+    },
+    "float_slope_per_deg": -0.00125,
+    "target_sd_deg": 5.75,
+    "eyenet": {
+     "noise": 0.00829,
+     "noise_deg": 6.65
+    }
+   },
+   "iris_ratio|pitch": {
+    "mesh": {
+     "noise": 0.05093,
+     "noise_deg": 24.02
+    },
+    "float_slope_per_deg": 0.00212,
+    "target_sd_deg": 5.75,
+    "eyenet": {
+     "noise": 0.04911,
+     "noise_deg": 23.16
+    }
+   }
+  },
+  "mpiifacegaze": {
+   "iris_plane_x|yaw": {
+    "mesh": {
+     "noise": 0.01267,
+     "noise_deg": 3.09
+    },
+    "float_slope_per_deg": 0.00409,
+    "target_sd_deg": 9.95,
+    "eyenet": {
+     "noise": 0.01445,
+     "noise_deg": 3.53
+    }
+   },
+   "iris_plane_y|pitch": {
+    "mesh": {
+     "noise": 0.0093,
+     "noise_deg": 7.78
+    },
+    "float_slope_per_deg": -0.0012,
+    "target_sd_deg": 8.38,
+    "eyenet": {
+     "noise": 0.01165,
+     "noise_deg": 9.74
+    }
+   },
+   "eyeball_x|yaw": {
+    "mesh": {
+     "noise": 0.03172,
+     "noise_deg": 3.07
+    },
+    "float_slope_per_deg": 0.01033,
+    "target_sd_deg": 9.95,
+    "eyenet": {
+     "noise": 0.03619,
+     "noise_deg": 3.5
+    }
+   },
+   "eyeball_y|pitch": {
+    "mesh": {
+     "noise": 0.02361,
+     "noise_deg": 6.06
+    },
+    "float_slope_per_deg": -0.0039,
+    "target_sd_deg": 8.38,
+    "eyenet": {
+     "noise": 0.02942,
+     "noise_deg": 7.55
+    }
+   },
+   "upper_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.00884,
+     "noise_deg": 2.92
+    },
+    "float_slope_per_deg": -0.00303,
+    "target_sd_deg": 8.38,
+    "eyenet": {
+     "noise": 0.01189,
+     "noise_deg": 3.92
+    }
+   },
+   "lower_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.00658,
+     "noise_deg": 8.41
+    },
+    "float_slope_per_deg": -0.00078,
+    "target_sd_deg": 8.38,
+    "eyenet": {
+     "noise": 0.00781,
+     "noise_deg": 9.98
+    }
+   },
+   "iris_ratio|pitch": {
+    "mesh": {
+     "noise": 0.01843,
+     "noise_deg": 15.23
+    },
+    "float_slope_per_deg": 0.00121,
+    "target_sd_deg": 8.38,
+    "eyenet": {
+     "noise": 0.0222,
+     "noise_deg": 18.34
+    }
+   }
+  },
+  "sjtugaze": {
+   "iris_plane_x|yaw": {
+    "mesh": {
+     "noise": 0.02866,
+     "noise_deg": 5.47
+    },
+    "float_slope_per_deg": 0.00524,
+    "target_sd_deg": 7.42,
+    "eyenet": {
+     "noise": 0.02627,
+     "noise_deg": 5.01
+    }
+   },
+   "iris_plane_y|pitch": {
+    "mesh": {
+     "noise": 0.01457,
+     "noise_deg": 5.66
+    },
+    "float_slope_per_deg": -0.00258,
+    "target_sd_deg": 4.69,
+    "eyenet": {
+     "noise": 0.01273,
+     "noise_deg": 4.94
+    }
+   },
+   "eyeball_x|yaw": {
+    "mesh": {
+     "noise": 0.07508,
+     "noise_deg": 5.75
+    },
+    "float_slope_per_deg": 0.01306,
+    "target_sd_deg": 7.42,
+    "eyenet": {
+     "noise": 0.07028,
+     "noise_deg": 5.38
+    }
+   },
+   "eyeball_y|pitch": {
+    "mesh": {
+     "noise": 0.03563,
+     "noise_deg": 6.26
+    },
+    "float_slope_per_deg": -0.00569,
+    "target_sd_deg": 4.69,
+    "eyenet": {
+     "noise": 0.03265,
+     "noise_deg": 5.73
+    }
+   },
+   "upper_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.02014,
+     "noise_deg": 6.03
+    },
+    "float_slope_per_deg": -0.00334,
+    "target_sd_deg": 4.69,
+    "eyenet": {
+     "noise": 0.01756,
+     "noise_deg": 5.26
+    }
+   },
+   "lower_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.00998,
+     "noise_deg": 8.64
+    },
+    "float_slope_per_deg": 0.00116,
+    "target_sd_deg": 4.69,
+    "eyenet": {
+     "noise": 0.00917,
+     "noise_deg": 7.93
+    }
+   },
+   "iris_ratio|pitch": {
+    "mesh": {
+     "noise": 0.03751,
+     "noise_deg": 65.81
+    },
+    "float_slope_per_deg": 0.00057,
+    "target_sd_deg": 4.69,
+    "eyenet": {
+     "noise": 0.04088,
+     "noise_deg": 71.72
+    }
+   }
+  },
+  "columbia": {
+   "iris_plane_x|yaw": {
+    "mesh": {
+     "noise": 0.02828,
+     "noise_deg": 7.31
+    },
+    "float_slope_per_deg": 0.00387,
+    "target_sd_deg": 22.78,
+    "eyenet": {
+     "noise": 0.01764,
+     "noise_deg": 4.56
+    }
+   },
+   "iris_plane_y|pitch": {
+    "mesh": {
+     "noise": 0.0129,
+     "noise_deg": 7.65
+    },
+    "float_slope_per_deg": -0.00169,
+    "target_sd_deg": 9.02,
+    "eyenet": {
+     "noise": 0.00982,
+     "noise_deg": 5.82
+    }
+   },
+   "eyeball_x|yaw": {
+    "mesh": {
+     "noise": 0.06409,
+     "noise_deg": 6.19
+    },
+    "float_slope_per_deg": 0.01036,
+    "target_sd_deg": 22.78,
+    "eyenet": {
+     "noise": 0.04094,
+     "noise_deg": 3.95
+    }
+   },
+   "eyeball_y|pitch": {
+    "mesh": {
+     "noise": 0.03194,
+     "noise_deg": 7.24
+    },
+    "float_slope_per_deg": -0.00441,
+    "target_sd_deg": 9.02,
+    "eyenet": {
+     "noise": 0.02457,
+     "noise_deg": 5.56
+    }
+   },
+   "upper_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.01765,
+     "noise_deg": 7.5
+    },
+    "float_slope_per_deg": -0.00235,
+    "target_sd_deg": 9.02,
+    "eyenet": {
+     "noise": 0.01055,
+     "noise_deg": 4.48
+    }
+   },
+   "lower_lid_mean|pitch": {
+    "mesh": {
+     "noise": 0.00838,
+     "noise_deg": 29.27
+    },
+    "float_slope_per_deg": -0.00029,
+    "target_sd_deg": 9.02,
+    "eyenet": {
+     "noise": 0.0072,
+     "noise_deg": 25.12
+    }
+   },
+   "iris_ratio|pitch": {
+    "mesh": {
+     "noise": 0.02719,
+     "noise_deg": 21.11
+    },
+    "float_slope_per_deg": 0.00129,
+    "target_sd_deg": 9.02,
+    "eyenet": {
+     "noise": 0.02034,
+     "noise_deg": 15.8
+    }
+   }
+  }
+ },
+ "synthesis_table": {
+  "source": "/home/lurpd/DevelopmentWSL2/gaze-deploy/cache/gaze2_ref/response_constants.json",
+  "units": "eye widths per degree of eye pitch, +y down (gen/eyeresp.py)",
+  "tokens": {
+   "iris0": -0.0036234202520680422,
+   "iris1": -0.003491923847542355,
+   "iris2": -0.003911844258135805,
+   "iris3": -0.0036529103736644766,
+   "iris4": -0.0031577318731393724,
+   "upper0": -0.001425789898345991,
+   "upper1": -0.003004568529681982,
+   "upper2": -0.0044661881876531286,
+   "upper3": -0.004917860908090515,
+   "upper4": -0.0045310170062471365,
+   "upper5": -0.003710422642356789,
+   "upper6": -0.002984534395027104,
+   "lower0": -0.001941901282064136,
+   "lower1": -0.00177995814567326,
+   "lower2": -0.0017857094134477757,
+   "lower3": -0.0018478970091517655,
+   "lower4": -0.0016959243286684108,
+   "lower5": -0.0012584261090422516,
+   "lower6": -0.0008341433375886813,
+   "outer0": -0.002288651832152494,
+   "inner0": -0.0006879755956331906,
+   "brow0": -0.0006547546704858061,
+   "brow1": -0.0003773794170107783,
+   "brow2": -0.00038776084171265353,
+   "brow3": -0.00031864326358336295,
+   "brow4": -0.00013552394236157194,
+   "brow5": -0.00017287381296139876,
+   "brow6": -0.0002849246039292067,
+   "brow7": -0.00042180287750816226,
+   "brow8": -0.0005094646239029422,
+   "brow9": -0.0005791605083620975
+  }
+ }
+}
