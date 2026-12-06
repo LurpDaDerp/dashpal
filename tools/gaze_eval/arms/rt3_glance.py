@@ -250,13 +250,17 @@ def glance():
     lines["256"] = L256
     for fr_ in ("r192", "r192cf"):
         d_ = preds_path(fr_).parent
-        for fpath in sorted([d_ / f"preds_glance_{fr_}.npz"] + list(d_.glob(f"preds_glance_{fr_}_bins*.npz"))):
+        for fpath in sorted([d_ / f"preds_glance_{fr_}.npz"] + list(d_.glob(f"preds_glance_{fr_}_*.npz"))):
             if not fpath.exists():
                 continue
             zr = np.load(fpath, allow_pickle=False)
-            for a in ("bins", "bins_both", "bins_gate", "bins_split"):
+            for a in ("bins", "bins_both", "bins_gate", "bins_split", "V9_R192"):
                 if f"{a}__cv" in zr.files:
                     lines[fr_][a] = {k: zr[f"{a}__{k}"] for k in KEYS}
+    for fr_ in ("r192", "r192cf"):      # V9-R192 has no Columbia device rows: its comparison on its own common rows
+        if "V9_R192" in lines[fr_]:
+            lines[f"{fr_}_v9ref"] = dict(lines[fr_])
+            del lines[fr_]["V9_R192"]
     for f in lines:
         L = lines[f]
         for a in list(L):
