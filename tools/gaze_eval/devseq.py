@@ -277,9 +277,13 @@ def main():
     ap.add_argument("--procs", type=int, default=8)
     ap.add_argument("--limit-seq", type=int, default=0)
     ap.add_argument("--limit-frames", type=int, default=0)
+    ap.add_argument("--suffix", default="", help="output directory <variant name>_<suffix> (another class set beside an existing run)")
     a = ap.parse_args()
     os.environ.setdefault("OMP_NUM_THREADS", "1")
-    run(a.streams.split(","), variant(a.variant, a.eye_net), a.procs, tuple(a.classes.split(",")), a.limit_seq, a.limit_frames)
+    v = variant(a.variant, a.eye_net)
+    if a.suffix:
+        v["name"] = f"{v['name']}_{a.suffix}"
+    run(a.streams.split(","), v, a.procs, tuple(a.classes.split(",")), a.limit_seq, a.limit_frames)
 
 
 if __name__ == "__main__":
