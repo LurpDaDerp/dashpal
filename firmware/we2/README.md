@@ -45,6 +45,16 @@ Build options (environment variables of `build.sh`):
   - `DPV_TIM_AGE=1` (`_ta`): `tim` adds `age=mean/max` (ms from frame end to the FRAME queued), `sk=` (frames the gaze rate skipped) and, while the aiming picture runs, `vp=sent/mean JPEG bytes/not sent/mean capture us` (UART time per picture = bytes x 10.85 us).
   - `DPV_AIM_LEAN=1` (`_al`): no gaze stage while the aiming picture runs (the picture and the aim score need the detector, landmarks, head pose and face luma only).
   - `DPV_CONSOLE=1` (`_co`): a UART0 command console (`app/dashpal_vision/dpv_console.h` lists the commands), with the flash clock experiment (`fclk`: armed for 10 s, then one `fclk set <src> <div> [spi_hz]` changes the QSPI source clock and divider, reopens the SPI master and XIP, re-hashes the landmark model over XIP and benches 20 Invokes; a wrong hash restores the boot clock; no flash write or erase; never at boot) and the injected face (`fl`/`fsum`/`fstill`/`frun`: a grey 640 x 480 still in SRAM2 replaces the camera frames; `tools/hw/inject_face.py` prepares stills with the host twin, sends them and compares). Not with `DPV_FAST_FRAME` or the L0 probe (all use SRAM2).
+- Run-through 3 options (track F), none in the default build; each is switched at run time with the console's `x` command
+  (`dpv_console.h`), and a reset boots the build's defaults:
+  - `-DDPV_TRACK_ONLY=1`: tracker-only front end at boot (F1: no detector while the mesh tracks; re-detect rules in
+    `mpgraph.h`; `x trk 0|1`, `x trk_ms <ms>`). `-DDPV_TRACK_ROI_MODE=1` with `-DDPV_TRACK_DEQ0..3=<f>`: the tracking ROI is
+    the detector-equivalent box from the landmarks (`x roi 0|1`; the constants from `tools/gaze_eval/f1_track.py fitroi`).
+  - `-DDPV_GAZE_CHEAD=1`: the C gaze head (`dpv_gaze_ridge.h` `dpv_gz_head`, weights `dpv_gaze_ridge_w.h` from
+    `tools/we2/ridge_weights.py`) beside the graphs (F2; `x gz 0|1`; `-DDPV_GAZE_HEAD_BOOT=1` boots with it).
+  - `-DDPV_FRAME_SPLIT=1` with `DPV_CONSOLE=1` (F3): the camera's Y plane in SRAM2, the injected face stored at 320 x 240 and
+    upsampled over it (`inject_face.py timing --half`); `-DDPV_RELEASE_EARLY_BOOT=0` boots with the frame released after the
+    landmark Invoke, `x fs 1` releases it before (the next capture overlaps the landmark model).
 - `DPV_L0_CAND=1` is the L0 probe build plus the landmark candidate timing (item 5 of "L0 probe"), products tagged `_l0c`.
 - `DPV_L0_PROBE=1` makes the L0 probe build (section "L0 probe"): it adds `-DDPV_L0_PROBE=1` and tags the products `_l0` (`build/dashpal_vision_l0.elf`, `build/output_l0.img`, `build/build_l0.log`), so `build/output.img` is never overwritten. `DPV_OUT_TAG=<suffix>` tags the products of any build the same way.
 - `DPV_JOBS=<n>` sets the make jobs (default 8).
