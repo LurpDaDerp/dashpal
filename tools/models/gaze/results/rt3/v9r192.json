@@ -1,0 +1,85 @@
+{
+ "what": "Run-through 3: V9-R192, V9's ridge recipe (arms/v9.py: V8 rows and mix, V7 augmentation, board-residual and transplanted",
+ "doc": "Run-through 3: V9-R192, V9's ridge recipe (arms/v9.py: V8 rows and mix, V7 augmentation, board-residual and transplanted\ndevice-minus-float landmark noise, inner-CV lambda, the same folds incl. LBW held out) refitted with the device rows of the F4\nfirmware twin (build_models/gaze/devpath/pool_k_f4: R192 + E64m on R192's corners, the firmware's own tokens, matrix head and\nray). The twin exists for LBW, MPIIFaceGaze and SJTUgaze; Columbia has no F4 device rows, so here Columbia enters by its float\nrows only (as the float-only sets). The board residuals are the 256 front's board run (no R192 board run exists): kept as the\nrecipe's noise model. Labels: device rows host device-path, float rows host float.\n\nOutputs:\n  build_models/gaze/rt3/W_ridge_v9r192.npz   per-fold weights (cv0..9, loco_*, lodo_*, lodo_lbw) + 'all' (every row), mu, sd\n  build_models/gaze/rt3/preds_glance_r192_V9R192.npz (and _r192cf_) the fold predictions on the rt3 table rows (V9_R192__<key>),\n      Columbia device rows NaN\n  tools/models/gaze/results/rt3/v9r192.json  lambdas, rows, far seat (each far-seat subject by its own CV fold's weights, on the\n      F4 far-seat caches' own tokens / head / ray)\n\n    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_v9r192 [--measure <fold>]   (--measure: fit that one fold only, no writes)\n",
+ "label": "host device-path (device rows); host float (float rows)",
+ "lambdas": {
+  "cv0": 0.0001,
+  "cv1": 0.0001,
+  "cv2": 0.0001,
+  "cv3": 0.0001,
+  "cv4": 0.0001,
+  "cv5": 0.0001,
+  "cv6": 0.0001,
+  "cv7": 0.0001,
+  "cv8": 0.0001,
+  "cv9": 0.0001,
+  "loco_GP1_0": 1e-06,
+  "loco_GP1_1": 0.0001,
+  "loco_GP2_0": 1e-06,
+  "loco_GP2_1": 0.0001,
+  "loco_GP3_0": 1e-07,
+  "loco_GP3_1": 0.0001,
+  "loco_GP4_0": 1e-07,
+  "loco_GP4_1": 0.0001,
+  "lodo_mpiifacegaze": 0.001,
+  "lodo_mobilepog": 0.0001,
+  "lodo_sjtugaze": 9.999999999999999e-06,
+  "lodo_gaze4hri": 0.001,
+  "lodo_rgbdgaze": 0.001,
+  "lodo_lbw": 0.0001,
+  "all": 0.0001
+ },
+ "rows": {
+  "float": 601997,
+  "device": 38066,
+  "device_per_set": {
+   "lbw": 15534,
+   "mpiifacegaze": 5054,
+   "sjtugaze": 17478
+  },
+  "table_matched": 101421,
+  "table_unmatched": 5370
+ },
+ "far": {
+  "shipped_iod45_f3_s1_f4|mpiifacegaze:p13": {
+   "error_valid_subject_mean": 6.498602804733975,
+   "pitch_gain": 0.7260652324601679,
+   "valid_share": 0.9806408544726302
+  },
+  "shipped_iod45_f3_s4_f4|lbw:26": {
+   "error_valid_subject_mean": 12.118544156133453,
+   "pitch_gain": 0.10457397124094331,
+   "valid_share": 0.9462809917355371
+  },
+  "shipped_iod45_f8_s2_f4|mpiifacegaze:p13": {
+   "error_valid_subject_mean": 6.592518719474692,
+   "pitch_gain": 0.7291290240682751,
+   "valid_share": 0.9799732977303071
+  },
+  "shipped_iod45_f8_s8_f4|lbw:26": {
+   "error_valid_subject_mean": 11.649999175474123,
+   "pitch_gain": 0.02194162729099222,
+   "valid_share": 0.8842975206611571
+  },
+  "shipped_iod60_f3_s1_f4|mpiifacegaze:p13": {
+   "error_valid_subject_mean": 6.448054415999907,
+   "pitch_gain": 0.721779376177977,
+   "valid_share": 0.9979973297730307
+  },
+  "shipped_iod60_f3_s4_f4|lbw:26": {
+   "error_valid_subject_mean": 12.131666192483152,
+   "pitch_gain": 0.09217015857820926,
+   "valid_share": 0.8057851239669421
+  },
+  "shipped_iod60_f8_s2_f4|mpiifacegaze:p13": {
+   "error_valid_subject_mean": 6.552754893373918,
+   "pitch_gain": 0.7250332261597882,
+   "valid_share": 0.9946595460614153
+  },
+  "shipped_iod60_f8_s8_f4|lbw:26": {
+   "error_valid_subject_mean": 11.640043254154415,
+   "pitch_gain": -0.016330136618080488,
+   "valid_share": 0.7231404958677686
+  }
+ }
+}

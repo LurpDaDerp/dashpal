@@ -12,7 +12,7 @@ Outputs:
   tools/models/gaze/results/rt3/v9r192.json  lambdas, rows, far seat (each far-seat subject by its own CV fold's weights, on the
       F4 far-seat caches' own tokens / head / ray)
 
-    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_v9r192
+    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_v9r192 [--measure <fold>]   (--measure: fit that one fold only, no writes)
 """
 from __future__ import annotations
 
@@ -52,6 +52,32 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
+_RES = []
+
+
+def board_residuals_once():
+    """v9.board_residuals with every val200_rg array read once (never index a lazy npz archive in a loop); cached per process."""
+    if not _RES:
+        rows = [json.loads(x) for x in open(D.WT / "build_hw/inject/dev_rg.jsonl")]
+        with np.load(D.WT / "build_hw/inject/val200_rg.npz") as z:
+            face, lm = z["face"].copy(), z["lm"][:, :, :2].astype(np.float64)
+        wh = np.array([640.0, 480.0])
+        out = []
+        for r in rows:
+            k = int(r["index"])
+            if not (r.get("face") == 1 and int(face[k]) == 1 and r.get("lm_crc_ok", 1) == 1):
+                continue
+            fb, _ = D.face_coords(np.asarray(r["lm"], np.float64)[:, :2] * wh)
+            ft, _ = D.face_coords(lm[k] * wh)
+            if np.isfinite(fb).all() and np.isfinite(ft).all():
+                out.append(fb - ft)
+        _RES.append(np.stack(out))
+    return _RES[0]
+
+
+V9.board_residuals = board_residuals_once
+
+
 def fh(c):
     feat = c["feat"].reshape(-1, 98, 4)
     ray = c["ray"].astype(np.float64)
@@ -82,7 +108,7 @@ def device_pool_f4(p):
     return {k: np.concatenate([r[k] for r in rows]) for k in rows[0]}
 
 
-def main():
+def main(measure=None):
     torch.set_num_threads(int(os.environ.get("RT3_THREADS", "5")))
     p = load_protocol()
     d, _ = D.load_pool()
@@ -99,6 +125,12 @@ def main():
     n = len(kind)
     pred = {k: np.full((n, 3), np.nan) for k in TKEYS}
     lams, Ws = {}, {}
+    if measure:
+        import time
+        t0 = time.time()
+        W, lam, _ = V9.fit(pool, dm, kind, fl[measure][0])
+        print("measure", measure, "lambda", lam, "rows", int(fl[measure][0].sum()), "s", round(time.time() - t0, 1), flush=True)
+        return
     for fname, (tr, te) in fl.items():
         W, lam, _ = V9.fit(pool, dm, kind, tr)
         lams[fname], Ws[fname] = lam, W.numpy()
@@ -144,4 +176,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(sys.argv[sys.argv.index("--measure") + 1] if "--measure" in sys.argv else None)
