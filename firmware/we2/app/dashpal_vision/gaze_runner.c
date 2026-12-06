@@ -254,6 +254,21 @@ static int ridge_head(gaze_runner_t *g, const mpg_measure_t *m, float g_ray[3])
 }
 #endif
 
+#if DPV_GAZE_CHEAD && DPV_GAZE_EYE
+void gaze_e1_combine(const float c[3], const float e[3], int eye_ok, float out[3])
+{
+    float sm[3], n;
+    int i;
+    if (!eye_ok) {   /* eye head invalid: the C head's gaze unchanged (bit for bit the 'x gz 1' output) */
+        for (i = 0; i < 3; ++i) out[i] = c[i];
+        return;
+    }
+    for (i = 0; i < 3; ++i) sm[i] = c[i] + e[i];
+    n = sqrtf(sm[0] * sm[0] + sm[1] * sm[1] + sm[2] * sm[2]);
+    for (i = 0; i < 3; ++i) out[i] = sm[i] / n;
+}
+#endif
+
 int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out)
 {
     const uint32_t t0 = now(g);
@@ -302,8 +317,8 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
 #if DPV_GAZE_CHEAD && DPV_GAZE_EYE
     if (g->head_sel == 3) {   /* E1: unit mean of the C head's and the eye head's camera gaze; eye head invalid -> C head alone */
         const uint32_t t1 = now(g);
-        float ge[3], gc_c[3], gc_e[3], sm[3], n;
-        int i, why = ridge_head(g, m, g->g_ray);
+        float ge[3], gc_c[3], gc_e[3];
+        const int why = ridge_head(g, m, g->g_ray);
         if (why != DPV_GZ_OK) {   /* C head invalid: the frame is invalid */
             if (why != DPV_GZ_RULE_C) out->t_a_us = out->t_cpu_a_us = now(g) - t1;
             invalid_out(g, out, why);
@@ -312,14 +327,8 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         }
         mpg_ray_to_cam(g->g_ray, m->ray, gc_c);
         g->e1_eye_ok = (uint8_t)(eye_head(g, lm, img_w, img_h, m, ge) == DPV_GZ_OK);
-        if (g->e1_eye_ok) {
-            mpg_ray_to_cam(ge, m->ray, gc_e);
-            for (i = 0; i < 3; ++i) sm[i] = gc_c[i] + gc_e[i];
-        } else {
-            for (i = 0; i < 3; ++i) sm[i] = gc_c[i];
-        }
-        n = sqrtf(sm[0] * sm[0] + sm[1] * sm[1] + sm[2] * sm[2]);
-        for (i = 0; i < 3; ++i) out->gaze_cam[i] = sm[i] / n;
+        if (g->e1_eye_ok) mpg_ray_to_cam(ge, m->ray, gc_e);
+        gaze_e1_combine(gc_c, gc_e, g->e1_eye_ok, out->gaze_cam);
         out->t_a_us = out->t_cpu_a_us = now(g) - t1;
         cam_set = 1;
     } else

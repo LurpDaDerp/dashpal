@@ -522,6 +522,54 @@ int dpvh_gaze_run(const float *lm, int w, int h, const float *ray, uint32_t *out
     for (i = 0; i < 3; ++i) gaze[i] = r.gaze_cam[i];
     return rc;
 }
+/* Rigid mesh fit on every face frame (console 'x fit 0|1'; 0: no fit, so no MPG_M_RESID unless the matrix head fails). */
+void dpvh_fit_every(int on);
+void dpvh_fit_every(int on)
+{
+    H.pipe.fit_every = (uint8_t)(on != 0);
+}
+/* Re-run the gaze stage on the last frame's landmarks and measurement (the pipeline's own inputs, every-frame rate) with the
+ * measurement flags in clear removed and head (-1: as set) selected (w x h: the frame's virtual image size), then put the head and rate back: forces a head invalid
+ * through the real gaze_runner_run (MPG_M_RESID: no rigid mesh fit -> the eye head's rule C; MPG_M_HEAD_R: no matrix head ->
+ * the C head's rule C). out: ran, valid, why, e1_eye_ok; gaze[3]. Returns gaze_runner_run's code, or -1 if the head is refused. */
+int dpvh_gaze_rerun(uint32_t clear, int head, int w, int h, uint32_t *out, float *gaze);
+int dpvh_gaze_rerun(uint32_t clear, int head, int w, int h, uint32_t *out, float *gaze)
+{
+    static mpg_measure_t m;
+    gaze_result_t r;
+    const uint8_t head0 = H.gaze.head_sel, rate0 = H.gaze.rate_mode;
+    int rc, i;
+    if (head >= 0 && gaze_runner_set_head(&H.gaze, head) != 0) return -1;
+    m = H.pipe.meas;
+    m.flags &= ~clear;
+    H.gaze.rate_mode = DPV_GZ_RATE_EVERY;
+    rc = gaze_runner_run(&H.gaze, H.pipe.lm, w, h, &m, &r);   /* w x h: the frame's virtual size */
+    H.gaze.rate_mode = rate0;
+    (void)gaze_runner_set_head(&H.gaze, head0);
+    out[0] = r.ran;
+    out[1] = r.valid;
+    out[2] = r.why;
+#if DPV_GAZE_CHEAD && DPV_GAZE_EYE
+    out[3] = H.gaze.e1_eye_ok;
+#else
+    out[3] = 0;
+#endif
+    for (i = 0; i < 3; ++i) gaze[i] = r.gaze_cam[i];
+    return rc;
+}
+/* E1's combining step (gaze_e1_combine; 0 and NaNs in builds without both heads). */
+void dpvh_e1_combine(const float *c, const float *e, int eye_ok, float *out);
+void dpvh_e1_combine(const float *c, const float *e, int eye_ok, float *out)
+{
+#if DPV_GAZE_CHEAD && DPV_GAZE_EYE
+    gaze_e1_combine(c, e, eye_ok, out);
+#else
+    (void)c;
+    (void)e;
+    (void)eye_ok;
+    out[0] = out[1] = out[2] = 0.0f / 0.0f;   /* NaN */
+#endif
+}
 /* Pure C side (dpv_gaze.h), for the golden vectors. */
 int dpvh_gz_features(const float *lm, int w, int h, float *feat);
 int dpvh_gz_features(const float *lm, int w, int h, float *feat)

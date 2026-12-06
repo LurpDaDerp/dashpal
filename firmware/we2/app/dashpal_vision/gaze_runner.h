@@ -99,7 +99,7 @@ typedef struct {
     uint8_t head_sel;          /* 0 = graphs A and B, 1 = the C head (DPV_GAZE_CHEAD builds), 2 = Track G's per-eye binned
                                 * head (DPV_GAZE_EYE builds: dpv_gze.h features, dpv_gz_eye_fuse_bins, g = R_fit e'),
                                 * 3 = E1 (builds with both): gaze_cam = normalise(c + e) of the two heads' unit camera gaze
-                                * c (C head) and e (eye head); eye head invalid -> normalise(c); C head invalid -> the
+                                * c (C head) and e (eye head); eye head invalid -> c unchanged; C head invalid -> the
                                 * frame is invalid (the C head's why); gaze_runner_set_head */
     uint8_t graphs_ok;         /* the graphs passed the I/O check (gaze_runner_init) */
     /* resolved I/O (indices into the dpv_net_t arrays) */
@@ -149,6 +149,10 @@ int gaze_runner_set_head(gaze_runner_t *g, int head);
 void gaze_runner_note_frame(gaze_runner_t *g, uint32_t period_us, uint32_t prev_gaze_us, int prev_skipped);
 /* One frame that has landmarks. lm: 478 x 3 image-normalised landmarks of the virtual upright image img_w x img_h; m: this
  * frame's measurements (for the camera->face ray). Returns 0, or -1 if an Invoke failed (out->ran = 1, valid = 0). */
+/* E1's combining step (head_sel 3; DPV_GAZE_CHEAD and DPV_GAZE_EYE builds): out = normalise(c + e) of the C head's and
+ * the eye head's unit camera gaze (float32: sum, sqrtf of the left-to-right sum of squares, divide); eye_ok 0: out = c
+ * unchanged (e is not read). Exposed for the host tests. */
+void gaze_e1_combine(const float c[3], const float e[3], int eye_ok, float out[3]);
 int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out);
 
 #ifdef __cplusplus

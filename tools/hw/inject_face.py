@@ -58,8 +58,8 @@ F4_PARTS = dict(a="build_models/student/export/parts/R192_float_a16w8_a.tflite",
 
 
 def host_pre_plan(lines) -> list[tuple[str, tuple]]:
-    """The host twin calls for console --pre lines: 'x lm 192|256', 'x gz <n>', 'x trk 0|1', 'x roi 0|1', 'x fs 0|1' map to
-    dpvh_lm_mode / dpvh_gaze_head / dpvh_track_only / dpvh_track_roi_mode / dpvh_release_early; 'x gzr 1' needs nothing (each
+    """The host twin calls for console --pre lines: 'x lm 192|256', 'x gz <n>', 'x trk 0|1', 'x roi 0|1', 'x fs 0|1', 'x fit 0|1'
+    map to dpvh_lm_mode / dpvh_gaze_head / dpvh_track_only / dpvh_track_roi_mode / dpvh_release_early / dpvh_fit_every; 'x gzr 1' needs nothing (each
     still runs at the every-frame rate on both sides); 'cam ...' is skipped (sensor registers: the injected Y replaces the
     captured plane). Anything else raises ValueError, so the twin never silently differs from the board."""
     plan = []
@@ -83,6 +83,8 @@ def host_pre_plan(lines) -> list[tuple[str, tuple]]:
             plan.append(("dpvh_track_roi_mode", (v, None)))
         elif k == "fs" and v in (0, 1):
             plan.append(("dpvh_release_early", (v,)))
+        elif k == "fit" and v in (0, 1):
+            plan.append(("dpvh_fit_every", (v,)))
         elif k == "gzr" and v == 1:
             plan.append(("skip", (ln.strip(),)))
         else:
@@ -567,6 +569,22 @@ def twin_still(s, WL, L, y: np.ndarray, lens, fid: int, sd: bool = False) -> tup
     return out, fid
 
 
+PREPARE_HOOK = None   # in-process tests: called as PREPARE_HOOK(sim, index, record) after each twin still
+
+
+def shift_still(y: np.ndarray, dx: int, dy: int = 0, fill: int = 16) -> np.ndarray:
+    """The grey still moved by (dx, dy) pixels; the uncovered border is filled with grey level fill (a face pushed partly out
+    of the frame)."""
+    out = np.full_like(y, fill)
+    h, w = y.shape
+    xs, xd = (0, dx) if dx >= 0 else (-dx, 0)
+    ys, yd = (0, dy) if dy >= 0 else (-dy, 0)
+    cw, ch = w - abs(dx), h - abs(dy)
+    if cw > 0 and ch > 0:
+        out[yd:yd + ch, xd:xd + cw] = y[ys:ys + ch, xs:xs + cw]
+    return out
+
+
 def cmd_prepare(a) -> int:
     sys.path.insert(0, str(REPO))
     import tools.gaze_eval as GE
@@ -592,6 +610,8 @@ def cmd_prepare(a) -> int:
             lenses.append(np.asarray(j["lens"], np.float32))
             srcs.append(f"{sj}:{j['src']}")
         print(f"{a.set} {sj}: {len(frames)} stills so far")
+    if getattr(a, "shift", None):   # the face pushed partly out of the frame (twin experiments; the board gets the same bytes)
+        frames = [shift_still(y, int(a.shift[0]), int(a.shift[1])) for y in frames]
     if a.half:   # the board's view of a --half still
         frames = [half_view(y) for y in frames]
     v = dict(D.SHIPPED, lib=str(Path(a.lib).resolve())) if a.lib else dict(D.SHIPPED)
@@ -615,6 +635,8 @@ def cmd_prepare(a) -> int:
     fid, res = 0, []
     for k, (y, lens) in enumerate(zip(frames, lenses)):
         r, fid = twin_still(s, WL, L, y, lens, fid)
+        if PREPARE_HOOK is not None:
+            PREPARE_HOOK(s, k, r)
         res.append(r)
     keys = ("flags", "why", "det", "pres", "iod", "n", "face_at", "face")
     out = dict(y=np.stack(frames), lens=np.stack(lenses), src=np.array(srcs), label=np.stack(labels),
@@ -1055,6 +1077,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--f4", action="store_true", help="wire the F4 models (R192 parts + E64m eye net) into the twin")
     p.add_argument("--half", action="store_true", help="each still as the half-resolution console face (320 x 240, 2 x 2 up)")
     p.add_argument("--pre", action="append", help="console line the board gets before the stills, repeatable; applied to the twin")
+    p.add_argument("--shift", type=int, nargs=2, metavar=("DX", "DY"), help="move every still by DX, DY full-frame pixels")
     for name in ("send", "run"):
         p = sp.add_parser(name)
         p.add_argument("--in", dest="inp", type=Path, required=True)
