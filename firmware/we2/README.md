@@ -54,7 +54,11 @@ Build options (environment variables of `build.sh`):
     `tools/we2/ridge_weights.py`) beside the graphs (F2; `x gz 0|1`; `-DDPV_GAZE_HEAD_BOOT=1` boots with it).
   - `-DDPV_FRAME_SPLIT=1` with `DPV_CONSOLE=1` (F3): the camera's Y plane in SRAM2, the injected face stored at 320 x 240 and
     upsampled over it (`inject_face.py timing --half`); `-DDPV_RELEASE_EARLY_BOOT=0` boots with the frame released after the
-    landmark Invoke, `x fs 1` releases it before (the next capture overlaps the landmark model).
+    landmark Invoke, `x fs 1` releases it before (the next capture overlaps the landmark model). `-DDPV_FRAME_Y_MAIN=1` places
+    the whole split frame in main SRAM instead (SRAM2 left free, arena 1324 KiB); configuration C's 256 a16w8 landmark model
+    (Vela estimate 1573407 B) does not fit that arena, so `gen_models_info.py` refuses the build until a smaller landmark model.
+  - Every build: `x fit 0|1` (rigid mesh fit on every face frame, default on; `x` reports its time as fit=<on>:<mean>/<max>/<n>
+    us) and `x hr 0|1` (the C gaze head's rotation from the mesh fit's R_fit instead of head_R).
 - `DPV_L0_CAND=1` is the L0 probe build plus the landmark candidate timing (item 5 of "L0 probe"), products tagged `_l0c`.
 - `DPV_L0_PROBE=1` makes the L0 probe build (section "L0 probe"): it adds `-DDPV_L0_PROBE=1` and tags the products `_l0` (`build/dashpal_vision_l0.elf`, `build/output_l0.img`, `build/build_l0.log`), so `build/output.img` is never overwritten. `DPV_OUT_TAG=<suffix>` tags the products of any build the same way.
 - `DPV_JOBS=<n>` sets the make jobs (default 8).
