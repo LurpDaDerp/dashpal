@@ -1,0 +1,113 @@
+{
+ "what": "classical limbus fit (iris_fit.py), response check",
+ "set": "columbia",
+ "role": "validation",
+ "subjects": [
+  "0011",
+  "0012"
+ ],
+ "label": "host float (classical fit on dataset originals) vs host float (teacher)",
+ "geometric_eye_widths_per_deg": 0.00611,
+ "eyes": 420,
+ "fit_ok_share": 0.9642857142857143,
+ "reasons": {
+  "ok": 405,
+  "one_sided": 12,
+  "few_edges": 1,
+  "moved": 2
+ },
+ "radius_px_per_subject_eye": {
+  "0011:R": 25.351621793609443,
+  "0011:L": 26.19929749786917,
+  "0012:R": 25.208596397206676,
+  "0012:L": 25.985584409019374
+ },
+ "radius_over_teacher_median": 0.9321896514804319,
+ "response": {
+  "all P": {
+   "teacher (host float)": {
+    "rows": 405,
+    "iris_y|up (eye widths/deg)": -0.0011758770622604263,
+    "iris_y|up frac_geom": 0.1924512376858308,
+    "iris_y|down (eye widths/deg)": -0.0009400049479086236,
+    "iris_y|down frac_geom": 0.1538469636511659,
+    "iris_x|H (eye widths/deg)": 0.0035209515502590796,
+    "iris_x|H frac_geom": 0.5762604828574599
+   },
+   "classical fit (host float)": {
+    "rows": 405,
+    "iris_y|up (eye widths/deg)": -0.0005987614143300341,
+    "iris_y|up frac_geom": 0.0979969581554884,
+    "iris_y|down (eye widths/deg)": -0.001522238139498992,
+    "iris_y|down frac_geom": 0.24913881170196267,
+    "iris_x|H (eye widths/deg)": 0.0038070519903941795,
+    "iris_x|H frac_geom": 0.6230854321430735
+   }
+  },
+  "|P| <= 15": {
+   "teacher (host float)": {
+    "rows": 247,
+    "iris_y|up (eye widths/deg)": -0.001282333660573649,
+    "iris_y|up frac_geom": 0.20987457619863323,
+    "iris_y|down (eye widths/deg)": -0.0010099418429721232,
+    "iris_y|down frac_geom": 0.16529326398889085,
+    "iris_x|H (eye widths/deg)": 0.003535496064914105,
+    "iris_x|H frac_geom": 0.578640927154518
+   },
+   "classical fit (host float)": {
+    "rows": 247,
+    "iris_y|up (eye widths/deg)": -0.0007692739440122617,
+    "iris_y|up frac_geom": 0.12590408248973187,
+    "iris_y|down (eye widths/deg)": -0.0023206639729685973,
+    "iris_y|down frac_geom": 0.3798140708622909,
+    "iris_x|H (eye widths/deg)": 0.0038675120575611052,
+    "iris_x|H frac_geom": 0.6329806968185115
+   }
+  },
+  "teacher on all eyes (host float)": {
+   "rows": 420,
+   "iris_y|up (eye widths/deg)": -0.0011437630087177538,
+   "iris_y|up frac_geom": 0.1871952551092887,
+   "iris_y|down (eye widths/deg)": -0.0009610309063942025,
+   "iris_y|down frac_geom": 0.1572882007191821,
+   "iris_x|H (eye widths/deg)": 0.003547168799579381,
+   "iris_x|H frac_geom": 0.5805513583599642
+  },
+  "absolute image y, head on chin rest (host float)": {
+   "fit": {
+    "up frac_geom": 0.7321518117592888,
+    "down frac_geom": 1.0033110130211347
+   },
+   "teach": {
+    "up frac_geom": 0.8048151253324619,
+    "down frac_geom": 0.9258450417612143
+   },
+   "corner_mid": {
+    "up frac_geom": 0.591332178402358,
+    "down frac_geom": 0.7629375003648707
+   },
+   "nose_tip_1": {
+    "up frac_geom": 0.31273728926734495,
+    "down frac_geom": 0.3431615232788824
+   },
+   "bridge_168": {
+    "up frac_geom": 0.4030193570790231,
+    "down frac_geom": 0.5842390336702327
+   },
+   "chin_152": {
+    "up frac_geom": -0.018511574456587684,
+    "down frac_geom": 0.41978105776908237
+   },
+   "brow_105_334": {
+    "up frac_geom": 0.46216108238767856,
+    "down frac_geom": 0.4344198185641996
+   }
+  }
+ },
+ "fit_minus_teacher_eye_widths": {
+  "v_median": -0.023790670976589753,
+  "v_mad": 0.013348823262583347,
+  "u_median": -0.009894905960062206,
+  "u_mad": 0.01969125625547705
+ }
+}
