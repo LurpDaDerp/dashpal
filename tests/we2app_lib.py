@@ -121,6 +121,12 @@ def load():
     lib.dpvh_acq_tiles.argtypes = [C.c_int, C.c_int, f32p, C.c_int]
     lib.dpvh_acq_face_window.argtypes = [f32p, C.c_int, C.c_int, f32p]
     lib.dpvh_roi.argtypes = [f32p]
+    lib.dpvh_lm_mode.argtypes = [C.c_int]
+    lib.dpvh_lm_mode.restype = C.c_int
+    lib.dpvh_release_early.argtypes = [C.c_int]
+    lib.dpvh_eye_last.argtypes = [u8p, f32p, u8p, f32p, u32p]
+    lib.dpvh_eye_warp.argtypes = [u8p, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.POINTER(C.c_double), u8p]
+    lib.dpvh_eye_warp.restype = C.c_uint32
     _lib = lib
     return lib
 

@@ -104,7 +104,35 @@
 #if DPV_FRAME_Y_MAIN && !DPV_FRAME_SPLIT
 #error "DPV_FRAME_Y_MAIN is a placement of the split frame: build it with DPV_FRAME_SPLIT=1"
 #endif
-#if DPV_CONSOLE && DPV_FRAME_SPLIT && !DPV_FRAME_Y_MAIN
+/* DPV_F4 (run-through 3 track F4, needs DPV_CONSOLE): the two-stage landmark stage (dpv_f4.h) beside configuration C,
+ * switched at run time with the console's 'x lm 192|256' (boot: 256 = C unchanged). The camera frame stays where C has it
+ * (Y, U, V back to back at the top of the arena, the same address and DMA layout). In 192 mode R192's parts a, b, h, the
+ * eye network, the detector and the gaze graphs use only the arena below DPV_F4_ARENA_LIMIT, so the frame lies outside
+ * every model that runs after the crop: it is released before the landmark Invoke ('x fs 1', the default in 192 mode) and
+ * the next capture overlaps the landmark stage, the measurements and the gaze stage. Arena in 192 mode (offsets):
+ *   [ models 0 .. DPV_F4_ARENA_LIMIT | eye band (DPV_F4_BAND_BYTES) | E64m copy (DPV_F4_EYE_COPY_BYTES) | camera frame ]
+ * The E64m Vela file (compiled for weights in SRAM) is copied from flash to its place on every switch to 192 (the 256
+ * model's activations overwrite it in C mode). Part b (compiled for weights in SRAM) is copied once at boot to SRAM2
+ * (0x36000000, at most DPV_F4_B_MAX bytes), followed by the console's half-resolution injected face (320 x 240, up to the
+ * end of SRAM2); the console's receive ring moves to main SRAM. Part a and the head h run from flash (XIP). The F4 parts'
+ * flash places and hashes come from dpv_f4_parts.h (tools/we2/f4_plan.py). No camera data goes to SRAM2. */
+#ifndef DPV_F4
+#define DPV_F4 0
+#endif
+#if DPV_F4 && (!DPV_CONSOLE || DPV_FRAME_SPLIT || DPV_LMK_VARIANT_QAT8)
+#error "DPV_F4 needs DPV_CONSOLE=1, the a16w8 build and the frame in the arena (no DPV_FRAME_SPLIT)"
+#endif
+#if DPV_F4
+#define DPV_F4_ARENA_LIMIT (904u * 1024u)        /* R192 part a: Vela arena 885280 B, plus margin */
+#define DPV_F4_EYE_COPY_BYTES (112u * 1024u)     /* E64m a16w8 Vela file (WE2_Sram_Only): 106384 B */
+#define DPV_F4_B_MAX 0x4D400u                    /* R192 part b Vela file (WE2_Sram_Only): 315936 B */
+#define DPV_F4_PERSIST_BYTES (4u * 1024u)        /* per part / eye network (the landmark model measures 1039 B) */
+#define DPV_CON_HALF 1
+#define DPV_CON_Y_ADDR (0x36000000u + DPV_F4_B_MAX)   /* 0x3604D400 */
+#define DPV_CON_Y_BYTES (320u * 240u)                 /* ends at 0x36060000, the end of SRAM2 */
+#define DPV_CON_RING_IN_SRAM 1
+#define DPV_CON_RING_BYTES 0x2000u
+#elif DPV_CONSOLE && DPV_FRAME_SPLIT && !DPV_FRAME_Y_MAIN
 #define DPV_CON_HALF 1
 #define DPV_CON_Y_ADDR 0x3604B000u         /* after the camera's Y plane (0x36000000 + 307200) */
 #define DPV_CON_Y_BYTES (320u * 240u)      /* half-resolution injected face, ends at 0x3605DC00 */
@@ -116,6 +144,9 @@
 #define DPV_CON_Y_BYTES (640u * 480u)
 #define DPV_CON_RING_ADDR 0x3604B000u      /* after the Y plane */
 #define DPV_CON_RING_BYTES 0x10000u        /* ends at 0x3605B000, inside SRAM2's 0x60000 */
+#endif
+#ifndef DPV_CON_RING_IN_SRAM
+#define DPV_CON_RING_IN_SRAM 0             /* 1: the console's receive ring is a main-SRAM buffer (DPV_F4), else at DPV_CON_RING_ADDR */
 #endif
 #ifndef DPV_RELEASE_EARLY_BOOT
 #define DPV_RELEASE_EARLY_BOOT 1           /* frame outside the arena (qat8, split): release it before the landmark Invoke at boot
@@ -175,7 +206,21 @@
     (DPV_ALIGN32(DPV_ARENA_BYTES) + DPV_FRAME_BUF_BYTES + DPV_ALIGN32(DPV_PERSIST_DET_BYTES) +                          \
      DPV_ALIGN32(DPV_PERSIST_LMK_BYTES) + DPV_ALIGN32(DPV_PERSIST_GAZE_A_BYTES) + DPV_ALIGN32(DPV_PERSIST_GAZE_B_BYTES) + \
      DPV_ALIGN32(DPV_AIM_SRC_BYTES * 3u / 2u) + DPV_ALIGN32(DPV_JPEG_BUF_BYTES) + DPV_ALIGN32(DPV_TXQ_BYTES) +           \
-     DPV_ALIGN32(DPV_RX_RING_BYTES) + 64u)
+     DPV_ALIGN32(DPV_RX_RING_BYTES) + 64u + DPV_F4_SRAM_BYTES)
+#if DPV_F4
+/* four more persistent arenas (parts a, b, h, eye network) and the console ring */
+#define DPV_F4_SRAM_BYTES (4u * DPV_ALIGN32(DPV_F4_PERSIST_BYTES) + DPV_ALIGN32(DPV_CON_RING_BYTES))
+#define DPV_F4_FRAME_OFF (DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES))   /* the camera frame, as C */
+#define DPV_F4_EYE_COPY_OFF (DPV_F4_FRAME_OFF - DPV_F4_EYE_COPY_BYTES)
+#define DPV_F4_BAND_OFF DPV_F4_ARENA_LIMIT
+#define DPV_F4_BAND_BYTES (DPV_F4_EYE_COPY_OFF - DPV_F4_BAND_OFF)   /* 239616 B with the 1700 KiB arena */
+#if DPV_F4_EYE_COPY_OFF <= DPV_F4_ARENA_LIMIT + 128u * 1024u
+#error "DPV_F4: no room for the eye band between the model arena and the E64m copy"
+#endif
+#else
+#define DPV_F4_SRAM_BYTES 0u
+#define DPV_F4_BAND_BYTES (239616u)   /* host twin: the WE2 F4 image's band capacity */
+#endif
 #if DPV_SRAM_TOTAL_BYTES > DPV_SRAM_REGION_BYTES
 #error "dashpal_vision: the SRAM budget in dpv_config.h exceeds the linker region CM55M_S_SRAM"
 #endif

@@ -170,7 +170,7 @@ struct Slot {
   tflite::MicroInterpreter* interp;
   const tflite::Model* model;
 };
-Slot g_slots[DPV_MODEL_COUNT];
+Slot g_slots[DPV_TFLM_SLOTS];
 uint8_t* g_arena = nullptr;
 uint32_t g_arena_bytes = 0;
 
@@ -276,7 +276,7 @@ extern "C" void dpv_tflm_set_arena(uint8_t* arena, uint32_t bytes) {
 }
 
 extern "C" int dpv_tflm_load(int which, uint32_t flash_addr, uint8_t* persistent, uint32_t persistent_bytes, dpv_net_t* net) {
-  if (which < 0 || which >= DPV_MODEL_COUNT || !g_arena) return DPV_TFLM_ALLOC;
+  if (which < 0 || which >= DPV_TFLM_SLOTS || !g_arena) return DPV_TFLM_ALLOC;
   if (!g_resolver_ready) return DPV_TFLM_NPU;
   Slot& s = g_slots[which];
   memset(net, 0, sizeof(*net));
@@ -303,13 +303,13 @@ extern "C" int dpv_tflm_load(int which, uint32_t flash_addr, uint8_t* persistent
 }
 
 extern "C" uint32_t dpv_tflm_arena_used(int which) {
-  if (which < 0 || which >= DPV_MODEL_COUNT || !g_slots[which].interp) return 0;
+  if (which < 0 || which >= DPV_TFLM_SLOTS || !g_slots[which].interp) return 0;
   return static_cast<uint32_t>(g_slots[which].interp->arena_used_bytes());
 }
 
 extern "C" void dpv_tflm_op_counts(int which, uint32_t* ops, uint32_t* prelu, uint32_t* ethosu) {
   *ops = *prelu = *ethosu = 0;
-  if (which < 0 || which >= DPV_MODEL_COUNT || !g_slots[which].model) return;
+  if (which < 0 || which >= DPV_TFLM_SLOTS || !g_slots[which].model) return;
   const tflite::Model* m = g_slots[which].model;
   const auto* sg = m->subgraphs()->Get(0);
   const auto* codes = m->operator_codes();

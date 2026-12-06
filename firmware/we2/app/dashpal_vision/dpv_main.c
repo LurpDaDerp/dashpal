@@ -46,6 +46,10 @@
 #include "xprintf.h"
 #if DPV_CONSOLE
 #include "dpv_console.h"
+#if DPV_F4
+#include "dpv_f4.h"
+#include "dpv_f4_parts.h"
+#endif
 #include "hx_drv_spi.h"
 #endif
 
@@ -70,6 +74,15 @@ static uint8_t s_jpeg[DPV_ALIGN32(DPV_JPEG_BUF_BYTES)] DPV_SRAM("jpeg");
 static dpv_txslot_t s_txq[DPV_TXQ_SLOTS] DPV_SRAM("txq");
 static uint8_t s_rx_ring[DPV_ALIGN32(DPV_RX_RING_BYTES)] DPV_SRAM("rx_ring");
 static uint8_t s_dma_small[64] DPV_SRAM("dma_small");   /* UART1 receive byte (32 B block) and the datapath autofill word */
+#if DPV_F4
+static uint8_t s_pers_f4[4][DPV_ALIGN32(DPV_F4_PERSIST_BYTES)] DPV_SRAM("pers_f4");   /* parts a, b, h, eye network */
+#endif
+#if DPV_CON_RING_IN_SRAM
+static uint8_t s_con_ring[DPV_ALIGN32(DPV_CON_RING_BYTES)] DPV_SRAM("con_ring");
+#define DPV_CON_RING_PTR s_con_ring
+#else
+#define DPV_CON_RING_PTR ((uint8_t *)DPV_CON_RING_ADDR)
+#endif
 
 /* ------------------------------------------------------------------------------------------------ time
  * Microseconds since boot from SysTick (reload 0xFFFFFF) and the SDK's wrap counter g_time_loop. Called from the main
@@ -114,7 +127,7 @@ static uint32_t tflm_now_us(void)
 /* ------------------------------------------------------------------------------------------------ globals */
 static dpv_core_t g_core;
 static dpv_pipe_t g_pipe;
-static dpv_net_t g_net[DPV_MODEL_COUNT];
+static dpv_net_t g_net[DPV_TFLM_SLOTS];   /* the shipped models, then (F4) R192 a, b, h and the eye network */
 static gaze_runner_t g_gaze;
 static uint8_t *g_frame;      /* camera frame (I420): top of the arena (a16w8) or its own buffer (qat8) */
 static uint8_t *g_stage;      /* landmark crop staging buffer, below the frame (a16w8 only) */
@@ -390,7 +403,7 @@ static void uart0_rx_cb(void *status)
 {
     uint8_t buf[32];
     int32_t avail = 0;
-    uint8_t *const ring = (uint8_t *)DPV_CON_RING_ADDR;
+    uint8_t *const ring = DPV_CON_RING_PTR;
     (void)status;
     while (s_uart0->uart_control(UART_CMD_GET_RXAVAIL, (void *)&avail) >= 0 && avail > 0) {
         const int32_t n = s_uart0->uart_read_nonblock(buf, (uint32_t)(avail > (int32_t)sizeof(buf) ? (int32_t)sizeof(buf) : avail));
@@ -642,7 +655,7 @@ static void con_dump_chunks(const char *tag, const uint8_t *p, uint32_t n)
 
 static void con_tdump(void *ctx)
 {
-    const dpv_net_t *n = &g_net[DPV_MODEL_LMK];
+    const dpv_net_t *n = g_pipe.lmk;   /* the landmark model in use (F4 192: the R192 chain) */
     const dpv_tensor_t *ti = &n->in[0];
     const uint32_t sd = g_dpv_sd.crc[DPV_SD_LMK_IN];
     const uint8_t *src = (const uint8_t *)ti->data;
@@ -724,6 +737,108 @@ static void con_run_hist(void *ctx, int on)
 }
 
 /* x: run-time experiment switches (dpv_console.h). Nothing is stored; a reset boots the build's defaults. */
+#if DPV_F4
+/* ---- F4 two-stage landmark stage (dpv_f4.h, dpv_config.h DPV_F4): boot check and load, and the run-time switch ---- */
+static dpv_chain_t g_chain;
+static dpv_eye_t g_eye;
+static uint8_t s_f4_ok;      /* parts hashed, copied, loaded and within the arena limit */
+static uint8_t s_f4_on;      /* 192 mode */
+static uint8_t s_f4_hash_ok[DPV_F4_NPARTS];
+
+static int f4_copy(int part, uint8_t *dst)
+{
+    const dpv_f4_part_t *pt = &DPV_F4_PARTS[part];
+    const void *src = (const void *)(DPV_XIP_BASE + pt->flash_off);
+    memcpy(dst, src, pt->bytes);
+    hx_CleanDCache_by_Addr((volatile void *)dst, (int32_t)pt->bytes);   /* the NPU reads SRAM, not the CPU cache */
+    hx_InvalidateDCache_by_Addr((volatile void *)dst, (int32_t)pt->bytes);   /* the check below reads SRAM */
+    return memcmp(dst, src, pt->bytes) == 0 ? 0 : -1;
+}
+
+static void f4_boot(void)
+{
+    static const int slot[DPV_F4_NPARTS] = {DPV_MODEL_F4_A, DPV_MODEL_F4_B, DPV_MODEL_F4_H, DPV_MODEL_F4_EYE};
+    uint8_t *const eye_copy = s_arena + DPV_F4_EYE_COPY_OFF;
+    uint32_t addr[DPV_F4_NPARTS];
+    int k, ok = 1;
+    s_f4_ok = 0;
+    for (k = 0; k < DPV_F4_NPARTS; ++k) {   /* hash before TFLM sees a part (as the shipped models) */
+        uint8_t h[32];
+        dpv_sha256((const void *)(DPV_XIP_BASE + DPV_F4_PARTS[k].flash_off), DPV_F4_PARTS[k].bytes, h);
+        hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+        s_f4_hash_ok[k] = memcmp(h, DPV_F4_PARTS[k].sha256, 32) == 0;
+        ok &= s_f4_hash_ok[k];
+        addr[k] = DPV_XIP_BASE + DPV_F4_PARTS[k].flash_off;
+    }
+    if (ok && (DPV_F4_PARTS[DPV_F4P_B].bytes > DPV_F4_B_MAX || DPV_F4_PARTS[DPV_F4P_EYE].bytes > DPV_F4_EYE_COPY_BYTES)) ok = 0;
+    if (ok && f4_copy(DPV_F4P_B, (uint8_t *)0x36000000u) != 0) ok = 0;   /* part b: SRAM2, once */
+    if (ok && f4_copy(DPV_F4P_EYE, eye_copy) != 0) ok = 0;               /* E64m: again on every switch to 192 */
+    addr[DPV_F4P_B] = 0x36000000u;
+    addr[DPV_F4P_EYE] = (uint32_t)(uintptr_t)eye_copy;
+    if (ok) {
+        dpv_tflm_set_arena(s_arena, DPV_F4_ARENA_LIMIT);   /* every 192-mode model below the band, the copy and the frame */
+        for (k = 0; k < DPV_F4_NPARTS && ok; ++k) {
+            const int rc = dpv_tflm_load(slot[k], addr[k], s_pers_f4[k], DPV_F4_PERSIST_BYTES, &g_net[slot[k]]);
+            const uint32_t used = dpv_tflm_arena_used(slot[k]);
+            xprintf("f4 part=%s off=0x%06lx bytes=%lu at=0x%08lx load=%d arena_used=%lu\r\n", DPV_F4_PARTS[k].name,
+                    (unsigned long)DPV_F4_PARTS[k].flash_off, (unsigned long)DPV_F4_PARTS[k].bytes, (unsigned long)addr[k], rc,
+                    (unsigned long)used);
+            if (rc != DPV_TFLM_OK || used > DPV_F4_ARENA_LIMIT) ok = 0;
+        }
+        dpv_tflm_set_arena(s_arena, DPV_ARENA_BYTES);
+    }
+    if (ok && dpv_chain_init(&g_chain, &g_net[DPV_MODEL_F4_A], &g_net[DPV_MODEL_F4_B], &g_net[DPV_MODEL_F4_H]) != 0) ok = 0;
+    if (ok && (dpv_tflm_arena_used(DPV_MODEL_DET) > DPV_F4_ARENA_LIMIT || dpv_tflm_arena_used(DPV_MODEL_GAZE_A) > DPV_F4_ARENA_LIMIT ||
+               dpv_tflm_arena_used(DPV_MODEL_GAZE_B) > DPV_F4_ARENA_LIMIT))
+        ok = 0;
+    g_chain.now_us = pipe_now_us;
+    memset(&g_eye, 0, sizeof(g_eye));
+    g_eye.net = &g_net[DPV_MODEL_F4_EYE];
+    g_eye.buf = s_arena + DPV_F4_BAND_OFF;
+    g_eye.cap = DPV_F4_BAND_BYTES;
+    g_eye.now_us = pipe_now_us;
+    s_f4_ok = (uint8_t)ok;
+    xprintf("f4 ready=%d hash=%d%d%d%d limit=%lu band=0x%08lx/%lu eye_copy=0x%08lx frame=0x%08lx sram2_b=0x36000000 "
+            "con_y=0x%08lx (console 'x lm 192|256')\r\n",
+            ok, s_f4_hash_ok[0], s_f4_hash_ok[1], s_f4_hash_ok[2], s_f4_hash_ok[3], (unsigned long)DPV_F4_ARENA_LIMIT,
+            (unsigned long)(uintptr_t)g_eye.buf, (unsigned long)g_eye.cap, (unsigned long)(uintptr_t)eye_copy,
+            (unsigned long)(uintptr_t)g_frame, (unsigned long)DPV_CON_Y_ADDR);
+}
+
+/* Between frames: 192 = the F4 stage (frame released before the landmark Invoke), 256 = configuration C. */
+static int f4_set(int on)
+{
+    if (on && !s_f4_ok) return -1;
+    if (on && !s_f4_on && f4_copy(DPV_F4P_EYE, s_arena + DPV_F4_EYE_COPY_OFF) != 0) return -1;
+    s_f4_on = (uint8_t)on;
+    g_pipe.lmk = on ? &g_chain.net : &g_net[DPV_MODEL_LMK];
+    g_pipe.eye = on ? &g_eye : NULL;
+    g_pipe.lmk_stage = on ? NULL : g_pipe_stage;
+    g_pipe.release_before_lmk = (uint8_t)(on ? 1 : 0);
+    if (dpv_pipe_check_nets(&g_pipe) != 0) {   /* cannot happen for a part set that loaded; back to C */
+        s_f4_on = 0;
+        g_pipe.lmk = &g_net[DPV_MODEL_LMK];
+        g_pipe.eye = NULL;
+        g_pipe.lmk_stage = g_pipe_stage;
+        g_pipe.release_before_lmk = 0;
+        (void)dpv_pipe_check_nets(&g_pipe);
+        return -1;
+    }
+    mpg_track_reset(&g_pipe.tr);   /* a clean start: the next frame runs the detector */
+    g_pipe.have_wlast = 0;
+    memset(g_chain.t_sum, 0, sizeof(g_chain.t_sum));
+    memset(g_chain.t_max, 0, sizeof(g_chain.t_max));
+    g_chain.n = 0;
+    return 0;
+}
+#endif
+
+#if DPV_F4
+#define F4_ON s_f4_on
+#else
+#define F4_ON 0
+#endif
+
 static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
 {
     mpg_tracker_t *tr = &g_pipe.tr;
@@ -737,8 +852,18 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
             tr->opt.redetect_ms = (uint32_t)val;
         } else if (strcmp(key, "roi") == 0 && (val == 0 || val == 1)) {
             tr->opt.roi_mode = (int)val;   /* tracking ROI: 0 MediaPipe's landmark box, 1 detector-equivalent (build's deq) */
-        } else if (strcmp(key, "fs") == 0 && (val == 0 || (val == 1 && !DPV_FRAME_IN_ARENA))) {
+        } else if (strcmp(key, "fs") == 0 && (val == 0 || (val == 1 && (!DPV_FRAME_IN_ARENA || F4_ON)))) {
             g_pipe.release_before_lmk = (uint8_t)val;   /* between frames: the next frame follows the new order */
+#if DPV_F4
+        } else if (strcmp(key, "lm") == 0 && (val == 192 || val == 256) && f4_set(val == 192) == 0) {
+            /* F4 two-stage landmark stage (192, frame released before the landmark Invoke) or configuration C (256) */
+        } else if (strcmp(key, "f4clr") == 0) {
+            memset(g_chain.t_sum, 0, sizeof(g_chain.t_sum));
+            memset(g_chain.t_max, 0, sizeof(g_chain.t_max));
+            g_chain.n = 0;
+            g_eye.n_band = g_eye.n_late = g_eye.n_run = g_eye.n_fail = g_eye.n_clip = g_eye.n_skip = 0;
+            g_eye.band_us = g_eye.crop_us = g_eye.net_us = g_eye.net_max_us = 0;
+#endif
         } else if (strcmp(key, "fit") == 0 && (val == 0 || val == 1)) {
             g_pipe.fit_every = (uint8_t)val;
             g_pipe.fit_sum = g_pipe.fit_max = g_pipe.fit_n = 0;
@@ -764,6 +889,21 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
              (unsigned long)(g_pipe.fit_n ? g_pipe.fit_sum / g_pipe.fit_n : 0u), (unsigned long)g_pipe.fit_max,
              (unsigned long)g_pipe.fit_n, (int)(g_pipe.mopts.fit_relief * 1000.0f + 0.5f), (int)g_gaze.head_rfit,
              (int)(g_gaze.rate_mode == DPV_GZ_RATE_EVERY));
+#if DPV_F4
+    {   /* F4 and camera line before the x line: per-part means/maxima (us), eye stage, datapath event counters */
+        const uint32_t n = g_chain.n ? g_chain.n : 1u, r = g_eye.n_run ? g_eye.n_run : 1u, b = g_eye.n_band ? g_eye.n_band : 1u;
+        xprintf("xf4 lm=%d ok=%d n=%lu a=%lu/%lu b=%lu/%lu h=%lu/%lu eyes=%lu/%lu ecrop=%lu band=%lu runs=%lu bands=%lu late=%lu "
+                "clip=%lu skip=%lu fail=%lu cam frames=%lu dma_err=%lu spurious=%lu other=%lu last_event=%ld\r\n",
+                s_f4_on ? 192 : 256, (int)s_f4_ok, (unsigned long)g_chain.n, (unsigned long)(g_chain.t_sum[0] / n),
+                (unsigned long)g_chain.t_max[0], (unsigned long)(g_chain.t_sum[1] / n), (unsigned long)g_chain.t_max[1],
+                (unsigned long)(g_chain.t_sum[2] / n), (unsigned long)g_chain.t_max[2], (unsigned long)(g_eye.net_us / r),
+                (unsigned long)g_eye.net_max_us, (unsigned long)(g_eye.crop_us / r), (unsigned long)(g_eye.band_us / b),
+                (unsigned long)g_eye.n_run, (unsigned long)g_eye.n_band, (unsigned long)g_eye.n_late, (unsigned long)g_eye.n_clip,
+                (unsigned long)g_eye.n_skip, (unsigned long)g_eye.n_fail, (unsigned long)g_dpv_cam_ev.frames,
+                (unsigned long)g_dpv_cam_ev.dma_errors, (unsigned long)g_dpv_cam_ev.spurious, (unsigned long)g_dpv_cam_ev.other,
+                (long)(int32_t)g_dpv_cam_ev.last_event);
+    }
+#endif
     return rc;
 }
 
@@ -801,14 +941,14 @@ static void console_init(void)
         return;
     }
     xprintf("console ready (help): y=0x%08lx ring=0x%08lx clk_boot=%d half=%d\r\n", (unsigned long)DPV_CON_Y_ADDR,
-            (unsigned long)DPV_CON_RING_ADDR, s_clk_boot_ok, DPV_CON_HALF);
+            (unsigned long)(uintptr_t)DPV_CON_RING_PTR, s_clk_boot_ok, DPV_CON_HALF);
     dpv_console_line(&g_con, "cam");   /* the sensor as booted: exposure, gain, frame length (luma once frames come) */
 }
 
 static void console_poll(void)
 {
     static uint8_t chunk[256];
-    const uint8_t *const ring = (const uint8_t *)DPV_CON_RING_ADDR;
+    const uint8_t *const ring = DPV_CON_RING_PTR;
     static uint32_t drops_seen;
     while (s_con_head != s_con_tail) {
         uint32_t n = 0;
@@ -1115,6 +1255,10 @@ int app_main(void)
     g_pipe.now_us = pipe_now_us;
     g_pipe.lmk_stage = g_pipe_stage;
     if (dpv_pipe_check_nets(&g_pipe) != 0) err |= DPV_ERR_MODEL;
+#if DPV_F4
+    f4_boot();   /* hash, copy and load the F4 parts; boots as C (x lm 256) either way */
+    hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+#endif
 
     memset(&plat, 0, sizeof(plat));
     plat.now_us = plat_now_us;

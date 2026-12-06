@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "dpv_config.h"
+#include "dpv_f4.h"
 
 #define DPV_NMS_IOU 0.5f   /* MediaPipe min_suppression_threshold (note F section 2) */
 
@@ -479,7 +480,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
     const uint32_t t_start = now(p);
     uint32_t t0, t_crop = 0, t_det = 0;
     int vw, vh, rc = 0, released = 0, face = 0, det_ran = 0, det_src = DPV_WIN_FULL;
-    int had_track;
+    int had_track, frame_done = 0, eye_hold = 0;   /* frame_reads done; F4: the eye stage still needs the live frame */
     float det_best = NAN, face_luma = NAN;
     uint16_t flags = 0;
 
@@ -640,14 +641,20 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
             face_luma = mpg_luma_mean(&img, roi.cx - roi.w / 3.0f, roi.cy - roi.h / 3.0f, roi.cx + roi.w / 3.0f,
                                       roi.cy + roi.h / 3.0f, 4);
             frame_reads(p, &img, f, view, out, vw, vh);
+            frame_done = 1;
             if (p->lmk_stage) memmove(ti->data, p->lmk_stage, ti->bytes);
+            if (p->eye) {   /* F4: the eye crops come after the landmark model; with an early release they read a copy */
+                eye_hold = 1;
+                if (p->release_before_lmk && dpv_eye_band(p->eye, &img, &roi) == 0) eye_hold = 0;
+                if (eye_hold) dpv_eye_no_band(p->eye);
+            }
             t_crop += now(p) - t0;
 #if DPV_CROP_PROF
             p->st.crp_fr_n++;
             p->st.crp_fr_us += now(p) - t_w;
 #endif
             /* the camera frame is dead from here on */
-            if (p->release_before_lmk) {   /* own frame buffer: the next capture overlaps the landmark model */
+            if (p->release_before_lmk && !eye_hold) {   /* own frame buffer: the next capture overlaps the landmark model */
                 if (p->release_frame) p->release_frame(p->ctx);
                 released = 1;
             }
@@ -674,8 +681,9 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                     raw = as_mpg_copy(&n->out[p->lmk_lm], p->lmk_raw_f, MPG_NUM_LANDMARKS * 3u, !released);
                     pl = as_mpg_copy(&n->out[p->lmk_presence], p->lmk_pres_f, 1u, !released);
                 }
-                /* a16w8: the landmark model is done with the arena, the next capture may now overwrite the frame region */
-                if (!released) {
+                /* a16w8: the landmark model is done with the arena, the next capture may now overwrite the frame region
+                 * (F4 without a band: after the eye crops) */
+                if (!released && !eye_hold) {
                     if (p->release_frame) p->release_frame(p->ctx);
                     released = 1;
                 }
@@ -710,7 +718,29 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             mpg_track_reset(&p->tr);
                             dpv_acq_reset(&p->acq);
                         }
-                        mat = mpg_face_geometry(p->lm, vw, vh, p->matrix) == MPG_OK ? p->matrix : NULL;
+                        if (p->eye) {   /* F4: eye network on both eyes; Invokes count as landmark time, crops as crop time */
+                            const uint32_t c0 = p->eye->crop_us, n0 = p->eye->net_us;
+                            uint32_t dc, dn;
+                            memcpy(p->lm_mesh, p->lm, sizeof(p->lm_mesh));
+                            if (dpv_eye_run(p->eye, &img, p->lm, vw, vh) != 0) {
+                                p->npu_errors++;
+                                p->npu_errors_since++;
+                                rc = -1;
+                            }
+                            if (eye_hold && !released) {   /* no band: the frame was kept for the crops */
+                                if (p->release_frame) p->release_frame(p->ctx);
+                                released = 1;
+                            }
+                            eye_hold = 0;
+                            dc = p->eye->crop_us - c0;
+                            dn = p->eye->net_us - n0;
+                            t_crop += dc;
+                            t0 += dc + dn;
+                            p->sum_lmk_us += dn;
+                            p->st.sum_us[DPV_ST_LMK] += dn;
+                            if (t_lmk + dn > p->st.max_us[DPV_ST_LMK]) p->st.max_us[DPV_ST_LMK] = t_lmk + dn;
+                        }
+                        mat = mpg_face_geometry(p->eye ? p->lm_mesh : p->lm, vw, vh, p->matrix) == MPG_OK ? p->matrix : NULL;
                         mpg_lens_to_virtual(&p->lens_phys, (int)img.orient_k, &lv);
                         if (mpg_measure(p->lm, vw, vh, mat, &lv, &p->mopts, &p->meas) == MPG_OK) {
                             gaze_result_t gr;
@@ -718,7 +748,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             if (p->fit_every && !(p->meas.flags & MPG_M_RESID)) {   /* compute_resid 1, timed */
                                 const uint32_t tf = now(p);
                                 float tv[3];
-                                if (mpg_mesh_fit_relief(p->lm, vw, vh, &lv, p->mopts.fit_relief, p->meas.R_fit, tv,
+                                if (mpg_mesh_fit_relief(p->eye ? p->lm_mesh : p->lm, vw, vh, &lv, p->mopts.fit_relief, p->meas.R_fit, tv,
                                                         &p->meas.resid) == 0)
                                     p->meas.flags |= MPG_M_RESID;
                                 {
@@ -785,7 +815,9 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
             }
         }
     }
-    if (!released) {
+    if (!released && frame_done) {   /* F4: the frame kept for an eye stage that did not run (no face, failed Invoke) */
+        if (p->release_frame) p->release_frame(p->ctx);
+    } else if (!released) {
         t0 = now(p);
         frame_reads(p, &img, f, view, out, vw, vh);
         t_crop += now(p) - t0;

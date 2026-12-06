@@ -35,6 +35,8 @@
 #   DPV_TIM_AGE=1    only the tim fields age= and sk= (for a baseline of the shipped pipeline); tag _ta.
 #   DPV_FP_STRICT=1  -ffp-contract=off for the whole build: no fused multiply-add, as the host twin (host/Makefile FPC);
 #                    the board-vs-twin check of the C stages (crop, decode, measure, gaze features); tag _fp.
+#   DPV_F4=1         the F4 two-stage landmark stage beside configuration C (app/dashpal_vision/dpv_f4.h, console 'x lm 192|256',
+#                    boots as C); implies DPV_CONSOLE=1; checks dpv_f4_parts.h against the part files (tools/we2/f4_plan.py).
 #   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
 #   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
@@ -87,6 +89,12 @@ fi
 if [ "${DPV_AIM_LEAN:-0}" = 1 ] && [ "${DPV_FAST_FRAME:-0}" != 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_AIM_LEAN=1"
   OPT_TAG="${OPT_TAG}_al"
+fi
+if [ "${DPV_F4:-0}" = 1 ]; then
+  DPV_CONSOLE=1   # F4 switches at run time through the console
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_F4=1"
+  OPT_TAG="${OPT_TAG}_f4"
+  "$ROOT/.venv/bin/python" -B "$ROOT/tools/we2/f4_plan.py" --check || exit 1
 fi
 if [ "${DPV_CONSOLE:-0}" = 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_CONSOLE=1"

@@ -16,6 +16,7 @@
 #include "dpv_core.h"
 #include "dpv_pipe.h"
 #include "dpv_gaze.h"
+#include "dpv_f4.h"
 #include "dpv_sha256.h"
 #include "gaze_runner.h"
 
@@ -25,13 +26,15 @@ typedef int (*dpvh_jpeg_cb)(const uint8_t *grey, int w, int h, int q, uint8_t *o
 static struct {
     dpv_core_t core;
     dpv_pipe_t pipe;
-    dpv_net_t net[4];             /* detector, landmarks, gaze A, gaze B */
+    dpv_net_t net[8];             /* detector, landmarks, gaze A, gaze B; F4: R192 parts a, b, h, eye network */
+    dpv_chain_t chain;
+    dpv_eye_t eye;
     gaze_runner_t gaze;
     dpv_txslot_t slots[DPV_TXQ_SLOTS];
     uint8_t rx[DPV_RX_RING_BYTES];
     uint8_t aim[DPV_AIM_SRC_BYTES];
     uint8_t jpeg[DPV_JPEG_BUF_BYTES];
-    char names[4][2][DPV_NET_MAX_IO][32];
+    char names[8][2][DPV_NET_MAX_IO][32];
     uint64_t now_us;
     int camera_on, camera_run_calls, camera_restarts, releases, temp_ok;
     int release_scribble;         /* 1: the release overwrites the landmark outputs (the next capture's DMA) */
@@ -110,12 +113,12 @@ static void h_console(void *ctx, const char *s)
     (void)ctx;
     snprintf(H.last_console, sizeof(H.last_console), "%s", s);
 }
-static uint32_t s_net_cpu_us[4];
+static uint32_t s_net_cpu_us[8];
 static int h_invoke(dpv_net_t *n)
 {
     const int id = (int)(n - H.net);
     int rc;
-    if (!H.invoke || id < 0 || id >= 4) return -1;
+    if (!H.invoke || id < 0 || id >= 8) return -1;
     rc = H.invoke(id);
     n->cpu_us = s_net_cpu_us[id];
     return rc;
@@ -142,6 +145,14 @@ void dpvh_reset(uint64_t t0_us, int with_jpeg)
     H.net[1].invoke = h_invoke;
     H.net[2].invoke = h_invoke;
     H.net[3].invoke = h_invoke;
+    {
+        static const char *const f4n[4] = {"R192 a", "R192 b", "R192 h", "eye E64m"};
+        int k;
+        for (k = 0; k < 4; ++k) {
+            H.net[4 + k].name = f4n[k];
+            H.net[4 + k].invoke = h_invoke;
+        }
+    }
     H.gaze.graph_a = &H.net[2];
     H.gaze.graph_b = &H.net[3];
     H.gaze.now_us = h_now32;
@@ -216,6 +227,63 @@ void dpvh_net_io(int net, int is_out, int idx, int type, int ndims, const int32_
     if (is_out && idx + 1 > n->n_out) n->n_out = idx + 1;
     if (!is_out && idx + 1 > n->n_in) n->n_in = idx + 1;
     n->ready = 1;
+}
+
+/* F4 (dpv_f4.h): 192 = the R192 chain (nets 4, 5, 6) and the eye network (net 7) with the WE2 F4 image's band capacity and
+ * an early frame release, as 'x lm 192' on the board; 256 = configuration C (net 1). Returns 0, or -1 (nets missing; C kept). */
+static uint8_t s_band[DPV_F4_BAND_BYTES];
+int dpvh_lm_mode(int n);
+int dpvh_lm_mode(int n)
+{
+    if (n == 192) {
+        if (dpv_chain_init(&H.chain, &H.net[4], &H.net[5], &H.net[6]) != 0 || !H.net[7].ready) return -1;
+        H.chain.now_us = h_now32;
+        memset(&H.eye, 0, sizeof(H.eye));
+        H.eye.net = &H.net[7];
+        H.eye.buf = s_band;
+        H.eye.cap = DPV_F4_BAND_BYTES;
+        H.eye.now_us = h_now32;
+        H.pipe.lmk = &H.chain.net;
+        H.pipe.eye = &H.eye;
+        H.pipe.lmk_stage = NULL;
+        H.pipe.release_before_lmk = 1;
+    } else {
+        H.pipe.lmk = &H.net[1];
+        H.pipe.eye = NULL;
+        H.pipe.release_before_lmk = 0;
+    }
+    mpg_track_reset(&H.pipe.tr);
+    return dpv_pipe_check_nets(&H.pipe) == 0 ? 0 : -1;
+}
+/* Release order (as 'x fs 0|1'). */
+void dpvh_release_early(int on);
+void dpvh_release_early(int on)
+{
+    H.pipe.release_before_lmk = (uint8_t)(on ? 1 : 0);
+}
+/* The last frame's eye stage: crops (2 x 64 x 64), points (2 x 21 x 2, OpenCV pixels), ok flags (2), the mesh's own
+ * landmarks before the merge (478 x 3) and the counters n_band, n_late, n_run, n_fail, n_clip, n_skip. */
+void dpvh_eye_last(uint8_t *crops, float *pts, uint8_t *ok, float *lm_mesh, uint32_t *cnt);
+void dpvh_eye_last(uint8_t *crops, float *pts, uint8_t *ok, float *lm_mesh, uint32_t *cnt)
+{
+    if (crops) memcpy(crops, H.eye.crop, sizeof(H.eye.crop));
+    if (pts) memcpy(pts, H.eye.pts, sizeof(H.eye.pts));
+    if (ok) memcpy(ok, H.eye.ok, sizeof(H.eye.ok));
+    if (lm_mesh) memcpy(lm_mesh, H.pipe.lm_mesh, sizeof(H.pipe.lm_mesh));
+    if (cnt) {
+        cnt[0] = H.eye.n_band;
+        cnt[1] = H.eye.n_late;
+        cnt[2] = H.eye.n_run;
+        cnt[3] = H.eye.n_fail;
+        cnt[4] = H.eye.n_clip;
+        cnt[5] = H.eye.n_skip;
+    }
+}
+/* dpv_eye_warp on a caller's plane (tests against cv2.warpAffine). */
+uint32_t dpvh_eye_warp(const uint8_t *y, int stride, int w, int h, int bx, int by, int bw, int bh, const double *M, uint8_t *out);
+uint32_t dpvh_eye_warp(const uint8_t *y, int stride, int w, int h, int bx, int by, int bw, int bh, const double *M, uint8_t *out)
+{
+    return dpv_eye_warp(y, stride, w, h, bx, by, bw, bh, M, out);
 }
 
 uint32_t dpvh_check_nets(void);

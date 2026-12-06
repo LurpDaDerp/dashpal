@@ -16,7 +16,7 @@ EXTRA ?=
 
 CORE := $(APP)/dpv_core.c $(APP)/dpv_pipe.c $(APP)/dpv_acq.c $(APP)/dpv_view.c $(APP)/dpv_orient.c $(APP)/dpv_linkio.c $(APP)/dpv_sha256.c \
         $(APP)/dp_prelu.c $(APP)/gaze_runner.c $(APP)/dpv_gaze.c $(APP)/dpv_models.c $(APP)/dpv_stagedbg.c \
-        $(APP)/dpv_gaze_ridge.c
+        $(APP)/dpv_gaze_ridge.c $(APP)/dpv_f4.c
 MPGSRC := $(wildcard $(MPG)/src/*.c)
 INC := -I$(APP) -I$(MPG)/include -I$(DPL)
 WARN := -std=c99 -Wall -Wextra -Werror -Wshadow -Wdouble-promotion -Wno-unused-function

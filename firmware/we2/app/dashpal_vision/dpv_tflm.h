@@ -17,6 +17,13 @@ extern "C" {
 #endif
 
 enum { DPV_MODEL_DET = 0, DPV_MODEL_LMK = 1, DPV_MODEL_GAZE_A = 2, DPV_MODEL_GAZE_B = 3, DPV_MODEL_COUNT = 4 };
+/* F4 builds (dpv_f4.h): four more interpreter slots after the shipped models, R192 parts a, b, h and the eye network */
+enum { DPV_MODEL_F4_A = 4, DPV_MODEL_F4_B = 5, DPV_MODEL_F4_H = 6, DPV_MODEL_F4_EYE = 7 };
+#if defined(DPV_F4) && DPV_F4
+#define DPV_TFLM_SLOTS 8
+#else
+#define DPV_TFLM_SLOTS DPV_MODEL_COUNT
+#endif
 
 /* Errors of dpv_tflm_load. */
 enum { DPV_TFLM_OK = 0, DPV_TFLM_NO_MODEL = -1, DPV_TFLM_SCHEMA = -2, DPV_TFLM_ALLOC = -3, DPV_TFLM_IO = -4, DPV_TFLM_NPU = -5 };

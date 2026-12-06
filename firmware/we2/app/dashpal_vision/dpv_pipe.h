@@ -199,6 +199,11 @@ typedef struct {
     uint32_t t_prev_start_us, prev_gaze_us;
     uint8_t have_prev_start, prev_gaze_skipped;
     gaze_result_t last_gaze;       /* the last frame's gaze stage result (tests) */
+    /* F4 two-stage landmark stage (dpv_f4.h): with eye set, lmk is the R192 chain, the eye network's points replace the
+     * mesh's eye and iris points before the measurements and the gaze stage, and the face matrix and the rigid mesh fit use
+     * the mesh's own points (lm_mesh). NULL = configuration C (one landmark model). */
+    struct dpv_eye *eye;
+    float lm_mesh[MPG_NUM_LANDMARKS * 3];
 } dpv_pipe_t;
 
 void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t *gaze, uint32_t t_ms);
