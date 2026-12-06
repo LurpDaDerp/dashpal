@@ -1,0 +1,411 @@
+"""G5 engine harness: the alert engine (product configuration, Python engine, as docs/THRESHOLDS.md) on the recorded replay
+streams (build_engine/streams/: LBW tune drives, 100-Driver tune units Cam1-Cam3 day / night) with the gaze channel replaced by a
+given gaze model's prediction on the same frames.
+
+Inputs per frame: the record rows behind every stream frame (tools/engine_stream_rows_ref.py, run by the 'rows' stage with the
+reference interpreter): the record's float landmarks (h_hyb, 478 points), image size, camera and face matrix. The streams store no
+device-path landmarks, so the new models run on the FLOAT landmarks here (float rows carry their float landmarks in both slots, as
+in rt3_g2 training): every number from this harness is "host float" unless marked otherwise. The stream's own gaze ("shipped"
+here) is the reference runtime's control model on the same float landmarks (tools/engine_streams_ref.py), so it is host float too,
+and it is what THRESHOLDS' before / after table measured.
+
+Models ('fit' stage, CPU; weights kept in build_models/gaze/rt3/g5_models.pt):
+  bins_both, bins_gate  rt3_g2.run_both's lines (same rows, features, weights, loss, steps, seed), fitted per CV fold that holds an
+                        LBW tune driver (folds of data.fold_table; each LBW drive is predicted by the fold model that never saw its
+                        driver) and once on every non-sealed training row ('all': 100-Driver drivers are in no training set);
+  *_gc                  the same model with eye-in-head pitch (and yaw) divided by the pitch (yaw) gain of its own unseen-camera /
+                        unseen-set predictions (preds_g2_both.npz: SJTUgaze LOCO device rows and every LODO row, non-sealed,
+                        within-subject slope, score.pitch_gain_r); unbiased per axis instead of shrunk;
+  V9                    the ridge V9 (W_ridge_v9.npz) on the float tokens and matrix head: LBW drives by their CV fold, 100-Driver
+                        by fold cv0 (no all-row V9 fit is stored; cv0 never saw a 100-Driver driver either);
+  shipped               the stream's gaze as recorded (no swap).
+
+Down boundary: decision.gain[3] x decision.true_deg[3] (30) = the model-degree boundary below the learned centre (13.62 today);
+swept by setting gain[3] = b / 30. Also moves the look-down closure and the unreadable-eye fallback (same boundary).
+
+Stages:
+  rows     record rows behind the stream frames -> build_engine/g5/rows_<stream>.npz (reference interpreter)
+  fit      fold + all-row fits of bins_both / bins_gate, gains for *_gc
+  predict  per-frame gaze of every model -> build_engine/g5/gaze_<model>.npz
+  replay   engine runs, model x boundary grid [--models a,b] [--bounds 10,13.62] [--sub 2] -> build_engine/g5/replay_*.json
+  table    the per-camera table -> tools/models/gaze/results/rt3/g5_engine.json
+
+  .venv/bin/python -B -m tools.gaze_eval.g5_engine <stage>
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from multiprocessing import get_context
+from pathlib import Path
+
+import numpy as np
+
+WT = Path(__file__).resolve().parents[2]
+G5 = WT / "build_engine" / "g5"
+MODELS_PT = WT / "build_models/gaze/rt3/g5_models.pt"
+OUT = WT / "tools/models/gaze/results/rt3/g5_engine.json"
+REF_ROOT = Path(os.environ.get("DMS_REF_ROOT", str(Path.home() / "DevelopmentWSL2" / "gaze-deploy")))
+STEMS = [f"{t}_{c}" for t in ("Day", "Night") for c in ("Cam1", "Cam2", "Cam3")]
+STREAM_NAMES = ["lbw_tune"] + [f"d100_tune_{s}" for s in STEMS]
+LINES = ("bins_both", "bins_gate")
+BOUNDS = (8.0, 10.0, 12.0, 13.62, 15.0, 17.0, 19.0, 21.0, 24.0)
+TEXT = ("Text_Left", "Text_Right")
+TODAY = dict(lbw_false_per_h=0.23, drive_safe_per_h=17.4, look_down_share=0.667)   # docs/THRESHOLDS.md 'After (both)'
+
+
+# ------------------------------------------------------------------------------------------------ rows
+def rows():
+    G5.mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME")}
+    env.update(PYTHONPATH=str(REF_ROOT), PYTHONDONTWRITEBYTECODE="1", DMS_REF_ROOT=str(REF_ROOT), OMP_NUM_THREADS="1",
+               MPLCONFIGDIR=str(WT / "build_engine/mpl"), XDG_CACHE_HOME=str(WT / "build_engine/cache"))
+    cmd = [str(REF_ROOT / ".venv/bin/python"), "-B", str(WT / "tools/engine_stream_rows_ref.py"), "--out", str(G5)]
+    return subprocess.call(cmd, cwd=str(WT / "build_engine"), env=env)
+
+
+def load_rows(name):
+    z = np.load(G5 / f"rows_{name}.npz", allow_pickle=False)
+    return {k: z[k] for k in z.files}
+
+
+# ------------------------------------------------------------------------------------------------ fit
+def _table():
+    """rt3_g2.run_both's training table: X (n, 2, 147), V, Y (eye-in-head targets), ok, t."""
+    from tools.gaze_eval import load_protocol
+    from tools.gaze_eval.a1_ceiling import ray_rotation
+    from tools.gaze_eval.arms import rt3_g1 as G1
+    from tools.gaze_eval.arms import rt3_g1b as B
+    p = load_protocol()
+    t = G1.table(G1.load("eyenet"))
+    mesh = G1.load("mesh")["device"]
+    n, nd = len(t["label"]), int((t["kind"] == 1).sum())
+    for s in np.unique(t["set"]):
+        assert not set(t["subject"][t["set"] == s].tolist()) & set(p["sets"][s]["subjects"]["sealed"])
+    P = np.load(B.PREP, allow_pickle=False)
+    px_d = P["lm_dev"][:, [33, 263], :2].astype(np.float64) * [640.0, 480.0]
+    px_f = P["lm_fl"][:, [33, 263], :2].astype(np.float64) * np.stack([P["W_fl"], P["H_fl"]], 1)[:, None]
+    size = np.log(np.concatenate([np.linalg.norm(px_d[:, 0] - px_d[:, 1], axis=-1), np.linalg.norm(px_f[:, 0] - px_f[:, 1], axis=-1)]))
+    Xe = np.concatenate([t["eng_fit"], t["raw_fit"]], 2).astype(np.float64)
+    Xme = Xe.copy()
+    Xme[:nd] = np.concatenate([mesh["eng_fit"], mesh["raw_fit"]], 2)
+    X = np.concatenate([Xe, Xme, np.repeat(size[:, None, None], 2, 1)], 2)
+    V = t["vis_fit"].astype(np.float64)
+    Y = np.einsum("nji,nj->ni", t["Hr_fit"], np.einsum("nij,nj->ni", ray_rotation(t["ray_used"]), t["label"]))
+    ok = np.isfinite(X).all((1, 2)) & np.isfinite(V).all(1) & np.isfinite(Y).all(1)
+    return X, V, Y, ok, t, n
+
+
+def fit():
+    import torch
+    from tools.gaze_eval import load_protocol
+    from tools.gaze_eval import score as S
+    from tools.gaze_eval.arms import data as D
+    from tools.gaze_eval.arms import rt3_g1 as G1
+    from tools.gaze_eval.arms import rt3_g2 as R2
+    torch.set_num_threads(8)
+    p = load_protocol()
+    X, V, Y, ok, t, n = _table()
+    ft = D.fold_table(p)
+    lbw_folds = sorted({ft["lbw"][s] for s in p["sets"]["lbw"]["subjects"]["train_pool"]})
+    plan = {f"cv{k}": t["fold"] != k for k in lbw_folds}
+    plan["all"] = np.ones(n, bool)
+    store = dict(lbw_fold_of=ft["lbw"], models={}, check={})
+    for fname, tr in plan.items():
+        trm = tr & ok
+        w = G1.weights(t, trm)
+        mu, sd = X[trm].reshape(-1, 147).mean(0), X[trm].reshape(-1, 147).std(0) + 1e-9
+        for v in LINES:
+            t0 = time.time()
+            m = R2.train((X[trm] - mu) / sd, Y[trm], w[trm], V[trm], True, dev="cpu", gate=v == "bins_gate")
+            store["models"][f"{v}|{fname}"] = dict(state={k: x.cpu() for k, x in m.state_dict().items()}, mu=mu, sd=sd)
+            if fname != "all":      # check: LBW device rows of this fold against rt3_g2's own CV predictions (GPU fit)
+                te = ok & (t["fold"] == int(fname[2:])) & (t["set"] == "lbw") & (t["kind"] == 1)
+                idx = np.flatnonzero(te)
+                e = R2.predict(m, (X[idx] - mu) / sd, V[idx], True, dev="cpu")
+                mine = G1.to_cam(e, t["Hr_fit"][idx], t["ray_used"][idx])
+                ref = np.load(R2.BOTH_PREDS)[f"pereye_{v}__cv"][idx].astype(np.float64)
+                lab = t["label"][idx]
+                store["check"][f"{v}|{fname}"] = dict(rows=int(len(idx)), err_cpu=float(np.mean(G1.angerr(mine, lab))),
+                                                      err_rt3_g2=float(np.nanmean(G1.angerr(ref, lab))))
+            print(v, fname, f"{time.time() - t0:.0f} s", store["check"].get(f"{v}|{fname}"), flush=True)
+    # gains of the rt3_g2 unseen-camera / unseen-set predictions (SJTUgaze LOCO device rows + every LODO row), non-sealed
+    z = np.load(R2.BOTH_PREDS)
+    cm = z["common"]
+    sets, kind = t["set"].astype(str), t["kind"]
+    store["gains"] = {}
+    for v in LINES:
+        lo = z[f"pereye_{v}__loco"].astype(np.float64)
+        ld = z[f"pereye_{v}__lodo"].astype(np.float64)
+        m_lo = cm & (sets == "sjtugaze") & (kind == 1) & np.isfinite(lo).all(1)
+        m_ld = cm & np.isin(sets, list(D.LODO_SETS)) & np.isfinite(ld).all(1)
+        pred = np.concatenate([lo[m_lo], ld[m_ld]])
+        lab = np.concatenate([t["label"][m_lo], t["label"][m_ld]])
+        sub = np.concatenate([np.char.add("loco|", t["subject"][m_lo].astype(str)), np.char.add("lodo|" , np.char.add(sets[m_ld], t["subject"][m_ld].astype(str)))])
+        store["gains"][v] = dict(pitch=_gain(pred, lab, sub, 1), yaw=_gain(pred, lab, sub, 0), rows=int(len(pred)),
+                                 loco_pitch_score_py=S.pitch_gain_r(lo[m_lo], t["label"][m_lo]))
+        print(v, "gains", store["gains"][v], flush=True)
+    MODELS_PT.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(store, MODELS_PT)
+
+
+def _yp(g):
+    return np.degrees(np.arctan2(g[:, 0], -g[:, 2])), np.degrees(np.arcsin(np.clip(-g[:, 1], -1, 1)))
+
+
+def _gain(pred, lab, sub, ax):
+    """Within-subject slope of the predicted angle on the label angle (camera frame, degrees; each subject's mean removed)."""
+    a, b = _yp(pred)[ax].copy(), _yp(lab)[ax].copy()
+    for u in np.unique(sub):
+        k = sub == u
+        a[k] -= a[k].mean()
+        b[k] -= b[k].mean()
+    return float((a * b).sum() / (b * b).sum())
+
+
+# ------------------------------------------------------------------------------------------------ features of the stream frames
+def _fit_chunk(args):
+    from tools.gaze_eval.arms import rt3_feats as F
+    lm, W, H, Kfit, ray = args
+    return F.fits(lm, W, H, Kfit, ray)
+
+
+def frame_inputs(r, procs=8):
+    """Features of every face row of one rows_<stream>.npz (float landmarks, both slots), the V9 tokens and head."""
+    from tools.gaze_eval.arms import data as D
+    from tools.gaze_eval.arms import rt3_feats as F
+    lm = r["lm"].astype(np.float64)
+    W, H, K = r["w"].astype(np.float64), r["h"].astype(np.float64), r["K"].astype(np.float64)
+    px = lm[:, :, :2] * np.stack([W, H], 1)[:, None]
+    ray = D.ray_from_px(0.5 * (px[:, 33] + px[:, 263]), K)
+    Kfit = K - np.array([0, 0, 0.5, 0.5])
+    n = len(lm)
+    cut = np.linspace(0, n, max(procs * 8, 1) + 1).astype(int)
+    jobs = [(lm[a:b], W[a:b], H[a:b], Kfit[a:b], ray[a:b]) for a, b in zip(cut[:-1], cut[1:]) if b > a]
+    with get_context("fork").Pool(procs) as pool:
+        Rfit = np.concatenate(pool.map(_fit_chunk, jobs))
+    good = np.isfinite(Rfit).all((1, 2)) & np.isfinite(lm).all((1, 2))
+    eng = np.full((n, 2, 15), np.nan)
+    raw = np.full((n, 2, 58), np.nan)
+    vis = np.full((n, 2), np.nan)
+    Hr = np.full((n, 3, 3), np.nan)
+    e, rw, v, g = F.features(lm[good], W[good], H[good], K[good], ray[good], Rfit[good])
+    eng[good], raw[good], vis[good], Hr[good] = e, rw, v, g["Hr"]
+    size = np.log(np.linalg.norm(px[:, 33] - px[:, 263], axis=-1))
+    Xe = np.concatenate([eng, raw], 2)
+    X = np.concatenate([Xe, Xe, np.repeat(size[:, None, None], 2, 1)], 2)
+    Fv, iod = D.face_coords(px)
+    Hv = D.head_ray_from_matrix(r["matrix"].astype(np.float64)).reshape(-1, 9)
+    return dict(X=X, V=vis, Hr=Hr, ray=ray, Fv=Fv, Hv=Hv, iod=iod)
+
+
+def predict():
+    import torch
+    from tools.gaze_eval.arms import ablate as AB
+    from tools.gaze_eval.arms import data as D
+    from tools.gaze_eval.arms import models as M
+    from tools.gaze_eval.arms import rt3_g1 as G1
+    from tools.gaze_eval.arms import rt3_g2 as R2
+    from dms import streams as S
+    torch.set_num_threads(8)
+    store = torch.load(MODELS_PT, weights_only=False)
+    nets = {}
+    for key, sd_ in store["models"].items():
+        v = key.split("|")[0]
+        m = R2.Gate(73, 32, len(R2.CENTERS)) if v == "bins_gate" else R2.EyeNet(147, 32, len(R2.CENTERS))
+        m.load_state_dict(sd_["state"])
+        m.eval()
+        nets[key] = (m, sd_["mu"], sd_["sd"])
+    d, _ = D.load_pool()
+    pool = M.Pool(d, "cpu")
+    Wz = np.load(WT / "build_models/gaze/arms/W_ridge_v9.npz")
+    pool.mu, pool.sd = torch.as_tensor(Wz["mu"]), torch.as_tensor(Wz["sd"])
+    fold_of = store["lbw_fold_of"]
+    names = ["V9"] + list(LINES) + [f"{v}_gc" for v in LINES]
+    out = {k: {} for k in names}
+    diag = {}
+    for name in STREAM_NAMES:
+        r = load_rows(name)
+        st = S.load(S.STREAMS / f"{name}.npz")
+        nf = len(st["t"])
+        assert len(r["row"]) == nf, name
+        fi = np.flatnonzero(r["face_pos"] >= 0)
+        fp = r["face_pos"][fi]
+        t0 = time.time()
+        inp = frame_inputs(r)
+        if name == "lbw_tune":
+            fkey = np.array([f"cv{fold_of[str(s)]}" for s in r["subject"]])
+        else:
+            fkey = np.full(len(fp), "all")
+        res = {k: np.full((len(r["lm"]), 3), np.nan) for k in names}
+        for fk in np.unique(fkey):
+            j = np.flatnonzero(fkey == fk)
+            ok = j[np.isfinite(inp["X"][j]).all((1, 2)) & np.isfinite(inp["V"][j]).all(1)]
+            for v in LINES:
+                m, mu, sd = nets[f"{v}|{fk}"]
+                e = R2.predict(m, (inp["X"][ok] - mu) / sd, inp["V"][ok], True, dev="cpu")
+                res[v][ok] = G1.to_cam(e, inp["Hr"][ok], inp["ray"][ok])
+                gy, gp = store["gains"][v]["yaw"], store["gains"][v]["pitch"]
+                yw, pt = _yp(e)
+                yw, pt = np.radians(yw / gy), np.radians(np.clip(pt / gp, -89, 89))
+                e2 = np.stack([np.cos(pt) * np.sin(yw), -np.sin(pt), -np.cos(pt) * np.cos(yw)], -1)
+                res[f"{v}_gc"][ok] = G1.to_cam(e2, inp["Hr"][ok], inp["ray"][ok])
+            wk = fk if fk != "all" else "cv0"
+            okv = j[np.isfinite(inp["Fv"][j]).all((1, 2)) & np.isfinite(inp["Hv"][j]).all(1) & (inp["iod"][j] > 1)]
+            Wf = torch.as_tensor(Wz[wk])
+            res["V9"][okv] = AB.to_cam(AB.g_ray(pool, Wf, inp["Fv"][okv], inp["Hv"][okv]), inp["ray"][okv])
+        # alignment check: the stream's face frames, its ray against the ray from the record landmarks
+        k1 = st["kind"][fi] == 1
+        sr = st["ray"][fi][k1]
+        mr = inp["ray"][fp][k1]
+        ang = np.degrees(np.arccos(np.clip((sr * mr).sum(1), -1, 1)))
+        shipped_ok = np.isfinite(st["gaze"][fi]).all(1)
+        diag[name] = dict(frames=int(nf), face_rows=int(len(fp)), stream_face_frames=int(k1.sum()),
+                          ray_vs_stream_deg_median=float(np.nanmedian(ang)), ray_vs_stream_deg_p99=float(np.nanpercentile(ang, 99)),
+                          shipped_valid=float(shipped_ok.mean()), seconds=round(time.time() - t0, 1))
+        for k in names:
+            g = np.full((nf, 3), np.nan)
+            g[fi] = res[k][fp]
+            g[st["kind"] != 1] = np.nan
+            out[k][name] = g
+            diag[name][f"{k}_valid"] = float(np.isfinite(g[fi]).all(1).mean())
+            # agreement with the stream's own gaze on frames where both exist (degrees)
+            both = np.isfinite(g).all(1) & np.isfinite(st["gaze"]).all(1)
+            if both.any():
+                a1, b1 = _yp(g[both]), _yp(st["gaze"][both])
+                diag[name][f"{k}_minus_shipped_pitch_median"] = float(np.median(a1[1] - b1[1]))
+        print(name, json.dumps(diag[name]), flush=True)
+    for k in names:
+        np.savez_compressed(G5 / f"gaze_{k}.npz", **out[k])
+    (G5 / "predict_diag.json").write_text(json.dumps(dict(diag=diag, gains=store["gains"], check=store["check"]), indent=1))
+
+
+# ------------------------------------------------------------------------------------------------ replay
+def _subsample(d, k):
+    """Keep every k-th observed frame of each stream segment (others become 'no observation'): a lower frame rate."""
+    d = dict(d)
+    kind = d["kind"].copy()
+    obs = np.flatnonzero(kind >= 0)
+    seg_key = d["stream"].astype(np.int64) * 1000 + d["seg"]
+    j = np.zeros(len(obs), np.int64)
+    for u in np.unique(seg_key[obs]):
+        m = seg_key[obs] == u
+        j[m] = np.arange(m.sum())
+    kind[obs[j % k != 0]] = -1
+    d["kind"] = kind
+    return d
+
+
+def replay_one(model, bound, workers=8, sub=1):
+    from dms import config as C
+    from tools import engine_replay as ER
+    gz = None if model == "shipped" else np.load(G5 / f"gaze_{model}.npz")
+    real_load = ER.S.load
+
+    def load(p):
+        d = real_load(p)
+        if gz is not None:
+            d["gaze"] = gz[Path(p).stem].astype(np.float64)
+        return _subsample(d, sub) if sub > 1 else d
+
+    ER.S.load = load
+    try:
+        cfg = C.load()
+        g = list(cfg["decision"]["gain"])
+        g[3] = bound / cfg["decision"]["true_deg"][3]
+        cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
+        res = ER.replay(cfg, math.nan, workers)
+    finally:
+        ER.S.load = real_load
+    return summarize(res, sub)
+
+
+def summarize(res, sub=1):
+    lb = res["lbw"]["pooled"]
+    out = dict(lbw=dict(false_per_h=lb["false_warnings_per_h"], false=lb["false_warnings"], warnings=lb["warnings"],
+                        hours=lb["hours_calibrated"], recall_ge2s=lb["long_glance_recall_ge2s"], recall_ge3s=lb["long_glance_recall_ge3s"]))
+    cols = res["d100"]["clip_table_columns"]
+    clips = [dict(zip(cols, r)) for r in res["d100"]["clip_table"]]
+    cells = {}
+    for stem in STEMS + ["all"]:
+        cs = [c for c in clips if stem == "all" or c["stem"] == stem]
+        ds = [c for c in cs if c["cls"] == "Drive_Safe_heldout"]
+        sec = sum(c["seconds"] for c in ds)
+        cell = dict(drive_safe_clips=len(ds), drive_safe_h=sec / 3600,
+                    drive_safe_per_h=sum(c["warnings"] for c in ds) / (sec / 3600) if sec else None)
+        for cl in ("Look_Down",) + TEXT:
+            x = [c for c in cs if c["cls"] == cl]
+            cell[cl] = dict(clips=len(x), share=float(np.mean([c["warnings"] > 0 for c in x])) if x else None)
+        x = [c for c in cs if c["cls"] in TEXT]
+        cell["texting"] = dict(clips=len(x), share=float(np.mean([c["warnings"] > 0 for c in x])) if x else None)
+        x = [c for c in cs if c["cls"] in ("Look_Left", "Look_Right", "Look_Up", "Look_Down", "Text_Left", "Text_Right", "Operate_Radio",
+                                            "Operate_GPS")]
+        cell["target8_share"] = float(np.mean([c["warnings"] > 0 for c in x])) if x else None
+        cells[stem] = cell
+    out["d100"] = cells
+    return out
+
+
+def replay(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("stage")
+    ap.add_argument("--models", default="shipped,V9," + ",".join(LINES) + "," + ",".join(f"{v}_gc" for v in LINES))
+    ap.add_argument("--bounds", default=",".join(str(b) for b in BOUNDS))
+    ap.add_argument("--sub", type=int, default=1)
+    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--tag", default="")
+    a = ap.parse_args(argv)
+    path = G5 / f"replay{'_' + a.tag if a.tag else ''}{'_sub' + str(a.sub) if a.sub > 1 else ''}.json"
+    allres = json.loads(path.read_text()) if path.exists() else {}
+    for m in a.models.split(","):
+        for b in (float(x) for x in a.bounds.split(",")):
+            key = f"{m}|{b:g}"
+            if key in allres:
+                continue
+            t0 = time.time()
+            allres[key] = replay_one(m, b, a.workers, a.sub)
+            r = allres[key]
+            print(key, f"LBW false {r['lbw']['false_per_h']:.2f}/h, DS {r['d100']['all']['drive_safe_per_h']:.1f}/h, "
+                  f"Look_Down {r['d100']['all']['Look_Down']['share']:.3f}, texting {r['d100']['all']['texting']['share']:.3f} "
+                  f"({time.time() - t0:.0f} s)", flush=True)
+            path.write_text(json.dumps(allres, indent=1))
+
+
+# ------------------------------------------------------------------------------------------------ table
+def table():
+    allres = json.loads((G5 / "replay.json").read_text())
+    sub = json.loads((G5 / "replay_sub2.json").read_text()) if (G5 / "replay_sub2.json").exists() else {}
+    diag = json.loads((G5 / "predict_diag.json").read_text())
+    ok = {}
+    for key, r in allres.items():
+        lbw_ok = r["lbw"]["false_per_h"] <= TODAY["lbw_false_per_h"] + 1e-9
+        ds_ok = r["d100"]["all"]["drive_safe_per_h"] <= TODAY["drive_safe_per_h"] + 1e-9
+        ok[key] = dict(lbw_ok=lbw_ok, drive_safe_ok=ds_ok, look_down=r["d100"]["all"]["Look_Down"]["share"])
+    elig = {k: v for k, v in ok.items() if v["lbw_ok"] and v["drive_safe_ok"]}
+    best = max(elig, key=lambda k: (elig[k]["look_down"], -allres[k]["d100"]["all"]["drive_safe_per_h"])) if elig else None
+    res = dict(what=__doc__.split("\n")[0], label="host float (record float landmarks, h_hyb); engine: Python, product configuration, "
+               "speed unknown; LBW 5 Hz labelled frames on the 15 Hz index, 100-Driver 7.5 Hz assumed", today=TODAY,
+               rule="highest pooled Look_Down warning share with LBW false warnings <= 0.23/h and held-out Drive_Safe warnings <= 17.4/h",
+               chosen=best, eligible=sorted(elig), grid=allres, subsampled_half_rate=sub, predict_diag=diag)
+    OUT.write_text(json.dumps(res, indent=1) + "\n")
+    print("chosen", best)
+
+
+if __name__ == "__main__":
+    st = sys.argv[1]
+    if st == "rows":
+        sys.exit(rows())
+    elif st == "fit":
+        fit()
+    elif st == "predict":
+        predict()
+    elif st == "replay":
+        replay(sys.argv[1:])
+    elif st == "table":
+        table()
