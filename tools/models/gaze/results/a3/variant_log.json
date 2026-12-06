@@ -763,5 +763,532 @@
    }
   },
   "status": "both reach LBW CV and MPII CV <= 6.5 (6.43/6.44; gate 6.47/6.37) with LOCO 9.35/9.63 and LODO 9.56/9.37, but LOCO pooled pitch gain falls to 0.52/0.50 (bins 0.70); no R192 device-path cache exists for these rows"
+ },
+ "rt3_S_synth": {
+  "label": "host device-path (device rows) / host float (float-only sets); training adds synthetic rows (synthetic); G1 rows and folds (97,179 common rows), eye-net points = feats_eyenet.npz (in-sample for 35,834 device rows)",
+  "what": "Track S: per-eye base / bins trained on real rows only, real + synthetic at 10 / 25 / 50 % of the training weight, and synthetic only (rt3_synth.py; synthesis fitted on non-sealed device rows; synthetic rows only from training-side source subjects of each fold; noise donors from the fold's training rows)",
+  "caveat": "eye response (174 slopes) and head-fit response fitted once on all non-sealed device rows, not per fold; run-to-run noise about 0.3 deg (s0 reproduces g2_pereye_bins: LOCO 9.77 vs 9.76)",
+  "variants": {
+   "pereye_base_s0": {
+    "cv": {
+     "lbw": 6.71,
+     "mpiifacegaze": 6.78,
+     "sjtugaze": 7.11,
+     "columbia": 7.08,
+     "mobilepog": 7.21,
+     "gaze4hri": 8.1,
+     "rgbdgaze": 5.31
+    },
+    "cv_no_label": {
+     "lbw": 5.95,
+     "mpiifacegaze": 5.43,
+     "sjtugaze": 6.01,
+     "columbia": 5.24,
+     "mobilepog": 6.34,
+     "gaze4hri": 8.35,
+     "rgbdgaze": 4.45
+    },
+    "loco": 10.8,
+    "loco_pooled_pitch_gain": 0.71,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 10.6,
+      "pitch_gain": 0.95
+     },
+     "GP2": {
+      "err": 10.01,
+      "pitch_gain": 0.5
+     },
+     "GP3": {
+      "err": 10.81,
+      "pitch_gain": 0.72
+     },
+     "GP4": {
+      "err": 11.78,
+      "pitch_gain": 0.72
+     }
+    },
+    "lodo": 10.55,
+    "lodo_per_set": {
+     "mpiifacegaze": 8.05,
+     "mobilepog": 8.83,
+     "sjtugaze": 12.95,
+     "gaze4hri": 16.28,
+     "rgbdgaze": 6.63
+    },
+    "lbw_held_out": 7.74,
+    "lbw_held_out_pitch_gain": 0.17,
+    "eyenet_unseen_loco": 11.1,
+    "eyenet_unseen_loco_pitch_gain": 0.87
+   },
+   "pereye_base_s10": {
+    "cv": {
+     "lbw": 6.74,
+     "mpiifacegaze": 6.99,
+     "sjtugaze": 7.18,
+     "columbia": 6.48,
+     "mobilepog": 7.27,
+     "gaze4hri": 7.97,
+     "rgbdgaze": 5.31
+    },
+    "cv_no_label": {
+     "lbw": 6.01,
+     "mpiifacegaze": 5.48,
+     "sjtugaze": 6.03,
+     "columbia": 5.11,
+     "mobilepog": 6.38,
+     "gaze4hri": 8.12,
+     "rgbdgaze": 4.43
+    },
+    "loco": 10.8,
+    "loco_pooled_pitch_gain": 0.6,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 9.9,
+      "pitch_gain": 0.78
+     },
+     "GP2": {
+      "err": 9.7,
+      "pitch_gain": 0.56
+     },
+     "GP3": {
+      "err": 11.42,
+      "pitch_gain": 0.66
+     },
+     "GP4": {
+      "err": 12.2,
+      "pitch_gain": 0.69
+     }
+    },
+    "lodo": 10.56,
+    "lodo_per_set": {
+     "mpiifacegaze": 7.63,
+     "mobilepog": 8.88,
+     "sjtugaze": 12.36,
+     "gaze4hri": 17.37,
+     "rgbdgaze": 6.52
+    },
+    "lbw_held_out": 7.91,
+    "lbw_held_out_pitch_gain": 0.18,
+    "eyenet_unseen_loco": 11.2,
+    "eyenet_unseen_loco_pitch_gain": 0.72
+   },
+   "pereye_base_s25": {
+    "cv": {
+     "lbw": 6.67,
+     "mpiifacegaze": 7.04,
+     "sjtugaze": 7.56,
+     "columbia": 6.08,
+     "mobilepog": 7.29,
+     "gaze4hri": 8.11,
+     "rgbdgaze": 5.38
+    },
+    "cv_no_label": {
+     "lbw": 6.1,
+     "mpiifacegaze": 5.44,
+     "sjtugaze": 6.1,
+     "columbia": 5.05,
+     "mobilepog": 6.47,
+     "gaze4hri": 8.22,
+     "rgbdgaze": 4.39
+    },
+    "loco": 10.38,
+    "loco_pooled_pitch_gain": 0.56,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 9.59,
+      "pitch_gain": 0.74
+     },
+     "GP2": {
+      "err": 9.73,
+      "pitch_gain": 0.52
+     },
+     "GP3": {
+      "err": 10.95,
+      "pitch_gain": 0.57
+     },
+     "GP4": {
+      "err": 11.23,
+      "pitch_gain": 0.68
+     }
+    },
+    "lodo": 10.36,
+    "lodo_per_set": {
+     "mpiifacegaze": 7.68,
+     "mobilepog": 8.46,
+     "sjtugaze": 13.85,
+     "gaze4hri": 15.56,
+     "rgbdgaze": 6.25
+    },
+    "lbw_held_out": 7.87,
+    "lbw_held_out_pitch_gain": 0.23,
+    "eyenet_unseen_loco": 11.0,
+    "eyenet_unseen_loco_pitch_gain": 0.69
+   },
+   "pereye_base_s50": {
+    "cv": {
+     "lbw": 6.89,
+     "mpiifacegaze": 7.11,
+     "sjtugaze": 7.8,
+     "columbia": 7.31,
+     "mobilepog": 7.33,
+     "gaze4hri": 8.44,
+     "rgbdgaze": 5.51
+    },
+    "cv_no_label": {
+     "lbw": 6.27,
+     "mpiifacegaze": 5.34,
+     "sjtugaze": 6.39,
+     "columbia": 5.55,
+     "mobilepog": 6.53,
+     "gaze4hri": 8.5,
+     "rgbdgaze": 4.47
+    },
+    "loco": 10.88,
+    "loco_pooled_pitch_gain": 0.68,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 10.86,
+      "pitch_gain": 0.9
+     },
+     "GP2": {
+      "err": 9.79,
+      "pitch_gain": 0.64
+     },
+     "GP3": {
+      "err": 11.74,
+      "pitch_gain": 0.54
+     },
+     "GP4": {
+      "err": 11.14,
+      "pitch_gain": 0.78
+     }
+    },
+    "lodo": 10.55,
+    "lodo_per_set": {
+     "mpiifacegaze": 7.76,
+     "mobilepog": 8.72,
+     "sjtugaze": 14.62,
+     "gaze4hri": 15.5,
+     "rgbdgaze": 6.15
+    },
+    "lbw_held_out": 7.8,
+    "lbw_held_out_pitch_gain": 0.23,
+    "eyenet_unseen_loco": 12.19,
+    "eyenet_unseen_loco_pitch_gain": 0.9
+   },
+   "pereye_bins_s0": {
+    "cv": {
+     "lbw": 6.46,
+     "mpiifacegaze": 7.08,
+     "sjtugaze": 7.22,
+     "columbia": 6.5,
+     "mobilepog": 7.22,
+     "gaze4hri": 8.01,
+     "rgbdgaze": 5.66
+    },
+    "cv_no_label": {
+     "lbw": 5.83,
+     "mpiifacegaze": 5.37,
+     "sjtugaze": 5.89,
+     "columbia": 5.57,
+     "mobilepog": 6.41,
+     "gaze4hri": 8.21,
+     "rgbdgaze": 4.48
+    },
+    "loco": 9.77,
+    "loco_pooled_pitch_gain": 0.7,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 10.64,
+      "pitch_gain": 0.82
+     },
+     "GP2": {
+      "err": 9.52,
+      "pitch_gain": 0.45
+     },
+     "GP3": {
+      "err": 9.15,
+      "pitch_gain": 0.6
+     },
+     "GP4": {
+      "err": 9.78,
+      "pitch_gain": 0.74
+     }
+    },
+    "lodo": 10.53,
+    "lodo_per_set": {
+     "mpiifacegaze": 8.46,
+     "mobilepog": 8.74,
+     "sjtugaze": 10.97,
+     "gaze4hri": 17.46,
+     "rgbdgaze": 7.02
+    },
+    "lbw_held_out": 7.28,
+    "lbw_held_out_pitch_gain": 0.15,
+    "eyenet_unseen_loco": 9.84,
+    "eyenet_unseen_loco_pitch_gain": 0.76
+   },
+   "pereye_bins_s10": {
+    "cv": {
+     "lbw": 6.4,
+     "mpiifacegaze": 7.05,
+     "sjtugaze": 7.36,
+     "columbia": 6.62,
+     "mobilepog": 7.35,
+     "gaze4hri": 8.11,
+     "rgbdgaze": 5.53
+    },
+    "cv_no_label": {
+     "lbw": 5.88,
+     "mpiifacegaze": 5.36,
+     "sjtugaze": 6.01,
+     "columbia": 5.54,
+     "mobilepog": 6.5,
+     "gaze4hri": 8.3,
+     "rgbdgaze": 4.41
+    },
+    "loco": 10.19,
+    "loco_pooled_pitch_gain": 0.6,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 10.03,
+      "pitch_gain": 0.72
+     },
+     "GP2": {
+      "err": 9.29,
+      "pitch_gain": 0.39
+     },
+     "GP3": {
+      "err": 11.18,
+      "pitch_gain": 0.55
+     },
+     "GP4": {
+      "err": 10.24,
+      "pitch_gain": 0.72
+     }
+    },
+    "lodo": 10.77,
+    "lodo_per_set": {
+     "mpiifacegaze": 8.31,
+     "mobilepog": 8.82,
+     "sjtugaze": 11.58,
+     "gaze4hri": 18.33,
+     "rgbdgaze": 6.79
+    },
+    "lbw_held_out": 7.55,
+    "lbw_held_out_pitch_gain": 0.18,
+    "eyenet_unseen_loco": 10.47,
+    "eyenet_unseen_loco_pitch_gain": 0.72
+   },
+   "pereye_bins_s25": {
+    "cv": {
+     "lbw": 6.43,
+     "mpiifacegaze": 6.8,
+     "sjtugaze": 7.28,
+     "columbia": 6.9,
+     "mobilepog": 7.46,
+     "gaze4hri": 8.15,
+     "rgbdgaze": 5.57
+    },
+    "cv_no_label": {
+     "lbw": 5.94,
+     "mpiifacegaze": 5.24,
+     "sjtugaze": 5.82,
+     "columbia": 5.77,
+     "mobilepog": 6.57,
+     "gaze4hri": 8.34,
+     "rgbdgaze": 4.43
+    },
+    "loco": 10.13,
+    "loco_pooled_pitch_gain": 0.69,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 11.28,
+      "pitch_gain": 0.83
+     },
+     "GP2": {
+      "err": 9.06,
+      "pitch_gain": 0.49
+     },
+     "GP3": {
+      "err": 10.31,
+      "pitch_gain": 0.56
+     },
+     "GP4": {
+      "err": 9.86,
+      "pitch_gain": 0.76
+     }
+    },
+    "lodo": 10.57,
+    "lodo_per_set": {
+     "mpiifacegaze": 7.83,
+     "mobilepog": 8.87,
+     "sjtugaze": 12.26,
+     "gaze4hri": 17.24,
+     "rgbdgaze": 6.67
+    },
+    "lbw_held_out": 7.36,
+    "lbw_held_out_pitch_gain": 0.17,
+    "eyenet_unseen_loco": 10.13,
+    "eyenet_unseen_loco_pitch_gain": 0.81
+   },
+   "pereye_bins_s50": {
+    "cv": {
+     "lbw": 6.58,
+     "mpiifacegaze": 7.02,
+     "sjtugaze": 7.49,
+     "columbia": 6.64,
+     "mobilepog": 7.6,
+     "gaze4hri": 8.43,
+     "rgbdgaze": 5.72
+    },
+    "cv_no_label": {
+     "lbw": 6.04,
+     "mpiifacegaze": 5.26,
+     "sjtugaze": 5.97,
+     "columbia": 5.49,
+     "mobilepog": 6.77,
+     "gaze4hri": 8.62,
+     "rgbdgaze": 4.5
+    },
+    "loco": 9.91,
+    "loco_pooled_pitch_gain": 0.74,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 10.47,
+      "pitch_gain": 0.81
+     },
+     "GP2": {
+      "err": 8.58,
+      "pitch_gain": 0.58
+     },
+     "GP3": {
+      "err": 10.25,
+      "pitch_gain": 0.52
+     },
+     "GP4": {
+      "err": 10.34,
+      "pitch_gain": 0.83
+     }
+    },
+    "lodo": 10.54,
+    "lodo_per_set": {
+     "mpiifacegaze": 7.9,
+     "mobilepog": 9.03,
+     "sjtugaze": 13.04,
+     "gaze4hri": 15.89,
+     "rgbdgaze": 6.84
+    },
+    "lbw_held_out": 8.0,
+    "lbw_held_out_pitch_gain": 0.19,
+    "eyenet_unseen_loco": 10.03,
+    "eyenet_unseen_loco_pitch_gain": 0.88
+   },
+   "pereye_bins_synth_only": {
+    "cv": {
+     "lbw": 9.09,
+     "mpiifacegaze": 8.45,
+     "sjtugaze": 11.87,
+     "columbia": 9.05,
+     "mobilepog": 9.75,
+     "gaze4hri": 15.91,
+     "rgbdgaze": 7.86
+    },
+    "cv_no_label": {
+     "lbw": 7.82,
+     "mpiifacegaze": 6.18,
+     "sjtugaze": 8.41,
+     "columbia": 7.28,
+     "mobilepog": 9.2,
+     "gaze4hri": 15.88,
+     "rgbdgaze": 5.44
+    },
+    "loco": 13.86,
+    "loco_pooled_pitch_gain": 0.57,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 9.1,
+      "pitch_gain": 0.66
+     },
+     "GP2": {
+      "err": 11.68,
+      "pitch_gain": 0.51
+     },
+     "GP3": {
+      "err": 19.58,
+      "pitch_gain": 0.48
+     },
+     "GP4": {
+      "err": 15.06,
+      "pitch_gain": 0.86
+     }
+    },
+    "lodo": 12.42,
+    "lodo_per_set": {
+     "mpiifacegaze": 8.25,
+     "mobilepog": 10.43,
+     "sjtugaze": 18.23,
+     "gaze4hri": 17.09,
+     "rgbdgaze": 8.12
+    },
+    "lbw_held_out": 10.43,
+    "lbw_held_out_pitch_gain": 0.15,
+    "eyenet_unseen_loco": 14.14,
+    "eyenet_unseen_loco_pitch_gain": 0.68
+   },
+   "pereye_base_synth_only": {
+    "cv": {
+     "lbw": 9.14,
+     "mpiifacegaze": 9.02,
+     "sjtugaze": 11.17,
+     "columbia": 9.71,
+     "mobilepog": 11.16,
+     "gaze4hri": 16.15,
+     "rgbdgaze": 9.28
+    },
+    "cv_no_label": {
+     "lbw": 7.78,
+     "mpiifacegaze": 6.41,
+     "sjtugaze": 8.4,
+     "columbia": 8.0,
+     "mobilepog": 9.39,
+     "gaze4hri": 15.97,
+     "rgbdgaze": 5.48
+    },
+    "loco": 13.98,
+    "loco_pooled_pitch_gain": 0.65,
+    "loco_per_camera": {
+     "GP1": {
+      "err": 9.89,
+      "pitch_gain": 0.6
+     },
+     "GP2": {
+      "err": 12.7,
+      "pitch_gain": 0.57
+     },
+     "GP3": {
+      "err": 19.95,
+      "pitch_gain": 0.46
+     },
+     "GP4": {
+      "err": 13.38,
+      "pitch_gain": 0.88
+     }
+    },
+    "lodo": 12.76,
+    "lodo_per_set": {
+     "mpiifacegaze": 9.17,
+     "mobilepog": 10.12,
+     "sjtugaze": 17.42,
+     "gaze4hri": 18.5,
+     "rgbdgaze": 8.6
+    },
+    "lbw_held_out": 11.03,
+    "lbw_held_out_pitch_gain": 0.16,
+    "eyenet_unseen_loco": 16.2,
+    "eyenet_unseen_loco_pitch_gain": 0.71
+   }
+  }
  }
 }
