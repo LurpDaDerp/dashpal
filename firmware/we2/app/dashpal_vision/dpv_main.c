@@ -57,6 +57,9 @@
 static uint8_t s_arena[DPV_ALIGN32(DPV_ARENA_BYTES)] DPV_SRAM("arena");
 #if !DPV_FRAME_IN_ARENA
 static uint8_t s_frame[DPV_FRAME_BUF_BYTES] DPV_SRAM("frame");
+#if DPV_FRAME_SPLIT
+#define s_frame_uv (s_frame + DPV_FRAME_Y_MAIN * DPV_FRAME_Y_BYTES)   /* U then V (split frame) */
+#endif
 #endif
 static uint8_t s_pers_det[DPV_ALIGN32(DPV_PERSIST_DET_BYTES)] DPV_SRAM("pers_det");
 static uint8_t s_pers_lmk[DPV_ALIGN32(DPV_PERSIST_LMK_BYTES)] DPV_SRAM("pers_lmk");
@@ -972,7 +975,11 @@ int app_main(void)
     g_frame = arena + DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES);
     g_stage = g_frame - DPV_ALIGN32(DPV_LMK_STAGE_BYTES);
 #elif DPV_FRAME_SPLIT
+#if DPV_FRAME_Y_MAIN
+    g_frame = s_frame;                          /* Y, then U and V, in main SRAM (outside the arena) */
+#else
     g_frame = (uint8_t *)DPV_FRAME_Y_SRAM2;   /* Y in SRAM2; U and V in s_frame */
+#endif
     g_stage = NULL;
 #else
     g_frame = s_frame;
@@ -1106,7 +1113,7 @@ int app_main(void)
     /* camera */
     dpv_cam_set_buffers((uint32_t)g_frame, (uint32_t)g_jpeg, (uint32_t)autofill);
 #if DPV_FRAME_SPLIT
-    dpv_cam_set_uv((uint32_t)s_frame, (uint32_t)(s_frame + DPV_FRAME_Y_BYTES / 4u));
+    dpv_cam_set_uv((uint32_t)s_frame_uv, (uint32_t)(s_frame_uv + DPV_FRAME_Y_BYTES / 4u));
 #endif
     if (camera_up() != 0) {
         dpv_core_set_err(&g_core, DPV_ERR_CAM_INIT);
@@ -1155,7 +1162,7 @@ int app_main(void)
             g_dpv_cam_ev.frame_ready = 0;
 #if DPV_FRAME_SPLIT
             hx_InvalidateDCache_by_Addr((volatile void *)g_frame, (int32_t)DPV_FRAME_Y_BYTES);
-            hx_InvalidateDCache_by_Addr((volatile void *)s_frame, (int32_t)DPV_FRAME_UV_BYTES);
+            hx_InvalidateDCache_by_Addr((volatile void *)s_frame_uv, (int32_t)DPV_FRAME_UV_BYTES);
 #else
             hx_InvalidateDCache_by_Addr((volatile void *)g_frame, (int32_t)DPV_FRAME_BYTES);
 #endif
@@ -1170,8 +1177,8 @@ int app_main(void)
             f.img.p0 = g_frame;
             f.img.stride0 = DPV_CAM_W;
 #if DPV_FRAME_SPLIT
-            f.img.u = s_frame;
-            f.img.v = s_frame + DPV_FRAME_Y_BYTES / 4u;
+            f.img.u = s_frame_uv;
+            f.img.v = s_frame_uv + DPV_FRAME_Y_BYTES / 4u;
 #else
             f.img.u = g_frame + DPV_FRAME_U_OFFSET;
             f.img.v = g_frame + DPV_FRAME_V_OFFSET;

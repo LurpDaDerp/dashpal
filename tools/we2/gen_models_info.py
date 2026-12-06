@@ -106,6 +106,8 @@ def config_values(var: str | None = None) -> dict[str, int]:
     arena, stage = ev(arenas[i]), ev(stages[i])
     a32 = lambda x: (x + 31) & ~31  # noqa: E731
     frame = num("DPV_CAM_W") * num("DPV_CAM_H") * 3 // 2
+    if split and "-DDPV_FRAME_Y_MAIN=1" in os.environ.get("DPV_EXTRA_COPT", ""):
+        arena -= a32(num("DPV_CAM_W") * num("DPV_CAM_H"))   # F3 placement option: the Y plane in main SRAM
     shared = arena if (var == "qat8" or split) else arena - a32(frame) - a32(stage)
     return {"arena": arena, "shared": shared}
 

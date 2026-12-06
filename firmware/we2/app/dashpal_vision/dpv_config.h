@@ -93,7 +93,18 @@
 #ifndef DPV_FRAME_SPLIT
 #define DPV_FRAME_SPLIT 0
 #endif
-#if DPV_CONSOLE && DPV_FRAME_SPLIT
+/* DPV_FRAME_Y_MAIN (F3 placement option, DPV_FRAME_SPLIT builds only): 0 = the camera's Y plane in SRAM2 (0x36000000,
+ * 307200 B); 1 = Y, U and V back to back in one buffer in main SRAM (.dpv_sram, 460800 B), outside the arena, which leaves
+ * SRAM2 free (for a model part or the console's full-resolution face). The arena then defaults to 1624 KiB - 300 KiB =
+ * 1324 KiB, so this placement needs a landmark model whose arena fits there: the 256 a16w8 model of configuration C
+ * (Vela estimate 1573407 B) does not, and gen_models_info.py fails the build for it. */
+#ifndef DPV_FRAME_Y_MAIN
+#define DPV_FRAME_Y_MAIN 0
+#endif
+#if DPV_FRAME_Y_MAIN && !DPV_FRAME_SPLIT
+#error "DPV_FRAME_Y_MAIN is a placement of the split frame: build it with DPV_FRAME_SPLIT=1"
+#endif
+#if DPV_CONSOLE && DPV_FRAME_SPLIT && !DPV_FRAME_Y_MAIN
 #define DPV_CON_HALF 1
 #define DPV_CON_Y_ADDR 0x3604B000u         /* after the camera's Y plane (0x36000000 + 307200) */
 #define DPV_CON_Y_BYTES (320u * 240u)      /* half-resolution injected face, ends at 0x3605DC00 */
@@ -130,14 +141,18 @@
 #define DPV_LMK_STAGE_BYTES (256u * 256u * 3u)
 #endif
 #ifndef DPV_ARENA_BYTES
+#if DPV_FRAME_Y_MAIN
+#define DPV_ARENA_BYTES (DPV_ARENA_BYTES_DEFAULT - DPV_ALIGN32(DPV_FRAME_Y_BYTES))   /* the Y plane moves out of SRAM2 */
+#else
 #define DPV_ARENA_BYTES DPV_ARENA_BYTES_DEFAULT
+#endif
 #endif
 #if DPV_FRAME_IN_ARENA
 #define DPV_ARENA_SHARED_LIMIT (DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES) - DPV_ALIGN32(DPV_LMK_STAGE_BYTES))
 #define DPV_FRAME_BUF_BYTES 0u
 #elif DPV_FRAME_SPLIT
 #define DPV_ARENA_SHARED_LIMIT DPV_ARENA_BYTES
-#define DPV_FRAME_BUF_BYTES DPV_ALIGN32(DPV_FRAME_UV_BYTES)   /* U and V only; Y is in SRAM2 */
+#define DPV_FRAME_BUF_BYTES DPV_ALIGN32(DPV_FRAME_UV_BYTES + DPV_FRAME_Y_MAIN * DPV_FRAME_Y_BYTES)   /* U, V (and Y) */
 #else
 #define DPV_ARENA_SHARED_LIMIT DPV_ARENA_BYTES
 #define DPV_FRAME_BUF_BYTES DPV_ALIGN32(DPV_FRAME_BYTES)
