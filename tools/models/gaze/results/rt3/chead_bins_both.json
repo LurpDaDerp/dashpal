@@ -1,0 +1,18 @@
+{
+ "what": "Run-through 3: C-head export of a per-eye binned line on the R192 front (rt3_glance lines bins / bins_both / bins_gate).",
+ "doc": "Run-through 3: C-head export of a per-eye binned line on the R192 front (rt3_glance lines bins / bins_both / bins_gate).\n\nShip fit: every non-sealed training row (rt3_glance.setup('r192'): device rows on R192 points, eye-net points from R192's corners,\nhead = rigid fit on R192 relief 0.9; float rows as in G1), the same loss, steps and seed as the fold runs (rt3_g2.train).\nExport (build_models/gaze/rt3/chead_<line>.npz), standardisation folded into the first layer so the caller passes raw features:\n  per-eye MLP  W0 (n_in x 32), b0, W1 (32 x 32), b1, W2 (32 x 31), b2   (ReLU between; output o = [e (3), pitch logits (28)])\n  gate         a second MLP (mesh-point features) and a size gate: o = a o_en + (1 - a) o_me, a = sigmoid(gk * log_px + gb)\n  centers      the 28 pitch-bin centres (deg)\nArithmetic the firmware must run (the numpy reference below, float32):\n  per eye s (left eye's features mirrored by the caller as rt3_feats does): o_s = MLP(x_s); if s = left: o_s[0] = -o_s[0]\n  e = normalise(sum_s vis_s^2 o_s[:3] / |o_s[:3]|);  yaw = atan2(e_x, -e_z)\n  lp = sum_s (vis_s^2 / sum vis^2) log_softmax(o_s[3:]);  pitch = sum_b exp(lp_b) centers_b   (no renormalisation)\n  e' = (cos p sin y, -sin p, -cos p cos y);  g_cam = R_fit e'\nCheck: numpy reference vs the torch model on every row (max angle difference). Writes results/rt3/chead_<line>.json.\n\n    .venv/bin/python -B -m tools.gaze_eval.arms.rt3_chead <line> [--exclude set:subject,...]   (npz / json tag <line>_x<subjects>)\n",
+ "line": "bins_both",
+ "rows": 106775,
+ "params": 6815,
+ "float_kb": 26.6,
+ "input_per_eye": 147,
+ "npz": "build_models/gaze/rt3/chead_bins_both.npz",
+ "sha256": "d3ece5d34176e06b",
+ "numpy_vs_torch_deg": {
+  "max": 0.019852157960313335,
+  "p99": 0.013662831659676715,
+  "median": 0.0
+ },
+ "label": "host float (ship fit); check on host device-path / host float rows",
+ "excluded_subjects": []
+}
