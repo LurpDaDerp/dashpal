@@ -65,5 +65,32 @@
     "evidence": "tools/models/gaze/results/a3/v9.json, v9_refs.json, v9_diag.json"
    }
   }
+ },
+ "rt3_single_stream_G1": {
+  "count": 5,
+  "label": "host device-path (device rows) / host float (float-only sets); ADDENDUM_3 G1, ADDENDUM_3B 1.1-1.2",
+  "evidence": "tools/models/gaze/results/rt3/g1_table.json (code tools/gaze_eval/arms/rt3_feats.py, rt3_g1.py); head R from tools/models/gaze/results/rt3/g10_head.json, g10_relief.json",
+  "variants": {
+   "G1_ridge_eng": {
+    "status": "run; first G1 table; does not beat V9",
+    "what": "ridge, 30 head-frame engineered eye features -> e, R = rigid fit relief 0.9"
+   },
+   "G1_ridge_eng_mat": {
+    "status": "run; reference line (R = MediaPipe matrix head)",
+    "what": "as G1_ridge_eng with the matrix head"
+   },
+   "G1_eyeball": {
+    "status": "run; first G1 table; does not beat V9",
+    "what": "3-parameter eyeball model, visibility-weighted eyes"
+   },
+   "G1_mlp": {
+    "status": "run; first G1 table; best single-stream arm; does not beat V9 (worse MPIIFaceGaze, LOCO, pitch gain)",
+    "what": "MLP 146 -> 64 -> 64 -> 3 (13,763 parameters) on engineered + raw head-frame eye features"
+   },
+   "G1_pereye": {
+    "status": "run; first G1 table; does not beat V9",
+    "what": "shared per-eye MLP 73 -> 32 -> 32 -> 3 (3,523 parameters), vis^2 fusion"
+   }
+  }
  }
 }
