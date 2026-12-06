@@ -163,6 +163,19 @@ def correct(R, ray, tok, model):
     return out
 
 
+def mesh_tokens(lm_mesh, W, H, Kcv, ray, chunk=CHUNK):
+    """(d) tokens (n, 72): FX.virt_tokens of the mesh landmarks in pixels, in row chunks (row-independent; a single call over all
+    478 points of every row holds several (n, 478, 3) float64 temporaries, about 4 GB at n = 106,791)."""
+    n = len(lm_mesh)
+    out = []
+    for a in range(0, n, chunk):
+        b = min(a + chunk, n)
+        px = lm_mesh[a:b, :, :2].astype(np.float64) * np.stack([W[a:b], H[a:b]], 1)[:, None] - 0.5
+        out.append(FX.virt_tokens(px, Kcv[a:b], ray[a:b]).reshape(b - a, -1))
+        del px
+    return np.concatenate(out)
+
+
 def build_rows(t, nd, lm_all, W, H, K, ray, R):
     eng, raw, vis, Hr = featurize(lm_all, W, H, K, ray, R)
     return dict(eng=eng, raw=raw, vis=vis, Hr=Hr)
@@ -183,8 +196,10 @@ def run():
     for s_ in G1.DEVSETS:
         t["eyenet_unseen"] |= (t["set"] == s_) & np.isin(t["subject"].astype(str), p["sets"][s_]["subjects"]["validation"])
     P = np.load(PREP, allow_pickle=False)
-    lm_all = np.concatenate([P["lm_en"], P["lm_fl"]])
-    lm_mesh = np.concatenate([P["lm_dev"], P["lm_fl"]])                 # tokens for (d): mesh on device rows, float landmarks on float rows
+    lm_fl = P["lm_fl"]                                                  # read once (each P[...] access re-reads the array)
+    lm_all = np.concatenate([P["lm_en"], lm_fl])
+    lm_mesh = np.concatenate([P["lm_dev"], lm_fl])                      # tokens for (d): mesh on device rows, float landmarks on float rows
+    del lm_fl
     W = np.concatenate([np.full(nd, 640.0), P["W_fl"]])
     H = np.concatenate([np.full(nd, 480.0), P["H_fl"]])
     K = np.concatenate([P["K_dev"], P["K_fl"]])
@@ -193,7 +208,8 @@ def run():
     R0 = np.einsum("nji,njk->nik", ray_rotation(ray), t["Hr_fit"])     # camera-frame fit R (Rn^T Hr)
     R0[~np.isfinite(t["Hr_fit"]).all((1, 2))] = np.nan
     Rb = P["Rb"]                                                        # (N_COPY, nd, 3, 3)
-    tok = FX.virt_tokens(lm_mesh[:, :, :2].astype(np.float64) * np.stack([W, H], 1)[:, None] - 0.5, Kcv, ray).reshape(n, -1)
+    tok = mesh_tokens(lm_mesh, W, H, Kcv, ray)
+    del lm_mesh                                                         # used only for the tokens
     # SJTUgaze head truth (convention as G1.0), ray-frame truth angles
     sj = (t["set"] == "sjtugaze") & (t["kind"] == 1) & np.isfinite(t["Rt"]).all((1, 2))
     C, conv = S.head_convention(t["Rt"][sj])

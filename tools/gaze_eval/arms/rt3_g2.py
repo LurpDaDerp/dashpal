@@ -68,7 +68,8 @@ def yaw_pitch_t(e):
 # ------------------------------------------------------------------------------------------------ response
 def response():
     blk = G1.load("mesh")
-    en = np.load(G1.EYENET, allow_pickle=False)
+    with np.load(G1.EYENET, allow_pickle=False) as en:
+        en_eng = en["device__eng_fit"]                                   # read once, not once per set and feature
     dv, pr = blk["device"], blk["pair"]
     # eye-in-head target angles in the FLOAT head frame (pair rows), the response's own frame
     y = np.einsum("nij,nj->ni", ray_rotation(pr["ray_used"]), dv["label"])
@@ -86,7 +87,7 @@ def response():
                 pm_ = np.array([1.0, -1.0]) if name.endswith("_x") else np.array([1.0, 1.0])   # undo eye 1's x mirror
                 f_pair = (f_pair * pm_).mean(1)
                 line = {}
-                for tag, dev_f in (("mesh", dv["eng_fit"]), ("eyenet", en["device__eng_fit"])):
+                for tag, dev_f in (("mesh", dv["eng_fit"]), ("eyenet", en_eng)):
                     fd = dev_f[:, :, j].mean(-1) if isinstance(j, slice) else dev_f[:, :, j]
                     fd = (fd * pm_).mean(1)
                     m = m0 & np.isfinite(fd)
@@ -270,7 +271,7 @@ def run():
     for s_ in G1.DEVSETS:
         t["eyenet_unseen"] |= (t["set"] == s_) & np.isin(t["subject"].astype(str), p["sets"][s_]["subjects"]["validation"])
     P = np.load(B.PREP, allow_pickle=False)
-    lm_all = np.concatenate([P["lm_en"], P["lm_fl"]])
+    lm_dev = P["lm_en"] if aug or FOCAL.exists() else None          # device rows' landmarks (only these are featurized here)
     W = np.concatenate([np.full(nd, 640.0), P["W_fl"]])
     H = np.concatenate([np.full(nd, 480.0), P["H_fl"]])
     K = np.concatenate([P["K_dev"], P["K_fl"]])
@@ -286,12 +287,14 @@ def run():
         dE = np.concatenate([t["eng_fit"][:nd] - pair["eng_fit"], t["raw_fit"][:nd] - pair["raw_fit"]], 2).astype(np.float32)
         dV = (t["vis_fit"][:nd] - pair["vis_fit"]).astype(np.float32)
         has_d = np.isfinite(dE).all((1, 2)) & np.isfinite(dV).all(1)
-        fb = [B.featurize(lm_all[:nd], W[:nd], H[:nd], K[:nd], ray[:nd], P["Rb"][c]) for c in range(B.N_COPY)]
+        Rb = P["Rb"]
+        fb = [B.featurize(lm_dev, W[:nd], H[:nd], K[:nd], ray[:nd], Rb[c]) for c in range(B.N_COPY)]
+        del Rb
     Fz = np.load(FOCAL, allow_pickle=False) if FOCAL.exists() else None
     focal = {}
     if Fz is not None:
         for f in FACTORS:
-            e_, r_, v_, h_ = B.featurize(lm_all[:nd], W[:nd], H[:nd], Fz[f"K_{f}"], Fz[f"ray_{f}"], Fz[f"R_{f}"])
+            e_, r_, v_, h_ = B.featurize(lm_dev, W[:nd], H[:nd], Fz[f"K_{f}"], Fz[f"ray_{f}"], Fz[f"R_{f}"])
             focal[f] = (np.concatenate([e_, r_], 2).astype(np.float64), v_.astype(np.float64), h_, Fz[f"ray_{f}"])
     base = np.load(D.WT / "build_models/gaze/rt3/preds_g1_eyenet.npz", allow_pickle=False)
     fl = folds(t)
