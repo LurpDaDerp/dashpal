@@ -24,6 +24,9 @@ set -euo pipefail
 
 LINE="${1:?usage: tools/we2/build_f4_candidate.sh <line>}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# builds and board flashes exclude each other: hold build_orch/we2_build.lock for the whole run (header, both builds,
+# copies); DPV_WE2_LOCK_HELD=1 stops the inner build.sh from taking it again
+if [ -z "${DPV_WE2_LOCK_HELD:-}" ]; then exec env DPV_WE2_LOCK_HELD=1 flock "$ROOT/build_orch/we2_build.lock" "$0" "$@"; fi
 cd "$ROOT"
 NPZ="$ROOT/build_models/gaze/rt3/chead_$LINE.npz"
 HDR="$ROOT/firmware/we2/app/dashpal_vision/dpv_gaze_eye_w.h"
