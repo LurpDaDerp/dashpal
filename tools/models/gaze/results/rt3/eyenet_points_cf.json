@@ -1,0 +1,116 @@
+{
+ "label": "host device-path; cross-fitted eye nets (K = 5, E64m a16w8, host LiteRT): every row's points from the net whose training excluded the row's subject; crops placed by the shipped 256 device-path landmarks; point errors against the float FaceLandmarker landmarks of the same rows in the same device frame, median, true eye widths. Keys '|eyenet_train' = subjects in the eye-net training pool (now out of fold), '|not_eyenet_train' = validation subjects",
+ "rows": 43311,
+ "rows_ok": 43311,
+ "leak_rows": 0,
+ "rows_per_fold": {
+  "0": 9014,
+  "1": 7795,
+  "2": 9232,
+  "3": 8177,
+  "4": 9093
+ },
+ "pool_rows": 35834,
+ "points": {
+  "mesh": {
+   "columbia|eyenet_train": {
+    "iris": 0.064,
+    "upper": 0.0645,
+    "lower": 0.0673,
+    "eyes": 10364
+   },
+   "columbia|not_eyenet_train": {
+    "iris": 0.0788,
+    "upper": 0.0763,
+    "lower": 0.0817,
+    "eyes": 320
+   },
+   "lbw|eyenet_train": {
+    "iris": 0.0361,
+    "upper": 0.0376,
+    "lower": 0.0288,
+    "eyes": 24480
+   },
+   "lbw|not_eyenet_train": {
+    "iris": 0.0388,
+    "upper": 0.0416,
+    "lower": 0.0314,
+    "eyes": 6236
+   },
+   "mpiifacegaze|eyenet_train": {
+    "iris": 0.0272,
+    "upper": 0.0239,
+    "lower": 0.0238,
+    "eyes": 8604
+   },
+   "mpiifacegaze|not_eyenet_train": {
+    "iris": 0.0251,
+    "upper": 0.0199,
+    "lower": 0.0235,
+    "eyes": 1478
+   },
+   "sjtugaze|eyenet_train": {
+    "iris": 0.0845,
+    "upper": 0.0652,
+    "lower": 0.0971,
+    "eyes": 28170
+   },
+   "sjtugaze|not_eyenet_train": {
+    "iris": 0.0891,
+    "upper": 0.0724,
+    "lower": 0.0952,
+    "eyes": 6748
+   }
+  },
+  "eyenet": {
+   "columbia|eyenet_train": {
+    "iris": 0.0274,
+    "upper": 0.0309,
+    "lower": 0.0306,
+    "eyes": 10364
+   },
+   "columbia|not_eyenet_train": {
+    "iris": 0.033,
+    "upper": 0.0394,
+    "lower": 0.0409,
+    "eyes": 320
+   },
+   "lbw|eyenet_train": {
+    "iris": 0.0309,
+    "upper": 0.0297,
+    "lower": 0.0295,
+    "eyes": 24480
+   },
+   "lbw|not_eyenet_train": {
+    "iris": 0.0323,
+    "upper": 0.034,
+    "lower": 0.0306,
+    "eyes": 6236
+   },
+   "mpiifacegaze|eyenet_train": {
+    "iris": 0.0293,
+    "upper": 0.0328,
+    "lower": 0.0317,
+    "eyes": 8604
+   },
+   "mpiifacegaze|not_eyenet_train": {
+    "iris": 0.0296,
+    "upper": 0.0265,
+    "lower": 0.0297,
+    "eyes": 1478
+   },
+   "sjtugaze|eyenet_train": {
+    "iris": 0.0421,
+    "upper": 0.0428,
+    "lower": 0.0421,
+    "eyes": 28170
+   },
+   "sjtugaze|not_eyenet_train": {
+    "iris": 0.0487,
+    "upper": 0.0393,
+    "lower": 0.0451,
+    "eyes": 6748
+   }
+  }
+ }
+}
