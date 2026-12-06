@@ -4,6 +4,7 @@ offsets and the hardware-log rows."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -238,7 +239,12 @@ class GroveFlash(unittest.TestCase):
         (cmd,) = self.calls
         self.assertIn("--port=COM4", cmd)
         self.assertIn("--baudrate=921600", cmd)
-        self.assertIn(f"--file={self.img}", cmd)
+        # the image is sent from a private, hash-checked copy (same name, in the tool's temp dir), never the source path
+        files = [c[len("--file="):] for c in cmd if c.startswith("--file=")]
+        self.assertEqual(len(files), 1)
+        self.assertEqual(os.path.basename(files[0]), os.path.basename(str(self.img)))
+        self.assertNotEqual(os.path.dirname(files[0]), os.path.dirname(str(self.img)))
+        self.assertIn("dashpal_we2_", files[0])
         models = [c for c in cmd if c.startswith("--model=")]
         self.assertEqual([m.split()[1:] for m in models], [["0x200000", "0x00000"], ["0x300000", "0x00000"], ["0x400000", "0x00000"],
                                                            ["0x500000", "0x00000"]])

@@ -218,6 +218,16 @@ def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, 
         print("images:")
         hw.print_images(rows)
         with tempfile.TemporaryDirectory(prefix="dashpal_we2_") as td:
+            # The image is sent from a PRIVATE copy whose hash must equal the one listed and logged above (rows),
+            # checked before and after the send: a build that rewrites the source file during a transfer (2026-12-06
+            # 00:53 incident) can no longer change what the board receives.
+            want = {p.resolve(): digest for _off, p, _size, digest in rows}
+            if image is not None:
+                img_copy = Path(td) / image.name
+                shutil.copyfile(image, img_copy)
+                if hw.sha256(img_copy) != want[image.resolve()]:
+                    raise hw.Refused(f"private copy of {image.name} differs from the hash checked above: source changed")
+                image = img_copy
             send = []
             for off, f, _role in models:   # the tool writes _temp_model_N_preamble_data.bin beside each model
                 dst = Path(td) / f.name
@@ -233,6 +243,9 @@ def main(argv: list[str] | None = None, ports: list[hw.PortInfo] | None = None, 
                 return 0
             print("press the Grove's reset button when the tool asks")
             rc, out = run(cmd)
+            if image is not None and hw.sha256(image) != want[a.image.resolve()]:
+                out += "\nPRIVATE COPY CHANGED DURING THE SEND: result not trusted\n"
+                rc, out = 1, out.replace("result =  True", "result = UNTRUSTED")
         ok = xmodem_ok(out)
         # the result is logged and the full tool output saved before anything is printed: a console that cannot
         # encode the tool's bytes (cp1252) must never lose the result again

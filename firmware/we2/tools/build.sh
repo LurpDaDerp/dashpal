@@ -57,6 +57,14 @@
 # after and fails if anything else changed.
 set -euo pipefail
 
+# Build/flash exclusion (2026-12-06 00:53 incident: a rebuild rewrote an image while it was being sent to the Grove). Every
+# build holds build_orch/we2_build.lock for its whole run; tools/hw/grove_flash.sh holds the same lock for a whole flash.
+if [ -z "${DPV_WE2_LOCK_HELD:-}" ]; then
+  _lock_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+  mkdir -p "$_lock_root/build_orch"
+  exec env DPV_WE2_LOCK_HELD=1 flock "$_lock_root/build_orch/we2_build.lock" "${BASH_SOURCE[0]}" "$@"
+fi
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WE2="$(cd "$HERE/.." && pwd)"
 ROOT="$(cd "$WE2/../.." && pwd)"
