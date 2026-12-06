@@ -55,11 +55,12 @@ def hex_f32(h: str) -> float:
 
 
 def chunk_lines(y: np.ndarray) -> list[tuple[int, str]]:
-    """(offset, line) for the whole Y plane."""
+    """(offset, line) for the whole Y plane: 640 x 480, or 320 x 240 for the half-resolution console face (--half)."""
     b = np.ascontiguousarray(y, np.uint8).tobytes()
-    assert len(b) == Y_BYTES
+    if len(b) not in (Y_BYTES, Y_BYTES // 4):
+        raise ValueError(f"Y plane of {len(b)} bytes: want {Y_BYTES} (640 x 480) or {Y_BYTES // 4} (320 x 240, --half)")
     out = []
-    for off in range(0, Y_BYTES, CHUNK):
+    for off in range(0, len(b), CHUNK):
         part = b[off:off + CHUNK]
         out.append((off, f"fl {off} {part.hex()} {zlib.crc32(part) & 0xFFFFFFFF:08x}\n"))
     return out
