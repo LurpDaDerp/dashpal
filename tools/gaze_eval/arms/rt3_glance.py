@@ -8,7 +8,7 @@
      Front r192: every device row's features come from rt3_r192.py (R192 points, eye net placed by R192's corners, head = mesh fit
      on R192 relief 0.9); rows where R192 found no face drop out of every line on that front. All four lines trained.
      Writes build_models/gaze/rt3/preds_glance_<front>.npz.
-  glance
+  glance [--fronts r192cf,...]   (--fronts: only those fronts, merged into the existing glance.json; the others kept as written)
      Hybrids (post hoc, camera frame): yaw of bins_both (or bins_gate), pitch of bins.
      Glance table: device rows of unseen cameras (SJTUgaze LOCO predictions) and of the eye-net-unseen subjects (CV predictions;
      LBW, MPIIFaceGaze, SJTUgaze, Columbia validation subjects). The device's no-label baseline first: per driver and camera the
@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 import numpy as np
@@ -233,7 +234,8 @@ def glance_block(pred, lab, grp, drv, rng_seed=7):
     return out
 
 
-def glance():
+def glance(only_fronts=None):
+    """only_fronts: compute just these fronts and merge them into the existing glance.json (other fronts kept as written)."""
     p, t, n, nd, _, _ = setup("256")
     lab, sub, sets, cam, kind = t["label"], t["subject"].astype(str), t["set"].astype(str), t["camera"].astype(str), t["kind"]
     grp = np.array([f"{a}|{b}|{c}" for a, b, c in zip(sets, sub, cam)])
@@ -261,6 +263,8 @@ def glance():
         if "V9_R192" in lines[fr_]:
             lines[f"{fr_}_v9ref"] = dict(lines[fr_])
             del lines[fr_]["V9_R192"]
+    if only_fronts:
+        lines = {f: L for f, L in lines.items() if f in only_fronts}
     for f in lines:
         L = lines[f]
         for a in list(L):
@@ -290,8 +294,16 @@ def glance():
                                    lodo_all_sets=glance_block(Pp["lodo"][lo], lab[lo], grp[lo], drv[lo]))
             print(f, a, "glance done", flush=True)
         res["fronts"][f] = fr
-    OUT.write_text(json.dumps(res, indent=1, default=float) + "\n")
+    if only_fronts and OUT.exists():
+        old = json.loads(OUT.read_text())
+        old["fronts"].update(res["fronts"])
+        res = old
+    tmp = OUT.with_name(OUT.name + ".tmp")
+    tmp.write_text(json.dumps(res, indent=1, default=float) + "\n")
+    os.replace(tmp, OUT)
     for f, fr in res["fronts"].items():
+        if only_fronts and f not in only_fronts:
+            continue
         for a, r in fr["table"].items():
             gl = fr["glance"][a]["loco_sjtugaze"]
             print(f, a, {s: round(r["cv"][s]["subject_mean"], 2) for s in ("lbw", "mpiifacegaze", "sjtugaze")}, "loco",
@@ -305,4 +317,4 @@ if __name__ == "__main__":
         th = int(sys.argv[sys.argv.index("--threads") + 1]) if "--threads" in sys.argv else 12
         run(sys.argv[sys.argv.index("--front") + 1], only, th)
     else:
-        glance()
+        glance(sys.argv[sys.argv.index("--fronts") + 1].split(",") if "--fronts" in sys.argv else None)
