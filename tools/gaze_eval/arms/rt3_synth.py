@@ -888,14 +888,23 @@ def _mem(tag):
               "GB", flush=True)
 
 
-def synth_features_chunked(Sz, idx, dR, donors, liod_d, rng, dR_mesh=None, chunk=10000):
+def _trim():
+    """Give freed heap back to the system between folds (glibc keeps it otherwise: RSS grew 2.3 -> 4.1 GB after one fold)."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except OSError:
+        pass
+
+
+def synth_features_chunked(Sz, idx, dR, donors, liod_d, rng, dR_mesh=None, chunk=5000):
     """synth_features over idx in chunks (bounded memory; the rng is drawn chunk by chunk in row order) -> X, V, Y."""
     Xs, Vs, Ys = [], [], []
     for a in range(0, len(idx), chunk):
         X, V, Y, _, _, _ = synth_features(Sz, idx[a:a + chunk], dR, donors, liod_d, rng, dR_mesh=dR_mesh, keep_lm=False)
         Xs.append(X); Vs.append(V); Ys.append(Y)
     if not Xs:
-        return np.zeros((0, 2, 0)), np.zeros((0, 2)), np.zeros((0, 3))
+        return np.zeros((0, 2, 147 if dR_mesh is not None else 73)), np.zeros((0, 2)), np.zeros((0, 3))
     return np.concatenate(Xs), np.concatenate(Vs), np.concatenate(Ys)
 
 
@@ -974,6 +983,9 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4,
         rng = np.random.default_rng([SEED, zlib.crc32(fname.encode())])
         if synth_subset:                                   # memory / time measurement only
             sidx = np.sort(rng.choice(sidx, min(synth_subset, len(sidx)), replace=False))
+        if not shares and not synth_only:                  # real-only replicate: no synthetic rows needed
+            sidx = sidx[:0]
+        _trim()
         _mem(f"{fname} before synth")
         Xs, Vs, Ys = synth_features_chunked(Sz, sidx, dR, donors, liod, rng, dR_mesh=dRm)
         _mem(f"{fname} synth {len(sidx)}")
@@ -1022,6 +1034,7 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4,
             lk.close()
         _fold_save(fdir / f"{fname}.npz", idx, fp, len(Xs), len(donors), dict(meta, fold=fname, shares=list(shares)))
         print(fname, "done", "synth", len(Xs), "donors", len(donors), flush=True)
+        del Xs, Vs, Ys, Xn_tr, Xn_s, V_tr, Y_tr, w_tr
     KD = ("cv", "loco", "lodo", "lbw_held_out")
     if only:
         if front == "r192cf":                              # the real-only line must reproduce Track G's line on the same front
@@ -1085,7 +1098,7 @@ def main():
     ap.add_argument("stage", choices=("fit", "gen", "run", "check", "twin"))
     ap.add_argument("--points", choices=tuple(POINTS), default="single")
     ap.add_argument("--n", type=int, default=60000)
-    ap.add_argument("--shares", default=",".join(str(s) for s in SHARES))
+    ap.add_argument("--shares", default=",".join(str(s) for s in SHARES), help="'none': real-only line only (replicate runs)")
     ap.add_argument("--steps", type=int, default=2500)
     ap.add_argument("--lines", default="base,bins")
     ap.add_argument("--tag", default="", help="suffix of the output files")
@@ -1107,7 +1120,7 @@ def main():
     else:
         global TAG
         TAG = a.tag
-        run(pts, tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")),
+        run(pts, () if a.shares == "none" else tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")),
             [x for x in a.only.split(",") if x], synth_only=not a.no_synth_only, procs=a.procs, front=a.front,
             synth_subset=a.synth_subset)
 
