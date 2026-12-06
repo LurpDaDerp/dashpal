@@ -445,11 +445,27 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         }
     } else if (strcmp(tok[0], "cam") == 0) {
         cmd_cam(c, tok, n);
+    } else if (strcmp(tok[0], "x") == 0) {
+        char out[200];
+        long v = 0;
+        char *end = NULL;
+        out[0] = '\0';
+        if (!c->env.xset) {
+            say(c, "x unavailable");
+        } else if (n == 1) {
+            c->env.xset(c->env.ctx, NULL, 0, out, (int)sizeof(out));
+            say(c, out);
+        } else if (n == 3 && (v = strtol(tok[2], &end, 10), end && *end == '\0' && end != tok[2])) {
+            if (c->env.xset(c->env.ctx, tok[1], (int32_t)v, out, (int)sizeof(out)) != 0) say(c, "x err key or value");
+            say(c, out);
+        } else {
+            say(c, "x err usage");
+        }
     } else if (strcmp(tok[0], "run") == 0) {
         say(c, c->env.run && c->env.run(c->env.ctx) == 0 ? "run ok" : "run err");
     } else if (strcmp(tok[0], "help") == 0) {
         say(c, "commands: run | fclk [bench|arm|set <src> <div> [spi_hz]|restore] | fl <off> <hex> <crc32> | fsum | "
-               "fstill <feeds> <max> <6 x f32 hex> | frun <s> | cam [vts <l>|aec <l>|night <0|1>|restore]");
+               "fstill <feeds> <max> <6 x f32 hex> | frun <s> | cam [vts <l>|aec <l>|night <0|1>|restore] | x [<key> <int>]");
     } else {
         say(c, "err unknown command");
     }

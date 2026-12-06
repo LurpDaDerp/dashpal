@@ -37,6 +37,13 @@ static void run_hist(void *ctx, int on)
     printf("stub run_hist %d\n", on);
 }
 
+static int xset(void *ctx, const char *key, int32_t val, char *out, int cap)
+{
+    (void)ctx;
+    snprintf(out, (size_t)cap, "x stub %s %ld", key ? key : "-", (long)val);
+    return key && strcmp(key, "bad") == 0 ? -1 : 0;
+}
+
 static void sd_on(void *ctx, int on)
 {
     (void)ctx;
@@ -138,6 +145,7 @@ int main(void)
     e.cam_stats = cam_stats;
     e.sd_on = sd_on;
     e.run_hist = run_hist;
+    e.xset = xset;
     REG[0x380C] = 0x0A; REG[0x380D] = 0x8C; REG[0x380E] = 0x07; REG[0x380F] = 0xB0;
     REG[0x3A02] = 0x3D; REG[0x3A03] = 0x80; REG[0x3A14] = 0x0E; REG[0x3A15] = 0x40; REG[0x3A00] = 0x78;
     REG[0x3500] = 0x00; REG[0x3501] = 0x3D; REG[0x3502] = 0x80; REG[0x350A] = 0x00; REG[0x350B] = 0x20;

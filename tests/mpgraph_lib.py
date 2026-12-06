@@ -103,12 +103,17 @@ class Measure(C.Structure):
 
 class TrackOpts(C.Structure):
     _fields_ = [("min_presence", C.c_float), ("min_det_score", C.c_float), ("det_refresh_ms", C.c_uint32), ("det_every_frame", C.c_int),
-                ("assoc_iou", C.c_float)]
+                ("assoc_iou", C.c_float), ("track_only", C.c_int), ("redetect_ms", C.c_uint32), ("conf_presence", C.c_float),
+                ("conf_frames", C.c_int), ("jump_size", C.c_float), ("jump_pos", C.c_float), ("drift_size", C.c_float)]
+
+
+REDET_N = 6   # mpgraph.h MPG_REDET_N
 
 
 class Tracker(C.Structure):
     _fields_ = [("opt", TrackOpts), ("has_roi", C.c_int), ("roi", Roi), ("roi_from_detector", C.c_int), ("t_last_det_ms", C.c_uint32),
-                ("det_ever", C.c_int), ("det_score", C.c_float)]
+                ("det_ever", C.c_int), ("det_score", C.c_float), ("redetect", C.c_int), ("low_run", C.c_int), ("ref_side", C.c_float),
+                ("n_redet", C.c_uint32 * REDET_N), ("n_track_frames", C.c_uint32), ("n_det_frames", C.c_uint32)]
 
 
 def _newest_source_mtime():

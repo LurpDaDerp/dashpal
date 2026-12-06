@@ -684,6 +684,29 @@ static void con_run_hist(void *ctx, int on)
     xprintf("fh end\r\n");
 }
 
+/* x: run-time experiment switches (dpv_console.h). Nothing is stored; a reset boots the build's defaults. */
+static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
+{
+    mpg_tracker_t *tr = &g_pipe.tr;
+    int rc = 0;
+    (void)ctx;
+    if (key) {
+        if (strcmp(key, "trk") == 0 && (val == 0 || val == 1)) {
+            tr->opt.track_only = (int)val;
+            tr->redetect = 1;   /* the next frame runs the detector either way (a clean start for the new mode) */
+        } else if (strcmp(key, "trk_ms") == 0 && val >= 0 && val <= 600000) {
+            tr->opt.redetect_ms = (uint32_t)val;
+        } else {
+            rc = -1;
+        }
+    }
+    snprintf(out, (size_t)cap, "x trk=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu", tr->opt.track_only,
+             (unsigned long)tr->opt.redetect_ms, (unsigned long)tr->n_redet[0], (unsigned long)tr->n_redet[1],
+             (unsigned long)tr->n_redet[2], (unsigned long)tr->n_redet[3], (unsigned long)tr->n_redet[4],
+             (unsigned long)tr->n_redet[5], (unsigned long)tr->n_track_frames, (unsigned long)tr->n_det_frames);
+    return rc;
+}
+
 static void console_init(void)
 {
     dpv_console_env_t env;
@@ -708,6 +731,7 @@ static void console_init(void)
     env.sd_on = con_sd_on;
     env.tdump = con_tdump;
     env.run_hist = con_run_hist;
+    env.xset = con_xset;
     dpv_console_init(&g_con, &env);
     memset((void *)DPV_CON_Y_ADDR, 0, DPV_FRAME_Y_BYTES);
     s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);

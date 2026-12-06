@@ -40,6 +40,10 @@
  *   cam aec <lines>          one change: AEC maximum exposure, 60 and 50 Hz, in lines (4..vts-4; written x16)
  *   cam night <0|1>          one change: AEC night mode (0x3A00 bit 2, frame extension)
  *   cam restore              the values the board booted with
+ *   x                        experiment switches, state line "x trk=<0|1> trk_ms=<ms> redet=<periodic>/<conf>/<size>/<pos>/
+ *                            <drift>/<lost> tf=<tracked frames> dr=<detector runs> ..." (build-dependent keys after these)
+ *   x <key> <int>            set one: trk 0|1 (tracker-only front end, F1: no detector while the mesh tracks), trk_ms <ms>
+ *                            (its periodic detector check, 0 = none); nothing is kept: a reset boots the build's defaults
  *                            Every change reads the registers back and prints the state line; a readback that differs
  *                            restores the boot values at once. Nothing is kept: a reset boots the good configuration.
  */
@@ -80,6 +84,9 @@ typedef struct {
     void (*sd_on)(void *ctx, int on);   /* stage CRCs (NULL: "fdbg unavailable") */
     void (*tdump)(void *ctx);           /* fdump: the last landmark input and raw outputs (NULL: "fdump unavailable") */
     void (*run_hist)(void *ctx, int on); /* frun: 1 at the start (histograms cleared and on), 0 at the end (printed); NULL: none */
+    /* run-time experiment switches (x): key NULL = state line only; returns 0 when the key and value were taken. The state
+     * line ("x trk=<0|1> trk_ms=<ms> ...") is written to out either way. NULL: "x unavailable" */
+    int (*xset)(void *ctx, const char *key, int32_t val, char *out, int cap);
 } dpv_console_env_t;
 
 typedef struct {
