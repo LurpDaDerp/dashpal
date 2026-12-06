@@ -12,7 +12,7 @@ float FaceLandmarker on the dataset image), errors in true eye widths, median / 
   (x_lab); the shipped 256 model's own device-path points (s_dev, the number to beat); float, int8 and i8h16 (host LiteRT);
   open / closed agreement with the labels (EAR = (|p385-p380| + |p387-p373|) / (2 |p263-p362|) < 0.2, the engine's prior band).
 
-    flock <gpu.lock> .venv-models/bin/python -B tools/models/eye/train_eye.py --name E64m --epochs 60 --out build_models/eye/train
+    XLA_FLAGS=--xla_gpu_cuda_data_dir=<dir with nvvm/libdevice/libdevice.10.bc> flock <gpu.lock> .venv-models/bin/python -B tools/models/eye/train_eye.py --name E64m --epochs 60 --out build_models/eye/train
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ GROUPS = {"iris_centre": [16], "iris_edge": [17, 18, 19, 20], "upper_lid": list(
 EAR_CLOSED = 0.2
 
 
-def model(name: str, bn: bool = True):
+def model(name: str, bn: bool = True, batch: int | None = None):
     import tensorflow as tf
     K = tf.keras.layers
     px, ch, nb = S.CANDS[name]
@@ -53,7 +53,7 @@ def model(name: str, bn: bool = True):
         x = K.DepthwiseConv2D(3, s, "same", use_bias=not bn)(x)
         return K.BatchNormalization()(x) if bn else x
 
-    x_in = K.Input((px, px, 1), name="eye")
+    x_in = K.Input((px, px, 1), batch_size=batch, name="eye")   # batch 1 for export: no dynamic-shape ops
     x = conv(x_in, ch[0], 3, 2, True)
     for st, (c, n) in enumerate(zip(ch, nb)):
         if st > 0:
@@ -116,6 +116,7 @@ def main() -> int:
     ap.add_argument("--train", default=str(WT / "build_models/eye/data/train.npz"))
     ap.add_argument("--val", default=str(WT / "build_models/eye/data/val.npz"))
     ap.add_argument("--out", default=str(WT / "build_models/eye/train"))
+    ap.add_argument("--export-only", action="store_true", help="reload <out>/<name>/model.weights.h5 (or model.keras), skip training")
     a = ap.parse_args()
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
     import tensorflow as tf
@@ -155,11 +156,22 @@ def main() -> int:
         opt.apply_gradients(zip(tape.gradient(loss, m.trainable_variables), m.trainable_variables))
         return loss
 
+    @tf.function(jit_compile=False)   # Keras predict() jit-compiles on the GPU, and this PC's ptxas (CUDA 12.0) fails there
+    def fwd(xb):
+        return m(xb, training=False)
+
     def predict(xs):
-        return m.predict(xs[..., None].astype(np.float32) / 255.0, batch_size=512, verbose=0)
+        xs = xs[..., None].astype(np.float32) / 255.0
+        return np.concatenate([fwd(xs[i:i + 512]).numpy() for i in range(0, len(xs), 512)])
 
     log = []
     t0 = time.time()
+    if a.export_only:
+        wf = out / "model.weights.h5"
+        m.load_weights(wf if wf.exists() else out / "model.keras")
+        a.epochs = 0
+        lf = out / "train_log.json"
+        log = json.loads(lf.read_text()) if lf.exists() else []
     for ep in range(a.epochs):
         ls = [float(step(xb, tb, wb)) for xb, tb, wb in ds]
         if ep % 5 == 4 or ep == a.epochs - 1:
@@ -168,11 +180,16 @@ def main() -> int:
                  "val_dev_all_median": round(float(np.median(e)), 4), "t_s": round(time.time() - t0)}
             log.append(r)
             print(r, flush=True)
-    m.save(out / "model.keras")
+    if not a.export_only:
+        m.save(out / "model.keras")
+        m.save_weights(out / "model.weights.h5")
+        C.write_json(out / "train_log.json", log)
 
     # export: float TFLite (BN folded), int8 and i8h16 with tools/models/quant.py, calibrated on 256 training crops
     fp = out / f"{a.name}_f32.tflite"
-    fp.write_bytes(tf.lite.TFLiteConverter.from_keras_model(m).convert())
+    m1 = model(a.name, batch=1)
+    m1.set_weights(m.get_weights())
+    fp.write_bytes(tf.lite.TFLiteConverter.from_keras_model(m1).convert())
     rng = np.random.default_rng(5)
     cal = x[rng.choice(len(x), 256, replace=False)][..., None].astype(np.float32) / 255.0
     st = Q.calibrate(fp, cal, sample=1024)
@@ -181,7 +198,7 @@ def main() -> int:
     Q.quantize(fp, q8, st, mode="minmax", int16_ops=set(), head_ops=set())
     Q.quantize(fp, q16, st, mode="minmax", int16_ops=set(), head_ops=heads)
 
-    rep = {"name": a.name, "train_rows": int(len(x)), "train_subjects": int(len(np.unique(z["sub"]))), "epochs": a.epochs, "log": log,
+    rep = {"name": a.name, "train_rows": int(len(x)), "train_subjects": int(len(np.unique(z["sub"]))), "epochs": (log[-1]["epoch"] if log else a.epochs), "log": log,
            "macs": S.macs(fp), "params": S.params(fp), "val_n_eyes": int(len(v["t_lab"])),
            "val_iod_median_per_set": {s: round(float(np.median(v["iod"][sets == s])), 1) for s in np.unique(sets)}}
     rep["shipped256_device"] = summarise(errors(v["s_dev"].reshape(len(v["s_dev"]), -1), v["t_lab"]), sets)
