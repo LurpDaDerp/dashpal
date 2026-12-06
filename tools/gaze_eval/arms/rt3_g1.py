@@ -47,13 +47,28 @@ DEVSETS = ("lbw", "mpiifacegaze", "sjtugaze", "columbia")
 SEED = 20261205
 
 
-def load():
+EYENET = D.WT / "build_models/gaze/rt3/feats_eyenet.npz"
+
+
+def load(eyes="mesh"):
+    """eyes = 'mesh' (the 256 mesh's eye points) or 'eyenet' (device rows' eye, lid and iris features from rt3_eyenet.py: E64m
+    a16w8 points; head fit unchanged). Float rows keep the float landmarks either way. Rows the eye net could not run are dropped
+    from both lines (same rows)."""
     z = np.load(FEATS, allow_pickle=False)
     blk = {}
     for k in z.files:
         if "__" in k:
             kind, key = k.split("__", 1)
             blk.setdefault(kind, {})[key] = z[k]
+    if EYENET.exists():
+        en = np.load(EYENET, allow_pickle=False)
+        dv = blk["device"]
+        assert (en["row_index"] == dv["row_index"]).all() and (en["subject"] == dv["subject"]).all()
+        bad = ~(en["ok"] & np.isfinite(en["device__eng_fit"]).all((1, 2)))
+        for key in ("eng_fit", "raw_fit", "vis_fit"):
+            if eyes == "eyenet":
+                dv[key] = en[f"device__{key}"].copy()
+            dv[key][bad] = np.nan
     return blk
 
 
@@ -252,7 +267,22 @@ def blk(pred, lab, sub, m):
     yl, _ = G.yaw_pitch_deg(lab[m])
     return dict(subject_mean=S.error_block(G.ang_err(pred[m], lab[m]), sub[m])["subject_mean"], frames=int(m.sum()),
                 subjects=int(len(np.unique(sub[m]))), pitch_gain=pg["pitch_gain"], pitch_r=pg["pitch_r"],
-                yaw_gain=float(np.polyfit(yl, yp, 1)[0]))
+                yaw_gain=float(np.polyfit(yl, yp, 1)[0]), no_label_baseline=nolabel(pred[m], lab[m], sub[m]))
+
+
+def nolabel(pred, lab, sub):
+    """The device's no-label baseline (as sealed_c.py / held_out.decompose): per-driver median of yaw and pitch removed from the
+    prediction and from the label; error of the relative gaze (subject mean) and the pitch gain / r of the relative pitch.
+    Predicts alert behaviour (alerts use relative gaze); never the headline."""
+    yp, pp = G.yaw_pitch_deg(pred)
+    yl, pl = G.yaw_pitch_deg(lab)
+    for u in np.unique(sub):
+        k = sub == u
+        yp[k] -= np.median(yp[k]); pp[k] -= np.median(pp[k])
+        yl[k] -= np.median(yl[k]); pl[k] -= np.median(pl[k])
+    e = G.ang_err(G.vec_from_yaw_pitch(yp, pp), G.vec_from_yaw_pitch(yl, pl))
+    return dict(subject_mean=S.error_block(e, sub)["subject_mean"], pitch_gain=float(np.polyfit(pl, pp, 1)[0]),
+                pitch_r=float(np.corrcoef(pl, pp)[0, 1]))
 
 
 def report(preds, t, common):
@@ -273,6 +303,12 @@ def report(preds, t, common):
             kd = 0 if s in FLOAT_ONLY else 1
             r["lodo"][s] = blk(P["lodo"], lab, sub, common & (sets == s) & (kind == kd))
         r["lbw_held_out"] = blk(P["lbw_held_out"], lab, sub, common & (sets == "lbw") & (kind == 1))
+        # device rows of subjects the F4a eye net never trained on (protocol validation subjects): the fair eye-net comparison
+        un = t["eyenet_unseen"]
+        r["cv_eyenet_unseen"] = {s: blk(P["cv"], lab, sub, common & un & (sets == s) & (kind == 1)) for s in DEVSETS}
+        r["loco_eyenet_unseen_pooled"] = blk(P["loco"], lab, sub, common & un & (sets == "sjtugaze") & (kind == 1))
+        r["lodo_eyenet_unseen"] = {s: blk(P["lodo"], lab, sub, common & un & (sets == s) & (kind == 1)) for s in ("mpiifacegaze", "sjtugaze")}
+        r["lbw_held_out_eyenet_unseen"] = blk(P["lbw_held_out"], lab, sub, common & un & (sets == "lbw") & (kind == 1))
         r["loco_aggregate"] = float(np.mean([x["subject_mean"] for x in r["loco"].values() if x]))
         r["lodo_aggregate"] = float(np.mean([x["subject_mean"] for x in r["lodo"].values() if x]))
         out[arm] = r
@@ -280,14 +316,25 @@ def report(preds, t, common):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--eyes", choices=("mesh", "eyenet"), default="mesh")
+    a_ = ap.parse_args()
+    global OUT, PREDS
+    if a_.eyes == "eyenet":
+        OUT = OUT.with_name("g1_table_eyenet.json")
+        PREDS = PREDS.with_name("preds_g1_eyenet.npz")
     torch.set_num_threads(6)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    blk_ = load()
+    blk_ = load(a_.eyes)
     t = table(blk_)
     p = load_protocol()
     for s in np.unique(t["set"]):
         assert not set(t["subject"][t["set"] == s].tolist()) & set(p["sets"][s]["subjects"]["sealed"]), f"{s}: sealed row"
     n = len(t["label"])
+    t["eyenet_unseen"] = np.zeros(n, bool)
+    for s_ in DEVSETS:
+        t["eyenet_unseen"] |= (t["set"] == s_) & np.isin(t["subject"].astype(str), p["sets"][s_]["subjects"]["validation"])
     Xe = {tag: t[f"eng_{tag}"].reshape(n, -1).astype(np.float64) for tag in ("fit", "mat")}
     Xr = t["raw_fit"].reshape(n, -1).astype(np.float64)
     Y = {tag: targets(t, tag) for tag in ("fit", "mat")}
@@ -295,7 +342,7 @@ def main():
     ok["fit"] &= np.isfinite(Xr).all(1) & np.isfinite(t["vis_fit"]).all(1)
     fl = folds(t)
     fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
-    arms = ("ridge_eng", "ridge_eng_mat", "eyeball", "mlp", "pereye")
+    arms = ("ridge_eng", "ridge_eng_mat", "eyeball", "mlp", "pereye") if a_.eyes == "mesh" else ("ridge_eng", "eyeball", "mlp", "pereye")
     preds = {a: {k: np.full((n, 3), np.nan) for k in ("cv", "loco", "lodo", "lbw_held_out")} for a in arms}
     epred = {a: np.full((n, 3), np.nan) for a in arms}           # head-frame e of the CV folds (head / eye split)
     info = dict(lambdas={}, eyeball_params={}, params={})
@@ -312,7 +359,7 @@ def main():
     for fname, (tr, te) in fl.items():
         kd = "cv" if fname.startswith("cv") else "lbw_held_out" if fname == "lodo_lbw" else fname.split("_")[0]
         w = weights(t, tr & ok["fit"])
-        for arm, tag in (("ridge_eng", "fit"), ("ridge_eng_mat", "mat")):
+        for arm, tag in (("ridge_eng", "fit"), ("ridge_eng_mat", "mat"))[:2 if a_.eyes == "mesh" else 1]:
             wm = weights(t, tr & ok[tag])
             mdl = ridge(Xe[tag], Y[tag], wm, t, tr, ok[tag])
             idx = np.flatnonzero(te & ok[tag])
@@ -364,6 +411,7 @@ def main():
     common = np.ones(n, bool)
     for a, P in preds.items():
         common &= np.isfinite(P["cv"]).all(1)
+    common &= ok["mat"] & ok["fit"]                   # same rows for the mesh and eye-net runs
     res = dict(what=__doc__.split("\n")[0], doc=__doc__, labels=dict(device="host device-path", float="host float"),
                rows=dict(device=nd, float=int(n - nd), common=int(common.sum()), v9_unmatched=missing),
                info=info, table=report(preds, t, common))
@@ -386,6 +434,28 @@ def main():
                                eye_in_head_err_mean=float(np.mean(angerr(e, e_true))),
                                eye_in_head_pitch_bias=float(np.mean(G.yaw_pitch_deg(e)[1] - G.yaw_pitch_deg(e_true)[1])),
                                check_g=float(np.nanmax(angerr(e_cam_pred, preds[arm]["cv"][sj]))))
+    # the same split after removing each subject's head-truth offset: truth re-zeroed per subject to the fit's mean (a constant
+    # rotation per subject, from head poses only: mean of R_fit R_truth^T projected to SO(3)); shows whether the eye-in-head bias
+    # is the head-zero convention
+    sub_sj = t["subject"][sj].astype(str)
+    Rt2 = Rt.copy()
+    for u in np.unique(sub_sj):
+        k = sub_sj == u
+        M_ = np.einsum("nij,nkj->ik", Rcam_fit[k], Rt[k]) / k.sum()
+        U_, _, Vt_ = np.linalg.svd(M_)
+        Dl = U_ @ np.diag([1, 1, np.linalg.det(U_ @ Vt_)]) @ Vt_
+        Rt2[k] = Dl @ Rt[k]
+    hs["head_fit_vs_truth_offset_removed"] = H.stats(Rcam_fit, Rt2, t["subject"][sj])
+    hs["arms_head_offset_removed"] = {}
+    for arm in ("ridge_eng", "eyeball", "mlp", "pereye"):
+        e = epred[arm][sj]
+        e_true = np.einsum("nji,nj->ni", Rt2, lab)
+        gsw = np.einsum("nij,nj->ni", Rt2, e)
+        hs["arms_head_offset_removed"][arm] = dict(
+            true_head_swapped=blk(gsw, lab, t["subject"][sj], np.ones(len(lab), bool)),
+            eye_in_head_err_mean=float(np.mean(angerr(e, e_true))),
+            eye_in_head_pitch_bias=float(np.mean(G.yaw_pitch_deg(e)[1] - G.yaw_pitch_deg(e_true)[1])),
+            eye_in_head_yaw_bias=float(np.mean(G.yaw_pitch_deg(e)[0] - G.yaw_pitch_deg(e_true)[0])))
     res["head_eye_split_sjtugaze"] = hs
     # stage-bias check (PROTOCOL 6), device rows of the CV folds
     stage = {}

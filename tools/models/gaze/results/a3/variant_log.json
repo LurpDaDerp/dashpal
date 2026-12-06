@@ -92,5 +92,79 @@
     "what": "shared per-eye MLP 73 -> 32 -> 32 -> 3 (3,523 parameters), vis^2 fusion"
    }
   }
+ },
+ "rt3_single_stream_G1_eyenet": {
+  "label": "host device-path (device rows) / host float (float-only sets); same 97,179 rows and folds as G1",
+  "what": "G1 single-stream models with the F4a eye net's points (E64m a16w8, crops placed by the shipped 256 device-path landmarks) in place of the mesh's eye/lid/iris points on device rows; head from the mesh fit (relief 0.9); float rows unchanged. Code tools/gaze_eval/arms/rt3_eyenet.py, rt3_g1.py --eyes eyenet",
+  "caveat": "35,834 of 43,311 device rows are subjects the eye net trained on; eyenet_unseen = protocol validation subjects only",
+  "variants": {
+   "G1e_ridge_eng": {
+    "cv": {
+     "lbw": 6.88,
+     "mpiifacegaze": 6.98,
+     "sjtugaze": 9.07,
+     "columbia": 8.8,
+     "mobilepog": 8.51,
+     "gaze4hri": 10.42,
+     "rgbdgaze": 6.99
+    },
+    "loco": 10.53,
+    "loco_pooled_pitch_gain": 0.68,
+    "lodo": 10.12,
+    "lbw_held_out": 7.64,
+    "eyenet_unseen_cv": {
+     "lbw": 8.77,
+     "mpiifacegaze": 7.03,
+     "sjtugaze": 11.03,
+     "columbia": 11.53
+    },
+    "eyenet_unseen_loco": 12.31
+   },
+   "G1e_mlp": {
+    "cv": {
+     "lbw": 6.82,
+     "mpiifacegaze": 7.23,
+     "sjtugaze": 7.32,
+     "columbia": 6.99,
+     "mobilepog": 7.27,
+     "gaze4hri": 8.29,
+     "rgbdgaze": 5.51
+    },
+    "loco": 10.48,
+    "loco_pooled_pitch_gain": 0.59,
+    "lodo": 10.97,
+    "lbw_held_out": 7.96,
+    "eyenet_unseen_cv": {
+     "lbw": 9.39,
+     "mpiifacegaze": 6.97,
+     "sjtugaze": 7.27,
+     "columbia": 10.91
+    },
+    "eyenet_unseen_loco": 12.74
+   },
+   "G1e_pereye": {
+    "cv": {
+     "lbw": 6.56,
+     "mpiifacegaze": 6.73,
+     "sjtugaze": 7.06,
+     "columbia": 7.0,
+     "mobilepog": 7.19,
+     "gaze4hri": 8.02,
+     "rgbdgaze": 5.26
+    },
+    "loco": 10.58,
+    "loco_pooled_pitch_gain": 0.69,
+    "lodo": 10.59,
+    "lbw_held_out": 7.82,
+    "eyenet_unseen_cv": {
+     "lbw": 8.29,
+     "mpiifacegaze": 6.02,
+     "sjtugaze": 7.22,
+     "columbia": 11.54
+    },
+    "eyenet_unseen_loco": 10.9
+   }
+  },
+  "status": "pereye best: beats V9 on CV LBW/SJTU/Columbia, LODO, LOCO pitch gain; LOCO error 10.58 vs V9 10.40; LBW held out 7.82 vs shipped 6.89 fails the 0.5 deg LBW rule"
  }
 }
