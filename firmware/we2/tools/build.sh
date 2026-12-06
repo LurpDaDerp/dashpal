@@ -37,6 +37,9 @@
 #                    the board-vs-twin check of the C stages (crop, decode, measure, gaze features); tag _fp.
 #   DPV_F4=1         the F4 two-stage landmark stage beside configuration C (app/dashpal_vision/dpv_f4.h, console 'x lm 192|256',
 #                    boots as C); implies DPV_CONSOLE=1; checks dpv_f4_parts.h against the part files (tools/we2/f4_plan.py).
+#   DPV_F4_BOOT=1    production F4: boots in the F4 stage (192, frame released early; C if a part fails its hash, copy or load),
+#                    no console unless DPV_CONSOLE=1; tag _f4b. Sensor and pipeline defaults through DPV_EXTRA_COPT
+#                    (e.g. -DDPV_SENSOR_VTS=1312 -DDPV_TRACK_ONLY=1 -DDPV_GAZE_CHEAD=1 -DDPV_GAZE_HEAD_BOOT=1 -DDPV_GAZE_RATE_BOOT=1).
 #   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
 #   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
@@ -90,7 +93,11 @@ if [ "${DPV_AIM_LEAN:-0}" = 1 ] && [ "${DPV_FAST_FRAME:-0}" != 1 ]; then
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_AIM_LEAN=1"
   OPT_TAG="${OPT_TAG}_al"
 fi
-if [ "${DPV_F4:-0}" = 1 ]; then
+if [ "${DPV_F4_BOOT:-0}" = 1 ]; then
+  DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_F4=1 -DDPV_F4_BOOT=1"
+  OPT_TAG="${OPT_TAG}_f4b"
+  "$ROOT/.venv/bin/python" -B "$ROOT/tools/we2/f4_plan.py" --check || exit 1
+elif [ "${DPV_F4:-0}" = 1 ]; then
   DPV_CONSOLE=1   # F4 switches at run time through the console
   DPV_EXTRA_COPT="${DPV_EXTRA_COPT:-} -DDPV_F4=1"
   OPT_TAG="${OPT_TAG}_f4"

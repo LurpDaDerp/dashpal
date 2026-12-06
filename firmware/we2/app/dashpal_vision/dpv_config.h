@@ -104,8 +104,9 @@
 #if DPV_FRAME_Y_MAIN && !DPV_FRAME_SPLIT
 #error "DPV_FRAME_Y_MAIN is a placement of the split frame: build it with DPV_FRAME_SPLIT=1"
 #endif
-/* DPV_F4 (run-through 3 track F4, needs DPV_CONSOLE): the two-stage landmark stage (dpv_f4.h) beside configuration C,
- * switched at run time with the console's 'x lm 192|256' (boot: 256 = C unchanged). The camera frame stays where C has it
+/* DPV_F4 (run-through 3 track F4): the two-stage landmark stage (dpv_f4.h) beside configuration C, switched at run time
+ * with the console's 'x lm 192|256' (boot: 256 = C unchanged), or with DPV_F4_BOOT=1 (no console needed) booted in 192 mode,
+ * falling back to C when a part fails its hash, copy or load. The camera frame stays where C has it
  * (Y, U, V back to back at the top of the arena, the same address and DMA layout). In 192 mode R192's parts a, b, h, the
  * eye network, the detector and the gaze graphs use only the arena below DPV_F4_ARENA_LIMIT, so the frame lies outside
  * every model that runs after the crop: it is released before the landmark Invoke ('x fs 1', the default in 192 mode) and
@@ -119,14 +120,22 @@
 #ifndef DPV_F4
 #define DPV_F4 0
 #endif
-#if DPV_F4 && (!DPV_CONSOLE || DPV_FRAME_SPLIT || DPV_LMK_VARIANT_QAT8)
-#error "DPV_F4 needs DPV_CONSOLE=1, the a16w8 build and the frame in the arena (no DPV_FRAME_SPLIT)"
+#ifndef DPV_F4_BOOT
+#define DPV_F4_BOOT 0   /* 1: boot in the F4 stage (192, frame released before the landmark Invoke); C if the parts fail */
+#endif
+#if DPV_F4 && (DPV_FRAME_SPLIT || DPV_LMK_VARIANT_QAT8)
+#error "DPV_F4 needs the a16w8 build and the frame in the arena (no DPV_FRAME_SPLIT)"
+#endif
+#if DPV_F4_BOOT && !DPV_F4
+#error "DPV_F4_BOOT needs DPV_F4"
 #endif
 #if DPV_F4
 #define DPV_F4_ARENA_LIMIT (904u * 1024u)        /* R192 part a: Vela arena 885280 B, plus margin */
 #define DPV_F4_EYE_COPY_BYTES (112u * 1024u)     /* E64m a16w8 Vela file (WE2_Sram_Only): 106384 B */
 #define DPV_F4_B_MAX 0x4D400u                    /* R192 part b Vela file (WE2_Sram_Only): 315936 B */
 #define DPV_F4_PERSIST_BYTES (4u * 1024u)        /* per part / eye network (the landmark model measures 1039 B) */
+#endif
+#if DPV_F4 && DPV_CONSOLE
 #define DPV_CON_HALF 1
 #define DPV_CON_Y_ADDR (0x36000000u + DPV_F4_B_MAX)   /* 0x3604D400 */
 #define DPV_CON_Y_BYTES (320u * 240u)                 /* ends at 0x36060000, the end of SRAM2 */
@@ -209,7 +218,11 @@
      DPV_ALIGN32(DPV_RX_RING_BYTES) + 64u + DPV_F4_SRAM_BYTES)
 #if DPV_F4
 /* four more persistent arenas (parts a, b, h, eye network) and the console ring */
+#if DPV_CONSOLE
 #define DPV_F4_SRAM_BYTES (4u * DPV_ALIGN32(DPV_F4_PERSIST_BYTES) + DPV_ALIGN32(DPV_CON_RING_BYTES))
+#else
+#define DPV_F4_SRAM_BYTES (4u * DPV_ALIGN32(DPV_F4_PERSIST_BYTES))
+#endif
 #define DPV_F4_FRAME_OFF (DPV_ARENA_BYTES - DPV_ALIGN32(DPV_FRAME_BYTES))   /* the camera frame, as C */
 #define DPV_F4_EYE_COPY_OFF (DPV_F4_FRAME_OFF - DPV_F4_EYE_COPY_BYTES)
 #define DPV_F4_BAND_OFF DPV_F4_ARENA_LIMIT
@@ -309,6 +322,17 @@
 #else
 #define DPV_GAZE_FULL_RATE_US 66667u   /* gaze model on every frame while the predicted frame time allows 15 fps (gaze_runner.h) */
 #endif
+#endif
+#ifndef DPV_SENSOR_VTS
+#define DPV_SENSOR_VTS 0     /* lines; 0 = the boot table's (1968). 984..1968: VTS (0x380E) and AEC maximum exposure (0x3A02 and
+                              * 0x3A14, 60 / 50 Hz) DPV_SENSOR_AEC lines written after camera start, as the console's 'cam vts' and
+                              * 'cam aec' (units of 1/16 line in the registers); the night-mode bit is not touched */
+#endif
+#ifndef DPV_SENSOR_AEC
+#define DPV_SENSOR_AEC (DPV_SENSOR_VTS - 4)
+#endif
+#if DPV_SENSOR_VTS && (DPV_SENSOR_VTS < 984 || DPV_SENSOR_VTS > 1968 || DPV_SENSOR_AEC < 4 || DPV_SENSOR_AEC + 4 > DPV_SENSOR_VTS)
+#error "DPV_SENSOR_VTS 984..1968, DPV_SENSOR_AEC 4..VTS-4"
 #endif
 #ifndef DPV_SENSOR_32FPS
 #define DPV_SENSOR_32FPS 0   /* 1: VTS 0x03D8 (31.2 ms frames), AEC maximum exposure VTS - 4 lines, night-mode extension off */

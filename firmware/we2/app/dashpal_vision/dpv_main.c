@@ -46,11 +46,11 @@
 #include "xprintf.h"
 #if DPV_CONSOLE
 #include "dpv_console.h"
+#include "hx_drv_spi.h"
+#endif
 #if DPV_F4
 #include "dpv_f4.h"
 #include "dpv_f4_parts.h"
-#endif
-#include "hx_drv_spi.h"
 #endif
 
 /* ------------------------------------------------------------------------------------------------ SRAM
@@ -355,6 +355,109 @@ static void plat_console(void *ctx, const char *s)
     (void)ctx;
     xprintf("%s\r\n", s);
 }
+
+#if DPV_F4
+/* ---- F4 two-stage landmark stage (dpv_f4.h, dpv_config.h DPV_F4): boot check and load, and the run-time switch ---- */
+static dpv_chain_t g_chain;
+static dpv_eye_t g_eye;
+static uint8_t s_f4_ok;      /* parts hashed, copied, loaded and within the arena limit */
+static uint8_t s_f4_on;      /* 192 mode */
+static uint8_t s_f4_hash_ok[DPV_F4_NPARTS];
+
+static int f4_copy(int part, uint8_t *dst)
+{
+    const dpv_f4_part_t *pt = &DPV_F4_PARTS[part];
+    const void *src = (const void *)(DPV_XIP_BASE + pt->flash_off);
+    memcpy(dst, src, pt->bytes);
+    hx_CleanDCache_by_Addr((volatile void *)dst, (int32_t)pt->bytes);   /* the NPU reads SRAM, not the CPU cache */
+    hx_InvalidateDCache_by_Addr((volatile void *)dst, (int32_t)pt->bytes);   /* the check below reads SRAM */
+    return memcmp(dst, src, pt->bytes) == 0 ? 0 : -1;
+}
+
+static void f4_boot(void)
+{
+    static const int slot[DPV_F4_NPARTS] = {DPV_MODEL_F4_A, DPV_MODEL_F4_B, DPV_MODEL_F4_H, DPV_MODEL_F4_EYE};
+    uint8_t *const eye_copy = s_arena + DPV_F4_EYE_COPY_OFF;
+    uint32_t addr[DPV_F4_NPARTS];
+    int k, ok = 1;
+    s_f4_ok = 0;
+    for (k = 0; k < DPV_F4_NPARTS; ++k) {   /* hash before TFLM sees a part (as the shipped models) */
+        uint8_t h[32];
+        dpv_sha256((const void *)(DPV_XIP_BASE + DPV_F4_PARTS[k].flash_off), DPV_F4_PARTS[k].bytes, h);
+        hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+        s_f4_hash_ok[k] = memcmp(h, DPV_F4_PARTS[k].sha256, 32) == 0;
+        ok &= s_f4_hash_ok[k];
+        addr[k] = DPV_XIP_BASE + DPV_F4_PARTS[k].flash_off;
+    }
+    if (ok && (DPV_F4_PARTS[DPV_F4P_B].bytes > DPV_F4_B_MAX || DPV_F4_PARTS[DPV_F4P_EYE].bytes > DPV_F4_EYE_COPY_BYTES)) ok = 0;
+    if (ok && f4_copy(DPV_F4P_B, (uint8_t *)0x36000000u) != 0) ok = 0;   /* part b: SRAM2, once */
+    if (ok && f4_copy(DPV_F4P_EYE, eye_copy) != 0) ok = 0;               /* E64m: again on every switch to 192 */
+    addr[DPV_F4P_B] = 0x36000000u;
+    addr[DPV_F4P_EYE] = (uint32_t)(uintptr_t)eye_copy;
+    if (ok) {
+        dpv_tflm_set_arena(s_arena, DPV_F4_ARENA_LIMIT);   /* every 192-mode model below the band, the copy and the frame */
+        for (k = 0; k < DPV_F4_NPARTS && ok; ++k) {
+            const int rc = dpv_tflm_load(slot[k], addr[k], s_pers_f4[k], DPV_F4_PERSIST_BYTES, &g_net[slot[k]]);
+            const uint32_t used = dpv_tflm_arena_used(slot[k]);
+            xprintf("f4 part=%s off=0x%06lx bytes=%lu at=0x%08lx load=%d arena_used=%lu\r\n", DPV_F4_PARTS[k].name,
+                    (unsigned long)DPV_F4_PARTS[k].flash_off, (unsigned long)DPV_F4_PARTS[k].bytes, (unsigned long)addr[k], rc,
+                    (unsigned long)used);
+            if (rc != DPV_TFLM_OK || used > DPV_F4_ARENA_LIMIT) ok = 0;
+        }
+        dpv_tflm_set_arena(s_arena, DPV_ARENA_BYTES);
+    }
+    if (ok && dpv_chain_init(&g_chain, &g_net[DPV_MODEL_F4_A], &g_net[DPV_MODEL_F4_B], &g_net[DPV_MODEL_F4_H]) != 0) ok = 0;
+    if (ok && (dpv_tflm_arena_used(DPV_MODEL_DET) > DPV_F4_ARENA_LIMIT || dpv_tflm_arena_used(DPV_MODEL_GAZE_A) > DPV_F4_ARENA_LIMIT ||
+               dpv_tflm_arena_used(DPV_MODEL_GAZE_B) > DPV_F4_ARENA_LIMIT))
+        ok = 0;
+    g_chain.now_us = pipe_now_us;
+    memset(&g_eye, 0, sizeof(g_eye));
+    g_eye.net = &g_net[DPV_MODEL_F4_EYE];
+    g_eye.buf = s_arena + DPV_F4_BAND_OFF;
+    g_eye.cap = DPV_F4_BAND_BYTES;
+    g_eye.now_us = pipe_now_us;
+    s_f4_ok = (uint8_t)ok;
+    xprintf("f4 ready=%d hash=%d%d%d%d limit=%lu band=0x%08lx/%lu eye_copy=0x%08lx frame=0x%08lx sram2_b=0x36000000 "
+#if DPV_CONSOLE
+            "con_y=0x%08lx (console 'x lm 192|256')"
+#endif
+            "\r\n",
+            ok, s_f4_hash_ok[0], s_f4_hash_ok[1], s_f4_hash_ok[2], s_f4_hash_ok[3], (unsigned long)DPV_F4_ARENA_LIMIT,
+            (unsigned long)(uintptr_t)g_eye.buf, (unsigned long)g_eye.cap, (unsigned long)(uintptr_t)eye_copy,
+            (unsigned long)(uintptr_t)g_frame
+#if DPV_CONSOLE
+            , (unsigned long)DPV_CON_Y_ADDR
+#endif
+            );
+}
+
+/* Between frames: 192 = the F4 stage (frame released before the landmark Invoke), 256 = configuration C. */
+static int f4_set(int on)
+{
+    if (on && !s_f4_ok) return -1;
+    if (on && !s_f4_on && f4_copy(DPV_F4P_EYE, s_arena + DPV_F4_EYE_COPY_OFF) != 0) return -1;
+    s_f4_on = (uint8_t)on;
+    g_pipe.lmk = on ? &g_chain.net : &g_net[DPV_MODEL_LMK];
+    g_pipe.eye = on ? &g_eye : NULL;
+    g_pipe.lmk_stage = on ? NULL : g_pipe_stage;
+    g_pipe.release_before_lmk = (uint8_t)(on ? 1 : 0);
+    if (dpv_pipe_check_nets(&g_pipe) != 0) {   /* cannot happen for a part set that loaded; back to C */
+        s_f4_on = 0;
+        g_pipe.lmk = &g_net[DPV_MODEL_LMK];
+        g_pipe.eye = NULL;
+        g_pipe.lmk_stage = g_pipe_stage;
+        g_pipe.release_before_lmk = 0;
+        (void)dpv_pipe_check_nets(&g_pipe);
+        return -1;
+    }
+    mpg_track_reset(&g_pipe.tr);   /* a clean start: the next frame runs the detector */
+    g_pipe.have_wlast = 0;
+    memset(g_chain.t_sum, 0, sizeof(g_chain.t_sum));
+    memset(g_chain.t_max, 0, sizeof(g_chain.t_max));
+    g_chain.n = 0;
+    return 0;
+}
+#endif
 
 #if DPV_CONSOLE
 #if DPV_L0_PROBE
@@ -737,101 +840,6 @@ static void con_run_hist(void *ctx, int on)
 }
 
 /* x: run-time experiment switches (dpv_console.h). Nothing is stored; a reset boots the build's defaults. */
-#if DPV_F4
-/* ---- F4 two-stage landmark stage (dpv_f4.h, dpv_config.h DPV_F4): boot check and load, and the run-time switch ---- */
-static dpv_chain_t g_chain;
-static dpv_eye_t g_eye;
-static uint8_t s_f4_ok;      /* parts hashed, copied, loaded and within the arena limit */
-static uint8_t s_f4_on;      /* 192 mode */
-static uint8_t s_f4_hash_ok[DPV_F4_NPARTS];
-
-static int f4_copy(int part, uint8_t *dst)
-{
-    const dpv_f4_part_t *pt = &DPV_F4_PARTS[part];
-    const void *src = (const void *)(DPV_XIP_BASE + pt->flash_off);
-    memcpy(dst, src, pt->bytes);
-    hx_CleanDCache_by_Addr((volatile void *)dst, (int32_t)pt->bytes);   /* the NPU reads SRAM, not the CPU cache */
-    hx_InvalidateDCache_by_Addr((volatile void *)dst, (int32_t)pt->bytes);   /* the check below reads SRAM */
-    return memcmp(dst, src, pt->bytes) == 0 ? 0 : -1;
-}
-
-static void f4_boot(void)
-{
-    static const int slot[DPV_F4_NPARTS] = {DPV_MODEL_F4_A, DPV_MODEL_F4_B, DPV_MODEL_F4_H, DPV_MODEL_F4_EYE};
-    uint8_t *const eye_copy = s_arena + DPV_F4_EYE_COPY_OFF;
-    uint32_t addr[DPV_F4_NPARTS];
-    int k, ok = 1;
-    s_f4_ok = 0;
-    for (k = 0; k < DPV_F4_NPARTS; ++k) {   /* hash before TFLM sees a part (as the shipped models) */
-        uint8_t h[32];
-        dpv_sha256((const void *)(DPV_XIP_BASE + DPV_F4_PARTS[k].flash_off), DPV_F4_PARTS[k].bytes, h);
-        hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
-        s_f4_hash_ok[k] = memcmp(h, DPV_F4_PARTS[k].sha256, 32) == 0;
-        ok &= s_f4_hash_ok[k];
-        addr[k] = DPV_XIP_BASE + DPV_F4_PARTS[k].flash_off;
-    }
-    if (ok && (DPV_F4_PARTS[DPV_F4P_B].bytes > DPV_F4_B_MAX || DPV_F4_PARTS[DPV_F4P_EYE].bytes > DPV_F4_EYE_COPY_BYTES)) ok = 0;
-    if (ok && f4_copy(DPV_F4P_B, (uint8_t *)0x36000000u) != 0) ok = 0;   /* part b: SRAM2, once */
-    if (ok && f4_copy(DPV_F4P_EYE, eye_copy) != 0) ok = 0;               /* E64m: again on every switch to 192 */
-    addr[DPV_F4P_B] = 0x36000000u;
-    addr[DPV_F4P_EYE] = (uint32_t)(uintptr_t)eye_copy;
-    if (ok) {
-        dpv_tflm_set_arena(s_arena, DPV_F4_ARENA_LIMIT);   /* every 192-mode model below the band, the copy and the frame */
-        for (k = 0; k < DPV_F4_NPARTS && ok; ++k) {
-            const int rc = dpv_tflm_load(slot[k], addr[k], s_pers_f4[k], DPV_F4_PERSIST_BYTES, &g_net[slot[k]]);
-            const uint32_t used = dpv_tflm_arena_used(slot[k]);
-            xprintf("f4 part=%s off=0x%06lx bytes=%lu at=0x%08lx load=%d arena_used=%lu\r\n", DPV_F4_PARTS[k].name,
-                    (unsigned long)DPV_F4_PARTS[k].flash_off, (unsigned long)DPV_F4_PARTS[k].bytes, (unsigned long)addr[k], rc,
-                    (unsigned long)used);
-            if (rc != DPV_TFLM_OK || used > DPV_F4_ARENA_LIMIT) ok = 0;
-        }
-        dpv_tflm_set_arena(s_arena, DPV_ARENA_BYTES);
-    }
-    if (ok && dpv_chain_init(&g_chain, &g_net[DPV_MODEL_F4_A], &g_net[DPV_MODEL_F4_B], &g_net[DPV_MODEL_F4_H]) != 0) ok = 0;
-    if (ok && (dpv_tflm_arena_used(DPV_MODEL_DET) > DPV_F4_ARENA_LIMIT || dpv_tflm_arena_used(DPV_MODEL_GAZE_A) > DPV_F4_ARENA_LIMIT ||
-               dpv_tflm_arena_used(DPV_MODEL_GAZE_B) > DPV_F4_ARENA_LIMIT))
-        ok = 0;
-    g_chain.now_us = pipe_now_us;
-    memset(&g_eye, 0, sizeof(g_eye));
-    g_eye.net = &g_net[DPV_MODEL_F4_EYE];
-    g_eye.buf = s_arena + DPV_F4_BAND_OFF;
-    g_eye.cap = DPV_F4_BAND_BYTES;
-    g_eye.now_us = pipe_now_us;
-    s_f4_ok = (uint8_t)ok;
-    xprintf("f4 ready=%d hash=%d%d%d%d limit=%lu band=0x%08lx/%lu eye_copy=0x%08lx frame=0x%08lx sram2_b=0x36000000 "
-            "con_y=0x%08lx (console 'x lm 192|256')\r\n",
-            ok, s_f4_hash_ok[0], s_f4_hash_ok[1], s_f4_hash_ok[2], s_f4_hash_ok[3], (unsigned long)DPV_F4_ARENA_LIMIT,
-            (unsigned long)(uintptr_t)g_eye.buf, (unsigned long)g_eye.cap, (unsigned long)(uintptr_t)eye_copy,
-            (unsigned long)(uintptr_t)g_frame, (unsigned long)DPV_CON_Y_ADDR);
-}
-
-/* Between frames: 192 = the F4 stage (frame released before the landmark Invoke), 256 = configuration C. */
-static int f4_set(int on)
-{
-    if (on && !s_f4_ok) return -1;
-    if (on && !s_f4_on && f4_copy(DPV_F4P_EYE, s_arena + DPV_F4_EYE_COPY_OFF) != 0) return -1;
-    s_f4_on = (uint8_t)on;
-    g_pipe.lmk = on ? &g_chain.net : &g_net[DPV_MODEL_LMK];
-    g_pipe.eye = on ? &g_eye : NULL;
-    g_pipe.lmk_stage = on ? NULL : g_pipe_stage;
-    g_pipe.release_before_lmk = (uint8_t)(on ? 1 : 0);
-    if (dpv_pipe_check_nets(&g_pipe) != 0) {   /* cannot happen for a part set that loaded; back to C */
-        s_f4_on = 0;
-        g_pipe.lmk = &g_net[DPV_MODEL_LMK];
-        g_pipe.eye = NULL;
-        g_pipe.lmk_stage = g_pipe_stage;
-        g_pipe.release_before_lmk = 0;
-        (void)dpv_pipe_check_nets(&g_pipe);
-        return -1;
-    }
-    mpg_track_reset(&g_pipe.tr);   /* a clean start: the next frame runs the detector */
-    g_pipe.have_wlast = 0;
-    memset(g_chain.t_sum, 0, sizeof(g_chain.t_sum));
-    memset(g_chain.t_max, 0, sizeof(g_chain.t_max));
-    g_chain.n = 0;
-    return 0;
-}
-#endif
 
 #if DPV_F4
 #define F4_ON s_f4_on
@@ -1256,8 +1264,13 @@ int app_main(void)
     g_pipe.lmk_stage = g_pipe_stage;
     if (dpv_pipe_check_nets(&g_pipe) != 0) err |= DPV_ERR_MODEL;
 #if DPV_F4
-    f4_boot();   /* hash, copy and load the F4 parts; boots as C (x lm 256) either way */
+    f4_boot();   /* hash, copy and load the F4 parts */
     hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+#if DPV_F4_BOOT
+    /* boot in the F4 stage (192, frame released before the landmark Invoke); configuration C if a part failed its hash,
+     * copy or load (or did not fit the arena limit) */
+    xprintf("f4 boot lm=%d\r\n", f4_set(1) == 0 ? 192 : 256);
+#endif
 #endif
 
     memset(&plat, 0, sizeof(plat));
@@ -1286,6 +1299,23 @@ int app_main(void)
         dpv_core_set_err(&g_core, DPV_ERR_CAM_INIT);
         xprintf("camera init failed\r\n");
     }
+#if DPV_SENSOR_VTS && DPV_SENSOR_32FPS
+#error "DPV_SENSOR_VTS or DPV_SENSOR_32FPS, not both"
+#endif
+#if DPV_SENSOR_VTS
+    else {   /* frame length and AEC maximum exposure as the console's 'cam vts' / 'cam aec' (night bit untouched) */
+        static const uint16_t r16[3] = {0x380E, 0x3A02, 0x3A14};
+        static const uint16_t v16[3] = {DPV_SENSOR_VTS, DPV_SENSOR_AEC * 16u, DPV_SENSOR_AEC * 16u};
+        uint8_t hi = 0, lo = 0;
+        int i, ok = 1;
+        for (i = 0; i < 3; ++i) {
+            ok &= dpv_cam_reg_write(r16[i], (uint8_t)(v16[i] >> 8)) == 0 && dpv_cam_reg_write((uint16_t)(r16[i] + 1u), (uint8_t)v16[i]) == 0;
+            ok &= dpv_cam_reg_read(r16[i], &hi) == 0 && dpv_cam_reg_read((uint16_t)(r16[i] + 1u), &lo) == 0 &&
+                  (uint16_t)((hi << 8) | lo) == v16[i];
+        }
+        xprintf("sensor vts=%u aec=%u ok=%d\r\n", (unsigned)DPV_SENSOR_VTS, (unsigned)DPV_SENSOR_AEC, ok);
+    }
+#endif
 #if DPV_SENSOR_32FPS
     else {   /* track L item 5: 32 fps (VTS 0x3D8 = 984 lines, 31.2 ms measured), longest exposure that keeps it */
         static const uint16_t r16[3] = {0x3A02, 0x3A14, 0x380E};   /* AEC max exposure 60 Hz, 50 Hz (lines), VTS */
