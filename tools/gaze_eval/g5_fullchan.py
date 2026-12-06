@@ -45,6 +45,7 @@ OUT = P.WT / "tools/models/gaze/results/rt3/g5_fullchan.json"
 FIELDS = ("frame", "ran", "flags", "gaze", "ray", "head_R", "lid", "eye_px", "iod_px", "face_box", "lm_box", "eye_ok", "lm", "lm_mesh")
 BOUND = dict(C=13.62, R=13.62, G=8.0, F=8.0, FL=8.0, FC=8.0, FM=8.0, FME=8.0, FMV=8.0, FMVE1=8.0, FMC=8.0, FMEAN=8.0, FMEANE1=8.0)
 EAR_IDX = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))   # mpg_measure.c EAR_IDX (right, left)
+E1GAZE = [False]   # --e1: any variant with E1 gaze (unit V9 + unit bins_gate, device path)
 CLOSE_FC = [None, None]                # FC: full channel with drowsy.close_on / close_off from --close-on / --close-off (a test, not the config)
 VW, VH = 640.0, 480.0
 
@@ -296,7 +297,7 @@ def variant_stream(name, v):
         d["lid"][cov] = lm_
         both = np.isfinite(lm_).all(1)
         d["r_drowsy"][cov] = np.where(both, 0.5 * (lm_[:, 0] + lm_[:, 1]), np.nan)
-    if v in ("FMVE1", "FMEANE1"):         # gaze E1 = unit V9 + unit bins_gate (device path); bins_gate invalid -> V9 alone
+    if v in ("FMVE1", "FMEANE1") or E1GAZE[0]:  # gaze E1 = unit V9 + unit bins_gate (device path); bins_gate invalid -> V9 alone
         from tools.gaze_eval import g5_combo as CB
         with np.load(G5 / "gaze_bins_gate_ship_dp.npz", allow_pickle=False) as z:
             gb = z[name].astype(np.float64)
@@ -428,9 +429,14 @@ def replay(variants, workers, names=tuple(GE.STREAM_NAMES)):
             rv["classes"] = list(SUBSET)
         if HOLD[0]:
             rv["hold_s"], rv["hold_max"] = HOLD[0], HOLD_MAX[0]
-        if v in ("FC", "FMC"):
+        if v in ("FC", "FMC") or CLOSE_FC[0] is not None:
             cfg["drowsy"]["close_on"], cfg["drowsy"]["close_off"] = CLOSE_FC
             rv["close_on_off"] = list(CLOSE_FC)
+            if v not in ("FC", "FMC"):
+                vkey += f"@co{CLOSE_FC[0]:g}"
+        if E1GAZE[0]:
+            vkey += "@E1"
+            rv["gaze"] = "E1"
         closed_all = {}
         clips = []
         for name in names:
@@ -696,6 +702,7 @@ def main():
     ap.add_argument("--close-on", type=float, default=None)
     ap.add_argument("--close-off", type=float, default=None)
     ap.add_argument("--seq", choices=("f4", "c"), default="f4", help="build / variant C: which devseq run (c = today's production path)")
+    ap.add_argument("--e1", action="store_true", help="replay: E1 gaze for every variant")
     ap.add_argument("--right", type=float, default=0.0, help="replay: right yaw boundary (deg)")
     ap.add_argument("--classes", default="", help="replay: 100-Driver prefix + these classes only")
     ap.add_argument("--hold-max", choices=("1s", "short"), default="1s")
@@ -705,6 +712,7 @@ def main():
     HOLD_MAX[0] = a.hold_max
     SEQ[0] = a.seq
     RIGHT[0] = a.right
+    E1GAZE[0] = a.e1
     SUBSET[:] = [c for c in a.classes.split(",") if c]
     CLOSE_FC[:] = [a.close_on, a.close_off]
     os.environ.setdefault("OMP_NUM_THREADS", "1")

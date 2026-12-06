@@ -28,7 +28,9 @@ from tools.gaze_eval.g5_lbwloss import cfg_for
 G5 = GE.G5
 OUT = P.WT / "tools/models/gaze/results/rt3/g5_closure.json"
 LINES = {"R": ("R", 13.62, None), "FM": ("FM", 8.0, None), "FM50": ("FM", 8.0, (0.50, 0.40)), "route_i": ("F", 8.0, (0.36, 0.29)),
-         "FMEAN": ("FMEAN", 8.0, None), "C": ("C", 13.62, None)}
+         "FMEAN": ("FMEAN", 8.0, None), "C": ("C", 13.62, None), "FMEAN40": ("FMEAN", 8.0, (0.40, 0.32)),
+         "FMEAN36": ("FMEAN", 8.0, (0.36, 0.29))}
+RIGHT = [0.0]
 CLOSURE = ("MICROSLEEP", "SLEEP", "UNRESPONSIVE")
 HOLD = [0.0]
 _G = {}
@@ -61,6 +63,10 @@ def stream_events(name, line, workers, mode):
     from tools.gaze_eval import g5_ds_extra as DX
     v, down, co = LINES[line]
     cfg = cfg_for(down)
+    if RIGHT[0]:
+        g = list(cfg["decision"]["gain"])
+        g[1] = RIGHT[0] / cfg["decision"]["true_deg"][1]
+        cfg["decision"]["gain"] = type(cfg["decision"]["gain"])(g)
     if co:
         cfg["drowsy"]["close_on"], cfg["drowsy"]["close_off"] = co
     d, _ = FC.variant_stream(name, v)
@@ -142,10 +148,13 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--lines", default="R,FM,FM50,route_i,FMEAN")
     ap.add_argument("--hold-max", choices=("1s", "short"), default="1s")
+    ap.add_argument("--e1", action="store_true")
+    ap.add_argument("--right", type=float, default=0.0)
     ap.add_argument("--hold-ms", type=float, default=0.0, help="sample-and-hold onto this board tick (73.5 = F4 at 13.6 fps)")
     a = ap.parse_args()
     HOLD[0] = a.hold_ms / 1000.0
     FC.HOLD[0], FC.HOLD_MAX[0] = HOLD[0], a.hold_max
+    FC.E1GAZE[0], RIGHT[0] = a.e1, a.right
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     res = json.loads(OUT.read_text()) if OUT.exists() else {}
     res.setdefault("lines", {})
@@ -165,7 +174,7 @@ def main():
                 allrows += rows
                 h += hh
             hrs[setname] = h
-        res["lines"][line if not HOLD[0] else line + FC.hold_tag()] = dict(alerts=allrows, hours=hrs, hold_ms=a.hold_ms)
+        res["lines"][(line if not HOLD[0] else line + FC.hold_tag()) + (f"@R{RIGHT[0]:g}" if RIGHT[0] else "") + ("@E1" if a.e1 else "")] = dict(alerts=allrows, hours=hrs, hold_ms=a.hold_ms)
         print(line, len(allrows), "closure alerts", hrs, flush=True)
     # against the recording
     R = res["lines"].get("R", {}).get("alerts", [])

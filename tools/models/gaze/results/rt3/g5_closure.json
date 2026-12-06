@@ -597,6 +597,1023 @@
      ]
     }
    }
+  },
+  "FM@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 153.57,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.095,
+     "ear_min_rec": 0.14,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 3.4021998016362,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 155.56,
+     "value": 1.51,
+     "ear_min_merged": 0.164,
+     "ear_min_mesh": 0.071,
+     "ear_min_rec": 0.091,
+     "rec_closed": "3/26",
+     "rec_closed_share": 0.11538461538461539,
+     "label_dev_median": 6.478211852978462,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 16,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 377.86,
+     "value": 1.51,
+     "ear_min_merged": 0.174,
+     "ear_min_mesh": 0.073,
+     "ear_min_rec": 0.138,
+     "rec_closed": "3/18",
+     "rec_closed_share": 0.16666666666666666,
+     "label_dev_median": 14.764399839087028,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 4,
+    "not_in_recording": 4,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 4,
+     "hours": 4.8737,
+     "per_h": 0.820734177118995,
+     "ci80": [
+      0.357998002851843,
+      1.6401530427839688
+     ],
+     "ci95": [
+      0.223622440148422,
+      2.1014054634746673
+     ]
+    },
+    "all_rate": {
+     "warnings": 4,
+     "hours": 4.8737,
+     "per_h": 0.820734177118995,
+     "ci80": [
+      0.357998002851843,
+      1.6401530427839688
+     ],
+     "ci95": [
+      0.223622440148422,
+      2.1014054634746673
+     ]
+    }
+   }
+  },
+  "FM50@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 153.57,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.095,
+     "ear_min_rec": 0.14,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 3.4021998016362,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 2,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "route_i@hold73.5ms-short@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "FMEAN@hold73.5ms-short@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "FMEAN40@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 153.57,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.095,
+     "ear_min_rec": 0.14,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 3.4021998016362,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 2,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "FMEAN36@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.69,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.108,
+     "ear_min_rec": 0.14,
+     "rec_closed": "6/26",
+     "rec_closed_share": 0.23076923076923078,
+     "label_dev_median": 4.452214090703832,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 155.56,
+     "value": 1.51,
+     "ear_min_merged": 0.164,
+     "ear_min_mesh": 0.071,
+     "ear_min_rec": 0.091,
+     "rec_closed": "3/26",
+     "rec_closed_share": 0.11538461538461539,
+     "label_dev_median": 6.478211852978462,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 16,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 377.86,
+     "value": 1.51,
+     "ear_min_merged": 0.174,
+     "ear_min_mesh": 0.073,
+     "ear_min_rec": 0.138,
+     "rec_closed": "3/18",
+     "rec_closed_share": 0.16666666666666666,
+     "label_dev_median": 14.764399839087028,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 4,
+    "not_in_recording": 4,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 4,
+     "hours": 4.8737,
+     "per_h": 0.820734177118995,
+     "ci80": [
+      0.357998002851843,
+      1.6401530427839688
+     ],
+     "ci95": [
+      0.223622440148422,
+      2.1014054634746673
+     ]
+    },
+    "all_rate": {
+     "warnings": 4,
+     "hours": 4.8737,
+     "per_h": 0.820734177118995,
+     "ci80": [
+      0.357998002851843,
+      1.6401530427839688
+     ],
+     "ci95": [
+      0.223622440148422,
+      2.1014054634746673
+     ]
+    }
+   }
+  },
+  "FM@hold73.5ms@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 0,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 171.68,
+     "value": 1.8,
+     "ear_min_merged": 0.164,
+     "ear_min_mesh": 0.098,
+     "ear_min_rec": 0.062,
+     "rec_closed": "1/21",
+     "rec_closed_share": 0.047619047619047616,
+     "label_dev_median": 5.8543839833538955,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 153.57,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.095,
+     "ear_min_rec": 0.14,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 3.4021998016362,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 155.56,
+     "value": 1.51,
+     "ear_min_merged": 0.164,
+     "ear_min_mesh": 0.071,
+     "ear_min_rec": 0.091,
+     "rec_closed": "3/28",
+     "rec_closed_share": 0.10714285714285714,
+     "label_dev_median": 5.73862879459673,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 297.04,
+     "value": 1.51,
+     "ear_min_merged": 0.18,
+     "ear_min_mesh": 0.092,
+     "ear_min_rec": 0.136,
+     "rec_closed": "14/23",
+     "rec_closed_share": 0.6086956521739131,
+     "label_dev_median": 5.282401419929353,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 16,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 230.2,
+     "value": 2.09,
+     "ear_min_merged": 0.13,
+     "ear_min_mesh": 0.094,
+     "ear_min_rec": 0.089,
+     "rec_closed": "3/25",
+     "rec_closed_share": 0.12,
+     "label_dev_median": 12.059976990144856,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 16,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 377.86,
+     "value": 1.51,
+     "ear_min_merged": 0.174,
+     "ear_min_mesh": 0.073,
+     "ear_min_rec": 0.138,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 11.285788258961478,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/28",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 18.152966623038957,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 7,
+    "not_in_recording": 7,
+    "nearly": 3,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 7,
+     "hours": 4.8737,
+     "per_h": 1.4362848099582413,
+     "ci80": [
+      0.7991420571676082,
+      2.4151979486341797
+     ],
+     "ci95": [
+      0.5774609858008155,
+      2.959295648710301
+     ]
+    },
+    "all_rate": {
+     "warnings": 7,
+     "hours": 4.8737,
+     "per_h": 1.4362848099582413,
+     "ci80": [
+      0.7991420571676082,
+      2.4151979486341797
+     ],
+     "ci95": [
+      0.5774609858008155,
+      2.959295648710301
+     ]
+    }
+   }
+  },
+  "FM50@hold73.5ms@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 153.57,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.095,
+     "ear_min_rec": 0.14,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 3.4021998016362,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/28",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 18.152966623038957,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 2,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "route_i@hold73.5ms@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "FMEAN@hold73.5ms@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "FMEAN40@hold73.5ms@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.76,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.108,
+     "ear_min_rec": 0.14,
+     "rec_closed": "7/28",
+     "rec_closed_share": 0.25,
+     "label_dev_median": 4.452214090703832,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/28",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 18.152966623038957,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 2,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "FMEAN36@hold73.5ms@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.76,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.108,
+     "ear_min_rec": 0.14,
+     "rec_closed": "7/28",
+     "rec_closed_share": 0.25,
+     "label_dev_median": 4.452214090703832,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 155.56,
+     "value": 1.51,
+     "ear_min_merged": 0.164,
+     "ear_min_mesh": 0.071,
+     "ear_min_rec": 0.091,
+     "rec_closed": "3/28",
+     "rec_closed_share": 0.10714285714285714,
+     "label_dev_median": 5.73862879459673,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 297.04,
+     "value": 1.51,
+     "ear_min_merged": 0.18,
+     "ear_min_mesh": 0.092,
+     "ear_min_rec": 0.136,
+     "rec_closed": "14/23",
+     "rec_closed_share": 0.6086956521739131,
+     "label_dev_median": 5.282401419929353,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 16,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 377.86,
+     "value": 1.51,
+     "ear_min_merged": 0.174,
+     "ear_min_mesh": 0.073,
+     "ear_min_rec": 0.138,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 11.285788258961478,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/28",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 18.152966623038957,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 5,
+    "not_in_recording": 5,
+    "nearly": 3,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 5,
+     "hours": 4.8737,
+     "per_h": 1.0259177213987438,
+     "ci80": [
+      0.4991276484901297,
+      1.903010461476743
+     ],
+     "ci95": [
+      0.3331126916144325,
+      2.394149731868516
+     ]
+    },
+    "all_rate": {
+     "warnings": 5,
+     "hours": 4.8737,
+     "per_h": 1.0259177213987438,
+     "ci80": [
+      0.4991276484901297,
+      1.903010461476743
+     ],
+     "ci95": [
+      0.3331126916144325,
+      2.394149731868516
+     ]
+    }
+   }
+  },
+  "FMEAN@hold196ms-short@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 196.0,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
   }
  },
  "doc": "G5 closure alerts on normal driving for the F4 EAR routes: every MICROSLEEP / SLEEP / eyes-closed UNRESPONSIVE on LBW (4.39 h)",

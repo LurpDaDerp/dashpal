@@ -1,0 +1,4262 @@
+{
+ "short": {
+  "C": {
+   "spec": {
+    "variant": "C",
+    "hold_s": 0.196,
+    "close_on_off": null,
+    "e1": false,
+    "right": null,
+    "down": 13.62
+   },
+   "c1": {
+    "MICROSLEEP": 6,
+    "SLEEP": 2,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 6
+   },
+   "events": [
+    {
+     "sid": 2,
+     "seg": 7,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 55.08,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 2,
+     "seg": 14,
+     "cls": "Yawning",
+     "type": "MICROSLEEP",
+     "t": 54.29,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.43,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "SLEEP",
+     "t": 39.8,
+     "value": 3.04,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 39.99,
+     "value": 15.03,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 6,
+     "seg": 19,
+     "cls": "Make_Up",
+     "type": "FATIGUE_DROWSY",
+     "t": 34.58,
+     "value": 22.18,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 32.22,
+     "value": 1.57,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 48.28,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 51.54,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.66,
+     "value": 5.98,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.66,
+     "value": 5.98,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 32.25,
+     "value": 11.27,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 32.25,
+     "value": 1.67,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.04,
+     "value": 57.41,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.04,
+     "value": 43.06,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP",
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP",
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 6,
+    "SLEEP": 2
+   }
+  },
+  "FMEAN45": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.0735,
+    "close_on_off": null,
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 3
+   },
+   "events": [
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.52,
+     "value": 34.52,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 6.21,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 53.13,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 39.42,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.387,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.533,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.156,
+      "longest_above_close_on_s": 0.59,
+      "closure_s_max": 0.7,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.56,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.123,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.92,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.56,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.123,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.92,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.29,
+      "closure_s_max": 0.77,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.32,
+      "closure_s_max": 3.42,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1
+   }
+  },
+  "FMEAN40": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.4,
+     0.32
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 3
+   },
+   "events": [
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 35.99,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 6.36,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 53.13,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 39.42,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.387,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.533,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.156,
+      "longest_above_close_on_s": 0.73,
+      "closure_s_max": 0.85,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "MICROSLEEP"
+     ],
+     "miss": {
+      "z_min": 0.56,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.123,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 2.24,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 1.43,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.84,
+      "closure_s_max": 3.79,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1
+   }
+  },
+  "FMEAN36": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.36,
+     0.29
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 3,
+    "SLEEP": 2,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 3
+   },
+   "events": [
+    {
+     "sid": 2,
+     "seg": 14,
+     "cls": "Yawning",
+     "type": "MICROSLEEP",
+     "t": 54.1,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "SLEEP",
+     "t": 39.77,
+     "value": 3.05,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 35.99,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 6.36,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 53.13,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 39.42,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.387,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.07,
+      "closure_s_max": 0.11,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.88,
+      "closure_s_max": 1.95,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.98,
+      "closure_s_max": 4.08,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 3,
+    "SLEEP": 2
+   }
+  },
+  "FM45": {
+   "spec": {
+    "variant": "FM",
+    "hold_s": 0.0735,
+    "close_on_off": null,
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 6,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 2,
+    "FATIGUE_DROWSY": 4
+   },
+   "events": [
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 32.12,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 59.5,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 33.44,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 44.91,
+     "value": 34.04,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 46.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.55,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.55,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.71,
+     "value": 6.06,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 7.02,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 31.44,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 68.32,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 60.23,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 45.19,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.487,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.174,
+      "longest_above_close_on_s": 0.07,
+      "closure_s_max": 0.11,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.557,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.15,
+      "longest_above_close_on_s": 0.81,
+      "closure_s_max": 0.85,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP",
+      "UNRESPONSIVE:eyes_closed"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP",
+      "UNRESPONSIVE:eyes_closed"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 3,
+    "SLEEP": 1
+   }
+  },
+  "FM50": {
+   "spec": {
+    "variant": "FM",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.5,
+     0.4
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 3,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 4
+   },
+   "events": [
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 59.5,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 43.81,
+     "value": 35.26,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 7.02,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 31.59,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 68.32,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 60.23,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 45.56,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.487,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.174,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.557,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.15,
+      "longest_above_close_on_s": 0.29,
+      "closure_s_max": 0.7,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.787,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.022,
+      "longest_above_close_on_s": 1.18,
+      "closure_s_max": 1.8,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1
+   }
+  },
+  "merged36": {
+   "spec": {
+    "variant": "F",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.36,
+     0.29
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 0,
+    "FATIGUE_DROWSY": 2
+   },
+   "events": [
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "SLEEP",
+     "t": 39.77,
+     "value": 3.05,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 20.81,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 24.73,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.283,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.236,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.593,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.134,
+      "longest_above_close_on_s": 1.03,
+      "closure_s_max": 1.14,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.454,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.093,
+      "longest_above_close_on_s": 0.15,
+      "closure_s_max": 0.26,
+      "eye_ok_both": 0.96,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.538,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.099,
+      "longest_above_close_on_s": 0.88,
+      "closure_s_max": 2.09,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.538,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.099,
+      "longest_above_close_on_s": 0.88,
+      "closure_s_max": 2.09,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.538,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.067,
+      "longest_above_close_on_s": 0.96,
+      "closure_s_max": 1.8,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1
+   }
+  },
+  "FMEAN45@196": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.196,
+    "close_on_off": null,
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 4
+   },
+   "events": [
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.43,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 33.93,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 24.79,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.27,
+     "value": 5.39,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.27,
+     "value": 5.39,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.66,
+     "value": 6.57,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.63,
+     "value": 52.85,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.04,
+     "value": 33.93,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.381,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.529,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.156,
+      "longest_above_close_on_s": 0.39,
+      "closure_s_max": 0.69,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "MICROSLEEP"
+     ],
+     "miss": {
+      "z_min": 0.52,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.135,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 2.06,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.2,
+      "closure_s_max": 0.88,
+      "eye_ok_both": 0.97,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.18,
+      "closure_s_max": 3.23,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1
+   }
+  }
+ },
+ "doc": "G5 closure events against today's C path, event by event (100-Driver, the C line's class subset). Label: host device-path,",
+ "label": "host device-path; Python engine, product configuration, speed unknown; tune data only",
+ "1s": {
+  "C": {
+   "spec": {
+    "variant": "C",
+    "hold_s": 0.196,
+    "close_on_off": null,
+    "e1": false,
+    "right": null,
+    "down": 13.62
+   },
+   "c1": {
+    "MICROSLEEP": 6,
+    "SLEEP": 2,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 6
+   },
+   "events": [
+    {
+     "sid": 2,
+     "seg": 7,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 55.08,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 2,
+     "seg": 14,
+     "cls": "Yawning",
+     "type": "MICROSLEEP",
+     "t": 54.29,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.43,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "SLEEP",
+     "t": 39.8,
+     "value": 3.04,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 39.99,
+     "value": 15.03,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 6,
+     "seg": 19,
+     "cls": "Make_Up",
+     "type": "FATIGUE_DROWSY",
+     "t": 34.58,
+     "value": 22.18,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 32.22,
+     "value": 1.57,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 48.28,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 51.54,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.66,
+     "value": 5.98,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.66,
+     "value": 5.98,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 32.25,
+     "value": 11.27,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 32.25,
+     "value": 1.67,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.04,
+     "value": 57.41,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.04,
+     "value": 43.06,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP",
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP",
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 6,
+    "SLEEP": 2
+   }
+  },
+  "FMEAN45": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.0735,
+    "close_on_off": null,
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 3
+   },
+   "events": [
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.52,
+     "value": 34.52,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 6.21,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 53.13,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 39.42,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.387,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.533,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.156,
+      "longest_above_close_on_s": 0.59,
+      "closure_s_max": 0.7,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.56,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.123,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.92,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.56,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.123,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.92,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.29,
+      "closure_s_max": 0.77,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.32,
+      "closure_s_max": 3.42,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1
+   }
+  },
+  "FMEAN40": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.4,
+     0.32
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 3
+   },
+   "events": [
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 35.99,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 6.36,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 53.13,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 39.42,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.387,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.533,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.156,
+      "longest_above_close_on_s": 0.73,
+      "closure_s_max": 0.85,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "MICROSLEEP"
+     ],
+     "miss": {
+      "z_min": 0.56,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.123,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 2.24,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 1.43,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.84,
+      "closure_s_max": 3.79,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1
+   }
+  },
+  "FMEAN36": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.36,
+     0.29
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 3,
+    "SLEEP": 2,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 3
+   },
+   "events": [
+    {
+     "sid": 2,
+     "seg": 14,
+     "cls": "Yawning",
+     "type": "MICROSLEEP",
+     "t": 54.1,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "SLEEP",
+     "t": 39.77,
+     "value": 3.05,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 35.99,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 6.36,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 53.13,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 39.42,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.387,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.07,
+      "closure_s_max": 0.11,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.88,
+      "closure_s_max": 1.95,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.98,
+      "closure_s_max": 4.08,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 3,
+    "SLEEP": 2
+   }
+  },
+  "FM45": {
+   "spec": {
+    "variant": "FM",
+    "hold_s": 0.0735,
+    "close_on_off": null,
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 6,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 2,
+    "FATIGUE_DROWSY": 4
+   },
+   "events": [
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 32.12,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 59.5,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 33.44,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 44.91,
+     "value": 34.04,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 46.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.55,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.55,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.71,
+     "value": 6.06,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 7.02,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 31.44,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 68.32,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 60.23,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 45.19,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.487,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.174,
+      "longest_above_close_on_s": 0.07,
+      "closure_s_max": 0.11,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.557,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.15,
+      "longest_above_close_on_s": 0.81,
+      "closure_s_max": 0.85,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.44,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP",
+      "UNRESPONSIVE:eyes_closed"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP",
+      "UNRESPONSIVE:eyes_closed"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 3,
+    "SLEEP": 1
+   }
+  },
+  "FM50": {
+   "spec": {
+    "variant": "FM",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.5,
+     0.4
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 3,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 4
+   },
+   "events": [
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.93,
+     "value": 59.5,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 43.81,
+     "value": 35.26,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.2,
+     "value": 5.4,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.2,
+     "value": 7.02,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "MICROSLEEP",
+     "t": 31.59,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 68.32,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 60.23,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "MICROSLEEP",
+     "t": 45.56,
+     "value": 1.51,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.487,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.174,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.557,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.15,
+      "longest_above_close_on_s": 0.29,
+      "closure_s_max": 0.7,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.651,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.096,
+      "longest_above_close_on_s": 0.22,
+      "closure_s_max": 0.48,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.787,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.022,
+      "longest_above_close_on_s": 1.18,
+      "closure_s_max": 1.8,
+      "eye_ok_both": 0.91,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ]
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1
+   }
+  },
+  "merged36": {
+   "spec": {
+    "variant": "F",
+    "hold_s": 0.0735,
+    "close_on_off": [
+     0.36,
+     0.29
+    ],
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 0,
+    "FATIGUE_DROWSY": 2
+   },
+   "events": [
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.23,
+     "value": 1.51,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "SLEEP",
+     "t": 39.77,
+     "value": 3.05,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 20.81,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 32.91,
+     "value": 24.73,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.283,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.236,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.593,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.134,
+      "longest_above_close_on_s": 1.03,
+      "closure_s_max": 1.14,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.454,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.093,
+      "longest_above_close_on_s": 0.15,
+      "closure_s_max": 0.26,
+      "eye_ok_both": 0.96,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.538,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.099,
+      "longest_above_close_on_s": 0.88,
+      "closure_s_max": 2.09,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.538,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.099,
+      "longest_above_close_on_s": 0.88,
+      "closure_s_max": 2.09,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.538,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.067,
+      "longest_above_close_on_s": 0.96,
+      "closure_s_max": 1.8,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 1,
+    "SLEEP": 1
+   }
+  },
+  "FMEAN45@196": {
+   "spec": {
+    "variant": "FMEAN",
+    "hold_s": 0.196,
+    "close_on_off": null,
+    "e1": true,
+    "right": 16.0,
+    "down": 8.0
+   },
+   "c1": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1,
+    "UNRESPONSIVE:eyes_closed": 1,
+    "FATIGUE_DROWSY": 4
+   },
+   "events": [
+    {
+     "sid": 4,
+     "seg": 10,
+     "cls": "Text_Right",
+     "type": "MICROSLEEP",
+     "t": 38.43,
+     "value": 1.67,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 33.93,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 27,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.1,
+     "value": 24.79,
+     "stem": "Night_Cam1"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "MICROSLEEP",
+     "t": 31.27,
+     "value": 5.39,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 17,
+     "cls": "Text_Left",
+     "type": "SLEEP",
+     "t": 31.27,
+     "value": 5.39,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 7,
+     "seg": 18,
+     "cls": "Text_Right",
+     "type": "UNRESPONSIVE:eyes_closed",
+     "t": 31.66,
+     "value": 6.57,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 16,
+     "cls": "Talk_Left",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.63,
+     "value": 52.85,
+     "stem": "Night_Cam2"
+    },
+    {
+     "sid": 31,
+     "seg": 17,
+     "cls": "Talk_Right",
+     "type": "FATIGUE_DROWSY",
+     "t": 33.04,
+     "value": 33.93,
+     "stem": "Night_Cam2"
+    }
+   ],
+   "ref_events": [
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 7,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 55.08,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.381,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.205,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 0.0,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 2,
+      "seg": 14,
+      "cls": "Yawning",
+      "type": "MICROSLEEP",
+      "t": 54.29,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [],
+     "miss": {
+      "z_min": 0.529,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.156,
+      "longest_above_close_on_s": 0.39,
+      "closure_s_max": 0.69,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "MICROSLEEP",
+      "t": 38.43,
+      "value": 1.67,
+      "stem": "Night_Cam1"
+     },
+     "caught": true,
+     "other_type": []
+    },
+    {
+     "ref": {
+      "sid": 4,
+      "seg": 10,
+      "cls": "Text_Right",
+      "type": "SLEEP",
+      "t": 39.8,
+      "value": 3.04,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "MICROSLEEP"
+     ],
+     "miss": {
+      "z_min": 0.52,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.135,
+      "longest_above_close_on_s": 0.0,
+      "closure_s_max": 2.06,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": true
+     }
+    },
+    {
+     "ref": {
+      "sid": 27,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.22,
+      "value": 1.57,
+      "stem": "Night_Cam1"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.558,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.061,
+      "longest_above_close_on_s": 0.2,
+      "closure_s_max": 0.88,
+      "eye_ok_both": 0.97,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "MICROSLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "SLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 7,
+      "seg": 17,
+      "cls": "Text_Left",
+      "type": "SLEEP",
+      "t": 31.66,
+      "value": 5.98,
+      "stem": "Night_Cam2"
+     },
+     "caught": true,
+     "other_type": [
+      "MICROSLEEP"
+     ]
+    },
+    {
+     "ref": {
+      "sid": 31,
+      "seg": 16,
+      "cls": "Talk_Left",
+      "type": "MICROSLEEP",
+      "t": 32.25,
+      "value": 1.67,
+      "stem": "Night_Cam2"
+     },
+     "caught": false,
+     "other_type": [
+      "FATIGUE_DROWSY"
+     ],
+     "miss": {
+      "z_min": 0.644,
+      "z_note": "z_min is the deepest closure: the maximum z (= 1 - eye_openness)",
+      "ear_min": 0.044,
+      "longest_above_close_on_s": 1.18,
+      "closure_s_max": 3.23,
+      "eye_ok_both": 1.0,
+      "eye_ok_any": 1.0,
+      "face": 1.0,
+      "armed_at_t": false
+     }
+    }
+   ],
+   "ref_caught": {
+    "MICROSLEEP": 2,
+    "SLEEP": 1
+   }
+  }
+ }
+}
