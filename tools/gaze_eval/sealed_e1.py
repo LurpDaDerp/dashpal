@@ -756,17 +756,17 @@ def board_stills(dry=False, log=print):
 
 
 # ------------------------------------------------------------------------------------------------ sealed LBW frame index (devseq)
-def lbwseq():
+def lbwseq(subjects=None, out_dir=SEALED_SEQ, name="lbw_sealed"):
     """The sealed LBW drives as devseq input (no engine is run): build_engine/sealed/lbw_sealed.npz (the 15 Hz frame index:
     stream = drive id, seg 0, t = order / 15, kind 1 face row / 0 labelled frame without a float face / -1 no observation) and
     rows_lbw_sealed.npz in engine_stream_rows_ref.dump's layout (record lbw__h_hyb.npz of the reference project, sealed
     drivers only: drives sorted by session, rows by the 15 Hz frame index). Refuses unless PROTOCOL 9 row 2 is committed."""
-    if not logged_row(subprocess.run(["git", "-C", str(WT), "show", f"HEAD:{PROTOCOL_MD.relative_to(WT)}"], capture_output=True,
-                                     text=True).stdout, 2):
+    p = load_protocol()
+    sealed = sorted(p["sets"]["lbw"]["subjects"]["sealed"]) if subjects is None else sorted(subjects)
+    if set(sealed) & set(p["sets"]["lbw"]["subjects"]["sealed"]) and not logged_row(subprocess.run(
+            ["git", "-C", str(WT), "show", f"HEAD:{PROTOCOL_MD.relative_to(WT)}"], capture_output=True, text=True).stdout, 2):
         raise SystemExit("sealed scoring #2 is not logged and committed: the sealed LBW index is not built")
     rec_path = Path.home() / "DevelopmentWSL2/gaze-deploy/cache/records/lbw__h_hyb.npz"
-    p = load_protocol()
-    sealed = sorted(p["sets"]["lbw"]["subjects"]["sealed"])
     with np.load(rec_path, allow_pickle=False) as z:
         subj = z["subject"].astype(str)
         idx = np.flatnonzero(np.isin(subj, sealed))
@@ -801,11 +801,12 @@ def lbwseq():
     used = used[face[used]]
     pos = np.full(n, -1, np.int64)
     pos[used] = np.arange(len(used))
-    SEALED_SEQ.mkdir(parents=True, exist_ok=True)
-    info = dict(set="lbw", roles=["sealed"], record=str(rec_path), drives=drives, subjects=sealed,
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    info = dict(set="lbw", roles=["sealed"] if subjects is None else ["given"], record=str(rec_path), drives=drives, subjects=sealed,
                 note="sealed LBW frame index for devseq only; no reference engine was run on it (REPORTS M7.27: engine replay HELD)")
     src = rec["src"].astype(str)
-    tmp = SEALED_SEQ / "rows_lbw_sealed.tmp.npz"
+    tmp = out_dir / f"rows_{name}.tmp.npz"
     np.savez(tmp, row=rows, face_pos=np.where(rows >= 0, pos[np.maximum(rows, 0)], -1), lm=rec["lm"][used].astype(np.float32),
              w=rec["w"][used].astype(np.float32), h=rec["h"][used].astype(np.float32), K=K[used], matrix=rec["matrix"][used].astype(np.float32),
              subject=rec["subject"][used].astype(str), src=src[used], src_frame=np.where(rows >= 0, src[np.maximum(rows, 0)], ""),
@@ -813,11 +814,11 @@ def lbwseq():
              h_frame=np.where(rows >= 0, rec["h"][np.maximum(rows, 0)], np.nan).astype(np.float32),
              K_frame=np.where((rows >= 0)[:, None], K[np.maximum(rows, 0)], np.nan), record_row=np.where(rows >= 0, idx[np.maximum(rows, 0)], -1),
              info=json.dumps(info))
-    os.replace(tmp, SEALED_SEQ / "rows_lbw_sealed.npz")
-    tmp = SEALED_SEQ / "lbw_sealed.tmp.npz"
+    os.replace(tmp, out_dir / f"rows_{name}.npz")
+    tmp = out_dir / f"{name}.tmp.npz"
     np.savez(tmp, stream=np.concatenate(sid_a), seg=np.zeros(len(rows), np.int16), t=np.concatenate(t_a), kind=np.concatenate(kind_a),
              meta=json.dumps(dict(info, n_frames=int(len(rows)))))
-    os.replace(tmp, SEALED_SEQ / "lbw_sealed.npz")
+    os.replace(tmp, out_dir / f"{name}.npz")
     print(json.dumps(dict(frames=int(len(rows)), observed=int((rows >= 0).sum()), face_rows=int(len(used)), drives=len(drives))))
 
 
