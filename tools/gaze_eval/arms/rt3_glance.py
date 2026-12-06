@@ -15,7 +15,9 @@
      median yaw and pitch removed from prediction and from label. Classes by the TRUE offset t = (yaw, pitch) offset: negatives
      |t| < 5 deg; positives |t| > 15 (and > 25) deg, split by direction: down (pitch offset < -|yaw offset|), up (pitch offset >
      |yaw offset|), sideways (the rest). Score = the predicted offset's component along the direction (down: -pitch, up: +pitch,
-     sideways: sign(true yaw offset) x yaw for positives, |yaw| for negatives, i.e. a two-sided side detector). AUC (Mann-Whitney)
+     sideways: sign(true yaw offset) x yaw for positives, |yaw| for negatives, i.e. a two-sided side detector). Thresholds 10 / 15 / 25
+     deg (10 added: the sets hold few vertical offsets beyond 15 deg). A third block: every set's leave-one-dataset-out predictions
+     (MPIIFaceGaze and SJTUgaze device rows, MobilePoG / Gaze4HRI / RGBDGaze float rows; unseen datasets). AUC (Mann-Whitney)
      and the detection rate at a 1 % false rate (threshold = the 99th percentile of the negatives' scores); 90 % bootstrap CI
      over drivers (500 draws, design choice). Error on the positive (> 15 deg) rows alone: angle between the predicted and the
      true offset, mean over drivers.
@@ -127,8 +129,8 @@ def setup(front):
     return p, t, n, nd, Xe, Xb
 
 
-def run(front):
-    torch.set_num_threads(12)
+def run(front, only=None, threads=12):
+    torch.set_num_threads(threads)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     p, t, n, nd, Xe, Xb = setup(front)
     Vv = t["vis_fit"].astype(np.float64)
@@ -138,6 +140,8 @@ def run(front):
     fl = folds(t)
     fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
     lines = ("bins_split",) if front == "256" else ("bins", "bins_both", "bins_gate", "bins_split")
+    if only:
+        lines = tuple(only)
     preds = {v: {k: np.full((n, 3), np.nan) for k in KEYS} for v in lines}
     for fname, (tr, te) in fl.items():
         kd = "cv" if fname.startswith("cv") else "lbw_held_out" if fname == "lodo_lbw" else fname.split("_")[0]
@@ -155,7 +159,8 @@ def run(front):
             e = G2.predict(m, (X[idx] - mu) / sd, Vv[idx], True, dev=dev)
             preds[v][kd][idx] = G1.to_cam(e, Hr[idx], ray[idx])
         print(front, fname, "done", flush=True)
-    np.savez(preds_path(front), **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, ok=ok)
+    path = preds_path(front) if not only else preds_path(front).with_name(f"preds_glance_{front}_{'_'.join(only)}.npz")
+    np.savez(path, **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, ok=ok)
 
 
 # ------------------------------------------------------------------------------------------------ glance
@@ -201,7 +206,7 @@ def glance_block(pred, lab, grp, drv, rng_seed=7):
         det = float(np.mean(sp[sel_pos] > thr)) if sel_pos.any() else np.nan
         return a, det
 
-    for th in (15, 25):
+    for th in (10, 15, 25):
         for d, dm in dirs.items():
             pos = (mag > th) & dm
             sp, sn = score[d]
@@ -235,17 +240,18 @@ def glance():
     g2 = np.load(G2.PREDS, allow_pickle=False)
     gb = np.load(G2.BOTH_PREDS, allow_pickle=False)
     lines = {"256": {}, "r192": {}}
-    for k in KEYS:
-        pass
     L256 = {"bins": {k: g2[f"pereye_bins__{k}"] for k in KEYS}, "bins_both": {k: gb[f"pereye_bins_both__{k}"] for k in KEYS},
             "bins_gate": {k: gb[f"pereye_bins_gate__{k}"] for k in KEYS}, "V9": {k: g2[f"V9__{k}"] for k in KEYS},
             "shipped": {k: g2[f"shipped__{k}"] for k in KEYS}}
-    z = np.load(preds_path("256"), allow_pickle=False)
-    L256["bins_split"] = {k: z[f"bins_split__{k}"] for k in KEYS}
+    if preds_path("256").exists():
+        z = np.load(preds_path("256"), allow_pickle=False)
+        L256["bins_split"] = {k: z[f"bins_split__{k}"] for k in KEYS}
     lines["256"] = L256
-    if preds_path("r192").exists():
-        zr = np.load(preds_path("r192"), allow_pickle=False)
-        lines["r192"] = {a: {k: zr[f"{a}__{k}"] for k in KEYS} for a in ("bins", "bins_both", "bins_gate", "bins_split")}
+    for fpath in sorted(preds_path("r192").parent.glob("preds_glance_r192*.npz")):
+        zr = np.load(fpath, allow_pickle=False)
+        for a in ("bins", "bins_both", "bins_gate", "bins_split"):
+            if f"{a}__cv" in zr.files:
+                lines["r192"][a] = {k: zr[f"{a}__{k}"] for k in KEYS}
     for f in lines:
         L = lines[f]
         for a in list(L):
@@ -269,8 +275,10 @@ def glance():
         un = dv & t["eyenet_unseen"]
         fr = dict(rows_common=int(cm.sum()), table=G1.report(L, t, cm), glance={})
         for a, Pp in L.items():
+            lo = cm & np.isin(sets, D.LODO_SETS) & np.where(np.isin(sets, G1.FLOAT_ONLY), kind == 0, kind == 1)
             fr["glance"][a] = dict(loco_sjtugaze=glance_block(Pp["loco"][sj], lab[sj], grp[sj], drv[sj]),
-                                   eyenet_unseen_cv=glance_block(Pp["cv"][un], lab[un], grp[un], drv[un]))
+                                   eyenet_unseen_cv=glance_block(Pp["cv"][un], lab[un], grp[un], drv[un]),
+                                   lodo_all_sets=glance_block(Pp["lodo"][lo], lab[lo], grp[lo], drv[lo]))
             print(f, a, "glance done", flush=True)
         res["fronts"][f] = fr
     OUT.write_text(json.dumps(res, indent=1, default=float) + "\n")
@@ -284,6 +292,8 @@ def glance():
 
 if __name__ == "__main__":
     if sys.argv[1] == "run":
-        run(sys.argv[sys.argv.index("--front") + 1])
+        only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else None
+        th = int(sys.argv[sys.argv.index("--threads") + 1]) if "--threads" in sys.argv else 12
+        run(sys.argv[sys.argv.index("--front") + 1], only, th)
     else:
         glance()
