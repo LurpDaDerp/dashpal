@@ -2359,6 +2359,677 @@
      ]
     }
    }
+  },
+  "FMEANop0.45@hold73.5ms-short@R16@E1": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "FMEANop0.42@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 1,
+    "not_in_recording": 1,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    },
+    "all_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    }
+   }
+  },
+  "FMEANop0.4@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 153.57,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.095,
+     "ear_min_rec": 0.14,
+     "rec_closed": "13/28",
+     "rec_closed_share": 0.4642857142857143,
+     "label_dev_median": 3.4021998016362,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 2,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "FMEANop0.38@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.69,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.108,
+     "ear_min_rec": 0.14,
+     "rec_closed": "6/26",
+     "rec_closed_share": 0.23076923076923078,
+     "label_dev_median": 4.452214090703832,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 2,
+    "not_in_recording": 2,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    },
+    "all_rate": {
+     "warnings": 2,
+     "hours": 4.8737,
+     "per_h": 0.4103670885594975,
+     "ci80": [
+      0.10911899069849432,
+      1.092052550709013
+     ],
+     "ci95": [
+      0.04969735822909166,
+      1.482387021977794
+     ]
+    }
+   }
+  },
+  "FMEANop0.36@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.69,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.108,
+     "ear_min_rec": 0.14,
+     "rec_closed": "6/26",
+     "rec_closed_share": 0.23076923076923078,
+     "label_dev_median": 4.452214090703832,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 155.56,
+     "value": 1.51,
+     "ear_min_merged": 0.164,
+     "ear_min_mesh": 0.071,
+     "ear_min_rec": 0.091,
+     "rec_closed": "3/26",
+     "rec_closed_share": 0.11538461538461539,
+     "label_dev_median": 6.478211852978462,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 16,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 377.86,
+     "value": 1.51,
+     "ear_min_merged": 0.174,
+     "ear_min_mesh": 0.073,
+     "ear_min_rec": 0.138,
+     "rec_closed": "3/18",
+     "rec_closed_share": 0.16666666666666666,
+     "label_dev_median": 14.764399839087028,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 4,
+    "not_in_recording": 4,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 4,
+     "hours": 4.8737,
+     "per_h": 0.820734177118995,
+     "ci80": [
+      0.357998002851843,
+      1.6401530427839688
+     ],
+     "ci95": [
+      0.223622440148422,
+      2.1014054634746673
+     ]
+    },
+    "all_rate": {
+     "warnings": 4,
+     "hours": 4.8737,
+     "per_h": 0.820734177118995,
+     "ci80": [
+      0.357998002851843,
+      1.6401530427839688
+     ],
+     "ci95": [
+      0.223622440148422,
+      2.1014054634746673
+     ]
+    }
+   }
+  },
+  "FMEANop0.33@hold73.5ms-short@R16@E1": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.39,
+     "value": 1.51,
+     "ear_min_merged": 0.161,
+     "ear_min_mesh": 0.108,
+     "ear_min_rec": 0.14,
+     "rec_closed": "2/26",
+     "rec_closed_share": 0.07692307692307693,
+     "label_dev_median": 10.942387313044621,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 155.56,
+     "value": 1.51,
+     "ear_min_merged": 0.164,
+     "ear_min_mesh": 0.071,
+     "ear_min_rec": 0.091,
+     "rec_closed": "3/26",
+     "rec_closed_share": 0.11538461538461539,
+     "label_dev_median": 6.478211852978462,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 16,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 377.34,
+     "value": 1.58,
+     "ear_min_merged": 0.179,
+     "ear_min_mesh": 0.073,
+     "ear_min_rec": 0.138,
+     "rec_closed": "3/18",
+     "rec_closed_share": 0.16666666666666666,
+     "label_dev_median": 11.285788258961478,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 24,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 421.88,
+     "value": 1.51,
+     "ear_min_merged": 0.187,
+     "ear_min_mesh": 0.09,
+     "ear_min_rec": 0.166,
+     "rec_closed": "0/14",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 9.555827381510982,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    },
+    {
+     "stream": "lbw_tune",
+     "sid": 44,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 239.88,
+     "value": 1.51,
+     "ear_min_merged": 0.205,
+     "ear_min_mesh": 0.15,
+     "ear_min_rec": 0.188,
+     "rec_closed": "0/28",
+     "rec_closed_share": 0.0,
+     "label_dev_median": 8.33457176493101,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": false
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 73.5,
+   "summary": {
+    "alerts": 5,
+    "not_in_recording": 5,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 5,
+     "hours": 4.8737,
+     "per_h": 1.0259177213987438,
+     "ci80": [
+      0.4991276484901297,
+      1.903010461476743
+     ],
+     "ci95": [
+      0.3331126916144325,
+      2.394149731868516
+     ]
+    },
+    "all_rate": {
+     "warnings": 5,
+     "hours": 4.8737,
+     "per_h": 1.0259177213987438,
+     "ci80": [
+      0.4991276484901297,
+      1.903010461476743
+     ],
+     "ci95": [
+      0.3331126916144325,
+      2.394149731868516
+     ]
+    }
+   }
+  },
+  "Cop0.45@hold196ms-short": {
+   "alerts": [
+    {
+     "stream": "lbw_tune",
+     "sid": 15,
+     "seg": 0,
+     "type": "MICROSLEEP",
+     "t": 152.79,
+     "value": 1.57,
+     "ear_min_merged": 0.117,
+     "ear_min_mesh": null,
+     "ear_min_rec": 0.14,
+     "rec_closed": "3/10",
+     "rec_closed_share": 0.3,
+     "label_dev_median": 4.150588894950402,
+     "set": "LBW",
+     "in_recording": false,
+     "nearly": true
+    }
+   ],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 196.0,
+   "summary": {
+    "alerts": 1,
+    "not_in_recording": 1,
+    "nearly": 1,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    },
+    "all_rate": {
+     "warnings": 1,
+     "hours": 4.8737,
+     "per_h": 0.20518354427974875,
+     "ci80": [
+      0.02161824402981477,
+      0.7981065707098255
+     ],
+     "ci95": [
+      0.005194797575610722,
+      1.1432095384156808
+     ]
+    }
+   }
+  },
+  "Cop0.5@hold196ms-short": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 196.0,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "Cop0.55@hold196ms-short": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 196.0,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
+  },
+  "Cop0.6@hold196ms-short": {
+   "alerts": [],
+   "hours": {
+    "LBW": 4.3855,
+    "DS_heldout": 0.2298148148148148,
+    "DS_prefix": 0.25837037037037036
+   },
+   "hold_ms": 196.0,
+   "summary": {
+    "alerts": 0,
+    "not_in_recording": 0,
+    "nearly": 0,
+    "hours": 4.8736851851851855,
+    "false_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    },
+    "all_rate": {
+     "warnings": 0,
+     "hours": 4.8737,
+     "per_h": 0.0,
+     "ci80": [
+      0.0,
+      0.47245257038623323
+     ],
+     "ci95": [
+      0.0,
+      0.756897360815842
+     ]
+    }
+   }
   }
  },
  "doc": "G5 closure alerts on normal driving for the F4 EAR routes: every MICROSLEEP / SLEEP / eyes-closed UNRESPONSIVE on LBW (4.39 h)",
