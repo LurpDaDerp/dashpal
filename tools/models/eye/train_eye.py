@@ -107,6 +107,15 @@ def run_tflite(path: Path, x: np.ndarray) -> np.ndarray:
     return np.array(out)
 
 
+def fold_filter(z: dict, folds_json: str, k: int) -> dict:
+    """Drop every training row of a subject in fold k ("set:subject" keys of the folds file)."""
+    fold = json.loads(Path(folds_json).read_text())["subject_fold"]
+    out = {kk: v for kk, v in fold.items() if v == k}
+    keep = ~np.isin(z["sub"], list(out))
+    assert keep.sum() < len(keep), f"fold {k} removes no training row"
+    return {kk: v[keep] for kk, v in z.items()}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", default="E64m", choices=list(S.CANDS))
@@ -116,6 +125,8 @@ def main() -> int:
     ap.add_argument("--train", default=str(WT / "build_models/eye/data/train.npz"))
     ap.add_argument("--val", default=str(WT / "build_models/eye/data/val.npz"))
     ap.add_argument("--out", default=str(WT / "build_models/eye/train"))
+    ap.add_argument("--folds", help="cross-fit: folds json (rt3_eyenet_cf.py folds); train without the subjects of --fold")
+    ap.add_argument("--fold", type=int)
     ap.add_argument("--export-only", action="store_true", help="reload <out>/<name>/model.weights.h5 (or model.keras), skip training")
     a = ap.parse_args()
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
@@ -124,10 +135,12 @@ def main() -> int:
     out = Path(a.out) / a.name
     out.mkdir(parents=True, exist_ok=True)
 
-    z = np.load(a.train)
+    z = dict(np.load(a.train))
+    if a.folds:
+        z = fold_filter(z, a.folds, a.fold)
     x, t = z["x"], z["t"].reshape(len(z["t"]), -1).astype(np.float32)
     wr = np.linalg.norm(z["t"][:, 0] - z["t"][:, 8], axis=-1).astype(np.float32)
-    print("train", x.shape, "subjects", len(np.unique(z["sub"])), flush=True)
+    print("train", x.shape, "subjects", len(np.unique(z["sub"])), "fold", a.fold, flush=True)
     v = np.load(a.val)
     sets = np.array([s.split(":")[0] for s in v["sub"]])
 
@@ -198,7 +211,7 @@ def main() -> int:
     Q.quantize(fp, q8, st, mode="minmax", int16_ops=set(), head_ops=set())
     Q.quantize(fp, q16, st, mode="minmax", int16_ops=set(), head_ops=heads)
 
-    rep = {"name": a.name, "train_rows": int(len(x)), "train_subjects": int(len(np.unique(z["sub"]))), "epochs": (log[-1]["epoch"] if log else a.epochs), "log": log,
+    rep = {"name": a.name, "train_rows": int(len(x)), "train_subjects": int(len(np.unique(z["sub"]))), "fold": a.fold, "train_subject_list": sorted(map(str, np.unique(z["sub"]))), "epochs": (log[-1]["epoch"] if log else a.epochs), "log": log,
            "macs": S.macs(fp), "params": S.params(fp), "val_n_eyes": int(len(v["t_lab"])),
            "val_iod_median_per_set": {s: round(float(np.median(v["iod"][sets == s])), 1) for s in np.unique(sets)}}
     rep["shipped256_device"] = summarise(errors(v["s_dev"].reshape(len(v["s_dev"]), -1), v["t_lab"]), sets)

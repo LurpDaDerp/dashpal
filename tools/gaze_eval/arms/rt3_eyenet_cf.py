@@ -1,0 +1,139 @@
+"""Run-through 3, G1 eye-net line, cross-fitted: every device row's eye points come from an E64m a16w8 net that never saw that
+subject (host device-path).
+
+folds   K = 5 disjoint subject folds over every subject of the eye net's training pool (build_data.TRAIN_SETS train_fit) and of
+        the device rows (devcache.plan: the sets' train_pool, i.e. train_fit + validation). Per set: subjects sorted, shuffled with
+        numpy default_rng([20261205, crc32(set)]), dealt round robin. Writes build_models/eye/train_cf/folds.json.
+        Net k (tools/models/eye/train_eye.py --folds folds.json --fold k, then quant_eye.py --only a16w8_minmax) trains and
+        calibrates on the training-pool subjects outside fold k, with the single net's recipe, data, labels and jitter.
+points  rt3_eyenet.work for every row with the net of the row subject's fold (rt3_eyenet.MODEL set per worker job), then the same
+        assembly as rt3_eyenet.main: features (rt3_feats.features, head from the mesh's rigid fit), point check against the float
+        landmarks of the same rows. Writes build_models/gaze/rt3/feats_eyenet_cf.npz in feats_eyenet.npz's layout plus `fold`
+        (the net's fold id per row), and tools/models/gaze/results/rt3/eyenet_points_cf.json.
+
+    .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_eyenet_cf folds
+    .venv-models/bin/python -B -m tools.gaze_eval.arms.rt3_eyenet_cf points [--procs 12]
+
+Sealed subjects: none is in any list used here (train_fit / train_pool only); tools/gaze_eval/adapters refuses them anyway.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import zlib
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+
+import numpy as np
+
+from tools.gaze_eval import load_protocol
+from tools.gaze_eval.arms import data as D
+from tools.gaze_eval.arms import devcache as DC
+from tools.gaze_eval.arms import rt3_eyenet as R
+from tools.gaze_eval.arms import rt3_feats as F
+
+K = 5
+SEED = 20261205
+CF = D.WT / "build_models/eye/train_cf"
+FOLDS = CF / "folds.json"
+OUT = D.WT / "build_models/gaze/rt3/feats_eyenet_cf.npz"
+RES = D.WT / "tools/models/gaze/results/rt3/eyenet_points_cf.json"
+
+
+def model_path(k: int):
+    return CF / f"fold{k}" / "E64m" / "E64m_a16w8_minmax.tflite"
+
+
+def make_folds() -> dict:
+    p = load_protocol()
+    subs = {}
+    for s in R.BD.TRAIN_SETS:
+        subs.setdefault(s, set()).update(map(str, p["sets"][s]["subjects"]["train_fit"]))
+    for s, sub, _ in DC.plan(p):
+        subs.setdefault(s, set()).add(str(sub))
+    sealed = {f"{s}:{x}" for s in subs for x in p["sets"][s]["subjects"]["sealed"]}
+    fold = {}
+    for s in sorted(subs):
+        order = np.random.default_rng([SEED, zlib.crc32(s.encode())]).permutation(sorted(subs[s]))
+        for i, x in enumerate(order):
+            fold[f"{s}:{x}"] = int(i % K)
+    assert not (set(fold) & sealed), "a sealed subject in the folds"
+    rep = {"k": K, "seed": SEED, "rule": "per set: sorted subjects, permuted with default_rng([seed, crc32(set)]), round robin",
+           "subject_fold": fold, "per_fold": {k: sum(v == k for v in fold.values()) for k in range(K)}}
+    CF.mkdir(parents=True, exist_ok=True)
+    FOLDS.write_text(json.dumps(rep, indent=1))
+    return rep
+
+
+def work_cf(job):
+    s, sub, k = job
+    R.MODEL = model_path(k)
+    r = R.work((s, sub))
+    r["fold"] = np.full(len(r["ok"]), k, np.int8)
+    return r
+
+
+def points(procs: int) -> None:
+    p = load_protocol()
+    fold = json.loads(FOLDS.read_text())["subject_fold"]
+    for k in range(K):
+        assert model_path(k).exists(), model_path(k)
+    jobs = [(s, str(sub), fold[f"{s}:{sub}"]) for s, sub, _ in DC.plan(p)]
+    with ProcessPoolExecutor(procs, mp_context=get_context("spawn")) as ex:
+        res = [r for r in ex.map(work_cf, jobs) if len(r["ok"])]
+    z = np.load(F.OUT, allow_pickle=False)
+    cat = lambda key: np.concatenate([r[key] for r in res])  # noqa: E731
+    lm, pts, ok, ri, fd = cat("lm"), cat("pts"), cat("ok"), cat("row_index"), cat("fold")
+    sb = np.concatenate([np.full(len(r["ok"]), r["sub"]) for r in res])
+    st = np.concatenate([np.full(len(r["ok"]), r["s"]) for r in res])
+    assert len(ri) == len(z["device__row_index"]) and (ri == z["device__row_index"]).all() \
+        and (sb == z["device__subject"]).all() and (st == z["device__set"]).all(), "row order differs from feats.npz"
+    lm_mesh, lm_pair, Kd = cat("lm_mesh"), cat("lm_pair"), cat("K")
+    ray, Rfit = z["device__ray_used"], z["device__Rfit"]
+    n = len(lm)
+    W, Hh = np.full(n, 640.0), np.full(n, 480.0)
+    good = ok & np.isfinite(Rfit).all((1, 2)) & np.isfinite(lm).all((1, 2))
+    eng = np.full((n, 2, 15), np.nan, np.float32)
+    raw = np.full((n, 2, 58), np.nan, np.float32)
+    vis = np.full((n, 2), np.nan, np.float32)
+    e, r_, v, _ = F.features(lm[good], W[good], Hh[good], Kd[good], ray[good], Rfit[good])
+    eng[good], raw[good], vis[good] = e, r_, v
+    # no row's net saw its subject
+    trained_by = {}
+    for k in range(K):
+        info = json.loads((CF / f"fold{k}" / "E64m" / "screens.json").read_text())
+        trained_by[k] = set(info["train_subject_list"])
+    leak = int(sum(f"{a}:{b}" in trained_by[int(k)] for a, b, k in zip(st, sb, fd)))
+    assert leak == 0, f"{leak} rows from a net that saw the subject"
+    in_pool = np.zeros(n, bool)
+    for s in np.unique(st):
+        in_pool |= (st == s) & np.isin(sb, list(map(str, p["sets"][s]["subjects"]["train_fit"])))
+    chk = R.point_check(lm_mesh, lm, lm_pair, st, sb, in_pool)
+    np.savez(OUT, device__eng_fit=eng, device__raw_fit=raw, device__vis_fit=vis, pts_px=pts.astype(np.float32), ok=ok,
+             row_index=ri, subject=sb, set=st, eyenet_train_subject=np.zeros(n, bool), fold=fd, eyenet_pool_subject=in_pool)
+    info = dict(label="host device-path; cross-fitted eye nets (K = 5, E64m a16w8, host LiteRT): every row's points from the net "
+                      "whose training excluded the row's subject; crops placed by the shipped 256 device-path landmarks; point "
+                      "errors against the float FaceLandmarker landmarks of the same rows in the same device frame, median, true "
+                      "eye widths. Keys '|eyenet_train' = subjects in the eye-net training pool (now out of fold), "
+                      "'|not_eyenet_train' = validation subjects",
+                rows=int(n), rows_ok=int(ok.sum()), leak_rows=leak, rows_per_fold={int(k): int((fd == k).sum()) for k in range(K)},
+                pool_rows=int(in_pool.sum()), points=chk)
+    RES.parent.mkdir(parents=True, exist_ok=True)
+    RES.write_text(json.dumps(info, indent=1))
+    print(json.dumps(info, indent=1))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["folds", "points"])
+    ap.add_argument("--procs", type=int, default=12)
+    a = ap.parse_args()
+    if a.cmd == "folds":
+        rep = make_folds()
+        print("folds", rep["per_fold"], "->", FOLDS)
+    else:
+        points(a.procs)
+
+
+if __name__ == "__main__":
+    main()

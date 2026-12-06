@@ -38,10 +38,14 @@ def main() -> int:
     ap.add_argument("--name", default="E64m")
     ap.add_argument("--dir", default=str(WT / "build_models/eye/train"))
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--folds", help="cross-fit: calibrate without the subjects of --fold (as the training)")
+    ap.add_argument("--fold", type=int)
     a = ap.parse_args()
     d = Path(a.dir) / a.name
     fp = d / f"{a.name}_f32.tflite"
-    z = np.load(WT / "build_models/eye/data/train.npz")
+    z = dict(np.load(WT / "build_models/eye/data/train.npz"))
+    if a.folds:
+        z = T.fold_filter(z, a.folds, a.fold)
     rng = np.random.default_rng(6)
     cal = z["x"][rng.choice(len(z["x"]), 512, replace=False)][..., None].astype(np.float32) / 255.0
     v = np.load(WT / "build_models/eye/data/val.npz")
