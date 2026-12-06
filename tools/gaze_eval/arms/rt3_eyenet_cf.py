@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -38,6 +39,7 @@ CF = D.WT / "build_models/eye/train_cf"
 FOLDS = CF / "folds.json"
 OUT = D.WT / "build_models/gaze/rt3/feats_eyenet_cf.npz"
 RES = D.WT / "tools/models/gaze/results/rt3/eyenet_points_cf.json"
+CHUNK = 20_000      # rows per rt3_feats.features call (bounds its float64 temporaries; values unchanged)
 
 
 def model_path(k: int):
@@ -73,31 +75,63 @@ def work_cf(job):
     return r
 
 
+def features_rows(lm, W, Hh, K, ray, R, good):
+    """rt3_feats.features on the rows `good`, CHUNK rows per call (features is row-independent, so every value equals one call
+    over all rows); lm cast to float64 per chunk. -> eng, raw, vis (float32) and Hr (float64), NaN outside good."""
+    n = len(lm)
+    eng = np.full((n, 2, 15), np.nan, np.float32)
+    raw = np.full((n, 2, 58), np.nan, np.float32)
+    vis = np.full((n, 2), np.nan, np.float32)
+    Hr = np.full((n, 3, 3), np.nan)
+    rows = np.flatnonzero(good)
+    for a in range(0, len(rows), CHUNK):
+        j = rows[a:a + CHUNK]
+        e, r_, v, g = F.features(np.asarray(lm[j], np.float64), W[j], Hh[j], K[j], ray[j], R[j])
+        eng[j], raw[j], vis[j], Hr[j] = e, r_, v, g["Hr"]
+    return eng, raw, vis, Hr
+
+
+def save_npz(path, **arrays) -> None:
+    """np.savez to a temp name, then rename: a crash never leaves a half-written file under the final name."""
+    tmp = path.with_name(path.stem + ".tmp.npz")
+    np.savez(tmp, **arrays)
+    os.replace(tmp, path)
+
+
 def points(procs: int) -> None:
     p = load_protocol()
     fold = json.loads(FOLDS.read_text())["subject_fold"]
     for k in range(K):
         assert model_path(k).exists(), model_path(k)
     jobs = [(s, str(sub), fold[f"{s}:{sub}"]) for s, sub, _ in DC.plan(p)]
+    with np.load(F.OUT, allow_pickle=False) as z:                       # each array read once
+        ri0, sb0, st0 = z["device__row_index"], z["device__subject"], z["device__set"]
+        ray, Rfit = z["device__ray_used"], z["device__Rfit"]
+    n = len(ri0)
+    # worker results merged as they arrive (job order) into arrays of the final size; landmarks float64 whatever work returns
+    lm, lm_mesh, lm_pair = np.empty((n, 478, 3)), np.empty((n, 478, 3)), np.empty((n, 478, 3))
+    Kd, pts = np.empty((n, 4)), np.empty((n, 2, 21, 2), np.float32)
+    ok, ri, fd = np.empty(n, bool), np.empty(n, np.int64), np.empty(n, np.int8)
+    sbs, sts, m = [], [], 0
     with ProcessPoolExecutor(procs, mp_context=get_context("spawn")) as ex:
-        res = [r for r in ex.map(work_cf, jobs) if len(r["ok"])]
-    z = np.load(F.OUT, allow_pickle=False)
-    cat = lambda key: np.concatenate([r[key] for r in res])  # noqa: E731
-    lm, pts, ok, ri, fd = cat("lm"), cat("pts"), cat("ok"), cat("row_index"), cat("fold")
-    sb = np.concatenate([np.full(len(r["ok"]), r["sub"]) for r in res])
-    st = np.concatenate([np.full(len(r["ok"]), r["s"]) for r in res])
-    assert len(ri) == len(z["device__row_index"]) and (ri == z["device__row_index"]).all() \
-        and (sb == z["device__subject"]).all() and (st == z["device__set"]).all(), "row order differs from feats.npz"
-    lm_mesh, lm_pair, Kd = cat("lm_mesh"), cat("lm_pair"), cat("K")
-    ray, Rfit = z["device__ray_used"], z["device__Rfit"]
-    n = len(lm)
+        for r in ex.map(work_cf, jobs):
+            c = len(r["ok"])
+            if not c:
+                continue
+            assert m + c <= n, "row order differs from feats.npz"
+            sl = slice(m, m + c)
+            lm[sl], lm_mesh[sl], lm_pair[sl], Kd[sl], pts[sl] = r["lm"], r["lm_mesh"], r["lm_pair"], r["K"], r["pts"]
+            ok[sl], ri[sl], fd[sl] = r["ok"], r["row_index"], r["fold"]
+            sbs.append(np.full(c, r["sub"]))
+            sts.append(np.full(c, r["s"]))
+            m += c
+            del r
+    sb, st = np.concatenate(sbs), np.concatenate(sts)
+    assert m == n and (ri == ri0).all() and (sb == sb0).all() and (st == st0).all(), "row order differs from feats.npz"
+    del ri0, sb0, st0, sbs, sts
     W, Hh = np.full(n, 640.0), np.full(n, 480.0)
     good = ok & np.isfinite(Rfit).all((1, 2)) & np.isfinite(lm).all((1, 2))
-    eng = np.full((n, 2, 15), np.nan, np.float32)
-    raw = np.full((n, 2, 58), np.nan, np.float32)
-    vis = np.full((n, 2), np.nan, np.float32)
-    e, r_, v, _ = F.features(lm[good], W[good], Hh[good], Kd[good], ray[good], Rfit[good])
-    eng[good], raw[good], vis[good] = e, r_, v
+    eng, raw, vis, _ = features_rows(lm, W, Hh, Kd, ray, Rfit, good)
     # no row's net saw its subject
     trained_by = {}
     for k in range(K):
@@ -109,7 +143,8 @@ def points(procs: int) -> None:
     for s in np.unique(st):
         in_pool |= (st == s) & np.isin(sb, list(map(str, p["sets"][s]["subjects"]["train_fit"])))
     chk = R.point_check(lm_mesh, lm, lm_pair, st, sb, in_pool)
-    np.savez(OUT, device__eng_fit=eng, device__raw_fit=raw, device__vis_fit=vis, pts_px=pts.astype(np.float32), ok=ok,
+    del lm, lm_mesh, lm_pair
+    save_npz(OUT, device__eng_fit=eng, device__raw_fit=raw, device__vis_fit=vis, pts_px=pts, ok=ok,
              row_index=ri, subject=sb, set=st, eyenet_train_subject=np.zeros(n, bool), fold=fd, eyenet_pool_subject=in_pool)
     info = dict(label="host device-path; cross-fitted eye nets (K = 5, E64m a16w8, host LiteRT): every row's points from the net "
                       "whose training excluded the row's subject; crops placed by the shipped 256 device-path landmarks; point "

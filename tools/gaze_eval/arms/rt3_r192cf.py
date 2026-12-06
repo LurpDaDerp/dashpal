@@ -28,12 +28,18 @@ TMP = D.WT / "build_models/gaze/rt3/r192cf_tmp"
 
 
 def work(job):
-    s, sub, k, lo, hi = job
-    r = np.load(SRC, allow_pickle=False)
-    c = dict(np.load(DC.path(s, sub), allow_pickle=False))
+    """job = (set, subject, fold, lo, hi[, lm_r rows lo:hi, row_index rows lo:hi]); without the two slices they are read from SRC."""
+    s, sub, k, lo, hi = job[:5]
+    if len(job) > 5:
+        lr, ri_src = job[5], job[6]
+    else:
+        with np.load(SRC, allow_pickle=False) as r:
+            lr, ri_src = r["lm_r"][lo:hi].copy(), r["row_index"][lo:hi].copy()
+    with np.load(DC.path(s, sub), allow_pickle=False) as z:
+        c = dict(z)
     idx = EN.valid_rows(c)
-    assert len(idx) == hi - lo and (c["row_index"][idx] == r["row_index"][lo:hi]).all()
-    lr = r["lm_r"][lo:hi].astype(c["lm"].dtype)
+    assert len(idx) == hi - lo and (c["row_index"][idx] == ri_src).all()
+    lr = lr.astype(c["lm"].dtype)
     fin = np.isfinite(lr).all((1, 2))
     lm = c["lm"].copy()
     lm[idx[fin]] = lr[fin]
@@ -43,6 +49,8 @@ def work(job):
     EN.MODEL = CF.model_path(k)
     out = EN.work((s, sub, f))
     f.unlink()
+    for key in ("lm_mesh", "lm_pair", "pts"):        # unused by main: not sent back
+        out.pop(key, None)
     out["fold"] = k
     print("r192cf", s, sub, k, len(out["ok"]), flush=True)
     return out
@@ -55,42 +63,47 @@ def main():
     TMP.mkdir(parents=True, exist_ok=True)
     p = load_protocol()
     fold = json.loads(CF.FOLDS.read_text())["subject_fold"]
-    r = np.load(SRC, allow_pickle=False)
-    z = np.load(F.OUT, allow_pickle=False)
-    st, sb = z["device__set"].astype(str), z["device__subject"].astype(str)
+    with np.load(SRC, allow_pickle=False) as r:                       # each array read once
+        out = {k: r[k] for k in r.files if not k.startswith("en__") and k not in ("lm_e", "ok")}
+        ok_src = r["ok"].astype(bool)
+        iris_single = r["lm_e"][:, [468, 473], :2]                    # single-net iris centres, for the closing print
+    with np.load(F.OUT, allow_pickle=False) as z:
+        st, sb = z["device__set"].astype(str), z["device__subject"].astype(str)
+    lm_r, ri_src = out["lm_r"], out["row_index"]
     jobs, lo = [], 0
     for s, sub, _ in DC.plan(p):
         m = np.flatnonzero((st == s) & (sb == str(sub)))
         assert len(m) == 0 or (m[0] == lo and m[-1] == lo + len(m) - 1)
         if len(m):
-            jobs.append((s, str(sub), fold[f"{s}:{sub}"], lo, lo + len(m)))
+            jobs.append((s, str(sub), fold[f"{s}:{sub}"], lo, lo + len(m), lm_r[lo:lo + len(m)], ri_src[lo:lo + len(m)]))
             lo += len(m)
-    assert lo == len(r["ok"])
+    n = len(ok_src)
+    assert lo == n
+    # worker results merged as they arrive (job order) into arrays of the final size; lm_e float64 whatever work returns
+    lm_e, ok_e = np.empty((n, 478, 3)), np.empty(n, bool)
+    ri, fd = np.empty(n, np.int64), np.empty(n, np.int8)
+    i = 0
     with ProcessPoolExecutor(a.procs, mp_context=get_context("spawn")) as ex:
-        res = list(ex.map(work, jobs))
-    lm_e = np.concatenate([x["lm"] for x in res]).astype(np.float64)
-    ok_e = np.concatenate([x["ok"] for x in res]).astype(bool)
-    ri = np.concatenate([x["row_index"] for x in res])
-    fd = np.concatenate([np.full(len(x["ok"]), x["fold"], np.int8) for x in res])
-    assert (ri == r["row_index"]).all()
-    n = len(ri)
-    lm_r = r["lm_r"].astype(np.float64)
-    ok = r["ok"].astype(bool) & ok_e & np.isfinite(lm_e).all((1, 2))
-    K = np.load(D.WT / "build_models/gaze/rt3/g1b_prep.npz", allow_pickle=False)["K_dev"].astype(np.float64)
+        for x in ex.map(work, jobs):
+            c = len(x["ok"])
+            assert i + c <= n
+            lm_e[i:i + c], ok_e[i:i + c], ri[i:i + c], fd[i:i + c] = x["lm"], x["ok"], x["row_index"], x["fold"]
+            i += c
+            del x
+    del jobs
+    assert i == n and (ri == ri_src).all()
+    ok = ok_src & ok_e & np.isfinite(lm_e).all((1, 2))
+    with np.load(D.WT / "build_models/gaze/rt3/g1b_prep.npz", allow_pickle=False) as g1:
+        K = g1["K_dev"].astype(np.float64)
     W, H = np.full(n, 640.0), np.full(n, 480.0)
-    ray, R = r["ray_used"].astype(np.float64), r["Rfit"].astype(np.float64)
-    out = {k: r[k] for k in r.files if not k.startswith("en__") and k not in ("lm_e", "ok")}
+    ray, R = out["ray_used"].astype(np.float64), out["Rfit"].astype(np.float64)
     out.update(ok=ok, lm_e=lm_e.astype(np.float32), fold=fd)
     good = ok & np.isfinite(R).all((1, 2)) & np.isfinite(ray).all(1)
-    eng = np.full((n, 2, 15), np.nan, np.float32)
-    raw = np.full((n, 2, 58), np.nan, np.float32)
-    vis = np.full((n, 2), np.nan, np.float32)
-    Hr = np.full((n, 3, 3), np.nan)
-    e, r_, v, g = F.features(lm_e[good], W[good], H[good], K[good], ray[good], R[good])
-    eng[good], raw[good], vis[good], Hr[good] = e, r_, v, g["Hr"]
+    eng, raw, vis, Hr = CF.features_rows(lm_e, W, H, K, ray, R, good)
     out.update({"en__eng_fit": eng, "en__raw_fit": raw, "en__vis_fit": vis, "en__Hr_fit": Hr})
-    np.savez(OUT, **out)
-    d = np.linalg.norm((lm_e[good][:, [468, 473], :2] - r["lm_e"][good][:, [468, 473], :2]) * [640, 480], axis=2).mean(1)
+    CF.save_npz(OUT, **out)
+    del out
+    d = np.linalg.norm((lm_e[:, [468, 473], :2][good] - iris_single[good]) * [640, 480], axis=2).mean(1)
     print("rows", n, "ok", int(ok.sum()), "iris cf vs single net px median", float(np.median(d)), "p90", float(np.percentile(d, 90)))
 
 
