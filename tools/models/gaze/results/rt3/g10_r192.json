@@ -1,0 +1,1694 @@
+{
+ "what": "G1.0 addition: head rotation of the R192 192 px student mesh next to the shipped 256 px mesh, on the same head-truth rows and",
+ "doc": "G1.0 addition: head rotation of the R192 192 px student mesh next to the shipped 256 px mesh, on the same head-truth rows and\nthe same crops. Host device-path (the firmware's own C for frame, detector decode, ROI, warp, landmark decode and geometry;\nthe networks in LiteRT).\n\nRows (non-sealed only): SJTUgaze train_pool subjects (adapter rows, all four cameras, 30 rows per subject and camera, evenly\nspaced); Gaze4HRI non-sealed subjects (record rows of the head_pose_left / middle / right tasks, 12 subjects, 25 rows per\ntask, evenly spaced; truth = record head_R, mocap, zero per subject); BIWI open / tune / train rows (60 per person). Sealed\nsubjects are refused by the adapter / sources.rows and asserted here.\nPer row: protocol-scale similarity onto the device lens (frontend.plan_similarity), I420 colour frame, the SHIPPED detector\n(largest detection, score >= 0.5; on a miss, as gate_eval, the tracking ROI of the float-cache landmarks mapped into the\ndevice frame: the faces of SJTUgaze and Gaze4HRI at protocol scale are mostly too small for the full-frame detector here), then\non the same ROI the shipped mesh\n(face_landmarks_v2_dp_a16w8, 256 px crop) and R192 (build_models/student/export/R192_float_a16w8.tflite, 192 px crop),\neach decoded by the firmware decoder; head from each mesh's landmarks: 'matrix' = mpg_face_geometry + mpg_matrix_head (what the\nfirmware uses now), 'meshfit' = mpg_mesh_fit with the device lens (rigid points). Statistics as g10_head.stats.\nWrites tools/models/gaze/results/rt3/g10_r192.json.\n",
+ "label": "host device-path",
+ "r192_graph": "build_models/student/export/R192_float_a16w8.tflite",
+ "sets": {
+  "sjtugaze": {
+   "convention": {
+    "sign_diag": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "mean_trace": 2.8799866442998088,
+    "rows": 1200
+   },
+   "rows": 1200,
+   "detector_roi_share": 0.021666666666666667,
+   "shipped256_matrix": {
+    "all": {
+     "rows": 1194,
+     "subjects": 10,
+     "forward_angle_mean": 8.065019720851943,
+     "forward_angle_median": 8.067194573332657,
+     "yaw": {
+      "gain": 0.6941338746994289,
+      "r": 0.9409741206143198,
+      "bias": 1.7856880680425844,
+      "gain_within_subject": 0.6959121124422575,
+      "r_within_subject": 0.9582065820874675,
+      "truth_sd_within_subject": 17.322730577696476,
+      "mae": 5.194522347666516,
+      "mae_subject_offset_removed": 4.845873752948081,
+      "truth_sd": 17.5331547738098,
+      "truth_range_p5_p95": [
+       -28.831044227091255,
+       28.06647536499336
+      ]
+     },
+     "pitch": {
+      "gain": 0.7869233784264373,
+      "r": 0.799501466309031,
+      "bias": -2.3064233639104668,
+      "gain_within_subject": 0.7922920635650874,
+      "r_within_subject": 0.752281227570464,
+      "truth_sd_within_subject": 6.74096164127374,
+      "mae": 4.6378202320338735,
+      "mae_subject_offset_removed": 3.6097383592982037,
+      "truth_sd": 8.434436736679668,
+      "truth_range_p5_p95": [
+       -11.631508355861344,
+       15.746255911607879
+      ]
+     }
+    },
+    "per_camera": {
+     "GP1 (top)": {
+      "rows": 295,
+      "subjects": 10,
+      "forward_angle_mean": 4.670825285094678,
+      "forward_angle_median": 4.023497039137272,
+      "yaw": {
+       "gain": 0.7721846587997488,
+       "r": 0.9516179259146023,
+       "bias": 0.5587208892962482,
+       "gain_within_subject": 0.8039999748926508,
+       "r_within_subject": 0.9524058460515754,
+       "truth_sd_within_subject": 3.8714312593649804,
+       "mae": 1.3909490688040578,
+       "mae_subject_offset_removed": 0.9575055321305402,
+       "truth_sd": 5.033870759969338,
+       "truth_range_p5_p95": [
+        -8.98968541524003,
+        6.686946575560676
+       ]
+      },
+      "pitch": {
+       "gain": 0.7143373945417946,
+       "r": 0.8198689686700894,
+       "bias": -4.067317618193639,
+       "gain_within_subject": 0.7036685478850515,
+       "r_within_subject": 0.7143636042709427,
+       "truth_sd_within_subject": 1.9722450192076335,
+       "mae": 4.192248676589561,
+       "mae_subject_offset_removed": 1.1369728567502262,
+       "truth_sd": 5.210245786026193,
+       "truth_range_p5_p95": [
+        -15.01031202635703,
+        0.7357518519013829
+       ]
+      }
+     },
+     "GP2 (left)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 10.681639609585858,
+      "forward_angle_median": 10.242239085299168,
+      "yaw": {
+       "gain": 0.10541357171296886,
+       "r": 0.10521365315303084,
+       "bias": 8.56902169946602,
+       "gain_within_subject": 1.156975937077411,
+       "r_within_subject": 0.9146095598109588,
+       "truth_sd_within_subject": 2.8498516195456562,
+       "mae": 9.86462551755905,
+       "mae_subject_offset_removed": 1.1603083007556327,
+       "truth_sd": 5.261255299432767,
+       "truth_range_p5_p95": [
+        -33.034536733134004,
+        -16.38129920886552
+       ]
+      },
+      "pitch": {
+       "gain": 0.8454460400956998,
+       "r": 0.907493211227171,
+       "bias": -2.7856283755664624,
+       "gain_within_subject": 0.9386199681919453,
+       "r_within_subject": 0.776914145253596,
+       "truth_sd_within_subject": 2.036206070066471,
+       "mae": 3.041353823334494,
+       "mae_subject_offset_removed": 1.1923271177164565,
+       "truth_sd": 5.834890809308401,
+       "truth_range_p5_p95": [
+        -8.644331244999039,
+        10.658305561097418
+       ]
+      }
+     },
+     "GP3 (right)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 8.029851608387666,
+      "forward_angle_median": 8.10837199375955,
+      "yaw": {
+       "gain": 0.3513988340515114,
+       "r": 0.417894966757204,
+       "bias": -4.765667617534629,
+       "gain_within_subject": 0.9007853729211055,
+       "r_within_subject": 0.9363790382148711,
+       "truth_sd_within_subject": 4.169936095661528,
+       "mae": 6.4834205770408255,
+       "mae_subject_offset_removed": 1.1270377888701548,
+       "truth_sd": 6.383674225178252,
+       "truth_range_p5_p95": [
+        12.364500455494412,
+        32.7325414914374
+       ]
+      },
+      "pitch": {
+       "gain": 0.6016438683327666,
+       "r": 0.8446413126393014,
+       "bias": -2.1570798577914716,
+       "gain_within_subject": 0.6251389186518607,
+       "r_within_subject": 0.7840747357642285,
+       "truth_sd_within_subject": 3.0224114889314393,
+       "mae": 3.327273978067716,
+       "mae_subject_offset_removed": 1.4053187373915363,
+       "truth_sd": 6.892141640200937,
+       "truth_range_p5_p95": [
+        -8.721964212676289,
+        12.464512799140214
+       ]
+      }
+     },
+     "GP4 (bottom)": {
+      "rows": 299,
+      "subjects": 10,
+      "forward_angle_mean": 8.82372147893723,
+      "forward_angle_median": 9.019347060986671,
+      "yaw": {
+       "gain": 0.9081185111738397,
+       "r": 0.8821285689290722,
+       "bias": 2.7634871783312205,
+       "gain_within_subject": 0.9375308098184627,
+       "r_within_subject": 0.9272738194024979,
+       "truth_sd_within_subject": 3.7303548680489906,
+       "mae": 2.9682805332329796,
+       "mae_subject_offset_removed": 0.928886309996883,
+       "truth_sd": 4.961077211716565,
+       "truth_range_p5_p95": [
+        -9.343138721479795,
+        6.095871682784207
+       ]
+      },
+      "pitch": {
+       "gain": 0.14622032146615221,
+       "r": 0.2230108695180563,
+       "bias": -0.23812150212238536,
+       "gain_within_subject": 0.8677706452027849,
+       "r_within_subject": 0.7538085672157729,
+       "truth_sd_within_subject": 2.2151184672915005,
+       "mae": 7.994166077036325,
+       "mae_subject_offset_removed": 1.2803388633913755,
+       "truth_sd": 8.131661406909174,
+       "truth_range_p5_p95": [
+        -7.9382323719613455,
+        19.871808653263106
+       ]
+      }
+     }
+    }
+   },
+   "shipped256_meshfit": {
+    "all": {
+     "rows": 1194,
+     "subjects": 10,
+     "forward_angle_mean": 4.068381172664804,
+     "forward_angle_median": 3.781902504822523,
+     "yaw": {
+      "gain": 0.9167025064246228,
+      "r": 0.9935680373026934,
+      "bias": 0.097343373417713,
+      "gain_within_subject": 0.9134159823104226,
+      "r_within_subject": 0.9949723900648073,
+      "truth_sd_within_subject": 17.322730577696476,
+      "mae": 1.7507623718952292,
+      "mae_subject_offset_removed": 1.6250057029953369,
+      "truth_sd": 17.5331547738098,
+      "truth_range_p5_p95": [
+       -28.831044227091255,
+       28.06647536499336
+      ]
+     },
+     "pitch": {
+      "gain": 0.8183716710926204,
+      "r": 0.9444307797112301,
+      "bias": 2.8124062201382687,
+      "gain_within_subject": 0.8612529450816149,
+      "r_within_subject": 0.9476440440563463,
+      "truth_sd_within_subject": 6.74096164127374,
+      "mae": 3.3371726402262656,
+      "mae_subject_offset_removed": 1.6877598118478987,
+      "truth_sd": 8.434436736679668,
+      "truth_range_p5_p95": [
+       -11.631508355861344,
+       15.746255911607879
+      ]
+     }
+    },
+    "per_camera": {
+     "GP1 (top)": {
+      "rows": 295,
+      "subjects": 10,
+      "forward_angle_mean": 4.593337584398252,
+      "forward_angle_median": 4.476545585453606,
+      "yaw": {
+       "gain": 0.815201927436507,
+       "r": 0.9426994160585942,
+       "bias": 0.3908425929821195,
+       "gain_within_subject": 0.7960549595313002,
+       "r_within_subject": 0.9407629245719789,
+       "truth_sd_within_subject": 3.8714312593649804,
+       "mae": 1.319869747475913,
+       "mae_subject_offset_removed": 0.9943777781112558,
+       "truth_sd": 5.033870759969338,
+       "truth_range_p5_p95": [
+        -8.98968541524003,
+        6.686946575560676
+       ]
+      },
+      "pitch": {
+       "gain": 0.7106577901187957,
+       "r": 0.8767500089863058,
+       "bias": 3.9326588972566614,
+       "gain_within_subject": 0.5192190696832648,
+       "r_within_subject": 0.647439928817865,
+       "truth_sd_within_subject": 1.9722450192076335,
+       "mae": 4.136744570189136,
+       "mae_subject_offset_removed": 1.2009098614246725,
+       "truth_sd": 5.210245786026193,
+       "truth_range_p5_p95": [
+        -15.01031202635703,
+        0.7357518519013829
+       ]
+      }
+     },
+     "GP2 (left)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 4.439769505573665,
+      "forward_angle_median": 4.24858073079549,
+      "yaw": {
+       "gain": 0.9373883438840163,
+       "r": 0.9307540762885473,
+       "bias": 1.8946212365597292,
+       "gain_within_subject": 1.0824778878348977,
+       "r_within_subject": 0.9235614464208085,
+       "truth_sd_within_subject": 2.8498516195456562,
+       "mae": 2.278794732902761,
+       "mae_subject_offset_removed": 0.9975423195426818,
+       "truth_sd": 5.261255299432767,
+       "truth_range_p5_p95": [
+        -33.034536733134004,
+        -16.38129920886552
+       ]
+      },
+      "pitch": {
+       "gain": 0.7498478533341116,
+       "r": 0.9005987259226483,
+       "bias": 3.2669355835752296,
+       "gain_within_subject": 0.7366505745369618,
+       "r_within_subject": 0.7526179213331572,
+       "truth_sd_within_subject": 2.036206070066471,
+       "mae": 3.4346991953197805,
+       "mae_subject_offset_removed": 1.0789949490059503,
+       "truth_sd": 5.834890809308401,
+       "truth_range_p5_p95": [
+        -8.644331244999039,
+        10.658305561097418
+       ]
+      }
+     },
+     "GP3 (right)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 4.013460988230269,
+      "forward_angle_median": 3.7929702820652507,
+      "yaw": {
+       "gain": 0.9340205467320705,
+       "r": 0.9485729617671514,
+       "bias": -2.0025104678653216,
+       "gain_within_subject": 0.8649777451487867,
+       "r_within_subject": 0.9386164817486018,
+       "truth_sd_within_subject": 4.169936095661528,
+       "mae": 2.231136347939449,
+       "mae_subject_offset_removed": 1.0984739831809371,
+       "truth_sd": 6.383674225178252,
+       "truth_range_p5_p95": [
+        12.364500455494412,
+        32.7325414914374
+       ]
+      },
+      "pitch": {
+       "gain": 0.6287158028393307,
+       "r": 0.9019712648871585,
+       "bias": 1.6276578060650642,
+       "gain_within_subject": 0.524949463967559,
+       "r_within_subject": 0.7873374198173877,
+       "truth_sd_within_subject": 3.0224114889314393,
+       "mae": 2.994393382572577,
+       "mae_subject_offset_removed": 1.4116838495019424,
+       "truth_sd": 6.892141640200937,
+       "truth_range_p5_p95": [
+        -8.721964212676289,
+        12.464512799140214
+       ]
+      }
+     },
+     "GP4 (bottom)": {
+      "rows": 299,
+      "subjects": 10,
+      "forward_angle_mean": 3.2329210188063935,
+      "forward_angle_median": 2.786491136619444,
+      "yaw": {
+       "gain": 0.9384169875775216,
+       "r": 0.9351044533368552,
+       "bias": 0.11135850275151106,
+       "gain_within_subject": 0.8592586448220888,
+       "r_within_subject": 0.9116712185785977,
+       "truth_sd_within_subject": 3.7303548680489906,
+       "mae": 1.1641116129927969,
+       "mae_subject_offset_removed": 0.9150841020727375,
+       "truth_sd": 4.961077211716565,
+       "truth_range_p5_p95": [
+        -9.343138721479795,
+        6.095871682784207
+       ]
+      },
+      "pitch": {
+       "gain": 0.9115924411713798,
+       "r": 0.9566053221841584,
+       "bias": 2.439801455726723,
+       "gain_within_subject": 0.6764496195236087,
+       "r_within_subject": 0.7032906550863226,
+       "truth_sd_within_subject": 2.2151184672915005,
+       "mae": 2.7943702704236073,
+       "mae_subject_offset_removed": 1.2113707135273026,
+       "truth_sd": 8.131661406909174,
+       "truth_range_p5_p95": [
+        -7.9382323719613455,
+        19.871808653263106
+       ]
+      }
+     }
+    }
+   },
+   "r192_matrix": {
+    "all": {
+     "rows": 1196,
+     "subjects": 10,
+     "forward_angle_mean": 8.324465473962713,
+     "forward_angle_median": 8.022430300870063,
+     "yaw": {
+      "gain": 0.6775316806532553,
+      "r": 0.9399867858186142,
+      "bias": 1.5791175305602396,
+      "gain_within_subject": 0.6794886271667744,
+      "r_within_subject": 0.9573949321793285,
+      "truth_sd_within_subject": 17.309498951563068,
+      "mae": 5.353539063175462,
+      "mae_subject_offset_removed": 5.0102145491226215,
+      "truth_sd": 17.52180168566115,
+      "truth_range_p5_p95": [
+       -28.83091927288733,
+       28.053948854015296
+      ]
+     },
+     "pitch": {
+      "gain": 0.7316666578569823,
+      "r": 0.7817161626852008,
+      "bias": -2.597439767177489,
+      "gain_within_subject": 0.7695758978501422,
+      "r_within_subject": 0.7478898355519036,
+      "truth_sd_within_subject": 6.746591064529169,
+      "mae": 4.861130386219292,
+      "mae_subject_offset_removed": 3.6716512984440777,
+      "truth_sd": 8.440298776504214,
+      "truth_range_p5_p95": [
+       -11.624057274397437,
+       15.807587611116714
+      ]
+     }
+    },
+    "per_camera": {
+     "GP1 (top)": {
+      "rows": 297,
+      "subjects": 10,
+      "forward_angle_mean": 4.7333303818694645,
+      "forward_angle_median": 4.210237133384318,
+      "yaw": {
+       "gain": 0.8349883878024544,
+       "r": 0.9376055727072891,
+       "bias": 0.30519074755525005,
+       "gain_within_subject": 0.8572123408823993,
+       "r_within_subject": 0.9357082843815175,
+       "truth_sd_within_subject": 3.8968652690916374,
+       "mae": 1.4488862272993126,
+       "mae_subject_offset_removed": 1.0558695972236178,
+       "truth_sd": 5.070225535684267,
+       "truth_range_p5_p95": [
+        -9.021759048437778,
+        6.683723860349661
+       ]
+      },
+      "pitch": {
+       "gain": 0.602125415156855,
+       "r": 0.8235887828442683,
+       "bias": -4.14974232141302,
+       "gain_within_subject": 0.599154278429325,
+       "r_within_subject": 0.5906094884198237,
+       "truth_sd_within_subject": 1.9720500014704798,
+       "mae": 4.277328998586474,
+       "mae_subject_offset_removed": 1.383417388370689,
+       "truth_sd": 5.202801342398666,
+       "truth_range_p5_p95": [
+        -15.000973560394987,
+        0.7276225767512776
+       ]
+      }
+     },
+     "GP2 (left)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 10.860731930933367,
+      "forward_angle_median": 11.280040216340023,
+      "yaw": {
+       "gain": 0.06755072170846696,
+       "r": 0.06978706924520593,
+       "bias": 8.609411680160926,
+       "gain_within_subject": 1.0984526164559756,
+       "r_within_subject": 0.8737845107539219,
+       "truth_sd_within_subject": 2.8498516195456562,
+       "mae": 9.89885882860853,
+       "mae_subject_offset_removed": 1.212133027068813,
+       "truth_sd": 5.261255299432767,
+       "truth_range_p5_p95": [
+        -33.034536733134004,
+        -16.38129920886552
+       ]
+      },
+      "pitch": {
+       "gain": 0.7606870027489424,
+       "r": 0.8788809162742657,
+       "bias": -2.9753613150420337,
+       "gain_within_subject": 0.9010725778193516,
+       "r_within_subject": 0.7293011536777827,
+       "truth_sd_within_subject": 2.036206070066471,
+       "mae": 3.3075131852669943,
+       "mae_subject_offset_removed": 1.3474197814139168,
+       "truth_sd": 5.834890809308401,
+       "truth_range_p5_p95": [
+        -8.644331244999039,
+        10.658305561097418
+       ]
+      }
+     },
+     "GP3 (right)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 8.38117926091004,
+      "forward_angle_median": 7.998852093986157,
+      "yaw": {
+       "gain": 0.33144923228603296,
+       "r": 0.4101994255376796,
+       "bias": -5.495566955490837,
+       "gain_within_subject": 0.8424274123122679,
+       "r_within_subject": 0.9286992228591587,
+       "truth_sd_within_subject": 4.169936095661528,
+       "mae": 6.932133718219581,
+       "mae_subject_offset_removed": 1.1858778796396099,
+       "truth_sd": 6.383674225178252,
+       "truth_range_p5_p95": [
+        12.364500455494412,
+        32.7325414914374
+       ]
+      },
+      "pitch": {
+       "gain": 0.5785113600419752,
+       "r": 0.8892458613415541,
+       "bias": -2.3100726561636358,
+       "gain_within_subject": 0.659886717780848,
+       "r_within_subject": 0.7737767664576265,
+       "truth_sd_within_subject": 3.0224114889314393,
+       "mae": 3.3588639335671004,
+       "mae_subject_offset_removed": 1.5323382373702341,
+       "truth_sd": 6.892141640200937,
+       "truth_range_p5_p95": [
+        -8.721964212676289,
+        12.464512799140214
+       ]
+      }
+     },
+     "GP4 (bottom)": {
+      "rows": 299,
+      "subjects": 10,
+      "forward_angle_mean": 9.289927176893482,
+      "forward_angle_median": 9.642010247521895,
+      "yaw": {
+       "gain": 0.8385882058712505,
+       "r": 0.8901565679775293,
+       "bias": 2.889061863294685,
+       "gain_within_subject": 0.9140427446203212,
+       "r_within_subject": 0.9444049710501311,
+       "truth_sd_within_subject": 3.724528923253602,
+       "mae": 3.0876780802726516,
+       "mae_subject_offset_removed": 0.9456802784997943,
+       "truth_sd": 4.962453811358366,
+       "truth_range_p5_p95": [
+        -9.343138721479795,
+        6.095871682784207
+       ]
+      },
+      "pitch": {
+       "gain": 0.06818428037811548,
+       "r": 0.10740551199766468,
+       "bias": -0.9646632131200995,
+       "gain_within_subject": 0.7619730572013725,
+       "r_within_subject": 0.6538808165430952,
+       "truth_sd_within_subject": 2.214458812351784,
+       "mae": 8.507130748119943,
+       "mae_subject_offset_removed": 1.5572834883680158,
+       "truth_sd": 8.09355280872785,
+       "truth_range_p5_p95": [
+        -7.922290225856794,
+        19.871808653263106
+       ]
+      }
+     }
+    }
+   },
+   "r192_meshfit": {
+    "all": {
+     "rows": 1196,
+     "subjects": 10,
+     "forward_angle_mean": 4.472048237731884,
+     "forward_angle_median": 4.273172442721373,
+     "yaw": {
+      "gain": 0.9113420898448438,
+      "r": 0.9930981427197263,
+      "bias": -0.06329030684939758,
+      "gain_within_subject": 0.9077181652419019,
+      "r_within_subject": 0.9938530289929595,
+      "truth_sd_within_subject": 17.309498951563068,
+      "mae": 1.8628262002372553,
+      "mae_subject_offset_removed": 1.814296449606009,
+      "truth_sd": 17.52180168566115,
+      "truth_range_p5_p95": [
+       -28.83091927288733,
+       28.053948854015296
+      ]
+     },
+     "pitch": {
+      "gain": 0.8001070582816815,
+      "r": 0.934324922611268,
+      "bias": 3.165815278949199,
+      "gain_within_subject": 0.8647020285372929,
+      "r_within_subject": 0.9457042533507938,
+      "truth_sd_within_subject": 6.746591064529169,
+      "mae": 3.707363160128424,
+      "mae_subject_offset_removed": 1.7154632765196762,
+      "truth_sd": 8.440298776504214,
+      "truth_range_p5_p95": [
+       -11.624057274397437,
+       15.807587611116714
+      ]
+     }
+    },
+    "per_camera": {
+     "GP1 (top)": {
+      "rows": 297,
+      "subjects": 10,
+      "forward_angle_mean": 4.793373760545092,
+      "forward_angle_median": 4.793485956333993,
+      "yaw": {
+       "gain": 0.8869535057451657,
+       "r": 0.9469978708659376,
+       "bias": 0.18156648565750255,
+       "gain_within_subject": 0.856680986036144,
+       "r_within_subject": 0.9282561561487712,
+       "truth_sd_within_subject": 3.8968652690916374,
+       "mae": 1.29919168169919,
+       "mae_subject_offset_removed": 1.0763460590072065,
+       "truth_sd": 5.070225535684267,
+       "truth_range_p5_p95": [
+        -9.021759048437778,
+        6.683723860349661
+       ]
+      },
+      "pitch": {
+       "gain": 0.6978147987400091,
+       "r": 0.8551910969373692,
+       "bias": 4.208616014947665,
+       "gain_within_subject": 0.47132802253064016,
+       "r_within_subject": 0.5426178371732996,
+       "truth_sd_within_subject": 1.9720500014704798,
+       "mae": 4.3703963452993495,
+       "mae_subject_offset_removed": 1.3413012841644092,
+       "truth_sd": 5.202801342398666,
+       "truth_range_p5_p95": [
+        -15.000973560394987,
+        0.7276225767512776
+       ]
+      }
+     },
+     "GP2 (left)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 4.603841544424243,
+      "forward_angle_median": 4.438848152234028,
+      "yaw": {
+       "gain": 0.9097022553370459,
+       "r": 0.9089387482857281,
+       "bias": 1.7697094167622802,
+       "gain_within_subject": 1.0744496109166497,
+       "r_within_subject": 0.8792856349983695,
+       "truth_sd_within_subject": 2.8498516195456562,
+       "mae": 2.3304524916508753,
+       "mae_subject_offset_removed": 1.1753761159098053,
+       "truth_sd": 5.261255299432767,
+       "truth_range_p5_p95": [
+        -33.034536733134004,
+        -16.38129920886552
+       ]
+      },
+      "pitch": {
+       "gain": 0.7366669483974426,
+       "r": 0.8891037273231913,
+       "bias": 3.225809751524956,
+       "gain_within_subject": 0.7491654919470551,
+       "r_within_subject": 0.7095270350024461,
+       "truth_sd_within_subject": 2.036206070066471,
+       "mae": 3.567028318515212,
+       "mae_subject_offset_removed": 1.2217214708652788,
+       "truth_sd": 5.834890809308401,
+       "truth_range_p5_p95": [
+        -8.644331244999039,
+        10.658305561097418
+       ]
+      }
+     },
+     "GP3 (right)": {
+      "rows": 300,
+      "subjects": 10,
+      "forward_angle_mean": 4.673654800509748,
+      "forward_angle_median": 4.346986701045594,
+      "yaw": {
+       "gain": 0.9249364783920806,
+       "r": 0.9367527051924915,
+       "bias": -2.399271496938216,
+       "gain_within_subject": 0.8382588745100604,
+       "r_within_subject": 0.9245429733744457,
+       "truth_sd_within_subject": 4.169936095661528,
+       "mae": 2.6458369676196956,
+       "mae_subject_offset_removed": 1.2361589761817433,
+       "truth_sd": 6.383674225178252,
+       "truth_range_p5_p95": [
+        12.364500455494412,
+        32.7325414914374
+       ]
+      },
+      "pitch": {
+       "gain": 0.6268213969409094,
+       "r": 0.8670307931342577,
+       "bias": 2.2929873008705397,
+       "gain_within_subject": 0.5777240675065427,
+       "r_within_subject": 0.7788595952339702,
+       "truth_sd_within_subject": 3.0224114889314393,
+       "mae": 3.450630941557667,
+       "mae_subject_offset_removed": 1.4938936629421122,
+       "truth_sd": 6.892141640200937,
+       "truth_range_p5_p95": [
+        -8.721964212676289,
+        12.464512799140214
+       ]
+      }
+     },
+     "GP4 (bottom)": {
+      "rows": 299,
+      "subjects": 10,
+      "forward_angle_mean": 3.818357130318543,
+      "forward_angle_median": 3.428879872821023,
+      "yaw": {
+       "gain": 0.9168687030151963,
+       "r": 0.9565980429607526,
+       "bias": 0.19815441746027726,
+       "gain_within_subject": 0.8716526532648179,
+       "r_within_subject": 0.9371188253490111,
+       "truth_sd_within_subject": 3.724528923253602,
+       "mae": 1.1678707967823634,
+       "mae_subject_offset_removed": 0.9980981989764829,
+       "truth_sd": 4.962453811358366,
+       "truth_range_p5_p95": [
+        -9.343138721479795,
+        6.095871682784207
+       ]
+      },
+      "pitch": {
+       "gain": 0.8183292943260434,
+       "r": 0.9331896120717255,
+       "bias": 2.9455418109201887,
+       "gain_within_subject": 0.6151989310932918,
+       "r_within_subject": 0.614240853333058,
+       "truth_sd_within_subject": 2.214458812351784,
+       "mae": 3.4471600232034256,
+       "mae_subject_offset_removed": 1.4753801781604325,
+       "truth_sd": 8.09355280872785,
+       "truth_range_p5_p95": [
+        -7.922290225856794,
+        19.871808653263106
+       ]
+      }
+     }
+    }
+   },
+   "r192_vs_shipped_matrix_angle": {
+    "median": 1.9478041925600134,
+    "p95": 4.473110984235383
+   },
+   "rows_planned": 1200
+  },
+  "biwi": {
+   "convention": {
+    "sign_diag": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "mean_trace": 2.658069457317583,
+    "rows": 1080
+   },
+   "rows": 1080,
+   "detector_roi_share": 1.0,
+   "shipped256_matrix": {
+    "all": {
+     "rows": 1060,
+     "subjects": 18,
+     "forward_angle_mean": 7.63720896716445,
+     "forward_angle_median": 7.10386278485299,
+     "yaw": {
+      "gain": 0.938295516775184,
+      "r": 0.9842229185481268,
+      "bias": 3.810846653726166,
+      "gain_within_subject": 0.9467415235555716,
+      "r_within_subject": 0.98866592491602,
+      "truth_sd_within_subject": 26.259244861927925,
+      "mae": 4.481812162577794,
+      "mae_subject_offset_removed": 2.4403738073774903,
+      "truth_sd": 26.944722063306628,
+      "truth_range_p5_p95": [
+       -53.484372556088765,
+       40.85909247565962
+      ]
+     },
+     "pitch": {
+      "gain": 0.8232612993121301,
+      "r": 0.9446872182542144,
+      "bias": -4.416861070475595,
+      "gain_within_subject": 0.8350696681905648,
+      "r_within_subject": 0.9505066105874447,
+      "truth_sd_within_subject": 16.082673742081678,
+      "mae": 5.349132612537818,
+      "mae_subject_offset_removed": 2.833583636233976,
+      "truth_sd": 17.51083699457894,
+      "truth_range_p5_p95": [
+       -24.627131993697017,
+       31.562860220269773
+      ]
+     }
+    },
+    "per_camera": {
+     "kinect ()": {
+      "rows": 1060,
+      "subjects": 18,
+      "forward_angle_mean": 7.63720896716445,
+      "forward_angle_median": 7.10386278485299,
+      "yaw": {
+       "gain": 0.938295516775184,
+       "r": 0.9842229185481268,
+       "bias": 3.810846653726166,
+       "gain_within_subject": 0.9467415235555716,
+       "r_within_subject": 0.98866592491602,
+       "truth_sd_within_subject": 26.259244861927925,
+       "mae": 4.481812162577794,
+       "mae_subject_offset_removed": 2.4403738073774903,
+       "truth_sd": 26.944722063306628,
+       "truth_range_p5_p95": [
+        -53.484372556088765,
+        40.85909247565962
+       ]
+      },
+      "pitch": {
+       "gain": 0.8232612993121301,
+       "r": 0.9446872182542144,
+       "bias": -4.416861070475595,
+       "gain_within_subject": 0.8350696681905648,
+       "r_within_subject": 0.9505066105874447,
+       "truth_sd_within_subject": 16.082673742081678,
+       "mae": 5.349132612537818,
+       "mae_subject_offset_removed": 2.833583636233976,
+       "truth_sd": 17.51083699457894,
+       "truth_range_p5_p95": [
+        -24.627131993697017,
+        31.562860220269773
+       ]
+      }
+     }
+    }
+   },
+   "shipped256_meshfit": {
+    "all": {
+     "rows": 1060,
+     "subjects": 18,
+     "forward_angle_mean": 5.551594266683425,
+     "forward_angle_median": 4.481654741916076,
+     "yaw": {
+      "gain": 0.9451918959906516,
+      "r": 0.9828885957193626,
+      "bias": 0.3070017489016712,
+      "gain_within_subject": 0.9412402871817241,
+      "r_within_subject": 0.9836755597232831,
+      "truth_sd_within_subject": 26.259244861927925,
+      "mae": 2.738880934523908,
+      "mae_subject_offset_removed": 2.6859866659830223,
+      "truth_sd": 26.944722063306628,
+      "truth_range_p5_p95": [
+       -53.484372556088765,
+       40.85909247565962
+      ]
+     },
+     "pitch": {
+      "gain": 0.7118376926699973,
+      "r": 0.9329741851325114,
+      "bias": 0.34465986530810866,
+      "gain_within_subject": 0.7072115114652234,
+      "r_within_subject": 0.9318741892701599,
+      "truth_sd_within_subject": 16.082673742081678,
+      "mae": 4.37761322903657,
+      "mae_subject_offset_removed": 4.018303374260803,
+      "truth_sd": 17.51083699457894,
+      "truth_range_p5_p95": [
+       -24.627131993697017,
+       31.562860220269773
+      ]
+     }
+    },
+    "per_camera": {
+     "kinect ()": {
+      "rows": 1060,
+      "subjects": 18,
+      "forward_angle_mean": 5.551594266683425,
+      "forward_angle_median": 4.481654741916076,
+      "yaw": {
+       "gain": 0.9451918959906516,
+       "r": 0.9828885957193626,
+       "bias": 0.3070017489016712,
+       "gain_within_subject": 0.9412402871817241,
+       "r_within_subject": 0.9836755597232831,
+       "truth_sd_within_subject": 26.259244861927925,
+       "mae": 2.738880934523908,
+       "mae_subject_offset_removed": 2.6859866659830223,
+       "truth_sd": 26.944722063306628,
+       "truth_range_p5_p95": [
+        -53.484372556088765,
+        40.85909247565962
+       ]
+      },
+      "pitch": {
+       "gain": 0.7118376926699973,
+       "r": 0.9329741851325114,
+       "bias": 0.34465986530810866,
+       "gain_within_subject": 0.7072115114652234,
+       "r_within_subject": 0.9318741892701599,
+       "truth_sd_within_subject": 16.082673742081678,
+       "mae": 4.37761322903657,
+       "mae_subject_offset_removed": 4.018303374260803,
+       "truth_sd": 17.51083699457894,
+       "truth_range_p5_p95": [
+        -24.627131993697017,
+        31.562860220269773
+       ]
+      }
+     }
+    }
+   },
+   "r192_matrix": {
+    "all": {
+     "rows": 1059,
+     "subjects": 18,
+     "forward_angle_mean": 7.98021067775893,
+     "forward_angle_median": 7.386947144182791,
+     "yaw": {
+      "gain": 0.9099025646782346,
+      "r": 0.9836763837037048,
+      "bias": 3.4072020027517973,
+      "gain_within_subject": 0.9194509233811787,
+      "r_within_subject": 0.9877350168398138,
+      "truth_sd_within_subject": 26.474345584971122,
+      "mae": 4.890545217990136,
+      "mae_subject_offset_removed": 3.078244911828163,
+      "truth_sd": 27.156786393050297,
+      "truth_range_p5_p95": [
+       -52.640238117002575,
+       41.09919248557027
+      ]
+     },
+     "pitch": {
+      "gain": 0.8018047381592075,
+      "r": 0.9623569722588703,
+      "bias": -4.130631409153335,
+      "gain_within_subject": 0.8036582250045278,
+      "r_within_subject": 0.9673019822399748,
+      "truth_sd_within_subject": 15.942009173842521,
+      "mae": 5.427730372499718,
+      "mae_subject_offset_removed": 3.370674381690156,
+      "truth_sd": 17.29571606737472,
+      "truth_range_p5_p95": [
+       -24.787069825800604,
+       31.290955429117805
+      ]
+     }
+    },
+    "per_camera": {
+     "kinect ()": {
+      "rows": 1059,
+      "subjects": 18,
+      "forward_angle_mean": 7.98021067775893,
+      "forward_angle_median": 7.386947144182791,
+      "yaw": {
+       "gain": 0.9099025646782346,
+       "r": 0.9836763837037048,
+       "bias": 3.4072020027517973,
+       "gain_within_subject": 0.9194509233811787,
+       "r_within_subject": 0.9877350168398138,
+       "truth_sd_within_subject": 26.474345584971122,
+       "mae": 4.890545217990136,
+       "mae_subject_offset_removed": 3.078244911828163,
+       "truth_sd": 27.156786393050297,
+       "truth_range_p5_p95": [
+        -52.640238117002575,
+        41.09919248557027
+       ]
+      },
+      "pitch": {
+       "gain": 0.8018047381592075,
+       "r": 0.9623569722588703,
+       "bias": -4.130631409153335,
+       "gain_within_subject": 0.8036582250045278,
+       "r_within_subject": 0.9673019822399748,
+       "truth_sd_within_subject": 15.942009173842521,
+       "mae": 5.427730372499718,
+       "mae_subject_offset_removed": 3.370674381690156,
+       "truth_sd": 17.29571606737472,
+       "truth_range_p5_p95": [
+        -24.787069825800604,
+        31.290955429117805
+       ]
+      }
+     }
+    }
+   },
+   "r192_meshfit": {
+    "all": {
+     "rows": 1059,
+     "subjects": 18,
+     "forward_angle_mean": 6.710603797449497,
+     "forward_angle_median": 5.367782864550541,
+     "yaw": {
+      "gain": 0.9113592893749474,
+      "r": 0.9857135732549843,
+      "bias": -0.421928837684933,
+      "gain_within_subject": 0.9074928371325032,
+      "r_within_subject": 0.9866750347575748,
+      "truth_sd_within_subject": 26.474345584971122,
+      "mae": 3.397398887234968,
+      "mae_subject_offset_removed": 3.211068646405418,
+      "truth_sd": 27.156786393050297,
+      "truth_range_p5_p95": [
+       -52.640238117002575,
+       41.09919248557027
+      ]
+     },
+     "pitch": {
+      "gain": 0.6778501014431519,
+      "r": 0.950480760247461,
+      "bias": 0.42452216512308266,
+      "gain_within_subject": 0.6622608494056738,
+      "r_within_subject": 0.9590267873970617,
+      "truth_sd_within_subject": 15.942009173842521,
+      "mae": 5.093356523668716,
+      "mae_subject_offset_removed": 4.6663257655802814,
+      "truth_sd": 17.29571606737472,
+      "truth_range_p5_p95": [
+       -24.787069825800604,
+       31.290955429117805
+      ]
+     }
+    },
+    "per_camera": {
+     "kinect ()": {
+      "rows": 1059,
+      "subjects": 18,
+      "forward_angle_mean": 6.710603797449497,
+      "forward_angle_median": 5.367782864550541,
+      "yaw": {
+       "gain": 0.9113592893749474,
+       "r": 0.9857135732549843,
+       "bias": -0.421928837684933,
+       "gain_within_subject": 0.9074928371325032,
+       "r_within_subject": 0.9866750347575748,
+       "truth_sd_within_subject": 26.474345584971122,
+       "mae": 3.397398887234968,
+       "mae_subject_offset_removed": 3.211068646405418,
+       "truth_sd": 27.156786393050297,
+       "truth_range_p5_p95": [
+        -52.640238117002575,
+        41.09919248557027
+       ]
+      },
+      "pitch": {
+       "gain": 0.6778501014431519,
+       "r": 0.950480760247461,
+       "bias": 0.42452216512308266,
+       "gain_within_subject": 0.6622608494056738,
+       "r_within_subject": 0.9590267873970617,
+       "truth_sd_within_subject": 15.942009173842521,
+       "mae": 5.093356523668716,
+       "mae_subject_offset_removed": 4.6663257655802814,
+       "truth_sd": 17.29571606737472,
+       "truth_range_p5_p95": [
+        -24.787069825800604,
+        31.290955429117805
+       ]
+      }
+     }
+    }
+   },
+   "r192_vs_shipped_matrix_angle": {
+    "median": 3.19960740431889,
+    "p95": 8.239369662444997
+   },
+   "rows_planned": 1080
+  },
+  "gaze4hri": {
+   "convention": {
+    "sign_diag": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "mean_trace": 2.8753565617258445,
+    "rows": 900
+   },
+   "rows": 900,
+   "detector_roi_share": 1.0,
+   "shipped256_matrix": {
+    "all": {
+     "rows": 900,
+     "subjects": 12,
+     "forward_angle_mean": 7.124216150463929,
+     "forward_angle_median": 5.93603286307492,
+     "yaw": {
+      "gain": 0.9267621705298472,
+      "r": 0.978589089980952,
+      "bias": 0.933518074801118,
+      "gain_within_subject": 0.9286208473010074,
+      "r_within_subject": 0.992686509280693,
+      "truth_sd_within_subject": 19.544397895015933,
+      "mae": 3.33241374674537,
+      "mae_subject_offset_removed": 1.7541437179290515,
+      "truth_sd": 19.56541715261557,
+      "truth_range_p5_p95": [
+       -26.280940281786652,
+       27.362903455890915
+      ]
+     },
+     "pitch": {
+      "gain": 1.1114006224963364,
+      "r": 0.5857827826385459,
+      "bias": -3.3352881544705975,
+      "gain_within_subject": 1.0842131559928754,
+      "r_within_subject": 0.907611377070208,
+      "truth_sd_within_subject": 2.2888131247356114,
+      "mae": 5.7604999845478275,
+      "mae_subject_offset_removed": 0.9605376183290777,
+      "truth_sd": 4.12123304114672,
+      "truth_range_p5_p95": [
+       -10.171620701261112,
+       3.378089752099137
+      ]
+     }
+    },
+    "per_camera": {
+     "head_pose_left ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 6.894608022382487,
+      "forward_angle_median": 6.276301048901848,
+      "yaw": {
+       "gain": -0.19743489742741352,
+       "r": -0.1605864335296161,
+       "bias": -0.4145256484154621,
+       "gain_within_subject": 0.31752840293095347,
+       "r_within_subject": 0.31515943357862425,
+       "truth_sd_within_subject": 0.5560863856434676,
+       "mae": 3.5291284304899024,
+       "mae_subject_offset_removed": 0.42497389230200194,
+       "truth_sd": 2.579600203477705,
+       "truth_range_p5_p95": [
+        18.27555882347974,
+        28.212853730718823
+       ]
+      },
+      "pitch": {
+       "gain": 0.9803880601423478,
+       "r": 0.5183316086475748,
+       "bias": -3.123595132607818,
+       "gain_within_subject": 0.9788861352667864,
+       "r_within_subject": 0.9003072115099178,
+       "truth_sd_within_subject": 1.1716732575379414,
+       "mae": 5.3323453790123425,
+       "mae_subject_offset_removed": 0.39494305919977496,
+       "truth_sd": 3.8291225443158416,
+       "truth_range_p5_p95": [
+        -8.144212383116269,
+        3.680897828870355
+       ]
+      }
+     },
+     "head_pose_middle ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 6.621314492961027,
+      "forward_angle_median": 5.507268034260221,
+      "yaw": {
+       "gain": 0.7807562652955679,
+       "r": 0.5198882440018506,
+       "bias": 0.6467921192872745,
+       "gain_within_subject": 0.9752722016041009,
+       "r_within_subject": 0.9520767604355272,
+       "truth_sd_within_subject": 1.7240159132627153,
+       "mae": 2.7065494380394375,
+       "mae_subject_offset_removed": 0.32164013660224355,
+       "truth_sd": 2.2973062471825343,
+       "truth_range_p5_p95": [
+        -4.13030091993096,
+        2.055838483460396
+       ]
+      },
+      "pitch": {
+       "gain": 1.1206073080884535,
+       "r": 0.6421630549625212,
+       "bias": -3.6951857183982164,
+       "gain_within_subject": 0.9757298379233023,
+       "r_within_subject": 0.9670304106714174,
+       "truth_sd_within_subject": 1.714961057068812,
+       "mae": 5.756741475609564,
+       "mae_subject_offset_removed": 0.3225667066956653,
+       "truth_sd": 4.423566439246669,
+       "truth_range_p5_p95": [
+        -10.892156710812273,
+        2.736599511928447
+       ]
+      }
+     },
+     "head_pose_right ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 7.856725936048275,
+      "forward_angle_median": 6.214451916799456,
+      "yaw": {
+       "gain": 0.5407591504215755,
+       "r": 0.40871271383420493,
+       "bias": 2.568287753531541,
+       "gain_within_subject": 0.6406934987460664,
+       "r_within_subject": 0.5919515285018059,
+       "truth_sd_within_subject": 0.641940894010969,
+       "mae": 3.7615633717067687,
+       "mae_subject_offset_removed": 0.41754286476088937,
+       "truth_sd": 3.186065478516786,
+       "truth_range_p5_p95": [
+        -27.707612543394166,
+        -17.34299980339971
+       ]
+      },
+      "pitch": {
+       "gain": 1.2119734619149192,
+       "r": 0.557050323185287,
+       "bias": -3.1870836124057593,
+       "gain_within_subject": 1.0631969152515794,
+       "r_within_subject": 0.94294337919947,
+       "truth_sd_within_subject": 1.2570648924397605,
+       "mae": 6.192413099021575,
+       "mae_subject_offset_removed": 0.35559480620310546,
+       "truth_sd": 3.7783331924446473,
+       "truth_range_p5_p95": [
+        -9.63846462663712,
+        3.0828549791728146
+       ]
+      }
+     }
+    }
+   },
+   "shipped256_meshfit": {
+    "all": {
+     "rows": 900,
+     "subjects": 12,
+     "forward_angle_mean": 6.91689400356968,
+     "forward_angle_median": 6.708234403177874,
+     "yaw": {
+      "gain": 0.9272303366586365,
+      "r": 0.9780658331127937,
+      "bias": -1.024990739789047,
+      "gain_within_subject": 0.9295850974590569,
+      "r_within_subject": 0.9955179916208766,
+      "truth_sd_within_subject": 19.544397895015933,
+      "mae": 3.44890404839673,
+      "mae_subject_offset_removed": 1.652426639143101,
+      "truth_sd": 19.56541715261557,
+      "truth_range_p5_p95": [
+       -26.280940281786652,
+       27.362903455890915
+      ]
+     },
+     "pitch": {
+      "gain": 0.9916718548953739,
+      "r": 0.6319998048389162,
+      "bias": -4.111210388336752,
+      "gain_within_subject": 0.8282778243025295,
+      "r_within_subject": 0.8628667274150799,
+      "truth_sd_within_subject": 2.2888131247356114,
+      "mae": 5.53651828818768,
+      "mae_subject_offset_removed": 0.9445504460761414,
+      "truth_sd": 4.12123304114672,
+      "truth_range_p5_p95": [
+       -10.171620701261112,
+       3.378089752099137
+      ]
+     }
+    },
+    "per_camera": {
+     "head_pose_left ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 7.5090205187819965,
+      "forward_angle_median": 7.094487235329744,
+      "yaw": {
+       "gain": -0.18719383942883172,
+       "r": -0.13159256312629802,
+       "bias": -2.4940020408512162,
+       "gain_within_subject": 0.2716976943135533,
+       "r_within_subject": 0.24148334682653513,
+       "truth_sd_within_subject": 0.5560863856434676,
+       "mae": 4.457086022110827,
+       "mae_subject_offset_removed": 0.4901154409638597,
+       "truth_sd": 2.579600203477705,
+       "truth_range_p5_p95": [
+        18.27555882347974,
+        28.212853730718823
+       ]
+      },
+      "pitch": {
+       "gain": 0.8244678016425876,
+       "r": 0.5578792720337162,
+       "bias": -4.376312244077097,
+       "gain_within_subject": 0.7069085920226303,
+       "r_within_subject": 0.8203560518924714,
+       "truth_sd_within_subject": 1.1716732575379414,
+       "mae": 5.412705654659858,
+       "mae_subject_offset_removed": 0.47609572763958247,
+       "truth_sd": 3.8291225443158416,
+       "truth_range_p5_p95": [
+        -8.144212383116269,
+        3.680897828870355
+       ]
+      }
+     },
+     "head_pose_middle ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 6.592289202350899,
+      "forward_angle_median": 6.188353131748731,
+      "yaw": {
+       "gain": 0.6069577544557729,
+       "r": 0.4035897833365895,
+       "bias": -1.2123972970402206,
+       "gain_within_subject": 0.9154823547776882,
+       "r_within_subject": 0.9325653464985223,
+       "truth_sd_within_subject": 1.7240159132627153,
+       "mae": 2.68055519729937,
+       "mae_subject_offset_removed": 0.3860085372434121,
+       "truth_sd": 2.2973062471825343,
+       "truth_range_p5_p95": [
+        -4.13030091993096,
+        2.055838483460396
+       ]
+      },
+      "pitch": {
+       "gain": 1.0131445410204856,
+       "r": 0.651968310082192,
+       "bias": -4.191612762283271,
+       "gain_within_subject": 0.7866319031843498,
+       "r_within_subject": 0.9441545409571402,
+       "truth_sd_within_subject": 1.714961057068812,
+       "mae": 5.654569649426661,
+       "mae_subject_offset_removed": 0.431586929549237,
+       "truth_sd": 4.423566439246669,
+       "truth_range_p5_p95": [
+        -10.892156710812273,
+        2.736599511928447
+       ]
+      }
+     },
+     "head_pose_right ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 6.649372289576143,
+      "forward_angle_median": 7.119023266855098,
+      "yaw": {
+       "gain": 1.0248999720105645,
+       "r": 0.6784673208214256,
+       "bias": 0.6314271185242966,
+       "gain_within_subject": 0.4942280175315722,
+       "r_within_subject": 0.508933089652199,
+       "truth_sd_within_subject": 0.641940894010969,
+       "mae": 3.2090709257799928,
+       "mae_subject_offset_removed": 0.4535029638315448,
+       "truth_sd": 3.186065478516786,
+       "truth_range_p5_p95": [
+        -27.707612543394166,
+        -17.34299980339971
+       ]
+      },
+      "pitch": {
+       "gain": 1.1542102813473505,
+       "r": 0.6563264164964767,
+       "bias": -3.765706158649888,
+       "gain_within_subject": 0.8320712940701762,
+       "r_within_subject": 0.9034752795968446,
+       "truth_sd_within_subject": 1.2570648924397605,
+       "mae": 5.54227956047652,
+       "mae_subject_offset_removed": 0.39616274914331645,
+       "truth_sd": 3.7783331924446473,
+       "truth_range_p5_p95": [
+        -9.63846462663712,
+        3.0828549791728146
+       ]
+      }
+     }
+    }
+   },
+   "r192_matrix": {
+    "all": {
+     "rows": 900,
+     "subjects": 12,
+     "forward_angle_mean": 7.0949311096795675,
+     "forward_angle_median": 5.491687841013352,
+     "yaw": {
+      "gain": 0.915280124800196,
+      "r": 0.9785624835981098,
+      "bias": 0.8392203981120732,
+      "gain_within_subject": 0.9167797622231891,
+      "r_within_subject": 0.9916837299542192,
+      "truth_sd_within_subject": 19.544397895015933,
+      "mae": 3.315439270032563,
+      "mae_subject_offset_removed": 1.8611676447732246,
+      "truth_sd": 19.56541715261557,
+      "truth_range_p5_p95": [
+       -26.280940281786652,
+       27.362903455890915
+      ]
+     },
+     "pitch": {
+      "gain": 1.172031741198852,
+      "r": 0.6075501367964455,
+      "bias": -3.445389105304161,
+      "gain_within_subject": 1.07270183672486,
+      "r_within_subject": 0.86068426319866,
+      "truth_sd_within_subject": 2.2888131247356114,
+      "mae": 5.815838586570024,
+      "mae_subject_offset_removed": 1.1833786196213092,
+      "truth_sd": 4.12123304114672,
+      "truth_range_p5_p95": [
+       -10.171620701261112,
+       3.378089752099137
+      ]
+     }
+    },
+    "per_camera": {
+     "head_pose_left ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 6.481272955463269,
+      "forward_angle_median": 4.796529073442471,
+      "yaw": {
+       "gain": 0.031573520526358846,
+       "r": 0.026446368966682864,
+       "bias": -0.68906054412007,
+       "gain_within_subject": 0.386577461199931,
+       "r_within_subject": 0.2615217517456801,
+       "truth_sd_within_subject": 0.5560863856434676,
+       "mae": 3.182312894356019,
+       "mae_subject_offset_removed": 0.648985656633318,
+       "truth_sd": 2.579600203477705,
+       "truth_range_p5_p95": [
+        18.27555882347974,
+        28.212853730718823
+       ]
+      },
+      "pitch": {
+       "gain": 1.0607834635805362,
+       "r": 0.5696614404616033,
+       "bias": -3.5230452671560717,
+       "gain_within_subject": 0.9810134881316867,
+       "r_within_subject": 0.8059378105563922,
+       "truth_sd_within_subject": 1.1716732575379414,
+       "mae": 5.221623856730195,
+       "mae_subject_offset_removed": 0.6654304291311184,
+       "truth_sd": 3.8291225443158416,
+       "truth_range_p5_p95": [
+        -8.144212383116269,
+        3.680897828870355
+       ]
+      }
+     },
+     "head_pose_middle ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 7.37693626437938,
+      "forward_angle_median": 6.480241133070834,
+      "yaw": {
+       "gain": 0.835928398785832,
+       "r": 0.4933727193385527,
+       "bias": 0.2646256483566157,
+       "gain_within_subject": 0.9056234499219251,
+       "r_within_subject": 0.8943104738993286,
+       "truth_sd_within_subject": 1.7240159132627153,
+       "mae": 3.0479929189738777,
+       "mae_subject_offset_removed": 0.5559859570976577,
+       "truth_sd": 2.2973062471825343,
+       "truth_range_p5_p95": [
+        -4.13030091993096,
+        2.055838483460396
+       ]
+      },
+      "pitch": {
+       "gain": 1.1715949311311014,
+       "r": 0.6120696680840421,
+       "bias": -3.664118646951371,
+       "gain_within_subject": 0.8759583358080973,
+       "r_within_subject": 0.8558708095329267,
+       "truth_sd_within_subject": 1.714961057068812,
+       "mae": 6.402945153143427,
+       "mae_subject_offset_removed": 0.7356828147961204,
+       "truth_sd": 4.423566439246669,
+       "truth_range_p5_p95": [
+        -10.892156710812273,
+        2.736599511928447
+       ]
+      }
+     },
+     "head_pose_right ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 7.426584109196056,
+      "forward_angle_median": 5.418724335184832,
+      "yaw": {
+       "gain": 0.5361490679410486,
+       "r": 0.4121298601412334,
+       "bias": 2.9420960900996738,
+       "gain_within_subject": 0.5264398981376252,
+       "r_within_subject": 0.4039582399744697,
+       "truth_sd_within_subject": 0.641940894010969,
+       "mae": 3.7160119967677927,
+       "mae_subject_offset_removed": 0.6136270821592866,
+       "truth_sd": 3.186065478516786,
+       "truth_range_p5_p95": [
+        -27.707612543394166,
+        -17.34299980339971
+       ]
+      },
+      "pitch": {
+       "gain": 1.3120744794090151,
+       "r": 0.6178890121970819,
+       "bias": -3.149003401805041,
+       "gain_within_subject": 1.2418002400472736,
+       "r_within_subject": 0.8193076143541786,
+       "truth_sd_within_subject": 1.2570648924397605,
+       "mae": 5.822946749836448,
+       "mae_subject_offset_removed": 0.9082592649213128,
+       "truth_sd": 3.7783331924446473,
+       "truth_range_p5_p95": [
+        -9.63846462663712,
+        3.0828549791728146
+       ]
+      }
+     }
+    }
+   },
+   "r192_meshfit": {
+    "all": {
+     "rows": 900,
+     "subjects": 12,
+     "forward_angle_mean": 7.0295853285504535,
+     "forward_angle_median": 6.57847943229179,
+     "yaw": {
+      "gain": 0.8941755767001518,
+      "r": 0.9782629710173946,
+      "bias": -1.3621939623517239,
+      "gain_within_subject": 0.8958674609943144,
+      "r_within_subject": 0.9922446281845645,
+      "truth_sd_within_subject": 19.544397895015933,
+      "mae": 3.4751108155614503,
+      "mae_subject_offset_removed": 2.1793122669574463,
+      "truth_sd": 19.56541715261557,
+      "truth_range_p5_p95": [
+       -26.280940281786652,
+       27.362903455890915
+      ]
+     },
+     "pitch": {
+      "gain": 1.0458407471218796,
+      "r": 0.673180005557362,
+      "bias": -4.507368569185734,
+      "gain_within_subject": 0.8771784278405396,
+      "r_within_subject": 0.7861066149883401,
+      "truth_sd_within_subject": 2.2888131247356114,
+      "mae": 5.5718916197347,
+      "mae_subject_offset_removed": 1.324778064382303,
+      "truth_sd": 4.12123304114672,
+      "truth_range_p5_p95": [
+       -10.171620701261112,
+       3.378089752099137
+      ]
+     }
+    },
+    "per_camera": {
+     "head_pose_left ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 7.762957753470809,
+      "forward_angle_median": 7.4273742749837615,
+      "yaw": {
+       "gain": -0.05148912881747434,
+       "r": -0.03858052820863524,
+       "bias": -3.3283750030275474,
+       "gain_within_subject": 0.37818064912978394,
+       "r_within_subject": 0.21435838902229712,
+       "truth_sd_within_subject": 0.5560863856434676,
+       "mae": 4.414474977258394,
+       "mae_subject_offset_removed": 0.7763097217109045,
+       "truth_sd": 2.579600203477705,
+       "truth_range_p5_p95": [
+        18.27555882347974,
+        28.212853730718823
+       ]
+      },
+      "pitch": {
+       "gain": 0.8334802216037686,
+       "r": 0.6128808049153472,
+       "bias": -5.187229737377698,
+       "gain_within_subject": 0.6456573314598976,
+       "r_within_subject": 0.6974018389357679,
+       "truth_sd_within_subject": 1.1716732575379414,
+       "mae": 5.639695476819062,
+       "mae_subject_offset_removed": 0.7189455292835254,
+       "truth_sd": 3.8291225443158416,
+       "truth_range_p5_p95": [
+        -8.144212383116269,
+        3.680897828870355
+       ]
+      }
+     },
+     "head_pose_middle ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 7.203378533042713,
+      "forward_angle_median": 6.63769905679995,
+      "yaw": {
+       "gain": 0.6250096464530492,
+       "r": 0.4062153799617798,
+       "bias": -2.1723328870290928,
+       "gain_within_subject": 0.8184347537743015,
+       "r_within_subject": 0.8492575524212919,
+       "truth_sd_within_subject": 1.7240159132627153,
+       "mae": 3.1802092046444415,
+       "mae_subject_offset_removed": 0.6420014647638508,
+       "truth_sd": 2.2973062471825343,
+       "truth_range_p5_p95": [
+        -4.13030091993096,
+        2.055838483460396
+       ]
+      },
+      "pitch": {
+       "gain": 1.1635715107121845,
+       "r": 0.6982264709996422,
+       "bias": -4.525795204607021,
+       "gain_within_subject": 0.7697409563982094,
+       "r_within_subject": 0.8303218450554304,
+       "truth_sd_within_subject": 1.714961057068812,
+       "mae": 5.959749303957678,
+       "mae_subject_offset_removed": 0.7713658427526844,
+       "truth_sd": 4.423566439246669,
+       "truth_range_p5_p95": [
+        -10.892156710812273,
+        2.736599511928447
+       ]
+      }
+     },
+     "head_pose_right ()": {
+      "rows": 300,
+      "subjects": 12,
+      "forward_angle_mean": 6.122419699137839,
+      "forward_angle_median": 5.457140467239195,
+      "yaw": {
+       "gain": 0.8751029770881712,
+       "r": 0.6373179769095499,
+       "bias": 1.4141260030014688,
+       "gain_within_subject": 0.4567962134207542,
+       "r_within_subject": 0.3329934952465606,
+       "truth_sd_within_subject": 0.641940894010969,
+       "mae": 2.830648264781513,
+       "mae_subject_offset_removed": 0.7062075052903608,
+       "truth_sd": 3.186065478516786,
+       "truth_range_p5_p95": [
+        -27.707612543394166,
+        -17.34299980339971
+       ]
+      },
+      "pitch": {
+       "gain": 1.1762621780722242,
+       "r": 0.70266106826354,
+       "bias": -3.8090807655724825,
+       "gain_within_subject": 0.9562881475908275,
+       "r_within_subject": 0.7951634081112106,
+       "truth_sd_within_subject": 1.2570648924397605,
+       "mae": 5.116230078427361,
+       "mae_subject_offset_removed": 0.7370150224528702,
+       "truth_sd": 3.7783331924446473,
+       "truth_range_p5_p95": [
+        -9.63846462663712,
+        3.0828549791728146
+       ]
+      }
+     }
+    }
+   },
+   "r192_vs_shipped_matrix_angle": {
+    "median": 1.701624791211736,
+    "p95": 3.4731759039459162
+   },
+   "rows_planned": 900
+  }
+ }
+}
