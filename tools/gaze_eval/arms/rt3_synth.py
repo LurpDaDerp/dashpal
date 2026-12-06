@@ -843,7 +843,63 @@ def _fold_save(path, idx, fp, nsyn, ndon, meta):
     os.replace(tmp, path)
 
 
-def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4):
+R192CF = D.WT / "build_models/gaze/rt3/feats_r192_cf.npz"   # cross-fitted eye-net points on R192 crops (rt3_r192cf)
+GLANCE_R192CF = D.WT / "build_models/gaze/rt3/preds_glance_r192cf.npz"   # Track G's real-only lines on that front
+
+
+def r192cf_inputs(t, blk, nd):
+    """The cross-fitted R192 front, exactly as rt3_glance.setup('r192cf'): device rows take R192's eye-net features (en), mesh
+    features, visibility, head fit Hr and ray; rows where R192 found no face are NaN. Float rows unchanged. Also the noise donors
+    on this front: R192 eye-net raw minus the same frame's float raw (and R192 mesh raw minus float raw), log outer-corner
+    distance of R192's landmarks. Each archive array read once. -> (Xp 147 per eye, dR, dRm, ok donors, log IOD)"""
+    with np.load(R192CF, allow_pickle=False) as r:
+        assert (r["row_index"] == t["row_index"][:nd]).all() and (r["subject"] == t["subject"][:nd]).all()
+        en_e, en_r, me_e, me_r = r["en__eng_fit"], r["en__raw_fit"], r["mesh__eng_fit"], r["mesh__raw_fit"]
+        bad = ~(r["ok"] & np.isfinite(en_e).all((1, 2)) & np.isfinite(me_e).all((1, 2)))
+        vis, Hr_, ray_ = r["en__vis_fit"], r["en__Hr_fit"], r["ray_used"]
+        px_d = r["lm_r"][:, [33, 263], :2].astype(np.float64) * [CW, CH]
+    Xe = np.concatenate([t["eng_fit"], t["raw_fit"]], 2).astype(np.float64)
+    Xme = Xe.copy()
+    Xe[:nd] = np.concatenate([en_e, en_r], 2)
+    Xme[:nd] = np.concatenate([me_e, me_r], 2)
+    Xe[:nd][bad] = np.nan
+    for k, v in (("vis_fit", vis), ("Hr_fit", Hr_), ("ray_used", ray_)):
+        t[k] = t[k].copy()
+        t[k][:nd] = v
+    with np.load(B.PREP, allow_pickle=False) as P:
+        lm_fl, W_fl, H_fl = P["lm_fl"][:, [33, 263], :2].astype(np.float64), P["W_fl"], P["H_fl"]
+    px_f = lm_fl * np.stack([W_fl, H_fl], 1)[:, None]
+    liod = np.log(np.linalg.norm(px_d[:, 0] - px_d[:, 1], axis=-1))
+    size = np.concatenate([liod, np.log(np.linalg.norm(px_f[:, 0] - px_f[:, 1], axis=-1))])
+    Xp = np.concatenate([Xe, Xme, np.repeat(size[:, None, None], 2, 1)], 2)
+    pair = blk["pair"]["raw_fit"]
+    dR = (en_r - pair).astype(np.float64)
+    dRm = (me_r - pair).astype(np.float64)
+    okd = np.isfinite(dR).all((1, 2)) & np.isfinite(dRm).all((1, 2)) & ~bad & np.isfinite(liod)
+    return Xp, dR, dRm, okd, liod
+
+
+def _mem(tag):
+    """RT3_MEMLOG=1: print this process's current and peak RSS (GB) at a stage (memory measurement only)."""
+    if os.environ.get("RT3_MEMLOG"):
+        import resource
+        cur = [x for x in open("/proc/self/status").read().splitlines() if x.startswith("VmRSS")][0].split()[1]
+        print("mem", tag, "rss", round(int(cur) / 1e6, 2), "peak", round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6, 2),
+              "GB", flush=True)
+
+
+def synth_features_chunked(Sz, idx, dR, donors, liod_d, rng, dR_mesh=None, chunk=10000):
+    """synth_features over idx in chunks (bounded memory; the rng is drawn chunk by chunk in row order) -> X, V, Y."""
+    Xs, Vs, Ys = [], [], []
+    for a in range(0, len(idx), chunk):
+        X, V, Y, _, _, _ = synth_features(Sz, idx[a:a + chunk], dR, donors, liod_d, rng, dR_mesh=dR_mesh, keep_lm=False)
+        Xs.append(X); Vs.append(V); Ys.append(Y)
+    if not Xs:
+        return np.zeros((0, 2, 0)), np.zeros((0, 2)), np.zeros((0, 3))
+    return np.concatenate(Xs), np.concatenate(Vs), np.concatenate(Ys)
+
+
+def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4, front="256", synth_subset=0):
     import torch
     from tools.gaze_eval.arms import rt3_g2 as G2
     from tools.gaze_eval.arms.run import folds
@@ -851,9 +907,17 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     p, blk, t, nd = prepare_table(points)
     n = len(t["label"])
-    ray, Hr = t["ray_used"], t["Hr_fit"]
-    Xp = np.concatenate([t["eng_fit"], t["raw_fit"]], 2).astype(np.float64)
     both = any(v in ("bins_both", "bins_gate") for v, _ in lines)
+    if front == "r192cf":
+        assert points == "cf", "the R192 front exists with cross-fitted eye-net points only"
+        Xp, dR, dRm, okd, liod = r192cf_inputs(t, blk, nd)
+        if not both:
+            Xp = Xp[..., :73]
+            dRm = None
+        both = False                                       # inputs already built
+    else:
+        Xp = np.concatenate([t["eng_fit"], t["raw_fit"]], 2).astype(np.float64)
+    ray, Hr = t["ray_used"], t["Hr_fit"]
     if both:                                               # rt3_g2 run_both inputs: [eye net, mesh, log outer-corner distance px]
         from tools.gaze_eval.arms import rt3_g1b as B_
         mesh = {"device": {k: v for k, v in G1.load("mesh")["device"].items() if k in ("eng_fit", "raw_fit")}}   # only these are used
@@ -870,11 +934,13 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
     with np.load(BLD / f"synth_{points}.npz", allow_pickle=False) as z:      # only the arrays run() uses (not lm_mesh, lm_en, Rfit0)
         Sz = {k: z[k] for k in ("lm", "iod_px", "Rt", "iod_m", "K", "dist", "We", "Xeye", "Xeye_rep", "ray", "Rfit", "label", "src_key")}
     okS = np.isfinite(Sz["Rfit"]).all((1, 2))
-    dR, okd, liod = donor_table(t, blk, nd, points)
-    dRm = None
-    if both:
-        dRm = (mesh["device"]["raw_fit"] - blk["pair"]["raw_fit"]).astype(np.float64)
-        okd &= np.isfinite(dRm).all((1, 2))
+    if front != "r192cf":
+        dR, okd, liod = donor_table(t, blk, nd, points)
+        dRm = None
+        if both:
+            dRm = (mesh["device"]["raw_fit"] - blk["pair"]["raw_fit"]).astype(np.float64)
+            okd &= np.isfinite(dRm).all((1, 2))
+    del blk
     keys = np.char.add(np.char.add(t["set"].astype(str), ":"), t["subject"].astype(str))
     fl = folds(t)
     fl["lodo_lbw"] = (t["set"] != "lbw", t["set"] == "lbw")
@@ -884,9 +950,10 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
     names += [f"pereye_{v}_synth_only" for v, _ in lines] if synth_only else []
     preds = {a: {k: np.full((n, 3), np.nan) for k in ("cv", "loco", "lodo", "lbw_held_out")} for a in names}
     info = dict(synth_rows_per_fold={}, donors_per_fold={})
-    fdir = BLD / f"s_folds_{points}{TAG}"
+    fsuf = ("" if front == "256" else f"_{front}") + TAG + (f"_sub{synth_subset}" if synth_subset else "")
+    fdir = BLD / f"s_folds_{points}{fsuf}"
     fdir.mkdir(exist_ok=True)
-    meta = dict(points=points, steps=steps, seed=SEED, depth=DEPTH)
+    meta = dict(points=points, front=front, steps=steps, seed=SEED, depth=DEPTH, share="synthetic fraction of the total training weight")
     for fname, (tr, te) in fl.items():
         kd = "cv" if fname.startswith("cv") else "lbw_held_out" if fname == "lodo_lbw" else fname.split("_")[0]
         got = _fold_load(fdir / f"{fname}.npz", names)
@@ -905,7 +972,11 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
         donors = np.flatnonzero(okd & tr[:nd])
         sidx = np.flatnonzero(allow)
         rng = np.random.default_rng([SEED, zlib.crc32(fname.encode())])
-        Xs, Vs, Ys, _, _, _ = synth_features(Sz, sidx, dR, donors, liod, rng, dR_mesh=dRm, keep_lm=False)
+        if synth_subset:                                   # memory / time measurement only
+            sidx = np.sort(rng.choice(sidx, min(synth_subset, len(sidx)), replace=False))
+        _mem(f"{fname} before synth")
+        Xs, Vs, Ys = synth_features_chunked(Sz, sidx, dR, donors, liod, rng, dR_mesh=dRm)
+        _mem(f"{fname} synth {len(sidx)}")
         good = np.isfinite(Xs).all((1, 2)) & np.isfinite(Vs).all(1) & np.isfinite(Ys).all(1)
         Xs, Vs, Ys = Xs[good], Vs[good], Ys[good]
         info["synth_rows_per_fold"][fname] = int(len(Xs))
@@ -914,6 +985,9 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
         mu, sd = X_tr.reshape(-1, nf).mean(0), X_tr.reshape(-1, nf).std(0) + 1e-9
         mus, sds = Xs.reshape(-1, nf).mean(0), Xs.reshape(-1, nf).std(0) + 1e-9
         idx = np.flatnonzero(te & ok)
+        Xn_tr = ((X_tr - mu) / sd).astype(np.float32)
+        Xn_s = ((Xs - mu) / sd).astype(np.float32)
+        del X_tr
         fp = {}
         lk = open(GPU_LOCK, "a") if dev == "cuda" else None
         if lk is not None:
@@ -921,22 +995,26 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
         for v, nb in lines:
             cols = slice(0, 73) if v == "bins" or v == "base" else slice(0, nf)
             for s in (0.0,) + tuple(shares) + ((1.0,) if synth_only else ()):
+                # standardised inputs made once per fold, in float64 then rounded to float32: the same values G2.train's
+                # float32 tensor held when it was given the float64 array (memory: no float64 copies per training)
                 if s == 0.0:
-                    XX, VV, YY, ww, m_, s_ = X_tr, V_tr, Y_tr, w_tr, mu, sd
+                    XX, VV, YY, ww, m_, s_ = Xn_tr, V_tr, Y_tr, w_tr, mu, sd
                     name = f"pereye_{v}_s0"
                 elif s == 1.0:
-                    XX, VV, YY, ww, m_, s_ = Xs, Vs, Ys, np.full(len(Xs), 1.0 / len(Xs)), mus, sds
+                    XX, VV, YY, ww, m_, s_ = ((Xs - mus) / sds).astype(np.float32), Vs, Ys, np.full(len(Xs), 1.0 / len(Xs)), mus, sds
                     name = f"pereye_{v}_synth_only"
                 else:
-                    XX = np.concatenate([X_tr, Xs])
+                    XX = np.concatenate([Xn_tr, Xn_s])
                     VV = np.concatenate([V_tr, Vs])
                     YY = np.concatenate([Y_tr, Ys])
                     ww = np.concatenate([(1 - s) * w_tr, np.full(len(Xs), s / len(Xs))])
                     m_, s_ = mu, sd
                     name = f"pereye_{v}_s{int(round(100 * s))}"
-                m = G2.train(((XX - m_) / s_)[..., cols], YY, ww, VV, nb, steps=steps, dev=dev, gate=v == "bins_gate")
+                m = G2.train(XX[..., cols], YY, ww, VV, nb, steps=steps, dev=dev, gate=v == "bins_gate")
+                del XX
                 e = G2.predict(m, ((Xp[idx] - m_) / s_)[..., cols], Vv[idx], nb, dev=dev)
                 fp[name] = G1.to_cam(e, Hr[idx], ray[idx])
+                _mem(f"{fname} {name}")
                 preds[name][kd][idx] = fp[name]
         if lk is not None:
             torch.cuda.empty_cache()
@@ -944,22 +1022,38 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
             lk.close()
         _fold_save(fdir / f"{fname}.npz", idx, fp, len(Xs), len(donors), dict(meta, fold=fname, shares=list(shares)))
         print(fname, "done", "synth", len(Xs), "donors", len(donors), flush=True)
+    KD = ("cv", "loco", "lodo", "lbw_held_out")
     if only:
-        from tools.gaze_eval.arms.rt3_glance import glance_block
-        for a_, Pp in preds.items():
-            m_ = np.isfinite(Pp["cv"]).all(1)
-            g_ = glance_block(Pp["cv"][m_], t["label"][m_], t["subject"][m_].astype(str), t["subject"][m_].astype(str))
-            print("smoke", a_, int(m_.sum()), round(g_[">10|down"]["auc"], 3), flush=True)
+        if front == "r192cf":                              # the real-only line must reproduce Track G's line on the same front
+            with np.load(GLANCE_R192CF, allow_pickle=False) as zg:
+                for v, _ in lines:
+                    for kd in KD:
+                        a_ = preds[f"pereye_{v}_s0"][kd]
+                        m_ = np.isfinite(a_).all(1)
+                        if m_.any():
+                            g_ = zg[f"{v}__{kd}"][m_].astype(np.float64)
+                            c_ = np.clip(np.sum(unit(a_[m_]) * unit(g_), 1), -1, 1)
+                            d_ = np.degrees(np.arccos(c_))
+                            print("s0 vs Track G", v, kd, int(m_.sum()), "rows; angle deg median", round(float(np.nanmedian(d_)), 4),
+                                  "max", round(float(np.nanmax(d_)), 4), flush=True)
         return
-    g2 = np.load(BLD / "preds_g2.npz", allow_pickle=False)
-    for a in ("pereye_bins", "pereye_base", "V9", "shipped"):
-        preds[f"g2_{a}" if a.startswith("pereye") else a] = {k: g2[f"{a}__{k}"].astype(np.float64) for k in ("cv", "loco", "lodo", "lbw_held_out")}
-    cm = g2["common"].copy()
+    if front == "r192cf":                                  # Track G's real-only lines on this front (b1f83eb), its common rows
+        with np.load(GLANCE_R192CF, allow_pickle=False) as zg:
+            for v in ("bins", "bins_both", "bins_gate"):
+                preds[f"trackG_r192cf_{v}"] = {k: zg[f"{v}__{k}"].astype(np.float64) for k in KD}
+        cm = np.ones(n, bool)
+    else:
+        g2 = np.load(BLD / "preds_g2.npz", allow_pickle=False)
+        for a in ("pereye_bins", "pereye_base", "V9", "shipped"):
+            preds[f"g2_{a}" if a.startswith("pereye") else a] = {k: g2[f"{a}__{k}"].astype(np.float64) for k in KD}
+        cm = g2["common"].copy()
     for a, Pp in preds.items():
         cm &= np.isfinite(Pp["cv"]).all(1)
     res = dict(what="Track S: real only vs real + synthetic (rt3_synth.py run)", points=points, shares=list(shares), steps=steps,
                labels=dict(device="host device-path", float="host float", synthetic_training_rows="synthetic"),
-               rows=dict(common=int(cm.sum())), info=info, table=G1.report(preds, t, cm), depth=DEPTH)
+               rows=dict(common=int(cm.sum())), info=info, table=G1.report(preds, t, cm), depth=DEPTH,
+               front=front, share_definition="s = synthetic rows' fraction of the total training weight (real rows keep 1 - s); "
+               "synthetic : real weight ratio = s / (1 - s)", synth_subset=synth_subset)
     from tools.gaze_eval.arms.rt3_glance import glance_block
     sets, sub, cam, kind = t["set"].astype(str), t["subject"].astype(str), t["camera"].astype(str), t["kind"]
     grp = np.array([f"{a}|{b}|{c}" for a, b, c in zip(sets, sub, cam)])
@@ -971,8 +1065,14 @@ def run(points, shares, steps, lines=LINES, only=None, synth_only=True, procs=4)
                              eyenet_unseen_cv=glance_block(Pp["cv"][un], t["label"][un], grp[un], drv[un]),
                              lodo_all_sets=glance_block(Pp["lodo"][lo], t["label"][lo], grp[lo], drv[lo])) for a, Pp in preds.items()}
     res["glance_doc"] = "tools/gaze_eval/arms/rt3_glance.py glance_block (Track G's definition), same blocks as glance.json"
-    (RES / f"s_table_{points}{TAG}.json").write_text(json.dumps(res, indent=1, default=float) + "\n")
-    np.savez(BLD / f"preds_s_{points}{TAG}.npz", **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, common=cm)
+    out = RES / f"s_table_{points}{fsuf}.json"
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text(json.dumps(res, indent=1, default=float) + "\n")
+    os.replace(tmp, out)
+    outp = BLD / f"preds_s_{points}{fsuf}.npz"
+    tmpp = outp.with_name(outp.stem + ".tmp.npz")
+    np.savez(tmpp, **{f"{a}__{k}": v.astype(np.float32) for a, Pp in preds.items() for k, v in Pp.items()}, common=cm)
+    os.replace(tmpp, outp)
     for a, r in res["table"].items():
         print(a, {s: round(r["cv"][s]["subject_mean"], 2) for s in ("lbw", "mpiifacegaze", "sjtugaze", "columbia")},
               "loco", round(r["loco_aggregate"], 2), round(r["loco_pooled_pitch"]["pitch_gain"], 2),
@@ -992,6 +1092,8 @@ def main():
     ap.add_argument("--only", default="", help="comma-separated folds (smoke test)")
     ap.add_argument("--no-synth-only", action="store_true", help="skip the synthetic-only line")
     ap.add_argument("--procs", type=int, default=4, help="torch CPU threads")
+    ap.add_argument("--front", choices=("256", "r192cf"), default="256", help="r192cf: device rows on the cross-fitted R192 front")
+    ap.add_argument("--synth-subset", type=int, default=0, help="synthetic rows per fold (memory / time measurement only)")
     a = ap.parse_args()
     pts = set_points(a.points)
     if a.stage == "fit":
@@ -1006,7 +1108,8 @@ def main():
         global TAG
         TAG = a.tag
         run(pts, tuple(float(x) for x in a.shares.split(",")), a.steps, tuple(x for x in LINES if x[0] in a.lines.split(",")),
-            [x for x in a.only.split(",") if x], synth_only=not a.no_synth_only, procs=a.procs)
+            [x for x in a.only.split(",") if x], synth_only=not a.no_synth_only, procs=a.procs, front=a.front,
+            synth_subset=a.synth_subset)
 
 
 if __name__ == "__main__":
