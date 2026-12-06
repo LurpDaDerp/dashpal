@@ -1,0 +1,1021 @@
+{
+ "what": "DRY RUN on validation subjects (no sealed row): the sealed scoring #2 code path for E1",
+ "configuration": {
+  "name": "E1",
+  "v9_r192": {
+   "file": "build_models/gaze/rt3/W_ridge_v9r192.npz",
+   "key": "all",
+   "sha256": "a37dace8c234bfd88856886fe5cf32ac4da487189b51419920a29e044a225432"
+  },
+  "bins_gate": {
+   "file": "build_models/gaze/rt3/chead_bins_gate.npz",
+   "sha256": "659a07074a7b4ee5bc5cff4c75272e6225529bec2ebd693bc7cb03ce3bb75adc"
+  },
+  "rule": "gz 3: unit mean of the two heads' unit camera vectors; eye head invalid -> ridge alone; ridge invalid -> invalid",
+  "front_end": "F4 (R192 parts a / b / h + E64m), EAR source 2",
+  "lib": "build_models/gaze/devpath/sealed2_lib/libdpv_host_f4e1_a2d6b1a478cf.so",
+  "lib_source": "build_we2app_f4e1/libdpv_host.so",
+  "lib_sha256": "a2d6b1a478cf231f57b5a6a37d926c51776e00fb3d2cee4b16fbfb0fff2556e5",
+  "switches": [
+   "x lm 192",
+   "x gz 3",
+   "x gzr 1",
+   "x trk 1",
+   "x roi 0",
+   "cam vts 1312",
+   "cam aec 1308"
+  ],
+  "host_calls": [
+   [
+    "dpvh_lm_mode",
+    [
+     192
+    ]
+   ],
+   [
+    "dpvh_gaze_head",
+    [
+     3
+    ]
+   ],
+   [
+    "dpvh_track_only",
+    [
+     1,
+     -1,
+     -1.0,
+     -1,
+     -1.0,
+     -1.0,
+     -1.0
+    ]
+   ],
+   [
+    "dpvh_track_roi_mode",
+    [
+     0,
+     null
+    ]
+   ]
+  ],
+  "cache_variant": "dryval2_e1"
+ },
+ "labels": {
+  "device": "host device-path",
+  "float": "host float"
+ },
+ "procs": 8,
+ "sets": {
+  "lbw": {
+   "subjects": [
+    "10"
+   ],
+   "rows": 4209,
+   "train_pitch_mean_deg": 3.2385293724937427,
+   "heads_diag": {
+    "rows": 4209,
+    "face": 4204,
+    "v9_valid": 4204,
+    "bins_valid": 4204,
+    "e1_both_heads": 4204,
+    "e1_ridge_only": 0,
+    "bins_only_frame_invalid": 0
+   },
+   "heads": {
+    "V9_R192": {
+     "labelled": 4209,
+     "valid": 4204,
+     "valid_share": 0.9988120693751484,
+     "valid_frames": {
+      "subject_mean": 6.861185162713076,
+      "frame_mean": 6.861185162713076,
+      "median": 5.465518001879218,
+      "p90": 13.107563094951121,
+      "ci95_subject_bootstrap": [
+       6.861185162713076,
+       6.861185162713076
+      ],
+      "per_subject": {
+       "10": 6.861185162713076
+      },
+      "n_frames": 4204,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 6.888891371869693,
+      "frame_mean": 6.888891371869693,
+      "median": 5.467970174204156,
+      "p90": 13.128620549322155,
+      "ci95_subject_bootstrap": [
+       6.888891371869693,
+       6.888891371869693
+      ],
+      "per_subject": {
+       "10": 6.888891371869693
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": 0.8808830555969642,
+     "pitch_bias": 0.5452187805604987,
+     "pitch_gain": 0.033990718618698575,
+     "pitch_r": 0.08080861500233086,
+     "n": 4204,
+     "pitch_sd_label": 5.122512227991154,
+     "pitch_sd_pred": 2.154694419121873,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 6.655732323979353
+     },
+     "label": "host device-path",
+     "calibrated_no_labels": {
+      "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline",
+      "headline": 6.861185162713076,
+      "offset_magnitude": 1.035962584417855,
+      "offset_yaw_abs": 0.8808830555969642,
+      "offset_pitch_abs": 0.5452187805604987,
+      "spread_oracle": 6.7348508841701,
+      "relative_no_labels": 6.719665924570607,
+      "rows": 4204,
+      "subjects": 1
+     },
+     "head_eye_split": "no ground-truth head in this set (the head/eye split is not measurable)"
+    },
+    "bins_gate": {
+     "labelled": 4209,
+     "valid": 4204,
+     "valid_share": 0.9988120693751484,
+     "valid_frames": {
+      "subject_mean": 6.826768951697766,
+      "frame_mean": 6.826768951697766,
+      "median": 5.404583179769524,
+      "p90": 13.076162683333251,
+      "ci95_subject_bootstrap": [
+       6.826768951697766,
+       6.826768951697766
+      ],
+      "per_subject": {
+       "10": 6.826768951697766
+      },
+      "n_frames": 4204,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 6.8545160449254405,
+      "frame_mean": 6.8545160449254405,
+      "median": 5.405969819269265,
+      "p90": 13.09797671250746,
+      "ci95_subject_bootstrap": [
+       6.8545160449254405,
+       6.8545160449254405
+      ],
+      "per_subject": {
+       "10": 6.8545160449254405
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": 0.7729430528805713,
+     "pitch_bias": 0.7379209208251427,
+     "pitch_gain": 0.029745306795442083,
+     "pitch_r": 0.09187432546240001,
+     "n": 4204,
+     "pitch_sd_label": 5.122512227991154,
+     "pitch_sd_pred": 1.658468750852038,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 6.680229682062736
+     },
+     "label": "host device-path",
+     "calibrated_no_labels": {
+      "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline",
+      "headline": 6.826768951697766,
+      "offset_magnitude": 1.068629144459276,
+      "offset_yaw_abs": 0.7729430528805713,
+      "offset_pitch_abs": 0.7379209208251427,
+      "spread_oracle": 6.679847282268827,
+      "relative_no_labels": 6.672481470182052,
+      "rows": 4204,
+      "subjects": 1
+     },
+     "head_eye_split": "no ground-truth head in this set (the head/eye split is not measurable)"
+    },
+    "E1": {
+     "labelled": 4209,
+     "valid": 4204,
+     "valid_share": 0.9988120693751484,
+     "valid_frames": {
+      "subject_mean": 6.683185449987769,
+      "frame_mean": 6.683185449987769,
+      "median": 5.256758728591088,
+      "p90": 12.829806786558539,
+      "ci95_subject_bootstrap": [
+       6.683185449987769,
+       6.683185449987769
+      ],
+      "per_subject": {
+       "10": 6.683185449987769
+      },
+      "n_frames": 4204,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 6.7111031104543475,
+      "frame_mean": 6.7111031104543475,
+      "median": 5.2570213533719405,
+      "p90": 12.856039683992908,
+      "ci95_subject_bootstrap": [
+       6.7111031104543475,
+       6.7111031104543475
+      ],
+      "per_subject": {
+       "10": 6.7111031104543475
+      },
+      "n_frames": 4209,
+      "n_subjects": 1
+     },
+     "yaw_bias": 0.8270076453368819,
+     "pitch_bias": 0.6432469287446914,
+     "pitch_gain": 0.03185529100428868,
+     "pitch_r": 0.09938200152019473,
+     "n": 4204,
+     "pitch_sd_label": 5.122512227991154,
+     "pitch_sd_pred": 1.6419383308810442,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": 3.2385293724937427,
+      "subject_mean": 6.567680462312803
+     },
+     "label": "host device-path",
+     "calibrated_no_labels": {
+      "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline",
+      "headline": 6.683185449987769,
+      "offset_magnitude": 1.0477157328135966,
+      "offset_yaw_abs": 0.8270076453368819,
+      "offset_pitch_abs": 0.6432469287446914,
+      "spread_oracle": 6.540127991855174,
+      "relative_no_labels": 6.528944471702046,
+      "rows": 4204,
+      "subjects": 1
+     },
+     "head_eye_split": "no ground-truth head in this set (the head/eye split is not measurable)"
+    }
+   },
+   "twin_parity": {
+    "V9_R192": {
+     "c_head": "dpvh_gaze_rerun head 1",
+     "angle_deg": {
+      "n": 4204,
+      "median": 0.0003416487918617506,
+      "p99": 0.0008595992062397781,
+      "max": 0.0011773465736031313,
+      "mean": 0.0003653562990301389
+     },
+     "valid_host": 4204,
+     "valid_twin": 4204,
+     "valid_both": 4204
+    },
+    "bins_gate": {
+     "c_head": "dpvh_gaze_rerun head 2",
+     "angle_deg": {
+      "n": 4204,
+      "median": 0.0003303216251966055,
+      "p99": 0.0017642097830678006,
+      "max": 0.006676752121288418,
+      "mean": 0.00040841550669468266
+     },
+     "valid_host": 4204,
+     "valid_twin": 4204,
+     "valid_both": 4204
+    },
+    "E1": {
+     "c_head": "dpvh_gaze_rerun head 3",
+     "angle_deg": {
+      "n": 4204,
+      "median": 0.0002547465267934962,
+      "p99": 0.000988099266104765,
+      "max": 0.0029707789971531347,
+      "mean": 0.00028923975421061784
+     },
+     "valid_host": 4204,
+     "valid_twin": 4204,
+     "valid_both": 4204
+    },
+    "E1_frame": {
+     "c_head": "FRAME gaze (gz 3)",
+     "angle_deg": {
+      "n": 4204,
+      "median": 0.0002547465267934962,
+      "p99": 0.000988099266104765,
+      "max": 0.0029707789971531347,
+      "mean": 0.00028923975421061784
+     },
+     "valid_twin": 4204,
+     "valid_host": 4204
+    }
+   },
+   "device_diagnostics": {
+    "face_share": 0.9988120693751484,
+    "frame_valid_share": 0.9988120693751484,
+    "found_any_feed_share": 0.9988120693751484,
+    "why_counts": {
+     "0": 4209
+    },
+    "iod_px_median": 93.94833374023438,
+    "feeds_mean": 3.0059396531242575,
+    "shifted_share": 0.0,
+    "skipped_rows": 0
+   },
+   "seconds_scoring": 2.7
+  },
+  "mpiifacegaze": {
+   "subjects": [
+    "p13"
+   ],
+   "rows": 1498,
+   "train_pitch_mean_deg": -11.738671150218869,
+   "heads_diag": {
+    "rows": 1498,
+    "face": 1498,
+    "v9_valid": 1498,
+    "bins_valid": 1498,
+    "e1_both_heads": 1498,
+    "e1_ridge_only": 0,
+    "bins_only_frame_invalid": 0
+   },
+   "heads": {
+    "V9_R192": {
+     "labelled": 1498,
+     "valid": 1498,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 6.9298045520742875,
+      "frame_mean": 6.9298045520742875,
+      "median": 6.560851472216694,
+      "p90": 11.739367536163765,
+      "ci95_subject_bootstrap": [
+       6.9298045520742875,
+       6.9298045520742875
+      ],
+      "per_subject": {
+       "p13": 6.9298045520742875
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 6.9298045520742875,
+      "frame_mean": 6.9298045520742875,
+      "median": 6.560851472216694,
+      "p90": 11.739367536163765,
+      "ci95_subject_bootstrap": [
+       6.9298045520742875,
+       6.9298045520742875
+      ],
+      "per_subject": {
+       "p13": 6.9298045520742875
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 2.3717905497911658,
+     "pitch_bias": 4.260158775786318,
+     "pitch_gain": 0.627084179048584,
+     "pitch_r": 0.8620544500039369,
+     "n": 1498,
+     "pitch_sd_label": 8.918016413744006,
+     "pitch_sd_pred": 6.487231753781817,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.853001334561045
+     },
+     "label": "host device-path",
+     "calibrated_no_labels": {
+      "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline",
+      "headline": 6.9298045520742875,
+      "offset_magnitude": 4.875894093085684,
+      "offset_yaw_abs": 2.3717905497911658,
+      "offset_pitch_abs": 4.260158775786318,
+      "spread_oracle": 5.282520421692092,
+      "relative_no_labels": 5.443641885741336,
+      "rows": 1498,
+      "subjects": 1
+     },
+     "head_eye_split": {
+      "convention": {
+       "sign_diag": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "mean_trace": 2.883768078035916,
+       "rows": 1498
+      },
+      "rows": 1498,
+      "head_yaw_bias": 4.3736763399626515,
+      "head_pitch_bias": -2.243791527123493,
+      "head_forward_err_mean": 14.518939929905594,
+      "eye_in_head_yaw_bias": -2.2925458902041735,
+      "eye_in_head_pitch_bias": 6.469851890493002,
+      "eye_in_head_err_mean": 15.293077200825786,
+      "swap_truth_head": {
+       "subject_mean": 15.293077200825786,
+       "yaw_bias": -2.009109285500643,
+       "pitch_bias": 6.548775466778693,
+       "pitch_gain": 0.8220490362143806
+      },
+      "label": "host device-path; head = the FRAME matrix head (the ridge's input); head truth: x_head_R_annot (noisy 6-point PnP)"
+     }
+    },
+    "bins_gate": {
+     "labelled": 1498,
+     "valid": 1498,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 5.078298772528381,
+      "frame_mean": 5.078298772528381,
+      "median": 4.551920080977663,
+      "p90": 8.931639196205326,
+      "ci95_subject_bootstrap": [
+       5.078298772528381,
+       5.078298772528381
+      ],
+      "per_subject": {
+       "p13": 5.078298772528381
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 5.078298772528381,
+      "frame_mean": 5.078298772528381,
+      "median": 4.551920080977663,
+      "p90": 8.931639196205326,
+      "ci95_subject_bootstrap": [
+       5.078298772528381,
+       5.078298772528381
+      ],
+      "per_subject": {
+       "p13": 5.078298772528381
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 0.8020177261030251,
+     "pitch_bias": 2.3943484929177212,
+     "pitch_gain": 0.7911435319930104,
+     "pitch_r": 0.9163837300236255,
+     "n": 1498,
+     "pitch_sd_label": 8.918016413744006,
+     "pitch_sd_pred": 7.699210246518869,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.582644906844179
+     },
+     "label": "host device-path",
+     "calibrated_no_labels": {
+      "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline",
+      "headline": 5.078298772528381,
+      "offset_magnitude": 2.5251014115319865,
+      "offset_yaw_abs": 0.8020177261030251,
+      "offset_pitch_abs": 2.3943484929177212,
+      "spread_oracle": 4.507450781606651,
+      "relative_no_labels": 4.642722928722356,
+      "rows": 1498,
+      "subjects": 1
+     },
+     "head_eye_split": {
+      "convention": {
+       "sign_diag": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "mean_trace": 2.883768078035916,
+       "rows": 1498
+      },
+      "rows": 1498,
+      "head_yaw_bias": 0.9859937765117222,
+      "head_pitch_bias": -3.1641156914886013,
+      "head_forward_err_mean": 14.354981759255086,
+      "eye_in_head_yaw_bias": -0.31402519566442294,
+      "eye_in_head_pitch_bias": 5.559914936996885,
+      "eye_in_head_err_mean": 14.866306282724256,
+      "swap_truth_head": {
+       "subject_mean": 14.866306282724256,
+       "yaw_bias": -0.0747184385564364,
+       "pitch_bias": 5.5410307590199865,
+       "pitch_gain": 0.6354956401369216
+      },
+      "label": "host device-path; head = bins_gate's rigid mesh fit (relief 0.9) on lm_mesh; head truth: x_head_R_annot (noisy 6-point PnP)"
+     }
+    },
+    "E1": {
+     "labelled": 1498,
+     "valid": 1498,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 5.694137161696952,
+      "frame_mean": 5.694137161696952,
+      "median": 5.208082177058141,
+      "p90": 9.678869366071638,
+      "ci95_subject_bootstrap": [
+       5.694137161696952,
+       5.694137161696952
+      ],
+      "per_subject": {
+       "p13": 5.694137161696952
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 5.694137161696952,
+      "frame_mean": 5.694137161696952,
+      "median": 5.208082177058141,
+      "p90": 9.678869366071638,
+      "ci95_subject_bootstrap": [
+       5.694137161696952,
+       5.694137161696952
+      ],
+      "per_subject": {
+       "p13": 5.694137161696952
+      },
+      "n_frames": 1498,
+      "n_subjects": 1
+     },
+     "yaw_bias": 1.5914707173698772,
+     "pitch_bias": 3.322442978101442,
+     "pitch_gain": 0.7093847311387002,
+     "pitch_r": 0.9121036182835133,
+     "n": 1498,
+     "pitch_sd_label": 8.918016413744006,
+     "pitch_sd_pred": 6.935949544701699,
+     "pitch_set_to_training_mean": {
+      "training_mean_pitch_deg": -11.738671150218869,
+      "subject_mean": 9.60994624598379
+     },
+     "label": "host device-path",
+     "calibrated_no_labels": {
+      "label": "host device-path after the device's own no-label calibration (per-driver median removed from prediction and from label), reported apart from the headline",
+      "headline": 5.694137161696952,
+      "offset_magnitude": 3.683938977097934,
+      "offset_yaw_abs": 1.5914707173698772,
+      "offset_pitch_abs": 3.322442978101442,
+      "spread_oracle": 4.578054898266596,
+      "relative_no_labels": 4.719475985353071,
+      "rows": 1498,
+      "subjects": 1
+     },
+     "head_eye_split": {
+      "convention": {
+       "sign_diag": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "mean_trace": 2.883768078035916,
+       "rows": 1498
+      },
+      "rows": 1498,
+      "head_yaw_bias": 4.3736763399626515,
+      "head_pitch_bias": -2.243791527123493,
+      "head_forward_err_mean": 14.518939929905594,
+      "eye_in_head_yaw_bias": -2.953911448263538,
+      "eye_in_head_pitch_bias": 5.502251751830472,
+      "eye_in_head_err_mean": 14.874622570227823,
+      "swap_truth_head": {
+       "subject_mean": 14.874622570227823,
+       "yaw_bias": -2.7853196172954036,
+       "pitch_bias": 5.603781414170067,
+       "pitch_gain": 0.903544053267966
+      },
+      "label": "host device-path; head = the FRAME matrix head (the ridge's input); head truth: x_head_R_annot (noisy 6-point PnP)"
+     }
+    }
+   },
+   "twin_parity": {
+    "V9_R192": {
+     "c_head": "dpvh_gaze_rerun head 1",
+     "angle_deg": {
+      "n": 1498,
+      "median": 0.00028173988649160043,
+      "p99": 0.0009411701292298272,
+      "max": 0.001344028081540917,
+      "mean": 0.00031630866972825154
+     },
+     "valid_host": 1498,
+     "valid_twin": 1498,
+     "valid_both": 1498
+    },
+    "bins_gate": {
+     "c_head": "dpvh_gaze_rerun head 2",
+     "angle_deg": {
+      "n": 1498,
+      "median": 0.00023022159414313472,
+      "p99": 0.005331824822211861,
+      "max": 0.008954098235036942,
+      "mean": 0.0005474174575226349
+     },
+     "valid_host": 1498,
+     "valid_twin": 1498,
+     "valid_both": 1498
+    },
+    "E1": {
+     "c_head": "dpvh_gaze_rerun head 3",
+     "angle_deg": {
+      "n": 1498,
+      "median": 0.00020903996836467068,
+      "p99": 0.0026635060439969735,
+      "max": 0.004923997482807643,
+      "mean": 0.0003474308266347713
+     },
+     "valid_host": 1498,
+     "valid_twin": 1498,
+     "valid_both": 1498
+    },
+    "E1_frame": {
+     "c_head": "FRAME gaze (gz 3)",
+     "angle_deg": {
+      "n": 1498,
+      "median": 0.00020903996836467068,
+      "p99": 0.0026635060439969735,
+      "max": 0.004923997482807643,
+      "mean": 0.0003474308266347713
+     },
+     "valid_twin": 1498,
+     "valid_host": 1498
+    }
+   },
+   "device_diagnostics": {
+    "face_share": 1.0,
+    "frame_valid_share": 1.0,
+    "found_any_feed_share": 1.0,
+    "why_counts": {
+     "0": 1498
+    },
+    "iod_px_median": 126.68348693847656,
+    "feeds_mean": 3.0,
+    "shifted_share": 0.3991989319092123,
+    "skipped_rows": 0
+   },
+   "seconds_scoring": 1.4
+  }
+ },
+ "float_only_sets": {
+  "mobilepog": {
+   "rows": 3165,
+   "subjects": [
+    "s01"
+   ],
+   "diag": {
+    "rows": 3165,
+    "face": 3165,
+    "e1_both_heads": 3165
+   },
+   "heads": {
+    "V9_R192": {
+     "labelled": 3165,
+     "valid": 3165,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 9.172524428931995,
+      "frame_mean": 9.172524428931995,
+      "median": 8.173173864469696,
+      "p90": 17.176821730389364,
+      "ci95_subject_bootstrap": [
+       9.172524428931995,
+       9.172524428931995
+      ],
+      "per_subject": {
+       "s01": 9.172524428931995
+      },
+      "n_frames": 3165,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 9.172524428931995,
+      "frame_mean": 9.172524428931995,
+      "median": 8.173173864469696,
+      "p90": 17.176821730389364,
+      "ci95_subject_bootstrap": [
+       9.172524428931995,
+       9.172524428931995
+      ],
+      "per_subject": {
+       "s01": 9.172524428931995
+      },
+      "n_frames": 3165,
+      "n_subjects": 1
+     },
+     "yaw_bias": -2.037918527303951,
+     "pitch_bias": -3.2494132096506845,
+     "pitch_gain": 0.4080677160373321,
+     "pitch_r": 0.5723967099849916,
+     "n": 3165,
+     "pitch_sd_label": 9.782792436146062,
+     "pitch_sd_pred": 6.974257007854019,
+     "label": "host float (ridge 'all' on the 98 tokens of the record's float MediaPipe landmarks, head = the record's MediaPipe face matrix (arms.data.head_ray_from_matrix), ray = float outer-corner midpoint with the record's K (nominal where missing); no device path: no image adapter)",
+     "calibrated_no_labels": {
+      "headline": 9.172524428931995,
+      "offset_magnitude": 3.8355961897703814,
+      "offset_yaw_abs": 2.037918527303951,
+      "offset_pitch_abs": 3.2494132096506845,
+      "spread_oracle": 8.473225561106638,
+      "relative_no_labels": 8.549149180686724,
+      "rows": 3165,
+      "subjects": 1
+     }
+    },
+    "bins_gate": {
+     "labelled": 3165,
+     "valid": 3165,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 8.087332971110449,
+      "frame_mean": 8.087332971110449,
+      "median": 7.301633726188406,
+      "p90": 15.15505000825949,
+      "ci95_subject_bootstrap": [
+       8.087332971110449,
+       8.087332971110449
+      ],
+      "per_subject": {
+       "s01": 8.087332971110449
+      },
+      "n_frames": 3165,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.087332971110449,
+      "frame_mean": 8.087332971110449,
+      "median": 7.301633726188406,
+      "p90": 15.15505000825949,
+      "ci95_subject_bootstrap": [
+       8.087332971110449,
+       8.087332971110449
+      ],
+      "per_subject": {
+       "s01": 8.087332971110449
+      },
+      "n_frames": 3165,
+      "n_subjects": 1
+     },
+     "yaw_bias": -1.173310495837633,
+     "pitch_bias": 0.24210420055541107,
+     "pitch_gain": 0.42212411579353265,
+     "pitch_r": 0.6357123448706865,
+     "n": 3165,
+     "pitch_sd_label": 9.782792436146062,
+     "pitch_sd_pred": 6.4959452815720145,
+     "label": "host float (chead_bins_gate.npz on rt3 features of the float landmarks in both slots (eye-net slot and mesh slot), rigid fit relief 0.9 on the float landmarks, same ray; no device path: no image adapter)",
+     "calibrated_no_labels": {
+      "headline": 8.087332971110449,
+      "offset_magnitude": 1.1980283650938015,
+      "offset_yaw_abs": 1.173310495837633,
+      "offset_pitch_abs": 0.24210420055541107,
+      "spread_oracle": 8.024701538098663,
+      "relative_no_labels": 8.052211551146495,
+      "rows": 3165,
+      "subjects": 1
+     }
+    },
+    "E1": {
+     "labelled": 3165,
+     "valid": 3165,
+     "valid_share": 1.0,
+     "valid_frames": {
+      "subject_mean": 8.24914762620309,
+      "frame_mean": 8.24914762620309,
+      "median": 7.199649190926669,
+      "p90": 15.695571677770014,
+      "ci95_subject_bootstrap": [
+       8.24914762620309,
+       8.24914762620309
+      ],
+      "per_subject": {
+       "s01": 8.24914762620309
+      },
+      "n_frames": 3165,
+      "n_subjects": 1
+     },
+     "all_frames": {
+      "subject_mean": 8.24914762620309,
+      "frame_mean": 8.24914762620309,
+      "median": 7.199649190926669,
+      "p90": 15.695571677770014,
+      "ci95_subject_bootstrap": [
+       8.24914762620309,
+       8.24914762620309
+      ],
+      "per_subject": {
+       "s01": 8.24914762620309
+      },
+      "n_frames": 3165,
+      "n_subjects": 1
+     },
+     "yaw_bias": -1.6053443462780932,
+     "pitch_bias": -1.5035224556843516,
+     "pitch_gain": 0.4151718710493103,
+     "pitch_r": 0.6298541718130006,
+     "n": 3165,
+     "pitch_sd_label": 9.782792436146062,
+     "pitch_sd_pred": 6.448381897846107,
+     "label": "host float (unit mean of the two float heads (ridge invalid -> invalid; bins_gate invalid -> the ridge alone); no device path: no image adapter)",
+     "calibrated_no_labels": {
+      "headline": 8.24914762620309,
+      "offset_magnitude": 2.1994795395443307,
+      "offset_yaw_abs": 1.6053443462780932,
+      "offset_pitch_abs": 1.5035224556843516,
+      "spread_oracle": 8.025296660078286,
+      "relative_no_labels": 8.098878601515372,
+      "rows": 3165,
+      "subjects": 1
+     }
+    }
+   },
+   "seconds": 2.6
+  }
+ },
+ "note": "REPORT, not a choice (REPORTS M7.27): nothing is decided from any number here",
+ "git_commit": "36f3cecaf9f3ef5e3b61bb8c9c14c6881fc7cc31",
+ "started": "2026-12-06 05:42:42",
+ "seconds_total": 173.7,
+ "dry_checks": {
+  "lbw:twin_parity": {
+   "V9_R192": {
+    "c_head": "dpvh_gaze_rerun head 1",
+    "angle_deg": {
+     "n": 4204,
+     "median": 0.0003416487918617506,
+     "p99": 0.0008595992062397781,
+     "max": 0.0011773465736031313,
+     "mean": 0.0003653562990301389
+    },
+    "valid_host": 4204,
+    "valid_twin": 4204,
+    "valid_both": 4204
+   },
+   "bins_gate": {
+    "c_head": "dpvh_gaze_rerun head 2",
+    "angle_deg": {
+     "n": 4204,
+     "median": 0.0003303216251966055,
+     "p99": 0.0017642097830678006,
+     "max": 0.006676752121288418,
+     "mean": 0.00040841550669468266
+    },
+    "valid_host": 4204,
+    "valid_twin": 4204,
+    "valid_both": 4204
+   },
+   "E1": {
+    "c_head": "dpvh_gaze_rerun head 3",
+    "angle_deg": {
+     "n": 4204,
+     "median": 0.0002547465267934962,
+     "p99": 0.000988099266104765,
+     "max": 0.0029707789971531347,
+     "mean": 0.00028923975421061784
+    },
+    "valid_host": 4204,
+    "valid_twin": 4204,
+    "valid_both": 4204
+   },
+   "E1_frame": {
+    "c_head": "FRAME gaze (gz 3)",
+    "angle_deg": {
+     "n": 4204,
+     "median": 0.0002547465267934962,
+     "p99": 0.000988099266104765,
+     "max": 0.0029707789971531347,
+     "mean": 0.00028923975421061784
+    },
+    "valid_twin": 4204,
+    "valid_host": 4204
+   }
+  },
+  "lbw:v9_all_on_dry_rows": {
+   "rows": 842,
+   "valid_share": 0.997624703087886,
+   "subject_mean": 6.7331264512359095,
+   "pitch_gain": 0.03328578870239845
+  },
+  "lbw:v9_all_on_pool_k_f4_rows": {
+   "rows": 842,
+   "valid_share": 0.997624703087886,
+   "subject_mean": 6.718426251225649,
+   "pitch_gain": 0.03639696093242386
+  },
+  "lbw:dry_vs_pool_k_f4": {
+   "common_rows": 842,
+   "face_equal_share": 1.0,
+   "valid_equal_share": 1.0,
+   "v9_all_angle_deg": {
+    "n": 840,
+    "median": 0.22688751853824607,
+    "p99": 1.8106225438853787,
+    "max": 5.42558540608253,
+    "mean": 0.30268249790457125
+   },
+   "note": "pool_k_f4: lib 1ce85c30 (pre-E1 F4 twin) with default switches; dry: lib a2d6b1a4 with the product switches (trk 1, gz 3): not expected bit-equal"
+  },
+  "mpiifacegaze:twin_parity": {
+   "V9_R192": {
+    "c_head": "dpvh_gaze_rerun head 1",
+    "angle_deg": {
+     "n": 1498,
+     "median": 0.00028173988649160043,
+     "p99": 0.0009411701292298272,
+     "max": 0.001344028081540917,
+     "mean": 0.00031630866972825154
+    },
+    "valid_host": 1498,
+    "valid_twin": 1498,
+    "valid_both": 1498
+   },
+   "bins_gate": {
+    "c_head": "dpvh_gaze_rerun head 2",
+    "angle_deg": {
+     "n": 1498,
+     "median": 0.00023022159414313472,
+     "p99": 0.005331824822211861,
+     "max": 0.008954098235036942,
+     "mean": 0.0005474174575226349
+    },
+    "valid_host": 1498,
+    "valid_twin": 1498,
+    "valid_both": 1498
+   },
+   "E1": {
+    "c_head": "dpvh_gaze_rerun head 3",
+    "angle_deg": {
+     "n": 1498,
+     "median": 0.00020903996836467068,
+     "p99": 0.0026635060439969735,
+     "max": 0.004923997482807643,
+     "mean": 0.0003474308266347713
+    },
+    "valid_host": 1498,
+    "valid_twin": 1498,
+    "valid_both": 1498
+   },
+   "E1_frame": {
+    "c_head": "FRAME gaze (gz 3)",
+    "angle_deg": {
+     "n": 1498,
+     "median": 0.00020903996836467068,
+     "p99": 0.0026635060439969735,
+     "max": 0.004923997482807643,
+     "mean": 0.0003474308266347713
+    },
+    "valid_twin": 1498,
+    "valid_host": 1498
+   }
+  },
+  "mpiifacegaze:v9_all_on_dry_rows": {
+   "rows": 300,
+   "valid_share": 1.0,
+   "subject_mean": 7.015363177327637,
+   "pitch_gain": 0.6340467778905259
+  },
+  "mpiifacegaze:v9_all_on_pool_k_f4_rows": {
+   "rows": 300,
+   "valid_share": 1.0,
+   "subject_mean": 7.013232326972066,
+   "pitch_gain": 0.6352367442246564
+  },
+  "mpiifacegaze:dry_vs_pool_k_f4": {
+   "common_rows": 300,
+   "face_equal_share": 1.0,
+   "valid_equal_share": 1.0,
+   "v9_all_angle_deg": {
+    "n": 300,
+    "median": 0.19677818886210607,
+    "p99": 0.9454954262894103,
+    "max": 1.363330778247384,
+    "mean": 0.2281703688099678
+   },
+   "note": "pool_k_f4: lib 1ce85c30 (pre-E1 F4 twin) with default switches; dry: lib a2d6b1a4 with the product switches (trk 1, gz 3): not expected bit-equal"
+  },
+  "board_code_vs_val200_f4e1": {
+   "ok": true,
+   "stills": 200,
+   "ref": "build_hw/inject/val200_f4e1.npz",
+   "ref_pre": [
+    "x lm 192",
+    "x gz 3",
+    "x gzr 1",
+    "x trk 1",
+    "x roi 0",
+    "cam vts 1312",
+    "cam aec 1308"
+   ],
+   "ref_lib": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_we2app_f4e1/libdpv_host.so",
+   "pre_equal": true,
+   "gaze_bit_equal": true,
+   "lid_bit_equal": true,
+   "flags_equal": true,
+   "ref_sha256": "7e14faf4504a7ec58f6edb048691c94b459fdc48debbaa5951ca805341784508"
+  }
+ }
+}
