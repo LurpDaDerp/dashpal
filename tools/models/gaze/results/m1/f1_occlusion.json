@@ -1,0 +1,163 @@
+{
+ "what": "F1 (tracker-only front end) host gates that the still caches cannot give. Label: host device-path.",
+ "label": "host device-path",
+ "clean": 10,
+ "post": 20,
+ "dt_ms": 100.0,
+ "hands": {
+  "fast": 4,
+  "slow": 10
+ },
+ "per_subject": 30,
+ "libs": {
+  "c": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_models/gaze/devpath/pool_k/lib/lib_assoc_rf_b49e5d4e1c41.so",
+  "f1": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_models/gaze/devpath/pool_k_f1/lib/libdpv_host_e3826fd3d861.so",
+  "f1d": "/home/lurpd/dev/dashpal/.claude/worktrees/firmware-4.0-gaze/build_models/gaze/devpath/pool_k_f1d/lib/libdpv_host_e515ab56a1bf.so"
+ },
+ "results": {
+  "c": {
+   "fast": {
+    "sequences": 163,
+    "face_before_hand": 161,
+    "recovered_face_1s": 0.9877300613496932,
+    "recovered_gaze_1s": 0.9877300613496932,
+    "recovery_gaze_frames_p50": 1.0,
+    "recovery_gaze_frames_max": 99,
+    "never_recovered": 2,
+    "false_face_frames_fully_covered": 0,
+    "fully_covered_frames": 0,
+    "detector_runs_in_post_mean": 20.0,
+    "last_frame_error_mean_deg": 8.51248762411051,
+    "track_stats": {
+     "periodic": 0,
+     "conf": 0,
+     "size": 0,
+     "pos": 0,
+     "drift": 0,
+     "lost": 0,
+     "track_frames": 0,
+     "det_runs": 0
+    }
+   },
+   "slow": {
+    "sequences": 163,
+    "face_before_hand": 161,
+    "recovered_face_1s": 0.9938650306748467,
+    "recovered_gaze_1s": 0.9938650306748467,
+    "recovery_gaze_frames_p50": 1.0,
+    "recovery_gaze_frames_max": 99,
+    "never_recovered": 1,
+    "false_face_frames_fully_covered": 0,
+    "fully_covered_frames": 326,
+    "detector_runs_in_post_mean": 20.0,
+    "last_frame_error_mean_deg": 8.481601942499697,
+    "track_stats": {
+     "periodic": 0,
+     "conf": 0,
+     "size": 0,
+     "pos": 0,
+     "drift": 0,
+     "lost": 0,
+     "track_frames": 0,
+     "det_runs": 0
+    }
+   }
+  },
+  "f1": {
+   "fast": {
+    "sequences": 163,
+    "face_before_hand": 161,
+    "recovered_face_1s": 0.9877300613496932,
+    "recovered_gaze_1s": 0.9877300613496932,
+    "recovery_gaze_frames_p50": 1.0,
+    "recovery_gaze_frames_max": 99,
+    "never_recovered": 2,
+    "false_face_frames_fully_covered": 0,
+    "fully_covered_frames": 0,
+    "detector_runs_in_post_mean": 0.4662576687116564,
+    "last_frame_error_mean_deg": 8.51248762411051,
+    "track_stats": {
+     "periodic": 0,
+     "conf": 17,
+     "size": 0,
+     "pos": 0,
+     "drift": 1,
+     "lost": 262,
+     "track_frames": 5104,
+     "det_runs": 615
+    }
+   },
+   "slow": {
+    "sequences": 163,
+    "face_before_hand": 161,
+    "recovered_face_1s": 0.9938650306748467,
+    "recovered_gaze_1s": 0.9938650306748467,
+    "recovery_gaze_frames_p50": 1.0,
+    "recovery_gaze_frames_max": 99,
+    "never_recovered": 1,
+    "false_face_frames_fully_covered": 0,
+    "fully_covered_frames": 326,
+    "detector_runs_in_post_mean": 0.294478527607362,
+    "last_frame_error_mean_deg": 8.481974966381445,
+    "track_stats": {
+     "periodic": 0,
+     "conf": 12,
+     "size": 0,
+     "pos": 0,
+     "drift": 8,
+     "lost": 365,
+     "track_frames": 5483,
+     "det_runs": 1218
+    }
+   }
+  },
+  "f1d": {
+   "fast": {
+    "sequences": 163,
+    "face_before_hand": 158,
+    "recovered_face_1s": 0.9877300613496932,
+    "recovered_gaze_1s": 0.9877300613496932,
+    "recovery_gaze_frames_p50": 1.0,
+    "recovery_gaze_frames_max": 99,
+    "never_recovered": 2,
+    "false_face_frames_fully_covered": 0,
+    "fully_covered_frames": 0,
+    "detector_runs_in_post_mean": 0.6809815950920245,
+    "last_frame_error_mean_deg": 9.111445301925922,
+    "track_stats": {
+     "periodic": 0,
+     "conf": 14,
+     "size": 0,
+     "pos": 0,
+     "drift": 0,
+     "lost": 327,
+     "track_frames": 5039,
+     "det_runs": 674
+    }
+   },
+   "slow": {
+    "sequences": 163,
+    "face_before_hand": 158,
+    "recovered_face_1s": 0.9938650306748467,
+    "recovered_gaze_1s": 0.9938650306748467,
+    "recovery_gaze_frames_p50": 1.0,
+    "recovery_gaze_frames_max": 99,
+    "never_recovered": 1,
+    "false_face_frames_fully_covered": 0,
+    "fully_covered_frames": 326,
+    "detector_runs_in_post_mean": 0.7055214723926381,
+    "last_frame_error_mean_deg": 9.122983495387196,
+    "track_stats": {
+     "periodic": 0,
+     "conf": 20,
+     "size": 0,
+     "pos": 0,
+     "drift": 9,
+     "lost": 450,
+     "track_frames": 5423,
+     "det_runs": 1284
+    }
+   }
+  }
+ }
+}
