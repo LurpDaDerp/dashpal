@@ -106,7 +106,26 @@ def _init(variant):
     s.lib.dpvh_orient_flags(0, 0)
     s.start()
     s.take()
+    host_calls(s, variant.get("host_calls"))
     _W.update(s=s, WL=WL, L=L, variant=variant, data={}, fid=0)
+
+
+def host_calls(s, calls):
+    """Run-time switches of a variant, applied once after start, as tools/hw/inject_face.py host_pre_plan maps the console --pre
+    lines: [[fn, [args]], ...] with fn one of dpvh_lm_mode, dpvh_gaze_head, dpvh_track_only, dpvh_track_roi_mode,
+    dpvh_release_early, dpvh_fit_every (a refused dpvh_lm_mode / dpvh_gaze_head raises)."""
+    import ctypes as C
+    if not calls:
+        return
+    s.lib.dpvh_track_only.argtypes = [C.c_int, C.c_int, C.c_float, C.c_int, C.c_float, C.c_float, C.c_float]
+    s.lib.dpvh_track_roi_mode.argtypes = [C.c_int, C.c_void_p]
+    for fn, args in calls:
+        if fn not in ("dpvh_lm_mode", "dpvh_gaze_head", "dpvh_track_only", "dpvh_track_roi_mode", "dpvh_release_early",
+                      "dpvh_fit_every"):
+            raise ValueError(f"host call {fn}: not a run-time switch")
+        rc = getattr(s.lib, fn)(*args)
+        if fn in ("dpvh_lm_mode", "dpvh_gaze_head") and rc != 0:
+            raise RuntimeError(f"host call {fn}{tuple(args)} refused (rc {rc})")
 
 
 def _f32p(a):
@@ -169,6 +188,19 @@ def _still(job):
     nanif = (lambda a: a if ran else np.full_like(a, np.nan))
     out.update(feat=nanif(feat), a6=nanif(a6), R=nanif(R), e3=nanif(e3), e=nanif(e), g_ray=nanif(g))
     out["lm"] = s.landmarks().copy() if last.flags & L.FF_FACE else np.full((478, 3), np.nan, np.float32)
+    if "f4" in v and last.flags & L.FF_FACE:      # F4: the mesh's own landmarks before the eye-net merge, and the eye-net ok flags
+        lmm, eok = np.zeros((478, 3), np.float32), np.zeros(2, np.uint8)
+        s.lib.dpvh_eye_last(None, None, eok.ctypes.data_as(C.POINTER(C.c_uint8)), lmm.ctypes.data_as(C.POINTER(C.c_float)), None)
+        out["lm_mesh"], out["eye_ok"] = lmm, eok
+    for hd in v.get("reruns", ()):              # the gaze stage re-run on this frame's own inputs with head hd (dpvh_gaze_rerun)
+        if not ran:
+            break
+        f = s.lib.dpvh_gaze_rerun
+        f.argtypes = [C.c_uint32, C.c_int, C.c_int, C.c_int, C.POINTER(C.c_uint32), C.POINTER(C.c_float)]
+        o4, gz4 = np.zeros(4, np.uint32), np.zeros(3, np.float32)
+        rc = f(0, int(hd), G.DEV_W, G.DEV_H, o4.ctypes.data_as(C.POINTER(C.c_uint32)), _f32p(gz4))
+        out[f"rr{hd}_rc"], out[f"rr{hd}_valid"], out[f"rr{hd}_why"], out[f"rr{hd}_eyeok"] = rc, int(o4[1]), int(o4[2]), int(o4[3])
+        out[f"rr{hd}_gaze"] = gz4 if (rc == 0 and o4[1]) else np.full(3, np.nan, np.float32)
     # stage swap: device gaze stage on the float-cache landmarks in the same device frame, with their own landmark ray
     if job.get("lm_dev") is not None:
         lm = np.ascontiguousarray(job["lm_dev"], np.float32)
@@ -266,11 +298,21 @@ FIELDS = {"flags": ((), np.uint16), "gaze": ((3,), np.float32), "ray": ((3,), np
           "fl_g_ray": ((3,), np.float32), "t_total": ((), np.float32), "t_render": ((), np.float32)}
 
 
+# Written only when a still produced them (F4 variants; variants with 'reruns'): older caches keep their layout.
+EXTRA_FIELDS = {"lm_mesh": ((478, 3), np.float32), "eye_ok": ((2,), np.uint8)}
+for _h in (1, 2, 3):
+    EXTRA_FIELDS.update({f"rr{_h}_rc": ((), np.int16), f"rr{_h}_valid": ((), np.int8), f"rr{_h}_why": ((), np.int16),
+                         f"rr{_h}_eyeok": ((), np.int8), f"rr{_h}_gaze": ((3,), np.float32)})
+
+
 def _stack(results):
     n = len(results)
     out = {}
-    for k, (shape, dt) in FIELDS.items():
-        fill = np.nan if np.issubdtype(dt, np.floating) else (-1 if k in ("why", "fl_why", "face_feed") else 0)
+    fields = dict(FIELDS)
+    fields.update({k: v for k, v in EXTRA_FIELDS.items() if any(k in r for r in results)})
+    for k, (shape, dt) in fields.items():
+        fill = np.nan if np.issubdtype(dt, np.floating) else (-1 if k in ("why", "fl_why", "face_feed") or k.endswith(("_rc", "_why"))
+                                                              else 0)
         a = np.full((n,) + shape, fill, dt)
         for i, r in enumerate(results):
             if k in r:

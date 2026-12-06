@@ -460,3 +460,54 @@ features per token) before the 392 features are rebuilt:
 assoc_rf validation rows; V9 against V7 on the H_hyb rows, within +0.1 deg). Section 11 is read on device figures. The guards
 are device and float LOCO / LODO. Diagnostics as V8: lambda per fold, |W| of the ship fit, and the float-vs-device gap on the
 validation drivers. V9 ships only if it passes all of them, and then the board gate (<= 0.3 deg). One V9; no V10.
+
+## 17. Amendment 8 (sealed-scoring #2 agent for dashpal-impl; committed before sealed scoring #2 renders any sealed row)
+
+**17.1 What is scored, and why it is a report.** Sealed scoring #2 is section 9's second scoring, of the configuration fixed
+by dashpal-2c on 2026-12-06 (`build_orch/REPORTS.md` M7.27): E1 = the V9_R192 all-tune ridge (`build_models/gaze/rt3/
+W_ridge_v9r192.npz`, key `all`, sha256 a37dace8…) and the bins_gate ship fit (`build_models/gaze/rt3/chead_bins_gate.npz`,
+sha256 659a0707…), combined by the gz 3 rule (unit mean of the two heads' unit camera vectors; eye head invalid → the ridge
+alone; ridge invalid → the frame invalid), on the F4 front end (R192 parts a / b / h + E64m), EAR source 2. The configuration
+is fixed before this run; **no result of it may feed a fit, a threshold, a boundary or a choice.** V9_R192 and bins_gate are
+E1's two parts and are reported beside it as reference lines; nothing is decided from them either.
+
+**17.2 Device path.** Section 4 unchanged (stills, one similarity, tracker reset per still, 3-8 feeds, last FRAME kept; erratum
+9a applies). The host twin is the F4 E1 library `build_we2app_f4e1/libdpv_host.so` (sha256 a2d6b1a4…), pinned as a hash-checked
+copy under `build_models/gaze/devpath/sealed2_lib/`, LiteRT 2.3.0 (`.venv-models`), with the product's run-time switches applied
+once per worker exactly as the board subset's twin gets them (`tools/hw/inject_face.py` `host_pre_plan` of `x lm 192`, `x gz 3`,
+`x gzr 1`, `x trk 1`, `x roi 0`; the `cam` lines change only the sensor and have no host equivalent). Per still the cache keeps
+the FRAME, the merged landmarks, the mesh's own landmarks before the merge, the eye-net ok flags, and the gaze stage re-run on
+the frame's own inputs with head 1 (the ridge), 2 (the eye head) and 3 (E1).
+
+**17.3 Headline per line.** G5's host chain on the cached device fields (`tools/gaze_eval/g5_devpath.py`: `v9_inputs` +
+`v9_predict` with key `all`; `r192_features` + `chead_predict` on the ship fit; `g5_combo.combine`), as G5 computed these heads
+from device-path landmarks. The twin's own C heads (the re-runs and the FRAME gaze, which is E1 under gz 3) are reported per
+still against the host chain as a parity line; if they part, both are reported and the difference is stated, nothing is
+re-chosen. Validity: the ridge (and so E1) needs the FRAME's valid-gaze flag and finite inputs; bins_gate needs finite features.
+IVGaze (no intrinsics, section 3): each line's ray-frame output is taken to the camera with the annotated ray; E1 is combined in
+the device camera frame first, as the device does, and then converted with the FRAME ray.
+
+**17.4 Reported per set and line** (section 5 / 6 / 8 as in scoring #1): subjects, valid share, subject-mean error with the
+bootstrap 95 % interval, all-frames error, pitch gain and r, the no-label calibrated (per-driver median removed) column, IVGaze
+by accessory (scoring #1's folder-name rule), and the head/eye split where head labels exist, each line with the head rotation
+it used (the ridge and E1: the FRAME matrix head; bins_gate: its rigid mesh fit at relief 0.9 on the mesh's landmarks).
+
+**17.5 Float-only sets** (MobilePoG, RGBDGaze, Gaze4HRI; no image adapter; "host float"): G5's float chain
+(`g5_engine._frame_inputs`) on the record's float MediaPipe landmarks: V9_R192 on the 98 float tokens with the record's
+face-matrix head; bins_gate on the rt3 features of the float landmarks in both slots (eye-net slot and mesh slot); ray from the
+float outer-corner midpoint with the record's K (nominal where missing); E1 combined from these. The all-frames constant uses
+scoring #1's landmark ray.
+
+**17.6 Board part (section 14.2).** Subset rule unchanged (40 rows per sealed LBW and MPIIFaceGaze subject, the same seeds),
+drawn from the rows where the E1 twin's FRAME has a valid gaze; stills grey (U = V = 128) in the half-resolution console view,
+twin run with the switches of 17.2. The board run itself is done by dashpal-impl.
+
+**17.7 Sealed LBW sequences for a later engine replay.** devseq (F4 mode, sequence mode, as G5's tune runs: its default F4
+library and switches) runs on every sealed LBW drive and stores the FRAME fields, the merged and the mesh landmarks. Its frame
+index is built from the sealed rows of the reference record without running any engine (`tools/gaze_eval/sealed_e1.py lbwseq`,
+written to `build_engine/sealed/`, never to `build_engine/streams/`). No engine replay is run on sealed data until dashpal-2c
+has fixed the closure route; that replay is then a report under 17.1 as well.
+
+**17.8 Dry run first.** The same code on validation subjects (LBW 10, MPIIFaceGaze p13, MobilePoG s01), checked against the
+twin's C heads, against the pool_k_f4 caches of the same rows, and (board code) against the E1 twin's earlier 200 stills
+(`build_hw/inject/val200_f4e1.npz`, bit for bit), before the row of section 9 is appended.

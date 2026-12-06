@@ -94,7 +94,7 @@ def plan(name, classes=("Look_Down", "Drive_Safe_heldout"), period_ms=0.0):
     with np.load(G5 / f"rows_{name}.npz", allow_pickle=False) as r:
         fpos, lm_all, w_all, h_all = r["face_pos"], r["lm"], r["w"], r["h"]
         src_frame, K_frame = r["src_frame"], r["K_frame"]
-    lbw = name == "lbw_tune"
+    lbw = name.startswith("lbw")          # lbw_tune, or a sealed LBW stream (--streams-dir / --rows-dir: sealed_e1.py lbwseq)
     Klbw = A.lbw_K() if lbw else None
     keep_seg = None
     if not lbw:
@@ -293,7 +293,14 @@ def main():
     ap.add_argument("--period-ms", type=float, default=0.0,
                     help="board frame period: keep, per clip segment, the newest stream frame at or before each tick (0 = every frame)")
     ap.add_argument("--suffix", default="", help="output directory <variant name>_<suffix> (another class set beside an existing run)")
+    ap.add_argument("--streams-dir", default=None, help="directory of the <stream>.npz frame index (default build_engine/streams)")
+    ap.add_argument("--rows-dir", default=None, help="directory of rows_<stream>.npz (default build_engine/g5)")
     a = ap.parse_args()
+    global STREAMS, G5
+    if a.streams_dir:
+        STREAMS = Path(a.streams_dir).resolve()
+    if a.rows_dir:
+        G5 = Path(a.rows_dir).resolve()
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     v = variant(a.variant, a.eye_net)
     if a.lib:
