@@ -9,6 +9,13 @@ the comparison with the host twin.
   send     (Windows venv, the Grove on USB)  each still: Y in 1024-byte chunks with a CRC-32 each (fl), the whole-buffer CRC
                                  (fsum), then fstill 3 8 <lens>; the inj lines are saved as JSON lines. Dry run unless --go:
       python tools/hw/inject_face.py send --in build_hw/inject/val200.npz --out build_hw/inject/device.jsonl --go
+                                 --pre '<console line>' (repeatable): sent and acknowledged once before the first still (run-time
+                                 switches such as 'x lm 192', 'x gz 1'; the replies go to <out>.pre.json); --half: the F4 /
+                                 split-frame console's 320 x 240 face (the board upsamples it 2 x 2, nearest)
+  F4 twin  prepare --f4 --half --lib <host lib> --pre 'x lm 192' --pre 'x gz 1' ...: the R192 parts + E64m eye net (devseq.F4's
+                                 models), the same --pre lines applied to the host twin once ('x lm|gz|trk|roi|fs|gzr'; 'cam ...'
+                                 lines only change the sensor, whose frame the injected Y replaces, so the twin skips them), and
+                                 each still as the board sees it after --half (320 x 240, upsampled 2 x 2)
   run      (Windows) one still held for --seconds (frun): the board's tim lines give gaze, measurement and matmul times:
       python tools/hw/inject_face.py run --in build_hw/inject/val200.npz --index 0 --seconds 300 --out build_hw/inject/run.log --go
   compare  (anywhere)            device against host twin: face agreement, landmark error in device pixels, gaze angle in degrees
@@ -43,6 +50,50 @@ WINDOW_BYTES = 40000         # line bytes in flight (the board's receive ring ho
 HALF_WINDOW_BYTES = 6000     # the split-frame console build's ring holds 8192
 DEF_VID_PID, DEF_SERIAL, BAUD = "1A86:55D3", "5C85060175", 921600
 FEEDS, FEEDS_MAX = 3, 8      # devpath's per-still rule
+# the F4 twin's models (tools/gaze_eval/devseq.py F4, the pool_k_f4 caches): R192 parts a / b / h and the E64m eye net
+F4_PARTS = dict(a="build_models/student/export/parts/R192_float_a16w8_a.tflite",
+                b="build_models/student/export/parts/R192_float_a16w8_b.tflite",
+                h="build_models/student/export/parts/R192_float_a16w8_h.tflite",
+                eye="build_models/eye/train/E64m/E64m_a16w8_minmax.tflite", fs=1)
+
+
+def host_pre_plan(lines) -> list[tuple[str, tuple]]:
+    """The host twin calls for console --pre lines: 'x lm 192|256', 'x gz <n>', 'x trk 0|1', 'x roi 0|1', 'x fs 0|1' map to
+    dpvh_lm_mode / dpvh_gaze_head / dpvh_track_only / dpvh_track_roi_mode / dpvh_release_early; 'x gzr 1' needs nothing (each
+    still runs at the every-frame rate on both sides); 'cam ...' is skipped (sensor registers: the injected Y replaces the
+    captured plane). Anything else raises ValueError, so the twin never silently differs from the board."""
+    plan = []
+    for ln in lines or []:
+        t = ln.split()
+        if not t:
+            continue
+        if t[0] == "cam":
+            plan.append(("skip", (ln.strip(),)))
+            continue
+        if t[0] != "x" or len(t) != 3 or not t[2].lstrip("-").isdigit():
+            raise ValueError(f"--pre {ln!r}: the twin knows 'x <key> <int>' and 'cam ...' lines only")
+        k, v = t[1], int(t[2])
+        if k == "lm" and v in (192, 256):
+            plan.append(("dpvh_lm_mode", (v,)))
+        elif k == "gz" and v >= 0:
+            plan.append(("dpvh_gaze_head", (v,)))
+        elif k == "trk" and v in (0, 1):
+            plan.append(("dpvh_track_only", (v, -1, -1.0, -1, -1.0, -1.0, -1.0)))
+        elif k == "roi" and v in (0, 1):
+            plan.append(("dpvh_track_roi_mode", (v, None)))
+        elif k == "fs" and v in (0, 1):
+            plan.append(("dpvh_release_early", (v,)))
+        elif k == "gzr" and v == 1:
+            plan.append(("skip", (ln.strip(),)))
+        else:
+            raise ValueError(f"--pre {ln!r}: no host twin equivalent")
+    return plan
+
+
+def half_view(y: np.ndarray) -> np.ndarray:
+    """What the half-resolution console face becomes on the board: every second pixel, upsampled 2 x 2 (nearest)."""
+    q = np.ascontiguousarray(y[::2, ::2])
+    return np.repeat(np.repeat(q, 2, 0), 2, 1)
 
 
 # ------------------------------------------------------------------------------------------------ wire format
@@ -431,13 +482,13 @@ class Console:
 RETRY_ERRORS = (ValueError, IndexError, KeyError, RuntimeError, TimeoutError)
 
 
-def send_still(con: Console, y: np.ndarray, lens, retries: int = 3, note=print) -> tuple[dict, int, int]:
+def send_still(con: Console, y: np.ndarray, lens, retries: int = 3, note=print, window_bytes: int = WINDOW_BYTES) -> tuple[dict, int, int]:
     """Loads one still and runs it (fstill). A reply that fails to parse, a refused or garbled transfer, or a timeout resends
     the whole still, up to `retries` more times, each logged (note() and the console log); then the error is raised.
     Returns (result, resent chunks, attempts)."""
     for attempt in range(1, retries + 2):
         try:
-            resent = con.load(y)
+            resent = con.load(y, window_bytes=window_bytes)
             r = con.still(lens)
             return r, resent, attempt
         except RETRY_ERRORS as e:
@@ -534,21 +585,41 @@ def cmd_prepare(a) -> int:
             lenses.append(np.asarray(j["lens"], np.float32))
             srcs.append(f"{sj}:{j['src']}")
         print(f"{a.set} {sj}: {len(frames)} stills so far")
-    D._init(dict(D.SHIPPED, lib=str(Path(a.lib).resolve())) if a.lib else D.SHIPPED)
+    if a.half:   # the board's view of a --half still
+        frames = [half_view(y) for y in frames]
+    v = dict(D.SHIPPED, lib=str(Path(a.lib).resolve())) if a.lib else dict(D.SHIPPED)
+    if a.f4:
+        v["f4"] = {k: (str(REPO / p) if isinstance(p, str) else p) for k, p in F4_PARTS.items()}
+    plan = host_pre_plan(a.pre)
+    D._init(v)
     s, WL, L = D._W["s"], D._W["WL"], D._W["L"]
+    import ctypes as C
+    s.lib.dpvh_track_only.argtypes = [C.c_int, C.c_int, C.c_float, C.c_int, C.c_float, C.c_float, C.c_float]
+    s.lib.dpvh_track_roi_mode.argtypes = [C.c_int, C.c_void_p]
+    for fn, args in plan:
+        if fn == "skip":
+            print(f"twin: skipped --pre {args[0]!r} (no effect on an injected still)")
+            continue
+        rc = getattr(s.lib, fn)(*args)
+        if fn in ("dpvh_lm_mode", "dpvh_gaze_head") and rc != 0:
+            raise RuntimeError(f"twin: {fn}{args} refused (rc {rc}): the host library lacks it")
+        print(f"twin: {fn}{args}")
     fid, res = 0, []
     for k, (y, lens) in enumerate(zip(frames, lenses)):
         r, fid = twin_still(s, WL, L, y, lens, fid)
         res.append(r)
     keys = ("flags", "why", "det", "pres", "iod", "n", "face_at", "face")
     out = dict(y=np.stack(frames), lens=np.stack(lenses), src=np.array(srcs), label=np.stack(labels),
-               twin_lib=str(Path(a.lib).resolve()) if a.lib else str(D.SHIPPED["lib"]), lm=np.stack([r["lm"] for r in res]).astype(np.float32),
+               twin_lib=str(Path(a.lib).resolve()) if a.lib else str(D.SHIPPED["lib"]), pre=np.array(list(a.pre or []), dtype=str),
+               half=np.array(bool(a.half)), f4=np.array(json.dumps(v.get("f4", {}))), lm=np.stack([r["lm"] for r in res]).astype(np.float32),
                gaze=np.array([r.get("gaze", [np.nan] * 3) for r in res], np.float32),
                ypr=np.array([r.get("ypr", [np.nan] * 3) for r in res], np.float32))
     for k in keys:
         out[k] = np.array([r.get(k, -1 if k in ("flags", "why") else np.nan) for r in res])
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(a.out, **out)
+    tmp = a.out.with_name(a.out.name + ".tmp.npz")
+    np.savez_compressed(tmp, **out)
+    tmp.replace(a.out)
     print(f"{len(res)} stills, {int(out['face'].sum())} with a face (host twin) -> {a.out}")
     return 0
 
@@ -557,8 +628,20 @@ def cmd_prepare(a) -> int:
 def cmd_send(a) -> int:
     z = np.load(a.inp)
     n = len(z["y"]) if a.limit is None else min(a.limit, len(z["y"]))
-    print(f"{n} stills from {a.inp}: {n * Y_BYTES * 2 // 1024} KiB of hex at {BAUD} Bd (about {n * 7} s), "
+    pre = [c.strip() for c in (a.pre or []) if c.strip()]
+    if "half" in z.files and bool(z["half"]) != bool(a.half):
+        print(f"REFUSED: the twin file was prepared with half={bool(z['half'])}, send has --half={bool(a.half)}", file=sys.stderr)
+        return 2
+    if "pre" in z.files:   # the twin's switches must be the board's ('cam' lines change only the sensor)
+        tw = [c for c in z["pre"].tolist() if not c.startswith("cam")]
+        if tw != [c for c in pre if not c.startswith("cam")]:
+            print(f"REFUSED: twin --pre {tw} differs from send --pre {pre}", file=sys.stderr)
+            return 2
+    kib = n * Y_BYTES * 2 // 1024 // (4 if a.half else 1)
+    print(f"{n} stills from {a.inp}: {kib} KiB of hex at {BAUD} Bd{' (320 x 240, --half)' if a.half else ''}, "
           f"then fstill {FEEDS} {FEEDS_MAX} each")
+    for c in pre:
+        print(f"before the first still: {c}")
     if not a.go:
         print("dry run (add --go)")
         return 0
@@ -572,12 +655,22 @@ def cmd_send(a) -> int:
     with open(a.out, "w") as out, open(a.out.with_suffix(".log"), "w") as log:
         con = Console(ser, log)
         try:
+            pre_replies = []
+            for c in pre:   # run-time switches, each acknowledged before the first still
+                con.write(c + "\n")
+                pre_replies.append(con.wait_for((c.split()[0] + " ",)))
+                print(f"pre {c!r}: {pre_replies[-1]}")
+                if re.search(r"\berr\b|unavailable", pre_replies[-1]):   # e.g. "x err key or value": the board refused it
+                    raise RuntimeError(f"--pre {c!r} refused by the board: {pre_replies[-1]}")
+            a.out.with_suffix(".pre.json").write_text(json.dumps(dict(pre=pre, replies=pre_replies), indent=1) + "\n")
             if a.stages:
                 con.write("fdbg 1\n")
                 if con.wait_for(("fdbg ",)) != "fdbg on":
                     raise RuntimeError("fdbg not available on this image")
             for i in range(n):
-                r, resent, attempts = send_still(con, z["y"][i], z["lens"][i], note=lambda m, i=i: print(f"{i}: {m}"))
+                y = np.ascontiguousarray(z["y"][i][::2, ::2]) if a.half else z["y"][i]
+                r, resent, attempts = send_still(con, y, z["lens"][i], note=lambda m, i=i: print(f"{i}: {m}"),
+                                                 window_bytes=HALF_WINDOW_BYTES if a.half else WINDOW_BYTES)
                 r.update(index=i, resent=resent, attempts=attempts)
                 out.write(json.dumps(r) + "\n")
                 out.flush()
@@ -915,6 +1008,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--lib", default="", help="the twin's host library (default: the shipped build's); for a ridge image "
                                             "the host lib built with -DDPV_GAZE_RIDGE=1 and the same weights header")
+    p.add_argument("--f4", action="store_true", help="wire the F4 models (R192 parts + E64m eye net) into the twin")
+    p.add_argument("--half", action="store_true", help="each still as the half-resolution console face (320 x 240, 2 x 2 up)")
+    p.add_argument("--pre", action="append", help="console line the board gets before the stills, repeatable; applied to the twin")
     for name in ("send", "run"):
         p = sp.add_parser(name)
         p.add_argument("--in", dest="inp", type=Path, required=True)
@@ -925,6 +1021,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "send":
             p.add_argument("--limit", type=int)
             p.add_argument("--stages", action="store_true", help="fdbg 1: stage CRCs per injected frame (console builds with it)")
+            p.add_argument("--pre", action="append", help="console line before the first still, repeatable (e.g. 'x lm 192')")
+            p.add_argument("--half", action="store_true", help="F4 / split-frame console build: send each still at 320 x 240")
         else:
             p.add_argument("--index", type=int, default=0)
             p.add_argument("--seconds", type=int, default=300)
