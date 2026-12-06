@@ -1,0 +1,438 @@
+{
+ "what": "iris precision arm, Columbia (iris_prec.py)",
+ "folds_available": [
+  0,
+  1,
+  2,
+  3,
+  4
+ ],
+ "eyes": 10684,
+ "eyes_fit_ok_and_oof": 10129,
+ "iod_px_median": 28.5,
+ "units": "true eye widths (teacher corner distance), device-frame protocol render",
+ "vs_limbus_fit": {
+  "teacher (host float, FaceLandmarker on the quarter-res original)": {
+   "offset_uv": [
+    -0.0041,
+    0.0408
+   ],
+   "raw_2d": {
+    "median": 0.0493,
+    "p90": 0.0944
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0303,
+    "p90": 0.0665
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0225,
+    "p90": 0.054
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0111,
+    "p90": 0.0342
+   },
+   "n": 10129
+  },
+  "shipped 256 mesh (host device-path, pool_k C)": {
+   "offset_uv": [
+    0.004,
+    0.0058
+   ],
+   "raw_2d": {
+    "median": 0.0474,
+    "p90": 0.0989
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0467,
+    "p90": 0.0982
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0286,
+    "p90": 0.0701
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0132,
+    "p90": 0.0398
+   },
+   "n": 10129
+  },
+  "net_oof_lab (host quantised a16w8)": {
+   "offset_uv": [
+    -0.0063,
+    0.0405
+   ],
+   "raw_2d": {
+    "median": 0.0517,
+    "p90": 0.1006
+   },
+   "global_offset_removed_2d": {
+    "median": 0.035,
+    "p90": 0.0737
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0231,
+    "p90": 0.0556
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0118,
+    "p90": 0.0356
+   },
+   "n": 10129
+  },
+  "net_oof_dev (host quantised a16w8)": {
+   "offset_uv": [
+    -0.0051,
+    0.0382
+   ],
+   "raw_2d": {
+    "median": 0.0494,
+    "p90": 0.0977
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0352,
+    "p90": 0.0727
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0238,
+    "p90": 0.056
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0119,
+    "p90": 0.0356
+   },
+   "n": 10129
+  },
+  "net_all_lab (host quantised a16w8)": {
+   "offset_uv": [
+    -0.0074,
+    0.0403
+   ],
+   "raw_2d": {
+    "median": 0.0503,
+    "p90": 0.0948
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0329,
+    "p90": 0.068
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0227,
+    "p90": 0.0524
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0109,
+    "p90": 0.0333
+   },
+   "n": 10129
+  },
+  "net_all_dev (host quantised a16w8)": {
+   "offset_uv": [
+    -0.0072,
+    0.0379
+   ],
+   "raw_2d": {
+    "median": 0.0479,
+    "p90": 0.0909
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0321,
+    "p90": 0.0657
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0221,
+    "p90": 0.0528
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0106,
+    "p90": 0.0339
+   },
+   "n": 10129
+  }
+ },
+ "vs_teacher": {
+  "limbus fit (host float, 2592 px original)": {
+   "offset_uv": [
+    0.0041,
+    -0.0408
+   ],
+   "raw_2d": {
+    "median": 0.0493,
+    "p90": 0.0944
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0303,
+    "p90": 0.0665
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0225,
+    "p90": 0.054
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0111,
+    "p90": 0.0342
+   },
+   "n": 10129
+  },
+  "shipped 256 mesh (host device-path, pool_k C)": {
+   "offset_uv": [
+    0.0087,
+    -0.0349
+   ],
+   "raw_2d": {
+    "median": 0.0638,
+    "p90": 0.1093
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0516,
+    "p90": 0.0999
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0265,
+    "p90": 0.0615
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0116,
+    "p90": 0.0329
+   },
+   "n": 10129
+  },
+  "net_oof_lab (host quantised a16w8)": {
+   "offset_uv": [
+    -0.0007,
+    -0.0009
+   ],
+   "raw_2d": {
+    "median": 0.0264,
+    "p90": 0.0533
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0264,
+    "p90": 0.0534
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0208,
+    "p90": 0.0457
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0097,
+    "p90": 0.0268
+   },
+   "n": 10129
+  },
+  "net_oof_dev (host quantised a16w8)": {
+   "offset_uv": [
+    -0.0004,
+    -0.0035
+   ],
+   "raw_2d": {
+    "median": 0.0271,
+    "p90": 0.0556
+   },
+   "global_offset_removed_2d": {
+    "median": 0.027,
+    "p90": 0.0558
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0219,
+    "p90": 0.0471
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0103,
+    "p90": 0.0274
+   },
+   "n": 10129
+  },
+  "net_all_lab (host quantised a16w8)": {
+   "offset_uv": [
+    -0.002,
+    -0.0005
+   ],
+   "raw_2d": {
+    "median": 0.0198,
+    "p90": 0.0414
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0198,
+    "p90": 0.0413
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.0183,
+    "p90": 0.0386
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0085,
+    "p90": 0.0225
+   },
+   "n": 10129
+  },
+  "net_all_dev (host quantised a16w8)": {
+   "offset_uv": [
+    -0.0013,
+    -0.0028
+   ],
+   "raw_2d": {
+    "median": 0.021,
+    "p90": 0.0431
+   },
+   "global_offset_removed_2d": {
+    "median": 0.0208,
+    "p90": 0.043
+   },
+   "subject_eye_offset_removed_2d": {
+    "median": 0.019,
+    "p90": 0.0403
+   },
+   "subject_eye_offset_removed_v": {
+    "median": 0.0088,
+    "p90": 0.0234
+   },
+   "n": 10129
+  }
+ },
+ "nep_all_eyes_fit_ok": {
+  "teacher (host float, FaceLandmarker on the quarter-res original)": {
+   "resid_sd_eye_widths": 0.01,
+   "v_up_frac_geom": 0.303,
+   "v_down_frac_geom": 0.311,
+   "nep_deg": 5.31,
+   "rows": 10129
+  },
+  "limbus fit (host float, 2592 px original)": {
+   "resid_sd_eye_widths": 0.0181,
+   "v_up_frac_geom": 0.307,
+   "v_down_frac_geom": 0.191,
+   "nep_deg": 11.9,
+   "rows": 10129
+  },
+  "shipped 256 mesh (host device-path, pool_k C)": {
+   "resid_sd_eye_widths": 0.0163,
+   "v_up_frac_geom": 0.317,
+   "v_down_frac_geom": 0.411,
+   "nep_deg": 7.34,
+   "rows": 10129
+  },
+  "net_oof_lab (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.0132,
+   "v_up_frac_geom": 0.281,
+   "v_down_frac_geom": 0.343,
+   "nep_deg": 6.91,
+   "rows": 10129
+  },
+  "net_oof_dev (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.0137,
+   "v_up_frac_geom": 0.283,
+   "v_down_frac_geom": 0.347,
+   "nep_deg": 7.11,
+   "rows": 10129
+  },
+  "net_all_lab (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.0128,
+   "v_up_frac_geom": 0.28,
+   "v_down_frac_geom": 0.34,
+   "nep_deg": 6.75,
+   "rows": 10129
+  },
+  "net_all_dev (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.0129,
+   "v_up_frac_geom": 0.278,
+   "v_down_frac_geom": 0.349,
+   "nep_deg": 6.75,
+   "rows": 10129
+  }
+ },
+ "validation_subjects_0011_0012": {
+  "teacher (host float, FaceLandmarker on the quarter-res original)": {
+   "resid_sd_eye_widths": 0.0077,
+   "v_up_frac_geom": 0.195,
+   "v_down_frac_geom": 0.15,
+   "nep_deg": 7.31,
+   "rows": 312
+  },
+  "limbus fit (host float, 2592 px original)": {
+   "resid_sd_eye_widths": 0.0328,
+   "v_up_frac_geom": 0.032,
+   "v_down_frac_geom": 0.267,
+   "nep_deg": 35.96,
+   "rows": 312
+  },
+  "shipped 256 mesh (host device-path, pool_k C)": {
+   "resid_sd_eye_widths": 0.0137,
+   "v_up_frac_geom": 0.254,
+   "v_down_frac_geom": 0.256,
+   "nep_deg": 8.8,
+   "rows": 312
+  },
+  "net_oof_lab (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.0126,
+   "v_up_frac_geom": 0.139,
+   "v_down_frac_geom": 0.214,
+   "nep_deg": 11.61,
+   "rows": 312
+  },
+  "net_oof_dev (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.0148,
+   "v_up_frac_geom": 0.159,
+   "v_down_frac_geom": 0.163,
+   "nep_deg": 15.01,
+   "rows": 312
+  },
+  "net_all_lab (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.014,
+   "v_up_frac_geom": 0.152,
+   "v_down_frac_geom": 0.236,
+   "nep_deg": 11.82,
+   "rows": 312
+  },
+  "net_all_dev (host quantised a16w8)": {
+   "resid_sd_eye_widths": 0.0142,
+   "v_up_frac_geom": 0.147,
+   "v_down_frac_geom": 0.262,
+   "nep_deg": 11.37,
+   "rows": 312
+  }
+ },
+ "share_net_oof_lab": {
+  "var_student_minus_teacher": 0.000275,
+  "var_student_minus_fit": 0.00054,
+  "var_teacher_minus_fit": 0.000499,
+  "share_1_minus_ratio": 0.492,
+  "corr_(s-t)_(t-f)": -0.315
+ },
+ "share_net_oof_dev": {
+  "var_student_minus_teacher": 0.000293,
+  "var_student_minus_fit": 0.000555,
+  "var_teacher_minus_fit": 0.000499,
+  "share_1_minus_ratio": 0.471,
+  "corr_(s-t)_(t-f)": -0.31
+ },
+ "three_cornered_hat_v": {
+  "resid_sd": {
+   "teacher": 0.0097,
+   "fit": 0.0176,
+   "mesh": 0.0159,
+   "net_oof": 0.0128
+  },
+  "teacher/fit/mesh": [
+   0.0084,
+   0.0154,
+   0.0117
+  ],
+  "teacher/fit/net_oof": [
+   0.0086,
+   0.0153,
+   0.0084
+  ],
+  "teacher/mesh/net_oof": [
+   0.0093,
+   0.0109,
+   0.0076
+  ],
+  "fit/mesh/net_oof": [
+   0.0158,
+   0.0111,
+   0.0074
+  ]
+ }
+}
