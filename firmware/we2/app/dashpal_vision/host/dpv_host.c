@@ -474,6 +474,14 @@ void dpvh_track_assoc(float iou)
 {
     H.pipe.tr.opt.assoc_iou = iou;
 }
+/* Gaze head at run time (F2): 0 = graphs A and B, 1 = the C head (DPV_GAZE_CHEAD builds). Returns 0 if taken. */
+int dpvh_gaze_head(int head);
+int dpvh_gaze_head(int head)
+{
+    const int rc = gaze_runner_set_head(&H.gaze, head);
+    if (rc == 0) dpv_core_refresh_caps(&H.core);
+    return rc;
+}
 /* Tracker-only mode (F1, mpgraph.h): on, periodic check (ms, 0 = none), conf_presence, conf_frames, jump_size, jump_pos,
  * drift_size; a negative value keeps that option as it is. */
 void dpvh_track_only(int on, int redetect_ms, float conf_presence, int conf_frames, float jump_size, float jump_pos,

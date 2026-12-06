@@ -48,7 +48,7 @@ void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t 
     p->det_reg = p->det_cls = p->lmk_lm = p->lmk_presence = -1;
     p->have_wlast = 0;
     p->net_errors = DPV_NETERR_DET_MISSING | DPV_NETERR_LMK_MISSING;   /* until dpv_pipe_check_nets passes */
-    p->release_before_lmk = DPV_FRAME_IN_ARENA ? 0u : 1u;
+    p->release_before_lmk = DPV_FRAME_IN_ARENA ? 0u : (DPV_RELEASE_EARLY_BOOT ? 1u : 0u);
 }
 
 void dpv_pipe_set_lens(dpv_pipe_t *p, float fx, float fy, float cx, float cy, float k1, float k2)

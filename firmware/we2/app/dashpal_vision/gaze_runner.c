@@ -7,7 +7,7 @@
 
 #include "dpv_config.h"
 #include "dpv_pipe.h"
-#if DPV_GAZE_RIDGE
+#if DPV_GAZE_CHEAD
 #include "dpv_gaze_ridge.h"
 #include "dpv_gaze_ridge_w.h"
 #endif
@@ -29,13 +29,31 @@ static int find_io(const dpv_tensor_t *t, int n, uint32_t elems)
     return -1;
 }
 
+const char *gaze_runner_chead_name(void)
+{
+#if DPV_GAZE_CHEAD
+    return DPV_GZR_KIND " " DPV_GZR_ARM " (weights " DPV_GZR_SHA ")";
+#else
+    return "none";
+#endif
+}
+
 const char *gaze_runner_head_name(void)
 {
-#if DPV_GAZE_RIDGE
-    return "ridge " DPV_GZR_ARM " (weights " DPV_GZR_SHA ")";
+#if DPV_GAZE_HEAD_BOOT
+    return gaze_runner_chead_name();
 #else
     return "graphs A and B";
 #endif
+}
+
+int gaze_runner_set_head(gaze_runner_t *g, int head)
+{
+    if (head == 1 && !DPV_GAZE_CHEAD) return -1;
+    if (head != 0 && head != 1) return -1;
+    g->head_sel = (uint8_t)head;
+    g->present = head == 1 ? 1u : g->graphs_ok;
+    return 0;
 }
 
 int gaze_runner_init(gaze_runner_t *g)
@@ -54,19 +72,18 @@ int gaze_runner_init(gaze_runner_t *g)
     memset(g->invalid, 0, sizeof(g->invalid));
     if (g->full_rate_us == 0u) g->full_rate_us = DPV_GAZE_FULL_RATE_US;
     if (g->skip_max_us == 0u) g->skip_max_us = DPV_GAZE_SKIP_MAX_US;
-#if DPV_GAZE_RIDGE
-    (void)a;
-    (void)b;
-    g->present = 1;            /* the ridge head needs no graph */
-    return 0;
-#endif
-    if (!a || !b || !a->ready || !b->ready || !a->invoke || !b->invoke) return -1;
+    g->graphs_ok = 0;
+    g->head_sel = DPV_GAZE_HEAD_BOOT;
+    if (g->head_sel == 1) g->present = 1;   /* the C head needs no graph */
+    if (!a || !b || !a->ready || !b->ready || !a->invoke || !b->invoke) return g->present ? 0 : -1;
     g->a_in = find_io(a->in, a->n_in, DPV_GZ_HEAD_N * 2);
     g->a_out = find_io(a->out, a->n_out, 6);
     g->b_tok = find_io(b->in, b->n_in, DPV_GZ_EYE_N * 4);
     g->b_R = find_io(b->in, b->n_in, 9);
     g->b_out = find_io(b->out, b->n_out, 3);
-    if (g->a_in < 0 || g->a_out < 0 || g->b_tok < 0 || g->b_R < 0 || g->b_out < 0 || a->n_in != 1 || b->n_in != 2) return -1;
+    if (g->a_in < 0 || g->a_out < 0 || g->b_tok < 0 || g->b_R < 0 || g->b_out < 0 || a->n_in != 1 || b->n_in != 2)
+        return g->present ? 0 : -1;
+    g->graphs_ok = 1;
     g->present = 1;
     return 0;
 }
@@ -141,7 +158,6 @@ static void invalid_out(gaze_runner_t *g, gaze_result_t *out, uint8_t why)
     if (why < sizeof(g->invalid) / sizeof(g->invalid[0])) g->invalid[why]++;
 }
 
-#if !DPV_GAZE_RIDGE
 static int invoke_timed(dpv_net_t *n, uint32_t *t_us, uint32_t *cpu_us, const gaze_runner_t *g)
 {
     const uint32_t t0 = now(g);
@@ -160,7 +176,6 @@ static int invoke_timed(dpv_net_t *n, uint32_t *t_us, uint32_t *cpu_us, const ga
     *cpu_us = n->cpu_us;
     return rc;
 }
-#endif
 
 int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out)
 {
@@ -205,13 +220,11 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
     g->ran_last = 1;
     g->runs++;
     out->ran = 1;
-#if DPV_GAZE_RIDGE
-    {   /* ridge head: [standardised features, H = Rn(ray) head_R, 1] x W -> g_ray (tools/gaze_eval/arms device_rows) */
+#if DPV_GAZE_CHEAD
+    if (g->head_sel == 1) {   /* C head: [standardised features, H = Rn(ray) head_R] -> g_ray (tools/gaze_eval/arms device_rows) */
         const uint32_t t1 = now(g);
         float Rn[9], H[9];
         int i, j, ok;
-        (void)a;
-        (void)b;
         if (!(m->flags & MPG_M_HEAD_R)) {
             invalid_out(g, out, DPV_GZ_RULE_C);
             out->t_us = now(g) - t0;
@@ -225,7 +238,7 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         dpv_sd_add(DPV_SD_GZ_IN, g->feat, sizeof(g->feat));
         dpv_sd_add(DPV_SD_GZ_IN, H, sizeof(H));
 #endif
-        ok = dpv_gz_ridge(&dpv_gzr_weights, g->feat, H, g->g_ray);
+        ok = dpv_gz_head(&dpv_gzr_head, g->feat, H, g->g_ray);
         out->t_a_us = out->t_cpu_a_us = now(g) - t1;
         if (!ok) {
             invalid_out(g, out, DPV_GZ_RULE_D);
@@ -235,8 +248,9 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
 #if DPV_STAGE_DBG
         dpv_sd_add(DPV_SD_GZ_OUT, g->g_ray, sizeof(g->g_ray));
 #endif
-    }
-#else
+    } else
+#endif
+    {
     dpv_gz_gather(g->feat, g->head, g->eye);
     {   /* graph A: head tokens -> a6 */
         dpv_tensor_t *ti = &a->in[g->a_in], *to = &a->out[g->a_out];
@@ -271,7 +285,7 @@ int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, con
         out->t_us = now(g) - t0;
         return 0;
     }
-#endif
+    }
     mpg_ray_to_cam(g->g_ray, m->ray, out->gaze_cam);
     if (!(isfinite(out->gaze_cam[0]) && isfinite(out->gaze_cam[1]) && isfinite(out->gaze_cam[2]))) {
         invalid_out(g, out, DPV_GZ_NO_RAY);

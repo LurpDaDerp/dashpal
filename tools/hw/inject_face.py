@@ -40,6 +40,7 @@ W, H = 640, 480
 Y_BYTES = W * H
 CHUNK = 1024                 # bytes per fl line (2048 hex digits, the console's limit)
 WINDOW_BYTES = 40000         # line bytes in flight (the board's receive ring holds 65536)
+HALF_WINDOW_BYTES = 6000     # the split-frame console build's ring holds 8192
 DEF_VID_PID, DEF_SERIAL, BAUD = "1A86:55D3", "5C85060175", 921600
 FEEDS, FEEDS_MAX = 3, 8      # devpath's per-still rule
 
@@ -275,7 +276,7 @@ class Console:
             self.other.append(s)
         raise TimeoutError(f"no reply starting with {prefixes}")
 
-    def load(self, y: np.ndarray, retries: int = 3, rounds: int = 8) -> int:
+    def load(self, y: np.ndarray, retries: int = 3, rounds: int = 8, window_bytes: int = WINDOW_BYTES) -> int:
         """Sends the Y plane with at most WINDOW_BYTES of lines in flight and checks the board's whole-buffer CRC (fsum).
         Lost or garbled console bytes do not stop it: a reply that does not parse or names no chunk in flight ("fl err ?
         usage" from a truncated or merged line, "err unknown command") is logged and ignored, a read timeout ends the round,
@@ -287,7 +288,7 @@ class Console:
         want = zlib.crc32(np.ascontiguousarray(y, np.uint8).tobytes()) & 0xFFFFFFFF
         acked: set[int] = set()
         tries = {off: 0 for off in lines}
-        resent, window, pause = 0, WINDOW_BYTES, 0.5
+        resent, window, pause = 0, window_bytes, 0.5
         self.load_events = []
 
         def event(msg):
@@ -607,10 +608,17 @@ def cmd_timing(a) -> int:
     with open(a.out.with_suffix(".log"), "w") as log:
         con = Console(ser, log)
         try:
-            load_resent = con.load(z["y"][a.index])
+            y = z["y"][a.index]
+            if a.half:   # split-frame console build (DPV_CON_HALF): a 320 x 240 face, upsampled 2 x 2 on the board
+                y = np.ascontiguousarray(y[::2, ::2])
+            load_resent = con.load(y, window_bytes=HALF_WINDOW_BYTES if a.half else WINDOW_BYTES)
             if a.run_pipeline:
                 con.write("run\n")
                 con.wait_for(("run ",))
+            pre_replies = []
+            for cmd in a.pre or []:   # run-time switches before the run, e.g. "x trk 1", "x gz 1", "x fs 1", "cam vts 1312"
+                con.write(cmd.strip() + "\n")
+                pre_replies.append(con.wait_for((cmd.split()[0] + " ",)))
             con.write(f"frun {a.seconds}\n")
             con.wait_for(("frun on",))
             t0 = time.monotonic()
@@ -628,7 +636,13 @@ def cmd_timing(a) -> int:
             if not done:
                 raise TimeoutError("no 'fh end' (is this a console build with the frun histograms?)")
             rep = timing_report(tims, parse_fh(fh_lines), a.seconds)
-            rep.update(still=int(a.index), inp=str(a.inp), load_resent_chunks=load_resent, load_events=con.load_events)
+            rep.update(still=int(a.index), inp=str(a.inp), load_resent_chunks=load_resent, load_events=con.load_events,
+                       half=bool(a.half), pre=list(a.pre or []), pre_replies=pre_replies)
+            con.write("x\n")   # switch state and counters after the run (tracker re-detects, upsample time)
+            try:
+                rep["x_after"] = con.wait_for(("x ",))
+            except TimeoutError:
+                rep["x_after"] = None
             a.out.write_text(json.dumps(rep, indent=1) + "\n")
             pm = rep["period_ms"] or {}
             print(f"frames {rep['frames_histogram']}, fps (full 10 s windows) median {rep['fps_full_windows']['median']} "
@@ -920,6 +934,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seconds", type=int, default=300)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--run-pipeline", action="store_true", help="send the console's run first (no XIAO attached)")
+    p.add_argument("--half", action="store_true", help="split-frame console build: send the still at 320 x 240")
+    p.add_argument("--pre", action="append", help="console line before the run, repeatable (e.g. 'x trk 1', 'cam vts 1312')")
     p.add_argument("--go", action="store_true")
     p.add_argument("--vid-pid", default=DEF_VID_PID)
     p.add_argument("--usb-serial", default=DEF_SERIAL)

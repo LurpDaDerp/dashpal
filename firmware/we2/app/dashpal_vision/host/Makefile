@@ -46,7 +46,7 @@ $(OUT)/prelu_ref_test: $(APP)/dp_prelu.c $(APP)/dp_prelu.h $(APP)/host/prelu_ref
 
 m55check:
 	@mkdir -p $(OUT)/m55
-	for s in $(CORE); do $(ARMCC) $(WARN) $(FPC) $(M55) $(INC) -c $$s -o $(OUT)/m55/$$(basename $$s .c).o || exit 1; done
+	for s in $(CORE); do $(ARMCC) $(WARN) $(FPC) $(M55) $(EXTRA) $(INC) -c $$s -o $(OUT)/m55/$$(basename $$s .c).o || exit 1; done
 	/usr/bin/arm-none-eabi-objdump -d -m armv8.1-m.main $(OUT)/m55/dp_prelu.o > $(OUT)/m55/dp_prelu.dis
 
 # ---- TFLM memory plan on the host (the SDK's TFLM and CMSIS-NN sources, portable C paths) ----

@@ -30,6 +30,27 @@ typedef struct {
 /* Returns 1 when every input is finite and |o| >= 1e-6 (g_ray set), else 0 (g_ray untouched). */
 int dpv_gz_ridge(const dpv_gz_ridge_t *m, const float feat[DPV_GZR_NFEAT], const float H[9], float g_ray[3]);
 
+/* The general C gaze head (run-through 3, F2): the same input x = [z (392), H (9)] (z as above), then n_layers dense layers
+ *   h_0 = x;  h_{l+1} = act(h_l W_l + b_l)  (act = ReLU on hidden layers, none on the last);  o = h_{n_layers}  (3 values)
+ * W_l is dims[l] x dims[l+1] row-major, dims[0] = 401, dims[n_layers] = 3, hidden widths at most DPV_GZH_MAX_HIDDEN.
+ * out_mode 0: g_ray = o / |o| (the V9 ridge: one layer, W_0 = A, b_0 = b, the same sums in the same order as dpv_gz_ridge);
+ * out_mode 1: o is the eye-in-head direction e in the frame of H (single-stream heads): g_ray = H e / |H e|.
+ * Weights from tools/we2/ridge_weights.py (npz keys mu, sd and A, b for a ridge; W0, b0, W1, b1, ... and out_mode for an MLP). */
+#define DPV_GZH_MAX_LAYERS 3
+#define DPV_GZH_MAX_HIDDEN 128
+typedef struct {
+    const float *mu;   /* 392 */
+    const float *sd;   /* 392 */
+    int n_layers;
+    int dims[DPV_GZH_MAX_LAYERS + 1];
+    const float *W[DPV_GZH_MAX_LAYERS];
+    const float *b[DPV_GZH_MAX_LAYERS];
+    int out_mode;
+} dpv_gz_head_t;
+
+/* Returns 1 when every input is finite, the head is well formed and |g| >= 1e-6 (g_ray set), else 0 (g_ray untouched). */
+int dpv_gz_head(const dpv_gz_head_t *m, const float feat[DPV_GZR_NFEAT], const float H[9], float g_ray[3]);
+
 #ifdef __cplusplus
 }
 #endif

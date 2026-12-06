@@ -330,8 +330,8 @@ static void plat_console(void *ctx, const char *s)
 }
 
 #if DPV_CONSOLE
-#if DPV_FRAME_SPLIT || DPV_L0_PROBE
-#error "DPV_CONSOLE uses SRAM2: not with DPV_FRAME_SPLIT or DPV_L0_PROBE"
+#if DPV_L0_PROBE
+#error "DPV_CONSOLE uses SRAM2: not with DPV_L0_PROBE"
 #endif
 /* ------------------------------------------------------------------------------------------------ UART0 console
  * (track L items 6 and 7, dpv_console.h). Receive: UART0 data-available interrupt into a ring in SRAM2, drained by the main
@@ -346,6 +346,31 @@ static int s_clk_boot_ok;
 static mpg_lens_t s_con_lens;
 static dpv_orient_t s_con_orient;
 static uint8_t s_con_rate;
+static uint32_t s_con_up_sum, s_con_up_max, s_con_up_n;   /* DPV_CON_HALF: upsample time per injected frame (us) */
+
+#if DPV_CON_HALF
+/* The half-resolution injected face, 2 x 2 nearest, over the camera's Y plane (dst, 640 x 480), then written back to SRAM
+ * (D-cache clean) so no dirty line can land on the next capture. */
+static void con_upsample(uint8_t *dst)
+{
+    const uint8_t *src = (const uint8_t *)DPV_CON_Y_ADDR;
+    const uint32_t t0 = (uint32_t)now_us64();
+    int y, x;
+    for (y = 0; y < 240; ++y) {
+        const uint8_t *s = src + 320 * y;
+        uint16_t *d0 = (uint16_t *)(void *)(dst + 640 * (2 * y)), *d1 = (uint16_t *)(void *)(dst + 640 * (2 * y + 1));
+        for (x = 0; x < 320; ++x) d0[x] = (uint16_t)(s[x] * 0x0101u);
+        for (x = 0; x < 320; ++x) d1[x] = d0[x];
+    }
+    hx_CleanDCache_by_Addr((volatile void *)dst, (int32_t)DPV_FRAME_Y_BYTES);
+    {
+        const uint32_t dt = (uint32_t)now_us64() - t0;
+        s_con_up_sum += dt;
+        s_con_up_n++;
+        if (dt > s_con_up_max) s_con_up_max = dt;
+    }
+}
+#endif
 
 static void uart0_rx_cb(void *status)
 {
@@ -696,14 +721,21 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
             tr->redetect = 1;   /* the next frame runs the detector either way (a clean start for the new mode) */
         } else if (strcmp(key, "trk_ms") == 0 && val >= 0 && val <= 600000) {
             tr->opt.redetect_ms = (uint32_t)val;
+        } else if (strcmp(key, "fs") == 0 && (val == 0 || (val == 1 && !DPV_FRAME_IN_ARENA))) {
+            g_pipe.release_before_lmk = (uint8_t)val;   /* between frames: the next frame follows the new order */
+        } else if (strcmp(key, "gz") == 0 && gaze_runner_set_head(&g_gaze, (int)val) == 0) {
+            dpv_core_refresh_caps(&g_core);
         } else {
             rc = -1;
         }
     }
-    snprintf(out, (size_t)cap, "x trk=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu", tr->opt.track_only,
+    snprintf(out, (size_t)cap, "x trk=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu gz=%d gzp=%d fs=%d up=%lu/%lu",
+             tr->opt.track_only,
              (unsigned long)tr->opt.redetect_ms, (unsigned long)tr->n_redet[0], (unsigned long)tr->n_redet[1],
              (unsigned long)tr->n_redet[2], (unsigned long)tr->n_redet[3], (unsigned long)tr->n_redet[4],
-             (unsigned long)tr->n_redet[5], (unsigned long)tr->n_track_frames, (unsigned long)tr->n_det_frames);
+             (unsigned long)tr->n_redet[5], (unsigned long)tr->n_track_frames, (unsigned long)tr->n_det_frames, (int)g_gaze.head_sel,
+             (int)g_gaze.present, (int)g_pipe.release_before_lmk,
+             (unsigned long)(s_con_up_n ? s_con_up_sum / s_con_up_n : 0u), (unsigned long)s_con_up_max);
     return rc;
 }
 
@@ -716,7 +748,7 @@ static void console_init(void)
     env.print = con_print;
     env.now_ms = con_now_ms;
     env.buf = (uint8_t *)DPV_CON_Y_ADDR;
-    env.buf_bytes = DPV_FRAME_Y_BYTES;
+    env.buf_bytes = DPV_CON_Y_BYTES;
     env.fclk_get = con_fclk_get;
     env.fclk_set = con_fclk_set;
     env.fclk_restore = con_fclk_restore;
@@ -733,15 +765,15 @@ static void console_init(void)
     env.run_hist = con_run_hist;
     env.xset = con_xset;
     dpv_console_init(&g_con, &env);
-    memset((void *)DPV_CON_Y_ADDR, 0, DPV_FRAME_Y_BYTES);
+    memset((void *)DPV_CON_Y_ADDR, 0, DPV_CON_Y_BYTES);
     s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);
     if (!s_uart0 || s_uart0->uart_control(UART_CMD_SET_RXINT_BUF, NULL) < 0 ||
         s_uart0->uart_control(UART_CMD_SET_RXCB, (void *)uart0_rx_cb) < 0 || s_uart0->uart_control(UART_CMD_SET_RXINT, (void *)1) < 0) {
         xprintf("console: UART0 receive not available\r\n");
         return;
     }
-    xprintf("console ready (help): y=0x%08lx ring=0x%08lx clk_boot=%d\r\n", (unsigned long)DPV_CON_Y_ADDR,
-            (unsigned long)DPV_CON_RING_ADDR, s_clk_boot_ok);
+    xprintf("console ready (help): y=0x%08lx ring=0x%08lx clk_boot=%d half=%d\r\n", (unsigned long)DPV_CON_Y_ADDR,
+            (unsigned long)DPV_CON_RING_ADDR, s_clk_boot_ok, DPV_CON_HALF);
     dpv_console_line(&g_con, "cam");   /* the sensor as booted: exposure, gain, frame length (luma once frames come) */
 }
 
@@ -1044,8 +1076,8 @@ int app_main(void)
     g_gaze.now_us = pipe_now_us;
     g_gaze.rate_mode = DPV_GZ_RATE_AUTO;
     if (gaze_runner_init(&g_gaze) != 0) xprintf("gaze stage off (graphs missing or I/O not as in gaze_manifest.json)\r\n");
-#if DPV_GAZE_RIDGE
-    xprintf("gaze head: %s, C float; gaze graphs not run\r\n", gaze_runner_head_name());
+#if DPV_GAZE_CHEAD
+    xprintf("gaze head at boot: %s; C head: %s (console 'x gz 0|1')\r\n", gaze_runner_head_name(), gaze_runner_chead_name());
 #endif
     dpv_pipe_init(&g_pipe, &g_net[DPV_MODEL_DET], &g_net[DPV_MODEL_LMK], &g_gaze, (uint32_t)(now_us64() / 1000u));
     g_pipe.now_us = pipe_now_us;
@@ -1151,7 +1183,12 @@ int app_main(void)
             f.t_ms = (uint32_t)(g_frame_t_us / 1000u);
 #if DPV_CONSOLE
             if (dpv_console_inject(&g_con)) {   /* injected face: grey I420 (Y in SRAM2, U = V = 128 by a stride-0 row) */
+#if DPV_CON_HALF
+                con_upsample(g_frame);   /* over the camera's own Y plane (split frame: SRAM2) */
+                f.img.p0 = g_frame;
+#else
                 f.img.p0 = (uint8_t *)DPV_CON_Y_ADDR;
+#endif
                 f.img.u = s_con_uv;
                 f.img.v = s_con_uv;
                 f.img.stride_uv = 0;

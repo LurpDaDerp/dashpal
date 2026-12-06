@@ -79,19 +79,37 @@
  * and the next capture runs during the landmark Invoke (release_before_lmk). The arena shrinks to what is left of SRAM0/1
  * (the a16w8 landmark model's Vela estimate is 1573407 B). */
 /* DPV_CONSOLE (track L items 6 and 7, dpv_console.h): UART0 command console with the flash clock experiment and the injected
- * face. The face's Y plane (307200 B) and the console's receive ring (64 KiB) live in SRAM2, so it excludes the split frame
- * and the L0 probe, which use SRAM2 too. */
+ * face. The face's Y plane (307200 B) and the console's receive ring (64 KiB) live in SRAM2, so it excludes the L0 probe,
+ * which uses SRAM2 too. With DPV_FRAME_SPLIT (F3) the camera's Y plane takes SRAM2's first 307200 B: the injected face is
+ * then stored at half resolution (320 x 240, 76800 B, DPV_CON_HALF) after it, the receive ring shrinks to 8 KiB, and each
+ * injected frame is the half-resolution face upsampled 2 x 2 (nearest) over the camera's Y plane after the capture (the
+ * upsample time is reported by 'x' as up=<mean>/<max> us; timing runs only, not the board-vs-twin gate). */
 #ifndef DPV_CONSOLE
 #define DPV_CONSOLE 0
 #endif
 #ifndef DPV_STAGE_DBG
 #define DPV_STAGE_DBG DPV_CONSOLE   /* per-stage CRCs of a frame (dpv_stagedbg.h): console builds and the host library only */
 #endif
-#define DPV_CON_Y_ADDR 0x36000000u
-#define DPV_CON_RING_ADDR 0x3604B000u      /* after the Y plane */
-#define DPV_CON_RING_BYTES 0x10000u        /* ends at 0x3605B000, inside SRAM2's 0x60000 */
 #ifndef DPV_FRAME_SPLIT
 #define DPV_FRAME_SPLIT 0
+#endif
+#if DPV_CONSOLE && DPV_FRAME_SPLIT
+#define DPV_CON_HALF 1
+#define DPV_CON_Y_ADDR 0x3604B000u         /* after the camera's Y plane (0x36000000 + 307200) */
+#define DPV_CON_Y_BYTES (320u * 240u)      /* half-resolution injected face, ends at 0x3605DC00 */
+#define DPV_CON_RING_ADDR 0x3605E000u
+#define DPV_CON_RING_BYTES 0x2000u         /* ends at 0x36060000, the end of SRAM2 */
+#else
+#define DPV_CON_HALF 0
+#define DPV_CON_Y_ADDR 0x36000000u
+#define DPV_CON_Y_BYTES (640u * 480u)
+#define DPV_CON_RING_ADDR 0x3604B000u      /* after the Y plane */
+#define DPV_CON_RING_BYTES 0x10000u        /* ends at 0x3605B000, inside SRAM2's 0x60000 */
+#endif
+#ifndef DPV_RELEASE_EARLY_BOOT
+#define DPV_RELEASE_EARLY_BOOT 1           /* frame outside the arena (qat8, split): release it before the landmark Invoke at boot
+                                            * (next capture overlaps the landmark model); 0 = after it, as the a16w8 plan
+                                            * (console 'x fs 0|1' switches it at run time in those builds) */
 #endif
 #define DPV_FRAME_Y_SRAM2 0x36000000u
 #define DPV_FRAME_UV_BYTES (DPV_FRAME_Y_BYTES / 2)
@@ -158,6 +176,16 @@
 #define DPV_GAZE_RIDGE 0               /* 1: the gaze stage runs the landmark ridge head in C float (dpv_gaze_ridge.c, weights
                                         * dpv_gaze_ridge_w.h from tools/we2/ridge_weights.py) instead of the int8 graphs A and
                                         * B; rules a and b, the rate and ray_to_cam stay; the graphs are neither needed nor run */
+#endif
+#ifndef DPV_GAZE_CHEAD
+#define DPV_GAZE_CHEAD DPV_GAZE_RIDGE  /* 1: the C gaze head (dpv_gz_head, weights dpv_gaze_ridge_w.h) is compiled in beside the
+                                        * graphs; gaze_runner_t.head picks one at run time (console 'x gz 0|1', F2) */
+#endif
+#ifndef DPV_GAZE_HEAD_BOOT
+#define DPV_GAZE_HEAD_BOOT DPV_GAZE_RIDGE   /* head at boot: 0 = graphs A and B, 1 = the C head (needs DPV_GAZE_CHEAD) */
+#endif
+#if DPV_GAZE_HEAD_BOOT && !DPV_GAZE_CHEAD
+#error "DPV_GAZE_HEAD_BOOT 1 needs DPV_GAZE_CHEAD 1"
 #endif
 #ifndef DPV_TRACK_ASSOC_IOU
 #define DPV_TRACK_ASSOC_IOU 0.5f   /* MediaPipe's association (mpg_track_opts_t.assoc_iou): a detection overlapping the
