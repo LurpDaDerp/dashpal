@@ -4,7 +4,10 @@ The weights come from the arms agent's ship-fit export (tools/gaze_eval/arms/exp
 build_models/gaze/arms/ridge_<arm>_c.npz: mu, sd (392), A (401 x 3), b (3)), or a small MLP (mu, sd, W0 (401 x h), b0, W1, b1, ...,
 optional out_mode 1 = eye-in-head output, dpv_gaze_ridge.h). The header defines dpv_gzr_head (a dpv_gz_head_t), for a ridge also
 dpv_gzr_weights (a dpv_gz_ridge_t), DPV_GZR_ARM and the npz's SHA-256 prefix; gaze_runner.c uses it when DPV_GAZE_CHEAD is on.
-Usage: python tools/we2/ridge_weights.py <arm> [--npz <path>]
+Usage: python tools/we2/ridge_weights.py <arm> [--npz <path>] [--fold <key>] [--out <header>]
+--fold <key>: a per-fold weight file in W_ridge_v9.npz's layout (cv0.., loco_*, lodo_*, all: W 402 x 3 = [z (392), H (9), 1] rows,
+mu, sd, lambdas json), e.g. rt3_v9r192's build_models/gaze/rt3/W_ridge_v9r192.npz --fold all: A = W[:401], b = W[401].
+--out: write the header elsewhere (default the installed dpv_gaze_ridge_w.h).
 
 Per-eye binned heads (Track G, tools/gaze_eval/arms/rt3_chead.py -> build_models/gaze/rt3/chead_<line>.npz: W0.. b0.. per-eye MLP
 with the standardisation folded in, output [e (3), 28 pitch logits]; for a gate also Wm0.. bm0.., gk, gb, n_each; centers):
@@ -37,6 +40,8 @@ def main(argv=None):
     ap.add_argument("arm")
     ap.add_argument("--npz", type=Path)
     ap.add_argument("--eye", action="store_true")
+    ap.add_argument("--fold")
+    ap.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
     if a.eye:
         return eye(a)
@@ -44,7 +49,14 @@ def main(argv=None):
     w = np.load(npz, allow_pickle=True)
     mu, sd = (np.asarray(w[k], np.float32) for k in ("mu", "sd"))
     assert mu.shape == (392,) and sd.shape == (392,) and (sd > 0).all()
-    if "A" in w.files:                      # ridge: one linear layer
+    lam = float(w["lam"]) if "lam" in w.files else float("nan")
+    if a.fold:                              # per-fold file: W (402 x 3) = [A; b]
+        import json
+        Wf = np.asarray(w[a.fold], np.float32)
+        assert Wf.shape == (402, 3), Wf.shape
+        Ws, bs, out_mode, kind = [Wf[:401]], [Wf[401]], 0, "ridge"
+        lam = float(json.loads(str(w["lambdas"])).get(a.fold, float("nan"))) if "lambdas" in w.files else lam
+    elif "A" in w.files:                    # ridge: one linear layer
         Ws, bs, out_mode, kind = [np.asarray(w["A"], np.float32)], [np.asarray(w["b"], np.float32)], 0, "ridge"
     else:                                   # small MLP: W0, b0, W1, b1, ... (ReLU between layers), out_mode 0 or 1
         n = sum(1 for k in w.files if k.startswith("W") and k[1:].isdigit())
@@ -56,8 +68,7 @@ def main(argv=None):
     assert all(bl.shape == (dims[i + 1],) for i, bl in enumerate(bs)) and max(dims[1:-1] or [0]) <= 128
     assert all(np.isfinite(x).all() for x in Ws + bs) and out_mode in (0, 1)
     sha = hashlib.sha256(npz.read_bytes()).hexdigest()
-    variant = str(w["variant"]) if "variant" in w.files else a.arm
-    lam = float(w["lam"]) if "lam" in w.files else float("nan")
+    variant = str(w["variant"]) if "variant" in w.files else a.arm + (f" fold {a.fold}" if a.fold else "")
     body = _arr("dpv_gzr_mu", mu) + _arr("dpv_gzr_sd", sd)
     for i, (Wl, bl) in enumerate(zip(Ws, bs)):
         body += _arr(f"dpv_gzr_W{i}", Wl) + _arr(f"dpv_gzr_b{i}", bl)
@@ -73,8 +84,9 @@ def main(argv=None):
          "#ifndef DPV_GAZE_RIDGE_W_H\n#define DPV_GAZE_RIDGE_W_H\n\n#include \"dpv_gaze_ridge.h\"\n\n"
          f"#define DPV_GZR_ARM \"{a.arm}\"\n#define DPV_GZR_SHA \"{sha[:16]}\"\n#define DPV_GZR_KIND \"{kind}\"\n\n"
          + body + "\n#endif\n")
-    OUT.write_text(h)
-    print(f"{OUT.relative_to(ROOT)}: {a.arm} ({variant}) from {npz.name} sha256 {sha[:16]}")
+    out = a.out or OUT
+    out.write_text(h)
+    print(f"{out}: {a.arm} ({variant}) from {npz.name} sha256 {sha[:16]}")
 
 
 def _net(w, pre, name):

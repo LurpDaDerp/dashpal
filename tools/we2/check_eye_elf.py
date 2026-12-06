@@ -6,6 +6,11 @@ Reads every weight array of dpv_gaze_eye_w.h (dpv_gze_net_W*/b*, dpv_gze_net_me_
 by symbol (arm-none-eabi-nm -S, bytes from the section that holds the address) and compares it bit for bit with the npz (float32,
 row-major W as tools/we2/ridge_weights.py --eye writes it). With --header also the header's DPV_GZE_SHA (npz sha256 prefix),
 DPV_GZE_N_IN and, for a gate, DPV_GZE_GK / DPV_GZE_GB. Prints the ITCM / DTCM use of the ELF. Exit 1 on any mismatch.
+
+    python tools/we2/check_eye_elf.py <elf> <W_ridge npz> --ridge <fold> [--header <dpv_gaze_ridge_w.h copy>]
+
+the same for the C ridge head (dpv_gaze_ridge_w.h from tools/we2/ridge_weights.py --fold): dpv_gzr_mu, dpv_gzr_sd, dpv_gzr_W0 =
+W[:401], dpv_gzr_b0 = W[401] of that fold; with --header also DPV_GZR_SHA.
 """
 from __future__ import annotations
 
@@ -53,13 +58,14 @@ def main(argv=None):
     ap.add_argument("elf", type=Path)
     ap.add_argument("npz", type=Path)
     ap.add_argument("--header", type=Path)
+    ap.add_argument("--ridge", metavar="FOLD")
     a = ap.parse_args(argv)
     elf = a.elf.read_bytes()
     secs = sections(elf)
     syms = {}
     for ln in subprocess.run([NM, "-S", str(a.elf)], check=True, capture_output=True, text=True).stdout.splitlines():
         p = ln.split()
-        if len(p) == 4 and p[3].startswith("dpv_gze_"):
+        if len(p) == 4 and p[3].startswith("dpv_gzr_" if a.ridge else "dpv_gze_"):
             syms[p[3]] = (int(p[0], 16), int(p[1], 16))
 
     def read(name):
@@ -69,6 +75,8 @@ def main(argv=None):
                 return np.frombuffer(elf[off + addr - sa:off + addr - sa + size], "<f4")
         raise KeyError(f"{name} at {addr:#x} not in a loaded section")
 
+    if a.ridge:
+        return ridge(a, syms, read, secs)
     w = np.load(a.npz, allow_pickle=True)
     want = {}
     for pre, bpre, name in (("W", "b", "dpv_gze_net"), ("Wm", "bm", "dpv_gze_net_me")):
@@ -115,6 +123,34 @@ def main(argv=None):
     u = mem_use(secs)
     print(f"{a.elf.name}: eye-head arrays {len(want)} ({n_par} params, {4 * (n_par + want['dpv_gze_centers'].size)} B) "
           f"{'match' if not bad else 'MISMATCH'} {a.npz.name}; ITCM used {u['ITCM']} / {ITCM[1]} B (free {ITCM[1] - u['ITCM']}), "
+          f"DTCM used {u['DTCM']} B below the stack at {u['stack_at']} (gap {u['stack_at'] - u['DTCM']} B; stack to {DTCM[1]})")
+    return 1 if bad else 0
+
+
+def ridge(a, syms, read, secs):
+    with np.load(a.npz, allow_pickle=False) as z:
+        W, mu, sd = (np.asarray(z[k], np.float32) for k in (a.ridge, "mu", "sd"))
+    want = {"dpv_gzr_mu": mu, "dpv_gzr_sd": sd, "dpv_gzr_W0": W[:401], "dpv_gzr_b0": W[401]}
+    bad = 0
+    for k, v in want.items():
+        if k not in syms:
+            print(f"{k}: missing from the ELF")
+            bad += 1
+        elif read(k).tobytes() != np.ascontiguousarray(v, np.float32).ravel().tobytes():
+            print(f"{k}: differs from {a.npz.name} fold {a.ridge}")
+            bad += 1
+    if a.header:
+        m = re.search(r'#define DPV_GZR_SHA "([0-9a-f]+)"', a.header.read_text())
+        sha = hashlib.sha256(a.npz.read_bytes()).hexdigest()[:16]
+        if not m or m.group(1) != sha:
+            print(f"header DPV_GZR_SHA {m.group(1) if m else None} != npz sha256 {sha}")
+            bad += 1
+    where = sorted({"ITCM" if ITCM[0] <= syms[k][0] < ITCM[0] + ITCM[1] else "DTCM" if DTCM[0] <= syms[k][0] < DTCM[0] + DTCM[1]
+                    else hex(syms[k][0]) for k in want if k in syms})
+    u = mem_use(secs)
+    n = sum(v.size for v in want.values())
+    print(f"{a.elf.name}: ridge arrays 4 ({n} floats, {4 * n} B, in {'/'.join(where)}) {'match' if not bad else 'MISMATCH'} "
+          f"{a.npz.name} fold {a.ridge}; ITCM used {u['ITCM']} / {ITCM[1]} B (free {ITCM[1] - u['ITCM']}), "
           f"DTCM used {u['DTCM']} B below the stack at {u['stack_at']} (gap {u['stack_at'] - u['DTCM']} B; stack to {DTCM[1]})")
     return 1 if bad else 0
 
