@@ -53,6 +53,8 @@ FOLDS_PT = ROOT / "bins_gate_folds.pt"
 SEED = 20261206
 SCALES = (120, 90, 60, 45, 32)
 CTRL = {"lbw": 250, "mpiifacegaze": 500, "sjtugaze": 500, "columbia": 0}
+ALL = {"lbw": 150, "mpiifacegaze": 300, "sjtugaze": 300, "columbia": 0}   # group 'all': every other subject with a CV fold
+ALL_ARMS = ("ideal", "noise")
 V1_SET, V1_N = "mpiifacegaze", 200
 ARMS = ("ideal", "sensor", "noise")
 IOD_BINS = (0.0, 38.5, 52.5, 75.0, 105.0, 135.0, 1e9)          # around 32 / 45 / 60 / 90 / 120 / 150 px
@@ -88,11 +90,11 @@ def proto_scale(d):
 def subject_cells(s, u, group, d, nat):
     """[(mode, rows (indices into d), target iod or None)] for one subject."""
     ok = np.flatnonzero(np.isfinite(nat))
-    if group == "ctrl":
+    if group in ("ctrl", "all"):
         rng = np.random.default_rng([SEED, zlib.crc32(s.encode()), zlib.crc32(str(u).encode())])
-        n = CTRL[s]
+        n = (CTRL if group == "ctrl" else ALL)[s]
         pick = np.sort(rng.choice(ok, n, replace=False)) if n and len(ok) > n else ok
-        cells = [("proto", pick, None)]
+        cells = [("proto", pick, None)] if group == "ctrl" else []
         for L in SCALES:
             r = pick[nat[pick] >= L]
             if len(r):
@@ -112,6 +114,9 @@ def subject_cells(s, u, group, d, nat):
 def plan(p):
     out = [(V1_SET, u, "v1") for u in p["sets"][V1_SET]["subjects"]["train_pool"]]
     out += [(s, u, "ctrl") for s in CTRL for u in p["sets"][s]["subjects"]["validation"]]
+    from tools.gaze_eval.arms import data as AD
+    ft = AD.fold_table(p)
+    out += [(s, u, "all") for s in ALL for u in sorted(ft[s]) if ft[s][u] >= 0 and u not in p["sets"][s]["subjects"]["validation"]]
     for s, u, _ in out:
         if u in p["sets"][s]["subjects"]["sealed"]:
             raise SystemExit(f"sealed subject {s}:{u} in the plan")
@@ -165,7 +170,7 @@ def cache(procs=12, measure=False, only=None, log=print):
             for mode, rows, tgt in subject_cells(s, u, group, d, nat):
                 if measure:
                     rows = rows[:48]
-                for arm in ARMS:
+                for arm in (ALL_ARMS if group == "all" else ARMS):
                     path = cell_path("dev", arm, mode, s, u)
                     if path.exists() and not measure:
                         continue
@@ -724,7 +729,7 @@ def main(argv=None):
     ap.add_argument("stage", choices=("cache", "float", "score"))
     ap.add_argument("--procs", type=int, default=12)
     ap.add_argument("--measure", action="store_true")
-    ap.add_argument("--only", choices=("v1", "ctrl"))
+    ap.add_argument("--only", choices=("v1", "ctrl", "all"))
     ap.add_argument("--parts", default="ctrl,v1,float_real")
     a = ap.parse_args(argv)
     if a.stage == "cache":
