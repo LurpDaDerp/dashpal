@@ -1,0 +1,103 @@
+{
+ "source": "DrivFace (UCI 378); academic use only; evaluation only",
+ "frames": 606,
+ "float_found": 1.0,
+ "device_face": 1.0,
+ "eye_ok_of_face": 1.0,
+ "iod_px_p5_p50_p95": [
+  53.3,
+  60.1,
+  68.8
+ ],
+ "by_class": {
+  "lr": {
+   "n": 27,
+   "face": 1.0,
+   "eye_ok": 1.0,
+   "head_yaw_p5_p50_p95": [
+    -29.0,
+    -19.2,
+    -6.5
+   ]
+  },
+  "f": {
+   "n": 546,
+   "face": 1.0,
+   "eye_ok": 1.0,
+   "head_yaw_p5_p50_p95": [
+    -5.3,
+    16.5,
+    29.6
+   ]
+  },
+  "ll": {
+   "n": 33,
+   "face": 1.0,
+   "eye_ok": 1.0,
+   "head_yaw_p5_p50_p95": [
+    29.9,
+    37.0,
+    43.8
+   ]
+  }
+ },
+ "by_driver": {
+  "01": {
+   "lr": -17.1,
+   "f": 13.0,
+   "ll": 35.3,
+   "nearest_median_correct": 0.95,
+   "n_face": 179
+  },
+  "02": {
+   "lr": -17.8,
+   "f": 21.7,
+   "ll": 35.7,
+   "nearest_median_correct": 0.835,
+   "n_face": 170
+  },
+  "03": {
+   "lr": -26.0,
+   "f": 23.0,
+   "ll": null,
+   "nearest_median_correct": 0.952,
+   "n_face": 167
+  },
+  "04": {
+   "lr": -20.4,
+   "f": 7.2,
+   "ll": 41.5,
+   "nearest_median_correct": 0.456,
+   "n_face": 90
+  }
+ },
+ "driver_frontal_removed": {
+  "lr": [
+   -50.4,
+   -37.3,
+   -19.6
+  ],
+  "f": [
+   -21.8,
+   0.0,
+   20.3
+  ],
+  "ll": [
+   8.2,
+   22.4,
+   36.6
+  ]
+ },
+ "best_two_thresholds_in_sample": {
+  "balanced_acc": 0.928,
+  "lo": -22.5,
+  "hi": 7.5,
+  "per_class_lr_f_ll": [
+   0.926,
+   0.859,
+   1.0
+  ],
+  "note": "fitted on the set itself; optimistic"
+ },
+ "note": "file suffix ll = the readme's lf (looking-left); device K = firmware default lens (DrivFace's lens unknown)"
+}
