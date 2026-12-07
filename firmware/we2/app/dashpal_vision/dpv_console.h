@@ -40,6 +40,24 @@
  *   cam aec <lines>          one change: AEC maximum exposure, 60 and 50 Hz, in lines (4..vts-4; written x16)
  *   cam night <0|1>          one change: AEC night mode (0x3A00 bit 2, frame extension)
  *   cam restore              the values the board booted with
+ *   Camera twin (DPV_TWIN_CAM builds only; tools/hw/twin_rec.py is the host side):
+ *   snap y [x y w h]         the next camera frame is not processed: its Y plane (or that region, default the whole 640 x 480)
+ *                            as "snap y mode=<m> x= y= w= h= frame=<id> t_ms=<ms>", then "inj sy <off> <hex> <crc32>" lines of
+ *                            1024 bytes (raster order of the region), then "snap end bytes=<n> crc=<crc32 of all>"; then
+ *                            the camera goes on. "snap err busy" while a still, a run or lrun is on
+ *   snap raw [x y w h]       the same for the raw INP output (8 bits per pixel, no binning, Bayer as the sensor sends it):
+ *                            the region (even x y w h, w * h <= 460800) of the mode's sensor output (Mode 1 640 x 480, Mode 2
+ *                            1280 x 960; default 640 x 480 at the centre), tag "sr"; the datapath is set up for that one
+ *                            frame and put back
+ *   cam lock | cam unlock    0x3503 = 0x03 (exposure and gain manual: held at their values now) | 0x00 (AEC / AGC on)
+ *   cam mode <1|2>           sensor mode: 1 = the product's 640 x 480 table; 2 = 1280 x 960 (2 x 2 binned) + INP 4-to-2
+ *                            binning to the same 640 x 480 pipeline. Restarts the camera; 'cam restore' then means the new
+ *                            mode's table values. frame_us / expo_us in the state line use Mode 1's line time
+ *   lrun <s> [k]             per processed camera frame one line, for <s> seconds (0 stops; k = landmarks on every k-th row,
+ *                            default 1): "lr <row> <frame> <t_ms> <per_us> <flags> <why> <e1_eye_ok> g=<3> ypr=<3> iod=<1>
+ *                            lid=<2> pres=<1> [lm=<base64 of 478 x 2 int16, pixels x 16>] c=<crc32 of the text before ' c='>"
+ *                            (floats as 8-digit hex bits); "lrun on s= k= w=640 h=480 lm_scale=16 lens=<6>" first, "lrun off
+ *                            rows=<n>" last
  *   x                        experiment switches, state line "x trk=<0|1> roi=<0|1> trk_ms=<ms> redet=<periodic>/<conf>/<size>/<pos>/
  *                            <drift>/<lost> tf=<tracked frames> dr=<detector runs> ..." (build-dependent keys after these)
  *   x <key> <int>            set one: trk 0|1 (tracker-only front end, F1: no detector while the mesh tracks), trk_ms <ms>
@@ -93,6 +111,13 @@ typedef struct {
     /* run-time experiment switches (x): key NULL = state line only; returns 0 when the key and value were taken. The state
      * line ("x trk=<0|1> trk_ms=<ms> ...") is written to out either way. NULL: "x unavailable" */
     int (*xset)(void *ctx, const char *key, int32_t val, char *out, int cap);
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    /* camera twin (DPV_TWIN_CAM builds): queue one snap of the next camera frame (raw 0: its Y plane; 1: raw INP output);
+     * switch the sensor mode (1 | 2); start / stop the per-frame output stream (landmarks on every k-th row). 0 = taken. */
+    int (*snap)(void *ctx, int raw, int x, int y, int w, int h);
+    int (*cam_mode)(void *ctx, int mode);
+    void (*lrun)(void *ctx, int on, int k);
+#endif
 } dpv_console_env_t;
 
 typedef struct {
@@ -113,6 +138,11 @@ typedef struct {
     uint8_t cam_boot[7];              /* 0x380E/F, 0x3A02/03, 0x3A14/15, 0x3A00 as booted */
     uint8_t cam_report;               /* a "cam settled" line is due at cam_report_ms (frames under the new setting) */
     uint32_t cam_report_ms;
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    uint8_t cam_mode;                 /* 1 (boot) or 2 */
+    uint8_t lrun_on;
+    uint32_t lrun_until_ms;
+#endif
 } dpv_console_t;
 
 void dpv_console_init(dpv_console_t *c, const dpv_console_env_t *env);

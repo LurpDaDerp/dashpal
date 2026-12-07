@@ -36,6 +36,9 @@ void dpv_console_init(dpv_console_t *c, const dpv_console_env_t *env)
 {
     memset(c, 0, sizeof(*c));
     c->env = *env;
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    c->cam_mode = 1;
+#endif
 }
 
 static int hexval(char ch)
@@ -153,6 +156,14 @@ static void cmd_fstill(dpv_console_t *c, char *tok[], int n)
     say(c, "fstill on");
 }
 
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+static void cmd_fclk(dpv_console_t *c, char *tok[], int n)   /* camera twin: no clock experiments (ITCM room) */
+{
+    (void)tok;
+    (void)n;
+    say(c, "fclk unavailable");
+}
+#else
 static void cmd_fclk(dpv_console_t *c, char *tok[], int n)
 {
     char out[160];
@@ -242,6 +253,55 @@ static void cmd_fclk(dpv_console_t *c, char *tok[], int n)
     }
     say(c, "fclk err usage");
 }
+#endif
+
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+static void cmd_snap(dpv_console_t *c, char *tok[], int n)
+{
+    uint32_t v[4];
+    int raw, i, x, y, w, h;
+    char out[96];
+    if (!c->env.snap) {
+        say(c, "snap unavailable");
+        return;
+    }
+    if ((n != 2 && n != 6) || (strcmp(tok[1], "y") != 0 && strcmp(tok[1], "raw") != 0)) {
+        say(c, "snap err usage");
+        return;
+    }
+    raw = strcmp(tok[1], "raw") == 0;
+    if (n == 6) {
+        for (i = 0; i < 4; ++i)
+            if (parse_u32(tok[2 + i], 0, &v[i]) != 0 || v[i] > 2000u) {
+                say(c, "snap err usage");
+                return;
+            }
+        x = (int)v[0];
+        y = (int)v[1];
+        w = (int)v[2];
+        h = (int)v[3];
+    } else {
+        w = 640;
+        h = 480;
+        x = raw && c->cam_mode == 2 ? 320 : 0;
+        y = raw && c->cam_mode == 2 ? 240 : 0;
+    }
+    if (!raw && (w < 1 || h < 1 || x + w > 640 || y + h > 480)) {
+        say(c, "snap err region");
+        return;
+    }
+    if (c->still_on || c->run_on || c->lrun_on) {
+        say(c, "snap err busy");
+        return;
+    }
+    if (c->env.snap(c->env.ctx, raw, x, y, w, h) != 0) {
+        say(c, "snap err region");
+        return;
+    }
+    snprintf(out, sizeof(out), "snap queued %s x=%d y=%d w=%d h=%d", raw ? "raw" : "y", x, y, w, h);
+    say(c, out);
+}
+#endif
 
 /* ---------------------------------------------------------------------------------------------- camera switches */
 static const uint16_t k_cam_regs[7] = {0x380E, 0x380F, 0x3A02, 0x3A03, 0x3A14, 0x3A15, 0x3A00};
@@ -261,6 +321,9 @@ static int cam_wr16(dpv_console_t *c, uint16_t r, uint32_t v)
 
 static void cam_state(dpv_console_t *c, const char *what)
 {
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    uint8_t lk = 0;
+#endif
     char out[300];
     uint32_t vts = 0, hts = 0, a60 = 0, a50 = 0, e_hi = 0, e_lo = 0, g = 0, luma = 0, frames = 0, expo, expo_us;
     uint8_t a00 = 0;
@@ -283,10 +346,21 @@ static void cam_state(dpv_console_t *c, const char *what)
              (a00 >> 2) & 1, (unsigned long)expo, (unsigned long)(expo / 16u), (unsigned long)expo_us, (unsigned long)(g & 0x3FFu),
              (unsigned long)luma, (unsigned long)frames, c->cam_changed);
     say(c, out);
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    (void)c->env.cam_rd(c->env.ctx, 0x3503, &lk);
+    snprintf(out, sizeof(out), "cam twin mode=%d lock=0x%02x lrun=%d", (int)c->cam_mode, (unsigned)lk, (int)c->lrun_on);
+    say(c, out);
+#endif
 }
 
 void dpv_console_poll(dpv_console_t *c)
 {
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    if (c->lrun_on && (int32_t)(now(c) - c->lrun_until_ms) >= 0) {
+        c->lrun_on = 0;
+        if (c->env.lrun) c->env.lrun(c->env.ctx, 0, 1);   /* prints "lrun off rows=<n>" */
+    }
+#endif
     if (c->cam_report && (int32_t)(now(c) - c->cam_report_ms) >= 0) {
         c->cam_report = 0;
         if (c->env.cam_rd) cam_state(c, "settled");
@@ -332,7 +406,43 @@ static void cmd_cam(dpv_console_t *c, char *tok[], int n)
         if (!c->cam_saved && !c->cam_report_ms) cam_due(c);   /* the first one (boot): again once frames have come */
         return;
     }
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    if (n == 2 && (strcmp(tok[1], "lock") == 0 || strcmp(tok[1], "unlock") == 0)) {
+        const uint8_t want = strcmp(tok[1], "lock") == 0 ? 0x03u : 0x00u;
+        uint8_t got = 0xFFu;
+        if (c->env.cam_wr(c->env.ctx, 0x3503, want) != 0 || c->env.cam_rd(c->env.ctx, 0x3503, &got) != 0 || got != want) {
+            (void)c->env.cam_wr(c->env.ctx, 0x3503, 0x00u);
+            say(c, "cam err readback: unlocked");
+        }
+        cam_state(c, tok[1]);
+        return;
+    }
+    if (n == 3 && strcmp(tok[1], "mode") == 0) {
+        uint32_t m = 0;
+        if (parse_u32(tok[2], 0, &m) != 0 || (m != 1u && m != 2u) || !c->env.cam_mode) {
+            say(c, "cam err usage mode 1|2");
+            return;
+        }
+        if (c->still_on || c->run_on || c->lrun_on) {
+            say(c, "cam err busy");
+            return;
+        }
+        if (c->env.cam_mode(c->env.ctx, (int)m) != 0) {
+            say(c, "cam err mode");
+            return;
+        }
+        c->cam_mode = (uint8_t)m;
+        c->cam_saved = 0;   /* 'cam restore' now means this mode's table values */
+        c->cam_changed = 0;
+        cam_state(c, "mode");
+        cam_due(c);
+        return;
+    }
+#endif
     if (n == 2 && strcmp(tok[1], "restore") == 0) {
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+        (void)c->env.cam_wr(c->env.ctx, 0x3503, 0x00u);   /* unlocked, as the tables boot */
+#endif
         say(c, cam_restore(c) == 0 ? "cam restored" : "cam err restore");
         cam_state(c, "restore");
         cam_due(c);
@@ -445,6 +555,31 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         }
     } else if (strcmp(tok[0], "cam") == 0) {
         cmd_cam(c, tok, n);
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    } else if (strcmp(tok[0], "snap") == 0) {
+        cmd_snap(c, tok, n);
+    } else if (strcmp(tok[0], "lrun") == 0) {
+        uint32_t s = 0, k = 1;
+        if (!c->env.lrun) {
+            say(c, "lrun unavailable");
+        } else if ((n != 2 && n != 3) || parse_u32(tok[1], 0, &s) != 0 || s > 3600u ||
+                   (n == 3 && (parse_u32(tok[2], 0, &k) != 0 || k < 1u || k > 30u))) {
+            say(c, "lrun err usage");
+        } else if (s == 0u) {
+            if (c->lrun_on) {
+                c->lrun_on = 0;
+                c->env.lrun(c->env.ctx, 0, 1);
+            } else {
+                say(c, "lrun off rows=0");
+            }
+        } else if (c->still_on || c->run_on || c->lrun_on) {
+            say(c, "lrun err busy");
+        } else {
+            c->lrun_on = 1;
+            c->lrun_until_ms = now(c) + s * 1000u;
+            c->env.lrun(c->env.ctx, 1, (int)k);   /* prints "lrun on ..." */
+        }
+#endif
     } else if (strcmp(tok[0], "x") == 0) {
         char out[200];
         long v = 0;
@@ -466,6 +601,9 @@ void dpv_console_line(dpv_console_t *c, const char *line)
     } else if (strcmp(tok[0], "help") == 0) {
         say(c, "commands: run | fclk [bench|arm|set <src> <div> [spi_hz]|restore] | fl <off> <hex> <crc32> | fsum | "
                "fstill <feeds> <max> <6 x f32 hex> | frun <s> | cam [vts <l>|aec <l>|night <0|1>|restore] | x [<key> <int>]");
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+        say(c, "twin: snap y|raw [x y w h] | cam lock|unlock | cam mode 1|2 | lrun <s> [k]");
+#endif
     } else {
         say(c, "err unknown command");
     }

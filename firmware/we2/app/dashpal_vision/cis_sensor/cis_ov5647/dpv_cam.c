@@ -38,6 +38,24 @@ static HX_CIS_SensorSetting_t OV5647_init_setting[] = {
 #include "OV5647_mipi_2lane_640x480.i"
 };
 
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+/* Mode 2 (console twin): 2 x 2 binned 1280 x 960 from the sensor, INP 4-to-2 binning to the same 640 x 480 datapath. The
+ * soft reset first: the SDK table does not reset, and Mode 1's registers (lock, AEC limits) must not leak into Mode 2. */
+static HX_CIS_SensorSetting_t OV5647_mode2_setting[] = {
+    {HX_CIS_I2C_Action_W, 0x0103, 0x01},
+    {HX_CIS_I2C_Action_S, 0x0005, 0x00},
+#include "OV5647_mipi_2lane_1280x960.i"
+};
+static int s_twin_mode = 1;      /* 1: the product's 640 x 480 table; 2: 1280 x 960 + INP 4-to-2 */
+static int s_twin_raw;           /* 1: INP (crop, no binning) -> WDMA2 raw at the frame address, for one snap */
+static INP_CROP_T s_twin_crop;
+static uint16_t s_twin_w, s_twin_h;
+#define DPV_CAM_HSIZE() (s_twin_mode == 2 ? 1280u : (uint32_t)OV5647_SENSOR_WIDTH)
+#define DPV_CAM_VSIZE() (s_twin_mode == 2 ? 960u : (uint32_t)OV5647_SENSOR_HEIGHT)
+#else
+#define DPV_CAM_HSIZE() ((uint32_t)OV5647_SENSOR_WIDTH)
+#endif
+
 static HX_CIS_SensorSetting_t OV5647_stream_on[] = {
     {HX_CIS_I2C_Action_W, 0x4800, OV5647_MIPI_CTRL_ON},
     {HX_CIS_I2C_Action_W, 0x4202, 0x00},
@@ -56,6 +74,9 @@ static void dp_cb(SENSORDPLIB_STATUS_E event)
         /* only a frame the app asked for: a frame-ready from another path (TPG/JPEG, a datapath restart) would hand the
          * pipeline a buffer that is being written */
         if (!s_capture_pending) {
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+            if (s_twin_raw) break;   /* the raw snap's frame was already taken at its WDMA2 finish */
+#endif
             g_dpv_cam_ev.spurious++;
             break;
         }
@@ -64,8 +85,18 @@ static void dp_cb(SENSORDPLIB_STATUS_E event)
         g_dpv_cam_ev.frame_ready = 1;
         dpv_cam_on_frame_isr();
         break;
-    case SENSORDPLIB_STATUS_XDMA_WDMA1_FINISH:
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    case SENSORDPLIB_STATUS_XDMA_WDMA2_FINISH:   /* raw snap: WDMA2 is the only writer, its finish is the frame */
+        if (s_twin_raw && s_capture_pending) {
+            s_capture_pending = 0;
+            g_dpv_cam_ev.frames++;
+            g_dpv_cam_ev.frame_ready = 1;
+        }
+        break;
+#else
     case SENSORDPLIB_STATUS_XDMA_WDMA2_FINISH:
+#endif
+    case SENSORDPLIB_STATUS_XDMA_WDMA1_FINISH:
     case SENSORDPLIB_STATUS_XDMA_WDMA3_FINISH:
     case SENSORDPLIB_STATUS_XDMA_RDMA_FINISH:
         break;
@@ -95,7 +126,7 @@ static void mipi_csirx_enable(void)
     const uint32_t bitrate_1lane = OV5647_MIPI_CLOCK_FEQ * 2;
     const uint32_t mipi_lnno = OV5647_MIPI_LANE_CNT;
     const uint32_t pixel_dpp = OV5647_MIPI_DPP;
-    const uint32_t line_length = OV5647_SENSOR_WIDTH;
+    const uint32_t line_length = DPV_CAM_HSIZE();
     const uint32_t byte_clk = bitrate_1lane / 8;
     uint32_t mipi_pixel_clk = 96;
     const uint32_t n_preload = 15, l_header = 4, l_footer = 2;
@@ -160,10 +191,42 @@ int dpv_cam_sensor_init(void)
     hx_drv_cis_set_slaveID(CIS_I2C_ID);
     if (hx_drv_cis_setRegTable(OV5647_stream_off, HX_CIS_SIZE_N(OV5647_stream_off, HX_CIS_SensorSetting_t)) != HX_CIS_NO_ERROR)
         return -1;
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    if (s_twin_mode == 2)
+        return hx_drv_cis_setRegTable(OV5647_mode2_setting, HX_CIS_SIZE_N(OV5647_mode2_setting, HX_CIS_SensorSetting_t)) ==
+                       HX_CIS_NO_ERROR ? 0 : -1;
+#endif
     if (hx_drv_cis_setRegTable(OV5647_init_setting, HX_CIS_SIZE_N(OV5647_init_setting, HX_CIS_SensorSetting_t)) != HX_CIS_NO_ERROR)
         return -1;
     return 0;
 }
+
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+int dpv_cam_twin_mode(void)
+{
+    return s_twin_mode;
+}
+
+int dpv_cam_twin_set(int mode, int raw, int x, int y, int w, int h)
+{
+    if (mode != 1 && mode != 2) return -1;
+    if (raw) {
+        const int fw = mode == 2 ? 1280 : 640, fh = mode == 2 ? 960 : 480;
+        if (w < 2 || h < 2 || x < 0 || y < 0 || x + w > fw || y + h > fh || (uint32_t)(w * h) > 460800u ||
+            ((x | y | w | h) & 1))
+            return -1;
+        s_twin_crop.start_x = (uint16_t)x;
+        s_twin_crop.start_y = (uint16_t)y;
+        s_twin_crop.last_x = (uint16_t)(x + w - 1);
+        s_twin_crop.last_y = (uint16_t)(y + h - 1);
+        s_twin_w = (uint16_t)w;
+        s_twin_h = (uint16_t)h;
+    }
+    s_twin_mode = mode;
+    s_twin_raw = raw ? 1 : 0;
+    return 0;
+}
+#endif
 
 #if defined(DPV_FRAME_SPLIT) && DPV_FRAME_SPLIT
 /* Split frame (track L item 5): WDMA3 channel 1 (Y) at the frame address (SRAM2), channels 2 and 3 (U, V) in their own
@@ -228,8 +291,21 @@ int dpv_cam_dp_setup(int inp_init)
         crop.last_x = 0;
         crop.last_y = 0;
         mipi_csirx_enable();
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+        if (s_twin_raw) {   /* one raw snap: INP crop (no binning) -> WDMA2 at the frame address, 8 bits per pixel */
+            sensordplib_set_xDMA_baseaddrbyapp(s_jpeg_addr, s_frame_addr, s_frame_addr);
+            sensordplib_set_sensorctrl_inp_wi_crop(SENCTRL_SENSOR_TYPE, SENCTRL_STREAM_TYPE, (uint16_t)DPV_CAM_HSIZE(),
+                                                   (uint16_t)DPV_CAM_VSIZE(), INP_SUBSAMPLE_DISABLE, s_twin_crop);
+            sensordplib_set_raw_wdma2(s_twin_w, s_twin_h, dp_cb);
+            return 0;
+        }
+        sensordplib_set_sensorctrl_inp_wi_crop_bin(SENCTRL_SENSOR_TYPE, SENCTRL_STREAM_TYPE, (uint16_t)DPV_CAM_HSIZE(),
+                                                   (uint16_t)DPV_CAM_VSIZE(), INP_SUBSAMPLE_DISABLE, crop,
+                                                   s_twin_mode == 2 ? INP_BINNING_4TO2_B : INP_BINNING_DISABLE);
+#else
         sensordplib_set_sensorctrl_inp_wi_crop_bin(SENCTRL_SENSOR_TYPE, SENCTRL_STREAM_TYPE, SENCTRL_SENSOR_WIDTH,
                                                    SENCTRL_SENSOR_HEIGHT, INP_SUBSAMPLE_DISABLE, crop, INP_BINNING_DISABLE);
+#endif
     }
     sensordplib_set_hw5x5_wdma3(hw5x5_cfg, dp_cb);
 #if defined(DPV_FRAME_SPLIT) && DPV_FRAME_SPLIT

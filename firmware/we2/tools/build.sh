@@ -40,6 +40,8 @@
 #   DPV_F4_BOOT=1    production F4: boots in the F4 stage (192, frame released early; C if a part fails its hash, copy or load),
 #                    no console unless DPV_CONSOLE=1; tag _f4b. Sensor and pipeline defaults through DPV_EXTRA_COPT
 #                    (e.g. -DDPV_SENSOR_VTS=1312 -DDPV_TRACK_ONLY=1 -DDPV_GAZE_CHEAD=1 -DDPV_GAZE_HEAD_BOOT=1 -DDPV_GAZE_RATE_BOOT=1).
+#   DPV_OUT_DIR      folder for the products (default firmware/we2/build): a fresh folder keeps a build away from the files
+#                    of record there (build_orch/agents/COMMON.md)
 #   DPV_OUT_TAG      suffix of the products (dashpal_vision<TAG>.elf, size<TAG>.txt, output<TAG>.img); empty by default.
 #   DPV_JOBS         make jobs (default 8).
 #   DPV_SDK_DIR      build against another copy of the SDK (for example a pristine export of the pinned commit, see
@@ -71,7 +73,7 @@ ROOT="$(cd "$WE2/../.." && pwd)"
 SDK="${DPV_SDK_DIR:-$WE2/third_party/Seeed_Grove_Vision_AI_Module_V2}"
 EPII="$SDK/EPII_CM55M_APP_S"
 APP="$WE2/app/dashpal_vision"
-OUT="$WE2/build"
+OUT="${DPV_OUT_DIR:-$WE2/build}"
 LINK="$EPII/app/scenario_app/dashpal_vision"
 OBJ="$EPII/obj_epii_evb_icv30_bdv10"
 ELF="$OBJ/gnu_epii_evb_WLCSP65/EPII_CM55M_gnu_epii_evb_WLCSP65_s.elf"

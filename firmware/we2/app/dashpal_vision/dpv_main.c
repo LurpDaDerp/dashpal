@@ -10,6 +10,12 @@
  * PA0 = AON GPIO0 input without pull (wired to the XIAO buzzer pin D0). PB7 is the SWD clock by default: after boot the
  * debugger cannot attach (flashing uses the UART0 bootloader, which is unaffected).
  */
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+/* The camera twin (snap, cam mode, lrun) does not fit the 256 KiB ITCM at -O2: the E1 console twin of record leaves 832 B.
+ * In this build only, this file, dpv_core.c, dpv_console.c, dpv_models.c and dpv_linkio.c are compiled for size; none of them does the per-frame
+ * arithmetic (pipeline, landmarks, gaze stay at -O2), and production builds never see this. */
+#pragma GCC optimize("Os")
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -536,6 +542,7 @@ static uint32_t con_now_ms(void *ctx)
     return (uint32_t)(now_us64() / 1000u);
 }
 
+#if !DPV_TWIN_CAM   /* the camera twin has no clock experiments (fclk): ITCM room */
 static uint32_t con_spi_hz(void)
 {
     uint32_t hz = 0;
@@ -620,6 +627,7 @@ static int con_bench(void *ctx, int n, uint32_t *med, uint32_t *mn, uint32_t *mx
     return 0;
 }
 
+#endif
 static int plat_camera_run(void *ctx, int on);
 static int con_run(void *ctx)
 {
@@ -703,6 +711,224 @@ static void con_still_end(void *ctx, int frames, int face_at)
     g_gaze.rate_mode = s_con_rate;
     dpv_pipe_reset_tracker(&g_pipe);
 }
+
+
+#if DPV_TWIN_CAM
+#if !DPV_F4
+#error "DPV_TWIN_CAM is a build of the F4 console twin: build it with DPV_F4=1"
+#endif
+/* ------------------------------------------------------------------------------------------------ camera twin
+ * (DPV_TWIN_CAM, console twin only; dpv_console.h "Camera twin"). snap: the next camera frame is not processed, its Y plane
+ * (or the raw INP output of one more frame) goes out as hex lines; lrun: one line per processed camera frame. */
+static struct {
+    volatile uint8_t pending;
+    uint8_t raw;
+    int x, y, w, h;
+} s_snap;
+static uint8_t s_lrun_on;
+static int s_lrun_k = 1;
+static uint32_t s_lrun_rows;
+static uint64_t s_lrun_prev_us;
+
+static int con_snap(void *ctx, int raw, int x, int y, int w, int h)
+{
+    const int mode = dpv_cam_twin_mode();
+    (void)ctx;
+    if (raw) {   /* checks the region only; the raw path is installed at the snap */
+        if (dpv_cam_twin_set(mode, 1, x, y, w, h) != 0) return -1;
+        (void)dpv_cam_twin_set(mode, 0, 0, 0, 0, 0);
+    }
+    s_snap.raw = (uint8_t)raw;
+    s_snap.x = x;
+    s_snap.y = y;
+    s_snap.w = w;
+    s_snap.h = h;
+    s_snap.pending = 1;
+    return 0;
+}
+
+static int con_cam_mode(void *ctx, int mode)
+{
+    int rc;
+    (void)ctx;
+    if (dpv_cam_twin_set(mode, 0, 0, 0, 0, 0) != 0) return -1;
+    dpv_cam_stop();
+    rc = g_paused ? 0 : camera_up();   /* sensor table of the new mode, datapath (binning), streaming */
+    if (g_paused) rc = dpv_cam_sensor_init();
+    g_core.t_last_frame_ms = dpv_core_ms(&g_core);
+    dpv_pipe_reset_tracker(&g_pipe);
+    return rc;
+}
+
+/* the region in raster order as "inj <tag> <off> <hex> <crc32>" lines of 1024 bytes; returns the CRC-32 of all of it */
+static uint32_t con_dump_region(const char *tag, const uint8_t *base, uint32_t stride, int x, int y, int w, int h)
+{
+    static uint8_t blk[1024];
+    static char line[2 * 1024 + 48];
+    static const char hx[] = "0123456789abcdef";
+    uint32_t off = 0, k = 0, crc_all = 0;
+    int r, i;
+    for (r = 0; r < h; ++r) {
+        const uint8_t *row = base + (uint32_t)(y + r) * stride + (uint32_t)x;
+        for (i = 0; i < w; ++i) {
+            blk[k++] = row[i];
+            if (k == sizeof(blk) || (r == h - 1 && i == w - 1)) {
+                char *q;
+                uint32_t j;
+                xsprintf(line, "inj %s %lu ", tag, (unsigned long)off);
+                q = line + strlen(line);
+                for (j = 0; j < k; ++j) {
+                    *q++ = hx[blk[j] >> 4];
+                    *q++ = hx[blk[j] & 15u];
+                }
+                xsprintf(q, " %08lx", (unsigned long)dpv_crc32(0u, blk, k));
+                xprintf("%s\r\n", line);
+                crc_all = dpv_crc32(crc_all, blk, k);
+                off += k;
+                k = 0;
+                hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);   /* a full frame takes about 7 s */
+            }
+        }
+    }
+    return crc_all;
+}
+
+/* called with a camera frame just in (no capture outstanding): the snap instead of processing it */
+static void con_snap_run(void)
+{
+    const int mode = dpv_cam_twin_mode();
+    const int x = s_snap.x, y = s_snap.y, w = s_snap.w, h = s_snap.h;
+    const unsigned long frame = (unsigned long)g_dpv_cam_ev.frames;
+    uint32_t crc;
+    s_snap.pending = 0;
+    if (!s_snap.raw) {
+        xprintf("snap y mode=%d x=%d y=%d w=%d h=%d frame=%lu t_ms=%lu\r\n", mode, x, y, w, h, frame,
+                (unsigned long)(g_frame_t_us / 1000u));
+        crc = con_dump_region("sy", g_frame, DPV_CAM_W, x, y, w, h);
+        xprintf("snap end bytes=%lu crc=%08lx\r\n", (unsigned long)(w * h), (unsigned long)crc);
+        g_core.t_last_frame_ms = dpv_core_ms(&g_core);
+        if (!g_paused) dpv_cam_capture();
+        return;
+    }
+    {
+        int ok;
+        const uint64_t t0 = now_us64();
+        dpv_cam_stop();
+        ok = dpv_cam_twin_set(mode, 1, x, y, w, h) == 0 && dpv_cam_dp_setup(1) == 0 && dpv_cam_start() == 0;
+        while (ok && !g_dpv_cam_ev.frame_ready) {
+            if (now_us64() - t0 > 2000000u) {
+                ok = 0;
+                break;
+            }
+            hx_drv_watchdog_update(WATCHDOG_ID_0, DPV_WDT_PERIOD_MS);
+        }
+        if (ok) {
+            g_dpv_cam_ev.frame_ready = 0;
+            hx_InvalidateDCache_by_Addr((volatile void *)g_frame, (int32_t)(((uint32_t)(w * h) + 31u) & ~31u));
+            xprintf("snap raw mode=%d x=%d y=%d w=%d h=%d frame=%lu t_ms=%lu bpp=8\r\n", mode, x, y, w, h,
+                    (unsigned long)g_dpv_cam_ev.frames, (unsigned long)(now_us64() / 1000u));
+            crc = con_dump_region("sr", g_frame, (uint32_t)w, 0, 0, w, h);
+            xprintf("snap end bytes=%lu crc=%08lx\r\n", (unsigned long)(w * h), (unsigned long)crc);
+        } else {
+            xprintf("snap err raw (no frame in 2 s)\r\n");
+        }
+        dpv_cam_stop();
+        (void)dpv_cam_twin_set(mode, 0, 0, 0, 0, 0);
+        if (dpv_cam_dp_setup(1) != 0 || (!g_paused && dpv_cam_start() != 0)) xprintf("snap err camera restart\r\n");
+        g_core.t_last_frame_ms = dpv_core_ms(&g_core);
+        dpv_pipe_reset_tracker(&g_pipe);
+    }
+}
+
+static void con_lrun(void *ctx, int on, int k)
+{
+    (void)ctx;
+    if (on) {
+        char lens[6 * 9 + 1];
+        const float lv[6] = {g_pipe.lens_phys.fx, g_pipe.lens_phys.fy, g_pipe.lens_phys.cx, g_pipe.lens_phys.cy,
+                             g_pipe.lens_phys.k[0], g_pipe.lens_phys.k[1]};
+        con_hex_f32(lens, lv, 6);
+        s_lrun_k = k;
+        s_lrun_rows = 0;
+        s_lrun_prev_us = 0;
+        s_lrun_on = 1;
+        xprintf("lrun on k=%d w=%d h=%d lm_scale=16 mode=%d lens=%s\r\n", k, DPV_CAM_W, DPV_CAM_H, dpv_cam_twin_mode(), lens);
+    } else {
+        s_lrun_on = 0;
+        xprintf("lrun off rows=%lu\r\n", (unsigned long)s_lrun_rows);
+    }
+}
+
+static char *con_b64(char *o, const uint8_t *p, uint32_t n)
+{
+    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    uint32_t i;
+    for (i = 0; i + 2u < n; i += 3u) {
+        const uint32_t v = ((uint32_t)p[i] << 16) | ((uint32_t)p[i + 1] << 8) | p[i + 2];
+        *o++ = t[(v >> 18) & 63u];
+        *o++ = t[(v >> 12) & 63u];
+        *o++ = t[(v >> 6) & 63u];
+        *o++ = t[v & 63u];
+    }
+    if (n - i == 1u) {
+        const uint32_t v = (uint32_t)p[i] << 16;
+        *o++ = t[(v >> 18) & 63u];
+        *o++ = t[(v >> 12) & 63u];
+        *o++ = '=';
+        *o++ = '=';
+    } else if (n - i == 2u) {
+        const uint32_t v = ((uint32_t)p[i] << 16) | ((uint32_t)p[i + 1] << 8);
+        *o++ = t[(v >> 18) & 63u];
+        *o++ = t[(v >> 12) & 63u];
+        *o++ = t[(v >> 6) & 63u];
+        *o++ = '=';
+    }
+    *o = '\0';
+    return o;
+}
+
+/* one lrun row after a processed camera frame: the board's own outputs (dp_frame_t), the E1 eye-head flag and, on every
+ * k-th row with a face, the merged landmarks x, y as int16 pixels x 16 (little-endian, base64); CRC-32 of the text */
+static void con_lrun_row(const dpv_camframe_t *f)
+{
+    static char line[3300];
+    static int16_t q[MPG_NUM_LANDMARKS * 2];
+    const dp_frame_t *fr = &g_core.last_fr;
+    const uint32_t per = s_lrun_prev_us ? (uint32_t)(f->t_cap_us - s_lrun_prev_us) : 0u;
+    char *o = line;
+    int i;
+    s_lrun_prev_us = f->t_cap_us;
+    o += sprintf(o, "lr %lu %lu %lu %lu %04x %u %u g=", (unsigned long)s_lrun_rows, (unsigned long)f->frame_id,
+                 (unsigned long)f->t_ms, (unsigned long)per, (unsigned)fr->flags, (unsigned)g_pipe.last_gaze.why,
+                 (unsigned)g_gaze.e1_eye_ok);
+    con_hex_f32(o, fr->gaze, 3);
+    o += strlen(o);
+    o += sprintf(o, " ypr=");
+    con_hex_f32(o, fr->head_ypr_deg, 3);
+    o += strlen(o);
+    o += sprintf(o, " iod=");
+    con_hex_f32(o, &fr->iod_px, 1);
+    o += strlen(o);
+    o += sprintf(o, " lid=");
+    con_hex_f32(o, fr->lid, 2);
+    o += strlen(o);
+    o += sprintf(o, " pres=");
+    con_hex_f32(o, &fr->presence, 1);
+    o += strlen(o);
+    if ((fr->flags & DP_FF_FACE) && (s_lrun_rows % (uint32_t)s_lrun_k) == 0u) {
+        for (i = 0; i < MPG_NUM_LANDMARKS; ++i) {
+            const float vx = g_pipe.lm[3 * i] * (float)DPV_CAM_W * 16.0f, vy = g_pipe.lm[3 * i + 1] * (float)DPV_CAM_H * 16.0f;
+            q[2 * i] = (int16_t)(vx > 32767.0f ? 32767 : vx < -32768.0f ? -32768 : (int)(vx + (vx >= 0.0f ? 0.5f : -0.5f)));
+            q[2 * i + 1] = (int16_t)(vy > 32767.0f ? 32767 : vy < -32768.0f ? -32768 : (int)(vy + (vy >= 0.0f ? 0.5f : -0.5f)));
+        }
+        o += sprintf(o, " lm=");
+        o = con_b64(o, (const uint8_t *)q, (uint32_t)sizeof(q));
+    }
+    sprintf(o, " c=%08lx", (unsigned long)dpv_crc32(0u, (const uint8_t *)line, (uint32_t)(o - line)));
+    xprintf("%s\r\n", line);
+    s_lrun_rows++;
+}
+#endif /* DPV_TWIN_CAM */
 
 static int con_cam_rd(void *ctx, uint16_t reg, uint8_t *v)
 {
@@ -931,11 +1157,13 @@ static void console_init(void)
     env.now_ms = con_now_ms;
     env.buf = (uint8_t *)DPV_CON_Y_ADDR;
     env.buf_bytes = DPV_CON_Y_BYTES;
+#if !DPV_TWIN_CAM
     env.fclk_get = con_fclk_get;
     env.fclk_set = con_fclk_set;
     env.fclk_restore = con_fclk_restore;
     env.model_ok = con_model_ok;
     env.bench = con_bench;
+#endif
     env.run = con_run;
     env.still_begin = con_still_begin;
     env.still_end = con_still_end;
@@ -946,6 +1174,11 @@ static void console_init(void)
     env.tdump = con_tdump;
     env.run_hist = con_run_hist;
     env.xset = con_xset;
+#if DPV_TWIN_CAM
+    env.snap = con_snap;
+    env.cam_mode = con_cam_mode;
+    env.lrun = con_lrun;
+#endif
     dpv_console_init(&g_con, &env);
     memset((void *)DPV_CON_Y_ADDR, 0, DPV_CON_Y_BYTES);
     s_uart0 = hx_drv_uart_get_dev(USE_DW_UART_0);
@@ -1398,6 +1631,12 @@ int app_main(void)
             f.frame_id = g_dpv_cam_ev.frames;
             f.t_cap_us = g_frame_t_us;
             f.t_ms = (uint32_t)(g_frame_t_us / 1000u);
+#if DPV_TWIN_CAM
+            if (s_snap.pending) {   /* this frame goes out as the snap and is not processed */
+                con_snap_run();
+                continue;
+            }
+#endif
 #if DPV_CONSOLE
             if (dpv_console_inject(&g_con)) {   /* injected face: grey I420 (Y in SRAM2, U = V = 128 by a stride-0 row) */
 #if DPV_CON_HALF
@@ -1414,6 +1653,9 @@ int app_main(void)
                 dpv_console_after_frame(&g_con, (g_core.last_fr.flags & DP_FF_FACE) != 0);
             } else {
                 dpv_core_on_frame(&g_core, &f);
+#if DPV_TWIN_CAM
+                if (s_lrun_on) con_lrun_row(&f);
+#endif
             }
 #else
             dpv_core_on_frame(&g_core, &f);

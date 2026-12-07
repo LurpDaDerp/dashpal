@@ -72,6 +72,14 @@ int dpv_cam_dp_setup_at(uint32_t wdma3_addr, int y_only);
 int dpv_cam_reg_read(uint16_t addr, uint8_t *val);
 int dpv_cam_reg_write(uint16_t addr, uint8_t val);
 #endif
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+/* Console twin only. Sensor mode (1: 640 x 480 table, the product's; 2: 1280 x 960 2 x 2 binned + INP 4-to-2 binning to the
+ * same 640 x 480 datapath) and, raw = 1, one raw capture: INP crop (x, y, w, h even, in the mode's sensor output, no
+ * binning; w * h <= 460800 = DPV_FRAME_BYTES) -> WDMA2 at the frame address, 8 bits per pixel. Takes effect at the next
+ * dpv_cam_sensor_init (mode) / dpv_cam_dp_setup(1) (raw, crop, binning). 0 on success, -1 on a bad argument. */
+int dpv_cam_twin_set(int mode, int raw, int x, int y, int w, int h);
+int dpv_cam_twin_mode(void);
+#endif
 #ifdef __cplusplus
 }
 #endif

@@ -122,6 +122,31 @@ static void send_(void *ctx, int frames, int face_at)
     printf("inj end none\n");
 }
 
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+static int MODE = 1;
+static int snap(void *ctx, int raw, int x, int y, int w, int h)
+{
+    const int fw = MODE == 2 ? 1280 : 640, fh = MODE == 2 ? 960 : 480;
+    (void)ctx;
+    if (raw && (w < 2 || h < 2 || x + w > fw || y + h > fh || w * h > 460800 || ((x | y | w | h) & 1))) return -1;
+    printf("stub snap raw=%d %d %d %d %d\n", raw, x, y, w, h);
+    return 0;
+}
+static int cam_mode(void *ctx, int mode)
+{
+    (void)ctx;
+    printf("stub cam_mode %d\n", mode);
+    MODE = mode;
+    return 0;
+}
+static void lrun(void *ctx, int on, int k)
+{
+    (void)ctx;
+    if (on) printf("lrun on k=%d\n", k);
+    else printf("lrun off rows=0\n");
+}
+#endif
+
 int main(void)
 {
     dpv_console_t c;
@@ -146,6 +171,11 @@ int main(void)
     e.sd_on = sd_on;
     e.run_hist = run_hist;
     e.xset = xset;
+#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
+    e.snap = snap;
+    e.cam_mode = cam_mode;
+    e.lrun = lrun;
+#endif
     REG[0x380C] = 0x0A; REG[0x380D] = 0x8C; REG[0x380E] = 0x07; REG[0x380F] = 0xB0;
     REG[0x3A02] = 0x3D; REG[0x3A03] = 0x80; REG[0x3A14] = 0x0E; REG[0x3A15] = 0x40; REG[0x3A00] = 0x78;
     REG[0x3500] = 0x00; REG[0x3501] = 0x3D; REG[0x3502] = 0x80; REG[0x350A] = 0x00; REG[0x350B] = 0x20;

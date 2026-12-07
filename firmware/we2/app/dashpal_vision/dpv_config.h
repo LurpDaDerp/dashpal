@@ -87,6 +87,14 @@
 #ifndef DPV_CONSOLE
 #define DPV_CONSOLE 0
 #endif
+/* DPV_TWIN_CAM: the console twin's camera commands (dpv_console.h "Camera twin": snap, cam lock, cam mode, lrun); F4 console
+ * twin builds only, never production */
+#ifndef DPV_TWIN_CAM
+#define DPV_TWIN_CAM 0
+#endif
+#if DPV_TWIN_CAM && !DPV_CONSOLE
+#error "DPV_TWIN_CAM needs DPV_CONSOLE"
+#endif
 #ifndef DPV_STAGE_DBG
 #define DPV_STAGE_DBG DPV_CONSOLE   /* per-stage CRCs of a frame (dpv_stagedbg.h): console builds and the host library only */
 #endif
