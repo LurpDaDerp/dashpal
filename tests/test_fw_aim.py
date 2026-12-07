@@ -127,16 +127,18 @@ class Link(unittest.TestCase):
         alerts_h = (MAIN / "alerts.h").read_text(encoding="utf-8")
         enum = alerts_h[alerts_h.index("typedef enum {", alerts_h.index("LED_BOOT") - 400):alerts_h.index("} led_mode_t;")]
         modes = re.findall(r"^\s*(LED_\w+)", enum, re.M)
-        self.assertEqual(modes[-2:], ["LED_AIMING", "LED_MODE_COUNT"])
-        self.assertIn("case LED_AIMING: { int64_t t = now_ms % 1000; return t < 600 || (t >= 750 && t < 850); }",
-                      read("alerts.c"))
+        self.assertEqual(modes[-5:], ["LED_AIMING", "LED_PAIRED", "LED_OFF_ARMED", "LED_POWER_OFF", "LED_MODE_COUNT"])
+        aiming = read("led_pattern.c")
+        aiming = aiming[aiming.index("case LED_AIMING:"):aiming.index("case LED_PAIRED:")]
+        self.assertIn("phase(now_ms, 1000)", aiming)
+        self.assertIn("(t < 600 || (t >= 750 && t < 850))", aiming)
         main = (MAIN / "main.cpp").read_text(encoding="utf-8")
         table = main[main.index("static const char *const LED_TXT[LED_MODE_COUNT] = {"):]
         table = table[:table.index("};")]
         texts = re.findall(r'"([^"]*)"', table)
         self.assertEqual(len(texts), len(modes) - 1)                          # one per mode
         self.assertEqual(len(set(texts)), len(texts))
-        self.assertEqual(texts[-1], "dash-dot every 1 s = camera picture going to the phone (aiming)")
+        self.assertEqual(texts[modes.index("LED_AIMING")], "dash-dot every 1 s = camera picture going to the phone (aiming)")
 
 
 class Frame(unittest.TestCase):

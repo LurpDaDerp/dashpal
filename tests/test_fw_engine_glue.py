@@ -128,7 +128,7 @@ class EngineGlue(unittest.TestCase):
         self.assertIn("app_engine_get_stats(&es);", fin)
         self.assertIn("ring overflows", fin)
         self.assertIn("write_summary(t);", fin)
-        sleep = main[main.index("static void end_trip_and_sleep("):main.index("static const char *const LED_TXT")]
+        sleep = main[main.index("static void turn_off("):main.index("static void refuse_off(")]
         self.assertLess(sleep.index("write_summary(t);"), sleep.index("storage_flush_all_blocking"))
 
 
