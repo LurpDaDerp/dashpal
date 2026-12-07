@@ -78,7 +78,7 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "log_features")) d->log_features = v != 0.0;
     else if (!strcmp(key, "serial_frames")) d->serial_frames = v >= 2.0 ? 2 : v != 0.0;   /* 0 off, 1 (true) while a USB host is attached, 2 always */
     else if (!strcmp(key, "buzzer_gpio")) {
-        if (!(v >= -1.0 && v <= 48.0) || v != floor(v) || (v != -1.0 && !buzzer_gpio_ok((int)v))) return -1;   /* only D0-D2: the others carry the WE2 link, its reset, I2C or SPI */
+        if (!(v >= -1.0 && v <= 48.0) || v != floor(v) || (v != -1.0 && !buzzer_gpio_ok((int)v))) return -1;   /* only D0: D1 is the button, D2 the status LED, the others carry the WE2 link, its reset, I2C or SPI */
         d->buzzer_gpio = (int)v;
     }
     else if (!strcmp(key, "buzzer_active_low")) d->buzzer_active_low = v != 0.0;

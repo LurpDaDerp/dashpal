@@ -6,6 +6,10 @@ wired to the vision board, and GPIO19/20 are the USB D-/D+ of the console.  This
 - uses GPIO43 / 44 for anything but ``uart_set_pin(<uart>, 43, 44, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE)``;
 - drives GPIO4 (D3, the vision board's RESETN) other than open-drain low: ``gpio_set_level(4, 0)`` and
   ``gpio_set_direction(4, GPIO_MODE_INPUT | GPIO_MODE_OUTPUT_OD)`` only (never a level of 1, never a push-pull output);
+  its pad may be held (``gpio_hold_en`` / ``gpio_hold_dis``: low while the dashcam is off);
+- drives GPIO2 (D1, the button; it also reaches the vision board's PB11) at all: inputs and pull-ups only;
+- touches GPIO3 (D2, the status LED; it also reaches the vision board's PB8) outside status_led.c;
+- wakes from deep sleep (ext1) on anything but the two buttons, GPIO0 (BOOT) and GPIO2 (D1);
 - uses a pin expression the scanner cannot resolve (add it to ``VAR_PINS`` after a review).
 
 How: every ``main/*.c`` / ``*.cpp`` (and the shared firmware components) goes through the C preprocessor with
@@ -44,12 +48,15 @@ NO_ARGS_OK = {"gpio_deep_sleep_hold_en", "gpio_deep_sleep_hold_dis"}
 NEVER = {5, 6, 7, 8, 9, 19, 20}
 UART_ONLY = {43, 44}
 RESETN = 4
-BUZZER_OK = {1, 2, 3}   # buzzer_gpio_ok (buzzer_pattern.c), checked below against the source
+BUTTON = 2
+STATUS_LED = 3
+WAKE_OK = {0, BUTTON}
+BUZZER_OK = {1}   # buzzer_gpio_ok (buzzer_pattern.c), checked below against the source
 
 # variables that hold a pin, per file (None = any file): reviewed by hand
 VAR_PINS = {
     ("alerts.c", "s_buzzer_gpio"): BUZZER_OK, ("alerts.c", "buzzer_gpio"): BUZZER_OK, ("alerts.c", "gpio"): BUZZER_OK,
-    ("power.c", "wake_button_gpio"): {0},
+    ("power.c", "gpio"): WAKE_OK,   # wake_input(): the buttons
 }
 
 
@@ -176,7 +183,13 @@ def pin_calls(text: str, fname: str):
                     if strip_expr(a) not in ("UART_PIN_NO_CHANGE", "-1"):
                         pins |= resolve(a, fname, ctx)
             elif fn in ("esp_sleep_enable_ext1_wakeup",):
-                raise Unresolved("ext1 mask")
+                pins = set()
+                for part in strip_expr(args[0]).split("|"):
+                    bm = re.fullmatch(r"BIT(?:64)?\((.+)\)", strip_expr(part))
+                    pm = re.fullmatch(r"\(?\s*(?:1ULL|1ull)\s*<<\s*(.+?)\s*\)?", strip_expr(part))
+                    if not (bm or pm):
+                        raise Unresolved("ext1 mask " + part)
+                    pins |= resolve((bm or pm).group(1), fname, ctx)
             elif not args:
                 raise Unresolved(f"{fn}()")
             else:
@@ -210,8 +223,21 @@ def violations(text: str, fname: str) -> list[str]:
                 mode = field(ctx, strip_expr(args[0]).lstrip("&").strip(), "mode")
                 if mode not in ("GPIO_MODE_INPUT", "GPIO_MODE_OUTPUT_OD"):
                     bad.append(f"{call}: RESETN only as an input or an open-drain output")
-            elif fn not in ("gpio_set_level", "gpio_set_direction", "gpio_reset_pin", "gpio_set_pull_mode", "gpio_get_level"):
-                bad.append(f"{call}: RESETN: only reset, input, pull mode, open-drain low")
+            elif fn not in ("gpio_set_level", "gpio_set_direction", "gpio_reset_pin", "gpio_set_pull_mode", "gpio_get_level",
+                            "gpio_hold_en", "gpio_hold_dis"):
+                bad.append(f"{call}: RESETN: only reset, input, pull mode, open-drain low, hold")
+        if BUTTON in pins:
+            mode = field(ctx, strip_expr(args[0]).lstrip("&").strip(), "mode") if fn == "gpio_config" else None
+            if (fn in ("gpio_set_level", "rtc_gpio_set_level", "gpio_set_drive_capability", "ledc_channel_config",
+                       "gpio_output_enable", "gpio_matrix_out", "esp_rom_gpio_connect_out_signal")
+                    or (fn == "gpio_set_direction" and strip_expr(args[1]) != "GPIO_MODE_INPUT")
+                    or (fn == "rtc_gpio_set_direction" and strip_expr(args[1]) != "RTC_GPIO_MODE_INPUT_ONLY")
+                    or (fn == "gpio_config" and mode != "GPIO_MODE_INPUT")):
+                bad.append(f"{call}: the button pin GPIO{BUTTON} is an input only")
+        if STATUS_LED in pins and fname != "status_led.c":
+            bad.append(f"{call}: GPIO{STATUS_LED} (the status LED) belongs to status_led.c")
+        if fn == "esp_sleep_enable_ext1_wakeup" and not pins <= WAKE_OK:
+            bad.append(f"{call}: wakes only on the buttons GPIO{sorted(WAKE_OK)}")
         if fn == "gpio_config":
             mode = field(ctx, strip_expr(args[0]).lstrip("&").strip(), "mode")
             if mode is None:
@@ -247,6 +273,14 @@ class PinScanner(unittest.TestCase):
         self.assertTrue(self.scan("void f(void){ gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_OUTPUT); }"))
         self.assertTrue(self.scan("void f(void){ gpio_config_t io = {.pin_bit_mask = 1ULL << 4, .mode = GPIO_MODE_OUTPUT}; gpio_config(&io); }"))
 
+    def test_flags_button_and_led_misuse(self):
+        self.assertTrue(self.scan("void f(void){ gpio_set_level(APP_EXT_BUTTON_GPIO, 1); }"))
+        self.assertTrue(self.scan("void f(void){ gpio_config_t io = {.pin_bit_mask = 1ULL << 2, .mode = GPIO_MODE_OUTPUT}; gpio_config(&io); }"))
+        self.assertTrue(self.scan("void f(void){ gpio_set_level(APP_STATUS_LED_GPIO, 1); }"))
+        self.assertEqual(self.scan("void f(void){ gpio_set_level(APP_STATUS_LED_GPIO, 1); }", "status_led.c"), [])
+        self.assertTrue(self.scan("void f(void){ esp_sleep_enable_ext1_wakeup(BIT64(0) | BIT64(4), 0); }"))
+        self.assertEqual(self.scan("void f(void){ esp_sleep_enable_ext1_wakeup(BIT64(APP_BUTTON_GPIO) | BIT64(APP_EXT_BUTTON_GPIO), 0); }"), [])
+
     def test_accepts_the_allowed_uses(self):
         self.assertEqual(self.scan("void f(void){ uart_set_pin(UART_NUM_1, APP_WE2_TX_GPIO, APP_WE2_RX_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE); }"), [])
         self.assertEqual(self.scan("void f(void){ gpio_set_level((gpio_num_t)APP_WE2_RESETN_GPIO, 0);"
@@ -260,10 +294,11 @@ class FirmwarePins(unittest.TestCase):
     def test_pin_macros(self):
         cfg = APP_CONFIG.read_text()
         for name, val in (("APP_WE2_TX_GPIO", 43), ("APP_WE2_RX_GPIO", 44), ("APP_WE2_RESETN_GPIO", 4), ("APP_ONBOARD_LED_GPIO", 21),
-                          ("APP_BUTTON_GPIO", 0), ("APP_BUZZER_GPIO", 1)):
+                          ("APP_BUTTON_GPIO", 0), ("APP_BUZZER_GPIO", 1), ("APP_EXT_BUTTON_GPIO", 2),
+                          ("APP_STATUS_LED_GPIO", 3)):
             self.assertRegex(cfg, rf"#define {name} {val}\b")
 
-    def test_buzzer_pins_are_d0_to_d2(self):
+    def test_buzzer_pin_is_d0(self):
         from tests.test_fw_pure import build_library
         import ctypes
         lib = ctypes.CDLL(str(build_library()))

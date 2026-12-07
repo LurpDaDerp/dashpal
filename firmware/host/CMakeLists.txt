@@ -16,7 +16,7 @@ target_link_libraries(dms_core PUBLIC m)
 
 # The firmware's buzzer rhythms, passive-buzzer tones, alert-sound choice and button sequences for tests/test_fw_pure.py.
 set(FW_MAIN ${CMAKE_CURRENT_SOURCE_DIR}/../xiao_esp32s3_sense/main)
-add_library(fw_pure SHARED ${FW_MAIN}/buzzer_pattern.c ${FW_MAIN}/buzzer_tones.c ${FW_MAIN}/alert_sounds.c ${FW_MAIN}/button_seq.c)
+add_library(fw_pure SHARED ${FW_MAIN}/buzzer_pattern.c ${FW_MAIN}/buzzer_tones.c ${FW_MAIN}/alert_sounds.c ${FW_MAIN}/button_seq.c ${FW_MAIN}/led_pattern.c)
 target_include_directories(fw_pure PUBLIC ${FW_MAIN} ${CMAKE_CURRENT_SOURCE_DIR}/../components/dms_core/include)
 target_compile_options(fw_pure PRIVATE -O2 -Wall -Wextra -Werror)
 target_link_libraries(fw_pure PUBLIC m)

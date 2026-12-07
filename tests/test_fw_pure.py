@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "button_seq.c"]
+SOURCES = ["buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "button_seq.c", "led_pattern.c"]
 CORE_INCLUDE = ROOT / "firmware/components/dms_core/include"
 
 
@@ -57,7 +57,8 @@ U32 = ctypes.c_uint32
 
 # sound_t (alerts.h)
 (NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
- DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED, VIEW) = range(22)
+ DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED, VIEW,
+ CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET) = range(28)
 # alert_category_t (alert_sounds.h)
 CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE, CAT_SYSTEM = range(6)
 
@@ -89,7 +90,7 @@ class ToneNote(ctypes.Structure):
     _fields_ = [("f0", ctypes.c_uint16), ("f1", ctypes.c_uint16), ("ms", ctypes.c_uint16)]
 
 
-SOUND_COUNT = 22
+SOUND_COUNT = 28
 TONE_MIN_HZ, TONE_MAX_HZ = 2000, 4000           # buzzer_tones.h: every tone inside 2.0-4.0 kHz (ARCHITECTURE.md section 9)
 WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
 
@@ -377,9 +378,9 @@ class FwPure(unittest.TestCase):
             self.assertTrue(args.endswith("s_settings.engine.alerts.calib_done_beep != 0.0"), args)
 
     def test_buzzer_pins(self):
-        # XIAO header D0-D2 only: D3 (GPIO4) is the vision board's RESETN, D4 / D5 (GPIO5 / 6) I2C, D6 / D7 (GPIO43 / 44)
-        # the UART link to the vision board, D8-D10 (GPIO7-9) SPI
-        allowed = {1, 2, 3}
+        # D0 (GPIO1) only: D1 (GPIO2) is the button, D2 (GPIO3) the status LED, D3 (GPIO4) the vision board's RESETN,
+        # D4 / D5 (GPIO5 / 6) I2C, D6 / D7 (GPIO43 / 44) the UART link to the vision board, D8-D10 (GPIO7-9) SPI
+        allowed = {1}
         for gpio in range(-1, 49):
             self.assertEqual(bool(self.lib.buzzer_gpio_ok(gpio)), gpio in allowed, gpio)
 
@@ -705,8 +706,8 @@ class BluetoothSounds(unittest.TestCase):
 
 
 class ButtonSequence(unittest.TestCase):
-    """BOOT button press sequences (button_seq.c, docs/BLE_PROTOCOL.md section 8) at the alerts task's 10-ms ticks."""
-    SHORT, LONG, PAIR, WIPE = 1, 2, 3, 4
+    """The button's gestures (button_seq.c, PROD_SPEC section 7) at the alerts task's 10-ms ticks."""
+    DOUBLE, OFF_ARMED, OFF, WIPE = 1, 2, 3, 4
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -716,10 +717,13 @@ class ButtonSequence(unittest.TestCase):
         lib.button_seq_update.restype = ctypes.c_int
         cls.lib = lib
 
-    def run_presses(self, presses, until, start=1000):
-        """presses: (down_ms, up_ms) relative to start; the (time, event) list."""
+    def run_presses(self, presses, until, start=1000, released_first=True):
+        """presses: (down_ms, up_ms) relative to start; the (time, event) list.  released_first: one released tick before
+        start (the button idle at boot), else the first tick is the first level seen."""
         st = ctypes.create_string_buffer(64)
         self.lib.button_seq_init(st)
+        if released_first:
+            self.assertEqual(self.lib.button_seq_update(st, 0, (start - TICK) % 2 ** 32), 0)
         out = []
         for t in range(0, until, TICK):
             level = any(a <= t < b for a, b in presses)
@@ -728,57 +732,98 @@ class ButtonSequence(unittest.TestCase):
                 out.append((t, e))
         return out
 
-    def test_one_press_tags_after_the_sequence_ends(self):
-        self.assertEqual(self.run_presses([(0, 150)], 2000), [(850, self.SHORT)])      # 700 ms after the release
+    def test_a_single_press_does_nothing(self):
+        self.assertEqual(self.run_presses([(0, 150)], 3000), [])
+        self.assertEqual(self.run_presses([(0, 1500)], 4000), [])                       # a medium press: nothing either
 
-    def test_two_to_four_presses_do_nothing(self):
-        for n in (2, 3, 4):
-            presses = [(i * 300, i * 300 + 100) for i in range(n)]
-            self.assertEqual(self.run_presses(presses, 4000), [], n)
+    def test_a_double_press_opens_the_pairing_window(self):
+        self.assertEqual(self.run_presses([(0, 100), (300, 400)], 3000), [(900, self.DOUBLE)])   # 500 ms after the release
+        self.assertEqual(self.run_presses([(0, 100), (300, 400), (600, 700)], 3000), [(1200, self.DOUBLE)])   # more: once
+        self.assertEqual(self.run_presses([(0, 700), (1100, 1800)], 4000), [(2300, self.DOUBLE)])   # slow taps still count
 
-    def test_five_presses_within_3s_open_the_pairing_window(self):
-        presses = [(i * 400, i * 400 + 150) for i in range(5)]                         # 5th press at 1.6 s
-        self.assertEqual(self.run_presses(presses, 5000), [(1750, self.PAIR)])         # at the 5th release, no tag
-        presses = [(i * 400, i * 400 + 150) for i in range(8)]                         # more presses: still once
-        self.assertEqual(self.run_presses(presses, 6000), [(1750, self.PAIR)])
+    def test_presses_too_far_apart_are_two_single_presses(self):
+        self.assertEqual(self.run_presses([(0, 100), (700, 800)], 3000), [])             # 600-ms gap
+        self.assertEqual(self.run_presses([(0, 900), (1100, 1200)], 3000), [])           # the first is not a tap
 
-    def test_ten_presses_within_6s_forget_every_phone(self):
-        presses = [(i * 500, i * 500 + 150) for i in range(10)]                        # 10th press at 4.5 s
-        self.assertEqual(self.run_presses(presses, 8000), [(2150, self.PAIR), (4650, self.WIPE)])   # 5th and 10th release
-        presses = [(i * 500, i * 500 + 150) for i in range(14)]                        # more presses: each once
-        self.assertEqual(self.run_presses(presses, 10000), [(2150, self.PAIR), (4650, self.WIPE)])
-        presses = [(i * 660, i * 660 + 100) for i in range(10)]                        # 5th at 2.64 s, 10th at 5.94 s
-        self.assertEqual(self.run_presses(presses, 9000), [(2740, self.PAIR), (6040, self.WIPE)])
+    def test_hold_3s_then_release_turns_off(self):
+        self.assertEqual(self.run_presses([(0, 4000)], 6000), [(3000, self.OFF_ARMED), (4000, self.OFF)])
+        self.assertEqual(self.run_presses([(0, 2900)], 5000), [])                        # let go before 3 s: nothing
+        # taps before the hold count for nothing; no pairing window after it
+        self.assertEqual(self.run_presses([(0, 100), (300, 4000)], 7000), [(3300, self.OFF_ARMED), (4000, self.OFF)])
 
-    def test_ten_presses_too_slow_do_not_forget(self):
-        presses = [(i * 690, i * 690 + 100) for i in range(10)]                        # one sequence, 10th at 6.21 s
-        self.assertEqual(self.run_presses(presses, 9000), [(2860, self.PAIR)])
-        presses = [(i * 300, i * 300 + 100) for i in range(9)]                         # 9 quick presses: pairing only
-        self.assertEqual(self.run_presses(presses, 5000), [(1300, self.PAIR)])
+    def test_hold_10s_forgets_every_phone_and_does_not_turn_off(self):
+        self.assertEqual(self.run_presses([(0, 12000)], 14000), [(3000, self.OFF_ARMED), (10000, self.WIPE)])
+        self.assertEqual(self.run_presses([(0, 30000)], 31000), [(3000, self.OFF_ARMED), (10000, self.WIPE)])   # once
 
-    def test_a_long_hold_after_nine_presses_recalibrates_only(self):
-        presses = [(i * 300, i * 300 + 100) for i in range(9)] + [(2700, 6000)]
-        self.assertEqual(self.run_presses(presses, 8000), [(1300, self.PAIR), (5700, self.LONG)])
+    def test_a_press_down_at_boot_is_ignored_until_released(self):
+        # the press that turned it on, held on: no turn-off, no wipe, whatever its length
+        self.assertEqual(self.run_presses([(0, 12000)], 14000, released_first=False), [])
+        # then the button works as usual
+        self.assertEqual(self.run_presses([(0, 5000), (6000, 6100), (6300, 6400)], 8000, released_first=False),
+                         [(6900, self.DOUBLE)])
 
-    def test_five_presses_too_slow(self):
-        presses = [(i * 790, i * 790 + 100) for i in range(5)]                         # 690-ms gaps: one sequence, 5th at 3.16 s
-        self.assertEqual(self.run_presses(presses, 6000), [])
-
-    def test_a_gap_over_700ms_starts_a_new_sequence(self):
-        presses = [(0, 100), (900, 1000)]                                              # 800-ms gap: two single presses
-        self.assertEqual(self.run_presses(presses, 3000), [(800, self.SHORT), (1700, self.SHORT)])
-
-    def test_long_hold_recalibrates_and_ends_the_sequence(self):
-        self.assertEqual(self.run_presses([(0, 4000)], 6000), [(3000, self.LONG)])
-        # presses before a long hold count for nothing; nothing after its release either
-        self.assertEqual(self.run_presses([(0, 100), (300, 400), (600, 4500)], 7000), [(3600, self.LONG)])
-
-    def test_medium_press_is_ignored(self):
-        self.assertEqual(self.run_presses([(0, 1500)], 4000), [])
-        self.assertEqual(self.run_presses([(0, 100), (300, 1800)], 4000), [])           # it also ends the sequence
+    def test_every_gesture_ends(self):
+        """No stuck state: after any press pattern and a quiet second, a double press opens the window."""
+        patterns = [[(0, 100)], [(0, 1500)], [(0, 4000)], [(0, 12000)], [(0, 100), (300, 400)], [(0, 100), (300, 4000)]]
+        for presses in patterns:
+            end = max(b for _, b in presses) + 1000
+            got = self.run_presses(presses + [(end, end + 100), (end + 300, end + 400)], end + 2000)
+            with self.subTest(presses=presses):
+                self.assertEqual(got[-1], (end + 900, self.DOUBLE))
 
     def test_uptime_wrap(self):
-        self.assertEqual(self.run_presses([(0, 100)], 2000, start=2 ** 32 - 500), [(800, self.SHORT)])
+        self.assertEqual(self.run_presses([(0, 100), (300, 400)], 2000, start=2 ** 32 - 500), [(900, self.DOUBLE)])
+        self.assertEqual(self.run_presses([(0, 4000)], 5000, start=2 ** 32 - 2000), [(3000, self.OFF_ARMED), (4000, self.OFF)])
+
+
+class StatusLed(unittest.TestCase):
+    """The status LED's patterns (led_pattern.c): brightness per mille over time."""
+    (BOOT, NO_FACE, CALIBRATING, MONITORING, LIMITED, OVERHEAT, ALERT, SLEEP, ERROR, IDENTIFY, PAIRING, AIMING, PAIRED,
+     OFF_ARMED, POWER_OFF, COUNT) = range(16)
+    OFF_, DIM, MED, BRIGHT = 0, 25, 250, 1000
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        lib = ctypes.CDLL(str(build_library()))
+        lib.led_level.argtypes = [ctypes.c_int, ctypes.c_int64, ctypes.c_int64]
+        lib.led_level.restype = U32
+        cls.lib = lib
+
+    def levels(self, mode, ms=6000, left=None):
+        return [self.lib.led_level(mode, t, (left - t) if left is not None else 0) for t in range(0, ms, TICK)]
+
+    def test_the_requested_patterns(self):
+        boot = self.levels(self.BOOT)
+        self.assertEqual(set(boot), {self.OFF_, self.MED})                     # booting: slow blink, medium
+        self.assertEqual(boot[:60].count(self.MED), 60)                        # 600 ms on, 600 off
+        self.assertEqual(set(self.levels(self.MONITORING)), {self.DIM})        # monitoring well: solid dim
+        alert = self.levels(self.ALERT, 1000)
+        self.assertEqual(set(alert), {self.OFF_, self.BRIGHT})                 # alert: bright fast blink, 5 Hz
+        self.assertEqual(sum(1 for a, b in zip(alert, alert[1:]) if b > a), 4)
+        pairing = self.levels(self.PAIRING, 2000)                              # pairing: fading dim <-> bright
+        self.assertEqual(min(pairing), self.DIM)
+        self.assertEqual(max(pairing), self.BRIGHT)
+        self.assertGreater(len(set(pairing)), 50)                              # a fade, not a blink
+        paired = self.levels(self.PAIRED, 1000, left=640)                      # paired / connected: 4 fast bright blinks
+        self.assertEqual(set(paired), {self.OFF_, self.BRIGHT})
+        self.assertEqual(sum(1 for a, b in zip([0] + paired, paired) if b > a), 4)
+        self.assertEqual(paired[64:], [0] * (len(paired) - 64))
+
+    def test_every_mode_stays_in_range(self):
+        for mode in range(self.COUNT + 1):
+            with self.subTest(mode=mode):
+                for t in (-5000, 0, 1, 999, 123456789, 2 ** 40):
+                    for left in (-1, 0, 1, 400, 800, 5000):
+                        self.assertLessEqual(self.lib.led_level(mode, t, left), self.BRIGHT)
+        self.assertEqual(set(self.levels(self.SLEEP)), {0})
+        self.assertEqual(set(self.levels(self.COUNT)), {0})
+
+    def test_power_off_fades_out(self):
+        fade = self.levels(self.POWER_OFF, 1000, left=800)
+        self.assertEqual(fade[0], self.BRIGHT)
+        self.assertTrue(all(b <= a for a, b in zip(fade, fade[1:])))
+        self.assertEqual(fade[80:], [0] * (len(fade) - 80))
+        self.assertEqual(set(self.levels(self.OFF_ARMED)), {self.BRIGHT})
 
 
 class TripLogColumns(unittest.TestCase):

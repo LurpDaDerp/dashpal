@@ -41,28 +41,41 @@ typedef enum {
     SOUND_IDENTIFY,          /* "this is me": 4 sets of 4 quick pips, ~3 s (COMMAND 1 from a paired phone) */
     SOUND_PAIRED,            /* a phone has paired (every new pairing; the owner hears any new pairing) */
     SOUND_VIEW,              /* a paired phone opened the camera view (a re-aim): two short pips, also when muted */
+    SOUND_CONNECTED,         /* a paired phone connected while none had been for 30 s: a quick rising pair */
+    /* The button (alerts_play_system: also when muted).  SOUND_TAG_ACK (two clicks) is the 3-s hold reached: release to turn off. */
+    SOUND_PAIR_OPEN,         /* double press: the pairing window opened (up-down-up-down call) */
+    SOUND_POWER_ON,          /* a press woke the dashcam: rising three notes */
+    SOUND_POWER_OFF,         /* turning off: falling three notes */
+    SOUND_REFUSED,           /* refused (turning off while a phone reports the car moving; pairing with Bluetooth off): low buzz */
+    SOUND_FORGET,            /* 10-s hold: every phone forgotten (three high pips and a falling sweep) */
     SOUND_COUNT
 } sound_t;
 
+/* The status LED's patterns (led_pattern.h gives each one's brightness over time; dim / medium / bright). */
 typedef enum {
-    LED_BOOT = 0,     /* solid on */
-    LED_NO_FACE,      /* fast blink, 4 Hz */
-    LED_CALIBRATING,  /* double blink every 1 s */
-    LED_MONITORING,   /* heartbeat: one short blink every 2 s */
-    LED_LIMITED,      /* monitoring limited: on 0.8 s / off 0.2 s */
-    LED_OVERHEAT,     /* triple blink every 2 s */
-    LED_ALERT,        /* solid on */
+    LED_BOOT = 0,     /* slow blink, medium: starting up (no word from the vision board yet) */
+    LED_NO_FACE,      /* a short medium flash every 1 s */
+    LED_CALIBRATING,  /* slow blink, medium (as starting up: still loading) */
+    LED_MONITORING,   /* solid dim: on and monitoring well */
+    LED_LIMITED,      /* monitoring limited: solid dim, dark 150 ms every 2 s */
+    LED_OVERHEAT,     /* three medium flashes every 3 s */
+    LED_ALERT,        /* bright fast blink, 5 Hz: an alert is active */
     LED_SLEEP,        /* off */
-    LED_ERROR,        /* slow blink, 1 s on / 1 s off: halted at boot, or the camera is failing */
-    LED_IDENTIFY,     /* flicker, 10 Hz: identify (Bluetooth setup) / a phone just paired */
-    LED_PAIRING,      /* a 50-ms flash every 250 ms: the Bluetooth pairing window is open */
-    LED_AIMING,       /* dash-dot every 1 s (on 600, off 150, on 100, off 150 ms): the aiming picture is going to the phone */
+    LED_ERROR,        /* two bright flashes every 2 s: halted at boot, or the camera is failing */
+    LED_IDENTIFY,     /* bright flicker, 10 Hz: identify (Bluetooth setup) */
+    LED_PAIRING,      /* fading between dim and bright, every 2 s: the Bluetooth pairing window is open */
+    LED_AIMING,       /* dash-dot every 1 s, medium: the aiming picture is going to the phone */
+    LED_PAIRED,       /* four fast bright blinks (an override of LED_PAIRED_MS): a phone paired or connected */
+    LED_OFF_ARMED,    /* solid bright: the button has been held 3 s, releasing it turns the dashcam off */
+    LED_POWER_OFF,    /* fading out from bright (an override of LED_POWER_OFF_MS): turning off */
     LED_MODE_COUNT
 } led_mode_t;
 
-typedef enum { BUTTON_NONE = 0, BUTTON_SHORT, BUTTON_LONG } button_event_t;
+/* What the button asked for (button_seq.h), queued by the alerts task for the engine task (alerts_button_poll). */
+typedef enum { BUTTON_NONE = 0, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE } button_event_t;
 
-/* Built-in LED (GPIO21), BOOT button (GPIO0) and the buzzer signal pin (buzzer_gpio, -1 = no
+/* The on-board LED (GPIO21) and the external status LED (D2, GPIO3, PWM brightness; status_led.h), the buttons (BOOT,
+ * GPIO0, and the external one on D1, GPIO2: either acts) and the buzzer signal pin (buzzer_gpio, -1 = no
  * buzzer, otherwise a pin buzzer_gpio_ok() accepts; active_low for a module that sounds when its
  * pin is LOW; buzzer_type: device.buzzer_type, 1 passive = PWM tones, 0 active = on/off).  Returns
  * 0, or -1 when the task could not start. */
@@ -107,25 +120,27 @@ bool alerts_cont_gated(void);
 void alerts_play_system(sound_t s);
 
 void alerts_set_led(led_mode_t mode);
-/* An LED pattern that wins over alerts_set_led and the alert's solid LED until until_us (esp_timer);
- * LED_MODE_COUNT clears it. */
+/* An LED pattern that wins over alerts_set_led and the alert's blink until until_us (esp_timer);
+ * LED_MODE_COUNT clears it (the Bluetooth link's: aiming, identify, paired / connected, the pairing window). */
 void alerts_set_led_override(led_mode_t mode, int64_t until_us);
+/* The button's own feedback (LED_OFF_ARMED, LED_POWER_OFF): wins over everything, also over alerts_set_led_override,
+ * until until_us; LED_MODE_COUNT clears it. */
+void alerts_set_led_button(led_mode_t mode, int64_t until_us);
 
-/* Next button event (debounced 30 ms, sampled at 100 Hz by the task, queued up to 4; button_seq.h):
- * SHORT = one short press (reported 700 ms after its release, when no second press followed), LONG =
- * held 3 s (reported once, at the 3-s mark, while still held); 2-4 presses and presses released between
- * 1 and 3 s are ignored.  Poll from the pipeline loop between frames. */
+/* Next button event (button_seq.h; the BOOT button and the D1 button, debounced 30 ms, sampled at 100 Hz by the task,
+ * queued up to 4): PAIR = a double press (reported 500 ms after its last release), OFF_ARMED = held 3 s (reported at the
+ * mark, while still held), OFF = released after OFF_ARMED and before 10 s, WIPE = held 10 s (reported at the mark).  A
+ * single press does nothing.  A press already down when the dashcam starts counts for nothing until it is released (the
+ * press that woke it).  Poll from the engine task. */
 button_event_t alerts_button_poll(void);
-/* Called from the alerts task when 5 presses within 3 s ask for the Bluetooth pairing window (it must
- * only post to a queue).  Works while the pipeline is paused. */
-void alerts_set_pair_hook(void (*hook)(void));
-/* Called from the alerts task when 10 presses within 6 s ask to forget every phone and open the pairing window
- * (the recovery gesture; it must only post to a queue).  Works while the pipeline is paused. */
-void alerts_set_wipe_hook(void (*hook)(void));
+/* Each button's level now (1 = pressed, raw): the BOOT button, the D1 button (the "stats" command, wiring checks). */
+void alerts_button_levels(int *boot, int *ext);
 
-/* Silence the buzzer (a passive buzzer's PWM stopped, the pin back to a plain GPIO), turn the LED
- * off, and hold both pins in that state through deep sleep. */
+/* Silence the buzzer (a passive buzzer's PWM stopped, the pin back to a plain GPIO), turn both LEDs
+ * off, and hold those pins in that state through deep sleep. */
 void alerts_prepare_sleep(void);
+/* True while a system sound (alerts_play_system) is playing: the power-off waits for its sound. */
+bool alerts_system_sound_playing(void);
 
 /* ---- the sound log (sound_log.h) and the development build ----------------------------------------------------------
  * What asked for a sound (the "trig=" of a log line). The plain
@@ -145,6 +160,8 @@ typedef enum {
     SND_TRIG_BLE_PAIRED,         /* a phone has paired */
     SND_TRIG_BLE_VIEW,           /* a paired phone opened the camera view (re-aim) */
     SND_TRIG_BLE_TEST,           /* a phone's TEST_SOUND command */
+    SND_TRIG_BLE_CONNECTED,      /* a paired phone connected (none had been for 30 s) */
+    SND_TRIG_POWER,              /* the dashcam turning on (a button wake) or off */
     SND_TRIG_COUNT
 } sound_trig_t;
 void alerts_play_once_t(sound_t s, sound_trig_t trig);

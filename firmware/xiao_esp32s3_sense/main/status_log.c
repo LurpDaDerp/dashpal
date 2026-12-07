@@ -15,6 +15,7 @@
 #include "freertos/task.h"
 
 static const char *TAG = "status";
+static void (*volatile s_halt_poll)(void) = NULL;   /* status_log_set_halt_poll */
 
 /* ---- the retained log ------------------------------------------------------------------- */
 /* s_lock guards the line buffer and both stores; the line is written to stdout while it is held,
@@ -142,13 +143,19 @@ void status_log_halt(const char *reason)
     portEXIT_CRITICAL(&s_mux);
     alerts_set_continuous(SOUND_NONE);
     alerts_set_led(LED_ERROR);
-    for (;;) {
-        ESP_LOGE(TAG, "HALTED at boot step %d/%d (%s): %s", s_step, s_steps, s_step_what ? s_step_what : "?", reason);
-        ESP_LOGE(TAG, "  LED: slow blink (1 s on, 1 s off) = halted.  The USB console still works: "
-                      "'log' replays everything since power-up, 'reboot' restarts");
-        vTaskDelay(pdMS_TO_TICKS(APP_HALT_REPEAT_S * 1000));
+    for (int n = 0;; n = (n + 1) % (APP_HALT_REPEAT_S * 10)) {
+        if (n == 0) {
+            ESP_LOGE(TAG, "HALTED at boot step %d/%d (%s): %s", s_step, s_steps, s_step_what ? s_step_what : "?", reason);
+            ESP_LOGE(TAG, "  LED: two bright flashes every 2 s = halted.  The USB console still works: "
+                          "'log' replays everything since power-up, 'reboot' restarts; the button still turns it off");
+        }
+        void (*poll)(void) = s_halt_poll;
+        if (poll) poll();   /* the button: a halted dashcam can still be turned off (and on again: a reboot) */
+        vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
+
+void status_log_set_halt_poll(void (*poll)(void)) { s_halt_poll = poll; }
 
 void status_log_stage(const char *stage)
 {

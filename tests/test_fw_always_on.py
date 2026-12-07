@@ -217,7 +217,7 @@ class SourceChecks(unittest.TestCase):
         hits = {}
         for p in sources:
             text = strip_comments(p.read_text(encoding="utf-8", errors="replace"))
-            for fn in ("esp_deep_sleep_start", "esp_light_sleep_start", "esp_deep_sleep(", "power_deep_sleep(", "end_trip_and_sleep(",
+            for fn in ("esp_deep_sleep_start", "esp_light_sleep_start", "esp_deep_sleep(", "power_deep_sleep(", "turn_off(",
                        "esp_pm_configure"):
                 n = text.count(fn)
                 if n:
@@ -228,13 +228,19 @@ class SourceChecks(unittest.TestCase):
         self.assertNotIn("esp_deep_sleep(", hits)
         self.assertNotIn("esp_pm_configure", hits)
         self.assertEqual(sorted(hits["power_deep_sleep("]), [(main_rel + "main.cpp", 1), (main_rel + "power.c", 1), (main_rel + "power.h", 1)])
-        self.assertEqual(hits["end_trip_and_sleep("], [(main_rel + "main.cpp", 2)])   # the definition and the one call
+        # turning off: the definition, the "sleep" command and the button's 3-s hold (released)
+        self.assertEqual(hits["turn_off("], [(main_rel + "main.cpp", 3)])
         self.assertIn("esp_deep_sleep_start();", function_body(self.power, "void power_deep_sleep("))
-        sleep = function_body(self.main, "static void end_trip_and_sleep(")
-        self.assertIn("power_deep_sleep(APP_BUTTON_GPIO);", sleep)
-        # the vision board is paused first: it would keep its camera and NPU running all night otherwise
-        self.assertLess(sleep.index("app_link_pause(WE2_PAUSE_SLEEP, 1);"), sleep.index("power_deep_sleep(APP_BUTTON_GPIO);"))
-        self.assertEqual(re.findall(r"case (\w+): end_trip_and_sleep\(t\); break;", self.main), ["CMD_SLEEP"])
+        sleep = function_body(self.main, "static void turn_off(")
+        self.assertIn("power_deep_sleep();", sleep)
+        # the vision board is paused, then held in reset: it would keep its camera and NPU running all night otherwise
+        self.assertLess(sleep.index("app_link_pause(WE2_PAUSE_SLEEP, 1);"), sleep.index("app_link_hold_we2_reset("))
+        self.assertLess(sleep.index("app_link_hold_we2_reset("), sleep.index("power_deep_sleep();"))
+        self.assertEqual(re.findall(r"case (\w+): turn_off\(t, OFF_BY_CONSOLE\); break;", self.main), ["CMD_SLEEP"])
+        buttons = function_body(self.main, "static void handle_buttons(")
+        off = buttons[buttons.index("case BUTTON_OFF:"):buttons.index("case BUTTON_WIPE:")]
+        self.assertEqual(off.count("turn_off(t, OFF_BY_BUTTON);"), 1)
+        self.assertLess(off.index("ble_gatt_moving()"), off.index("turn_off("))   # never while a phone reports the car moving
         self.assertEqual(re.findall(r'"(\w+)"\)\) m\.cmd = CMD_SLEEP;', self.serial), ["sleep"])
         self.assertEqual(self.main.count("CMD_SLEEP"), 1)
         for src in (self.ble_gatt, self.ble_link):   # no phone command puts the board to sleep

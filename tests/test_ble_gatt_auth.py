@@ -264,14 +264,17 @@ class Console(unittest.TestCase):
 
 
 class RecoveryGesture(unittest.TestCase):
-    """10 presses within 6 s (button_seq.c, tested in tests/test_fw_pure.py ButtonSequence) reach the glue: every phone is
+    """The button held 10 s (button_seq.c, tested in tests/test_fw_pure.py ButtonSequence) reaches the glue: every phone is
     forgotten and disconnected, then the pairing window opens."""
 
     def test_the_wipe_is_wired_from_the_button_to_the_records(self):
         alerts = read("alerts.c")
-        self.assertRegex(alerts, r"else if \(be == BUTTON_SEQ_WIPE\) \{\s*void \(\*hook\)\(void\) = s_wipe_hook;\s*if \(hook\) hook\(\);")
+        self.assertRegex(alerts, r"case BUTTON_SEQ_WIPE: e = BUTTON_WIPE; break;")
         main = read("main.cpp")
-        self.assertIn("alerts_set_wipe_hook(ble_gatt_wipe_and_open);", main)
+        buttons = function_body(main, "static void handle_buttons(")
+        wipe = buttons[buttons.index("case BUTTON_WIPE:"):]
+        self.assertIn("ble_gatt_wipe_and_open();", wipe[:wipe.index("break;", wipe.index("ble_gatt_wipe_and_open"))])
+        self.assertIn("handle_buttons(now);", main)
         src = read("ble_gatt.c")
         body = function_body(src, "void ble_gatt_wipe_and_open(")
         self.assertRegex(body, r"if \(s_state != ST_RUNNING\) return;\s*pend\(P_UNPAIR\);[^\n]*\n\s*pend_open\(BLE_WSRC_BUTTON\);")

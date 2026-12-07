@@ -25,6 +25,8 @@ void status_log_boot_done(void);
 /* Boot failed: LED error pattern, the reason logged now and every APP_HALT_REPEAT_S.  Never returns
  * (the calling task parks in the repeat loop; the console task keeps serving commands). */
 void status_log_halt(const char *reason) __attribute__((noreturn));
+/* Called every 100 ms while halted (main.cpp: the button, so a halted dashcam can still be turned off). */
+void status_log_set_halt_poll(void (*poll)(void));
 
 /* The pipeline stage now running (a static string; NULL = between frames). */
 void status_log_stage(const char *stage);

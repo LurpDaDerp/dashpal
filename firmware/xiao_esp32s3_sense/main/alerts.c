@@ -1,5 +1,6 @@
-/* Driver-facing outputs (alerts.h): the buzzer, the built-in active-low LED and the BOOT button,
- * one 100 Hz task on core 0 independent of inference.
+/* Driver-facing outputs (alerts.h): the buzzer, the status LEDs (status_led.h: the external LED on D2 with its brightness,
+ * the built-in active-low LED on / off) and the buttons (BOOT and the external one on D1, either acts; button_seq.h), one
+ * 100 Hz task on core 0 independent of inference.
  *
  * Passive buzzer (device.buzzer_type 1, the default): it has no oscillator, the pin must carry the
  * tone itself.  The pin is driven with an LEDC square wave: low-speed timer APP_BUZZER_LEDC_TIMER /
@@ -36,7 +37,9 @@
 #include "freertos/task.h"
 #include "buzzer_tones.h"
 #include "dev_silent.h"
+#include "led_pattern.h"
 #include "sound_log.h"
+#include "status_led.h"
 #if !DASHPAL_DEV_SILENT
 #include "driver/ledc.h"
 #endif
@@ -54,14 +57,16 @@ static volatile sound_t s_cont_req = SOUND_NONE;
 static volatile bool s_muted = false, s_sleeping = false;
 static volatile bool s_gate = false;                 /* the continuous sound is on the phone (Bluetooth) */
 static volatile uint32_t s_sys_req = 0;             /* alerts_play_system: sound | trigger << 8, taken by the task */
-static void (*volatile s_pair_hook)(void) = NULL;
-static void (*volatile s_wipe_hook)(void) = NULL;
+static volatile bool s_sys_playing = false;          /* the system player has a sound (alerts_system_sound_playing) */
+static volatile int s_btn_boot = 0, s_btn_ext = 0;   /* the raw button levels, 1 = pressed (alerts_button_levels) */
 static volatile led_mode_t s_led_mode = LED_BOOT;
 /* ESP32-S3 is 32-bit: protect the cross-core 64-bit LED deadlines from torn reads. */
 static portMUX_TYPE s_led_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_led_hold_until_us = 0;
 static led_mode_t s_led_ovr = LED_MODE_COUNT;
 static int64_t s_led_ovr_until_us = 0;
+static led_mode_t s_led_btn = LED_MODE_COUNT;        /* the button's feedback: over everything */
+static int64_t s_led_btn_until_us = 0;
 #if !DASHPAL_DEV_SILENT
 static int s_buzzer_gpio = -1;      /* the pin the task drives (-1: none); a DEV_SILENT build has no such variable */
 #endif
@@ -117,8 +122,6 @@ static void buzzer(bool on)
 
 #endif
 
-static void led(bool on) { gpio_set_level(APP_ONBOARD_LED_GPIO, on ? 0 : 1); }   /* active low */
-
 #if !DASHPAL_DEV_SILENT
 #define BZ_MODE LEDC_LOW_SPEED_MODE
 #define BZ_TIMER ((ledc_timer_t)APP_BUZZER_LEDC_TIMER)
@@ -173,25 +176,6 @@ static uint32_t sound_tick(buzzer_player_t *p, int drive)
     return (uint32_t)buzzer_player_tick(p, TICK_MS);
 }
 
-/* ---- LED patterns ----------------------------------------------------------------------- */
-
-static bool led_pattern(led_mode_t m, int64_t now_ms)
-{
-    switch (m) {
-    case LED_BOOT: case LED_ALERT: return true;
-    case LED_NO_FACE: return (now_ms % 250) < 125;
-    case LED_CALIBRATING: { int64_t t = now_ms % 1000; return t < 100 || (t >= 200 && t < 300); }
-    case LED_MONITORING: return (now_ms % 2000) < 80;
-    case LED_LIMITED: return (now_ms % 1000) < 800;
-    case LED_OVERHEAT: { int64_t t = now_ms % 2000; return t < 100 || (t >= 200 && t < 300) || (t >= 400 && t < 500); }
-    case LED_ERROR: return (now_ms % 2000) < 1000;
-    case LED_IDENTIFY: return (now_ms % 100) < 50;
-    case LED_PAIRING: return (now_ms % 250) < 50;
-    case LED_AIMING: { int64_t t = now_ms % 1000; return t < 600 || (t >= 750 && t < 850); }
-    default: return false;
-    }
-}
-
 /* ---- the task --------------------------------------------------------------------------- */
 
 /* what the log knows of a player's sound: the sound, what asked for it, its outcome and level, when it started */
@@ -228,7 +212,9 @@ static void alerts_task(void *arg)
     buzzer_player_start(&sys, SOUND_NONE, 0);
     track_t tc = {SOUND_NONE, 0, 0, 0, 0}, to = tc, ts = tc;
     bool slept = false;
-    int btn_stable = 0, btn_last = 0, btn_count = 0;
+    /* a button already down at the start counts as stable-pressed: button_seq ignores it until its release */
+    int btn_stable = gpio_get_level(APP_BUTTON_GPIO) == 0 || gpio_get_level(APP_EXT_BUTTON_GPIO) == 0;
+    int btn_last = btn_stable, btn_count = DEBOUNCE_TICKS;
     button_seq_t seq;
     button_seq_init(&seq);
     TickType_t wake = xTaskGetTickCount();
@@ -312,50 +298,51 @@ static void alerts_task(void *arg)
             beep = sound_tick(&sys, drive);   /* takes the pin; also when muted */
             if (sys.sound == SOUND_NONE) track_stop(&ts, SND_PL_SYS, SND_WHY_DONE, now + TICK_MS * 1000);
         }
+        s_sys_playing = sys.sound != SOUND_NONE || s_sys_req != 0;
         pin_out(drive, beep, &tone_hz);
 
-        /* LED: the mode's pattern, solid while a tier sound runs or a one-shot hold is active; an
-         * override (identify, pairing window) wins over both while it lasts */
+        /* LED: the mode's pattern; the alert blink while a tier sound runs or a one-shot hold is active (not while muted);
+         * the Bluetooth link's override (aiming, identify, paired / connected, the pairing window) wins over both while it
+         * lasts, and the button's feedback (release to turn off, turning off) over everything */
         portENTER_CRITICAL(&s_led_lock);
-        const int64_t hold_until = s_led_hold_until_us, ovr_until = s_led_ovr_until_us;
-        const led_mode_t ovr = s_led_ovr;
+        const int64_t hold_until = s_led_hold_until_us, ovr_until = s_led_ovr_until_us, btn_until = s_led_btn_until_us;
+        const led_mode_t ovr = s_led_ovr, btn_led = s_led_btn;
         portEXIT_CRITICAL(&s_led_lock);
-        led_mode_t mode = s_led_mode;
-        bool on = led_pattern(mode, now / 1000);
+        const int64_t now_ms = now / 1000;
+        const led_mode_t mode = s_led_mode;
+        uint32_t level = led_level(mode, now_ms, 0);
         if (mode != LED_SLEEP && mode != LED_OVERHEAT && mode != LED_ERROR && !s_muted &&
-            (cont.sound != SOUND_NONE || now < hold_until)) on = true;
-        if (ovr < LED_MODE_COUNT && now < ovr_until) on = led_pattern(ovr, now / 1000);
-        led(on);
+            (cont.sound != SOUND_NONE || now < hold_until)) level = led_level(LED_ALERT, now_ms, 0);
+        if (ovr < LED_MODE_COUNT && now < ovr_until) level = led_level(ovr, now_ms, (ovr_until - now) / 1000);
+        if (btn_led < LED_MODE_COUNT && now < btn_until) level = led_level(btn_led, now_ms, (btn_until - now) / 1000);
+        status_led_set(level);
 
-        /* button: 3 equal samples in a row = a stable level */
-        int raw = gpio_get_level(APP_BUTTON_GPIO) == 0;
+        /* buttons: either one pressed is the button; 3 equal samples in a row = a stable level */
+        const int b0 = gpio_get_level(APP_BUTTON_GPIO) == 0, b1 = gpio_get_level(APP_EXT_BUTTON_GPIO) == 0;
+        s_btn_boot = b0;
+        s_btn_ext = b1;
+        const int raw = b0 || b1;
         if (raw != btn_last) { btn_last = raw; btn_count = 1; }
         else if (btn_count < DEBOUNCE_TICKS) btn_count++;
         if (btn_count >= DEBOUNCE_TICKS && raw != btn_stable) btn_stable = raw;
-        /* press sequences (button_seq.h): 1 press tags, 5 open the pairing window, 10 forget every phone and open it,
-         * a 3-s hold recalibrates */
-        const button_seq_event_t be = button_seq_update(&seq, btn_stable, (uint32_t)(now / 1000));
-        if (be == BUTTON_SEQ_SHORT || be == BUTTON_SEQ_LONG) {
-            button_event_t e = be == BUTTON_SEQ_SHORT ? BUTTON_SHORT : BUTTON_LONG;
-            xQueueSend(s_button_q, &e, 0);
-        } else if (be == BUTTON_SEQ_PAIR) {
-            void (*hook)(void) = s_pair_hook;
-            if (hook) hook();
-        } else if (be == BUTTON_SEQ_WIPE) {
-            void (*hook)(void) = s_wipe_hook;
-            if (hook) hook();
+        /* gestures (button_seq.h): a double press opens the pairing window, a 3-s hold arms the power-off (its release
+         * turns off), a 10-s hold forgets every phone; the engine task acts on them (alerts_button_poll) */
+        button_event_t e = BUTTON_NONE;
+        switch (button_seq_update(&seq, btn_stable, (uint32_t)now_ms)) {
+        case BUTTON_SEQ_DOUBLE: e = BUTTON_PAIR; break;
+        case BUTTON_SEQ_OFF_ARMED: e = BUTTON_OFF_ARMED; break;
+        case BUTTON_SEQ_OFF: e = BUTTON_OFF; break;
+        case BUTTON_SEQ_WIPE: e = BUTTON_WIPE; break;
+        default: break;
         }
+        if (e != BUTTON_NONE) xQueueSend(s_button_q, &e, 0);
     }
 }
 
 int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
 {
     if (s_ready) return 0;
-    /* both pins may still be parked by alerts_prepare_sleep from before a deep sleep */
-    gpio_hold_dis(APP_ONBOARD_LED_GPIO);
-    gpio_config_t io = {.pin_bit_mask = 1ULL << APP_ONBOARD_LED_GPIO, .mode = GPIO_MODE_OUTPUT, .intr_type = GPIO_INTR_DISABLE};
-    gpio_config(&io);
-    led(false);
+    status_led_init();   /* both LEDs off (and released from a deep sleep's hold) */
 
     if (buzzer_gpio >= 0 && !buzzer_gpio_ok(buzzer_gpio)) {
         ESP_LOGE(TAG, "GPIO%d cannot drive the buzzer (not a free header pin): buzzer off", buzzer_gpio);
@@ -394,7 +381,10 @@ int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
     s_cfg_gpio = s_buzzer_gpio;
 #endif
 
-    gpio_config_t btn = {.pin_bit_mask = 1ULL << APP_BUTTON_GPIO, .mode = GPIO_MODE_INPUT, .pull_up_en = 1, .intr_type = GPIO_INTR_DISABLE};
+    /* both buttons: inputs with the internal pull-up (the deep sleep may have left them as RTC inputs: gpio_config takes
+     * them back to the digital pad) */
+    gpio_config_t btn = {.pin_bit_mask = (1ULL << APP_BUTTON_GPIO) | (1ULL << APP_EXT_BUTTON_GPIO), .mode = GPIO_MODE_INPUT,
+                         .pull_up_en = 1, .intr_type = GPIO_INTR_DISABLE};
     gpio_config(&btn);
     s_once_q = xQueueCreate(4, sizeof(once_req_t));
     s_button_q = xQueueCreate(4, sizeof(button_event_t));
@@ -425,6 +415,9 @@ int alerts_init(int buzzer_gpio, bool buzzer_active_low, int buzzer_type)
     else
         ESP_LOGW(TAG, "no buzzer: alerts on the LED GPIO%d only; BOOT button GPIO%d", APP_ONBOARD_LED_GPIO, APP_BUTTON_GPIO);
 #endif
+    ESP_LOGI(TAG, "status LED D2 (GPIO%d, PWM) and the on-board LED GPIO%d; button D1 (GPIO%d) or BOOT (GPIO%d): %s / %s now",
+             APP_STATUS_LED_GPIO, APP_ONBOARD_LED_GPIO, APP_EXT_BUTTON_GPIO, APP_BUTTON_GPIO,
+             gpio_get_level(APP_EXT_BUTTON_GPIO) ? "released" : "PRESSED", gpio_get_level(APP_BUTTON_GPIO) ? "released" : "PRESSED");
     return 0;
 }
 
@@ -547,7 +540,7 @@ void alerts_play_system(sound_t s)
         return;
     }
     const sound_trig_t t = s == SOUND_IDENTIFY ? SND_TRIG_BLE_IDENTIFY : s == SOUND_PAIRED ? SND_TRIG_BLE_PAIRED
-                         : s == SOUND_VIEW ? SND_TRIG_BLE_VIEW : SND_TRIG_BLE_TEST;
+                         : s == SOUND_VIEW ? SND_TRIG_BLE_VIEW : s == SOUND_CONNECTED ? SND_TRIG_BLE_CONNECTED : SND_TRIG_BLE_TEST;
     alerts_play_system_t(s, t);
 }
 
@@ -559,8 +552,22 @@ void alerts_set_led_override(led_mode_t mode, int64_t until_us)
     portEXIT_CRITICAL(&s_led_lock);
 }
 
-void alerts_set_pair_hook(void (*hook)(void)) { s_pair_hook = hook; }
-void alerts_set_wipe_hook(void (*hook)(void)) { s_wipe_hook = hook; }
+void alerts_set_led_button(led_mode_t mode, int64_t until_us)
+{
+    portENTER_CRITICAL(&s_led_lock);
+    s_led_btn = (unsigned)mode < LED_MODE_COUNT ? mode : LED_MODE_COUNT;
+    s_led_btn_until_us = until_us;
+    portEXIT_CRITICAL(&s_led_lock);
+}
+
+void alerts_button_levels(int *boot, int *ext)
+{
+    *boot = s_btn_boot;
+    *ext = s_btn_ext;
+}
+
+bool alerts_system_sound_playing(void) { return s_sys_playing || s_sys_req != 0; }
+
 void alerts_set_typed(bool typed) { s_typed = typed; }
 bool alerts_typed(void) { return s_typed; }
 void alerts_set_muted(bool muted) { s_muted = muted; }
@@ -591,7 +598,6 @@ void alerts_prepare_sleep(void)
         gpio_hold_en(s_buzzer_gpio);
     }
 #endif
-    gpio_set_level(APP_ONBOARD_LED_GPIO, 1);
-    gpio_hold_en(APP_ONBOARD_LED_GPIO);
+    status_led_prepare_sleep();
     gpio_deep_sleep_hold_en();
 }

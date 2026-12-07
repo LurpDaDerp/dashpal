@@ -32,7 +32,8 @@ int buzzer_player_tick(buzzer_player_t *p, uint32_t dt_ms);
 /* Length of one pass of a sound's rhythm in ms (the critical pass at its first level). */
 uint32_t buzzer_pattern_ms(sound_t s);
 
-/* A header pin the buzzer's signal wire may use: D0-D2 (GPIO1-3). Refused on the DashPal 4.0 stack: D6 / D7 (GPIO43 / 44,
+/* The header pin the buzzer's signal wire may use: D0 (GPIO1). Refused: D1 (GPIO2, the button), D2 (GPIO3, the status
+ * LED), D6 / D7 (GPIO43 / 44,
  * the UART link to the vision board; the ROM also prints its boot text on GPIO43), D4 / D5 (GPIO5 / 6, I2C), D3 (GPIO4, the
  * vision board's RESETN) and D8-D10 (GPIO7-9, SPI). Every other GPIO belongs to the PSRAM, USB, LED or BOOT button. */
 int buzzer_gpio_ok(int gpio);

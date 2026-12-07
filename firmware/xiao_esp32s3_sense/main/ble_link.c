@@ -1371,6 +1371,16 @@ void ble_link_set_hold_hooks(ble_link_t *L, const ble_link_hold_hooks_t *hooks)
 int ble_link_gate(const ble_link_t *L) { return L->gate; }
 uint32_t ble_link_boot_id(const ble_link_t *L) { return L->boot_id; }
 
+int ble_link_moving(const ble_link_t *L, uint32_t now)
+{
+    for (int j = 0; j < BLE_LINK_MAX_LINKS; ++j) {   /* the aiming picture's "moving" gate (view_gates), on every link */
+        const link_t *o = &L->links[j];
+        if (!o->used || !o->authorized || !o->have_state || elapsed(now, o->st_rx_ms, BLE_VIEW_STATE_FRESH_MS)) continue;
+        if ((o->st_flags & BLE_ST_SPEED_VALID) && o->st_speed_cms >= BLE_AIM_MOVING_CMS) return 1;
+    }
+    return 0;
+}
+
 int ble_link_authorized(const ble_link_t *L, uint16_t conn)
 {
     const int i = find_link(L, conn);

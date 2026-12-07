@@ -133,7 +133,10 @@ class Glue(unittest.TestCase):
         self.assertLess(out, pulse.index("vTaskDelay("))
         self.assertGreater(pulse.rindex("GPIO_MODE_INPUT"), out)
         self.assertIn("GPIO_MODE_INPUT", body(self.src, "static void resetn_input("))
-        self.assertEqual(self.src.count("GPIO_MODE_OUTPUT"), 1)
+        self.assertEqual(self.src.count("GPIO_MODE_OUTPUT"), 2)   # the pulse, and the hold while the dashcam is off
+        hold = body(self.src, "static void resetn_hold_low(")
+        self.assertLess(hold.index("gpio_set_level((gpio_num_t)APP_WE2_RESETN_GPIO, 0);"), hold.index("GPIO_MODE_OUTPUT_OD"))
+        self.assertLess(hold.index("GPIO_MODE_OUTPUT_OD"), hold.index("gpio_hold_en("))
         start = body(self.src, "int app_link_start(")
         self.assertLess(start.index("resetn_input();"), start.index("uart_install_on_core1()"))
 

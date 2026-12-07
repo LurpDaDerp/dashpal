@@ -192,6 +192,12 @@ int app_link_pause(uint8_t reason, int on)
 }
 
 int app_link_reset_we2(void) { return 0; }
+int app_link_hold_we2_reset(uint32_t wait_ms)
+{
+    (void)wait_ms;
+    printf("WE2RESET hold\n");
+    return 0;
+}
 int app_link_set_orient(uint8_t k) { (void)k; return 0; }
 int app_link_view_test(int on) { (void)on; return 0; }
 void app_link_health_json(char *buf, size_t cap) { snprintf(buf, cap, "{}"); }
@@ -388,6 +394,13 @@ void alerts_set_led(led_mode_t mode)
     printf("LED %d\n", (int)mode);
 }
 void alerts_set_led_override(led_mode_t mode, int64_t until_us) { (void)mode; (void)until_us; }
+void alerts_set_led_button(led_mode_t mode, int64_t until_us)
+{
+    (void)until_us;
+    if (mode < LED_MODE_COUNT) printf("LEDBTN %d\n", (int)mode);
+}
+void alerts_button_levels(int *boot, int *ext) { *boot = 0; *ext = 0; }
+bool alerts_system_sound_playing(void) { return false; }   /* the host does not wait for the power-off sound */
 button_event_t alerts_button_poll(void)
 {
     if (!s_btn_n) return BUTTON_NONE;
@@ -395,13 +408,11 @@ button_event_t alerts_button_poll(void)
     memmove(s_btn, s_btn + 1, (size_t)(--s_btn_n) * sizeof s_btn[0]);
     return b;
 }
-void alerts_set_pair_hook(void (*hook)(void)) { (void)hook; }
-void alerts_set_wipe_hook(void (*hook)(void)) { (void)hook; }
 void alerts_prepare_sleep(void) {}
 
-void xsim_button(int long_press)
+void xsim_button(button_event_t e)
 {
-    if (s_btn_n < 16) s_btn[s_btn_n++] = long_press ? BUTTON_LONG : BUTTON_SHORT;
+    if (s_btn_n < 16) s_btn[s_btn_n++] = e;
 }
 
 /* ------------------------------------------------------------------ serial_io.h: the console */
@@ -434,9 +445,8 @@ const char *power_wakeup_cause_str(void) { return "host"; }
 bool power_was_brownout(void) { return false; }
 bool power_woke_from_sleep(void) { return false; }
 float power_temperature_c(void) { return 40.0f; }
-void power_deep_sleep(int wake_button_gpio)
+void power_deep_sleep(void)
 {
-    (void)wake_button_gpio;
     printf("DEEPSLEEP\n");
     fflush(stdout);
     exit(0);
@@ -451,6 +461,7 @@ void status_log_halt(const char *reason)
     fflush(stdout);
     exit(3);
 }
+void status_log_set_halt_poll(void (*poll)(void)) { (void)poll; }
 void status_log_stage(const char *stage) { (void)stage; }
 void status_log_frame_done(uint32_t frame_index) { (void)frame_index; }
 void status_log_dump(void) {}

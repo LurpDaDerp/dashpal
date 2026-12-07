@@ -92,6 +92,8 @@ int ble_gatt_prepare(const ble_gatt_config_t *cfg) { (void)cfg; return 0; }
 int ble_gatt_start(size_t internal_budget, size_t internal_floor) { (void)internal_budget; (void)internal_floor; return 0; }
 void ble_gatt_stop(void) {}
 bool ble_gatt_prepared(void) { return true; }
+bool ble_gatt_running(void) { return true; }
+int ble_gatt_moving(void) { return ble_link_moving(L, now_ms); }
 const char *ble_gatt_state(void) { return "running"; }
 const char *ble_gatt_reason(void) { return ""; }
 
@@ -234,8 +236,16 @@ static int ble_sim_ext_line(char *line)
     }
     if (!strcmp(cmd, "BTN")) {
         char what[16] = "";
-        if (sscanf(line, "BTN %15s", what) != 1 || (strcmp(what, "short") && strcmp(what, "long"))) { printf("ERR btn\n"); return 0; }
-        xsim_button(!strcmp(what, "long"));
+        /* the gestures as button_seq reports them: pair (double press), hold (3 s reached), off (released after it), wipe (10 s) */
+        static const char *const btn[] = {"", "pair", "hold", "off", "wipe"};
+        static const button_event_t ev[] = {BUTTON_NONE, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE};
+        if (sscanf(line, "BTN %15s", what) == 1)
+            for (int i = 1; i < (int)(sizeof btn / sizeof btn[0]); ++i)
+                if (!strcmp(what, btn[i])) {
+                    xsim_button(ev[i]);
+                    return 0;
+                }
+        printf("ERR btn\n");
         return 0;
     }
     if (!strcmp(cmd, "LINKQ")) {

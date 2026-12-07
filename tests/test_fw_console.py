@@ -227,19 +227,19 @@ class ConsoleTest(unittest.TestCase):
     def test_buzzer_pin_settings(self):
         r = self.load()
         self.assertEqual((r["buzzer_gpio"], r["buzzer_active_low"]), (1, 0))       # D0, KY-012 active high
-        for pin in (2, 3, -1, 1):                                                   # D0-D2, or none
+        for pin in (-1, 1):                                                         # D0, or none
             with self.subTest(pin=pin):
                 self.assertEqual(self.dev.set("device.buzzer_gpio", str(pin))["set"], "device.buzzer_gpio")
                 self.assertEqual(self.load()["buzzer_gpio"], pin)
-        # the WE2 link (D6 / D7 = GPIO43 / 44), its RESETN (D3 = GPIO4), I2C (GPIO5 / 6), SPI (GPIO7-9), USB, LED, BOOT,
-        # PSRAM pins and non-integers
-        for bad in ("0", "4", "5", "6", "7", "8", "9", "10", "13", "19", "20", "21", "41", "42", "43", "44", "35", "2.5", "100", "-2",
+        # the button (D1 = GPIO2), the status LED (D2 = GPIO3), the WE2 link (D6 / D7 = GPIO43 / 44), its RESETN (D3 = GPIO4),
+        # I2C (GPIO5 / 6), SPI (GPIO7-9), USB, the on-board LED, BOOT, PSRAM pins and non-integers
+        for bad in ("0", "2", "3", "4", "5", "6", "7", "8", "9", "10", "13", "19", "20", "21", "41", "42", "43", "44", "35", "2.5", "100", "-2",
                     '"D1"'):
             with self.subTest(bad=bad), self.assertRaises(dms_device.DeviceError):
                 self.dev.set("device.buzzer_gpio", bad)
         self.dev.set("device.buzzer_active_low", "true")
         self.assertEqual(self.load()["buzzer_active_low"], 1)
-        self.assertEqual(dms_device.check_config({"device": {"buzzer_gpio": 2, "buzzer_active_low": False}}), [])
+        self.assertEqual(dms_device.check_config({"device": {"buzzer_gpio": 1, "buzzer_active_low": False}}), [])
 
     def test_buzzer_type_setting(self):
         """device.buzzer_type: 0 / "active", 1 / "passive"; the default is passive."""

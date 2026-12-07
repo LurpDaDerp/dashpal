@@ -26,11 +26,13 @@ SRC = ["sound_log.c", "buzzer_tones.c", "buzzer_pattern.c"]
 
 NAMES = ["NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "TEST", "DISTRACTION", "DROWSY", "DROWSY_CRITICAL",
          "NO_FACE", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE", "READY", "TEST_TYPES", "IDENTIFY",
-         "PAIRED", "VIEW"]
+         "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET"]
 LINE_MAX = 640
 
-# SHA-256 of every sound's tone list at every level (passive and active), taken when the log was added: a change here means
-# a tone, a rhythm or a level changed
+# SHA-256 of every sound's tone list at every level (passive and active), taken when the log was added (the first
+# HASHED_SOUNDS sounds; the button's and the connection's sounds after them are checked in tests/test_fw_pure.py): a change
+# here means a tone, a rhythm or a level changed
+HASHED_SOUNDS = 22
 TONES_SHA256 = "8211eb7921a337dffc5f8c217042605652b641252c04a4c0c58fde872f559407"
 
 
@@ -142,7 +144,7 @@ class SoundLogPure(unittest.TestCase):
     def test_tones_are_unchanged(self):
         h = hashlib.sha256()
         for passive in (1, 0):
-            for s in range(1, len(NAMES)):
+            for s in range(1, HASHED_SOUNDS):
                 for level in range(4):
                     h.update(f"{passive} {s} {level} {self.tones(s, level, passive, cap=8192)}\n".encode())
         self.assertEqual(h.hexdigest(), TONES_SHA256)
@@ -229,14 +231,14 @@ class SimSoundLog(unittest.TestCase):
         return [ln[4:] for ln in p.stdout.splitlines() if ln.startswith("SND ")]
 
     def test_boot_button_and_mute(self):
-        out = self.run_sim(["T 2000", "BTN long", "T 4000", "CMD mute", "T 4200", "BTN long", "T 6000"])
+        out = self.run_sim(["T 2000", "BTN hold", "T 4000", "CMD mute", "T 4200", "BTN hold", "T 6000"])
         self.assertEqual(out[0], "START BOOT player=once trig=boot outcome=played level=0 tones=2093Hz:30ms,3136Hz:30ms")
         self.assertEqual(out[1], "STOP BOOT player=once trig=boot outcome=played after_ms=60 why=done")
         acks = [ln for ln in out if " TAG_ACK " in ln]
-        self.assertEqual(acks, ["START TAG_ACK player=once trig=button outcome=played level=0 tones=2000Hz:40ms,rest:80ms,2571Hz:40ms",
-                                "STOP TAG_ACK player=once trig=button outcome=played after_ms=160 why=done",
-                                "START TAG_ACK player=once trig=button outcome=muted level=0 tones=2000Hz:40ms,rest:80ms,2571Hz:40ms",
-                                "STOP TAG_ACK player=once trig=button outcome=muted after_ms=160 why=done"])
+        self.assertEqual(acks, ["START TAG_ACK player=sys trig=button outcome=played level=0 tones=2000Hz:40ms,rest:80ms,2571Hz:40ms",
+                                "STOP TAG_ACK player=sys trig=button outcome=played after_ms=160 why=done",
+                                "START TAG_ACK player=sys trig=button outcome=played level=0 tones=2000Hz:40ms,rest:80ms,2571Hz:40ms",
+                                "STOP TAG_ACK player=sys trig=button outcome=played after_ms=160 why=done"])   # the button: heard also when muted)
         for ln in out:
             self.assertRegex(ln, r"^(START|STOP|OUTCOME|LEVEL|DROP) [A-Z_]+ player=(cont|once|sys) trig=[a-z-]+ ")
 

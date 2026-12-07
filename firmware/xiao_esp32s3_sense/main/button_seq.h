@@ -1,19 +1,17 @@
-/* BOOT button press sequences (docs/BLE_PROTOCOL.md section 8), fed the debounced button level by the
- * 100 Hz alerts task.  Pure C99 (no ESP-IDF): tests/test_fw_pure.py drives it on the host.
+/* Button gestures (PROD_SPEC section 7), fed the debounced button level by the 100 Hz alerts task.  Pure C99 (no ESP-IDF):
+ * tests/test_fw_pure.py drives it on the host.
  *
- *   - a sequence starts at the first press; presses at most BUTTON_SEQ_GAP_MS apart (release to the next
- *     press) belong to it; it ends BUTTON_SEQ_GAP_MS after the last release;
- *   - a press counts when it is released within BUTTON_SHORT_MAX_MS; a press released between that and
- *     BUTTON_LONG_MS ends the sequence (ignored);
- *   - 1 press: BUTTON_SEQ_SHORT (tag the last alert), reported when the sequence ends;
- *   - 5 or more presses, the 5th pressed within BUTTON_SEQ_PAIR_WINDOW_MS of the first: BUTTON_SEQ_PAIR
- *     (open the pairing window), reported at the 5th release, once per sequence;
- *   - 10 or more presses, the 10th pressed within BUTTON_SEQ_WIPE_WINDOW_MS of the first: BUTTON_SEQ_WIPE
- *     (forget every phone, then open the pairing window), reported at the 10th release, once per sequence
- *     (a quick sequence has reported BUTTON_SEQ_PAIR at its 5th release before);
- *   - 2-4 presses (or 5+ too slowly): nothing;
- *   - a hold reaching BUTTON_LONG_MS: BUTTON_SEQ_LONG (recalibrate), reported while still held; it ends
- *     the sequence (its release and the presses before it count for nothing). */
+ *   - nothing counts until the button has been seen released once: a press that is already down when the dashcam starts
+ *     (the press that woke it, a stuck or held button) is ignored until it is let go;
+ *   - a tap is a press released within BUTTON_TAP_MAX_MS; taps at most BUTTON_SEQ_GAP_MS apart (release to the next press)
+ *     form one sequence, which ends BUTTON_SEQ_GAP_MS after its last release;
+ *   - 2 or more taps: BUTTON_SEQ_DOUBLE (open the pairing window), reported when the sequence ends;
+ *   - 1 tap: nothing (BUTTON_SEQ_NONE); a press released between BUTTON_TAP_MAX_MS and BUTTON_OFF_HOLD_MS: nothing, and it
+ *     ends the sequence;
+ *   - a hold reaching BUTTON_OFF_HOLD_MS: BUTTON_SEQ_OFF_ARMED, reported while still held (the taps before it count for
+ *     nothing); its release before BUTTON_WIPE_HOLD_MS: BUTTON_SEQ_OFF (turn off);
+ *   - a hold reaching BUTTON_WIPE_HOLD_MS: BUTTON_SEQ_WIPE (forget every phone, open the pairing window), reported while
+ *     still held; its release then reports nothing. */
 #ifndef BUTTON_SEQ_H
 #define BUTTON_SEQ_H
 #include <stdint.h>
@@ -22,22 +20,25 @@
 extern "C" {
 #endif
 
-#define BUTTON_SEQ_GAP_MS 700u
-#define BUTTON_SHORT_MAX_MS 1000u
-#define BUTTON_LONG_MS 3000u
-#define BUTTON_SEQ_PAIR_PRESSES 5
-#define BUTTON_SEQ_PAIR_WINDOW_MS 3000u
-#define BUTTON_SEQ_WIPE_PRESSES 10
-#define BUTTON_SEQ_WIPE_WINDOW_MS 6000u
+#define BUTTON_SEQ_GAP_MS 500u
+#define BUTTON_TAP_MAX_MS 800u
+#define BUTTON_OFF_HOLD_MS 3000u
+#define BUTTON_WIPE_HOLD_MS 10000u
 
-typedef enum { BUTTON_SEQ_NONE = 0, BUTTON_SEQ_SHORT, BUTTON_SEQ_LONG, BUTTON_SEQ_PAIR, BUTTON_SEQ_WIPE } button_seq_event_t;
+typedef enum {
+    BUTTON_SEQ_NONE = 0,
+    BUTTON_SEQ_DOUBLE,      /* 2+ taps: the pairing window */
+    BUTTON_SEQ_OFF_ARMED,   /* held 3 s: release now to turn off */
+    BUTTON_SEQ_OFF,         /* released after 3 s and before 10 s: turn off */
+    BUTTON_SEQ_WIPE,        /* held 10 s: forget every phone and open the pairing window */
+} button_seq_event_t;
 
 typedef struct {
+    int ready;            /* the button has been seen released since init */
     int pressed;          /* the debounced level last seen */
-    int active;           /* a sequence is running */
-    int count;            /* presses counted in it */
-    int long_sent, pair_sent, wipe_sent;
-    uint32_t first_ms;    /* the sequence's first press */
+    int active;           /* a tap sequence is running */
+    int count;            /* taps counted in it */
+    int armed, wiped;     /* the current hold reached 3 s / 10 s */
     uint32_t press_ms;    /* the current / last press */
     uint32_t release_ms;  /* the last release */
 } button_seq_t;

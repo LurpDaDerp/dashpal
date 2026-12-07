@@ -37,6 +37,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "led_pattern.h"
 #include "nvs_flash.h"
 #include "power.h"
 #include "serial_io.h"
@@ -187,35 +188,129 @@ static uint8_t platform_state(const we2_link_status_t *st, bool view_on, const a
     return eo->state <= (uint8_t)BLE_STATE_CAMERA_ERROR ? eo->state : (uint8_t)BLE_STATE_CAMERA_ERROR;
 }
 
-/* ---------------------------------------------------------------- trip control */
-static void end_trip_and_sleep(double t)
+/* ---------------------------------------------------------------- turning off (the button's 3-s hold, the "sleep" command) */
+/* Events from the XIAO itself to the phone (docs/BLE_PROTOCOL.md section 4, after the engine's ids): tier 0, never scored.
+ * value: POWER_OFF 1 = the button, 2 = the "sleep" command; POWER_OFF_REFUSED = the phone's speed in km/h. */
+#define EV_POWER_OFF 33
+#define EV_POWER_OFF_REFUSED 34
+enum { OFF_BY_BUTTON = 1, OFF_BY_CONSOLE = 2 };
+static volatile bool s_engine_running = false;   /* the engine task runs (else a halted boot: nothing to end) */
+
+static void xiao_event(int ev, double t, double value)
 {
-    EXT_RAM_BSS_ATTR static app_engine_out_t eo;
-    ESP_LOGI(TAG, "trip end: explicit sleep command -> vision board paused, deep sleep");
-    app_engine_end_trip(t, &eo);
-    write_summary(t);
-    for (int i = 0; i < eo.out.n_events; ++i) {
-        serial_io_print_event(&eo.out.events[i]);
-        trip_log_event(&eo.out.events[i], event_unix(&eo.out.events[i]));
-        ble_event(&eo.out.events[i]);
+    const ble_event_rec_t r = ble_link_make_event(ev, 0, 0, nullptr, t, t, value);
+    ble_gatt_on_event(&r);
+}
+
+/* Off = the XIAO's deep sleep with the vision board held in reset (RESETN low; with device.we2_reset_pulse 0 it is paused
+ * instead).  Either button wakes it: a full reboot of both boards (power_release_we2).  Does not return. */
+static void turn_off(double t, int cause)
+{
+    ESP_LOGW(TAG, "turning off (%s): trip end, vision board held in reset, deep sleep; a press of the button turns it on",
+             cause == OFF_BY_BUTTON ? "button held 3 s" : "sleep command");
+    const int64_t t0 = esp_timer_get_time();
+    alerts_set_led_button(LED_POWER_OFF, t0 + LED_POWER_OFF_MS * 1000LL);
+    alerts_play_system_t(SOUND_POWER_OFF, SND_TRIG_POWER);   /* heard also when muted: the driver's own action */
+    xiao_event(EV_POWER_OFF, t, cause);
+    if (s_engine_running) {
+        EXT_RAM_BSS_ATTR static app_engine_out_t eo;
+        app_engine_end_trip(t, &eo);
+        write_summary(t);
+        for (int i = 0; i < eo.out.n_events; ++i) {
+            serial_io_print_event(&eo.out.events[i]);
+            trip_log_event(&eo.out.events[i], event_unix(&eo.out.events[i]));
+            ble_event(&eo.out.events[i]);
+        }
     }
     app_sound_off();
     alerts_set_led(LED_SLEEP);
-    app_link_pause(WE2_PAUSE_SLEEP, 1);   /* camera and NPU idle: the vision board would draw power all night otherwise */
-    vTaskDelay(pdMS_TO_TICKS(300));       /* the PAUSE (and its retries) and the trip-end events to a connected phone */
+    app_link_pause(WE2_PAUSE_SLEEP, 1);   /* camera and NPU idle first (the only stop with device.we2_reset_pulse 0) */
+    vTaskDelay(pdMS_TO_TICKS(300));       /* the PAUSE (and its retries) and the events to a connected phone */
+    if (app_link_hold_we2_reset(300) == 0) ESP_LOGI(TAG, "vision board held in reset until the next press");
+    while (alerts_system_sound_playing() && esp_timer_get_time() - t0 < APP_POWER_OFF_SOUND_WAIT_MS * 1000LL)
+        vTaskDelay(pdMS_TO_TICKS(10));    /* the power-off sound to its end */
     ble_gatt_stop();                      /* Bluetooth off before deep sleep */
     storage_flush_all_blocking(3000);
     alerts_prepare_sleep();
-    power_deep_sleep(APP_BUTTON_GPIO);    /* does not return; the next boot sends HELLO_REQ and RUN */
+    power_deep_sleep();                   /* does not return; a button wakes it: a reboot of both boards */
 }
 
+/* the 3-s hold while a phone reports the car moving: not turned off; heard, and logged to the phone */
+static void refuse_off(double t)
+{
+    double speed = NAN, local = NAN, live = 0.0;
+    ble_gatt_context(&speed, &local, &live);
+    ESP_LOGW(TAG, "button: turning off refused, a phone reports the car moving (%.0f km/h)", isfinite(speed) ? speed : -1.0);
+    alerts_play_system_t(SOUND_REFUSED, SND_TRIG_BUTTON);
+    xiao_event(EV_POWER_OFF_REFUSED, t, isfinite(speed) ? speed : 0.0);
+}
+
+/* The button's gestures (alerts.h button_event_t), from the engine task, or from a halted boot's loop (no engine). */
+static void handle_buttons(double t)
+{
+    static bool off_refused = false;   /* this hold was refused at its 3-s mark: its release does nothing */
+    for (button_event_t b = alerts_button_poll(); b != BUTTON_NONE; b = alerts_button_poll()) {
+        switch (b) {
+        case BUTTON_PAIR:
+            if (ble_gatt_running()) {
+                ESP_LOGI(TAG, "button: double press -> Bluetooth pairing window open for 120 s");
+                ble_gatt_open_window();
+                alerts_play_system_t(SOUND_PAIR_OPEN, SND_TRIG_BUTTON);
+            } else {
+                ESP_LOGW(TAG, "button: double press, but Bluetooth is not running (device.ble 0 or failed): no pairing window");
+                alerts_play_system_t(SOUND_REFUSED, SND_TRIG_BUTTON);
+            }
+            break;
+        case BUTTON_OFF_ARMED:
+            off_refused = ble_gatt_moving() != 0;
+            if (off_refused) {
+                refuse_off(t);
+            } else {
+                ESP_LOGI(TAG, "button: held 3 s -> release to turn off (hold on to 10 s to forget every phone)");
+                alerts_play_system_t(SOUND_TAG_ACK, SND_TRIG_BUTTON);
+                alerts_set_led_button(LED_OFF_ARMED, esp_timer_get_time() + 8000000LL);   /* until the 10-s mark at most */
+            }
+            break;
+        case BUTTON_OFF:
+            alerts_set_led_button(LED_MODE_COUNT, 0);
+            if (off_refused) {
+                off_refused = false;
+                break;
+            }
+            if (ble_gatt_moving()) {   /* the car started moving during the hold */
+                refuse_off(t);
+                break;
+            }
+            turn_off(t, OFF_BY_BUTTON);
+            break;
+        case BUTTON_WIPE:
+            alerts_set_led_button(LED_MODE_COUNT, 0);
+            off_refused = false;
+            if (ble_gatt_running()) {
+                ESP_LOGW(TAG, "button: held 10 s -> every phone forgotten, pairing window open for 120 s");
+                ble_gatt_wipe_and_open();
+                alerts_play_system_t(SOUND_FORGET, SND_TRIG_BUTTON);
+            } else {
+                ESP_LOGW(TAG, "button: held 10 s, but Bluetooth is not running: no phone forgotten");
+                alerts_play_system_t(SOUND_REFUSED, SND_TRIG_BUTTON);
+            }
+            break;
+        default: break;
+        }
+    }
+}
+
+static void halt_poll(void) { handle_buttons(now_s()); }
+
 static const char *const LED_TXT[LED_MODE_COUNT] = {
-    "solid = booting (waiting for the vision board)", "fast blink = no face", "double blink = calibrating (look at the road ahead)",
-    "short blink every 2 s = monitoring", "long on / short off = monitoring limited (camera placement)",
-    "triple blink = vision board overheated, paused", "solid = alert", "off = sleep",
-    "slow blink = error: the vision board is silent or reports a camera error (see the log)",
-    "flicker = identify (Bluetooth)", "quick flash every 250 ms = Bluetooth pairing window open",
-    "dash-dot every 1 s = camera picture going to the phone (aiming)"};
+    "slow blink, medium = starting up (waiting for the vision board)", "short flash every 1 s = no face",
+    "slow blink, medium = calibrating (look at the road ahead)", "solid dim = monitoring",
+    "dim, dark blip every 2 s = monitoring limited (camera placement)", "three flashes every 3 s = vision board overheated, paused",
+    "bright fast blink = alert", "off = sleep",
+    "two bright flashes every 2 s = error: the vision board is silent or reports a camera error (see the log)",
+    "bright flicker = identify (Bluetooth)", "fading dim / bright = Bluetooth pairing window open",
+    "dash-dot every 1 s = camera picture going to the phone (aiming)", "four bright blinks = a phone paired or connected",
+    "solid bright = release the button to turn off", "fading out = turning off"};
 
 static led_mode_t led_for(uint8_t state, const we2_link_status_t *st)
 {
@@ -270,7 +365,7 @@ static void handle_commands(double t)
         case CMD_TAG: printf("{\"ok\":\"tag\",\"tagged\":%d}\n", app_engine_tag_last_alert(t)); break;
         case CMD_MUTE: s_muted = true; alerts_set_muted(true); ble_gatt_set_muted(true); ESP_LOGI(TAG, "muted: alerts computed and logged, buzzer silent"); printf("{\"ok\":\"muted (shadow mode)\"}\n"); break;
         case CMD_UNMUTE: s_muted = false; alerts_set_muted(false); ble_gatt_set_muted(false); ESP_LOGI(TAG, "unmuted: the buzzer sounds alerts"); printf("{\"ok\":\"unmuted\"}\n"); break;
-        case CMD_SLEEP: end_trip_and_sleep(t); break;
+        case CMD_SLEEP: turn_off(t, OFF_BY_CONSOLE); break;
         case CMD_STATUS: print_status(t); break;
         case CMD_STATS: {
             storage_stats_t ss;
@@ -281,17 +376,19 @@ static void handle_commands(double t)
             ble_gatt_stats_json(ble, sizeof ble);
             app_engine_stats_t es;
             app_engine_get_stats(&es);
+            int btn_boot = 0, btn_ext = 0;   /* 1 = pressed now */
+            alerts_button_levels(&btn_boot, &btn_ext);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
                    "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,\"buzzer_gpio\":%d,\"buzzer_drive\":\"%s\",\"dev_silent\":%d,\"muted\":%d,"
                    "\"temp_xiao\":%.1f,\"temp_we2\":%d,\"we2_frames\":%" PRIu32 ",\"engine_queue_dropped\":%" PRIu32 ",\"engine\":\"%s\","
                    "\"engine_frames\":%" PRIu32 ",\"engine_dropped\":%" PRIu32 ",\"engine_overflows\":%" PRIu32 ",\"engine_events_lost\":%" PRIu32 ","
-                   "\"engine_state_bytes\":%" PRIu32 ",\"reset\":\"%s\",\"wake\":\"%s\",\"ble\":{%s}}}\n",
+                   "\"engine_state_bytes\":%" PRIu32 ",\"reset\":\"%s\",\"wake\":\"%s\",\"button\":{\"d1\":%d,\"boot\":%d},\"ble\":{%s}}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
                    (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), alerts_buzzer_drive(), alerts_dev_silent() ? 1 : 0,
                    s_muted ? 1 : 0, power_temperature_c(), we2_temp_c(&st), st.n.frames, app_link_frames_dropped(), app_engine_name(), es.frames,
                    es.engine_dropped, es.overflows, es.engine_events_lost + es.events_truncated, es.state_bytes, power_reset_reason_str(),
-                   power_wakeup_cause_str(), ble);
+                   power_wakeup_cause_str(), btn_ext, btn_boot, ble);
             break;
         }
         default: break;
@@ -414,20 +511,6 @@ static void finish_output(const app_engine_out_t *eo, bool got_frame, const dp_f
         if (monitoring) ble_event(e);   /* the phone: monitored output only */
     }
 
-    /* BOOT: short press tags the last alert; long press recalibrates */
-    for (button_event_t b = alerts_button_poll(); b != BUTTON_NONE; b = alerts_button_poll()) {
-        if (b == BUTTON_LONG) {
-            ESP_LOGI(TAG, "button: long press -> recalibrating (look at the road ahead)");
-            app_engine_recalibrate(t);
-            alerts_play_once(SOUND_TAG_ACK);
-        } else if (app_engine_tag_last_alert(t)) {
-            ESP_LOGI(TAG, "button: short press -> the last alert is tagged as wrong");
-            alerts_play_once(SOUND_TAG_ACK);
-        } else {
-            ESP_LOGI(TAG, "button: short press -> no recent alert to tag");
-        }
-    }
-
     s_es.state = state;
     if (got_frame) s_es.frames_window++;
     if (t - s_es.summary_t >= APP_SUMMARY_S) {   /* summary.json once a minute: a power cut loses at most a minute of counts */
@@ -486,6 +569,7 @@ static void engine_task(void *arg)
         const double now = now_s();
         app_link_service();   /* the link task's NVS write of a locked mount orientation */
         handle_commands(now);
+        handle_buttons(now);  /* at least every APP_BACKEND_POLL_MS: the button's feedback stays prompt */
         alerts_log_drain();   /* the sound log lines (sound_log.h), formatted here: never in the 100 Hz alerts task */
         we2_link_status_t st;
         app_link_status(&st);
@@ -559,12 +643,14 @@ extern "C" void app_main(void)
     const app_device_t *dev = &s_settings.device;
     s_muted = s_settings.engine.alerts.shadow_mode != 0.0;
 
-    status_log_boot_step(3, BOOT_STEPS, "buzzer, LED and BOOT button");
-    alerts_set_muted(s_muted);   /* before the task starts: a shadow-mode boot never beeps */
+    status_log_boot_step(3, BOOT_STEPS, "buzzer, status LED and button");
+    alerts_set_muted(s_muted);   /* before the task starts: a shadow-mode boot never beeps (the power-on sound is the driver's own) */
     alerts_set_typed(dev->alert_sounds != 0);
     alert_sounds_init(&s_alert_sounds, dev->alert_sounds, s_settings.engine.alerts.calib_done_beep != 0.0);
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0, dev->buzzer_type) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
+    status_log_set_halt_poll(halt_poll);   /* a halted boot still turns off with the button */
+    if (power_woke_from_sleep()) alerts_play_system_t(SOUND_POWER_ON, SND_TRIG_POWER);   /* a press turned it on */
     if (alerts_dev_silent()) ESP_LOGW(TAG, "DEV-SILENT build active: the buzzer is never driven (sounds are logged only)");
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");
     ble_live_init(&s_live);
@@ -602,8 +688,6 @@ extern "C" void app_main(void)
         const ble_gatt_config_t bc = {s_boot_id, (uint32_t)dev->ble_ack_ms, dev->alert_sounds, dev->ble_idle_drop_s > 0 ? dev->ble_idle_drop_s : -1};
         if (ble_gatt_prepare(&bc) == 0) {
             ble_gatt_set_muted(s_muted);
-            alerts_set_pair_hook(ble_gatt_open_window);   /* 5 presses of the BOOT button */
-            alerts_set_wipe_hook(ble_gatt_wipe_and_open); /* 10 presses: forget every phone, then the window */
         }
     } else {
         ESP_LOGI(TAG, "Bluetooth off (device.ble 0): alerts on the buzzer only");
@@ -631,6 +715,7 @@ extern "C" void app_main(void)
     if (!xTaskCreateStaticPinnedToCore(engine_task, "engine", APP_ENGINE_STACK, nullptr, APP_ENGINE_PRIORITY, engine_stack, &engine_tcb,
                                        APP_ENGINE_CORE))
         status_log_halt("engine task creation failed");
+    s_engine_running = true;
     status_log_boot_done();
     serial_io_print_ready(storage_mounted() ? 1 : 0, storage_trip_index());
     alerts_play_once(SOUND_BOOT);

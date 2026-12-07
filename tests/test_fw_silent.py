@@ -3,11 +3,12 @@
 Checked three ways:
 1. dev_silent.h maps CONFIG_DASHPAL_DEV_SILENT (main/Kconfig.projbuild, sdkconfig.dev_silent) to DASHPAL_DEV_SILENT.
 2. The preprocessed sources of a DEV_SILENT build (tests/test_pin_safety.py's preprocessor): alerts.c has no LEDC call
-   and no buzzer pin variable, every GPIO call in it names the LED or the BOOT button, and no other file names the
-   buzzer pin in a GPIO / LEDC / RTC call.  The same scan of a normal build does find the buzzer code (so the scan is
-   not blind).
-3. The built images, when present (firmware/xiao_esp32s3_sense/build_devsilent and build_prod): the DEV_SILENT ELF links
-   no LEDC driver symbol at all, its sdkconfig has CONFIG_DASHPAL_DEV_SILENT=y and its app image carries the
+   and no buzzer pin variable, every GPIO call in it names the on-board LED or a button, and no other file names the
+   buzzer pin (GPIO1) in a GPIO / LEDC / RTC call.  The only other LEDC user is status_led.c, on the status LED's own
+   pin, timer and channel (not the buzzer's).  The same scan of a normal build does find the buzzer code (so the scan
+   is not blind).
+3. The built images, when present (firmware/xiao_esp32s3_sense/build_devsilent and build_prod): the DEV_SILENT alerts.c
+   object references no LEDC symbol, its sdkconfig has CONFIG_DASHPAL_DEV_SILENT=y and its app image carries the
    DASHPAL-BUILD:DEV-SILENT marker; the normal build has LEDC, the option off and no marker."""
 from __future__ import annotations
 
@@ -49,14 +50,14 @@ class DevSilentSources(unittest.TestCase):
         for fn, args, pins, problem, _ctx in calls:
             with self.subTest(call=f"{fn}({', '.join(args)})"):
                 self.assertIsNone(problem)
-                self.assertTrue(pins <= {21, 0}, pins)   # the LED and the BOOT button only
+                self.assertTrue(pins <= {21, 0, 2}, pins)   # the on-board LED (none here now) and the buttons only
         # the pin-holding call for deep sleep only holds what was configured: the buzzer pad never is
         self.assertNotRegex(text, r"gpio_hold_en\(\s*(?!21\b)")
 
     def test_normal_build_does_drive_the_buzzer(self):
         text = preprocess(ALERTS, False)
         self.assertRegex(text, r"\bledc_channel_config\s*\(")
-        self.assertTrue(any(pins & {1, 2, 3} for _f, _a, pins, _p, _c in pin_calls(text, "alerts.c")))
+        self.assertTrue(any(pins & {1} for _f, _a, pins, _p, _c in pin_calls(text, "alerts.c")))
 
     def test_no_other_file_names_the_buzzer_pin_in_a_pin_call(self):
         for path in sources():
@@ -66,8 +67,15 @@ class DevSilentSources(unittest.TestCase):
             for fn, args, pins, problem, _ctx in pin_calls(text, path.name):
                 with self.subTest(file=path.name, call=fn):
                     self.assertFalse(any(BUZZER_NAMES.search(a) for a in args), args)
-                    self.assertFalse(pins & {1, 2, 3}, pins)
-            self.assertNotRegex(text, r"\bledc_\w+\s*\(", path.name)
+                    self.assertFalse(pins & {1}, pins)
+            if path.name == "status_led.c":   # the status LED's PWM: its own pin, timer and channel
+                for fn, args, pins, _p, _c in pin_calls(text, path.name):
+                    if fn == "ledc_channel_config":
+                        self.assertEqual(pins, {3})
+                self.assertNotRegex(text, r"\(\(ledc_(timer|channel)_t\)\s*1\)")   # the buzzer's timer / channel 1
+                self.assertIn("((ledc_channel_t)2)", text)
+            else:
+                self.assertNotRegex(text, r"\bledc_\w+\s*\(", path.name)
 
     def test_every_sound_path_still_runs(self):
         """The players and the log run in both builds: only pin_out and the init / sleep pin code are compiled out."""
@@ -104,7 +112,9 @@ class DevSilentImages(unittest.TestCase):
     def test_dev_silent_image(self):
         d = self.build("build_devsilent")
         self.assertIn("CONFIG_DASHPAL_DEV_SILENT=y", (d / "sdkconfig").read_text().splitlines())
-        self.assertNotRegex(self.symbols(d / "dms_xiao_esp32s3_sense.elf"), r"(?i)\bledc_")
+        obj = d / "esp-idf/main/CMakeFiles/__idf_main.dir/alerts.c.obj"
+        if obj.is_file():
+            self.assertNotRegex(self.symbols(obj), r"(?i)\bledc_")   # the buzzer code: no LEDC (the LED's is elsewhere)
         self.assertIn(b"DASHPAL-BUILD:DEV-SILENT", (d / "dms_xiao_esp32s3_sense.bin").read_bytes())
 
     def test_normal_image(self):

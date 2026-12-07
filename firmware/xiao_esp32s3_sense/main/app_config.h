@@ -52,10 +52,22 @@
 #define APP_BEHAVIOR_MARGIN_Q 32
 
 /* --- outputs --- */
-#define APP_ONBOARD_LED_GPIO 21        /* user LED, active LOW (free: no microSD card is used) */
-#define APP_BUTTON_GPIO 0              /* BOOT button, active low, RTC GPIO (deep-sleep wake) */
-#define APP_BUZZER_GPIO 1              /* D0: the passive buzzer's signal pin (config.json device.buzzer_gpio; -1 = none). Also wired to
-                                        * WE2 PA0, which the WE2 leaves an input with no pull */
+#define APP_ONBOARD_LED_GPIO 21        /* user LED, active LOW (free: no microSD card is used); mirrors the status LED on / off */
+#define APP_BUTTON_GPIO 0              /* BOOT button, active low, RTC GPIO (deep-sleep wake); acts like the external button */
+#define APP_EXT_BUTTON_GPIO 2          /* D1: the external push button to GND, active low with the internal pull-up, RTC GPIO
+                                        * (deep-sleep wake). Also wired to WE2 PB11, which the WE2 app leaves at its reset
+                                        * default (an input) */
+#define APP_STATUS_LED_GPIO 3          /* D2: the external status LED (through its resistor to GND), active high, LEDC PWM for its
+                                        * brightness. Also wired to WE2 PB8 (SWDIO, an input with no debugger attached) */
+/* the status LED's PWM: LEDC low-speed timer / channel (the buzzer has timer 1 / channel 1), 10 bits at 5 kHz */
+#define APP_STATUS_LED_LEDC_TIMER 2
+#define APP_STATUS_LED_LEDC_CHANNEL 2
+#define APP_STATUS_LED_PWM_HZ 5000
+#define APP_WAKE_RELEASE_WAIT_MS 5000  /* after a button wake: the vision board leaves reset once the button is let go, or after this */
+#define APP_POWER_OFF_SOUND_WAIT_MS 1500
+#define APP_STUCK_WAKE_S 60   /* off with both buttons reading pressed (no wake pin): it wakes itself after this */   /* turning off waits at most this for its sound to end */
+#define APP_BUZZER_GPIO 1              /* D0: the passive buzzer's signal pin (config.json device.buzzer_gpio: 1 or -1 = none). Also
+                                        * wired to WE2 PA0, which the WE2 leaves an input with no pull */
 #define APP_BUZZER_ACTIVE_LOW 0        /* the buzzer sounds while its pin is HIGH (device.buzzer_active_low for low-trigger stages) */
 /* device.buzzer_type's default: 1 = passive buzzer (PWM tones, buzzer_tones.c, 2.0-4.0 kHz); 0 = an active buzzer (on/off
  * rhythms, buzzer_pattern.c). */

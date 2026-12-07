@@ -19,6 +19,12 @@
  *   paired            150 / 80 / 150 / 80 / 300, once                                a phone has paired
  *   camera view       80 / 120 / 80, once                                            a paired phone opened the camera view
  *   boot              one 60-ms blip                                                 monitoring started
+ *   connected         70 / 50 / 120, once                                            a paired phone connected
+ *   pairing open      4 x 80 on, 60 apart, once                                      double press: the pairing window
+ *   power on          100 / 30 / 100 / 30 / 200, once                                a press woke the dashcam
+ *   power off         120 / 40 / 120 / 40 / 300, once                                turning off
+ *   refused           3 x 60 on, 40 apart, once                                      not now (the car is moving)
+ *   forget            3 x 60 on, 40 apart, 200, 500, once                            every phone forgotten
  * A one-shot pass of a rhythm (loop 0) ends at its last beep: a trailing pause is not waited out. */
 #include "buzzer_pattern.h"
 
@@ -55,6 +61,13 @@ static const uint16_t R_IDENTIFY[] = {                           /* "this is me"
 };
 static const uint16_t R_PAIRED[] = {150, 80, 150, 80, 300};       /* a phone has paired */
 static const uint16_t R_VIEW[] = {80, 120, 80};                   /* a paired phone opened the camera view */
+static const uint16_t R_CONNECTED[] = {70, 50, 120};              /* a paired phone connected */
+/* the button */
+static const uint16_t R_PAIR_OPEN[] = {80, 60, 80, 60, 80, 60, 80};
+static const uint16_t R_POWER_ON[] = {100, 30, 100, 30, 200};
+static const uint16_t R_POWER_OFF[] = {120, 40, 120, 40, 300};
+static const uint16_t R_REFUSED[] = {60, 40, 60, 40, 60};
+static const uint16_t R_FORGET[] = {60, 40, 60, 40, 60, 200, 500};
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */
@@ -87,6 +100,12 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_IDENTIFY: *n = N(R_IDENTIFY); return R_IDENTIFY;
     case SOUND_PAIRED: *n = N(R_PAIRED); return R_PAIRED;
     case SOUND_VIEW: *n = N(R_VIEW); return R_VIEW;
+    case SOUND_CONNECTED: *n = N(R_CONNECTED); return R_CONNECTED;
+    case SOUND_PAIR_OPEN: *n = N(R_PAIR_OPEN); return R_PAIR_OPEN;
+    case SOUND_POWER_ON: *n = N(R_POWER_ON); return R_POWER_ON;
+    case SOUND_POWER_OFF: *n = N(R_POWER_OFF); return R_POWER_OFF;
+    case SOUND_REFUSED: *n = N(R_REFUSED); return R_REFUSED;
+    case SOUND_FORGET: *n = N(R_FORGET); return R_FORGET;
     case SOUND_TEST_TYPES: *n = N(R_TEST_TYPES); return R_TEST_TYPES;
     default: *n = 0; return NULL;
     }
@@ -149,6 +168,7 @@ bool alerts_sound_is_critical(sound_t s) { return s == SOUND_CRITICAL || s == SO
 
 int buzzer_gpio_ok(int gpio)
 {
-    /* D0-D2 only: GPIO43 / 44 are the WE2 link (UART), 5 / 6 I2C, 4 the WE2 reset, 7 / 8 / 9 SPI */
-    return gpio >= 1 && gpio <= 3;
+    /* D0 only: D1 (GPIO2) is the button, D2 (GPIO3) the status LED; GPIO43 / 44 are the WE2 link (UART), 5 / 6 I2C, 4 the
+     * WE2 reset, 7 / 8 / 9 SPI */
+    return gpio == 1;
 }

@@ -533,11 +533,11 @@ def lbw_drive(d, sl, sid, speed_kmh=62.0, speed_from_s=20.0):
 def synth_drive():
     """A synthetic 15 fps drive that reaches every alert path: calibration, a 5 s glance (LONG_GLANCE warning), 4.2 s of
     closed eyes (MICROSLEEP, SLEEP: critical, escalating), 9 s out of view at speed (FACE_LOST and the phone's no-face
-    sound), a button short press (NUISANCE_TAG) and a long press (recalibration). The phone's speed changes every second
+    sound), a console tag (NUISANCE_TAG) and a console recalibration. The phone's speed changes every second
     (58-64 km/h: the no-face rule wants changing readings)."""
     from tests.engine4_synth import Driver, Seg
     dr = Driver(fps=15.0, seed=3)
     dr.segs = [Seg(45), Seg(5, yaw=32), Seg(12), Seg(4.2, closed=True), Seg(12), Seg(9, face=False), Seg(25), Seg(60)]
     frames = [(fr.t, fr) for fr, _ in dr.frames()]
-    extra = [(1.5 + 70.0, "BTN short"), (1.5 + 125.0, "BTN long")]
+    extra = [(1.5 + 70.0, "CMD tag"), (1.5 + 125.0, "CMD calib")]
     return make_drive(frames, speed_fn=lambda t: 58.0 + (int(t) % 7), extra=extra, seed=11)

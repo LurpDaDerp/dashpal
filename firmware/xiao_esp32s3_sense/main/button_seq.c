@@ -1,4 +1,4 @@
-/* BOOT button press sequences (button_seq.h). */
+/* Button gestures (button_seq.h). */
 #include "button_seq.h"
 
 #include <string.h>
@@ -8,51 +8,59 @@ void button_seq_init(button_seq_t *b) { memset(b, 0, sizeof *b); }
 button_seq_event_t button_seq_update(button_seq_t *b, int pressed, uint32_t now_ms)
 {
     pressed = pressed != 0;
+    if (!b->ready) {                                 /* down since the start: wait for the release */
+        if (!pressed) {
+            b->ready = 1;
+            b->pressed = 0;
+        }
+        return BUTTON_SEQ_NONE;
+    }
     if (pressed && !b->pressed) {                   /* press */
         b->pressed = 1;
         if (!b->active) {
             b->active = 1;
             b->count = 0;
-            b->pair_sent = 0;
-            b->wipe_sent = 0;
-            b->first_ms = now_ms;
         }
         b->press_ms = now_ms;
-        b->long_sent = 0;
+        b->armed = b->wiped = 0;
         return BUTTON_SEQ_NONE;
     }
     if (pressed) {                                   /* held */
-        if (!b->long_sent && (uint32_t)(now_ms - b->press_ms) >= BUTTON_LONG_MS) {
-            b->long_sent = 1;
-            b->active = 0;                           /* a long hold ends the sequence */
-            return BUTTON_SEQ_LONG;
+        const uint32_t held = now_ms - b->press_ms;
+        if (!b->wiped && held >= BUTTON_WIPE_HOLD_MS) {
+            b->wiped = 1;
+            b->armed = 0;                            /* its release no longer turns off */
+            return BUTTON_SEQ_WIPE;
+        }
+        if (!b->armed && !b->wiped && held >= BUTTON_OFF_HOLD_MS) {
+            b->armed = 1;
+            b->active = 0;                           /* a hold ends the tap sequence */
+            return BUTTON_SEQ_OFF_ARMED;
         }
         return BUTTON_SEQ_NONE;
     }
     if (b->pressed) {                                /* release */
         b->pressed = 0;
         b->release_ms = now_ms;
-        if (b->long_sent || !b->active) return BUTTON_SEQ_NONE;
-        if ((uint32_t)(now_ms - b->press_ms) >= BUTTON_SHORT_MAX_MS) {
-            b->active = 0;                           /* a 1-3 s press: ignored, and it ends the sequence */
+        if (b->armed) {
+            b->armed = 0;
+            return BUTTON_SEQ_OFF;
+        }
+        if (b->wiped) {
+            b->wiped = 0;
+            return BUTTON_SEQ_NONE;
+        }
+        if (!b->active) return BUTTON_SEQ_NONE;
+        if ((uint32_t)(now_ms - b->press_ms) > BUTTON_TAP_MAX_MS) {
+            b->active = 0;                           /* not a tap: it ends the sequence, and counts for nothing */
             return BUTTON_SEQ_NONE;
         }
         b->count++;
-        if (b->count >= BUTTON_SEQ_WIPE_PRESSES && !b->wipe_sent &&
-            (uint32_t)(b->press_ms - b->first_ms) <= BUTTON_SEQ_WIPE_WINDOW_MS) {
-            b->wipe_sent = 1;
-            return BUTTON_SEQ_WIPE;
-        }
-        if (b->count >= BUTTON_SEQ_PAIR_PRESSES && !b->pair_sent &&
-            (uint32_t)(b->press_ms - b->first_ms) <= BUTTON_SEQ_PAIR_WINDOW_MS) {
-            b->pair_sent = 1;
-            return BUTTON_SEQ_PAIR;
-        }
         return BUTTON_SEQ_NONE;
     }
     if (b->active && (uint32_t)(now_ms - b->release_ms) >= BUTTON_SEQ_GAP_MS) {   /* released, quiet: the end */
         b->active = 0;
-        if (b->count == 1) return BUTTON_SEQ_SHORT;
+        if (b->count >= 2) return BUTTON_SEQ_DOUBLE;
     }
     return BUTTON_SEQ_NONE;
 }

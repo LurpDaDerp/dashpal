@@ -67,6 +67,10 @@ void ble_gatt_set_muted(bool muted);
 /* speed (km/h) and local time (minutes of the day): NaN when unknown or not prepared; phone_live 1 while a phone is
  * live (ble_link_phone_live), else 0 (also when not prepared) */
 void ble_gatt_context(double *speed_kmh, double *local_min, double *phone_live);
+/* 1 while a connected phone reports the car moving (5 km/h or more; ble_link_moving): the button may not turn it off */
+int ble_gatt_moving(void);
+/* true while Bluetooth runs (the button's pairing gestures need it) */
+bool ble_gatt_running(void);
 /* epoch ms of an uptime, once a phone has sent the time: 1, else 0 */
 int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms);
 

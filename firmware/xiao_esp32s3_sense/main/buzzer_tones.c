@@ -119,6 +119,13 @@ static const tone_note_t N_IDENTIFY[] = {T(2093, 60), R(40), T(2637, 60), R(40),
 static const tone_note_t N_IDENTIFY_LAST[] = {T(2093, 60), R(40), T(2637, 60), R(40), T(3136, 60), R(40), T(3951, 60)};
 static const tone_note_t N_PAIRED[] = {T(2349, 150), R(80), T(2960, 150), R(80), T(3520, 300)};
 static const tone_note_t N_VIEW[] = {T(2637, 80), R(120), T(3136, 80)};
+static const tone_note_t N_CONNECTED[] = {T(2637, 70), R(50), T(3520, 120)};
+/* --- the button --- */
+static const tone_note_t N_PAIR_OPEN[] = {T(2637, 80), R(60), T(3136, 80), R(60), T(2637, 80), R(60), T(3136, 80)};
+static const tone_note_t N_POWER_ON[] = {T(2093, 100), R(30), T(2637, 100), R(30), T(3136, 200)};
+static const tone_note_t N_POWER_OFF[] = {T(3136, 120), R(40), T(2637, 120), R(40), T(2093, 300)};
+static const tone_note_t N_REFUSED[] = {T(2245, 60), R(40), T(2122, 60), R(40), T(2000, 60)};
+static const tone_note_t N_FORGET[] = {T(3520, 60), R(40), T(3520, 60), R(40), T(3520, 60), R(200), G(3000, 2000, 500)};
 
 static const tone_note_t N_REST500[] = {R(500)};
 static const tone_note_t N_REST600[] = {R(600)};
@@ -158,6 +165,12 @@ static const pass_t L_READY[] = {PASS1(N_READY)};
 static const pass_t L_IDENTIFY[] = {{(const phrase_t[]){PH(N_IDENTIFY, 3), PH(N_IDENTIFY_LAST, 1)}, 2}};
 static const pass_t L_PAIRED[] = {PASS1(N_PAIRED)};
 static const pass_t L_VIEW[] = {PASS1(N_VIEW)};
+static const pass_t L_CONNECTED[] = {PASS1(N_CONNECTED)};
+static const pass_t L_PAIR_OPEN[] = {PASS1(N_PAIR_OPEN)};
+static const pass_t L_POWER_ON[] = {PASS1(N_POWER_ON)};
+static const pass_t L_POWER_OFF[] = {PASS1(N_POWER_OFF)};
+static const pass_t L_REFUSED[] = {PASS1(N_REFUSED)};
+static const pass_t L_FORGET[] = {PASS1(N_FORGET)};
 static const pass_t L_TEST_TYPES[] = {{P_TEST_TYPES, N(P_TEST_TYPES)}};
 
 #define ONE(levels) {(levels), 1, 0}
@@ -185,6 +198,12 @@ static const tone_sound_t SOUNDS[SOUND_COUNT] = {
     [SOUND_IDENTIFY] = ONE(L_IDENTIFY),
     [SOUND_PAIRED] = ONE(L_PAIRED),
     [SOUND_VIEW] = ONE(L_VIEW),
+    [SOUND_CONNECTED] = ONE(L_CONNECTED),
+    [SOUND_PAIR_OPEN] = ONE(L_PAIR_OPEN),
+    [SOUND_POWER_ON] = ONE(L_POWER_ON),
+    [SOUND_POWER_OFF] = ONE(L_POWER_OFF),
+    [SOUND_REFUSED] = ONE(L_REFUSED),
+    [SOUND_FORGET] = ONE(L_FORGET),
 };
 
 static const tone_sound_t *sound_of(int s)

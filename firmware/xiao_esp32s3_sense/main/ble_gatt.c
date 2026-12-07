@@ -33,6 +33,7 @@
 #include "esp_mac.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "led_pattern.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/queue.h"
@@ -92,6 +93,10 @@ static int s_view_ended;            /* an aiming stream that was on stopped (ble
 static uint8_t *s_view_img;         /* its image buffer (PSRAM; the view core zeroes it at every stop) */
 static uint32_t s_view_notify_fail;
 static volatile int64_t s_identify_until_us, s_paired_until_us, s_fast_adv_until_us, s_job_done_us;
+/* the connected moment (CONNECTED_QUIET_US): when a phone was last seen authenticated (the ble_link task's turns), when the
+ * paired chime last played */
+#define CONNECTED_QUIET_US 30000000LL
+static volatile int64_t s_any_up_us, s_paired_sound_us;
 static volatile int s_bond_count;   /* phones paired and stored (ble_auth_count) */
 static uint16_t s_adv_itvl, s_adv_uuid;
 static uint32_t s_notify_fail, s_queue_drops;
@@ -190,7 +195,8 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
     case BLE_DO_PLAY_ONCE: alerts_play_once((sound_t)arg); break;
     case BLE_DO_PAIRED_CHIME:
         alerts_play_system(SOUND_PAIRED);
-        s_paired_until_us = esp_timer_get_time() + 1500000;
+        s_paired_until_us = esp_timer_get_time() + LED_PAIRED_MS * 1000LL;   /* the four bright blinks */
+        s_paired_sound_us = esp_timer_get_time();
         kick();
         break;
     case BLE_DO_IDENTIFY: identify(); break;
@@ -293,6 +299,18 @@ static void on_auth(void *user, int what, uint16_t conn, const uint8_t *id)
     if (what == BLE_AUTH_EV_UP) {   /* the first session: interval 15-30 ms */
         gconn_t *c = conn_slot(conn, false);
         if (c) c->params_want = true;
+        /* the connected moment: the connected sound and the four bright blinks, when no phone had been connected for 30 s
+         * (a phone moving in and out of range, or a second phone joining, stays quiet) and the paired chime did not just
+         * play for this very phone */
+        const int64_t now = esp_timer_get_time();
+        const bool quiet = !s_any_up_us || now - s_any_up_us > CONNECTED_QUIET_US;
+        const bool just_paired = s_paired_sound_us && now - s_paired_sound_us < 5000000LL;
+        if (quiet && !just_paired) {
+            alerts_play_system(SOUND_CONNECTED);
+            s_paired_until_us = now + LED_PAIRED_MS * 1000LL;
+            ESP_LOGI(TAG, "conn %u: a paired phone connected (the connected sound and blinks)", conn);
+        }
+        s_any_up_us = now;
     }
     if (what == BLE_AUTH_EV_PAIRED) ESP_LOGI(TAG, "conn %u: a phone paired, held until its setup finishes", conn);
     if (what == BLE_AUTH_EV_COMMITTED) {
@@ -936,8 +954,8 @@ static void maintain(void)
     }
 }
 
-/* LED: the aiming picture's dash-dot while it goes to the phone (first: no other pattern hides it), identify (3 s) / a new
- * pairing (1.5 s) flicker, the pairing window's flash while it is open (a setup hold keeps it) */
+/* LED: the aiming picture's dash-dot while it goes to the phone (first: no other pattern hides it), identify's flicker (3 s),
+ * a new pairing's or a connection's four bright blinks, the pairing window's fade while it is open (a setup hold keeps it) */
 static void led_update(void)
 {
     static led_mode_t shown = LED_MODE_COUNT;
@@ -946,7 +964,7 @@ static void led_update(void)
     int64_t until = 0;
     if (s_view_on) { want = LED_AIMING; until = now + 300000; }   /* renewed every tick */
     else if (now < s_identify_until_us) { want = LED_IDENTIFY; until = s_identify_until_us; }
-    else if (now < s_paired_until_us) { want = LED_IDENTIFY; until = s_paired_until_us; }
+    else if (now < s_paired_until_us) { want = LED_PAIRED; until = s_paired_until_us; }
     else if (s_window_open) { want = LED_PAIRING; until = now + 300000; }   /* renewed every tick: lapses if this task stalls */
     if (want != LED_MODE_COUNT || shown != LED_MODE_COUNT) alerts_set_led_override(want, until);
     shown = want;
@@ -969,6 +987,11 @@ static void link_round(TickType_t wait)
     lock();
     ble_link_tick(s_L, now_ms());
     idle_drop(now_ms());
+    for (size_t i = 0; i < sizeof s_conns / sizeof s_conns[0]; ++i)   /* a phone still connected: no connected sound yet */
+        if (s_conns[i].used && ble_link_authorized(s_L, s_conns[i].conn)) {
+            s_any_up_us = esp_timer_get_time();
+            break;
+        }
     unlock();
     drain_tx();
     drain_view();   /* TX frames first, always */
@@ -1173,6 +1196,17 @@ void ble_gatt_context(double *speed_kmh, double *local_min, double *phone_live)
     *phone_live = ble_link_phone_live(s_L, now) ? 1.0 : 0.0;
     unlock();
 }
+
+int ble_gatt_moving(void)
+{
+    if (!s_L || s_state != ST_RUNNING) return 0;
+    lock();
+    const int moving = ble_link_moving(s_L, now_ms());
+    unlock();
+    return moving;
+}
+
+bool ble_gatt_running(void) { return s_state == ST_RUNNING; }
 
 int ble_gatt_epoch_ms(uint32_t uptime_ms, int64_t *epoch_ms)
 {

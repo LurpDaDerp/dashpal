@@ -4,6 +4,8 @@
 #define XIAO_SIM_H
 #include <stddef.h>
 #include <stdint.h>
+
+#include "alerts.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -14,7 +16,7 @@ int64_t xsim_engine_deadline(void);
 void xsim_link_rx(const uint8_t *data, size_t n);
 void xsim_link_tick(void);
 void xsim_link_query(void);
-void xsim_button(int long_press);
+void xsim_button(button_event_t e);   /* alerts.h: what button_seq would report */
 void app_main(void);              /* main.cpp */
 #ifdef __cplusplus
 }
