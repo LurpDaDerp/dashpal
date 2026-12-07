@@ -1,0 +1,731 @@
+{
+ "source": "RT-GENE, Zenodo 2529036, CC BY-NC-SA 4.0 (non-commercial; evaluation only)",
+ "stride": 4,
+ "sessions": {
+  "s005": {
+   "original": {
+    "rows": 377,
+    "face": 1.0,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     1.64,
+     2.07,
+     2.09
+    ],
+    "native_iod_p5_p50_p95": [
+     45.4,
+     46.0,
+     57.8
+    ],
+    "capped": 0.0,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 377,
+      "slope": -0.297,
+      "r": -0.78,
+      "sd_x": 17.93
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 377,
+      "slope": 0.923,
+      "r": 0.834,
+      "sd_x": 8.98
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 377,
+      "slope": 0.803,
+      "r": 0.662,
+      "sd_x": 7.23
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 377,
+      "slope": 0.571,
+      "r": 0.714,
+      "sd_x": 8.78
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 377,
+      "slope": 0.314,
+      "r": 0.79,
+      "sd_x": 22.1
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 377,
+      "slope": 0.395,
+      "r": 0.887,
+      "sd_x": 15.77
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -13.1,
+      10.1
+     ],
+     "b": [
+      -14.4,
+      12.5
+     ]
+    }
+   },
+   "inpainted": {
+    "rows": 449,
+    "face": 1.0,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     1.64,
+     2.07,
+     2.1
+    ],
+    "native_iod_p5_p50_p95": [
+     45.3,
+     45.9,
+     57.8
+    ],
+    "capped": 0.0,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 449,
+      "slope": -0.387,
+      "r": -0.819,
+      "sd_x": 18.56
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 449,
+      "slope": 0.606,
+      "r": 0.832,
+      "sd_x": 9.84
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 449,
+      "slope": 1.021,
+      "r": 0.702,
+      "sd_x": 7.52
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 449,
+      "slope": 0.429,
+      "r": 0.709,
+      "sd_x": 9.52
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 449,
+      "slope": 0.403,
+      "r": 0.856,
+      "sd_x": 23.26
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 449,
+      "slope": 0.285,
+      "r": 0.859,
+      "sd_x": 17.37
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -13.1,
+      10.0
+     ],
+     "b": [
+      -14.5,
+      13.8
+     ]
+    }
+   }
+  },
+  "s009": {
+   "original": {
+    "rows": 704,
+    "face": 0.888,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     0.8,
+     1.5,
+     1.58
+    ],
+    "native_iod_p5_p50_p95": [
+     60.2,
+     63.2,
+     119.5
+    ],
+    "capped": 0.115,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 625,
+      "slope": -0.507,
+      "r": -0.847,
+      "sd_x": 17.08
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 625,
+      "slope": 0.878,
+      "r": 0.724,
+      "sd_x": 8.89
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 625,
+      "slope": 0.841,
+      "r": 0.585,
+      "sd_x": 8.08
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 625,
+      "slope": 0.543,
+      "r": 0.525,
+      "sd_x": 7.01
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 625,
+      "slope": 0.473,
+      "r": 0.865,
+      "sd_x": 21.23
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 625,
+      "slope": 0.387,
+      "r": 0.733,
+      "sd_x": 13.73
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -20.9,
+      5.0
+     ],
+     "b": [
+      -6.6,
+      12.9
+     ]
+    }
+   },
+   "inpainted": {
+    "rows": 751,
+    "face": 0.979,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     0.8,
+     1.5,
+     1.58
+    ],
+    "native_iod_p5_p50_p95": [
+     60.2,
+     63.2,
+     119.4
+    ],
+    "capped": 0.112,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 735,
+      "slope": -1.002,
+      "r": -0.943,
+      "sd_x": 18.78
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 735,
+      "slope": 0.514,
+      "r": 0.743,
+      "sd_x": 10.37
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 735,
+      "slope": 1.127,
+      "r": 0.448,
+      "sd_x": 8.04
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 735,
+      "slope": 0.408,
+      "r": 0.483,
+      "sd_x": 6.89
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 735,
+      "slope": 0.815,
+      "r": 0.915,
+      "sd_x": 22.72
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 735,
+      "slope": 0.279,
+      "r": 0.706,
+      "sd_x": 14.71
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -20.8,
+      5.5
+     ],
+     "b": [
+      -7.1,
+      13.0
+     ]
+    }
+   }
+  },
+  "s012": {
+   "original": {
+    "rows": 289,
+    "face": 1.0,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     2.16,
+     2.2,
+     2.24
+    ],
+    "native_iod_p5_p50_p95": [
+     42.3,
+     43.2,
+     44.0
+    ],
+    "capped": 0.0,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 289,
+      "slope": -0.603,
+      "r": -0.96,
+      "sd_x": 19.83
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 289,
+      "slope": 0.942,
+      "r": 0.724,
+      "sd_x": 7.79
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 289,
+      "slope": 1.24,
+      "r": 0.74,
+      "sd_x": 10.84
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 289,
+      "slope": 0.418,
+      "r": 0.368,
+      "sd_x": 5.45
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 289,
+      "slope": 0.621,
+      "r": 0.915,
+      "sd_x": 26.75
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 289,
+      "slope": 0.466,
+      "r": 0.765,
+      "sd_x": 10.15
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -23.4,
+      14.6
+     ],
+     "b": [
+      -9.3,
+      8.5
+     ]
+    }
+   },
+   "inpainted": {
+    "rows": 305,
+    "face": 1.0,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     2.16,
+     2.2,
+     2.24
+    ],
+    "native_iod_p5_p50_p95": [
+     42.3,
+     43.2,
+     44.0
+    ],
+    "capped": 0.0,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 305,
+      "slope": -0.783,
+      "r": -0.987,
+      "sd_x": 20.28
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 305,
+      "slope": 0.496,
+      "r": 0.598,
+      "sd_x": 7.85
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 305,
+      "slope": 1.536,
+      "r": 0.739,
+      "sd_x": 10.83
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 305,
+      "slope": 0.581,
+      "r": 0.625,
+      "sd_x": 5.46
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 305,
+      "slope": 0.791,
+      "r": 0.957,
+      "sd_x": 27.25
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 305,
+      "slope": 0.408,
+      "r": 0.812,
+      "sd_x": 10.1
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -23.3,
+      14.7
+     ],
+     "b": [
+      -9.3,
+      8.4
+     ]
+    }
+   }
+  },
+  "s015": {
+   "original": {
+    "rows": 843,
+    "face": 0.987,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     1.57,
+     1.83,
+     1.93
+    ],
+    "native_iod_p5_p50_p95": [
+     49.1,
+     52.0,
+     60.6
+    ],
+    "capped": 0.0,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 832,
+      "slope": -0.238,
+      "r": -0.518,
+      "sd_x": 16.24
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 832,
+      "slope": 0.839,
+      "r": 0.776,
+      "sd_x": 12.25
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 832,
+      "slope": 0.625,
+      "r": 0.522,
+      "sd_x": 7.57
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 832,
+      "slope": 0.501,
+      "r": 0.501,
+      "sd_x": 7.0
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 832,
+      "slope": 0.255,
+      "r": 0.453,
+      "sd_x": 16.1
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 832,
+      "slope": 0.327,
+      "r": 0.768,
+      "sd_x": 16.42
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -15.5,
+      7.4
+     ],
+     "b": [
+      -8.7,
+      14.7
+     ]
+    }
+   },
+   "inpainted": {
+    "rows": 1082,
+    "face": 1.0,
+    "eye_ok": 1.0,
+    "dist_m_p5_p50_p95": [
+     1.57,
+     1.83,
+     1.93
+    ],
+    "native_iod_p5_p50_p95": [
+     49.1,
+     52.0,
+     60.6
+    ],
+    "capped": 0.0,
+    "convention": {
+     "head_a_vs_our_head_yaw": {
+      "n": 1082,
+      "slope": -0.389,
+      "r": -0.673,
+      "sd_x": 18.21
+     },
+     "head_b_vs_our_head_pitch": {
+      "n": 1082,
+      "slope": 0.756,
+      "r": 0.876,
+      "sd_x": 12.32
+     },
+     "gaze_a_vs_our_gaze_yaw": {
+      "n": 1082,
+      "slope": 0.812,
+      "r": 0.497,
+      "sd_x": 7.83
+     },
+     "gaze_b_vs_our_gaze_pitch": {
+      "n": 1082,
+      "slope": 0.457,
+      "r": 0.492,
+      "sd_x": 6.94
+     },
+     "gaze_a_plus_head_a_vs_our_gaze_yaw": {
+      "n": 1082,
+      "slope": 0.417,
+      "r": 0.622,
+      "sd_x": 19.07
+     },
+     "gaze_b_plus_head_b_vs_our_gaze_pitch": {
+      "n": 1082,
+      "slope": 0.326,
+      "r": 0.827,
+      "sd_x": 16.36
+     }
+    },
+    "their_gaze_p5_p95_deg": {
+     "a": [
+      -15.5,
+      8.4
+     ],
+     "b": [
+      -7.9,
+      14.7
+     ]
+    }
+   }
+  }
+ },
+ "errors": {
+  "signs": [
+   1,
+   1
+  ],
+  "relative": true,
+  "original": {
+   "by_distance": {
+    "0.0-0.8 m": {
+     "raw": 31.71,
+     "off": 15.21,
+     "yaw_only": 10.14,
+     "sessions": [
+      "s009"
+     ],
+     "rows": 77,
+     "iod_median": 112.3
+    },
+    "0.8-1.2 m": {
+     "raw": 29.71,
+     "off": 24.2,
+     "yaw_only": 14.91,
+     "sessions": [
+      "s009"
+     ],
+     "rows": 29,
+     "iod_median": 89.5
+    },
+    "1.2-1.6 m": {
+     "raw": 18.99,
+     "off": 17.84,
+     "yaw_only": 15.33,
+     "sessions": [
+      "s009",
+      "s015"
+     ],
+     "rows": 689,
+     "iod_median": 61.9
+    },
+    "1.6-2.0 m": {
+     "raw": 20.37,
+     "off": 18.04,
+     "yaw_only": 14.58,
+     "sessions": [
+      "s005",
+      "s015"
+     ],
+     "rows": 770,
+     "iod_median": 52.0
+    },
+    "2.0-2.4 m": {
+     "raw": 17.45,
+     "off": 11.98,
+     "yaw_only": 9.47,
+     "sessions": [
+      "s005",
+      "s012"
+     ],
+     "rows": 554,
+     "iod_median": 44.1
+    }
+   },
+   "per_session": {
+    "s005": {
+     "raw": 18.8,
+     "off": 15.76,
+     "yaw_only": 13.17,
+     "offset_deg": [
+      10.19,
+      7.38
+     ],
+     "n": 377
+    },
+    "s009": {
+     "raw": 22.64,
+     "off": 13.92,
+     "yaw_only": 10.46,
+     "offset_deg": [
+      19.29,
+      -2.4
+     ],
+     "n": 625
+    },
+    "s012": {
+     "raw": 16.4,
+     "off": 10.69,
+     "yaw_only": 8.58,
+     "offset_deg": [
+      12.06,
+      3.85
+     ],
+     "n": 289
+    },
+    "s015": {
+     "raw": 20.34,
+     "off": 16.03,
+     "yaw_only": 11.57,
+     "offset_deg": [
+      12.79,
+      7.49
+     ],
+     "n": 832
+    }
+   }
+  },
+  "inpainted": {
+   "by_distance": {
+    "0.0-0.8 m": {
+     "raw": 25.47,
+     "off": 10.02,
+     "yaw_only": 4.58,
+     "sessions": [
+      "s009"
+     ],
+     "rows": 78,
+     "iod_median": 111.3
+    },
+    "0.8-1.2 m": {
+     "raw": 30.42,
+     "off": 25.1,
+     "yaw_only": 10.8,
+     "sessions": [
+      "s009"
+     ],
+     "rows": 58,
+     "iod_median": 86.7
+    },
+    "1.2-1.6 m": {
+     "raw": 20.81,
+     "off": 17.07,
+     "yaw_only": 14.08,
+     "sessions": [
+      "s009",
+      "s015"
+     ],
+     "rows": 783,
+     "iod_median": 61.9
+    },
+    "1.6-2.0 m": {
+     "raw": 23.02,
+     "off": 17.78,
+     "yaw_only": 12.67,
+     "sessions": [
+      "s005",
+      "s015"
+     ],
+     "rows": 1014,
+     "iod_median": 51.8
+    },
+    "2.0-2.4 m": {
+     "raw": 17.67,
+     "off": 11.73,
+     "yaw_only": 8.22,
+     "sessions": [
+      "s005",
+      "s012"
+     ],
+     "rows": 632,
+     "iod_median": 45.3
+    }
+   },
+   "per_session": {
+    "s005": {
+     "raw": 20.57,
+     "off": 16.89,
+     "yaw_only": 12.3,
+     "offset_deg": [
+      7.93,
+      10.98
+     ],
+     "n": 449
+    },
+    "s009": {
+     "raw": 22.99,
+     "off": 11.79,
+     "yaw_only": 6.98,
+     "offset_deg": [
+      19.77,
+      -0.23
+     ],
+     "n": 735
+    },
+    "s012": {
+     "raw": 15.94,
+     "off": 8.04,
+     "yaw_only": 5.3,
+     "offset_deg": [
+      13.41,
+      5.95
+     ],
+     "n": 305
+    },
+    "s015": {
+     "raw": 21.86,
+     "off": 16.23,
+     "yaw_only": 11.83,
+     "offset_deg": [
+      14.24,
+      9.96
+     ],
+     "n": 1082
+    }
+   }
+  }
+ }
+}
