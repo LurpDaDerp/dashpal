@@ -18,6 +18,10 @@ Stages:
            subject), scored with the held-out E1 (and bins_gate alone, whose inputs are then wholly synthetic; V9 takes the
            row's real device head pose, the only real far input), against the same rows' measured device-path scores, per set,
            scale and arm -> tools/models/gaze/results/a4/r2_predict.json
+           --variant r2b: population mean offset for the row's (scale bin, 10-deg gaze cell, arm) over the other subjects
+           plus one donor's remainder (offset minus that donor subject's mean in the scale bin and arm) -> r2b_predict.json;
+           diagnostics --variant own (the row's own offset: closure of the rebuild) and self (another row of the same
+           subject and scale bin, nearest in gaze) -> r2b_diag_<variant>.json
   synth    training rows: rt3_synth's clean synthetic faces (build_models/gaze/rt3/synth_single.npz: real non-sealed source
            faces, eye-in-head drawn flat over +/-40 / +/-32 deg, rendered landmarks) with IOD 32..120, each given one donor per
            arm; weights flatten the face size (8 px bins) and the eye-in-head yaw and pitch (8 deg bins) -> r2/synth.npz
@@ -25,7 +29,7 @@ Stages:
            synthetic rows at share (flattened weights). A synthetic row enters a fold only if both its source face and its
            donor are on the fold's training side. V9 stays aug's (a4_r1 SYN lines) -> build_models/gaze/a4/r1/bins_syn<share>/
 
-    .venv/bin/python -B -m tools.gaze_eval.a4_r2 bank|predict|synth|bins [--share 25|50] [--measure]
+    .venv/bin/python -B -m tools.gaze_eval.a4_r2 bank|predict|synth|bins [--variant r2|r2b|own|self] [--share 25|50] [--measure]
 """
 from __future__ import annotations
 
@@ -116,8 +120,9 @@ def load_bank(arm):
         return {k: z[k] for k in z.files}
 
 
-def pick_donors(Bk, liod, ey, ep, own_subj, rng):
-    """One donor index per recipient: among the DONOR_K nearest bank donors (same arm) in the scaled key space, another subject."""
+def pick_donors(Bk, liod, ey, ep, own_subj, rng, same=None):
+    """One donor index per recipient: among the DONOR_K nearest bank donors (same arm) in the scaled key space, another subject.
+    same = the recipients' own bank indices: the donor is then another row of the SAME subject and scale bin (diagnostic)."""
     from scipy.spatial import cKDTree
     di = np.flatnonzero(Bk["ok"])
     key = np.stack([Bk["liod"][di], Bk["ey"][di], Bk["ep"][di]], 1) / KEYSCALE
@@ -127,7 +132,12 @@ def pick_donors(Bk, liod, ey, ep, own_subj, rng):
     dsub = np.char.add(np.char.add(Bk["set"][di].astype(str), ":"), Bk["subject"][di].astype(str))
     order = rng.random((len(q), DONOR_K)).argsort(1)
     cand = np.take_along_axis(nb, order, 1)
-    good = dsub[cand] != np.asarray(own_subj)[:, None]
+    if same is None:
+        good = dsub[cand] != np.asarray(own_subj)[:, None]
+    else:
+        sm = np.asarray(same)
+        good = (dsub[cand] == np.asarray(own_subj)[:, None]) & (di[cand] != sm[:, None]) & \
+            (Bk["mode"][di[cand]] == Bk["mode"][sm][:, None])
     first = good.argmax(1)
     out = di[cand[np.arange(len(q)), first]]
     out[~good.any(1)] = -1
@@ -144,12 +154,82 @@ def synth_points(clean, De, Dr):
     return lm_e.astype(np.float32), lm_r.astype(np.float32)
 
 
+# ------------------------------------------------------------------------------------------------ R2b: offsets without the donor's face
+MODE_LIOD = np.log(np.array(R1.MODES, np.float64))   # nominal scale of each re-render mode (120, 90, 60, 45, 32)
+MINC = 30                                             # rows a gaze cell needs, else the scale bin's mean is used
+
+
+def gaze_cell(ey, ep):
+    """10-deg eye-in-head cells: yaw 8 bins over -40..40, pitch 7 bins over -35..35 (clipped)."""
+    a = np.clip(((np.nan_to_num(ey) + 40.0) / 10.0).astype(int), 0, 7)
+    b = np.clip(((np.nan_to_num(ep) + 35.0) / 10.0).astype(int), 0, 6)
+    return a * 7 + b
+
+
+NCELL = 56
+
+
+def decompose(Bk):
+    """(i) each donor subject's mean offset in its scale bin (mode) and arm; returns the remainder (ii) for every bank row
+    (NaN where the row is not a donor) and the row's (subject, mode) group id."""
+    ok = Bk["ok"]
+    sub = np.char.add(np.char.add(Bk["set"].astype(str), ":"), Bk["subject"].astype(str))
+    key = np.char.add(np.char.add(sub, "#"), Bk["mode"].astype(str))
+    _, g = np.unique(key, return_inverse=True)
+    D = np.concatenate([Bk["De"].reshape(len(ok), -1), Bk["Dr"].reshape(len(ok), -1)], 1).astype(np.float64)
+    ng = g.max() + 1
+    S = np.zeros((ng, D.shape[1]))
+    n = np.bincount(g[ok], minlength=ng).astype(np.float64)
+    np.add.at(S, g[ok], D[ok])
+    M = S / np.maximum(n, 1)[:, None]
+    Rm = D - M[g]
+    Rm[~ok] = np.nan
+    return Rm.astype(np.float32), sub
+
+
+def pop_table(Bk, rows):
+    """Population mean offset per (mode, gaze cell) over the bank rows `rows` (bool), the mode mean where a cell has fewer
+    than MINC rows: (5, NCELL, 956) float64."""
+    D = np.concatenate([Bk["De"].reshape(len(rows), -1), Bk["Dr"].reshape(len(rows), -1)], 1)
+    c = gaze_cell(Bk["ey"], Bk["ep"])
+    T = np.zeros((len(R1.MODES), NCELL, D.shape[1]))
+    for i, md in enumerate(R1.MODES):
+        m = rows & (Bk["mode"] == md)
+        mm = D[m].astype(np.float64).mean(0)
+        S = np.zeros((NCELL, D.shape[1]))
+        np.add.at(S, c[m], D[m].astype(np.float64))
+        n = np.bincount(c[m], minlength=NCELL)
+        T[i] = np.where((n >= MINC)[:, None], S / np.maximum(n, 1)[:, None], mm[None])
+    return T
+
+
+def table_at(T, liod, ey, ep):
+    """T interpolated linearly in log IOD between the modes' nominal scales (clipped at both ends), at each row's cell."""
+    order = np.argsort(MODE_LIOD)
+    x = MODE_LIOD[order]
+    Ts = T[order]
+    li = np.clip(liod, x[0], x[-1])
+    k = np.clip(np.searchsorted(x, li) - 1, 0, len(x) - 2)
+    f = (li - x[k]) / (x[k + 1] - x[k])
+    c = gaze_cell(ey, ep)
+    return (1 - f)[:, None] * Ts[k, c] + f[:, None] * Ts[k + 1, c]
+
+
+def r2b_offsets(T, Rm, liod, ey, ep, don):
+    """Population mean for the row's (scale, gaze cell) plus the donor's remainder -> (De, Dr) (n, 478, 2)."""
+    O = table_at(T, liod, ey, ep) + Rm[don].astype(np.float64)
+    return O[:, :956].reshape(-1, 478, 2), O[:, 956:].reshape(-1, 478, 2)
+
+
 # ------------------------------------------------------------------------------------------------ prediction test
-def predict(procs=8, log=print):
+def predict(procs=8, variant="r2", log=print):
+    """variant r2: the donor's whole offset; r2b: the population mean offset for the row's (scale bin, gaze cell, arm) over
+    the other subjects (the recipient's own rows left out) plus one donor's remainder (offset minus its subject's mean in
+    that scale bin and arm)."""
     from tools.gaze_eval import g5_devpath as GD
     nets, Wz = AC._load_nets()
     rng = np.random.default_rng(SEED)
-    res = dict(doc=__doc__.split("Stages:")[0], arms={})
+    res = dict(doc=__doc__.split("Stages:")[0], variant=variant, minc=MINC, cells="10 deg eye-in-head, yaw 8 x pitch 7", arms={})
     for arm in R1.ARMS2:
         Bk = load_bank(arm)
         real = R1.load_inp(arm)
@@ -158,9 +238,26 @@ def predict(procs=8, log=print):
         sub = np.char.add(np.char.add(Bk["set"].astype(str), ":"), Bk["subject"].astype(str))
         rec = np.flatnonzero(np.isfinite(Bk["b"]).all((1, 2)) & np.isfinite(Bk["ey"]) & np.isfinite(Bk["liod"]))
         t0 = time.time()
-        don = pick_donors(Bk, Bk["liod"][rec], Bk["ey"][rec], Bk["ep"][rec], sub[rec], rng)
-        rec, don = rec[don >= 0], don[don >= 0]
-        lm_e, lm_r = synth_points(Bk["b"][rec], Bk["De"][don], Bk["Dr"][don])
+        if variant == "own":       # the row's own offset: closure of the rebuild (must reproduce the measured error)
+            rec = rec[Bk["ok"][rec]]
+            don = rec.copy()
+        else:
+            don = pick_donors(Bk, Bk["liod"][rec], Bk["ey"][rec], Bk["ep"][rec], sub[rec], rng,
+                              same=rec if variant == "self" else None)
+            rec, don = rec[don >= 0], don[don >= 0]
+        if variant in ("r2", "own", "self"):
+            lm_e, lm_r = synth_points(Bk["b"][rec], Bk["De"][don], Bk["Dr"][don])
+        else:
+            Rm, _ = decompose(Bk)
+            De = np.zeros((len(rec), 478, 2))
+            Dr = np.zeros((len(rec), 478, 2))
+            for u in np.unique(sub[rec]):        # population table without the recipient subject
+                T = pop_table(Bk, Bk["ok"] & (sub != u))
+                j = np.flatnonzero(sub[rec] == u)
+                r = rec[j]
+                De[j], Dr[j] = r2b_offsets(T, Rm, np.log(Bk["mode"][r].astype(np.float64)), Bk["ey"][r], Bk["ep"][r], don[j])
+            del Rm
+            lm_e, lm_r = synth_points(Bk["b"][rec], De, Dr)
         X, V, Hr, rayb, okb, _ = GD.r192_features(lm_e, lm_r, Bk["lens"][rec], procs)
         Fv, _, Hv, ray9, okv = GD.v9_inputs(lm_e, rayb, Bk["head_R"][rec], np.full(len(rec), 3))
         syn = {}
@@ -203,11 +300,12 @@ def predict(procs=8, log=print):
                         ea, eb = R1.subj_means(e, sub, ma & np.isin(key, k2)), R1.subj_means(e, sub, mb & np.isin(key, k2))
                         out[nm] = R1.boot([eb[u] - ea[u] for u in ea if u in eb], rng)
                     A[s][ln]["pairs"][f"{a_}->{b_}"] = dict(out, rows=int(len(k2)))
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    tmp = OUT.with_name(OUT.name + ".tmp")
+    out = OUT if variant == "r2" else OUT.with_name(f"{variant}_predict.json" if variant == "r2b" else f"r2b_diag_{variant}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
     tmp.write_text(json.dumps(AC._clean(res), indent=1))
-    os.replace(tmp, OUT)
-    log(f"wrote {OUT}", flush=True)
+    os.replace(tmp, out)
+    log(f"wrote {out}", flush=True)
 
 
 # ------------------------------------------------------------------------------------------------ training rows
@@ -354,6 +452,7 @@ def bins(share, measure=False, log=print):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("stage", choices=("bank", "predict", "synth", "bins"))
+    ap.add_argument("--variant", choices=("r2", "r2b", "own", "self"), default="r2")
     ap.add_argument("--share", type=int, choices=(25, 50), default=25)
     ap.add_argument("--measure", action="store_true")
     ap.add_argument("--procs", type=int, default=8)
@@ -361,7 +460,7 @@ def main(argv=None):
     if a.stage == "bank":
         bank()
     elif a.stage == "predict":
-        predict(a.procs)
+        predict(a.procs, a.variant)
     elif a.stage == "synth":
         synth(a.procs, a.measure)
     else:
