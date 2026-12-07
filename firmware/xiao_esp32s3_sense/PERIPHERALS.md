@@ -4,12 +4,13 @@ In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models
 
 | Resource | Use |
 |---|---|
-| UART1 (D6 / D7) and D3 | The link to the Grove Vision AI V2 (dp_link v1, 921600 baud) and its reset line |
+| UART1 (D6 / D7) and D3 | The link to the Grove Vision AI V2 (dp_link v1, 921600 baud) and its reset line (held low while the dashcam is off) |
 | ESP32-S3 + 8 MB PSRAM | The driver-monitoring engine (its state in PSRAM) and the Bluetooth link |
 | 8 MB flash | Firmware, settings and trip logs (no models partition in 4.0) |
-| **Passive buzzer, D0 / GPIO1** | Audible alerts: one sound per kind of alert (or per tier), each with its own rhythm, pitch and contour, plus boot / detection-ready / button / Bluetooth (identify, paired, camera view) sounds. A KY-012 active buzzer instead: `device.buzzer_type active`, the same rhythms at its one fixed tone |
-| GPIO21 user LED, active low | Status patterns; solid while an alert sounds |
-| GPIO0 BOOT button | Short press tags an alert; 5 presses within 3 s open the Bluetooth pairing window; 10 presses within 6 s forget every phone and open it; 3-s press recalibrates; wake after explicit sleep |
+| **Passive buzzer, D0 / GPIO1** | Audible alerts: one sound per kind of alert (or per tier), each with its own rhythm, pitch and contour, plus boot / detection-ready / button / power / Bluetooth (identify, paired, connected, camera view) sounds. A KY-012 active buzzer instead: `device.buzzer_type active`, the same rhythms at its one fixed tone |
+| **Status LED, D2 / GPIO3** | An LED and its series resistor (about 330 Ω-1 kΩ) to GND, dimmed by PWM (LEDC low-speed timer 2 / channel 2, 5 kHz, 10-bit): slow medium blink while starting, solid dim while monitoring, bright fast blink during an alert, a dim-bright fade while pairing is open, four bright blinks when a phone pairs or connects (PROD_SPEC section 7). The vision board's PB8 shares the net |
+| GPIO21 user LED, active low | Mirrors the status LED on / off |
+| **Button, D1 / GPIO2** (and the GPIO0 BOOT button, the same) | A push button to GND (internal pull-up): double press opens the Bluetooth pairing window; hold 3 s and let go turns off (refused while a phone reports the car moving); hold 10 s forgets every phone and opens the window; any press while off turns it on (deep-sleep ext1 wake). A single press does nothing. The vision board's PB11 shares the net and stays an input |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
 | Chip temperature sensor | Thermal protection only, not behavior inference |
 
@@ -93,7 +94,7 @@ GND ───────────────────┴─────�
   a PNP transistor that sounds while its pin is LOW needs `device.buzzer_active_low true` (the PWM
   output is then inverted, and silence holds the pin HIGH).
 
-Avoid D2 (GPIO3, a strapping pin) for a transistor stage. For sleep, the PWM is stopped and the pin
+For sleep, the PWM is stopped and the pin
 is held at its "off" level.
 
 ### KY-012 active buzzer
@@ -122,10 +123,9 @@ ready and button (~21 s), or on an active buzzer looking away, drowsy, no face, 
 and detection ready (~13 s); with tier sounds tier 1, 2 and 3 (~5 s). The reply names the pin in
 use and `buzzer_drive`.
 
-**Soldered to another pin?** Any of D0–D5 or D7–D10 works; set its GPIO number and reboot:
-`python tools/dms_device.py set device.buzzer_gpio 2` (D0 = 1, D1 = 2, D2 = 3, D3 = 4, D4 = 5,
-D5 = 6, D7 = 44, D8 = 7, D9 = 8, D10 = 9). D6 (GPIO43) is refused: the chip's boot ROM prints on
-it at every reset, which would chirp the buzzer. `device.buzzer_gpio -1` disables the buzzer.
+**Buzzer pin:** D0 (GPIO1) only. D1 is the button, D2 the status LED, and every other header pin
+carries the link to the vision board, its reset line, I2C or SPI, so the firmware refuses them.
+`python tools/dms_device.py set device.buzzer_gpio -1` disables the buzzer.
 
 ## Sounds
 

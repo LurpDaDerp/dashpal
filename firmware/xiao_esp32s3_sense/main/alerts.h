@@ -1,6 +1,6 @@
 /* Driver-facing outputs: the buzzer (a passive one playing PWM tones, or an active one such as the
- * KY-012 playing on/off rhythms: alert tiers or one sound per kind of alert, + system sounds), the built-in
- * LED patterns and the BOOT button, all run by one 100 Hz task on core 0.  Every call here is
+ * KY-012 playing on/off rhythms: alert tiers or one sound per kind of alert, + system sounds), the status
+ * LED patterns (D2 and the built-in LED) and the buttons (D1 and BOOT), all run by one 100 Hz task on core 0.  Every call here is
  * non-blocking and safe from any task. */
 #ifndef ALERTS_H
 #define ALERTS_H
@@ -152,7 +152,7 @@ typedef enum {
     SND_TRIG_CALIB,              /* the engine's calibration-done beep (alerts.calib_done_beep) */
     SND_TRIG_BLE_FALLBACK,       /* a one-shot the Bluetooth link held for the phone, now on the buzzer (fallback) */
     SND_TRIG_BOOT,               /* monitoring started */
-    SND_TRIG_BUTTON,             /* the BOOT button press acknowledgement */
+    SND_TRIG_BUTTON,             /* the button's gestures (held, pairing open, refused, forget) */
     SND_TRIG_CONSOLE_BEEP,       /* console "beep" */
     SND_TRIG_CONSOLE_BLE_PAIR,   /* console "ble pair" */
     SND_TRIG_CONSOLE_BLE_UNPAIR, /* console "ble unpair" */

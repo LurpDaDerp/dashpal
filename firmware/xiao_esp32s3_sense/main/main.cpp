@@ -287,7 +287,7 @@ static void handle_buttons(double t)
             alerts_set_led_button(LED_MODE_COUNT, 0);
             off_refused = false;
             if (ble_gatt_running()) {
-                ESP_LOGW(TAG, "button: held 10 s -> every phone forgotten, pairing window open for 120 s");
+                ESP_LOGW(TAG, "button: held 10 s -> every phone forgotten, pairing window open (10 minutes: no phone is paired)");
                 ble_gatt_wipe_and_open();
                 alerts_play_system_t(SOUND_FORGET, SND_TRIG_BUTTON);
             } else {

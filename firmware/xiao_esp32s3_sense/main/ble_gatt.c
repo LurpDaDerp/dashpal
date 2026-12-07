@@ -845,7 +845,7 @@ static void service_pending(void)
         erase_ns(OLD_BOND_NVS_NS);
         ESP_LOGW(TAG, "every phone forgotten");
     }
-    if (p & P_OPEN) {   /* the source: 5 or 10 presses: button; "ble pair" / "ble unpair": console */
+    if (p & P_OPEN) {   /* the source: the double press or the 10-s hold: button; "ble pair" / "ble unpair": console */
         lock();
         ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS, s_open_src);
         unlock();

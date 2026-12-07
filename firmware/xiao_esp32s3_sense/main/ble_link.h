@@ -91,7 +91,7 @@ enum { BLE_TERM_AUTH = 0,       /* not authenticated in time, or no free link sl
        BLE_TERM_PROOF = 2,      /* a wrong SESSION_FIN or PAIR_FIN proof on a link not authenticated (condemned) */
        BLE_TERM_KEY = 3,        /* a PAIR_OPEN whose key was refused (condemned) */
        BLE_TERM_CLAIM = 4,      /* the setup claim ended by time with no pairing, or the setup hold was undone */
-       BLE_TERM_FORGET = 5,     /* the phone's pairing was deleted (COMMAND 4, "ble unpair", 10 presses) */
+       BLE_TERM_FORGET = 5,     /* the phone's pairing was deleted (COMMAND 4, "ble unpair", the 10-s button hold) */
        BLE_TERM_REPLACED = 6 }; /* the same phone authenticated on the other link */
 /* ble_link_note_auth kinds */
 enum { BLE_AUTH_NOTE_SESSION = 1, BLE_AUTH_NOTE_PAIRED = 2 };
@@ -101,8 +101,8 @@ enum { BLE_WSRC_NONE = 0, BLE_WSRC_BOOT = 1, BLE_WSRC_BUTTON = 2, BLE_WSRC_CONSO
 enum { BLE_UNDO_CANCEL = 1,     /* COMMAND 9 (or 4) from the hold's link */
        BLE_UNDO_EXPIRED = 2,    /* its phone away BLE_HOLD_GRACE_MS */
        BLE_UNDO_MAX = 3,        /* BLE_HOLD_MAX_MS from its pairing */
-       BLE_UNDO_WINDOW = 4,     /* the window opened or closed (5 presses, "ble pair", COMMAND 3 from another phone) */
-       BLE_UNDO_WIPE = 5 };     /* every phone forgotten (10 presses, "ble unpair") */
+       BLE_UNDO_WINDOW = 4,     /* the window opened or closed (a double press, "ble pair", COMMAND 3 from another phone) */
+       BLE_UNDO_WIPE = 5 };     /* every phone forgotten (the 10-s button hold, "ble unpair") */
 /* COMMAND ops */
 enum { BLE_OP_IDENTIFY = 1, BLE_OP_RECALIBRATE, BLE_OP_PAIR_WINDOW, BLE_OP_FORGET, BLE_OP_PAIR_CONFIRM, BLE_OP_TEST_SOUND, BLE_OP_HELLO,
        BLE_OP_SETUP_DONE, BLE_OP_SETUP_CANCEL, BLE_OP_AIM, BLE_OP_VIEW_ACK };

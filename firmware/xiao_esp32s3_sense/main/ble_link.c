@@ -1151,7 +1151,7 @@ void ble_link_undo(ble_link_t *L, uint32_t now, int cause)
 
 void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms, int src)
 {
-    ble_link_undo(L, now, BLE_UNDO_WINDOW);   /* opening ends a setup in progress (the owner's 5 presses break a stuck one) */
+    ble_link_undo(L, now, BLE_UNDO_WINDOW);   /* opening ends a setup in progress (the owner's double press breaks a stuck one) */
     const int was = window_timed_open(L, now);
     const uint32_t left = was ? L->window_len - (uint32_t)(now - L->window_start) : 0;
     L->claim = -1;                            /* ... and any setup claim */

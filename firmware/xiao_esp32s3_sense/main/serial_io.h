@@ -23,7 +23,7 @@ extern "C" {
 typedef enum {
     CMD_NONE = 0,
     CMD_RESET,      /* "reset": a new trip (everything cleared: a fresh calibration) */
-    CMD_CALIB,      /* "calib": recalibrate (= button long press, app COMMAND 2) */
+    CMD_CALIB,      /* "calib": recalibrate (= app COMMAND 2) */
     CMD_TAG,        /* "tag": the last alert was wrong (= button short press) */
     CMD_STATS,      /* "stats": memory, flash storage, buzzer, temperatures, Bluetooth */
     CMD_MUTE,       /* "mute" / "unmute": shadow mode (alerts computed and logged; buzzer silent) */

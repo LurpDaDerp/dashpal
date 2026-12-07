@@ -96,10 +96,10 @@ void ble_gatt_view_offer(const uint8_t *jpeg, size_t len);
 int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len);
 
 /* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
-void ble_gatt_open_window(void);     /* 5 presses: 120 s, source button (a setup in progress is undone) */
+void ble_gatt_open_window(void);     /* the button's double press: 120 s, source button (a setup in progress is undone) */
 void ble_gatt_console_pair(void);    /* "ble pair": 120 s, source console */
 void ble_gatt_unpair_all(void);      /* "ble unpair": every phone forgotten and disconnected, then the window (120 s, console) */
-void ble_gatt_wipe_and_open(void);   /* 10 presses: every phone forgotten and disconnected, then the window (120 s, button) */
+void ble_gatt_wipe_and_open(void);   /* the button's 10-s hold: every phone forgotten and disconnected, then the window (button) */
 
 /* The "ble" console status: one JSON object (no newline) into buf. */
 void ble_gatt_status_json(char *buf, size_t cap);

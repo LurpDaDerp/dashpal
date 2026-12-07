@@ -168,8 +168,8 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   - **Undo:** the provisional phone is forgotten and the hold ends when the hold's connection sends
     COMMAND 9 or COMMAND 4 (answered SETUP_RESULT(9, R_OK, phones) first), its phone has been away
     60 s, 10 minutes have passed since the pairing (a connected phone gets SETUP_RESULT(9,
-    R_EXPIRED, phones) first), the window is opened (5 presses, `ble pair`, COMMAND 3 from another
-    phone) or closed, or every phone is forgotten (10 presses, `ble unpair`); a reboot leaves nothing
+    R_EXPIRED, phones) first), the window is opened (the button's double press, `ble pair`, COMMAND 3 from
+    another phone) or closed, or every phone is forgotten (the button's 10-s hold, `ble unpair`); a reboot leaves nothing
     to undo. After a cancel or an expiry the window opens again until the later of its own end and
     120 s from then, with the hold's source, at most 3 times per opening of the window (after that it
     keeps its own end, closed if that has passed). The hold's connection, if connected, gets nothing
@@ -185,7 +185,9 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   it, whichever is latest. A failure never affects another connection.
 - A PAIR_OPEN on an authenticated connection is allowed; an accepted one drops that connection's
   session first.
-- Every pairing (a verified PAIR_FIN) plays `SOUND_PAIRED` and the LED pattern.
+- Every pairing (a verified PAIR_FIN) plays `SOUND_PAIRED` and four bright LED blinks. An authentication (a
+  connection up) when no phone had been authenticated for 30 s plays `SOUND_CONNECTED` and the same blinks, unless
+  `SOUND_PAIRED` played in the last 5 s.
 - After the first authentication the firmware asks for interval 15-30 ms, latency 0, supervision
   timeout 6 s. It logs what it actually got (`ble` console command).
 - Not covered: with no shared secret, pairing is unauthenticated Diffie-Hellman. Someone in range
@@ -198,7 +200,7 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   device that relays the real DashPal during setup can
   stand in the middle unseen (it can pair as a new phone, never take a stored phone's place:
   `prev_proof`, section 2.2); the chime, the LED, the phone count and the phones' new-phone notice
-  show a pairing, and 10 presses forget every phone. Whoever pairs can also make the engine take the
+  show a pairing, and the button's 10-s hold forgets every phone. Whoever pairs can also make the engine take the
   car as stopped while it drives, which holds its other warnings and its calibration's learning
   (`SLEEP` and `UNRESPONSIVE` still sound): a setup hold is a known stop unless a phone reports a
   speed (section 5), each hold lasts up to 10 minutes and a hold that runs out or is cancelled
@@ -206,14 +208,14 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
   all, after a power-on; and a phone whose setup committed can report a stop in its STATEs. Also
   not covered: physical access with a computer (reflashing, a flash dump), forward secrecy between
   sessions of one pairing, and denial of service (including ending a live connection by
-  over-the-air injection, or holding the setup hold; 5 presses undo a hold).
+  over-the-air injection, or holding the setup hold; the button's double press undoes a hold).
 
 ### Pairing window
 
 - No phones paired: open for the first 10 minutes after each boot (source boot). That window closes
   sooner once the engine has tracked a face for 5 minutes in total while no setup claim or hold is
   live (a driver is using the DashPal).
-- Otherwise it opens for 120 s on: 5 presses of the BOOT button (section 8; source button), 10 presses
+- Otherwise it opens for 120 s on: the button's double press (section 8; source button), its 10-s hold
   (after every phone is forgotten; button), the `ble pair` console command and `ble unpair` (after
   every phone is forgotten; console), COMMAND 3 from an authenticated phone ("Add another phone";
   command).
@@ -436,6 +438,10 @@ Type `0x09` is never used.
   31 CRITICAL_STAND_DOWN is tier 0 (log only, never audible, never scored): a critical alert stopped
   because the face had been gone `alerts.face_gone_stop_s` (30 s) with no known speed >= 10 km/h
   (the driver left the car); `value` = seconds gone, the condition start = when the face went.
+  The XIAO's own events follow the engine's, tier 0 (log only, never audible, never scored), sent to the phone only
+  (not in `events.jsonl`): 33 POWER_OFF, the dashcam turning off (`value` 1 = the button's 3-s hold, 2 = the `sleep`
+  command); 34 POWER_OFF_REFUSED, the button's turn-off refused because a connected phone reports the car moving
+  (`value` = that phone's speed in km/h). Both have `dur_ds` 0 and `detail` 0.
   The phone stores an unknown id as `UNKNOWN_<n>` and never scores it.
 - EVENT `tier_aud`: bits 0-1 = tier (0 log, 1 advisory, 2 warning, 3 critical), bit 7 = `audible`
   (the engine would sound it; independent of mute, shadow mode and routing).
@@ -647,7 +653,7 @@ a running stream, in this order:
 | 8 | no_state | the connection's own last STATE is 3 s old or older (the phone sends one every 900 ms during setup: the keepalive) |
 | 3 | drive | any authenticated connection's STATE younger than 3 s has `drive_active` |
 | 2 | moving | any such STATE has `speed_valid` with `speed_cms` 139 (5 km/h) or more |
-| 4 | budget | 10 minutes of aiming were used since boot, the last 5 or 10 presses of BOOT, or the last `ble pair` (a setup undone never gives time back) |
+| 4 | budget | 10 minutes of aiming were used since boot, the button's last double press or 10-s hold, or the last `ble pair` (a setup undone never gives time back) |
 | 5 | busy | another connection streams (4.0 has no USB viewer) |
 | 6 | camera | the camera is not delivering frames (in 4.0: no HELLO from the vision board yet, a stall, a camera error, a link version mismatch, or an overheat pause) |
 | 7 | memory | the image buffer or the encoder could not be set up |
@@ -848,11 +854,14 @@ requested. Inside it the alert may change sound, tier or level.
 
 ## 8. Dashcam controls
 
-- BOOT button: a press sequence starts at the first press. Presses at most 700 ms apart belong to the
-  sequence; it ends 700 ms after the last release. 1 press = tag the last alert (acted on when the
-  sequence ends). 5 or more presses within 3 s of the first press = open the pairing window (and undo a setup in progress). 10 or
-  more presses within 6 s of the first press = forget every phone, disconnect every phone, then open
-  the pairing window. 2-4 presses = nothing. Holding 3 s recalibrates (and ends the sequence).
+- Button (D1, or BOOT; `button_seq.c`): a double press (two or more presses, each released within 800 ms,
+  at most 500 ms apart; acted on 500 ms after the last release) = open the pairing window (and undo a setup
+  in progress). Holding 10 s = forget every phone, disconnect every phone, then open the pairing window.
+  Holding 3 s and letting go before 10 s = turn off (event 33), refused while any authenticated phone's
+  STATE younger than 3 s has `speed_valid` with `speed_cms` 139 (5 km/h) or more, at the 3-s mark or at
+  the release (event 34). A single press, or a press released between 800 ms and 3 s, does nothing. A
+  press down at boot counts for nothing until it is released. Any press while off wakes the dashcam (a
+  full reboot of both boards).
 - Console: `ble` (status JSON: phones paired, the window and its time left, the advertised service
   `adv`, the setup claim, the setup hold `hold` (`live`, `link`, `src`, `left_s`), each link's auth
   state, the aiming picture `view` (`on`, `link`, `unacked`, `left_s`, `used_s` and its counters: starts,
@@ -865,7 +874,8 @@ requested. Inside it the alert may change sound, tier or level.
   and a timed pairing answer through the worker: `{"ok":true,"x25519_ms":N,"pair_resp_ms":M}`),
   `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`). The console is the board's
   USB-C power port, so `ble pair` and `ble unpair` beep.
-- Status LED: while the aiming picture goes to a phone it blinks dash-dot (on 600 ms, off 150, on 100, off
+- Status LED (D2, PWM; PROD_SPEC section 7): pairing window open = a dim-bright fade every 2 s; a pairing or
+  a connection = four bright 80 ms blinks. While the aiming picture goes to a phone it blinks dash-dot (on 600 ms, off 150, on 100, off
   150, every second), before every other pattern, identify and pairing included. `stream on` and
   `stream preview` are refused while the aiming picture is on, and the picture is refused (busy) while
   either runs.

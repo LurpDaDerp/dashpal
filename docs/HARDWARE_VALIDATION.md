@@ -4,7 +4,7 @@ DashPal 4.0 note: the Bluetooth, pairing, phone and buzzer checks below still ap
 
 The board-and-phone measurements that the host tests cannot make: pairing and reconnects on iOS and
 Android, the pairing gate on real phones (the 10-s setup target, the Home card's detection, the setup
-claim and hold, cancel and undo, one phone per window, the phone count, the 10-press recovery gesture), the alert confirm latency, the no-face alert gated by the phone's speed, whether the four DashPal tones can be told apart by ear,
+claim and hold, cancel and undo, one phone per window, the phone count, the 10-s hold recovery gesture), the alert confirm latency, the no-face alert gated by the phone's speed, whether the four DashPal tones can be told apart by ear,
 Bluetooth's internal-RAM use against its guards, the frame rate with Bluetooth on and off, the chip
 temperature over a long run with Bluetooth on, and the current draw. Each section names the exact
 commands, what to write down and what passes. Fill in the result tables in this file, then carry the
@@ -103,7 +103,7 @@ tools/dms_device.py monitor > pair_<phone>.log` running, stopping it only to run
 
 The timed window runs from the Pair tap to the check mark ("Connected"), with Bluetooth allowed, the
 driver signed in and the pairing window open. Start each try with the board forgetting the phone
-(10 presses).
+(a 10-s button hold).
 
 | # | check | how | pass |
 |---|---|---|---|
@@ -142,10 +142,10 @@ Phone A is paired unless a row says otherwise; B and C are not. nRF Connect on C
 | | the window times out during a setup | `ble pair`; start B's setup at about 1:58 | B pairs; `window_open` stays 1 while `hold` is live and goes 0 when B's setup finishes |
 | H17 | cancel and undo | Stop setup on B at each step (before Pair, while connecting, on each later screen); once more with B switched off right after its pairing | within 2 s of each stop the board advertises `00f0` or `00f2` again (`setup undone (cancelled)`); with B off, within 65 s (`its phone away 60 s`); `phones` unchanged; a third phone can then pair |
 | | 10 minutes | set B up and leave it on the last screen | at 10 minutes B shows "Setup took too long. Try again."; the log shows `setup undone (10 minutes passed)`; `phones` unchanged |
-| | the boot window and a driver | a board with no phone paired: power on, sit in front of it as when driving for 5 minutes, do not set it up | `pairing window closed` after 5 minutes of a tracked face (not at 10 minutes); 5 presses open it again |
+| | the boot window and a driver | a board with no phone paired: power on, sit in front of it as when driving for 5 minutes, do not set it up | `pairing window closed` after 5 minutes of a tracked face (not at 10 minutes); a double press opens it again |
 | H10 | an impostor board set to the same name nearby | power both boards; A connects | A shows "Can't verify DashPal" for the impostor, never sends it STATE, and connects to the real one |
-| H11 | an iPhone setting up again while connected | Settings › DashPal › Set up again on a connected iPhone (5 presses first) | pairing completes on the kept connection (the log may show its session dropped first) or on a new one, never refused as not now; the record count is unchanged after the commit |
-| H18 | an iOS reinstall | delete RoadWise from a paired iPhone, install it again, 5 presses, set it up | the first launch connects to nothing; the setup adds a phone (`phones` +1: the old record stays until evicted or 10 presses) |
+| H11 | an iPhone setting up again while connected | Settings › DashPal › Set up again on a connected iPhone (a double press first) | pairing completes on the kept connection (the log may show its session dropped first) or on a new one, never refused as not now; the record count is unchanged after the commit |
+| H18 | an iOS reinstall | delete RoadWise from a paired iPhone, install it again, double press, set it up | the first launch connects to nothing; the setup adds a phone (`phones` +1: the old record stays until evicted or a 10-s button hold) |
 | | the record store full | 4 phones paired, A connected; set B up | at B's commit the oldest phone not connected is dropped; A still works; that dropped phone later shows it needs setting up again |
 | | phone count | after A and B are paired | `ble`: `phones` 2; every STATUS carries `bond_count` 2; during a third phone's setup INFO counts 3 |
 | | the console | `ble unpair` | it beeps, every phone shows it needs setting up again, and `window_open` is 1 for 120 s |
@@ -154,7 +154,7 @@ Pass: every row as expected, and no phone is stored unless its setup finished.
 
 ### 1d. The aiming picture
 
-Phone A sets the board up (10 presses first) and stays on the aiming screen unless a row says
+Phone A sets the board up (a 10-s button hold first) and stays on the aiming screen unless a row says
 otherwise. `ble` shows the stream in `view` (`on`, `link`, `unacked`, `left_s` and the counters).
 
 | # | check | how | pass |
@@ -163,7 +163,7 @@ otherwise. `ble` shows the stream in `view` (`on`, `link`, `unacked`, `left_s` a
 | H14 | the aim limits on real mounts | 3 drivers x 4 mounts (centre, 25 deg to the side, 35 deg to the side, low on the dash); aim each until the border shows Good position or as near as it gets, then drive 5 minutes with the phone recording | where the border was good, TRACKING in 95 % or more of the face frames; where it stayed orange-red, under 80 %. A good mount under 95 % blocks release until the `aim.*` limits move (docs/AIM_LIMITS.md) |
 | H14a | the sides of the hint | mount the board about 40 deg to the driver's right, look ahead; then 40 deg to the left; then at the top of the windshield | the hint reads "DashPal is too far to your right" / "... to your left" / "DashPal is mounted too high"; if right and left are swapped, the sign in `dms_aim.c` is wrong (fix before release). With `APP_CAM_VFLIP` 1, a face at the picture's top edge as the phone shows it reads the top hint |
 | H14b | the edges | with the USB viewer before setup, place the face at each edge of the picture and note where tracking and the gaze break; then aim with the phone at the same spots | the border turns orange-red before tracking breaks at every edge, the corners included (the renders behind the limits have no lens distortion) |
-| H15 | the refusals | a phone rolling at 6 km/h; a drive started on a second connected phone; a second phone added with "Add another phone"; 10 minutes of aiming after a power-on; `stream on` on the console during aiming | the picture stops within 1 s ("Stop the car to aim DashPal."); it stops when the drive starts; the added phone is never shown it (reason not_allowed); after 10 minutes it is refused until 5 presses; `stream on` is refused while the picture runs |
+| H15 | the refusals | a phone rolling at 6 km/h; a drive started on a second connected phone; a second phone added with "Add another phone"; 10 minutes of aiming after a power-on; `stream on` on the console during aiming | the picture stops within 1 s ("Stop the car to aim DashPal."); it stops when the drive starts; the added phone is never shown it (reason not_allowed); after 10 minutes it is refused until a double press; `stream on` is refused while the picture runs |
 | H3a | memory while aiming | 3 aiming sessions of 5 minutes, `ble` and `stats` before and after each | no PSRAM loss across the sessions; internal RAM above `APP_BLE_INTERNAL_FLOOR`; `nimble_stack_free` >= 512 |
 
 Pass: every row as expected; nothing of the picture in `log`, the trip folders or the clips.
@@ -186,26 +186,33 @@ above the default `watch_ok_score`); restore the defaults after.
 | R5 | cleared | re-aim (R1) and Done; separately, drive 2 minutes with a good aim | `aim` [..,0,..] and the reminder gone in both cases |
 | R6 | the pupils | sit as you drive and look ahead 30 s, then look at the mirrors and the cluster with the eyes only, the head still | `iris` steady within about 0.03 while looking ahead; it moves by 0.05 or more on each eyes-only glance |
 
-### 1e. Recovery gesture: forget every phone
+### 1e. The button: recovery gesture, pairing, off and on
 
-With A and B paired and A connected:
+With A and B paired and A connected (the button on D1, or BOOT):
 
-1. Press BOOT 10 times within 6 s (each press short, at most 700 ms between a release and the next
-   press). Record how many tries it took to do it on purpose.
-2. Expected: the log shows `pairing window OPEN` (at the 5th press) and later `every phone
-   forgotten`, with no second `pairing window OPEN` line (the window is already open); A
-   disconnects; `ble`: `phones` 0, `window_open` 1, `window_left_s` about 120 (the wipe restarts the
-   120 s). A and B each show they need setting up again when they next connect, and keep retrying.
-3. Set A up again (Set up again in Settings › DashPal, or the Home card).
-4. Never by accident: 1 press (tag), 5 presses (pairing window) and a 3-s hold (recalibrate), each 5
-   times: `phones` never changes.
+1. Hold the button 10 s. Expected: two clicks at 3 s (the LED solid bright), then the forget sound at
+   10 s; the log shows `held 10 s -> every phone forgotten`, A disconnects; `ble`: `phones` 0,
+   `window_open` 1. Letting go after it does not turn the dashcam off. A and B each show they need
+   setting up again when they next connect, and keep retrying.
+2. Set A up again (Set up again in Settings › DashPal, or the Home card). The LED blinks four times
+   with the paired sound.
+3. Double press: the pairing-open sound, the LED fades dim-bright, `ble` `window_open` 1.
+4. Never by accident: a single press, a 1.5-s press and a double press, each 5 times: `phones` never
+   changes and the dashcam stays on.
+5. With A reporting a speed of 6 km/h or more, hold 3 s and let go: the refused sound, it stays on, and
+   A's timeline gets event 34 (POWER_OFF_REFUSED). Stopped, the same gesture turns it off: the
+   power-off sound, the LED fades out; `stats` over USB no longer answers. A press turns it on: the
+   power-on sound after the release, the boot log shows `vision board out of reset` and the vision
+   board's HELLO, and A reconnects with the connected sound and four blinks.
 
 | check | tries / result | pass |
 |---|---|---|
-| 10 presses forget every phone and open the window | | |
+| a 10-s hold forgets every phone and opens the window | | |
 | A and B show they need setting up again | | |
 | A sets up again | | |
-| 1 press, 5 presses, 3-s hold never forget | | |
+| a single press, a 1.5-s press, a double press never forget or turn off | | |
+| refused while moving (event 34 on the phone) | | |
+| off and on again, both boards rebooted | | |
 
 ### 1f. Background reconnect (H7)
 

@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define BLE_AIM_BUDGET_MS 600000u      /* aiming per boot; given again only by 5 or 10 presses or "ble pair" */
+#define BLE_AIM_BUDGET_MS 600000u      /* aiming per boot; given again only by the button's double press or 10-s hold, or "ble pair" */
 #define BLE_AIM_MOVING_CMS 139u        /* 5 km/h: a fresh STATE with speed_valid at or above this refuses / stops it */
 #define BLE_AIM_PERIOD_MS 200u         /* AIM frames at most this often (and at once when the face comes or goes) */
 #define BLE_VIEW_STATE_FRESH_MS 3000u  /* the gates' STATE age (the phone sends STATE every 900 ms during setup) */
