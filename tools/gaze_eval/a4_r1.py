@@ -61,7 +61,8 @@ CV = tuple(f"cv{k}" for k in range(10))
 FIX_IOD = 90.0
 AUG_ROW_OFFSET = 10 ** 9
 NBOOT = 2000
-AUG = {"aug": None, "augh": 0.5}    # refit lines: the native rows' share of a set's device weight (None = an equal group)
+AUG = {"aug": None, "augh": 0.5}
+SYN = ("syn25", "syn50")          # a4_r2: aug's V9 + bins_gate refitted with synthetic rows (fits written by a4_r2)    # refit lines: the native rows' share of a set's device weight (None = an equal group)
 SIZEW_GRID = [(None, None)] + [(round(L1 * f, 1), float(L1)) for L1 in (45, 60, 75, 90, 105, 120) for f in (0.5, 0.75)]
 
 
@@ -366,7 +367,7 @@ def predict(I, scheme, nets, Wz, fits, ranges):
     else:
         fk = np.array([f"loco_{c}_{f % 2}" if s == "sjtugaze" else "" for s, c, f in zip(I["set"], I["camera"], I["fold"])])
     lines = {k: np.full((n, 3), np.nan) for k in ("V9", "bins", "bins_nosize", "bins_clamp", "bins_fix90")}
-    for a in AUG:
+    for a in tuple(AUG) + SYN:
         lines[f"{a}_V9"], lines[f"{a}_bins"] = np.full((n, 3), np.nan), np.full((n, 3), np.nan)
     lnS = np.log(FIX_IOD)
     for k in np.unique(fk):
@@ -377,13 +378,13 @@ def predict(I, scheme, nets, Wz, fits, ranges):
         wv = Wz if k in Wz else fits["v9_E1"]
         if len(iv) and k in wv:
             lines["V9"][iv] = GD.v9_predict(wv, k, I["Fv"][iv], I["Hv"][iv], I["ray9"][iv])
-        for a in AUG:
-            if len(iv) and k in fits[f"v9_{a}"]:
+        for a in tuple(AUG) + SYN:
+            if len(iv) and k in fits.get(f"v9_{a}", {}):
                 lines[f"{a}_V9"][iv] = GD.v9_predict(fits[f"v9_{a}"], k, I["Fv"][iv], I["Hv"][iv], I["ray9"][iv])
         if not len(ib):
             continue
-        for a in AUG:
-            if f"bins_gate|{k}" in fits[f"bins_{a}"]:
+        for a in tuple(AUG) + SYN:
+            if f"bins_gate|{k}" in fits.get(f"bins_{a}", {}):
                 lines[f"{a}_bins"][ib] = _bins(fits[f"bins_{a}"], k, I["X"][ib], I["V"][ib], I["Hr"][ib], I["rayb"][ib])
         ne = nets if f"bins_gate|{k}" in nets else fits["bins_E1"]
         if f"bins_gate|{k}" not in ne:
@@ -405,7 +406,9 @@ def predict(I, scheme, nets, Wz, fits, ranges):
     out = dict(V9=lines["V9"], bins=lines["bins"], E1=GC.combine(lines["V9"], lines["bins"])[0],
                E1_nosize=GC.combine(lines["V9"], lines["bins_nosize"])[0], E1_fix90=GC.combine(lines["V9"], lines["bins_fix90"])[0],
                )
-    for a in AUG:
+    for a in tuple(AUG) + SYN:
+        if not np.isfinite(lines[f"{a}_bins"]).any():
+            continue
         out[a], out[f"{a}_V9"], out[f"{a}_bins"] = GC.combine(lines[f"{a}_V9"], lines[f"{a}_bins"])[0], lines[f"{a}_V9"], lines[f"{a}_bins"]
     if scheme == "cv":
         out["E1_clamp"] = GC.combine(lines["V9"], lines["bins_clamp"])[0]
@@ -506,9 +509,9 @@ def score(log=print):
     rng = np.random.default_rng(AC.SEED)
     nets, Wz = AC._load_nets()
     fits = {f"bins_{ln}": {f"bins_gate|{f.stem}": _net(torch.load(f, weights_only=False)) for f in sorted((FITS / f"bins_{ln}").glob("*.pt"))}
-            for ln in ("E1",) + tuple(AUG)}
-    for ln in ("E1",) + tuple(AUG):
-        f = FITS / f"v9_{ln}.npz"
+            for ln in ("E1",) + tuple(AUG) + SYN}
+    for ln in ("E1",) + tuple(AUG) + SYN:
+        f = FITS / f"v9_{ln if ln not in SYN else 'aug'}.npz"
         fits[f"v9_{ln}"] = dict(np.load(f, allow_pickle=False)) if f.exists() else {}
     _, t, n, nd, Xe, Xb = GL.setup("r192")
     del Xe
@@ -561,7 +564,7 @@ def score(log=print):
                     per_set[s] = {u: float(np.mean([q[u] for q in ps if u in q])) for u in us}
                 S["_rule_c"][ln] = boot_sets(per_set, rng)
             log(f"{arm} {scheme} done", flush=True)
-    res["native"] = {a: native_cv(t, Xb, nets, a) for a in AUG}
+    res["native"] = {a: native_cv(t, Xb, nets, a) for a in tuple(AUG) + SYN}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     tmp = OUT.with_name(OUT.name + ".tmp")
     tmp.write_text(json.dumps(AC._clean(res), indent=1))
@@ -574,7 +577,7 @@ def native_cv(t, Xb, nets, line="aug"):
     cv<k>) against aug (both refitted), on the rows valid in both; LBW, MPIIFaceGaze, SJTUgaze (Columbia has no V9 device rows)."""
     from tools.gaze_eval import g5_combo as GC
     from tools.gaze_eval.arms import rt3_v9r192 as VR
-    fb, fv = FITS / f"native_bins_{line}.npz", FITS / f"native_v9_{line}.npz"
+    fb, fv = FITS / f"native_bins_{line}.npz", FITS / f"native_v9_{line if line not in SYN else 'aug'}.npz"
     if not (fb.exists() and fv.exists()):
         return None
     zb, zv = dict(np.load(fb, allow_pickle=False)), dict(np.load(fv, allow_pickle=False))
