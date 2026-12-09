@@ -155,6 +155,7 @@ size_t dp_rx_pending(const dp_rx_t *rx);      /* bytes buffered and not yet deci
 #define DP_CAP_VIEW 0x00000002u     /* aiming picture (VIEW) available */
 #define DP_CAP_ORIENT 0x00000004u   /* automatic mount-orientation search */
 #define DP_CAP_LENS 0x00000008u     /* accepts SET_LENS */
+#define DP_CAP_AIM_FAST 0x00000010u /* while VIEW runs: detector-only aiming frames (DP_FF_AIM) and a square picture */
 typedef struct {
     uint8_t fw_major, fw_minor, fw_patch;
     uint8_t link_ver;                       /* DP_LINK_VERSION */
@@ -178,6 +179,9 @@ typedef struct {
 #define DP_FF_IR 0x0200u
 #define DP_FF_GAZE_RAN 0x0400u
 #define DP_FF_MIRRORED 0x0800u
+#define DP_FF_AIM 0x1000u        /* a detector-only aiming frame (sent while VIEW runs, DP_CAP_AIM_FAST): no landmarks, lids,
+                                  * gaze or head angles; face_box, lm_box, eye_px, iod_px and the roll come from the face
+                                  * detector. Never given to the engine. */
 typedef struct {
     uint32_t frame_id;
     uint64_t t_cap_us;        /* WE2 capture time */
