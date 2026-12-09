@@ -707,7 +707,7 @@ class BluetoothSounds(unittest.TestCase):
 
 class ButtonSequence(unittest.TestCase):
     """The button's gestures (button_seq.c, PROD_SPEC section 7) at the alerts task's 10-ms ticks."""
-    DOUBLE, OFF_ARMED, OFF, WIPE = 1, 2, 3, 4
+    DOUBLE, OFF_ARMED, OFF, WIPE, SINGLE = 1, 2, 3, 4, 5
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -732,9 +732,13 @@ class ButtonSequence(unittest.TestCase):
                 out.append((t, e))
         return out
 
-    def test_a_single_press_does_nothing(self):
-        self.assertEqual(self.run_presses([(0, 150)], 3000), [])
-        self.assertEqual(self.run_presses([(0, 1500)], 4000), [])                       # a medium press: nothing either
+    def test_a_single_press_is_reported_when_its_sequence_ends(self):
+        self.assertEqual(self.run_presses([(0, 150)], 3000), [(650, self.SINGLE)])      # 500 ms after the release, once
+        self.assertEqual(self.run_presses([(0, 700)], 3000), [(1200, self.SINGLE)])     # a slow tap is still one
+        self.assertEqual(self.run_presses([(0, 1500)], 4000), [])                       # a medium press: nothing
+        self.assertEqual(self.run_presses([(0, 100), (300, 1500)], 4000), [])           # a tap ended by a medium press: nothing
+        self.assertEqual(self.run_presses([(0, 100), (300, 4000)], 7000),               # a tap, then a hold: no single
+                         [(3300, self.OFF_ARMED), (4000, self.OFF)])
 
     def test_a_double_press_opens_the_pairing_window(self):
         self.assertEqual(self.run_presses([(0, 100), (300, 400)], 3000), [(900, self.DOUBLE)])   # 500 ms after the release
@@ -742,8 +746,8 @@ class ButtonSequence(unittest.TestCase):
         self.assertEqual(self.run_presses([(0, 700), (1100, 1800)], 4000), [(2300, self.DOUBLE)])   # slow taps still count
 
     def test_presses_too_far_apart_are_two_single_presses(self):
-        self.assertEqual(self.run_presses([(0, 100), (700, 800)], 3000), [])             # 600-ms gap
-        self.assertEqual(self.run_presses([(0, 900), (1100, 1200)], 3000), [])           # the first is not a tap
+        self.assertEqual(self.run_presses([(0, 100), (700, 800)], 3000), [(600, self.SINGLE), (1300, self.SINGLE)])   # 600-ms gap
+        self.assertEqual(self.run_presses([(0, 900), (1100, 1200)], 3000), [(1700, self.SINGLE)])   # the first is not a tap
 
     def test_hold_3s_then_release_turns_off(self):
         self.assertEqual(self.run_presses([(0, 4000)], 6000), [(3000, self.OFF_ARMED), (4000, self.OFF)])
@@ -761,6 +765,7 @@ class ButtonSequence(unittest.TestCase):
         # then the button works as usual
         self.assertEqual(self.run_presses([(0, 5000), (6000, 6100), (6300, 6400)], 8000, released_first=False),
                          [(6900, self.DOUBLE)])
+        self.assertEqual(self.run_presses([(0, 5000), (6000, 6100)], 8000, released_first=False), [(6600, self.SINGLE)])
 
     def test_every_gesture_ends(self):
         """No stuck state: after any press pattern and a quiet second, a double press opens the window."""

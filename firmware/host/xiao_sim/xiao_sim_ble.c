@@ -236,9 +236,10 @@ static int ble_sim_ext_line(char *line)
     }
     if (!strcmp(cmd, "BTN")) {
         char what[16] = "";
-        /* the gestures as button_seq reports them: pair (double press), hold (3 s reached), off (released after it), wipe (10 s) */
-        static const char *const btn[] = {"", "pair", "hold", "off", "wipe"};
-        static const button_event_t ev[] = {BUTTON_NONE, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE};
+        /* the gestures as button_seq reports them: pair (double press), hold (3 s reached), off (released after it), wipe
+         * (10 s), single (one press) */
+        static const char *const btn[] = {"", "pair", "hold", "off", "wipe", "single"};
+        static const button_event_t ev[] = {BUTTON_NONE, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE, BUTTON_SINGLE};
         if (sscanf(line, "BTN %15s", what) == 1)
             for (int i = 1; i < (int)(sizeof btn / sizeof btn[0]); ++i)
                 if (!strcmp(what, btn[i])) {

@@ -72,7 +72,7 @@ typedef enum {
 } led_mode_t;
 
 /* What the button asked for (button_seq.h), queued by the alerts task for the engine task (alerts_button_poll). */
-typedef enum { BUTTON_NONE = 0, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE } button_event_t;
+typedef enum { BUTTON_NONE = 0, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE, BUTTON_SINGLE } button_event_t;
 
 /* The on-board LED (GPIO21) and the external status LED (D2, GPIO3, PWM brightness; status_led.h), the buttons (BOOT,
  * GPIO0, and the external one on D1, GPIO2: either acts) and the buzzer signal pin (buzzer_gpio, -1 = no
@@ -128,10 +128,10 @@ void alerts_set_led_override(led_mode_t mode, int64_t until_us);
 void alerts_set_led_button(led_mode_t mode, int64_t until_us);
 
 /* Next button event (button_seq.h; the BOOT button and the D1 button, debounced 30 ms, sampled at 100 Hz by the task,
- * queued up to 4): PAIR = a double press (reported 500 ms after its last release), OFF_ARMED = held 3 s (reported at the
- * mark, while still held), OFF = released after OFF_ARMED and before 10 s, WIPE = held 10 s (reported at the mark).  A
- * single press does nothing.  A press already down when the dashcam starts counts for nothing until it is released (the
- * press that woke it).  Poll from the engine task. */
+ * queued up to 4): SINGLE = exactly one press (reported 500 ms after its release), PAIR = a double press (reported 500 ms
+ * after its last release), OFF_ARMED = held 3 s (reported at the mark, while still held), OFF = released after OFF_ARMED
+ * and before 10 s, WIPE = held 10 s (reported at the mark).  A press already down when the dashcam starts counts for
+ * nothing until it is released (the press that woke it).  Poll from the engine task. */
 button_event_t alerts_button_poll(void);
 /* Each button's level now (1 = pressed, raw): the BOOT button, the D1 button (the "stats" command, wiring checks). */
 void alerts_button_levels(int *boot, int *ext);

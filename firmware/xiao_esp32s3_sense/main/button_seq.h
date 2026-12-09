@@ -6,8 +6,9 @@
  *   - a tap is a press released within BUTTON_TAP_MAX_MS; taps at most BUTTON_SEQ_GAP_MS apart (release to the next press)
  *     form one sequence, which ends BUTTON_SEQ_GAP_MS after its last release;
  *   - 2 or more taps: BUTTON_SEQ_DOUBLE (open the pairing window), reported when the sequence ends;
- *   - 1 tap: nothing (BUTTON_SEQ_NONE); a press released between BUTTON_TAP_MAX_MS and BUTTON_OFF_HOLD_MS: nothing, and it
- *     ends the sequence;
+ *   - exactly 1 tap: BUTTON_SEQ_SINGLE (close an open pairing window), reported when the sequence ends; a press released
+ *     between BUTTON_TAP_MAX_MS and BUTTON_OFF_HOLD_MS: nothing, and it ends the sequence (the taps before it count for
+ *     nothing);
  *   - a hold reaching BUTTON_OFF_HOLD_MS: BUTTON_SEQ_OFF_ARMED, reported while still held (the taps before it count for
  *     nothing); its release before BUTTON_WIPE_HOLD_MS: BUTTON_SEQ_OFF (turn off);
  *   - a hold reaching BUTTON_WIPE_HOLD_MS: BUTTON_SEQ_WIPE (forget every phone, open the pairing window), reported while
@@ -31,6 +32,7 @@ typedef enum {
     BUTTON_SEQ_OFF_ARMED,   /* held 3 s: release now to turn off */
     BUTTON_SEQ_OFF,         /* released after 3 s and before 10 s: turn off */
     BUTTON_SEQ_WIPE,        /* held 10 s: forget every phone and open the pairing window */
+    BUTTON_SEQ_SINGLE,      /* exactly 1 tap: close an open pairing window */
 } button_seq_event_t;
 
 typedef struct {

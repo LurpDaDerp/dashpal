@@ -325,14 +325,16 @@ static void alerts_task(void *arg)
         if (raw != btn_last) { btn_last = raw; btn_count = 1; }
         else if (btn_count < DEBOUNCE_TICKS) btn_count++;
         if (btn_count >= DEBOUNCE_TICKS && raw != btn_stable) btn_stable = raw;
-        /* gestures (button_seq.h): a double press opens the pairing window, a 3-s hold arms the power-off (its release
-         * turns off), a 10-s hold forgets every phone; the engine task acts on them (alerts_button_poll) */
+        /* gestures (button_seq.h): a single press closes an open pairing window, a double press opens it, a 3-s hold arms
+         * the power-off (its release turns off), a 10-s hold forgets every phone; the engine task acts on them
+         * (alerts_button_poll) */
         button_event_t e = BUTTON_NONE;
         switch (button_seq_update(&seq, btn_stable, (uint32_t)now_ms)) {
         case BUTTON_SEQ_DOUBLE: e = BUTTON_PAIR; break;
         case BUTTON_SEQ_OFF_ARMED: e = BUTTON_OFF_ARMED; break;
         case BUTTON_SEQ_OFF: e = BUTTON_OFF; break;
         case BUTTON_SEQ_WIPE: e = BUTTON_WIPE; break;
+        case BUTTON_SEQ_SINGLE: e = BUTTON_SINGLE; break;
         default: break;
         }
         if (e != BUTTON_NONE) xQueueSend(s_button_q, &e, 0);

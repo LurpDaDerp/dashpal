@@ -61,6 +61,7 @@ button_seq_event_t button_seq_update(button_seq_t *b, int pressed, uint32_t now_
     if (b->active && (uint32_t)(now_ms - b->release_ms) >= BUTTON_SEQ_GAP_MS) {   /* released, quiet: the end */
         b->active = 0;
         if (b->count >= 2) return BUTTON_SEQ_DOUBLE;
+        if (b->count == 1) return BUTTON_SEQ_SINGLE;
     }
     return BUTTON_SEQ_NONE;
 }
