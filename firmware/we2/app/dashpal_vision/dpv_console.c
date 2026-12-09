@@ -3,6 +3,9 @@
 #include "dpv_config.h"
 
 #if defined(DPV_CONSOLE) && DPV_CONSOLE
+#if defined(__arm__)
+#pragma GCC optimize("Os")   /* console builds: ITCM room (no per-frame arithmetic here; the host build keeps its flags) */
+#endif
 
 #include "dpv_console.h"
 

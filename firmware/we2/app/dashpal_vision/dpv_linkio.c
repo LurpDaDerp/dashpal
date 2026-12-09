@@ -1,6 +1,6 @@
 /* Link I/O buffers: see dpv_linkio.h. */
-#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM && defined(__arm__)
-#pragma GCC optimize("Os")   /* camera twin only: ITCM room (dpv_main.c, top) */
+#if ((defined(DPV_TWIN_CAM) && DPV_TWIN_CAM) || (defined(DPV_CONSOLE) && DPV_CONSOLE)) && defined(__arm__)
+#pragma GCC optimize("Os")   /* console and camera twins only: ITCM room (dpv_main.c, top) */
 #endif
 #include "dpv_linkio.h"
 

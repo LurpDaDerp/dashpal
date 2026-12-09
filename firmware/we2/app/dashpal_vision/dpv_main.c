@@ -10,10 +10,11 @@
  * PA0 = AON GPIO0 input without pull (wired to the XIAO buzzer pin D0). PB7 is the SWD clock by default: after boot the
  * debugger cannot attach (flashing uses the UART0 bootloader, which is unaffected).
  */
-#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
-/* The camera twin (snap, cam mode, lrun) does not fit the 256 KiB ITCM at -O2: the E1 console twin of record leaves 832 B.
- * In this build only, this file, dpv_core.c, dpv_console.c, dpv_models.c and dpv_linkio.c are compiled for size; none of them does the per-frame
- * arithmetic (pipeline, landmarks, gaze stay at -O2), and production builds never see this. */
+#if (defined(DPV_TWIN_CAM) && DPV_TWIN_CAM) || (defined(DPV_CONSOLE) && DPV_CONSOLE)
+/* The console twins do not fit the 256 KiB ITCM at -O2 beside aim mode. In those builds only, this file, dpv_core.c,
+ * dpv_console.c, dpv_models.c, dpv_linkio.c and the aim-mode functions (dpv_pipe.c DPV_AIM_FN, dpv_view_capture) are
+ * compiled for size; none of them does the per-frame arithmetic of the normal path (pipeline, landmarks, gaze stay at -O2),
+ * and production builds never see this. */
 #pragma GCC optimize("Os")
 #endif
 #include <stdint.h>
