@@ -250,13 +250,13 @@ typedef struct {
 /* CONTROL 0x81: op u8, then the op's arguments. */
 #define DP_OP_RUN 1u
 #define DP_OP_PAUSE 2u
-#define DP_OP_VIEW_START 3u      /* rate u8: pictures per second, 1..12 */
+#define DP_OP_VIEW_START 3u      /* rate u8: pictures per second, 1..30 */
 #define DP_OP_VIEW_STOP 4u
 #define DP_OP_SET_ORIENT 5u      /* k u8: 0..3, or 255 = auto */
 #define DP_OP_SET_LENS 6u        /* fx, fy, cx, cy, k1, k2 f32 for the 640x480 frame */
 #define DP_OP_RESET_TRACKER 7u
 #define DP_OP_HELLO_REQ 8u
-#define DP_VIEW_RATE_MAX 12u
+#define DP_VIEW_RATE_MAX 30u
 #define DP_ORIENT_AUTO 255u
 #define DP_CONTROL_MAX_LEN 25u
 typedef struct {

@@ -756,9 +756,9 @@ static void selftest_control(void)
     p[0] = 9; CHECK(dp_control_unpack(p, 1, &d) == DP_E_OP);
     CHECK(dp_control_unpack(p, 0, &d) == DP_E_LEN);
     p[0] = DP_OP_VIEW_START; p[1] = 0; CHECK(dp_control_unpack(p, 2, &d) == DP_E_RANGE);
-    p[1] = 13; CHECK(dp_control_unpack(p, 2, &d) == DP_E_RANGE);
+    p[1] = DP_VIEW_RATE_MAX + 1u; CHECK(dp_control_unpack(p, 2, &d) == DP_E_RANGE);
     CHECK(dp_control_ack_status(dp_control_unpack(p, 2, &d)) == DP_ACK_BAD_ARG);
-    p[1] = 12; CHECK(dp_control_unpack(p, 2, &d) == DP_OK && d.view_rate == 12);
+    p[1] = DP_VIEW_RATE_MAX; CHECK(dp_control_unpack(p, 2, &d) == DP_OK && d.view_rate == DP_VIEW_RATE_MAX);
     p[1] = 1; CHECK(dp_control_unpack(p, 2, &d) == DP_OK && d.view_rate == 1);
     p[0] = DP_OP_SET_ORIENT; p[1] = 4; CHECK(dp_control_unpack(p, 2, &d) == DP_E_RANGE);
     p[1] = 254; CHECK(dp_control_unpack(p, 2, &d) == DP_E_RANGE);
@@ -776,8 +776,8 @@ static void selftest_control(void)
     CHECK(dp_control_unpack(p, 25, &d) == DP_E_RANGE);
     c.op = 0; CHECK(dp_control_pack(&c, p, sizeof p) == 0);
     c.op = DP_OP_VIEW_START; c.view_rate = 0; CHECK(dp_control_pack(&c, p, sizeof p) == 0);
-    c.view_rate = 13; CHECK(dp_control_pack(&c, p, sizeof p) == 0);
-    c.view_rate = 12; CHECK(dp_control_pack(&c, p, sizeof p) == 2u && p[1] == 12);
+    c.view_rate = DP_VIEW_RATE_MAX + 1u; CHECK(dp_control_pack(&c, p, sizeof p) == 0);
+    c.view_rate = DP_VIEW_RATE_MAX; CHECK(dp_control_pack(&c, p, sizeof p) == 2u && p[1] == DP_VIEW_RATE_MAX);
     CHECK(dp_control_ack_status(DP_OK) == DP_ACK_OK);
     CHECK(dp_control_ack_status(DP_E_OP) == DP_ACK_UNKNOWN_OP);
     CHECK(dp_control_ack_status(DP_E_LEN) == DP_ACK_BAD_ARG);
