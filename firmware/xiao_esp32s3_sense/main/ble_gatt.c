@@ -91,7 +91,18 @@ static uint16_t s_view_handle;      /* the aiming stream's VIEW characteristic *
 static volatile bool s_view_on;     /* the aiming stream is on (the LED's dash-dot) */
 static int s_view_ended;            /* an aiming stream that was on stopped (ble_gatt_take_view_ended; atomics) */
 static uint8_t *s_view_img;         /* its image buffer (PSRAM; the view core zeroes it at every stop) */
-static uint32_t s_view_notify_fail;
+static uint32_t s_view_notify_fail;   /* VIEW notifies NimBLE refused */
+static uint32_t s_view_no_mbuf;       /* VIEW records held back: the mbuf floor, or no mbuf for the record */
+/* the link as the controller reports it (the stream's diagnosis: "ble stats" view.itvl_x100 / phy / dl_tx) */
+static volatile uint16_t s_last_itvl_x100, s_last_dl_tx;
+static volatile uint8_t s_last_phy;
+#ifndef CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT
+#define CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT 0
+#endif
+/* A notification's mbufs always come from the first (smallest) msys pool (ble_hs_mbuf_from_flat: os_msys_get_pkthdr(0, 0)),
+ * while os_msys_num_free counts both pools: the second pool's blocks are counted as free, so BLE_VIEW_MSYS_FREE_MIN stays
+ * free in the first, for the alerts */
+#define VIEW_MSYS_FLOOR (CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT + BLE_VIEW_MSYS_FREE_MIN)
 static volatile int64_t s_identify_until_us, s_paired_until_us, s_fast_adv_until_us, s_job_done_us;
 /* the connected moment (CONNECTED_QUIET_US): when a phone was last seen authenticated (the ble_link task's turns), when the
  * paired chime last played */
@@ -503,9 +514,21 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         kick();
         return 0;
     case BLE_GAP_EVENT_CONN_UPDATE:
-        if (ble_gap_conn_find(event->conn_update.conn_handle, &d) == 0)
+        if (ble_gap_conn_find(event->conn_update.conn_handle, &d) == 0) {
             ESP_LOGI(TAG, "conn %u parameters: interval %.2f ms, latency %u, supervision timeout %u ms", d.conn_handle, d.conn_itvl * 1.25,
                      d.conn_latency, d.supervision_timeout * 10u);
+            s_last_itvl_x100 = (uint16_t)(d.conn_itvl * 125u);
+        }
+        return 0;
+    case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE:
+        ESP_LOGI(TAG, "conn %u PHY: tx %u, rx %u (status %d)", event->phy_updated.conn_handle, event->phy_updated.tx_phy,
+                 event->phy_updated.rx_phy, event->phy_updated.status);
+        if (event->phy_updated.status == 0) s_last_phy = event->phy_updated.tx_phy;
+        return 0;
+    case BLE_GAP_EVENT_DATA_LEN_CHG:
+        ESP_LOGI(TAG, "conn %u data length: tx %u B / %u us, rx %u B", event->data_len_chg.conn_handle, event->data_len_chg.max_tx_octets,
+                 event->data_len_chg.max_tx_time, event->data_len_chg.max_rx_octets);
+        s_last_dl_tx = event->data_len_chg.max_tx_octets;
         return 0;
     case BLE_GAP_EVENT_SUBSCRIBE:
     case BLE_GAP_EVENT_NOTIFY_TX: kick(); return 0;
@@ -781,16 +804,16 @@ static void drain_view(void)
         bc_wipe(rec, sizeof rec);   /* the picture's bytes in clear: never kept */
         if (len <= 0 || sealed < 0) return;   /* nothing, or the link not up (the core stops the stream) */
         int rc = BLE_HS_ENOMEM;
-        if (os_msys_num_free() >= BLE_VIEW_MSYS_FREE_MIN) {
-            struct os_mbuf *om = ble_hs_mbuf_from_flat(wire, (uint16_t)sealed);
-            if (om) rc = ble_gatts_notify_custom(conn, s_view_handle, om);   /* consumes om, also on failure */
-        }
+        struct os_mbuf *om = NULL;
+        if (os_msys_num_free() >= VIEW_MSYS_FLOOR) om = ble_hs_mbuf_from_flat(wire, (uint16_t)sealed);
+        if (om) rc = ble_gatts_notify_custom(conn, s_view_handle, om);   /* consumes om, also on failure */
         lock();
         ble_view_sent(ble_link_view(s_L), now_ms(), rc == 0);   /* refused: offered again under the next counter */
         unlock();
         if (rc) {
-            s_view_notify_fail++;
-            return;   /* retried on NOTIFY_TX or the next tick */
+            if (om) s_view_notify_fail++;
+            else s_view_no_mbuf++;   /* the controller has not sent the queued records yet */
+            return;   /* retried on NOTIFY_TX or the next round (10 ms while streaming) */
         }
     }
     kick();
@@ -1024,7 +1047,7 @@ static void link_round(TickType_t wait)
 static void link_task(void *arg)
 {
     (void)arg;
-    for (;;) link_round(pdMS_TO_TICKS(50));
+    for (;;) link_round(pdMS_TO_TICKS(s_view_on ? 10 : 50));   /* streaming: a record held back for mbufs is retried within 10 ms */
 }
 
 /* ---- public ------------------------------------------------------------------------------------ */
@@ -1466,7 +1489,8 @@ void ble_gatt_status_json(char *buf, size_t cap)
         "\"nvs_fail\":%u,\"claim\":%d,"
         "\"hold\":{\"live\":%d,\"link\":%d,\"src\":\"%s\",\"left_s\":%u},"
         "\"view\":{\"on\":%d,\"link\":%d,\"unacked\":%u,\"left_s\":%u,\"used_s\":%u,\"starts\":%u,\"refused\":%u,\"images\":%u,"
-        "\"records\":%u,\"kb\":%u,\"lost\":%u,\"dropped\":%u,\"notify_failed\":%u},\"ack_ms\":%u,\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
+        "\"records\":%u,\"kb\":%u,\"lost\":%u,\"dropped\":%u,\"notify_failed\":%u,\"no_mbuf\":%u,\"itvl_x100\":%u,\"phy\":%u,"
+        "\"dl_tx\":%u},\"ack_ms\":%u,\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
         "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
         "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
@@ -1475,7 +1499,8 @@ void ble_gatt_status_json(char *buf, size_t cap)
         st.claim >= 0 && st.claim < BLE_LINK_MAX_LINKS && li[st.claim].used ? (int)li[st.claim].conn : -1, hold.live, hold.conn,
         SRC_TXT[src], (unsigned)(hold.left_ms / 1000), view.on, view.conn, view.unacked, (unsigned)view.left_s,
         (unsigned)(view.used_ms / 1000), (unsigned)vst.starts, (unsigned)refused_total(&vst), (unsigned)vst.images, (unsigned)vst.records,
-        (unsigned)(vst.bytes / 1024), (unsigned)vst.lost, (unsigned)vst.dropped, (unsigned)s_view_notify_fail, (unsigned)s_cfg.ack_ms,
+        (unsigned)(vst.bytes / 1024), (unsigned)vst.lost, (unsigned)vst.dropped, (unsigned)s_view_notify_fail, (unsigned)s_view_no_mbuf,
+        (unsigned)s_last_itvl_x100, (unsigned)s_last_phy, (unsigned)s_last_dl_tx, (unsigned)s_cfg.ack_ms,
         (unsigned)(s_idle_drop_ms / 1000),
         (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);

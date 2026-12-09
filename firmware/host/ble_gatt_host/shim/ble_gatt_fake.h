@@ -131,6 +131,8 @@ struct ble_gap_conn_desc {
 #define BLE_GAP_EVENT_NOTIFY_TX 13
 #define BLE_GAP_EVENT_SUBSCRIBE 14
 #define BLE_GAP_EVENT_MTU 15
+#define BLE_GAP_EVENT_PHY_UPDATE_COMPLETE 18
+#define BLE_GAP_EVENT_DATA_LEN_CHG 34
 struct ble_gap_event {
     uint8_t type;
     union {
@@ -142,6 +144,8 @@ struct ble_gap_event {
         struct { int status; uint16_t conn_handle; uint16_t attr_handle; uint8_t indication; } notify_tx;
         struct { uint16_t conn_handle; uint16_t attr_handle; uint8_t reason, prev_notify, cur_notify, prev_indicate, cur_indicate; } subscribe;
         struct { uint16_t conn_handle; uint16_t channel_id; uint16_t value; } mtu;
+        struct { int status; uint16_t conn_handle; uint8_t tx_phy, rx_phy; } phy_updated;
+        struct { uint16_t conn_handle, max_tx_octets, max_tx_time, max_rx_octets, max_rx_time; } data_len_chg;
     };
 };
 typedef int ble_gap_event_fn(struct ble_gap_event *event, void *arg);

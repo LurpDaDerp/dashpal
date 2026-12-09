@@ -109,7 +109,11 @@ class Link(unittest.TestCase):
         drain = body(gatt, "static void drain_view(")
         self.assertIn("for (int n = 0; n < BLE_VIEW_BURST; ++n)", drain)
         self.assertIn("ble_link_tx_pending(s_L, (uint16_t)vc) == 0", drain)
-        self.assertIn("if (os_msys_num_free() >= BLE_VIEW_MSYS_FREE_MIN)", drain)
+        self.assertIn("if (os_msys_num_free() >= VIEW_MSYS_FLOOR) om = ble_hs_mbuf_from_flat(wire, (uint16_t)sealed);", drain)
+        self.assertIn("#define VIEW_MSYS_FLOOR (CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT + BLE_VIEW_MSYS_FREE_MIN)", gatt)
+        sdk = (MAIN.parent / "sdkconfig.defaults").read_text(encoding="utf-8")   # one 320-byte block holds a sealed record
+        self.assertIn("CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE=320", sdk)
+        self.assertIn("CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=24", sdk)
         self.assertIn("ble_auth_seal_view(s_A, now, conn, rec, (size_t)len, wire, sizeof wire)", drain)
         self.assertIn("ble_gatts_notify_custom(conn, s_view_handle, om)", drain)
         self.assertEqual(drain.count("ble_gatts_notify_custom("), 1)
