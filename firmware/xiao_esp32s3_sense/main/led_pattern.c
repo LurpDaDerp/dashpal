@@ -6,11 +6,14 @@ static uint32_t phase(int64_t now_ms, uint32_t period) { return (uint32_t)(((now
 uint32_t led_level(led_mode_t mode, int64_t now_ms, int64_t left_ms)
 {
     switch (mode) {
-    case LED_BOOT:
-    case LED_CALIBRATING: return phase(now_ms, 1200) < 600 ? LED_LVL_MED : LED_LVL_OFF;   /* slow blink: loading */
-    case LED_MONITORING: return LED_LVL_DIM;
-    case LED_NO_FACE: return phase(now_ms, 1000) < 100 ? LED_LVL_MED : LED_LVL_OFF;
-    case LED_LIMITED: return phase(now_ms, 2000) < 150 ? LED_LVL_OFF : LED_LVL_DIM;
+    case LED_BOOT: return phase(now_ms, 1200) < 600 ? LED_LVL_MED : LED_LVL_OFF;   /* slow blink: loading */
+    /* every running state a driver sees on the road is the same steady dim light: nothing blinks or fades while driving.
+     * Learning the driver's centre, the face out of view and "the camera needs re-aiming" are told by the sounds and the
+     * phone, not by the LED */
+    case LED_CALIBRATING:
+    case LED_MONITORING:
+    case LED_NO_FACE:
+    case LED_LIMITED: return LED_LVL_DIM;
     case LED_OVERHEAT: {
         const uint32_t t = phase(now_ms, 3000);
         return (t < 100 || (t >= 200 && t < 300) || (t >= 400 && t < 500)) ? LED_LVL_MED : LED_LVL_OFF;

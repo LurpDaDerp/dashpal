@@ -2,7 +2,7 @@
  * the level every 10 ms and status_led.c turns it into PWM; tests/test_fw_pure.py reads the same function on the host.
  *
  * Levels are per mille of full brightness, three steps a person tells apart: dim (on and monitoring well), medium
- * (starting up, the no-face flash, overheat, aiming) and bright (alerts, errors, pairing, the button's feedback). */
+ * (starting up, overheat, aiming) and bright (alerts, errors, pairing, the button's feedback). */
 #ifndef LED_PATTERN_H
 #define LED_PATTERN_H
 #include <stdint.h>

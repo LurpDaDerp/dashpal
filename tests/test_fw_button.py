@@ -135,5 +135,17 @@ class SleepCommand(unittest.TestCase):
         self.assertLess(p.stdout.index("WAKETIMER 30"), p.stdout.index("DEEPSLEEP"))
 
 
+class SleepSecondsParse(unittest.TestCase):
+    def test_sleep_seconds_is_read_before_the_line_is_cut(self):
+        """console_fs_handle cuts the console line at its first space: "sleep 20" read after it was a bare "sleep", and the
+        dashcam stayed off with no timer (seen on the board). The simulator's CMD line does not pass through serial_io.c."""
+        src = (h.ROOT / "firmware/xiao_esp32s3_sense/main/serial_io.c").read_text()
+        parse = src.index('!strncmp(line, "sleep ", 6)')
+        cut = src.index("console_fs_handle(&CONSOLE_ENV, line)) continue;")
+        self.assertLess(parse, cut)
+        self.assertIn("if (!sleep_cmd && console_fs_handle(&CONSOLE_ENV, line)) continue;", src)
+        self.assertEqual(src.count('!strcmp(line, "sleep")'), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

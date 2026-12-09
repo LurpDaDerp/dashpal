@@ -56,10 +56,10 @@ typedef enum {
 /* The status LED's patterns (led_pattern.h gives each one's brightness over time; dim / medium / bright). */
 typedef enum {
     LED_BOOT = 0,     /* slow blink, medium: starting up (no word from the vision board yet) */
-    LED_NO_FACE,      /* a short medium flash every 1 s */
-    LED_CALIBRATING,  /* slow blink, medium (as starting up: still loading) */
+    LED_NO_FACE,      /* solid dim, as monitoring: nothing blinks while driving */
+    LED_CALIBRATING,  /* solid dim, as monitoring */
     LED_MONITORING,   /* solid dim: on and monitoring well */
-    LED_LIMITED,      /* monitoring limited: solid dim, dark 150 ms every 2 s */
+    LED_LIMITED,      /* monitoring limited: solid dim, as monitoring */
     LED_OVERHEAT,     /* three medium flashes every 3 s */
     LED_ALERT,        /* bright fast blink, 5 Hz: an alert is active */
     LED_SLEEP,        /* off */

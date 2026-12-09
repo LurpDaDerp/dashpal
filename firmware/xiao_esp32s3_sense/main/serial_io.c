@@ -238,25 +238,31 @@ static void reader_task(void *arg)
             we2_command(line[3] ? line + 4 : "");
             continue;
         }
-        if (console_fs_handle(&CONSOLE_ENV, line)) continue;
-        cmd_msg_t m = {CMD_NONE};
-        if (!strcmp(line, "reset")) m.cmd = CMD_RESET;
-        else if (!strcmp(line, "calib")) m.cmd = CMD_CALIB;
-        else if (!strcmp(line, "tag")) m.cmd = CMD_TAG;
-        else if (!strcmp(line, "stats")) m.cmd = CMD_STATS;
-        else if (!strcmp(line, "mute")) m.cmd = CMD_MUTE;
-        else if (!strcmp(line, "unmute")) m.cmd = CMD_UNMUTE;
-        else if (!strcmp(line, "sleep")) { m.cmd = CMD_SLEEP; s_sleep_s = 0; }
-        else if (!strncmp(line, "sleep ", 6)) {   /* "sleep <seconds>": off, and also on again by itself after that long */
+        /* "sleep [seconds]" is read before console_fs_handle, which cuts the line at its first space: read after it,
+         * "sleep 20" was a bare "sleep" and the dashcam stayed off with no timer */
+        int sleep_cmd = 0;
+        if (!strcmp(line, "sleep")) {
+            sleep_cmd = 1;
+            s_sleep_s = 0;
+        } else if (!strncmp(line, "sleep ", 6)) {   /* off, and also on again by itself after that long */
             char *end = NULL;
             const long s = strtol(line + 6, &end, 10);
             if (end == line + 6 || *end || s < 1 || s > SERIAL_SLEEP_MAX_S) {
                 printf("{\"error\":\"sleep [seconds]: seconds 1..%d\"}\n", SERIAL_SLEEP_MAX_S);
                 continue;
             }
-            m.cmd = CMD_SLEEP;
+            sleep_cmd = 1;
             s_sleep_s = (uint32_t)s;
         }
+        if (!sleep_cmd && console_fs_handle(&CONSOLE_ENV, line)) continue;
+        cmd_msg_t m = {CMD_NONE};
+        if (sleep_cmd) m.cmd = CMD_SLEEP;
+        else if (!strcmp(line, "reset")) m.cmd = CMD_RESET;
+        else if (!strcmp(line, "calib")) m.cmd = CMD_CALIB;
+        else if (!strcmp(line, "tag")) m.cmd = CMD_TAG;
+        else if (!strcmp(line, "stats")) m.cmd = CMD_STATS;
+        else if (!strcmp(line, "mute")) m.cmd = CMD_MUTE;
+        else if (!strcmp(line, "unmute")) m.cmd = CMD_UNMUTE;
         else if (!strcmp(line, "status")) m.cmd = CMD_STATUS;
         else if (!strcmp(line, "log")) {
             /* here, not in the engine task: replays the boot even while it is busy */

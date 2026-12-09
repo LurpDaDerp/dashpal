@@ -280,6 +280,7 @@ async def run(a) -> dict:
             await L.send(enc("COMMAND", op=7, arg=0))
             rec["hello"] = await L.wait("HELLO", 3.0, since=0)
             L.start_keepalive()
+            await asyncio.sleep(0.5)   # the first STATE must be in before COMMAND 10 (the stream's own-STATE gate)
             if a.stream_s > 0:
                 rec["stream"] = await L.stream(a.stream_s)
         elif a.cmd == "forget":

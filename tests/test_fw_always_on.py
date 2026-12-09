@@ -242,8 +242,10 @@ class SourceChecks(unittest.TestCase):
         off = buttons[buttons.index("case BUTTON_OFF:"):buttons.index("case BUTTON_WIPE:")]
         self.assertEqual(off.count("turn_off(t, OFF_BY_BUTTON);"), 1)
         self.assertLess(off.index("ble_gatt_moving()"), off.index("turn_off("))   # never while a phone reports the car moving
-        self.assertEqual(re.findall(r'"(\w+ ?)"(?:, \d)?\)\) \{ m\.cmd = CMD_SLEEP;', self.serial), ["sleep"])
-        self.assertEqual(self.serial.count("m.cmd = CMD_SLEEP;"), 2)   # "sleep" and "sleep <seconds>" (1..3600)
+        # "sleep" and "sleep <seconds>" (1..3600), both read before console_fs_handle cuts the line: the only way to CMD_SLEEP
+        self.assertEqual(self.serial.count("if (sleep_cmd) m.cmd = CMD_SLEEP;"), 1)
+        self.assertEqual(self.serial.count("m.cmd = CMD_SLEEP;"), 1)
+        self.assertEqual(self.serial.count("sleep_cmd = 1;"), 2)
         self.assertEqual(self.main.count("CMD_SLEEP"), 1)
         for src in (self.ble_gatt, self.ble_link):   # no phone command puts the board to sleep
             self.assertNotIn("CMD_SLEEP", src)

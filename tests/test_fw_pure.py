@@ -812,6 +812,8 @@ class StatusLed(unittest.TestCase):
         self.assertEqual(set(boot), {self.OFF_, self.MED})                     # booting: slow blink, medium
         self.assertEqual(boot[:60].count(self.MED), 60)                        # 600 ms on, 600 off
         self.assertEqual(set(self.levels(self.MONITORING)), {self.DIM})        # monitoring well: solid dim
+        for mode in (self.CALIBRATING, self.NO_FACE, self.LIMITED):            # every state on the road: the same steady dim
+            self.assertEqual(set(self.levels(mode)), {self.DIM})
         alert = self.levels(self.ALERT, 1000)
         self.assertEqual(set(alert), {self.OFF_, self.BRIGHT})                 # alert: bright fast blink, 5 Hz
         self.assertEqual(sum(1 for a, b in zip(alert, alert[1:]) if b > a), 4)
