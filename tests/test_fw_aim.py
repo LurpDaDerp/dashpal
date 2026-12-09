@@ -8,6 +8,7 @@ checked before every other pattern. tests/test_xiao_link.py runs the relay on th
 from __future__ import annotations
 
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -179,6 +180,38 @@ class Frame(unittest.TestCase):
         self.assertNotIn('"stream.c"', (MAIN / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertEqual(re.findall(r"ble_gatt_view_device\(([^;]*)\);", read("main.cpp")),
                          ["st.hello_seen && !st.stall && !st.camera_err && !st.mismatch && !st.overheated ? 1 : 0, 0"])
+
+
+
+class AimingFramesNeverReachTheEngine(unittest.TestCase):
+    """DP_FF_AIM frames (the vision board's detector-only frames while the picture streams) feed the phone's AIM only: the
+    link drops them before the engine queue and counts them (app_link.c cb_frame; the simulator's op_frame does the same)."""
+
+    def test_source(self):
+        f = body(read("app_link.c"), "static void cb_frame(")
+        self.assertLess(f.index("we2_link_note_aim(s_L, f->frame_id, &a);"), f.index("if (f->flags & DP_FF_AIM) {"))
+        self.assertLess(f.index("s_aim_frames++;"), f.index("xQueueSend(s_frame_q"))
+
+    def test_in_the_simulator(self):
+        from dms import dp_link as DL
+        from tests import xiao_sim_harness as h
+        h.build()
+        hello = DL.Hello(fw_major=4, fw_minor=0, fw_patch=0, img_w=640, img_h=480, caps=DL.CAP_GAZE | DL.CAP_VIEW | DL.CAP_AIM_FAST)
+        lines = [f"WE2 1000000 {DL.encode(hello, 0).hex()}"]
+        for i in range(1, 21):
+            flags = DL.FF_FACE | (DL.FF_AIM if i % 2 == 0 else 0)
+            fr = DL.Frame(frame_id=i, t_cap_us=i * 66_000, flags=flags, img_w=640, img_h=480, iod_px=60.0,
+                          lm_box=(0.4, 0.3, 0.6, 0.7))
+            lines.append(f"WE2 {1_100_000 + i * 66_000} {DL.encode(fr, i & 0xFF).hex()}")
+        lines.append("T 4000")
+        p = subprocess.run([str(h.BUILD / "xiao_sim"), "--trace"], input="\n".join(lines) + "\n", capture_output=True, text=True,
+                           timeout=60)
+        out = p.stdout.splitlines()
+        self.assertEqual(sorted(int(ln.split()[1]) for ln in out if ln.startswith("AIMFRAME ")), list(range(2, 21, 2)))
+        engine_ids = {c.frame_id for c in h.parse_trace(out) if c.kind == "f"}
+        self.assertTrue(engine_ids, p.stdout[-2000:])
+        self.assertFalse(engine_ids & set(range(2, 21, 2)))
+        self.assertLessEqual(engine_ids, set(range(1, 21, 2)))
 
 
 if __name__ == "__main__":

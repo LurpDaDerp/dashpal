@@ -38,6 +38,7 @@ static QueueHandle_t s_uart_q, s_req_q, s_frame_q;
 static portMUX_TYPE s_snap_mux = portMUX_INITIALIZER_UNLOCKED;
 static we2_link_status_t s_snap;
 static volatile uint32_t s_frames_dropped;
+static volatile uint32_t s_aim_frames;   /* aiming frames (DP_FF_AIM) kept from the engine (app_link_aim_frames) */
 static bool s_view_test;
 static uint32_t s_test_pictures, s_test_bytes_max;
 static uint8_t s_running;
@@ -161,6 +162,10 @@ static void cb_frame(void *user, const dp_frame_t *f, int64_t t_us)
         view_relay_aim(f, &s_settings->engine, &a);
         we2_link_note_aim(s_L, f->frame_id, &a);
         if (ble_gatt_view_on()) ble_gatt_aim_put(&a);
+    }
+    if (f->flags & DP_FF_AIM) {   /* a detector-only aiming frame: its AIM only, never the engine's */
+        s_aim_frames++;
+        return;
     }
     app_frame_t af;
     af.f = *f;
@@ -442,6 +447,7 @@ int app_link_hold_we2_reset(uint32_t wait_ms)
     return 0;
 }
 uint32_t app_link_frames_dropped(void) { return s_frames_dropped; }
+uint32_t app_link_aim_frames(void) { return s_aim_frames; }
 
 void app_link_health_json(char *buf, size_t cap)
 {
@@ -469,7 +475,7 @@ void app_link_health_json(char *buf, size_t cap)
              "\"rx\":{\"packets\":%" PRIu32 ",\"ver\":%" PRIu32 ",\"len\":%" PRIu32 ",\"crc\":%" PRIu32 ",\"timeout\":%" PRIu32 ",\"skipped\":%" PRIu32 "},"
              "\"ctl\":{\"sent\":%" PRIu32 ",\"retries\":%" PRIu32 ",\"failed\":%" PRIu32 ",\"dropped\":%" PRIu32 "},"
              "\"pictures\":%" PRIu32 ",\"pictures_no_aim\":%" PRIu32 ",\"view_test\":{\"on\":%d,\"pictures\":%" PRIu32 ",\"max_bytes\":%" PRIu32 "},"
-             "\"engine_queue_dropped\":%" PRIu32 "}",
+             "\"engine_queue_dropped\":%" PRIu32 ",\"aim_frames_not_to_engine\":%" PRIu32 "}",
              s_running, st.hello_seen, o->fw_major, o->fw_minor, o->fw_patch, o->link_ver, o->caps, o->img_w, o->img_h, d, l, g,
              st.health_valid, h->temp_c, h->fps_x10 / 10.0, h->t_det_x10 / 10.0, h->t_lm_x10 / 10.0, h->t_gaze_x10 / 10.0, h->frames_dropped,
              h->err_flags, h->orient_k, h->orient_locked, h->uptime_s, st.stall, st.camera_err, st.mismatch, st.pause_reasons, st.overheated,
@@ -477,5 +483,5 @@ void app_link_health_json(char *buf, size_t cap)
              st.temp_lost, st.n.state_fixes, st.n.hello_reqs, st.health_age_us >= 0 ? st.health_age_us / 1000 : (int64_t)-1,
              st.clock_offset_us == INT64_MIN ? (int64_t)0 : st.clock_offset_us, st.clock_resets, st.rx.packets, st.rx.err_ver, st.rx.err_len,
              st.rx.err_crc, st.rx.err_timeout, st.rx.skipped, st.n.ctl_sent, st.n.ctl_retries, st.n.ctl_failed, st.n.ctl_dropped, st.n.pictures,
-             st.n.pictures_no_aim, s_view_test ? 1 : 0, s_test_pictures, s_test_bytes_max, s_frames_dropped);
+             st.n.pictures_no_aim, s_view_test ? 1 : 0, s_test_pictures, s_test_bytes_max, s_frames_dropped, s_aim_frames);
 }

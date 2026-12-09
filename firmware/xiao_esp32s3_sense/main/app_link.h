@@ -47,6 +47,8 @@ void app_link_health_json(char *buf, size_t cap);
 void app_link_service(void);
 /* Frames the engine queue dropped because the engine task fell behind. */
 uint32_t app_link_frames_dropped(void);
+/* Aiming frames (DP_FF_AIM) received and kept from the engine (they feed the phone's AIM records only). */
+uint32_t app_link_aim_frames(void);
 /* The FRAME receive window (console "dbg rx"): FRAMEs received, the first and last frame_id, the ids skipped between
  * consecutive FRAMEs (the vision board numbers every FRAME it sends) and the times an id went backwards (a vision board
  * reboot), since app_link_rx_window_reset (or boot). */

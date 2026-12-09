@@ -131,9 +131,15 @@ static void op_write(void *u, const uint8_t *buf, size_t n)
     if (n >= 5 && buf[3] == DP_T_CONTROL && n > 7) printf("W2X ctl %u seq %u\n", (unsigned)buf[7], (unsigned)buf[4]);
 }
 
+static uint32_t s_aim_frames;
 static void op_frame(void *u, const dp_frame_t *f, int64_t t_us)
 {
     (void)u;
+    if (f->flags & DP_FF_AIM) {   /* app_link.c cb_frame: an aiming frame never reaches the engine */
+        s_aim_frames++;
+        printf("AIMFRAME %u\n", (unsigned)f->frame_id);
+        return;
+    }
     pthread_mutex_lock(&s_mx);
     if (s_qn == XS_FRAMES) {   /* the device's queue drops its oldest */
         s_qh = (s_qh + 1) % XS_FRAMES;
@@ -202,6 +208,7 @@ int app_link_set_orient(uint8_t k) { (void)k; return 0; }
 int app_link_view_test(int on) { (void)on; return 0; }
 void app_link_health_json(char *buf, size_t cap) { snprintf(buf, cap, "{}"); }
 uint32_t app_link_frames_dropped(void) { return s_q_dropped; }
+uint32_t app_link_aim_frames(void) { return s_aim_frames; }
 void app_link_service(void) {}
 
 void xsim_link_query(void)
