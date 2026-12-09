@@ -844,6 +844,89 @@ static void t_aim_record(void)
           "mirrored swaps the hint (%u -> %u)", plain, a.hint);
 }
 
+/* An aiming frame (DP_FF_AIM) is scored against the centred square picture (view_relay.c aim_square) */
+static void aim_ref(const dp_frame_t *f, const dms_config_t *cfg, dms_aim_result_t *r)
+{
+    const double w = f->img_w, h = f->img_h, s = w < h ? w : h, ox = (w - s) / 2.0, oy = (h - s) / 2.0;
+    dms_aim_input_t ai;
+    memset(&ai, 0, sizeof ai);
+    ai.face = 1;
+    ai.x0 = (f->lm_box[0] * w - ox) / s;
+    ai.x1 = (f->lm_box[2] * w - ox) / s;
+    ai.y0 = (f->lm_box[1] * h - oy) / s;
+    ai.y1 = (f->lm_box[3] * h - oy) / s;
+    ai.aspect = 1.0;
+    ai.iod = f->iod_px / s;
+    ai.roll = f->head_ypr_deg[2];
+    ai.luma = f->face_luma;
+    dms_config_t c2 = *cfg;
+    c2.aim.iod_bad = cfg->aim.iod_bad * w / s;
+    c2.aim.iod_good = cfg->aim.iod_good * w / s;
+    dms_aim_score(&ai, &c2, r);
+}
+
+static void t_aim_square(void)
+{
+    dms_config_t cfg;
+    dms_config_defaults(&cfg);
+    dp_frame_t f;
+    ble_view_aim_t a;
+    dms_aim_result_t r;
+    /* landscape 640 x 480: the square is x 80..560; the box 0.35..0.65 of 640 is 0.3..0.7 of the square */
+    make_frame(&f, 0x77, 0);
+    f.flags = DP_FF_FACE | DP_FF_AIM;
+    f.head_ypr_deg[0] = NAN;   /* the detector gives no yaw or pitch */
+    f.head_ypr_deg[1] = NAN;
+    f.head_ypr_deg[2] = 2.0f;
+    view_relay_aim(&f, &cfg, &a);
+    aim_ref(&f, &cfg, &r);
+    CHECK(a.hint == r.hint && a.score == ble_view_score_byte(r.score, cfg.aim.good_score), "square: hint %u / %d, score", a.hint, r.hint);
+    CHECK((a.flags & BLE_AIM_F_FACE) && a.yaw == 0 && a.pitch == 0, "NaN yaw / pitch: a face, the angle bytes 0");
+    CHECK(a.iod == 50, "the iod byte stays in frame widths (500 x 64 / 640), got %u", a.iod);
+    CHECK(r.s_angle == 1.0 && a.hint != DMS_AIM_CAM_LEFT && a.hint != DMS_AIM_CAM_RIGHT && a.hint != DMS_AIM_CAM_HIGH &&
+              a.hint != DMS_AIM_CAM_LOW, "no angle part, no angle hint");
+    /* the size verdict is the full frame's at every distance: s_size(iod_px / s, ends x w / s) == s_size(iod_px / w, ends) */
+    for (int px = 20; px <= 90; px += 2) {
+        f.iod_px = (float)px;
+        aim_ref(&f, &cfg, &r);
+        dms_aim_input_t full;
+        memset(&full, 0, sizeof full);
+        full.face = 1;
+        full.x0 = 0.35; full.x1 = 0.65; full.y0 = 0.25 * 0.75; full.y1 = 0.75 * 0.75; full.aspect = 0.75;
+        full.iod = px / 640.0;
+        full.luma = 120.0;
+        dms_aim_result_t rf;
+        dms_aim_score(&full, &cfg, &rf);
+        CHECK(fabs(r.s_size - rf.s_size) < 1e-12, "size at iod %d px: square %.6f, full frame %.6f", px, r.s_size, rf.s_size);
+        view_relay_aim(&f, &cfg, &a);
+        CHECK(a.score == ble_view_score_byte(r.score, cfg.aim.good_score) && a.hint == r.hint, "record at iod %d px", px);
+    }
+    /* a face outside the square (in the side bands of the landscape frame) is out of the picture's frame */
+    make_frame(&f, 1, 0);
+    f.flags = DP_FF_FACE | DP_FF_AIM;
+    f.lm_box[0] = 0.02f; f.lm_box[2] = 0.20f;   /* x 13..128 px: mostly left of the square's 80 */
+    view_relay_aim(&f, &cfg, &a);
+    aim_ref(&f, &cfg, &r);
+    CHECK(!(a.flags & BLE_AIM_F_IN_FRAME) && a.hint == r.hint, "outside the square: not in frame (hint %u)", a.hint);
+    /* portrait 480 x 640 (orient_k 1 or 3): the square is y 80..560 */
+    make_frame(&f, 2, 0);
+    f.flags = DP_FF_FACE | DP_FF_AIM;
+    f.img_w = 480;
+    f.img_h = 640;
+    f.lm_box[1] = 0.05f; f.lm_box[3] = 0.40f;   /* y 32..256 px: its top above the square */
+    view_relay_aim(&f, &cfg, &a);
+    aim_ref(&f, &cfg, &r);
+    CHECK(a.hint == r.hint && a.score == ble_view_score_byte(r.score, cfg.aim.good_score), "portrait square: hint %u / %d", a.hint, r.hint);
+    /* the same frame without the flag: scored as before (the whole frame, its own angles) */
+    make_frame(&f, 3, 0);
+    dp_frame_t g = f;
+    g.flags |= DP_FF_AIM;
+    ble_view_aim_t b;
+    view_relay_aim(&f, &cfg, &a);
+    view_relay_aim(&g, &cfg, &b);
+    CHECK(a.yaw == 5 && a.pitch == -3 && b.yaw == 0 && b.pitch == 0, "the flag alone changes the angle bytes");
+}
+
 static void t_wipe_flags(void)
 {
     view_relay_set_ready(false);
@@ -1172,6 +1255,7 @@ static const test_t TESTS[] = {
     {"view_restart_on_hello", t_view_restart_on_hello},
     {"hello_lost", t_hello_lost},
     {"aim_record", t_aim_record},
+    {"aim_square", t_aim_square},
     {"wipe_flags", t_wipe_flags},
     {"fuzz", t_fuzz},
 };

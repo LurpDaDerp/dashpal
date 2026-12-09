@@ -75,7 +75,7 @@ class LinkCore(unittest.TestCase):
     def test_every_case(self):
         expected = {"boot_sequence", "boot_auto_no_lens", "ctl_retry", "ctl_queue_and_coalesce", "boot_noise", "clock_filter",
                     "clock_through_link", "liveness_stall_reset", "liveness_boot_silent", "liveness_pause", "mismatch", "overheat",
-                    "health_orient_camera_err", "view_relay", "view_rate_fallback", "view_stop_wipes", "view_restart_on_hello", "hello_lost", "aim_record",
+                    "health_orient_camera_err", "view_relay", "view_rate_fallback", "view_stop_wipes", "view_restart_on_hello", "hello_lost", "aim_record", "aim_square",
                     "wipe_flags", "fuzz",
                     # review fixes
                     "liveness_dead_no_flicker", "liveness_camera_error_holds_reset", "liveness_hello_restarts_reset",

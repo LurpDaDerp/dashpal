@@ -154,7 +154,7 @@ class Frame(unittest.TestCase):
         self.assertRegex(hv, r"if \(jpeg && aim\) \{[^}]*on_picture\(L->ops\.user, jpeg, len, frame_id, aim\);")
         relay = read("view_relay.c")
         aim = body(relay, "void view_relay_aim(")
-        for call in ("dms_aim_score(&ai, cfg, &res);", "a->seq = (uint8_t)(f->frame_id & 0xffu);"):
+        for call in ("dms_aim_score(&ai, score_cfg, &res);", "a->seq = (uint8_t)(f->frame_id & 0xffu);"):
             self.assertIn(call, aim)
         self.assertIn("ai.mirrored = cfg->vehicle.camera_mirrored != 0.0 || (f->flags & DP_FF_MIRRORED) != 0;", aim)
         self.assertNotRegex(aim, r"dms_core_\w+\(|app_engine_\w+\(")   # reads the FRAME, never feeds the engine
