@@ -36,10 +36,6 @@ int app_link_pause(uint8_t reason, int on);       /* WE2_PAUSE_* */
 int app_link_reset_we2(void);                     /* console "we2 reset": pulse RESETN now */
 int app_link_set_orient(uint8_t k);               /* console "we2 orient": 0-3 or 255 auto; stored in NVS and sent */
 int app_link_view_test(int on);                   /* console "we2 view test": pictures counted, never sent or kept */
-/* Turning off: RESETN low and held through deep sleep (the vision board stays in reset until a button wakes the XIAO); no
- * reset pulse after it.  Waits up to wait_ms for the link task.  -1 with device.we2_reset_pulse 0 (RESETN is never driven:
- * the caller pauses the vision board instead). */
-int app_link_hold_we2_reset(uint32_t wait_ms);
 /* The console's "we2 health" object (one JSON object, no newline). */
 void app_link_health_json(char *buf, size_t cap);
 /* Work the link task leaves to the engine task: the NVS write of a locked or console-set mount orientation (an NVS commit

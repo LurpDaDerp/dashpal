@@ -45,6 +45,17 @@ typedef struct {
     uint32_t release_ms;  /* the last release */
 } button_seq_t;
 
+/* The D1 button shares its line with the vision board's PB11, and that pin reads low for as long as the vision board is in
+ * reset (measured on the board: pressed on 501 of 501 reads while RESETN was low; a reset pulse was taken for a single
+ * press and closed the pairing window).  So while the vision board is in reset (RESETN reads low: the XIAO's pulse, the
+ * vision board's own reset button or its USB serial adapter), and after it until the line has read released once, D1 counts
+ * as released.  A press that begins during a reset is not seen until it is let go and pressed again. */
+typedef struct {
+    int masked;           /* a reset was seen and the line has not read released since */
+} button_shared_t;
+/* raw_pressed: the D1 level now (1 = low); other_in_reset: RESETN reads low.  Returns the level to use (1 = pressed). */
+int button_shared_update(button_shared_t *s, int raw_pressed, int other_in_reset);
+
 void button_seq_init(button_seq_t *b);
 /* The debounced level (1 = pressed) at now_ms (every tick): the event this tick produced, if any. */
 button_seq_event_t button_seq_update(button_seq_t *b, int pressed, uint32_t now_ms);

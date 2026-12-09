@@ -886,7 +886,7 @@ requested. Inside it the alert may change sound, tier or level.
   unchanged, and its release does nothing); letting go before 10 s then turns off (event 33) with no second
   sound, unless the car started moving meanwhile (refused at the release, event 34, the LED back to normal).
   A press released between 800 ms and 3 s does nothing. A press down at boot counts for nothing until it is
-  released. Any press while off wakes the dashcam (a full reboot of both boards).
+  released. Any press while off wakes the dashcam (the XIAO boots; the vision board, paused while off, runs again).
 - Pairing tick: while a pairing window opened by the button, `ble pair` / `ble unpair` or COMMAND 3 is open,
   the dashcam plays two 20-ms pips (3520 then 3951 Hz, 30 ms apart) every 3 s, the first 3 s after the
   opening. None for the window that opens at power-on with no phone paired, none while a setup hold lasts,

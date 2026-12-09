@@ -50,7 +50,9 @@ class DevSilentSources(unittest.TestCase):
         for fn, args, pins, problem, _ctx in calls:
             with self.subTest(call=f"{fn}({', '.join(args)})"):
                 self.assertIsNone(problem)
-                self.assertTrue(pins <= {21, 0, 2}, pins)   # the on-board LED (none here now) and the buttons only
+                # the on-board LED (none here now) and the buttons only; RESETN (4) is read, never driven, here: D1 is
+                # not taken for pressed while the vision board is in reset (button_seq.h)
+                self.assertTrue(pins <= {21, 0, 2} or (fn == "gpio_get_level" and pins == {4}), pins)
         # the pin-holding call for deep sleep only holds what was configured: the buzzer pad never is
         self.assertNotRegex(text, r"gpio_hold_en\(\s*(?!21\b)")
 

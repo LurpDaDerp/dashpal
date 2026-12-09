@@ -214,7 +214,9 @@ static void alerts_task(void *arg)
     track_t tc = {SOUND_NONE, 0, 0, 0, 0}, to = tc, ts = tc;
     bool slept = false;
     /* a button already down at the start counts as stable-pressed: button_seq ignores it until its release */
-    int btn_stable = gpio_get_level(APP_BUTTON_GPIO) == 0 || gpio_get_level(APP_EXT_BUTTON_GPIO) == 0;
+    button_shared_t d1 = {0};   /* D1 is not read while the vision board is in reset (button_seq.h) */
+    int btn_stable = gpio_get_level(APP_BUTTON_GPIO) == 0 ||
+                     button_shared_update(&d1, gpio_get_level(APP_EXT_BUTTON_GPIO) == 0, gpio_get_level(APP_WE2_RESETN_GPIO) == 0);
     int btn_last = btn_stable, btn_count = DEBOUNCE_TICKS;
     button_seq_t seq;
     button_seq_init(&seq);
@@ -320,7 +322,10 @@ static void alerts_task(void *arg)
         status_led_set(level);
 
         /* buttons: either one pressed is the button; 3 equal samples in a row = a stable level */
-        const int b0 = gpio_get_level(APP_BUTTON_GPIO) == 0, b1 = gpio_get_level(APP_EXT_BUTTON_GPIO) == 0;
+        /* D1 first, RESETN after it: a reset that starts between the two reads masks this sample too.  RESETN reads low
+         * while the XIAO drives it (an output without its input stage reads 0) and while anything else holds it low */
+        const int b0 = gpio_get_level(APP_BUTTON_GPIO) == 0, d1_raw = gpio_get_level(APP_EXT_BUTTON_GPIO) == 0;
+        const int b1 = button_shared_update(&d1, d1_raw, gpio_get_level(APP_WE2_RESETN_GPIO) == 0);
         s_btn_boot = b0;
         s_btn_ext = b1;
         const int raw = b0 || b1;

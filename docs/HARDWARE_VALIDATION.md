@@ -204,9 +204,12 @@ With A and B paired and A connected (the button on D1, or BOOT):
 5. With A reporting a speed of 6 km/h or more, hold 3 s and let go: the refused sound, it stays on, and
    A's timeline gets event 34 (POWER_OFF_REFUSED). Stopped, the same gesture turns it off: the
    power-off sound and the LED dark at the 3-s mark, nothing more at the release; `stats` over USB no
-   longer answers. `sleep 20` over USB turns it off and it wakes by itself after 20 s, with no power-on sound. A press turns it on: the
-   power-on sound after the release, the boot log shows `vision board out of reset` and the vision
-   board's HELLO, and A reconnects with the connected sound and four blinks.
+   longer answers. The log's last `power:` line before it turns off reads `the D1 button yes, the BOOT button yes`
+   (both wake it). `sleep 20` over USB turns it off and it wakes by itself after 20 s, with no power-on sound
+   (`stats` `wake` `timer`). A press of the D1 button turns it on: the power-on sound, the boot log shows the vision
+   board's HELLO (it was paused, not reset), and A reconnects with the connected sound and four blinks.
+6. The vision board's reset is not a press: with the pairing window open, `we2 reset` twice (and the vision
+   board's own reset button once): no `button:` line in the log, `ble` `window_open` stays 1.
 
 | check | tries / result | pass |
 |---|---|---|

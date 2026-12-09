@@ -791,6 +791,43 @@ class ButtonSequence(unittest.TestCase):
         self.assertEqual(self.run_presses([(0, 4000)], 5000, start=2 ** 32 - 2000), [(3000, self.OFF_ARMED), (4000, self.OFF)])
 
 
+class SharedButtonLine(unittest.TestCase):
+    """button_shared_update: D1 shares its line with a vision-board pin that reads low while that board is in reset."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        lib = ctypes.CDLL(str(build_library()))
+        lib.button_shared_update.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+        lib.button_shared_update.restype = ctypes.c_int
+        cls.lib = lib
+
+    def run_levels(self, samples):
+        st = ctypes.create_string_buffer(16)
+        return [self.lib.button_shared_update(st, raw, rst) for raw, rst in samples]
+
+    def test_a_reset_is_not_a_press(self):
+        # a 100-ms reset pulse, the line low through it and for 180 ms after it (the vision board booting)
+        samples = [(0, 0)] * 5 + [(1, 1)] * 10 + [(1, 0)] * 18 + [(0, 0)] * 5
+        self.assertEqual(set(self.run_levels(samples)), {0})
+
+    def test_presses_pass_when_no_reset(self):
+        samples = [(0, 0), (1, 0), (1, 0), (0, 0), (1, 0)]
+        self.assertEqual(self.run_levels(samples), [0, 1, 1, 0, 1])
+
+    def test_a_press_after_the_line_was_let_go_counts_again(self):
+        samples = [(1, 1)] * 3 + [(1, 0)] * 3 + [(0, 0)] + [(1, 0)] * 3
+        self.assertEqual(self.run_levels(samples), [0] * 7 + [1] * 3)
+
+    def test_a_hold_through_a_reset_reads_released(self):
+        # held, a reset comes, still held after it: released from the reset on, until let go and pressed again (fail-safe:
+        # a vision board that never lets the line go cannot hold the button down for the 10-s forget)
+        samples = [(1, 0)] * 3 + [(1, 1)] * 3 + [(1, 0)] * 2000 + [(0, 0)] + [(1, 0)]
+        out = self.run_levels(samples)
+        self.assertEqual(out[:3], [1, 1, 1])
+        self.assertEqual(set(out[3:-1]), {0})
+        self.assertEqual(out[-1], 1)
+
+
 class StatusLed(unittest.TestCase):
     """The status LED's patterns (led_pattern.c): brightness per mille over time."""
     (BOOT, NO_FACE, CALIBRATING, MONITORING, LIMITED, OVERHEAT, ALERT, SLEEP, ERROR, IDENTIFY, PAIRING, AIMING, PAIRED,

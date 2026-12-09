@@ -107,7 +107,7 @@ class ButtonGestures(unittest.TestCase):
         self.sim.p.stdin.flush()
         rest, _ = self.sim.p.communicate(timeout=30)
         self.assertIn("DEEPSLEEP", rest)
-        self.assertLess(rest.index("WE2RESET hold"), rest.index("DEEPSLEEP"))   # the vision board held in reset, then off
+        self.assertNotIn("WE2RESET", rest)   # the vision board is paused, never held in reset (D1 could not wake it)
 
     def test_moving_after_the_3s_mark_still_refuses(self):
         out = self.at(100, "BTN hold") + self.at(100)
@@ -124,7 +124,8 @@ class SleepCommand(unittest.TestCase):
         p = subprocess.run([str(h.BUILD / "xiao_sim")], input="T 2000\nCMD sleep\nT 3000\n", capture_output=True, text=True,
                            timeout=60)
         self.assertIn("POWER_OFF", sounds(p.stdout.splitlines()))
-        self.assertLess(p.stdout.index("WE2RESET hold"), p.stdout.index("DEEPSLEEP"))
+        self.assertIn("DEEPSLEEP", p.stdout)
+        self.assertNotIn("WE2RESET", p.stdout)
         self.assertNotIn("WAKETIMER", p.stdout)                  # a bare "sleep": only the buttons wake it
 
     def test_sleep_seconds_also_wakes_by_timer(self):

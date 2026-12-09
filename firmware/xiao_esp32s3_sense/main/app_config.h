@@ -63,7 +63,6 @@
 #define APP_STATUS_LED_LEDC_TIMER 2
 #define APP_STATUS_LED_LEDC_CHANNEL 2
 #define APP_STATUS_LED_PWM_HZ 5000
-#define APP_WAKE_RELEASE_WAIT_MS 5000  /* after a button wake: the vision board leaves reset once the button is let go, or after this */
 #define APP_POWER_OFF_SOUND_WAIT_MS 1500
 #define APP_STUCK_WAKE_S 60   /* off with both buttons reading pressed (no wake pin): it wakes itself after this */   /* turning off waits at most this for its sound to end */
 #define APP_BUZZER_GPIO 1              /* D0: the passive buzzer's signal pin (config.json device.buzzer_gpio: 1 or -1 = none). Also

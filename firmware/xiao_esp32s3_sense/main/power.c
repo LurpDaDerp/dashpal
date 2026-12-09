@@ -6,8 +6,8 @@
  * ~10 s of log lines and the last minute's summary update.  The XIAO's own temperature is read for "stats" only: only
  * the vision board's temperature pauses monitoring (we2_link.c).  The board never sleeps on its own: only turning it off
  * (the button's 3-s hold, or the "sleep" command; main.cpp power_off) reaches power_deep_sleep.  "Off" is the XIAO's deep
- * sleep with the vision board held in reset; a press of either button wakes it, a full reboot of both boards.  No
- * additional power hardware is required. */
+ * sleep with the vision board paused (main.cpp turn_off); a press of either button wakes it.  No additional power hardware
+ * is required. */
 #include "power.h"
 
 #include <math.h>
@@ -67,29 +67,19 @@ const char *power_wakeup_cause_str(void)
 bool power_was_brownout(void) { return esp_reset_reason() == ESP_RST_BROWNOUT; }
 bool power_woke_from_sleep(void) { return esp_reset_reason() == ESP_RST_DEEPSLEEP; }
 
-/* After a deep sleep: the vision board was held in reset through it (RESETN low, app_link_hold_we2_reset).  It is let go once
- * neither button is pressed any more (at most APP_WAKE_RELEASE_WAIT_MS): D1 is also the WE2's PB11, so the vision board boots
- * with that pin at rest, not with the finger that woke the XIAO still on it.  Released, RESETN is an input again and the
- * vision board's 10 k pull-up starts it: the full reboot of both boards that "turn on" means. */
+/* Every boot: the buttons, RTC inputs while off for the wake, are digital inputs again, and RESETN is an input with no pad
+ * hold (the vision board's 10 k pull-up keeps it out of reset).  The XIAO never holds the vision board in reset: in reset
+ * it pulls the D1 button's line low (button_seq.h). */
 void power_release_we2(void)
 {
-    rtc_gpio_deinit(APP_BUTTON_GPIO);   /* the buttons were RTC inputs for the wake: digital inputs again */
+    rtc_gpio_deinit(APP_BUTTON_GPIO);
     rtc_gpio_deinit(APP_EXT_BUTTON_GPIO);
     gpio_config_t btn = {.pin_bit_mask = (1ULL << APP_BUTTON_GPIO) | (1ULL << APP_EXT_BUTTON_GPIO), .mode = GPIO_MODE_INPUT,
                          .pull_up_en = 1, .intr_type = GPIO_INTR_DISABLE};
     gpio_config(&btn);
-    const int64_t t0 = esp_timer_get_time();
-    int quiet = power_woke_from_sleep() ? 0 : 5;   /* a wake: the press that woke it is let go first (PB11 at rest) */
-    while (quiet < 5 && esp_timer_get_time() - t0 < APP_WAKE_RELEASE_WAIT_MS * 1000LL) {   /* 50 ms released in a row */
-        const bool down = gpio_get_level(APP_BUTTON_GPIO) == 0 || gpio_get_level(APP_EXT_BUTTON_GPIO) == 0;
-        quiet = down ? 0 : quiet + 1;
-        vTaskDelay(pdMS_TO_TICKS(10));
-    }
     gpio_set_direction(APP_WE2_RESETN_GPIO, GPIO_MODE_INPUT);
     gpio_set_pull_mode(APP_WE2_RESETN_GPIO, GPIO_FLOATING);
     gpio_hold_dis(APP_WE2_RESETN_GPIO);
-    if (power_woke_from_sleep())
-        ESP_LOGI(TAG, "vision board out of reset after %lld ms (a full reboot of both boards)", (esp_timer_get_time() - t0) / 1000);
 }
 
 void power_init(void)
@@ -102,7 +92,7 @@ void power_init(void)
         ESP_LOGI(TAG, "reset reason: %s", power_reset_reason_str());
     /* hold released: the outputs parked for sleep become ordinary GPIOs again */
     gpio_deep_sleep_hold_dis();
-    power_release_we2();   /* every boot: a reset pressed while off would otherwise keep the RESETN hold */
+    power_release_we2();
     temperature_sensor_config_t cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);   /* the cabin range ("stats") */
     if (temperature_sensor_install(&cfg, &s_tsens) != ESP_OK || temperature_sensor_enable(s_tsens) != ESP_OK) {
         ESP_LOGW(TAG, "internal temperature sensor unavailable: \"stats\" shows no XIAO temperature (the vision board's temperature still pauses monitoring)");
@@ -136,13 +126,16 @@ bool power_woke_by_timer(void) { return power_woke_from_sleep() && esp_sleep_get
 
 void power_deep_sleep(void)
 {
-    ESP_LOGI(TAG, "deep sleep (wake: the D1 button, the BOOT button or a reset)");
+    /* either button wakes it (ext1, any low).  A button that already reads pressed now (a stuck button, or D1 pulled low by
+     * its wiring or by a vision board in reset) is left out, or the board would wake at once and never stay off.  Read and
+     * logged first: a line written just before the sleep does not reach USB */
+    const bool ext_ok = gpio_get_level(APP_EXT_BUTTON_GPIO) != 0, boot_ok = gpio_get_level(APP_BUTTON_GPIO) != 0;
+    ESP_LOGI(TAG, "deep sleep (wake: the D1 button %s, the BOOT button %s, or a reset)", ext_ok ? "yes" : "NO (it reads pressed)",
+             boot_ok ? "yes" : "NO (it reads pressed)");
+    vTaskDelay(pdMS_TO_TICKS(100));   /* the line out over USB */
     if (storage_flush_all_blocking(2000) != 0) ESP_LOGW(TAG, "storage flush timed out");
     alerts_prepare_sleep();
 
-    /* either button wakes it (ext1, any low).  A button that already reads pressed now (a stuck button, or D1 pulled low by
-     * its wiring) is left out, or the board would wake at once and never stay off */
-    const bool ext_ok = gpio_get_level(APP_EXT_BUTTON_GPIO) != 0, boot_ok = gpio_get_level(APP_BUTTON_GPIO) != 0;
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
     if (ext_ok) wake_input(APP_EXT_BUTTON_GPIO);
     if (boot_ok) wake_input(APP_BUTTON_GPIO);

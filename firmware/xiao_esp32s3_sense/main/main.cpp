@@ -203,13 +203,14 @@ static void xiao_event(int ev, double t, double value)
     ble_gatt_on_event(&r);
 }
 
-/* Off = the XIAO's deep sleep with the vision board held in reset (RESETN low; with device.we2_reset_pulse 0 it is paused
- * instead).  Either button wakes it: a full reboot of both boards (power_release_we2).  Does not return.
+/* Off = the XIAO's deep sleep with the vision board paused (its camera stopped, its pipeline idle).  The vision board is
+ * not held in reset: in reset it pulls the D1 button's line low (button_seq.h), and the button could then not turn the
+ * dashcam on.  Either button wakes it: the XIAO starts from scratch and the vision board runs again.  Does not return.
  * The button's turn-off had its cue at the 3-s mark (handle_buttons: LED dark, SOUND_POWER_OFF): the LED stays dark and
  * the sound is not played again; the "sleep" command gets the cue here (the LED's 800-ms fade and the sound). */
 static void turn_off(double t, int cause)
 {
-    ESP_LOGW(TAG, "turning off (%s): trip end, vision board held in reset, deep sleep; a press of the button turns it on",
+    ESP_LOGW(TAG, "turning off (%s): trip end, vision board paused, deep sleep; a press of the button turns it on",
              cause == OFF_BY_BUTTON ? "button held 3 s" : "sleep command");
     const int64_t t0 = esp_timer_get_time();
     if (cause == OFF_BY_BUTTON) {
@@ -231,15 +232,14 @@ static void turn_off(double t, int cause)
     }
     app_sound_off();
     alerts_set_led(LED_SLEEP);
-    app_link_pause(WE2_PAUSE_SLEEP, 1);   /* camera and NPU idle first (the only stop with device.we2_reset_pulse 0) */
+    app_link_pause(WE2_PAUSE_SLEEP, 1);   /* the vision board's camera stopped and its pipeline idle while off */
     vTaskDelay(pdMS_TO_TICKS(300));       /* the PAUSE (and its retries) and the events to a connected phone */
-    if (app_link_hold_we2_reset(300) == 0) ESP_LOGI(TAG, "vision board held in reset until the next press");
     while (alerts_system_sound_playing() && esp_timer_get_time() - t0 < APP_POWER_OFF_SOUND_WAIT_MS * 1000LL)
         vTaskDelay(pdMS_TO_TICKS(10));    /* the power-off sound to its end */
     ble_gatt_stop();                      /* Bluetooth off before deep sleep */
     storage_flush_all_blocking(3000);
     alerts_prepare_sleep();
-    power_deep_sleep();                   /* does not return; a button wakes it: a reboot of both boards */
+    power_deep_sleep();                   /* does not return; a button wakes it */
 }
 
 /* the 3-s hold while a phone reports the car moving: not turned off; heard, and logged to the phone */

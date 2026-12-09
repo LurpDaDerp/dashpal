@@ -198,12 +198,6 @@ int app_link_pause(uint8_t reason, int on)
 }
 
 int app_link_reset_we2(void) { return 0; }
-int app_link_hold_we2_reset(uint32_t wait_ms)
-{
-    (void)wait_ms;
-    printf("WE2RESET hold\n");
-    return 0;
-}
 int app_link_set_orient(uint8_t k) { (void)k; return 0; }
 int app_link_view_test(int on) { (void)on; return 0; }
 void app_link_health_json(char *buf, size_t cap) { snprintf(buf, cap, "{}"); }

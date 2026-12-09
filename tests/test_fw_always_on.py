@@ -233,9 +233,17 @@ class SourceChecks(unittest.TestCase):
         self.assertIn("esp_deep_sleep_start();", function_body(self.power, "void power_deep_sleep("))
         sleep = function_body(self.main, "static void turn_off(")
         self.assertIn("power_deep_sleep();", sleep)
-        # the vision board is paused, then held in reset: it would keep its camera and NPU running all night otherwise
-        self.assertLess(sleep.index("app_link_pause(WE2_PAUSE_SLEEP, 1);"), sleep.index("app_link_hold_we2_reset("))
-        self.assertLess(sleep.index("app_link_hold_we2_reset("), sleep.index("power_deep_sleep();"))
+        # the vision board is paused first (its camera would run all night otherwise) and never held in reset: in reset it
+        # pulls the D1 button's line low, the button is left out of the wake and cannot turn the dashcam on (seen on the board)
+        self.assertLess(sleep.index("app_link_pause(WE2_PAUSE_SLEEP, 1);"), sleep.index("power_deep_sleep();"))
+        for src in (self.main, self.power, (ROOT / "firmware/xiao_esp32s3_sense/main/app_link.c").read_text()):
+            self.assertNotIn("hold_we2_reset", src)
+            self.assertNotIn("gpio_hold_en((gpio_num_t)APP_WE2_RESETN_GPIO)", src)
+            self.assertNotIn("gpio_hold_en(APP_WE2_RESETN_GPIO)", src)
+        # D1 is not read while the vision board is in reset (a reset pulse was taken for a single press)
+        alerts = (ROOT / "firmware/xiao_esp32s3_sense/main/alerts.c").read_text()
+        self.assertEqual(alerts.count("button_shared_update(&d1, "), 2)
+        self.assertEqual(alerts.count("gpio_get_level(APP_EXT_BUTTON_GPIO)"), 3)   # the two masked reads and the boot log
         self.assertEqual(re.findall(r"case (\w+): power_set_wake_timer\(serial_io_take_sleep_s\(\)\); turn_off\(t, OFF_BY_CONSOLE\); "
                                     r"break;", self.main), ["CMD_SLEEP"])
         buttons = function_body(self.main, "static void handle_buttons(")

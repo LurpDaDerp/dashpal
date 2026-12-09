@@ -4,7 +4,7 @@ In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models
 
 | Resource | Use |
 |---|---|
-| UART1 (D6 / D7) and D3 | The link to the Grove Vision AI V2 (dp_link v1, 921600 baud) and its reset line (held low while the dashcam is off) |
+| UART1 (D6 / D7) and D3 | The link to the Grove Vision AI V2 (dp_link v1, 921600 baud) and its reset line (an input except for a reset pulse; never held low) |
 | ESP32-S3 + 8 MB PSRAM | The driver-monitoring engine (its state in PSRAM) and the Bluetooth link |
 | 8 MB flash | Firmware, settings and trip logs (no models partition in 4.0) |
 | **Passive buzzer, D0 / GPIO1** | Audible alerts: one sound per kind of alert (or per tier), each with its own rhythm, pitch and contour, plus boot / detection-ready / button / power / Bluetooth (identify, paired, connected, camera view) sounds. A KY-012 active buzzer instead: `device.buzzer_type active`, the same rhythms at its one fixed tone |
@@ -215,7 +215,7 @@ The camera cannot measure vehicle speed or determine whether the car is parked. 
 stays active while powered and, without a phone speed, uses the conservative 3.5-second default
 look-away budget. No automatic parked sleep, motion wake or turn-based adjustment is applied, and
 the night multiplier needs the local time from a linked phone. Use `sleep` over USB explicitly;
-press BOOT or RESET to resume. Use the button while parked. During sleep the buzzer pin is held off
+press the button, BOOT or RESET to resume. Use the button while parked. During sleep the buzzer pin is held off
 (a passive buzzer's PWM stopped first).
 
 ## Power and heat

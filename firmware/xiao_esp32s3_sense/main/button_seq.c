@@ -65,3 +65,16 @@ button_seq_event_t button_seq_update(button_seq_t *b, int pressed, uint32_t now_
     }
     return BUTTON_SEQ_NONE;
 }
+
+int button_shared_update(button_shared_t *s, int raw_pressed, int other_in_reset)
+{
+    if (other_in_reset) {
+        s->masked = 1;
+        return 0;
+    }
+    if (s->masked) {
+        if (raw_pressed) return 0;   /* still low after the reset: the vision board has not let the line go yet */
+        s->masked = 0;
+    }
+    return raw_pressed;
+}

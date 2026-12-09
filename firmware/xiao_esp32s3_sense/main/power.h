@@ -9,10 +9,10 @@
 extern "C" {
 #endif
 
-/* Log the reset and wake-up reasons and start the temperature sensor; after a wake from deep sleep, let the vision board out
- * of reset (power_release_we2).  Call first thing at boot. */
+/* Log the reset and wake-up reasons and start the temperature sensor; the buttons and RESETN become ordinary inputs again
+ * (power_release_we2).  Call first thing at boot. */
 void power_init(void);
-/* Wait (at most APP_WAKE_RELEASE_WAIT_MS) until neither button is pressed, then release the vision board's RESETN. */
+/* The buttons digital inputs again after a deep sleep; RESETN an input with no pad hold. */
 void power_release_we2(void);
 const char *power_reset_reason_str(void);
 const char *power_wakeup_cause_str(void);

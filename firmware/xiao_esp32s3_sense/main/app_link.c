@@ -27,7 +27,7 @@ static const char *TAG = "we2";
 #define ORIENT_NVS_NS "dp_we2"
 #define ORIENT_NVS_KEY "orient"
 
-enum { REQ_PAUSE = 1, REQ_RESET, REQ_ORIENT, REQ_VIEW_TEST, REQ_HOLD_RESET };
+enum { REQ_PAUSE = 1, REQ_RESET, REQ_ORIENT, REQ_VIEW_TEST };
 typedef struct {
     uint8_t kind, a, b;
 } req_t;
@@ -65,24 +65,9 @@ static void resetn_pulse(void)
     gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_INPUT);   /* released: an input again */
 }
 
-/* Turning off (app_link_hold_we2_reset): RESETN driven low, open-drain, and the pad held low through the XIAO's deep sleep, so
- * the vision board stays in reset (camera, NPU and M55 stopped) until a button wakes the XIAO (power_release_we2 lets it go).
- * Once held, no pulse may release it. */
-static volatile int s_reset_held = 0;
-
-static void resetn_hold_low(void)
-{
-    s_reset_held = 1;
-    gpio_set_level((gpio_num_t)APP_WE2_RESETN_GPIO, 0);
-    gpio_set_direction((gpio_num_t)APP_WE2_RESETN_GPIO, GPIO_MODE_OUTPUT_OD);
-    gpio_hold_en((gpio_num_t)APP_WE2_RESETN_GPIO);
-}
-
-/* device.we2_reset_pulse 0: never pulsed. Returns 0 when pulsed, -1 when the setting forbids it (or the board is being turned
- * off: RESETN is held low). */
+/* device.we2_reset_pulse 0: never pulsed. Returns 0 when pulsed, -1 when the setting forbids it. */
 static int resetn_pulse_if_allowed(void)
 {
-    if (s_reset_held) return -1;
     if (s_settings && !s_settings->device.we2_reset_pulse) return -1;
     resetn_pulse();
     return 0;
@@ -268,9 +253,6 @@ static void serve_requests(int64_t t)
             s_view_test = r.a != 0;
             if (s_view_test) s_test_pictures = s_test_bytes_max = 0;
             break;
-        case REQ_HOLD_RESET:
-            resetn_hold_low();
-            break;
         default: break;
         }
     }
@@ -431,21 +413,6 @@ int app_link_reset_we2(void) { return post(REQ_RESET, 0, 0); }
 int app_link_set_orient(uint8_t k) { return post(REQ_ORIENT, k, 0); }
 int app_link_view_test(int on) { return post(REQ_VIEW_TEST, on ? 1 : 0, 0); }
 
-int app_link_hold_we2_reset(uint32_t wait_ms)
-{
-    if (s_settings && !s_settings->device.we2_reset_pulse) return -1;   /* the user forbade driving RESETN at all */
-    if (!s_running) {   /* no link task (a boot halted before step 7): nothing else drives the pin */
-        resetn_hold_low();
-        return 0;
-    }
-    if (post(REQ_HOLD_RESET, 0, 0) != 0) {
-        resetn_hold_low();   /* the queue is full: the link task's pulse rule is blocked by s_reset_held from here on */
-        return 0;
-    }
-    for (uint32_t waited = 0; !s_reset_held && waited < wait_ms; waited += 10) vTaskDelay(pdMS_TO_TICKS(10));
-    if (!s_reset_held) resetn_hold_low();
-    return 0;
-}
 uint32_t app_link_frames_dropped(void) { return s_frames_dropped; }
 uint32_t app_link_aim_frames(void) { return s_aim_frames; }
 
