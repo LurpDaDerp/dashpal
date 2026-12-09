@@ -236,12 +236,14 @@ class SourceChecks(unittest.TestCase):
         # the vision board is paused, then held in reset: it would keep its camera and NPU running all night otherwise
         self.assertLess(sleep.index("app_link_pause(WE2_PAUSE_SLEEP, 1);"), sleep.index("app_link_hold_we2_reset("))
         self.assertLess(sleep.index("app_link_hold_we2_reset("), sleep.index("power_deep_sleep();"))
-        self.assertEqual(re.findall(r"case (\w+): turn_off\(t, OFF_BY_CONSOLE\); break;", self.main), ["CMD_SLEEP"])
+        self.assertEqual(re.findall(r"case (\w+): power_set_wake_timer\(serial_io_take_sleep_s\(\)\); turn_off\(t, OFF_BY_CONSOLE\); "
+                                    r"break;", self.main), ["CMD_SLEEP"])
         buttons = function_body(self.main, "static void handle_buttons(")
         off = buttons[buttons.index("case BUTTON_OFF:"):buttons.index("case BUTTON_WIPE:")]
         self.assertEqual(off.count("turn_off(t, OFF_BY_BUTTON);"), 1)
         self.assertLess(off.index("ble_gatt_moving()"), off.index("turn_off("))   # never while a phone reports the car moving
-        self.assertEqual(re.findall(r'"(\w+)"\)\) m\.cmd = CMD_SLEEP;', self.serial), ["sleep"])
+        self.assertEqual(re.findall(r'"(\w+ ?)"(?:, \d)?\)\) \{ m\.cmd = CMD_SLEEP;', self.serial), ["sleep"])
+        self.assertEqual(self.serial.count("m.cmd = CMD_SLEEP;"), 2)   # "sleep" and "sleep <seconds>" (1..3600)
         self.assertEqual(self.main.count("CMD_SLEEP"), 1)
         for src in (self.ble_gatt, self.ble_link):   # no phone command puts the board to sleep
             self.assertNotIn("CMD_SLEEP", src)

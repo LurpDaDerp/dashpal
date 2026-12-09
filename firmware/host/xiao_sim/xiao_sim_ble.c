@@ -165,6 +165,16 @@ int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len) { (void)t
 void ble_gatt_open_window(void) { ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON); }
 void ble_gatt_console_pair(void) { ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_CONSOLE); }
 void ble_gatt_unpair_all(void) { ble_auth_forget_all(A, now_ms); }
+void ble_gatt_end_window(void) { ble_link_end_window(L, now_ms); }
+bool ble_gatt_window_open(void) { return ble_link_window_open(L, now_ms) != 0; }
+int ble_gatt_pairing(int *src, uint32_t *gen, int *hold)
+{
+    const int open = ble_link_window_open(L, now_ms);
+    *src = open ? ble_link_window_src(L) : 0;
+    *gen = open ? ble_link_window_gen(L) : 0;
+    *hold = open ? ble_link_hold_live(L) : 0;
+    return open;
+}
 void ble_gatt_wipe_and_open(void)
 {
     ble_auth_forget_all(A, now_ms);
@@ -224,7 +234,16 @@ static int ble_sim_ext_line(char *line)
     }
     if (!strcmp(cmd, "CMD")) {
         char what[16] = "";
-        if (sscanf(line, "CMD %15s", what) != 1) { printf("ERR cmd\n"); return 0; }
+        unsigned secs = 0;
+        if (sscanf(line, "CMD %15s %u", what, &secs) < 1) { printf("ERR cmd\n"); return 0; }
+        if (!strcmp(what, "blepair")) {   /* the console's "ble pair" (serial_io.c, not built here) */
+            ble_gatt_console_pair();
+            return 0;
+        }
+        if (!strcmp(what, "sleep")) {     /* "sleep [seconds]" */
+            extern uint32_t xsim_sleep_s;
+            xsim_sleep_s = secs;
+        }
         static const char *const names[] = {"", "reset", "calib", "tag", "stats", "mute", "unmute", "sleep", "status"};
         for (int i = 1; i < (int)(sizeof names / sizeof names[0]); ++i)
             if (!strcmp(what, names[i])) {

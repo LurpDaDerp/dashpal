@@ -25,6 +25,8 @@
  *   power off         120 / 40 / 120 / 40 / 300, once                                turning off
  *   refused           3 x 60 on, 40 apart, once                                      not now (the car is moving)
  *   forget            3 x 60 on, 40 apart, 200, 500, once                            every phone forgotten
+ *   pairing tick      20 on / 30 off / 20 on, once, every 3 s                        a pairing window opened on purpose is open
+ *   pairing exit      160 on / 60 off / 60 on, once                                  a single press closed the pairing window
  * A one-shot pass of a rhythm (loop 0) ends at its last beep: a trailing pause is not waited out. */
 #include "buzzer_pattern.h"
 
@@ -68,6 +70,8 @@ static const uint16_t R_POWER_ON[] = {100, 30, 100, 30, 200};
 static const uint16_t R_POWER_OFF[] = {120, 40, 120, 40, 300};
 static const uint16_t R_REFUSED[] = {60, 40, 60, 40, 60};
 static const uint16_t R_FORGET[] = {60, 40, 60, 40, 60, 200, 500};
+static const uint16_t R_PAIR_TICK[] = {20, 30, 20};
+static const uint16_t R_PAIR_EXIT[] = {160, 60, 60};
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */
@@ -106,6 +110,8 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_POWER_OFF: *n = N(R_POWER_OFF); return R_POWER_OFF;
     case SOUND_REFUSED: *n = N(R_REFUSED); return R_REFUSED;
     case SOUND_FORGET: *n = N(R_FORGET); return R_FORGET;
+    case SOUND_PAIR_TICK: *n = N(R_PAIR_TICK); return R_PAIR_TICK;
+    case SOUND_PAIR_EXIT: *n = N(R_PAIR_EXIT); return R_PAIR_EXIT;
     case SOUND_TEST_TYPES: *n = N(R_TEST_TYPES); return R_TEST_TYPES;
     default: *n = 0; return NULL;
     }

@@ -35,7 +35,7 @@ uint32_t led_level(led_mode_t mode, int64_t now_ms, int64_t left_ms)
         const int64_t gone = (int64_t)LED_PAIRED_MS - left_ms;
         return gone >= 0 && (gone % 160) < 80 ? LED_LVL_BRIGHT : LED_LVL_OFF;
     }
-    case LED_OFF_ARMED: return LED_LVL_BRIGHT;
+    case LED_OFF_ARMED: return LED_LVL_OFF;   /* dark: the 3-s hold reached, turning off */
     case LED_POWER_OFF:
         if (left_ms <= 0) return LED_LVL_OFF;
         if (left_ms >= (int64_t)LED_POWER_OFF_MS) return LED_LVL_BRIGHT;

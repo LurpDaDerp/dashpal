@@ -126,6 +126,9 @@ static const tone_note_t N_POWER_ON[] = {T(2093, 100), R(30), T(2637, 100), R(30
 static const tone_note_t N_POWER_OFF[] = {T(3136, 120), R(40), T(2637, 120), R(40), T(2093, 300)};
 static const tone_note_t N_REFUSED[] = {T(2245, 60), R(40), T(2122, 60), R(40), T(2000, 60)};
 static const tone_note_t N_FORGET[] = {T(3520, 60), R(40), T(3520, 60), R(40), T(3520, 60), R(200), G(3000, 2000, 500)};
+/* --- the pairing window --- */
+static const tone_note_t N_PAIR_TICK[] = {T(3520, 20), R(30), T(3951, 20)};          /* soft: two 20-ms pips, the highest pair */
+static const tone_note_t N_PAIR_EXIT[] = {G(3136, 2794, 160), R(60), T(2349, 60)};   /* a short falling pair */
 
 static const tone_note_t N_REST500[] = {R(500)};
 static const tone_note_t N_REST600[] = {R(600)};
@@ -171,6 +174,8 @@ static const pass_t L_POWER_ON[] = {PASS1(N_POWER_ON)};
 static const pass_t L_POWER_OFF[] = {PASS1(N_POWER_OFF)};
 static const pass_t L_REFUSED[] = {PASS1(N_REFUSED)};
 static const pass_t L_FORGET[] = {PASS1(N_FORGET)};
+static const pass_t L_PAIR_TICK[] = {PASS1(N_PAIR_TICK)};
+static const pass_t L_PAIR_EXIT[] = {PASS1(N_PAIR_EXIT)};
 static const pass_t L_TEST_TYPES[] = {{P_TEST_TYPES, N(P_TEST_TYPES)}};
 
 #define ONE(levels) {(levels), 1, 0}
@@ -204,6 +209,8 @@ static const tone_sound_t SOUNDS[SOUND_COUNT] = {
     [SOUND_POWER_OFF] = ONE(L_POWER_OFF),
     [SOUND_REFUSED] = ONE(L_REFUSED),
     [SOUND_FORGET] = ONE(L_FORGET),
+    [SOUND_PAIR_TICK] = ONE(L_PAIR_TICK),
+    [SOUND_PAIR_EXIT] = ONE(L_PAIR_EXIT),
 };
 
 static const tone_sound_t *sound_of(int s)

@@ -39,6 +39,7 @@
 #include "freertos/task.h"
 #include "led_pattern.h"
 #include "nvs_flash.h"
+#include "pair_tick.h"
 #include "power.h"
 #include "serial_io.h"
 #include "status_log.h"
@@ -203,14 +204,20 @@ static void xiao_event(int ev, double t, double value)
 }
 
 /* Off = the XIAO's deep sleep with the vision board held in reset (RESETN low; with device.we2_reset_pulse 0 it is paused
- * instead).  Either button wakes it: a full reboot of both boards (power_release_we2).  Does not return. */
+ * instead).  Either button wakes it: a full reboot of both boards (power_release_we2).  Does not return.
+ * The button's turn-off had its cue at the 3-s mark (handle_buttons: LED dark, SOUND_POWER_OFF): the LED stays dark and
+ * the sound is not played again; the "sleep" command gets the cue here (the LED's 800-ms fade and the sound). */
 static void turn_off(double t, int cause)
 {
     ESP_LOGW(TAG, "turning off (%s): trip end, vision board held in reset, deep sleep; a press of the button turns it on",
              cause == OFF_BY_BUTTON ? "button held 3 s" : "sleep command");
     const int64_t t0 = esp_timer_get_time();
-    alerts_set_led_button(LED_POWER_OFF, t0 + LED_POWER_OFF_MS * 1000LL);
-    alerts_play_system_t(SOUND_POWER_OFF, SND_TRIG_POWER);   /* heard also when muted: the driver's own action */
+    if (cause == OFF_BY_BUTTON) {
+        alerts_set_led_button(LED_OFF_ARMED, t0 + 10000000LL);   /* dark to the end (deep sleep comes within ~5 s) */
+    } else {
+        alerts_set_led_button(LED_POWER_OFF, t0 + LED_POWER_OFF_MS * 1000LL);
+        alerts_play_system_t(SOUND_POWER_OFF, SND_TRIG_POWER);   /* heard also when muted: the driver's own action */
+    }
     xiao_event(EV_POWER_OFF, t, cause);
     if (s_engine_running) {
         EXT_RAM_BSS_ATTR static app_engine_out_t eo;
@@ -251,6 +258,19 @@ static void handle_buttons(double t)
     static bool off_refused = false;   /* this hold was refused at its 3-s mark: its release does nothing */
     for (button_event_t b = alerts_button_poll(); b != BUTTON_NONE; b = alerts_button_poll()) {
         switch (b) {
+        case BUTTON_SINGLE:
+            if (ble_gatt_window_open()) {
+                int src = 0, hold = 0;
+                uint32_t gen = 0;
+                ble_gatt_pairing(&src, &gen, &hold);
+                ESP_LOGI(TAG, "button: single press -> Bluetooth pairing window closed%s",
+                         hold ? " (the phone being set up keeps it until its setup ends)" : "");
+                ble_gatt_end_window();
+                alerts_play_system_t(SOUND_PAIR_EXIT, SND_TRIG_BUTTON);
+            } else {
+                ESP_LOGI(TAG, "button: single press (no pairing window open: nothing to do)");
+            }
+            break;
         case BUTTON_PAIR:
             if (ble_gatt_running()) {
                 ESP_LOGI(TAG, "button: double press -> Bluetooth pairing window open for 120 s");
@@ -261,27 +281,28 @@ static void handle_buttons(double t)
                 alerts_play_system_t(SOUND_REFUSED, SND_TRIG_BUTTON);
             }
             break;
-        case BUTTON_OFF_ARMED:
+        case BUTTON_OFF_ARMED:   /* the 3-s mark, still held: the turn-off cue now (LED dark, the power-off sound) */
             off_refused = ble_gatt_moving() != 0;
             if (off_refused) {
-                refuse_off(t);
+                refuse_off(t);   /* the LED unchanged; the release does nothing */
             } else {
-                ESP_LOGI(TAG, "button: held 3 s -> release to turn off (hold on to 10 s to forget every phone)");
-                alerts_play_system_t(SOUND_TAG_ACK, SND_TRIG_BUTTON);
+                ESP_LOGI(TAG, "button: held 3 s -> LED dark, power-off sound; release to turn off (hold on to 10 s to "
+                              "forget every phone instead)");
                 alerts_set_led_button(LED_OFF_ARMED, esp_timer_get_time() + 8000000LL);   /* until the 10-s mark at most */
+                alerts_play_system_t(SOUND_POWER_OFF, SND_TRIG_POWER);
             }
             break;
-        case BUTTON_OFF:
-            alerts_set_led_button(LED_MODE_COUNT, 0);
+        case BUTTON_OFF:   /* released between 3 and 10 s */
             if (off_refused) {
                 off_refused = false;
                 break;
             }
             if (ble_gatt_moving()) {   /* the car started moving during the hold */
+                alerts_set_led_button(LED_MODE_COUNT, 0);   /* the LED back to normal */
                 refuse_off(t);
                 break;
             }
-            turn_off(t, OFF_BY_BUTTON);
+            turn_off(t, OFF_BY_BUTTON);   /* no second sound: the cue was at the mark */
             break;
         case BUTTON_WIPE:
             alerts_set_led_button(LED_MODE_COUNT, 0);
@@ -300,7 +321,24 @@ static void handle_buttons(double t)
     }
 }
 
-static void halt_poll(void) { handle_buttons(now_s()); }
+/* The pairing window's tick (pair_tick.h): SOUND_PAIR_TICK every 3 s while a window somebody opened on purpose is open
+ * (not the power-on window of a dashcam with no phone, not while a phone is being set up, never over another sound). */
+static void pairing_tick(void)
+{
+    static pair_tick_t tick;   /* zeroed: no window seen yet */
+    int src = 0, hold = 0;
+    uint32_t gen = 0;
+    const int open = ble_gatt_pairing(&src, &gen, &hold);
+    const int busy = open ? (alerts_sound_busy() ? 1 : 0) : 0;
+    if (pair_tick_update(&tick, (uint32_t)(esp_timer_get_time() / 1000), open, src, gen, hold, busy))
+        alerts_play_system_t(SOUND_PAIR_TICK, SND_TRIG_PAIRING);
+}
+
+static void halt_poll(void)
+{
+    handle_buttons(now_s());
+    pairing_tick();
+}
 
 static const char *const LED_TXT[LED_MODE_COUNT] = {
     "slow blink, medium = starting up (waiting for the vision board)", "short flash every 1 s = no face",
@@ -310,7 +348,7 @@ static const char *const LED_TXT[LED_MODE_COUNT] = {
     "two bright flashes every 2 s = error: the vision board is silent or reports a camera error (see the log)",
     "bright flicker = identify (Bluetooth)", "fading dim / bright = Bluetooth pairing window open",
     "dash-dot every 1 s = camera picture going to the phone (aiming)", "four bright blinks = a phone paired or connected",
-    "solid bright = release the button to turn off", "fading out = turning off"};
+    "dark = button held 3 s, release to turn off", "fading out = turning off"};
 
 static led_mode_t led_for(uint8_t state, const we2_link_status_t *st)
 {
@@ -365,7 +403,7 @@ static void handle_commands(double t)
         case CMD_TAG: printf("{\"ok\":\"tag\",\"tagged\":%d}\n", app_engine_tag_last_alert(t)); break;
         case CMD_MUTE: s_muted = true; alerts_set_muted(true); ble_gatt_set_muted(true); ESP_LOGI(TAG, "muted: alerts computed and logged, buzzer silent"); printf("{\"ok\":\"muted (shadow mode)\"}\n"); break;
         case CMD_UNMUTE: s_muted = false; alerts_set_muted(false); ble_gatt_set_muted(false); ESP_LOGI(TAG, "unmuted: the buzzer sounds alerts"); printf("{\"ok\":\"unmuted\"}\n"); break;
-        case CMD_SLEEP: turn_off(t, OFF_BY_CONSOLE); break;
+        case CMD_SLEEP: power_set_wake_timer(serial_io_take_sleep_s()); turn_off(t, OFF_BY_CONSOLE); break;
         case CMD_STATUS: print_status(t); break;
         case CMD_STATS: {
             storage_stats_t ss;
@@ -570,6 +608,7 @@ static void engine_task(void *arg)
         app_link_service();   /* the link task's NVS write of a locked mount orientation */
         handle_commands(now);
         handle_buttons(now);  /* at least every APP_BACKEND_POLL_MS: the button's feedback stays prompt */
+        pairing_tick();
         alerts_log_drain();   /* the sound log lines (sound_log.h), formatted here: never in the 100 Hz alerts task */
         we2_link_status_t st;
         app_link_status(&st);
@@ -650,7 +689,8 @@ extern "C" void app_main(void)
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0, dev->buzzer_type) != 0) ESP_LOGW(TAG, "alerts unavailable");
     alerts_set_led(LED_BOOT);
     status_log_set_halt_poll(halt_poll);   /* a halted boot still turns off with the button */
-    if (power_woke_from_sleep()) alerts_play_system_t(SOUND_POWER_ON, SND_TRIG_POWER);   /* a press turned it on */
+    if (power_woke_from_sleep() && !power_woke_by_timer())
+        alerts_play_system_t(SOUND_POWER_ON, SND_TRIG_POWER);   /* a press turned it on (not "sleep <seconds>"'s timer) */
     if (alerts_dev_silent()) ESP_LOGW(TAG, "DEV-SILENT build active: the buzzer is never driven (sounds are logged only)");
     if (s_muted) ESP_LOGI(TAG, "shadow_mode is on: alerts are logged, the buzzer stays silent");
     ble_live_init(&s_live);

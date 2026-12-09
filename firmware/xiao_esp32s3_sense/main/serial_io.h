@@ -28,11 +28,16 @@ typedef enum {
     CMD_STATS,      /* "stats": memory, flash storage, buzzer, temperatures, Bluetooth */
     CMD_MUTE,       /* "mute" / "unmute": shadow mode (alerts computed and logged; buzzer silent) */
     CMD_UNMUTE,
-    CMD_SLEEP,      /* "sleep": end the trip, pause the vision board, deep-sleep now */
+    CMD_SLEEP,      /* "sleep [seconds]": end the trip, vision board held in reset, deep-sleep now (the buttons wake it; with
+                     * seconds, 1..SERIAL_SLEEP_MAX_S, a timer also wakes it after that long: serial_io_take_sleep_s) */
     CMD_STATUS,     /* "status": the STATUS the phone gets, the engine and the link in one line */
 } serial_cmd_t;
 
+#define SERIAL_SLEEP_MAX_S 3600
+
 int serial_io_init(void);
+/* The timer wake asked by the last "sleep <seconds>" (0 for a bare "sleep"); cleared by the call. */
+uint32_t serial_io_take_sleep_s(void);
 /* the boot line: {"ready":1,"storage":1,"trip":7,"commands":[...]} */
 void serial_io_print_ready(int storage_ok, int trip);
 /* Non-blocking: the next pending engine command (CMD_NONE when none). */

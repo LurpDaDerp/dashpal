@@ -304,8 +304,14 @@ void ble_link_tick(ble_link_t *L, uint32_t now);
  * undoes one too.  Open while its time runs or a setup hold lasts. */
 void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms, int src);
 void ble_link_close_window(ble_link_t *L, uint32_t now);
+/* The button's single press: the window's time ends now, exactly as when it runs out (ble_link_tick): a setup claim keeps
+ * its fixed end, a live setup hold is not affected and keeps the window open until its commit or undo, and an undo after
+ * it reopens nothing (until the window is next opened). */
+void ble_link_end_window(ble_link_t *L, uint32_t now);
 int ble_link_window_open(const ble_link_t *L, uint32_t now);
 int ble_link_window_src(const ble_link_t *L);
+/* Changes at every opening of the window and every reopen after an undo (the pairing tick's period starts again) */
+uint32_t ble_link_window_gen(const ble_link_t *L);
 
 /* --- the aiming stream (ble_view.h, docs/BLE_PROTOCOL.md section 3.5) ---
  * COMMAND 10 from a link asks: arg 1 start, 0 stop, 2 query, each answered VIEW_STATE (on, reason, left_s); COMMAND 11

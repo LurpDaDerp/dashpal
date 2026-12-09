@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "firmware/host"
 BUILD = HOST / "build"
 FW_MAIN = ROOT / "firmware/xiao_esp32s3_sense/main"
-SOURCES = ["buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "button_seq.c", "led_pattern.c"]
+SOURCES = ["buzzer_pattern.c", "buzzer_tones.c", "alert_sounds.c", "button_seq.c", "led_pattern.c", "pair_tick.c"]
 CORE_INCLUDE = ROOT / "firmware/components/dms_core/include"
 
 
@@ -58,7 +58,7 @@ U32 = ctypes.c_uint32
 # sound_t (alerts.h)
 (NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
  DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED, VIEW,
- CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET) = range(28)
+ CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT) = range(30)
 # alert_category_t (alert_sounds.h)
 CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE, CAT_SYSTEM = range(6)
 
@@ -90,7 +90,7 @@ class ToneNote(ctypes.Structure):
     _fields_ = [("f0", ctypes.c_uint16), ("f1", ctypes.c_uint16), ("ms", ctypes.c_uint16)]
 
 
-SOUND_COUNT = 28
+SOUND_COUNT = 30
 TONE_MIN_HZ, TONE_MAX_HZ = 2000, 4000           # buzzer_tones.h: every tone inside 2.0-4.0 kHz (ARCHITECTURE.md section 9)
 WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
 
@@ -509,9 +509,19 @@ class FwPure(unittest.TestCase):
         self.assertLess(mean[DROWSY], np.mean(self.centres(DROWSY_CRITICAL, 3)))
         # every kind of alert has its own pitch contour
         kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM, IDENTIFY,
-                 PAIRED, VIEW)
+                 PAIRED, VIEW, CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT)
         contours = [tuple(self.notes(s)) for s in kinds]
         self.assertEqual(len(set(contours)), len(kinds))
+        # the pairing tick: soft and short (two 20-ms pips, 70 ms in all), the highest pair; the exit: a short falling pair
+        self.assertEqual(self.lib.buzzer_tone_ms(PAIR_TICK), 70)
+        self.assertEqual(self.lib.buzzer_pattern_ms(PAIR_TICK), 70)
+        tick = self.pips(PAIR_TICK)
+        self.assertEqual(len(tick), 2)
+        self.assertLess(tick[0], tick[1])
+        self.assertEqual(self.lib.buzzer_tone_ms(PAIR_EXIT), self.lib.buzzer_pattern_ms(PAIR_EXIT))
+        self.assertLessEqual(self.lib.buzzer_tone_ms(PAIR_EXIT), 300)
+        exit_c = self.centres(PAIR_EXIT)
+        self.assertGreater(exit_c[0], exit_c[-1])
 
     def test_passive_warnings_rise_in_pitch_while_they_last(self):
         for sound in (DISTRACTION, DROWSY, UNSAFE):
@@ -828,7 +838,7 @@ class StatusLed(unittest.TestCase):
         self.assertEqual(fade[0], self.BRIGHT)
         self.assertTrue(all(b <= a for a, b in zip(fade, fade[1:])))
         self.assertEqual(fade[80:], [0] * (len(fade) - 80))
-        self.assertEqual(set(self.levels(self.OFF_ARMED)), {self.BRIGHT})
+        self.assertEqual(set(self.levels(self.OFF_ARMED)), {0})   # dark at once: the 3-s hold reached
 
 
 class TripLogColumns(unittest.TestCase):
@@ -853,3 +863,50 @@ class TripLogColumns(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PairTick(unittest.TestCase):
+    """The pairing window's tick (pair_tick.c, PROD_SPEC section 7): every 3 s while a window opened on purpose is open."""
+    NONE, BOOT, BUTTON, CONSOLE, COMMAND = 0, 1, 2, 3, 4
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        lib = ctypes.CDLL(str(build_library()))
+        lib.pair_tick_init.argtypes = [ctypes.c_void_p]
+        lib.pair_tick_update.argtypes = [ctypes.c_void_p, U32, ctypes.c_int, ctypes.c_int, U32, ctypes.c_int, ctypes.c_int]
+        lib.pair_tick_update.restype = ctypes.c_int
+        cls.lib = lib
+
+    def run_ticks(self, until, src=2, gen=lambda t: 1, open_=lambda t: True, hold=lambda t: False, busy=lambda t: False,
+                  start=1000, step=100):
+        st = ctypes.create_string_buffer(32)
+        self.lib.pair_tick_init(st)
+        out = []
+        for t in range(0, until, step):
+            if self.lib.pair_tick_update(st, (start + t) % 2 ** 32, int(open_(t)), src, gen(t), int(hold(t)), int(busy(t))):
+                out.append(t)
+        return out
+
+    def test_every_3s_from_the_opening(self):
+        for src in (self.BUTTON, self.CONSOLE, self.COMMAND):
+            with self.subTest(src=src):
+                self.assertEqual(self.run_ticks(10_000, src=src), [3000, 6000, 9000])
+
+    def test_the_power_on_window_is_silent(self):
+        self.assertEqual(self.run_ticks(20_000, src=self.BOOT), [])
+        self.assertEqual(self.run_ticks(20_000, src=self.NONE), [])
+
+    def test_stops_when_the_window_closes(self):
+        self.assertEqual(self.run_ticks(20_000, open_=lambda t: t < 7000), [3000, 6000])
+
+    def test_silent_while_a_setup_hold_is_live_then_a_full_period(self):
+        self.assertEqual(self.run_ticks(15_000, hold=lambda t: 4000 <= t < 8000), [3000, 11_000, 14_000])
+
+    def test_a_busy_buzzer_skips_that_tick(self):
+        self.assertEqual(self.run_ticks(10_000, busy=lambda t: 2500 <= t < 3500), [6000, 9000])
+
+    def test_a_reopen_starts_the_period_again(self):
+        self.assertEqual(self.run_ticks(12_000, gen=lambda t: 1 if t < 5000 else 2), [3000, 8000, 11_000])
+
+    def test_uptime_wrap(self):
+        self.assertEqual(self.run_ticks(7000, start=2 ** 32 - 2000), [3000, 6000])

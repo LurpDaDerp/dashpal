@@ -18,8 +18,12 @@ CORE = "firmware/components/dms_core/"
 PINNED = {
     MAIN + "ble_proto.c": "efe0cc51ec1b03943817cde9514dd6d2a8a7901f7038db1d8c7b773386b7fb36",
     MAIN + "ble_proto.h": "c2dd52bc35e5ce4618f59d5b775e770321057a388e1ba13ceb3e50f0871b9990",
-    MAIN + "ble_link.c": "d0925813e37ea18dac54ab1686a9f84d34d28fdb6557dce161dd966601dcc36f",
-    MAIN + "ble_link.h": "2732896ad5d8262f51f2ace338783cd86c7537f01aaf5a0425d11862fe6ba68e",
+    # Re-pinned for the user's request of 2026-12-08 ("pressing the button once while in pairing mode exits from it", and
+    # a pairing sound while the window is open): two calls added, ble_link_end_window (the window's time ends now, as at
+    # its timeout) and ble_link_window_gen (a count of the window's openings, for the tick's period).  No frame, field,
+    # rule or timing of the link changed.
+    MAIN + "ble_link.c": "97aabfab89ae972f47b2ee01972f2822c3a8ae1ff04c168d6bc97d401e1722da",
+    MAIN + "ble_link.h": "b17d238691989b4ac64005533d83d221be41207fccac60ad533130a1502c3942",
     MAIN + "ble_view.c": "9f3efc7d7e5199bc73af8783cc0597eb03141233e9ae6e8aa7e9f5dfe8a9ed6b",
     # Re-pinned by the orchestrator's decision of 2026-12-05, on the user's request "make sure the fps of the stream is as
     # high as possible while running whatever needed then", made together with the RoadWise app side: only
@@ -27,7 +31,8 @@ PINNED = {
     # 70 and not 83 on purpose: a gate equal to or just above the vision period aliases (80 ms pictures against an 83 ms
     # gate gave 6.2/s in the ble_gatt_host harness), so the gate must sit clearly below it. The VIEW and AIM formats, the
     # protocol version (3) and the window of 2 (BLE_VIEW_CREDITS) are unchanged; ble_view.c is byte-identical (its pin stays).
-    MAIN + "ble_view.h": "19334790bc7a14ec72c417873fc788d569b1023e0a6ecf1b310420bc15b95e0a",
+    # (and again for a comment that names the button's gestures: BLE_AIM_BUDGET_MS's)
+    MAIN + "ble_view.h": "957b8265965ab6391129fc2b2ca18d240fe31f3684d58f64bd9678e38cdd8cd3",
     MAIN + "ble_auth.c": "2ebcb04aa1fc6b23457b996d4431b70571ead4fba6aade4dd2c7254198749c20",
     MAIN + "ble_auth.h": "e07e98b64df8226fdf4cb9d38d8fbb72b2c21ade159786c5a6d46fd93b4b513a",
     MAIN + "ble_crypto.h": "8e5fd6d113e091ba40b0f0df6a2100e1ef7390c2fc7b4d69c2472cb31c355286",

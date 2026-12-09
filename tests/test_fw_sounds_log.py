@@ -26,7 +26,7 @@ SRC = ["sound_log.c", "buzzer_tones.c", "buzzer_pattern.c"]
 
 NAMES = ["NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "TEST", "DISTRACTION", "DROWSY", "DROWSY_CRITICAL",
          "NO_FACE", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE", "READY", "TEST_TYPES", "IDENTIFY",
-         "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET"]
+         "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET", "PAIR_TICK", "PAIR_EXIT"]
 LINE_MAX = 640
 
 # SHA-256 of every sound's tone list at every level (passive and active), taken when the log was added (the first
@@ -234,11 +234,11 @@ class SimSoundLog(unittest.TestCase):
         out = self.run_sim(["T 2000", "BTN hold", "T 4000", "CMD mute", "T 4200", "BTN hold", "T 6000"])
         self.assertEqual(out[0], "START BOOT player=once trig=boot outcome=played level=0 tones=2093Hz:30ms,3136Hz:30ms")
         self.assertEqual(out[1], "STOP BOOT player=once trig=boot outcome=played after_ms=60 why=done")
-        acks = [ln for ln in out if " TAG_ACK " in ln]
-        self.assertEqual(acks, ["START TAG_ACK player=sys trig=button outcome=played level=0 tones=2000Hz:40ms,rest:80ms,2571Hz:40ms",
-                                "STOP TAG_ACK player=sys trig=button outcome=played after_ms=160 why=done",
-                                "START TAG_ACK player=sys trig=button outcome=played level=0 tones=2000Hz:40ms,rest:80ms,2571Hz:40ms",
-                                "STOP TAG_ACK player=sys trig=button outcome=played after_ms=160 why=done"])   # the button: heard also when muted)
+        cue = ["START POWER_OFF player=sys trig=power outcome=played level=0 "
+               "tones=3136Hz:120ms,rest:40ms,2637Hz:120ms,rest:40ms,2093Hz:300ms",
+               "STOP POWER_OFF player=sys trig=power outcome=played after_ms=620 why=done"]
+        offs = [ln for ln in out if " POWER_OFF " in ln]
+        self.assertEqual(offs, cue * 2)   # the 3-s hold's turn-off cue: heard also when muted
         for ln in out:
             self.assertRegex(ln, r"^(START|STOP|OUTCOME|LEVEL|DROP) [A-Z_]+ player=(cont|once|sys) trig=[a-z-]+ ")
 

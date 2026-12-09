@@ -58,6 +58,7 @@ static volatile bool s_muted = false, s_sleeping = false;
 static volatile bool s_gate = false;                 /* the continuous sound is on the phone (Bluetooth) */
 static volatile uint32_t s_sys_req = 0;             /* alerts_play_system: sound | trigger << 8, taken by the task */
 static volatile bool s_sys_playing = false;          /* the system player has a sound (alerts_system_sound_playing) */
+static volatile bool s_once_playing = false;         /* the one-shot player has a sound (alerts_sound_busy) */
 static volatile int s_btn_boot = 0, s_btn_ext = 0;   /* the raw button levels, 1 = pressed (alerts_button_levels) */
 static volatile led_mode_t s_led_mode = LED_BOOT;
 /* ESP32-S3 is 32-bit: protect the cross-core 64-bit LED deadlines from torn reads. */
@@ -299,6 +300,7 @@ static void alerts_task(void *arg)
             if (sys.sound == SOUND_NONE) track_stop(&ts, SND_PL_SYS, SND_WHY_DONE, now + TICK_MS * 1000);
         }
         s_sys_playing = sys.sound != SOUND_NONE || s_sys_req != 0;
+        s_once_playing = once.sound != SOUND_NONE;
         pin_out(drive, beep, &tone_hz);
 
         /* LED: the mode's pattern; the alert blink while a tier sound runs or a one-shot hold is active (not while muted);
@@ -569,6 +571,12 @@ void alerts_button_levels(int *boot, int *ext)
 }
 
 bool alerts_system_sound_playing(void) { return s_sys_playing || s_sys_req != 0; }
+
+bool alerts_sound_busy(void)
+{
+    return s_cont_req != SOUND_NONE || s_once_playing || alerts_system_sound_playing() ||
+           (s_once_q && uxQueueMessagesWaiting(s_once_q) > 0);
+}
 
 void alerts_set_typed(bool typed) { s_typed = typed; }
 bool alerts_typed(void) { return s_typed; }

@@ -136,6 +136,9 @@ def lib():
         L.ble_link_tick.argtypes = [P, U32]
         L.ble_link_open_window.argtypes = [P, U32, U32, ctypes.c_int]
         L.ble_link_close_window.argtypes = [P, U32]
+        L.ble_link_end_window.argtypes = [P, U32]
+        L.ble_link_window_gen.argtypes = [P]
+        L.ble_link_window_gen.restype = U32
         L.ble_link_window_open.argtypes = [P, U32]
         L.ble_link_window_open.restype = ctypes.c_int
         L.ble_link_tx_next.argtypes = [P, U32, ctypes.c_uint, ctypes.POINTER(Tx)]
@@ -907,6 +910,41 @@ class SetupHold(unittest.TestCase):
         self.assertTrue(d.window())                                          # max(its end 121 000, 100 000 + 120 000)
         d.at(220_000)
         self.assertFalse(d.window())
+
+    def test_the_single_press_ends_the_window_as_its_timeout_does(self):  # the button's single press
+        d = Dashcam(bonds=1)
+        d.at(1000)
+        d.open_window(WSRC_BUTTON)
+        g = d.L.ble_link_window_gen(d.mem)
+        d.at(5000)
+        d.L.ble_link_end_window(d.mem, d.t)
+        self.assertFalse(d.window())
+        self.assertEqual(d.did("WINDOW"), [("WINDOW", 0, 1), ("WINDOW", 0, 0)])
+        d.at(200_000)
+        self.assertEqual(d.did("WINDOW")[-1], ("WINDOW", 0, 0))              # no reopening by itself
+        d.open_window(WSRC_BUTTON)
+        self.assertGreater(d.L.ble_link_window_gen(d.mem), g)                # every opening counts
+        # a live setup hold keeps the window open until its commit or undo, and an undo then reopens nothing
+        h = Dashcam(bonds=1, hooks=True)
+        h.at(1000)
+        h.open_window(WSRC_BUTTON)
+        h.held(1)
+        h.at(2000)
+        h.L.ble_link_end_window(h.mem, h.t)
+        self.assertTrue(h.window())
+        self.assertEqual(h.hold().live, 1)
+        h.rx(1, "COMMAND", op=9, arg=0)                                      # the phone cancels its setup
+        self.assertEqual(h.hook_calls, [("undo", UNDO_CANCEL)])
+        h.at(2100)
+        self.assertFalse(h.window())
+        h.at(300_000)
+        self.assertFalse(h.window())
+        # a claim-only phone keeps its claim to its fixed end, as at the window's timeout
+        c = SetupClaim.window_dashcam(bonds=1, conns=(1,))
+        c.take(1)
+        c.L.ble_link_end_window(c.mem, 5_000)
+        c.t = 5_000
+        self.assertEqual(c.claim(), 1)
 
     def test_a_reopen_keeps_a_later_end_and_stops_after_three(self):
         d = Dashcam(bonds=0, hooks=True)                                     # the boot window: until 600 000

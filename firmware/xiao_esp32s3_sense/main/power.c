@@ -130,6 +130,10 @@ static void wake_input(int gpio)
     rtc_gpio_pulldown_dis(gpio);
 }
 
+static uint32_t s_wake_s = 0;   /* power_set_wake_timer */
+void power_set_wake_timer(uint32_t seconds) { s_wake_s = seconds; }
+bool power_woke_by_timer(void) { return power_woke_from_sleep() && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER; }
+
 void power_deep_sleep(void)
 {
     ESP_LOGI(TAG, "deep sleep (wake: the D1 button, the BOOT button or a reset)");
@@ -148,6 +152,10 @@ void power_deep_sleep(void)
     else {   /* nothing could wake it: it turns itself on again after a while rather than stay off for good */
         ESP_LOGW(TAG, "both buttons read pressed: waking by itself in %d s", APP_STUCK_WAKE_S);
         esp_sleep_enable_timer_wakeup((uint64_t)APP_STUCK_WAKE_S * 1000000ULL);
+    }
+    if (s_wake_s > 0 && (ext_ok || boot_ok)) {   /* "sleep <seconds>": on again by itself, the buttons still wake it */
+        ESP_LOGI(TAG, "and by timer in %u s", (unsigned)s_wake_s);
+        esp_sleep_enable_timer_wakeup((uint64_t)s_wake_s * 1000000ULL);
     }
     esp_deep_sleep_start();
 }

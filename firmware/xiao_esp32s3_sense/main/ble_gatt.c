@@ -124,7 +124,7 @@ typedef struct {
 static gconn_t s_conns[BLE_LINK_MAX_LINKS + 1];
 
 /* the controls and the stream's stop, for the ble_link task (atomics): set, then a kick; its 50 ms turn finds them anyway */
-enum { P_STOP = 1u, P_UNPAIR = 2u, P_OPEN = 4u, P_VIEW_WIPE = 8u };
+enum { P_STOP = 1u, P_UNPAIR = 2u, P_OPEN = 4u, P_VIEW_WIPE = 8u, P_END_WINDOW = 16u };
 static uint32_t s_pending;
 static volatile int s_open_src;   /* P_OPEN's source (BLE_WSRC_*) */
 static uint32_t s_term_retries;   /* terminates repeated (the status) */
@@ -821,7 +821,8 @@ static void do_stop(void)
     xSemaphoreGive(s_stopped_sem);
 }
 
-/* the controls, in this order: stop; every phone forgotten and every link ended; the window (its source); the stream's wipe */
+/* the controls, in this order: stop; every phone forgotten and every link ended; the window's end (a single press), the
+ * window (its source); the stream's wipe */
 static void service_pending(void)
 {
     const uint32_t p = __atomic_exchange_n(&s_pending, 0u, __ATOMIC_SEQ_CST);
@@ -844,6 +845,11 @@ static void service_pending(void)
         erase_ns(PAIR_NVS_NS);
         erase_ns(OLD_BOND_NVS_NS);
         ESP_LOGW(TAG, "every phone forgotten");
+    }
+    if (p & P_END_WINDOW) {   /* the single press: the window's time is up now (a setup in progress goes on) */
+        lock();
+        ble_link_end_window(s_L, now_ms());
+        unlock();
     }
     if (p & P_OPEN) {   /* the source: the double press or the 10-s hold: button; "ble pair" / "ble unpair": console */
         lock();
@@ -1238,6 +1244,29 @@ void ble_gatt_unpair_all(void)
     if (s_state != ST_RUNNING) return;
     pend(P_UNPAIR);
     pend_open(BLE_WSRC_CONSOLE);   /* pairable again for 2 minutes */
+}
+
+void ble_gatt_end_window(void)
+{
+    if (s_state == ST_RUNNING) pend(P_END_WINDOW);
+}
+
+bool ble_gatt_window_open(void) { return s_state == ST_RUNNING && s_window_open; }
+
+int ble_gatt_pairing(int *src, uint32_t *gen, int *hold)
+{
+    *src = 0;
+    *gen = 0;
+    *hold = 0;
+    if (!s_L || s_state != ST_RUNNING || !s_window_open) return 0;   /* closed: no lock taken */
+    lock();
+    const uint32_t now = now_ms();
+    const int open = ble_link_window_open(s_L, now);
+    *src = ble_link_window_src(s_L);
+    *gen = ble_link_window_gen(s_L);
+    *hold = ble_link_hold_live(s_L);
+    unlock();
+    return open;
 }
 
 void ble_gatt_wipe_and_open(void)

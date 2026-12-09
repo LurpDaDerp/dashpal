@@ -4,6 +4,7 @@
 #ifndef POWER_H
 #define POWER_H
 #include <stdbool.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -24,6 +25,10 @@ float power_temperature_c(void);
 /* Flush storage, turn the buzzer and the LEDs off, and sleep until either button is pressed (active low; a button that
  * already reads pressed is left out of the wake).  Does not return. USB disconnects while asleep. */
 void power_deep_sleep(void);
+/* A timer wake for the next power_deep_sleep, besides the buttons (the console's "sleep <seconds>"); 0 = none. */
+void power_set_wake_timer(uint32_t seconds);
+/* true when this boot is a deep-sleep wake by that timer (no press: no power-on sound) */
+bool power_woke_by_timer(void);
 
 #ifdef __cplusplus
 }

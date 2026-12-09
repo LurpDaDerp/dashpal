@@ -2,7 +2,8 @@
 plays, and turning off refused while a connected phone reports the car moving (PROD_SPEC section 7).
 
 The gesture timing itself (button_seq.c) is tested in tests/test_fw_pure.py ButtonSequence; here the simulator's BTN lines
-inject what button_seq reports: pair (a double press), hold (3 s reached), off (released after it), wipe (10 s reached)."""
+inject what button_seq reports: single (one press), pair (a double press), hold (3 s reached), off (released after it),
+wipe (10 s reached)."""
 from __future__ import annotations
 
 import subprocess
@@ -11,6 +12,7 @@ import unittest
 from tests import xiao_sim_harness as h
 
 EV_POWER_OFF, EV_POWER_OFF_REFUSED = 33, 34
+LED_OFF_ARMED = 13
 
 
 def sounds(lines):
@@ -49,8 +51,47 @@ class ButtonGestures(unittest.TestCase):
 
     def test_hold_10s_forgets_every_phone(self):
         out = self.at(100, "BTN hold") + self.at(100, "BTN wipe") + self.at(100)
-        self.assertEqual(sounds(out), ["TAG_ACK", "FORGET"])
+        self.assertEqual(sounds(out), ["POWER_OFF", "FORGET"])   # the turn-off cue at 3 s, then the forget at 10 s
         self.assertNotIn("DEEPSLEEP", out)
+
+    def test_the_3s_mark_is_the_turn_off_cue(self):
+        out = self.at(100, "BTN hold") + self.at(100)
+        self.assertEqual(sounds(out), ["POWER_OFF"])              # at the mark, while still held
+        self.assertIn(f"LEDBTN {LED_OFF_ARMED}", out)            # the LED dark at once
+        self.assertNotIn("DEEPSLEEP", out)
+        self.sim.p.stdin.write(f"TU {self.t + 100_000}\nBTN off\nTU {self.t + 200_000}\n")
+        self.sim.p.stdin.flush()
+        rest, _ = self.sim.p.communicate(timeout=30)
+        self.assertEqual(sounds(rest.splitlines()), [])          # the release turns off with no second sound
+        self.assertIn("DEEPSLEEP", rest)
+        self.assertNotIn("LEDBTN 14", rest)                      # no fade: the LED stays dark
+
+    def ticks(self, lines):
+        return sounds(lines).count("PAIR_TICK")
+
+    def test_no_window_no_tick(self):
+        out = self.at(10_000)                                     # a phone paired: no window at power-on, no tick
+        self.assertEqual(self.ticks(out), 0)
+
+    def test_double_press_window_ticks_every_3s_and_a_single_press_ends_it(self):
+        out = self.at(100, "BTN pair") + self.at(100)
+        self.assertEqual(sounds(out), ["PAIR_OPEN"])
+        out = self.at(2700)
+        self.assertEqual(self.ticks(out), 0)                      # the first tick one period after the opening
+        out = self.at(600)
+        self.assertEqual(sounds(out), ["PAIR_TICK"])              # 3.0 s (the engine loop serves it within 250 ms here)
+        out = self.at(9000)
+        self.assertEqual(self.ticks(out), 3)                      # every 3 s
+        out = self.at(100, "BTN single") + self.at(100)
+        self.assertEqual(sounds(out), ["PAIR_EXIT"])
+        out = self.at(10_000)
+        self.assertEqual(sounds(out), [])                         # closed: no tick, and no reopening
+        out = self.at(100, "BTN single") + self.at(100)
+        self.assertEqual(sounds(out), [])                         # a single press with the window closed: nothing
+
+    def test_console_pairing_ticks(self):
+        out = self.at(100, "CMD blepair") + self.at(3100)
+        self.assertEqual(self.ticks(out), 1)
 
     def test_turning_off_is_refused_while_moving(self):
         self.phone_speed(60.0)
@@ -61,16 +102,16 @@ class ButtonGestures(unittest.TestCase):
         # stopped: the same gesture turns it off
         self.phone_speed(0.0)
         out = self.at(100, "BTN hold") + self.at(100)
-        self.assertEqual(sounds(out), ["TAG_ACK"])
+        self.assertEqual(sounds(out), ["POWER_OFF"])
         self.sim.p.stdin.write(f"TU {self.t + 100_000}\nBTN off\nTU {self.t + 200_000}\n")
         self.sim.p.stdin.flush()
         rest, _ = self.sim.p.communicate(timeout=30)
-        self.assertIn("POWER_OFF", sounds(rest.splitlines()))
+        self.assertIn("DEEPSLEEP", rest)
         self.assertLess(rest.index("WE2RESET hold"), rest.index("DEEPSLEEP"))   # the vision board held in reset, then off
 
     def test_moving_after_the_3s_mark_still_refuses(self):
         out = self.at(100, "BTN hold") + self.at(100)
-        self.assertEqual(sounds(out), ["TAG_ACK"])
+        self.assertEqual(sounds(out), ["POWER_OFF"])
         self.phone_speed(40.0)
         out = self.at(100, "BTN off") + self.at(200)
         self.assertEqual(sounds(out), ["REFUSED"])
@@ -84,6 +125,14 @@ class SleepCommand(unittest.TestCase):
                            timeout=60)
         self.assertIn("POWER_OFF", sounds(p.stdout.splitlines()))
         self.assertLess(p.stdout.index("WE2RESET hold"), p.stdout.index("DEEPSLEEP"))
+        self.assertNotIn("WAKETIMER", p.stdout)                  # a bare "sleep": only the buttons wake it
+
+    def test_sleep_seconds_also_wakes_by_timer(self):
+        h.build()
+        p = subprocess.run([str(h.BUILD / "xiao_sim")], input="T 2000\nCMD sleep 30\nT 3000\n", capture_output=True,
+                           text=True, timeout=60)
+        self.assertIn("WAKETIMER 30", p.stdout)
+        self.assertLess(p.stdout.index("WAKETIMER 30"), p.stdout.index("DEEPSLEEP"))
 
 
 if __name__ == "__main__":

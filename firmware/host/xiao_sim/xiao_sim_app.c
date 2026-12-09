@@ -401,6 +401,8 @@ void alerts_set_led_button(led_mode_t mode, int64_t until_us)
 }
 void alerts_button_levels(int *boot, int *ext) { *boot = 0; *ext = 0; }
 bool alerts_system_sound_playing(void) { return false; }   /* the host does not wait for the power-off sound */
+/* the host's sounds take no time: only a continuous sound (an alert) keeps the buzzer busy */
+bool alerts_sound_busy(void) { return s_cont != SOUND_NONE; }
 button_event_t alerts_button_poll(void)
 {
     if (!s_btn_n) return BUTTON_NONE;
@@ -444,9 +446,20 @@ const char *power_reset_reason_str(void) { return "host"; }
 const char *power_wakeup_cause_str(void) { return "host"; }
 bool power_was_brownout(void) { return false; }
 bool power_woke_from_sleep(void) { return false; }
+bool power_woke_by_timer(void) { return false; }
+static uint32_t s_wake_s = 0;
+void power_set_wake_timer(uint32_t seconds) { s_wake_s = seconds; }
+uint32_t xsim_sleep_s = 0;   /* the simulator's "CMD sleep <seconds>" */
+uint32_t serial_io_take_sleep_s(void)
+{
+    const uint32_t s = xsim_sleep_s;
+    xsim_sleep_s = 0;
+    return s;
+}
 float power_temperature_c(void) { return 40.0f; }
 void power_deep_sleep(void)
 {
+    if (s_wake_s) printf("WAKETIMER %u\n", (unsigned)s_wake_s);
     printf("DEEPSLEEP\n");
     fflush(stdout);
     exit(0);

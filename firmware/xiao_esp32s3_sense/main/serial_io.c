@@ -34,9 +34,17 @@ int ble_gatt_console_scan(char *js, size_t n);   /* ble_gatt.c: the diagnostic b
 
 static const char *TAG = "serial";
 typedef struct { serial_cmd_t cmd; } cmd_msg_t;
+static volatile uint32_t s_sleep_s = 0;   /* "sleep <seconds>": the timer wake of the queued CMD_SLEEP (0 = none) */
+
+uint32_t serial_io_take_sleep_s(void)
+{
+    const uint32_t s = s_sleep_s;
+    s_sleep_s = 0;
+    return s;
+}
 static QueueHandle_t s_cmds = NULL;
 
-static const char ENGINE_COMMANDS[] = "\"status\",\"stats\",\"reset\",\"calib\",\"tag\",\"mute\",\"unmute\",\"beep\",\"sleep\",\"reboot\",\"log\",\"ble [pair|unpair|on|off|selftest]\",\"we2 [health|reset|orient <0-3|auto>|view test [on|off]]\",\"dbg [frames on|off|every <N>|rx [reset]]\"";
+static const char ENGINE_COMMANDS[] = "\"status\",\"stats\",\"reset\",\"calib\",\"tag\",\"mute\",\"unmute\",\"beep\",\"sleep [seconds]\",\"reboot\",\"log\",\"ble [pair|unpair|on|off|selftest]\",\"we2 [health|reset|orient <0-3|auto>|view test [on|off]]\",\"dbg [frames on|off|every <N>|rx [reset]]\"";
 
 /* ---- "dbg": per-frame debug lines and the FRAME receive window (serial_io.h) ---- */
 static volatile int s_fdbg_every = 0;        /* 0 off */
@@ -238,7 +246,17 @@ static void reader_task(void *arg)
         else if (!strcmp(line, "stats")) m.cmd = CMD_STATS;
         else if (!strcmp(line, "mute")) m.cmd = CMD_MUTE;
         else if (!strcmp(line, "unmute")) m.cmd = CMD_UNMUTE;
-        else if (!strcmp(line, "sleep")) m.cmd = CMD_SLEEP;
+        else if (!strcmp(line, "sleep")) { m.cmd = CMD_SLEEP; s_sleep_s = 0; }
+        else if (!strncmp(line, "sleep ", 6)) {   /* "sleep <seconds>": off, and also on again by itself after that long */
+            char *end = NULL;
+            const long s = strtol(line + 6, &end, 10);
+            if (end == line + 6 || *end || s < 1 || s > SERIAL_SLEEP_MAX_S) {
+                printf("{\"error\":\"sleep [seconds]: seconds 1..%d\"}\n", SERIAL_SLEEP_MAX_S);
+                continue;
+            }
+            m.cmd = CMD_SLEEP;
+            s_sleep_s = (uint32_t)s;
+        }
         else if (!strcmp(line, "status")) m.cmd = CMD_STATUS;
         else if (!strcmp(line, "log")) {
             /* here, not in the engine task: replays the boot even while it is busy */
@@ -283,7 +301,7 @@ static void reader_task(void *arg)
             continue;
         }
         ESP_LOGI(TAG, "command '%s' received", line);
-        xQueueSend(s_cmds, &m, 0);
+        if (xQueueSend(s_cmds, &m, 0) != pdTRUE && m.cmd == CMD_SLEEP) s_sleep_s = 0;   /* not queued: no timer either */
     }
 }
 

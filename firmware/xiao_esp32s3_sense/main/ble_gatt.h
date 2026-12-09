@@ -100,6 +100,12 @@ void ble_gatt_open_window(void);     /* the button's double press: 120 s, source
 void ble_gatt_console_pair(void);    /* "ble pair": 120 s, source console */
 void ble_gatt_unpair_all(void);      /* "ble unpair": every phone forgotten and disconnected, then the window (120 s, console) */
 void ble_gatt_wipe_and_open(void);   /* the button's 10-s hold: every phone forgotten and disconnected, then the window (button) */
+void ble_gatt_end_window(void);      /* the button's single press: the window's time ends now (ble_link_end_window) */
+/* true while the pairing window is open (as BLE_DO_WINDOW last reported it; a setup hold keeps it open) */
+bool ble_gatt_window_open(void);
+/* The pairing window for its tick (pair_tick.h): 1 while open, with its source (BLE_WSRC_*), its generation
+ * (ble_link_window_gen) and whether a setup hold is live; 0 (and zeros) while closed or Bluetooth is not running */
+int ble_gatt_pairing(int *src, uint32_t *gen, int *hold);
 
 /* The "ble" console status: one JSON object (no newline) into buf. */
 void ble_gatt_status_json(char *buf, size_t cap);

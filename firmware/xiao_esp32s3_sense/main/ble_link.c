@@ -65,6 +65,7 @@ struct ble_link {
     uint8_t window, window_src, win_shown;      /* win_shown: the window state BLE_DO_WINDOW last reported */
     uint32_t window_start, window_len;
     uint8_t undo_reopens;       /* reopens after an undo since the window was last opened */
+    uint32_t window_gen;        /* counts the window's openings and reopens (the pairing tick restarts its period) */
     int8_t claim;               /* the setup claim: the link index holding it (-1 none), its fixed end, its source, its requests */
     uint8_t claim_src, claim_n;
     uint32_t claim_end;
@@ -1130,6 +1131,7 @@ static void reopen(ble_link_t *L, uint32_t now, uint8_t src)
         L->window_len = BLE_WINDOW_MS;
     }
     L->window_src = src;
+    L->window_gen++;
 }
 
 void ble_link_undo(ble_link_t *L, uint32_t now, int cause)
@@ -1161,6 +1163,7 @@ void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms, int src)
         L->window_len = ms;
     }
     L->window_src = (uint8_t)src;
+    L->window_gen++;
     L->undo_reopens = 0;
     if (src == BLE_WSRC_BUTTON || src == BLE_WSRC_CONSOLE) L->budget_gen++;
     window_sync(L, now);
@@ -1176,7 +1179,18 @@ void ble_link_close_window(ble_link_t *L, uint32_t now)
     status_check(L, now);
 }
 
+/* the button's single press: the window's time is up now, as at its timeout (a setup claim keeps its own end, a setup hold
+ * keeps the window open until it commits or is undone), and an undo after it reopens nothing */
+void ble_link_end_window(ble_link_t *L, uint32_t now)
+{
+    L->window = 0;
+    L->undo_reopens = BLE_UNDO_REOPEN_MAX;
+    window_sync(L, now);
+    status_check(L, now);
+}
+
 int ble_link_window_src(const ble_link_t *L) { return L->window_src; }
+uint32_t ble_link_window_gen(const ble_link_t *L) { return L->window_gen; }
 
 /* ---- timers ---------------------------------------------------------------------------------- */
 

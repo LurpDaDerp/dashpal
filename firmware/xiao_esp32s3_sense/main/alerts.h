@@ -19,7 +19,7 @@ typedef enum {
     SOUND_CRITICAL,   /* tier 3, continuous: fast beeping, faster every 2 s (2.5 -> 10 beeps/s) */
     SOUND_SYSTEM,     /* one 400-ms beep: calibration done */
     SOUND_BOOT,       /* one short blip: monitoring started */
-    SOUND_TAG_ACK,    /* two clicks: a button press was registered */
+    SOUND_TAG_ACK,    /* two clicks (in the typed "beep" test) */
     SOUND_TEST,       /* "beep" console command: tiers 1, 2 and 3 in turn (~4.7 s); plays even when muted */
     /* Per-alert-type sounds (device.alert_sounds = 1, development; alert_sounds.h maps events to them).
      * Continuous ones (alerts_set_continuous): */
@@ -42,12 +42,14 @@ typedef enum {
     SOUND_PAIRED,            /* a phone has paired (every new pairing; the owner hears any new pairing) */
     SOUND_VIEW,              /* a paired phone opened the camera view (a re-aim): two short pips, also when muted */
     SOUND_CONNECTED,         /* a paired phone connected while none had been for 30 s: a quick rising pair */
-    /* The button (alerts_play_system: also when muted).  SOUND_TAG_ACK (two clicks) is the 3-s hold reached: release to turn off. */
+    /* The button and the pairing window (alerts_play_system: also when muted) */
     SOUND_PAIR_OPEN,         /* double press: the pairing window opened (up-down-up-down call) */
     SOUND_POWER_ON,          /* a press woke the dashcam: rising three notes */
-    SOUND_POWER_OFF,         /* turning off: falling three notes */
+    SOUND_POWER_OFF,         /* turning off (the 3-s hold reached, or the "sleep" command): falling three notes */
     SOUND_REFUSED,           /* refused (turning off while a phone reports the car moving; pairing with Bluetooth off): low buzz */
     SOUND_FORGET,            /* 10-s hold: every phone forgotten (three high pips and a falling sweep) */
+    SOUND_PAIR_TICK,         /* the pairing window opened on purpose is open: two very short high rising pips, every 3 s */
+    SOUND_PAIR_EXIT,         /* a single press closed the pairing window: a short falling pair */
     SOUND_COUNT
 } sound_t;
 
@@ -66,7 +68,7 @@ typedef enum {
     LED_PAIRING,      /* fading between dim and bright, every 2 s: the Bluetooth pairing window is open */
     LED_AIMING,       /* dash-dot every 1 s, medium: the aiming picture is going to the phone */
     LED_PAIRED,       /* four fast bright blinks (an override of LED_PAIRED_MS): a phone paired or connected */
-    LED_OFF_ARMED,    /* solid bright: the button has been held 3 s, releasing it turns the dashcam off */
+    LED_OFF_ARMED,    /* dark: the button has been held 3 s, releasing it turns the dashcam off (and while turning off) */
     LED_POWER_OFF,    /* fading out from bright (an override of LED_POWER_OFF_MS): turning off */
     LED_MODE_COUNT
 } led_mode_t;
@@ -141,6 +143,9 @@ void alerts_button_levels(int *boot, int *ext);
 void alerts_prepare_sleep(void);
 /* True while a system sound (alerts_play_system) is playing: the power-off waits for its sound. */
 bool alerts_system_sound_playing(void);
+/* True while anything is asked of the buzzer: a continuous sound (an alert, also one routed to the phone), a one-shot
+ * playing or waiting, or a system sound (the pairing tick is skipped then). */
+bool alerts_sound_busy(void);
 
 /* ---- the sound log (sound_log.h) and the development build ----------------------------------------------------------
  * What asked for a sound (the "trig=" of a log line). The plain
@@ -162,6 +167,7 @@ typedef enum {
     SND_TRIG_BLE_TEST,           /* a phone's TEST_SOUND command */
     SND_TRIG_BLE_CONNECTED,      /* a paired phone connected (none had been for 30 s) */
     SND_TRIG_POWER,              /* the dashcam turning on (a button wake) or off */
+    SND_TRIG_PAIRING,            /* the pairing window's tick (main.cpp pairing_tick) */
     SND_TRIG_COUNT
 } sound_trig_t;
 void alerts_play_once_t(sound_t s, sound_trig_t trig);
