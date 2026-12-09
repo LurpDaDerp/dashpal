@@ -554,3 +554,26 @@ def test_timing_line_counts_aim_frames():
     assert logs and " aim=" in logs[0] and " dw=" in logs[0]
     hs = [m for t, _, m in pk if t == L.T_HEALTH]
     assert hs and all(h.t_lm_x10 == 0 and h.t_gaze_x10 == 0 for h in hs[1:])
+
+
+def test_frame_is_released_before_the_detector_invoke():
+    """Aim mode releases the camera frame (the next capture starts) before the detector Invoke, so the capture overlaps it;
+    the normal path's release order is unchanged (tests/test_we2_gaze.py test_frame_release_order_of_both_memory_plans)."""
+    s, fd = started()
+    fd.face(0.0)
+    seen = []
+    det = s.nets[NET_DET]
+
+    def watch():
+        seen.append(s.state()["releases"])
+        return det()
+    s.nets[NET_DET] = watch
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    for i in range(5):
+        r0 = s.state()["releases"]
+        s.frame(grey_i420(), W, H, i)
+        assert seen[-1] == r0 + 1                               # released already when the detector ran
+        s.advance(FRAME_MS)
+        s.poll()
+        s.take()
