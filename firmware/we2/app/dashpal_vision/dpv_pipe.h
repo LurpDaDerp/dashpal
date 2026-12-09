@@ -102,13 +102,14 @@ typedef struct {
     uint32_t gaze_skipped;   /* frames with a face whose gaze stage the rate skipped (DPV_GZ_SKIPPED) */
     uint32_t age_sum_us, age_max_us, age_n;   /* camera frame age when its FRAME was queued (dpv_core.c) */
     uint32_t view_pics, view_bytes, view_skips;   /* aiming pictures queued, their JPEG bytes, pictures not sent */
-    uint32_t view_caps, view_cap_us;   /* aiming-picture captures (192 x 144 box filter from the frame) and their time */
+    uint32_t view_caps, view_cap_us;   /* aiming-picture captures (192 x 192 centred square, 3 x 3 mean) and their time */
 #endif
 #if DPV_CROP_PROF
     uint32_t crp_n[DPV_CRP_KINDS], crp_us[DPV_CRP_KINDS], crp_vec[DPV_CRP_KINDS], crp_fill[DPV_CRP_KINDS],
         crp_scal[DPV_CRP_KINDS], crp_bord[DPV_CRP_KINDS];
     uint32_t crp_fr_n, crp_fr_us;   /* the rest of the crop stage: face luma, frame_reads, staging memmove */
 #endif
+    uint32_t aim_frames;     /* frames processed in aim mode (dpv_pipe_aim_frame); the tim line adds aim=<n> when not 0 */
 } dpv_stage_stats_t;
 void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us);
 
@@ -147,6 +148,49 @@ enum {
 };
 
 #define DPV_MAX_DETS 64
+
+/* Aim mode (while VIEW runs, ARCHITECTURE.md section 8): a light per-frame path instead of dpv_pipe_frame, which is not
+ * changed by it. Per frame: the face detector on the whole frame at the current quarter-turn k (no tracker, landmark model,
+ * eye network, gaze stage or mesh fit), then one FRAME with DP_FF_AIM. Order, so the next capture overlaps the Invoke:
+ *   1. every read of the camera frame: the detector letterbox into its input tensor, the aiming picture (dpv_view.h), the
+ *      scene luma, the IR flag and a luma grid of 16 x 16 pixel cells (every 4th pixel of every 4th row) for the face luma;
+ *   2. release (dpv_core.c: the JPEG encode, which borrows the datapath, then the next capture starts);
+ *   3. the detector Invoke, decode, weighted NMS and projection (the detector's tensors lie below the frame in the arena:
+ *      the boot check DPV_ERR_ARENA guarantees it), the FRAME fields and the orientation rules below.
+ * FRAME of an aim frame (virtual upright image of k, conventions as normal frames): flags DP_FF_AIM, DP_FF_DET_RAN when the
+ * detector ran at the reported k, DP_FF_FACE when it found a face (score >= the normal threshold, the largest such face),
+ * DP_FF_IR, DP_FF_MIRRORED; face_box (px) and lm_box (share of img_w, img_h) = the detector box; eye_px = midpoint of the
+ * two eye keypoints; iod_px = their distance x DPV_AIM_IOD_SCALE; head_ypr_deg = (NaN, NaN, eye-line roll: atan2(dy, dx) of
+ * the subject's right eye keypoint to the left one in degrees, y down, positive when the head tilts clockwise on screen, as
+ * normal frames' roll); det_score = the best detection score; presence NaN (no landmark model); face_luma = mean of the
+ * luma grid cells whose centre lies inside the box (the cell holding the box centre if none); scene_luma, orient_k, img_w,
+ * img_h, proc_ms as normal frames; every other field NaN / clear.
+ * Orientation (dpv_orient_t is only read and switched here; k is never locked while aiming):
+ *   - roll: an eye-line roll beyond DPV_AIM_ROLL_DEG (55) suggesting the same quarter-turn for DPV_AIM_ROLL_MS (400 ms;
+ *     misses shorter than DPV_AIM_ROLL_GAP_MS tolerated) moves k to it from the next frame (the face then shows upright);
+ *   - search: no face at k for DPV_AIM_SEARCH_MS (600 ms): every second frame runs the detector at the next other
+ *     quarter-turn (k+1, k+2, k+3, ...) INSTEAD of k, so a frame never has more than one detector run and the capture
+ *     overlap stays; a hit switches k at once (that FRAME reports the new k; the picture, made at the old k, is not sent);
+ *     a miss is a FRAME without face and without DP_FF_DET_RAN at k;
+ *   - lock: dpv_pipe_aim_end (VIEW_STOP, PAUSE) locks k as dpv_orient_report does (orient.locked = 1) when a face was seen
+ *     at k for DPV_AIM_LOCK_FACE_MS (1 s) in total since the view started or k last changed; otherwise k stays automatic. */
+#define DPV_AIM_GRID_MAX 40   /* luma grid: up to 40 x 40 cells of 16 x 16 pixels (640 x 640) */
+typedef struct {
+    uint8_t on;                 /* aim mode active */
+    uint8_t k;                  /* the quarter-turn the state below belongs to */
+    uint8_t try_step;           /* next alternative quarter-turn offset (1..3) */
+    uint8_t alt_phase;          /* searching: 1 = this frame runs the alternative */
+    int8_t roll_q;              /* quarter-turn suggested by the current roll run (0 = none) */
+    uint8_t gw, gh;             /* luma grid size of the last frame (0 = none) */
+    uint8_t have_prev;
+    uint32_t t_roll_ms, t_roll_last_ms;   /* start and last frame of the roll run */
+    uint32_t t_face_ms;         /* last face at k (search clock; the view start or the k change before any face) */
+    uint32_t face_ms;           /* face time at k (lock rule) */
+    uint32_t t_prev_ms;         /* previous aim frame */
+    float roll_deg;             /* the last face's eye-line roll (console) */
+    uint32_t frames, alt_runs, roll_switches, search_switches, locks;   /* counters (tests, console) */
+    uint16_t grid[DPV_AIM_GRID_MAX * DPV_AIM_GRID_MAX];   /* luma sums per cell (16 samples of a full cell) */
+} dpv_aim_t;
 
 typedef struct {
     /* wiring */
@@ -204,6 +248,7 @@ typedef struct {
      * the mesh's own points (lm_mesh). NULL = configuration C (one landmark model). */
     struct dpv_eye *eye;
     float lm_mesh[MPG_NUM_LANDMARKS * 3];
+    dpv_aim_t aim;                 /* aim mode (above) */
 } dpv_pipe_t;
 
 void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t *gaze, uint32_t t_ms);
@@ -217,6 +262,12 @@ void dpv_pipe_reset_tracker(dpv_pipe_t *p);
 /* Process one frame into *out (all FRAME fields). view may be NULL. Returns 0, or -1 if a network failed (out still holds
  * a valid FRAME with what was measured). */
 int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out);
+/* Aim mode (above). begin: at VIEW_START (k unlocked, aim state reset). end: at VIEW_STOP / PAUSE: the lock rule, the
+ * tracker reset (the normal pipeline acquires afresh), the frame clock restarted, the luma grid wiped; returns 1 if it
+ * locked k. aim_frame: one frame, as dpv_pipe_frame (0, or -1 if the detector failed; fe_invoke_failed as there). */
+void dpv_pipe_aim_begin(dpv_pipe_t *p, uint32_t t_ms);
+int dpv_pipe_aim_end(dpv_pipe_t *p, uint32_t t_ms);
+int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out);
 
 #ifdef __cplusplus
 }

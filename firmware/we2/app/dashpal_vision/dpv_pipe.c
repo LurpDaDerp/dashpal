@@ -869,3 +869,347 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
     }
     return rc;
 }
+
+/* ------------------------------------------------------------------------------------------------ aim mode (dpv_pipe.h) */
+
+/* Console builds on the WE2 have little ITCM left: the aim-mode functions alone are compiled for size there (they call the
+ * shared helpers instead of inlining them). Production and the host build compile them as the rest of the file. */
+#if defined(DPV_CONSOLE) && DPV_CONSOLE && defined(__arm__)
+#define DPV_AIM_FN __attribute__((optimize("Os")))
+#else
+#define DPV_AIM_FN
+#endif
+
+/* the per-k part of the aim state: a new quarter-turn starts with no face time, no roll run and a fresh search clock */
+DPV_AIM_FN static void aim_new_k(dpv_aim_t *a, uint8_t k, uint32_t t_ms)
+{
+    a->k = k;
+    a->try_step = 1;
+    a->alt_phase = 0;
+    a->roll_q = 0;
+    a->t_face_ms = t_ms;
+    a->face_ms = 0;
+}
+
+DPV_AIM_FN void dpv_pipe_aim_begin(dpv_pipe_t *p, uint32_t t_ms)
+{
+    dpv_aim_t *a = &p->aim;
+    memset(a, 0, sizeof(*a));
+    a->on = 1;
+    aim_new_k(a, p->orient.k, t_ms);
+    p->orient.locked = 0;   /* k is never locked while aiming; the view's end decides (dpv_pipe_aim_end) */
+    p->orient.have_face_time = 0;
+}
+
+DPV_AIM_FN int dpv_pipe_aim_end(dpv_pipe_t *p, uint32_t t_ms)
+{
+    dpv_aim_t *a = &p->aim;
+    int locked = 0;
+    (void)t_ms;
+    if (!a->on) return 0;
+    a->on = 0;
+    if (a->k == p->orient.k && a->face_ms >= DPV_AIM_LOCK_FACE_MS) {   /* the setup's rotation is kept: lock as the normal rule */
+        p->orient.locked = 1;
+        a->locks++;
+        locked = 1;
+    }
+    p->orient.have_face_time = 0;
+    p->orient.t_last_face_ms = a->t_face_ms;   /* the normal search clock goes on from the last face at k */
+    p->orient.try_step = 1;
+    dpv_pipe_reset_tracker(p);   /* the normal pipeline acquires afresh */
+    p->have_wlast = 0;
+    p->have_prev_start = 0;      /* no frame period (and no gaze-rate sample) spans the aim frames */
+    dp_wipe(a->grid, sizeof(a->grid));
+    a->gw = a->gh = 0;
+    return locked;
+}
+
+/* Luma sums of 16 x 16 pixel cells, from every 4th pixel of every 4th row of the physical frame (as mpg_luma_mean, step 4). */
+DPV_AIM_FN static void aim_luma_grid(dpv_aim_t *a, const mpg_image_t *img)
+{
+    const int w = img->w, h = img->h, gw = (w + 15) >> 4, gh = (h + 15) >> 4;
+    int x, y;
+    a->gw = a->gh = 0;
+    if (!img->p0 || w <= 0 || h <= 0 || gw > DPV_AIM_GRID_MAX || gh > DPV_AIM_GRID_MAX) return;
+    memset(a->grid, 0, (size_t)(gw * gh) * sizeof(a->grid[0]));
+    for (y = 0; y < h; y += 4) {
+        const uint8_t *row = img->p0 + (long)y * img->stride0;
+        uint16_t *g = a->grid + (y >> 4) * gw;
+        if (img->fmt == MPG_FMT_RGB888) {
+            for (x = 0; x < w; x += 4) {
+                const uint8_t *q = row + 3 * x;
+                g[x >> 4] = (uint16_t)(g[x >> 4] + ((77u * q[0] + 150u * q[1] + 29u * q[2]) >> 8));
+            }
+        } else {
+            for (x = 0; x < w; x += 4) g[x >> 4] = (uint16_t)(g[x >> 4] + row[x]);
+        }
+    }
+    a->gw = (uint8_t)gw;
+    a->gh = (uint8_t)gh;
+}
+
+/* samples (every 4th pixel and row) in cell c of an axis of n pixels */
+DPV_AIM_FN static uint32_t cell_samples(int c, int n)
+{
+    const int lo = c << 4, hi = (lo + 16 < n ? lo + 16 : n);
+    return (uint32_t)((hi - lo + 3) / 4);
+}
+
+/* Face luma: mean of the grid cells whose centre lies inside the box (virtual pixels x0, y0, x1, y1 of quarter-turn k), or
+ * of the cell that holds the box centre when none does. NaN without a grid. */
+DPV_AIM_FN static float aim_face_luma(const dpv_aim_t *a, const mpg_image_t *img, const float box[4])
+{
+    float ax, ay, bx, by, px0, px1, py0, py1;
+    uint32_t sum = 0, n = 0;
+    int cx, cy;
+    if (!a->gw || !a->gh) return NAN;
+    mpg_orient_to_physical(img->orient_k, img->w, img->h, box[0], box[1], &ax, &ay);
+    mpg_orient_to_physical(img->orient_k, img->w, img->h, box[2], box[3], &bx, &by);
+    px0 = ax < bx ? ax : bx;
+    px1 = ax < bx ? bx : ax;
+    py0 = ay < by ? ay : by;
+    py1 = ay < by ? by : ay;
+    for (cy = 0; cy < a->gh; ++cy) {
+        const float yc = (float)(cy * 16) + 7.5f;
+        if (yc < py0 || yc > py1) continue;
+        for (cx = 0; cx < a->gw; ++cx) {
+            const float xc = (float)(cx * 16) + 7.5f;
+            if (xc < px0 || xc > px1) continue;
+            sum += a->grid[cy * a->gw + cx];
+            n += cell_samples(cx, img->w) * cell_samples(cy, img->h);
+        }
+    }
+    if (!n) {   /* a box smaller than a cell: the cell under its centre */
+        const float mx = 0.5f * (px0 + px1), my = 0.5f * (py0 + py1);
+        if (!(mx >= 0.0f && my >= 0.0f && mx < (float)img->w && my < (float)img->h)) return NAN;
+        cx = (int)mx >> 4;
+        cy = (int)my >> 4;
+        sum = a->grid[cy * a->gw + cx];
+        n = cell_samples(cx, img->w) * cell_samples(cy, img->h);
+    }
+    return n ? (float)sum / (float)n : NAN;
+}
+
+/* Roll rule: returns the quarter-turn to switch to, or -1. */
+DPV_AIM_FN static int aim_roll(dpv_aim_t *a, uint8_t k, float deg, uint32_t t_ms)
+{
+    int q;
+    if (!(fabsf(deg) >= DPV_AIM_ROLL_DEG)) {   /* also NaN */
+        a->roll_q = 0;
+        return -1;
+    }
+    q = (int)floorf(deg / 90.0f + 0.5f);   /* nearest quarter-turn: +1 = face turned clockwise on screen */
+    if (q == 0) q = deg > 0.0f ? 1 : -1;
+    if (q != a->roll_q || (uint32_t)(t_ms - a->t_roll_last_ms) > DPV_AIM_ROLL_GAP_MS) {
+        a->roll_q = (int8_t)q;
+        a->t_roll_ms = a->t_roll_last_ms = t_ms;
+        return -1;
+    }
+    a->t_roll_last_ms = t_ms;
+    if ((uint32_t)(t_ms - a->t_roll_ms) < DPV_AIM_ROLL_MS) return -1;
+    a->roll_q = 0;
+    return (int)((k + (uint8_t)(q & 3)) & 3u);
+}
+
+/* The detector after the frame is released: Invoke, decode, weighted NMS, projection through the letterbox lb into
+ * p->proj (as run_detector, which the normal path keeps). Returns the number of detections or -1; *best = top score. */
+DPV_AIM_FN static int aim_detect(dpv_pipe_t *p, const mpg_roi_t *lb, int vw, int vh, float *best, uint32_t *t_det)
+{
+    dpv_net_t *n = p->det;
+    mpg_tensor_t reg, cls;
+    int nd, nm, i;
+    const uint32_t t1 = now(p);
+    uint32_t t0;
+    *best = NAN;
+    p->st.det_runs[DPV_WIN_FULL]++;
+    if (n->invoke(n) != 0) {
+        p->npu_errors++;
+        p->npu_errors_since++;
+        p->fe_invoke_failed = 1;
+        return -1;
+    }
+    t0 = now(p);
+    p->sum_det_us += t0 - t1;   /* HEALTH: the detector model's Invoke */
+    p->n_det++;
+#if DPV_STAGE_DBG
+    dpv_sd_add(DPV_SD_DET_OUT, n->out[p->det_reg].data, n->out[p->det_reg].bytes);
+    dpv_sd_add(DPV_SD_DET_OUT, n->out[p->det_cls].data, n->out[p->det_cls].bytes);
+#endif
+    reg = as_mpg(&n->out[p->det_reg], p->det_reg_f, MPG_NUM_ANCHORS * MPG_DET_COORDS);
+    cls = as_mpg(&n->out[p->det_cls], p->det_cls_f, MPG_NUM_ANCHORS);
+    nd = mpg_detector_decode(&reg, &cls, (const float(*)[2])p->anchors, p->tr.opt.min_det_score, p->dets, DPV_MAX_DETS);
+    nm = nd > 0 ? mpg_nms_weighted(p->dets, nd, DPV_NMS_IOU, p->idx_work, p->merged, DPV_MAX_DETS) : 0;
+    for (i = 0; i < nm; ++i) {
+        mpg_detection_project(&p->merged[i], lb, vw, vh, &p->proj[i]);
+        if (!(p->proj[i].score <= *best)) *best = p->proj[i].score;   /* NaN-safe max */
+    }
+    *t_det += now(p) - t1;
+    return nm;
+}
+
+DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out)
+{
+    dpv_aim_t *a = &p->aim;
+    mpg_image_t img = f->img, dimg;
+    const uint32_t t_ms = f->t_ms;
+    const uint32_t t_start = now(p);
+    uint32_t t0, t_crop = 0, t_det = 0;
+    int vw, vh, dvw, dvh, rc = 0, n = 0, det_ok = 0, det_ran = 0, face = 0, alt = 0;
+    float det_best = NAN, face_luma = NAN;
+    uint16_t flags = DP_FF_AIM;
+    mpg_roi_t lb;
+    mpg_detection_t best;
+
+    frame_defaults(out);
+    out->frame_id = f->frame_id;
+    out->t_cap_us = f->t_cap_us;
+    p->frames++;
+    p->st.frames++;
+    p->st.aim_frames++;
+    memset(&p->last_gaze, 0, sizeof(p->last_gaze));
+    if (p->have_prev_start) {   /* frame period only: aim frames feed no gaze-rate decision */
+        const uint32_t period = t_start - p->t_prev_start_us;
+        dpv_stage_add(&p->st, DPV_ST_PERIOD, period);
+#if DPV_RUN_HIST
+        run_hist_frame(&p->st, period);
+#endif
+    }
+    p->t_prev_start_us = t_start;
+    p->have_prev_start = 1;
+    p->prev_gaze_us = 0;
+    p->prev_gaze_skipped = 0;
+    if (!a->on) dpv_pipe_aim_begin(p, t_ms);
+    if (a->k != p->orient.k) aim_new_k(a, p->orient.k, t_ms);   /* k set from outside (SET_ORIENT) */
+    a->frames++;
+    img.orient_k = p->orient.k;
+    mpg_image_virtual_size(&img, &vw, &vh);
+    /* search: no face at k for DPV_AIM_SEARCH_MS: every second frame tries the next other quarter-turn instead of k */
+    if ((uint32_t)(t_ms - a->t_face_ms) >= DPV_AIM_SEARCH_MS) {
+        a->alt_phase ^= 1u;
+        alt = a->alt_phase;
+    } else {
+        a->alt_phase = 0;
+    }
+    dimg = img;
+    if (alt) dimg.orient_k = (uint8_t)((p->orient.k + a->try_step) & 3u);
+    mpg_image_virtual_size(&dimg, &dvw, &dvh);
+#if DPV_STAGE_DBG
+    dpv_sd_begin();
+    dpv_sd_add_rows(DPV_SD_Y, img.p0, img.w, img.stride0, img.h);
+    if (img.u && img.v) {
+        dpv_sd_add_rows(DPV_SD_UV, img.u, img.w / 2, img.stride_uv, img.h / 2);
+        dpv_sd_add_rows(DPV_SD_UV, img.v, img.w / 2, img.stride_uv, img.h / 2);
+    }
+#endif
+    p->fe_invoke_failed = 0;
+
+    /* ---- 1. every read of the camera frame ---- */
+    t0 = now(p);
+    if (p->net_errors == 0) {
+        det_ok = detector_input(p, &dimg, &p->det->in[0], NULL, &lb) == MPG_OK;
+        if (!det_ok) rc = -1;
+#if DPV_STAGE_DBG
+        if (det_ok) dpv_sd_add(DPV_SD_DET_IN, p->det->in[0].data, p->det->in[0].bytes);
+#endif
+    }
+    if (view && dpv_view_want(view, f->t_ms)) {
+#if DPV_TIM_AGE
+        const uint32_t tv = now(p);
+        dpv_view_capture(view, &img, f->frame_id, f->t_ms);
+        p->st.view_cap_us += now(p) - tv;
+        p->st.view_caps++;
+#else
+        dpv_view_capture(view, &img, f->frame_id, f->t_ms);
+#endif
+    }
+    out->scene_luma = to_u8(mpg_luma_mean(&img, 0.0f, 0.0f, (float)vw, (float)vh, 8));
+    p->ir_last = (uint8_t)ir_scene(&img);
+    aim_luma_grid(a, &img);
+    t_crop = now(p) - t0;
+
+    /* ---- 2. the camera frame is dead: the platform encodes the picture and starts the next capture ---- */
+    if (p->release_frame) p->release_frame(p->ctx);
+
+    /* ---- 3. detector Invoke while the next frame is captured ---- */
+    if (det_ok) {
+        n = aim_detect(p, &lb, dvw, dvh, &det_best, &t_det);
+        if (n < 0) {
+            rc = -1;
+            n = 0;
+        }
+        det_ran = 1;
+        if (alt) a->alt_runs++;
+    }
+    face = n > 0 && pick_largest(p, n, dvw, dvh, &best);
+    if (alt) {
+        if (face) {   /* a face at the alternative: switch now; this FRAME reports it at the new k */
+            p->orient.k = (uint8_t)dimg.orient_k;
+            p->orient.switches++;
+            a->search_switches++;
+            aim_new_k(a, p->orient.k, t_ms);
+            img = dimg;
+            vw = dvw;
+            vh = dvh;
+        } else {      /* nothing there either: next time the next quarter-turn; this FRAME is a frame without a face at k */
+            a->try_step = (uint8_t)(a->try_step >= 3u ? 1u : a->try_step + 1u);
+            det_ran = 0;
+            det_best = NAN;
+        }
+    }
+    {   /* face time at k (lock rule) */
+        const uint32_t dt = a->have_prev ? (uint32_t)(t_ms - a->t_prev_ms) : 0u;
+        if (face) a->face_ms += dt < DPV_AIM_FACE_DT_MAX_MS ? dt : DPV_AIM_FACE_DT_MAX_MS;
+        a->t_prev_ms = t_ms;
+        a->have_prev = 1;
+    }
+    if (face) {
+        const float ex0 = best.kp[0][0] * (float)vw, ey0 = best.kp[0][1] * (float)vh;   /* subject's right eye */
+        const float ex1 = best.kp[1][0] * (float)vw, ey1 = best.kp[1][1] * (float)vh;   /* subject's left eye */
+        const float dx = ex1 - ex0, dy = ey1 - ey0;
+        int knew;
+        flags |= DP_FF_FACE;
+        out->face_box[0] = best.xmin * (float)vw;
+        out->face_box[1] = best.ymin * (float)vh;
+        out->face_box[2] = best.xmax * (float)vw;
+        out->face_box[3] = best.ymax * (float)vh;
+        out->lm_box[0] = best.xmin;
+        out->lm_box[1] = best.ymin;
+        out->lm_box[2] = best.xmax;
+        out->lm_box[3] = best.ymax;
+        out->eye_px[0] = 0.5f * (ex0 + ex1);
+        out->eye_px[1] = 0.5f * (ey0 + ey1);
+        out->iod_px = sqrtf(dx * dx + dy * dy) * DPV_AIM_IOD_SCALE;
+        a->roll_deg = atan2f(dy, dx) * (180.0f / 3.14159265f);
+        out->head_ypr_deg[2] = a->roll_deg;
+        face_luma = aim_face_luma(a, &img, out->face_box);
+        a->t_face_ms = t_ms;
+        p->orient.t_last_face_ms = t_ms;
+        knew = aim_roll(a, p->orient.k, a->roll_deg, t_ms);
+        if (knew >= 0) {   /* sideways face: from the next frame the picture and the detector run at the upright k */
+            p->orient.k = (uint8_t)knew;
+            p->orient.switches++;
+            a->roll_switches++;
+            aim_new_k(a, p->orient.k, t_ms);
+        }
+    } else if (a->roll_q && (uint32_t)(t_ms - a->t_roll_last_ms) > DPV_AIM_ROLL_GAP_MS) {
+        a->roll_q = 0;
+    }
+    if (det_ran) dpv_stage_add(&p->st, DPV_ST_DET, t_det);
+    dpv_stage_add(&p->st, DPV_ST_CROP, t_crop);
+
+    if (det_ran) flags |= DP_FF_DET_RAN;
+    if (p->ir_last) flags |= DP_FF_IR;
+    if (DPV_IMAGE_MIRRORED) flags |= DP_FF_MIRRORED;
+    out->flags = flags;
+    out->det_score = det_ran ? det_best : NAN;
+    out->presence = NAN;
+    out->face_luma = face ? to_u8(face_luma) : 0;
+    out->orient_k = (uint8_t)img.orient_k;
+    out->img_w = (uint16_t)vw;
+    out->img_h = (uint16_t)vh;
+    {
+        const uint32_t ms = (now(p) - t_start + 500u) / 1000u;
+        out->proc_ms = (uint16_t)(ms > 65535u ? 65535u : ms);
+    }
+    return rc;
+}

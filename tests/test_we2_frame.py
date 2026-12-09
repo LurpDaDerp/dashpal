@@ -55,10 +55,10 @@ class FastFrame(unittest.TestCase):
         self.assertIn(" age=%lu/%lu sk=%lu", preprocess(APP / "dpv_core.c", FF))
 
     def test_aiming(self):
-        """12/s aiming clamp in every build; the lean aiming skip (no gaze while the picture runs) and the per-picture tim
+        """30/s aiming clamp in every build; the lean aiming skip (no gaze while the picture runs) and the per-picture tim
         field only in the option builds."""
         txt = (APP / "dpv_config.h").read_text()
-        self.assertIn("#define DPV_VIEW_MAX_RATE 12 ", txt)
+        self.assertIn("#define DPV_VIEW_MAX_RATE 30 ", txt)
         defs = ["-DDPV_TIM_AGE=0", "-DDPV_AIM_LEAN=0"]
         pipe0, pipe1 = preprocess(APP / "dpv_pipe.c", defs), preprocess(APP / "dpv_pipe.c", FF)
         self.assertIn("if (p->gaze && !(0 && view))", pipe0)       # the compiler drops the term: default unchanged

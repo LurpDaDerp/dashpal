@@ -1,4 +1,5 @@
-"""T6: the aiming picture (VIEW) on the WE2 side: rate, frame pairing, 4X -> 10X -> skip rule, chunking, orientation and
+"""T6: the aiming picture (VIEW) on the WE2 side: rate, frame pairing, the 4X -> 10X -> skip rule (4X kept up to 3072 bytes,
+10X up to 6144), chunking, the square 192 x 192 picture at every quarter-turn and
 the buffer wipe at VIEW_STOP and PAUSE (host build of the real code; the JPEG encoder is a stand-in whose output length the
 test chooses, the hardware encoder is only reachable on the board)."""
 from __future__ import annotations
@@ -67,33 +68,42 @@ def test_rate_and_frame_pairing():
 
 
 
-def test_twelve_a_second_on_a_schedule():
-    """12/s (the XIAO's request) is honoured on average although frames (15 fps here) do not divide the 83 ms period:
-    the next picture is due one period after the last one was due, not after the frame it was taken from. (The link refuses
-    more than 12, so the board's own clamp is not reachable from here.)"""
-    for rate in (12,):
+def test_rates_on_a_schedule():
+    """12/s is honoured on average although frames (15 fps here) do not divide the 83 ms period: the next picture is due one
+    period after the last one was due, not after the frame it was taken from. 30/s (the XIAO's request, the maximum) gives a
+    picture with every frame slower than 30 fps."""
+    for rate, lo, hi in ((12, 35, 36), (30, 45, 45)):
         s = Sim(size4x=2500)
         start(s, rate)
         pics = pictures(run(s, 45))               # 3 s at 15 fps
-        assert 35 <= len(pics) <= 36, (rate, len(pics))
-        assert s.state()["view_rate"] == 12
+        assert lo <= len(pics) <= hi, (rate, len(pics))
+        assert s.state()["view_rate"] == rate
 
 def test_chunking_of_a_full_picture():
-    s = Sim(size4x=6144)
+    s = Sim(size4x=6144, size10x=6144)          # 4X over 3072 bytes: 10X, which may use the whole 6144
     start(s, 1)
     pk = run(s, 2)
     views = [m for t, _, m in pk if t == L.T_VIEW]
     assert [len(v.data) for v in views] == [1000] * 6 + [144]
     assert [v.chunk for v in views] == list(range(7)) and {v.nchunks for v in views} == {7}
-    assert pictures(pk)[0][0] == s.jpegs[0]
+    assert pictures(pk)[0][0] == s.jpegs[-1]
 
 
 def test_4x_then_10x_then_skip():
-    s = Sim(size4x=7000, size10x=3000)            # 4X over 6144 bytes: the 10X table is used
+    s = Sim(size4x=3073, size10x=3000)            # 4X over 3072 bytes: the 10X table is used
     start(s, 2)
     pics = pictures(run(s, 8))
     assert len(pics) >= 1 and all(len(p[0]) == 3000 for p in pics)
-    assert s.jpeg_calls[:2] == [(192, 144, Q4X), (192, 144, Q10X)]
+    assert s.jpeg_calls[:2] == [(192, 192, Q4X), (192, 192, Q10X)]
+    assert s.state()["qtable_used"] == Q10X
+    s = Sim(size4x=3072)                          # 4X at 3072 bytes: kept
+    start(s, 2)
+    pics = pictures(run(s, 8))
+    assert pics and all(len(p[0]) == 3072 for p in pics) and all(q == Q4X for _, _, q in s.jpeg_calls)
+    s = Sim(size4x=7000, size10x=6144)            # 10X may use the whole 6144 bytes
+    start(s, 2)
+    pics = pictures(run(s, 8))
+    assert pics and all(len(p[0]) == 6144 for p in pics)
     assert s.state()["qtable_used"] == Q10X
     s = Sim(size4x=7000, size10x=6500)            # both over: the picture is skipped
     start(s, 2)
@@ -114,8 +124,9 @@ def test_encoder_failure_is_reported():
 
 
 def test_picture_is_the_upright_frame_downscaled():
-    """The picture shows the same virtual upright image as the FRAME coordinates: a bright square at a known place in the
-    upright image lands at the same place in the 192 x 144 picture, for every mount quarter-turn."""
+    """The picture shows the centred square of the virtual upright image (the FRAME coordinates): a bright block at a known
+    place in the upright image lands at the same place in the 192 x 192 picture (upright x 80..560, y 0..480, scale 0.4),
+    for every mount quarter-turn. (tests/test_we2_aim.py checks every pixel against the definition.)"""
     import cv2
     up = np.full((H, W), 40, np.uint8)
     up[100:180, 400:520] = 220                    # bright block, upright coordinates
@@ -132,28 +143,28 @@ def test_picture_is_the_upright_frame_downscaled():
         s.take()
         run(s, 1, frame=frame, w=pw, h=ph)
         w, h, q = s.jpeg_calls[0]
-        assert (w, h) == (192, 144)               # quarter-turns 1 and 3 swap the upright image back to 640 x 480
+        assert (w, h) == (192, 192)
         grey = s.greys[0]
-        sy, sx = 144 / H, 192 / W
-        inside = grey[int(110 * sy):int(170 * sy), int(410 * sx):int(510 * sx)]
-        outside = grey[int(300 * sy):, :int(300 * sx)]
+        sc, x0 = 192 / 480, 80
+        inside = grey[int(110 * sc):int(170 * sc), int((410 - x0) * sc):int((510 - x0) * sc)]
+        outside = grey[int(300 * sc):, :int((300 - x0) * sc)]
         assert inside.min() > 200 and outside.max() < 60, k
 
 
-def test_portrait_mount_gives_a_portrait_picture():
-    """A 480 x 640 physical frame at quarter-turn 0 is a portrait upright image: the picture is 144 x 192 (T6 open issue:
-    the app shows 4:3; such a mount should be corrected by SET_ORIENT or the roll rule)."""
+def test_portrait_mount_gives_a_square_picture():
+    """A 480 x 640 physical frame at quarter-turn 0 is a portrait upright image: the picture is still the 192 x 192 centred
+    square (of its middle 480 x 480)."""
     s = Sim()
     start(s, 1)
     run(s, 1, frame=grey_i420(480, 640), w=480, h=640)
-    assert s.jpeg_calls[0][:2] == (144, 192)
+    assert s.jpeg_calls[0][:2] == (192, 192)
 
 
 def test_view_stop_wipes_every_picture_buffer():
-    s = Sim(size4x=5500)
+    s = Sim(size4x=3000)
     start(s, 4)
     frame = grey_i420()
-    # one frame whose picture is queued (7 packets) but not yet sent
+    # one frame whose picture is queued (3 packets) but not yet sent
     s.frame(frame, W, H, 1)
     jpeg = s.jpegs[-1]
     probe = jpeg[2000:2032]                       # 32 bytes from the middle of the picture
@@ -176,7 +187,7 @@ def test_view_stop_wipes_every_picture_buffer():
 
 
 def test_sent_pictures_leave_nothing_behind():
-    s = Sim(size4x=4000)
+    s = Sim(size4x=3000)
     start(s, 4)
     pk = run(s, 4)
     pics = pictures(pk)

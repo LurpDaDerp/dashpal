@@ -571,7 +571,8 @@ def test_stage_timing_and_the_10_s_log(bench):
 @pytest.mark.parametrize("before", [0, 1])
 def test_aiming_picture_jpeg_has_its_own_timing_stage(bench, before):
     """The aiming-picture JPEG encode at the frame release (both memory plans) is timed as its own stage (jpg in the LOG
-    line), on the frames that carried a picture; it does not leak into the landmark or measurement times."""
+    line), on the frames that carried a picture. While VIEW runs the pipeline is in aim mode (detector only, tests/
+    test_we2_aim.py): no landmark or measurement time, and the line counts the aim frames."""
     s = Sim(size4x=2500)
     nets = FloatNets(s)
     LiteGaze(s)
@@ -603,8 +604,8 @@ def test_aiming_picture_jpeg_has_its_own_timing_stage(bench, before):
     assert len(line) <= s.const(16)
     st = s.stage_stats(1)
     assert st["n"]["jpeg"] > 10 and abs(st["sum"]["jpeg"] / st["n"]["jpeg"] / 1000.0 - 12.0) < 0.01
-    assert abs(st["sum"]["lmk"] / st["n"]["lmk"] / 1000.0 - 93.0) < 0.01 and st["sum"]["meas"] == 0
-    assert "jpg=12.0" in line
+    assert st["n"]["lmk"] == 0 and st["sum"]["meas"] == 0
+    assert "jpg=12.0" in line and " aim=" in line
     del nets
 
 

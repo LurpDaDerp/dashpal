@@ -436,6 +436,19 @@ int dpvh_state(uint32_t *v, int cap)
     return n;
 }
 
+/* Aim mode state (dpv_pipe.h dpv_aim_t) for the tests: fills v[] and returns the number of values. */
+int dpvh_aim_state(uint32_t *v, int cap);
+int dpvh_aim_state(uint32_t *v, int cap)
+{
+    const dpv_aim_t *a = &H.pipe.aim;
+    const uint32_t s[] = {a->on, a->k, a->try_step, a->alt_phase, (uint32_t)(int32_t)a->roll_q, a->face_ms, a->frames,
+                          a->alt_runs, a->roll_switches, a->search_switches, a->locks, a->gw, a->gh,
+                          H.pipe.st.aim_frames, H.core.hello.caps};
+    int i, n = (int)(sizeof(s) / sizeof(s[0]));
+    for (i = 0; i < n && i < cap; ++i) v[i] = s[i];
+    return n;
+}
+
 /* Lens as the pipeline holds it (fx, fy, cx, cy, k1, k2). */
 void dpvh_lens(float *o);
 void dpvh_lens(float *o)
@@ -821,8 +834,8 @@ uint32_t dpvh_const(int which)
 {
     switch (which) {
     case 0: return DPV_TXQ_SLOTS;
-    case 1: return DPV_AIM_LONG;
-    case 2: return DPV_AIM_SHORT;
+    case 1: return DPV_AIM_SIDE;
+    case 2: return DPV_AIM_SIDE;
     case 3: return DPV_SRAM_TOTAL_BYTES;
     case 4: return DPV_SRAM_REGION_BYTES;
     case 5: return DPV_ARENA_BYTES;

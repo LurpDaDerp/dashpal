@@ -1,6 +1,6 @@
 /* dashpal_vision core: see dpv_core.h. */
-#if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM && defined(__arm__)
-#pragma GCC optimize("Os")   /* camera twin only: ITCM room (dpv_main.c, top) */
+#if ((defined(DPV_TWIN_CAM) && DPV_TWIN_CAM) || (defined(DPV_CONSOLE) && DPV_CONSOLE)) && defined(__arm__)
+#pragma GCC optimize("Os")   /* console and camera twins only: ITCM room (dpv_main.c, top); no per-frame arithmetic here */
 #endif
 #include "dpv_core.h"
 
@@ -113,7 +113,7 @@ void dpv_core_init(dpv_core_t *c, const dpv_platform_t *plat, const dpv_core_mem
     memcpy(c->hello.hash_gaze, hash_gaze, DP_HASH_LEN);
     c->hello.img_w = DPV_CAM_W;
     c->hello.img_h = DPV_CAM_H;
-    c->hello.caps = DP_CAP_ORIENT | DP_CAP_LENS | (plat->jpeg_encode ? DP_CAP_VIEW : 0u);
+    c->hello.caps = DP_CAP_ORIENT | DP_CAP_LENS | (plat->jpeg_encode ? DP_CAP_VIEW | DP_CAP_AIM_FAST : 0u);
     c->running = 1;   /* the pipeline runs from boot; PAUSE stops it (T6.md) */
     t = dpv_core_ms(c);
     c->t_boot_ms = t;
@@ -237,7 +237,14 @@ void dpv_core_on_frame(dpv_core_t *c, dpv_camframe_t *f)
         if (w < 2000000u) dpv_stage_add(&c->pipe->st, DPV_ST_WAIT, w);
     }
     if (!c->wdt_reset_allowed && (uint32_t)(t - c->t_boot_ms) >= DPV_WDT_REARM_MS) c->wdt_reset_allowed = 1;
-    if (dpv_pipe_frame(c->pipe, f, c->view.rate ? &c->view : NULL, &fr) != 0) c->err_events |= DPV_ERR_NPU_INVOKE;
+    if (c->view.rate) {   /* aim mode while VIEW runs (dpv_pipe.h): detector only, DP_FF_AIM */
+        if (dpv_pipe_aim_frame(c->pipe, f, &c->view, &fr) != 0) c->err_events |= DPV_ERR_NPU_INVOKE;
+    } else if (dpv_pipe_frame(c->pipe, f, NULL, &fr) != 0) {
+        c->err_events |= DPV_ERR_NPU_INVOKE;
+    }
+#if DPV_CONSOLE
+    c->last_pic_len = 0;
+#endif
 #if DPV_CONSOLE
     c->last_fr = fr;
 #endif
@@ -268,8 +275,16 @@ void dpv_core_on_frame(dpv_core_t *c, dpv_camframe_t *f)
 #endif
     p = pkt_begin(c);
     if (p) pkt_commit(c, dp_frame_encode(p, DPV_TXQ_SLOT_BYTES, c->txq.seq, &fr), DP_T_FRAME);
-    if (c->view.state == DPV_VIEW_READY && c->view.frame_id == fr.frame_id) send_view(c);
-    else if (c->view.state == DPV_VIEW_READY) dpv_view_sent(&c->view);   /* stale picture (should not happen): drop */
+    if (c->view.state == DPV_VIEW_READY && c->view.frame_id == fr.frame_id && c->view.k == fr.orient_k) {
+#if DPV_CONSOLE
+        c->last_pic_len = c->view.jpeg_len;
+#endif
+        send_view(c);
+    } else if (c->view.state == DPV_VIEW_READY) {
+        /* a picture of another quarter-turn (the aim search switched k on this frame) or a stale one: not sent */
+        dpv_view_sent(&c->view);
+        c->view.pictures--;
+    }
     c->t_frame_end_us = (uint32_t)now_us(c);
     c->have_frame_end = 1;
     dpv_stage_add(&c->pipe->st, DPV_ST_TX, c->t_frame_end_us - t_tx);
@@ -302,6 +317,8 @@ int dpv_core_timing_line(const dpv_stage_stats_t *s, uint32_t window_ms, char *b
     if (n > 0 && n < cap)   /* detector Invokes: full frame / face window / acquisition windows (track T11) */
         n += snprintf(buf + n, (size_t)(cap - n), " dw=%lu/%lu/%lu", (unsigned long)s->det_runs[0], (unsigned long)s->det_runs[1],
                       (unsigned long)(s->det_runs[2] + s->det_runs[3]));
+    if (n > 0 && n < cap && s->aim_frames)   /* frames of the window processed in aim mode (VIEW running) */
+        n += snprintf(buf + n, (size_t)(cap - n), " aim=%lu", (unsigned long)s->aim_frames);
 #if DPV_TIM_AGE
     if (n > 0 && n < cap) {   /* track L item 5: frame age at send (mean/max ms) and frames the gaze rate skipped */
         const uint32_t am = s->age_n ? (s->age_sum_us / s->age_n + 500u) / 1000u : 0u;
@@ -357,6 +374,7 @@ static void stop_view(dpv_core_t *c)
     lock(c);
     dpv_txq_void_type(&c->txq, DP_T_VIEW);
     unlock(c);
+    if (c->pipe) dpv_pipe_aim_end(c->pipe, dpv_core_ms(c));   /* the lock rule; the tracker starts afresh */
 }
 
 static void handle_control(dpv_core_t *c, const dp_pkt_t *pkt)
@@ -394,8 +412,12 @@ static void handle_control(dpv_core_t *c, const dp_pkt_t *pkt)
             if (c->pipe) dpv_pipe_reset_tracker(c->pipe);
             break;
         case DP_OP_VIEW_START:
-            if (!c->plat.jpeg_encode) status = DP_ACK_BUSY;
-            else dpv_view_start(&c->view, m.view_rate, t);
+            if (!c->plat.jpeg_encode) {
+                status = DP_ACK_BUSY;
+            } else {
+                dpv_view_start(&c->view, m.view_rate, t);
+                if (c->pipe && !c->pipe->aim.on) dpv_pipe_aim_begin(c->pipe, t);
+            }
             break;
         case DP_OP_VIEW_STOP:
             stop_view(c);

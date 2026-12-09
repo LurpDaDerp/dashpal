@@ -98,7 +98,7 @@ Fixed-size messages must have exactly the size above; a payload of any other siz
 | 30 | 2 | u16 | `img_h` | camera frame height, pixels |
 | 32 | 4 | u32 | `caps` | capability bits, below |
 
-Capability bits: bit 0 gaze model present, bit 1 aiming picture available, bit 2 automatic mount-orientation search, bit 3 accepts SET_LENS. Other bits are 0.
+Capability bits: bit 0 gaze model present, bit 1 aiming picture available, bit 2 automatic mount-orientation search, bit 3 accepts SET_LENS, bit 4 aim mode (while VIEW runs the WE2 sends detector-only aiming frames, FRAME bit 12, and the square picture at up to 30 per second; set with bit 1). Other bits are 0.
 
 ### 0x02 FRAME
 
@@ -147,13 +147,23 @@ FRAME flag bits:
 | 9 | infrared scene |
 | 10 | the gaze stage decided this frame: set on every face frame except one its rate skipped (the gaze model ran, or the gaze was judged unreadable: stage off, rule a or b failed, no camera-to-face ray) |
 | 11 | mirrored picture: the measurements are in the picture as the sensor gives it (FRAME conventions) |
-| 12-15 | 0 |
+| 12 | aiming frame: sent while VIEW runs, from the face detector alone ("Aiming frames" below) |
+| 13-15 | 0 |
 
 Bits 10 and 1 together: bit 10 clear and bit 1 clear on a face frame is a frame the gaze rate skipped (the engine may reuse the previous gaze for up to 0.25 s); bit 10 set and bit 1 clear is an unreadable gaze (the engine falls to the head channel); bit 1 set is a valid gaze.
 
 The WE2 sends no FRAME for a frame on which the detector's or the landmark model's Invoke failed: that frame has no measurement, and a FRAME with flags 0 would read as an absent driver. HEALTH bit 18 reports a run of them.
 
 A FRAME packet is 180 bytes. At 15 frames per second that is 2,700 bytes per second, about 3 % of the link (calculated).
+
+Aiming frames (bit 12). While VIEW runs, the WE2 runs only the face detector on each frame (no landmark model, eye network, gaze stage, mesh fit or tracker) and sends one FRAME with bit 12 per frame:
+
+- Bits: 12, 8 when the detector ran at the frame's `orient_k`, 0 when its best detection scores at least the detector threshold (0.5), 9 and 11 as on other frames. Bits 1 to 7 and 10 are clear.
+- `face_box`: the detector box in pixels; `lm_box`: the same box divided by `img_w` and `img_h` (not the landmark box).
+- `eye_px`: the midpoint of the detector's two eye keypoints. `iod_px`: the keypoint distance x 1.43 (an estimate of the outer-eye-corner distance, which the aiming score's size limits are set on, from the pupil distance).
+- `head_ypr_deg`: yaw and pitch NaN; roll = atan2(dy, dx) of the eye line from the subject's right-eye keypoint to the left-eye keypoint, in degrees, positive when the head tilts clockwise on screen (the convention of the other frames' roll).
+- `det_score`, `scene_luma`, `orient_k`, `img_w`, `img_h` and `proc_ms` as on other frames; `face_luma` is the mean luma inside the detector box (from a 16 x 16-pixel grid of the frame); `presence` and every other float are NaN, `lid` NaN.
+- `orient_k` in aim mode: `SET_ORIENT` auto is expected at VIEW_START; k is never locked while VIEW runs. An eye-line roll beyond 55 degrees held for 400 ms (detector misses under 200 ms keep the run) moves k to the nearest quarter-turn. With no face for 600 ms, every second frame runs the detector at one other quarter-turn instead (k+1, k+2, k+3 in turn; never more than one detector run per frame); a face there moves k to it at once. Such a frame without a face has bit 8 clear. At VIEW_STOP or PAUSE, k is locked when a face was seen at it for 1 s in total since VIEW_START or since k last moved; otherwise it stays automatic. The tracker starts afresh after the view.
 
 ### 0x03 HEALTH
 
@@ -172,7 +182,7 @@ A FRAME packet is 180 bytes. At 15 frames per second that is 2,700 bytes per sec
 
 ### 0x04 VIEW
 
-One chunk of the aiming picture: a greyscale 4:3 JPEG of at most 6,144 bytes.
+One chunk of the aiming picture: a greyscale square 192 x 192 JPEG of at most 6,144 bytes. The picture is the centred square (side min(width, height), 480 x 480 from 640 x 480) of the virtual upright image at the frame's `orient_k`, each output pixel the rounded mean of the 3 x 3 pixels at its sample point. It is encoded with the 4X table; a 4X picture over 3,072 bytes is encoded again with the 10X table, and a 10X picture over 6,144 bytes is not sent. The WE2 sends no picture for a frame whose `orient_k` moved during that frame.
 
 | Offset | Size | Type | Field | Meaning |
 |---|---|---|---|---|
@@ -193,7 +203,7 @@ Receiver rules (the reassembler, `dp_view_rx_t` in C and `ViewReassembler` in Py
 - A dropped or released picture is wiped (overwritten with zeros) at once. A reset wipes the whole buffer; the XIAO resets the reassembler at every view stop.
 - A chunk with `nchunks` 0, a chunk number not below `nchunks`, or 0 or more than 1000 data bytes is refused.
 
-At the maximum of 12 pictures per second, VIEW traffic is at most 12 x (6,144 + 7 x 17) = 75,156 bytes per second, about 82 % of the link; with FRAME traffic at 32 frames per second (5,760 bytes per second) about 88 % (calculated). Pictures that do not fit the WE2's transmit queue are skipped, never sent in part.
+The rate is 1 to 30 pictures per second, at most one per camera frame. A 3,072-byte picture is 4 chunks, 3,140 bytes on the wire. At 24 pictures per second (one with every frame at the sensor's 41.6 ms frame period) that is 75,360 bytes per second, about 82 % of the link, and with the aiming FRAMEs (4,320 bytes per second) about 86 % (calculated). 30 pictures per second of 3,072 bytes (94,200 bytes per second) or larger 10X pictures do not fit the link: pictures that do not fit the WE2's transmit queue are skipped, never sent in part.
 
 ### 0x05 LOG
 
@@ -214,14 +224,14 @@ Byte 0 is the op. The arguments follow it.
 |---|---|---|---|
 | 1 | RUN | 1 | none |
 | 2 | PAUSE | 1 | none; camera and NPU go idle |
-| 3 | VIEW_START | 2 | 1: u8 pictures per second, 1 to 12 |
+| 3 | VIEW_START | 2 | 1: u8 pictures per second, 1 to 30 |
 | 4 | VIEW_STOP | 1 | none; the WE2 wipes its picture buffers |
 | 5 | SET_ORIENT | 2 | 1: u8 quarter turns 0 to 3, or 255 for automatic |
 | 6 | SET_LENS | 25 | 1: f32 fx, 5: f32 fy, 9: f32 cx, 13: f32 cy, 17: f32 k1, 21: f32 k2, for the 640x480 frame |
 | 7 | RESET_TRACKER | 1 | none |
 | 8 | HELLO_REQ | 1 | none; the WE2 answers with HELLO |
 
-Checks on receipt: an op that is not 1 to 8 gets status 1. A payload of the wrong size for its op gets status 2. A VIEW_START rate of 0 or over 4, a SET_ORIENT value other than 0 to 3 or 255, or a SET_LENS with a NaN or infinite value or with fx or fy not above 0 gets status 2. `dp_control_ack_status` turns the decoder's result into the ACK status.
+Checks on receipt: an op that is not 1 to 8 gets status 1. A payload of the wrong size for its op gets status 2. A VIEW_START rate of 0 or over 30, a SET_ORIENT value other than 0 to 3 or 255, or a SET_LENS with a NaN or infinite value or with fx or fy not above 0 gets status 2. `dp_control_ack_status` turns the decoder's result into the ACK status.
 
 HEALTH `err_flags` bits (the WE2 application's `DPV_ERR_*`, `firmware/we2/app/dashpal_vision/dpv_core.h`). "State" bits stay set while the condition lasts; "event" bits report something that happened since the previous HEALTH. "Camera path" marks the bits the XIAO counts as a broken camera path (`WE2_CAMERA_ERR_MASK`: STATUS 6 camera error, the engine is not stepped with the FRAMEs, the aim watch's edges are ignored); "holds RESETN" marks those for which the XIAO also holds back its RESETN pulses (`WE2_RESET_HOLD_MASK`: the WE2 retries itself, or a reset cannot help). `tests/test_audit_fw.py` checks both masks against `dpv_core.h`.
 

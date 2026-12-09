@@ -5,7 +5,9 @@
  *   - dp_link receive: bytes from the UART receive ring -> dp_rx decoder (resyncs after the XIAO's ROM boot text, quiet-line
  *     rule with DPV_RX_IDLE_US) -> CONTROL handling -> ACK.
  *   - CONTROL ops: RUN, PAUSE (camera and NPU idle), VIEW_START / VIEW_STOP (picture buffers and queued VIEW packets wiped),
- *     SET_ORIENT, SET_LENS, RESET_TRACKER, HELLO_REQ.
+ *     SET_ORIENT, SET_LENS, RESET_TRACKER, HELLO_REQ. VIEW_START puts the pipeline in aim mode (dpv_pipe.h: detector only,
+ *     DP_FF_AIM FRAMEs, square picture; HELLO caps DP_CAP_AIM_FAST); VIEW_STOP and PAUSE end it (the quarter-turn lock rule,
+ *     the tracker reset).
  *   - transmit: HELLO at boot and every 1 s until a CONTROL arrives; FRAME per processed frame; VIEW chunks right after the
  *     FRAME of the same frame; HEALTH at 1 Hz (mean detector, landmark and gaze times over the second); LOG (rate-limited),
  *     including a per-stage timing line every DPV_TIMING_LOG_MS (dpv_core_timing_line); ACK.
@@ -133,6 +135,7 @@ typedef struct {
     dp_health_t last_health;
 #if defined(DPV_CONSOLE) && DPV_CONSOLE
     dp_frame_t last_fr;   /* the last frame's FRAME fields (console: injected-face results) */
+    uint32_t last_pic_len;   /* JPEG bytes of the picture sent with the last frame, 0 = none (console 'aim' report) */
 #endif
 } dpv_core_t;
 

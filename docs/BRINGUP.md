@@ -159,7 +159,7 @@ Each test gives how to run it, what passes and which logs to read. Record every 
 ### 6.5 Aiming picture sizes
 
 - `we2 view test on` for 2 minutes in daylight, then in a dark cabin with the IR LEDs on, then with the camera turned a quarter-turn (portrait picture). Read `we2 health` `view_test` (`pictures`, `max_bytes`) and the HEALTH bit 8 (JPEG failed). A sniffed link gives each picture's size without its content, and shows pictures the vision board skipped as gaps in the rate (it skips a picture that stays over 6144 bytes with both tables).
-- Pass: every picture at most 6144 bytes, no skipped pictures or each explained, about 4 pictures a second, no JPEG error, and no extra CRC errors. Then with the RoadWise app (section 6.9): the picture shows upright, at 192 x 144 (144 x 192 sideways), with the aim score and hint.
+- Pass: every picture at most 6144 bytes, no skipped pictures or each explained, about 4 pictures a second, no JPEG error, and no extra CRC errors. Then with the RoadWise app (section 6.9): the picture shows upright, as a 192 x 192 square at every mount quarter-turn, with the aim score and hint.
 
 ### 6.6 Temperature and HEALTH over 30 minutes in a hot car
 

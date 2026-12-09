@@ -37,12 +37,25 @@
  * demosaic Bayer pattern; it does not set the sensor.) */
 #define DPV_IMAGE_MIRRORED 0
 
-/* ---- aiming picture (VIEW) ---- */
-#define DPV_AIM_LONG 192            /* 4:3, multiples of 16 (hardware JPEG limit) */
-#define DPV_AIM_SHORT 144
-#define DPV_AIM_SRC_BYTES (DPV_AIM_LONG * DPV_AIM_SHORT)   /* grey; the SRAM buffer is 1.5 x (neutral chroma planes for the TPG) */
-#define DPV_JPEG_BUF_BYTES 8192     /* >= the SDK's worst case for 192 x 144 RAW8 with the 4X table (7560 bytes) */
-#define DPV_VIEW_MAX_RATE 12        /* pictures a second at most (the XIAO asks for 12, we2_link.h) */
+/* ---- aiming picture (VIEW) and aim mode (dpv_pipe.h dpv_pipe_aim_frame) ---- */
+#define DPV_AIM_SIDE 192            /* square picture, side a multiple of 16 (hardware JPEG limit): the centred square of the
+                                     * virtual upright image (480 x 480 source pixels from 640 x 480) at every quarter-turn */
+#define DPV_AIM_SRC_BYTES (DPV_AIM_SIDE * DPV_AIM_SIDE)   /* grey; the SRAM buffer is 1.5 x (neutral chroma planes for the TPG) */
+#define DPV_JPEG_BUF_BYTES 10240    /* >= the SDK's worst case for 192 x 192 RAW8 with the 4X table: 17.5 B per 8 x 8 block
+                                     * (7560 B for the 432 blocks of 192 x 144), 576 blocks = 10080 B (10X: 7.5 B, 4320 B) */
+#define DPV_AIM_JPEG_TARGET 3072u   /* 4X picture above this: encoded again with the coarser 10X table (a smooth stream
+                                     * matters more than detail); 10X above DP_VIEW_MAX_BYTES: skipped */
+#define DPV_VIEW_MAX_RATE 30        /* pictures a second at most (the XIAO asks for 30, we2_link.h) */
+#define DPV_AIM_IOD_SCALE 1.43f     /* aim frames: iod_px = detector eye keypoint distance x this. The aim score's size ramp
+                                     * is defined for the outer-eye-corner distance (landmarks 33-263); 1.43 estimates outer
+                                     * corner distance over pupil distance (the detector's eye keypoints are near the pupils) */
+#define DPV_AIM_ROLL_DEG 55.0f      /* aim mode: an eye-line roll beyond this (no flapping near 45 degrees) ... */
+#define DPV_AIM_ROLL_MS 400u        /* ... held this long moves k to the nearest quarter-turn */
+#define DPV_AIM_ROLL_GAP_MS 200u    /* a roll run survives detector misses shorter than this */
+#define DPV_AIM_SEARCH_MS 600u      /* aim mode: no face at k for this long starts the search of the other quarter-turns */
+#define DPV_AIM_LOCK_FACE_MS 1000u  /* aim mode: face time at the current k (since VIEW_START or the last k change) that
+                                     * locks k when the view stops */
+#define DPV_AIM_FACE_DT_MAX_MS 200u /* one frame adds at most this much face time (a stall is not face time) */
 #ifndef DPV_AIM_LEAN
 #define DPV_AIM_LEAN 0              /* 1: while the aiming picture runs, skip the gaze stage (the aim score and the picture
                                      * need the detector, landmarks, head pose and face luma only; monitoring is paused) */
@@ -351,7 +364,7 @@
 #define DPV_NPU_FAULT_FRAMES 5u        /* this many frames in a row with a failed detector or landmark Invoke = NPU fault */
 #define DPV_LOG_MIN_INTERVAL_MS 250u   /* LOG rate limit */
 #define DPV_LOG_MAX_CHARS 160u
-#define DPV_JPEG_TIMEOUT_MS 50u        /* hardware JPEG encode of one 192 x 144 picture */
+#define DPV_JPEG_TIMEOUT_MS 50u        /* hardware JPEG encode of one 192 x 192 picture */
 #define DPV_TIMING_LOG_MS 10000u       /* per-stage timing LOG line every 10 s (dpv_core.c) */
 #ifndef DPV_GAZE_FULL_RATE_US
 #if defined(DPV_FAST_FRAME) && DPV_FAST_FRAME
