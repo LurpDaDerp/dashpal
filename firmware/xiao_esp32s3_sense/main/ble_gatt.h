@@ -88,9 +88,10 @@ int ble_gatt_take_view_ended(void);
 void ble_gatt_view_device(int camera_ok, int usb_busy);
 /* This frame's aim result (sent at most every 200 ms, at once when the face comes or goes) */
 void ble_gatt_aim_put(const ble_view_aim_t *a);
-/* An aiming picture from the vision board (a grey 4:3 JPEG of at most BLE_VIEW_MAX_JPEG bytes; view_relay.h), when the
- * stream wants one: copied into the view core's buffer (non-blocking); dropped otherwise */
-void ble_gatt_view_offer(const uint8_t *jpeg, size_t len);
+/* An aiming picture from the vision board (a grey JPEG of at most BLE_VIEW_MAX_JPEG bytes; view_relay.h) and the quarter
+ * turns of its FRAME (orient_k 0-3, any other value unknown), when the stream wants one: copied into the view core's
+ * buffer (non-blocking); dropped otherwise.  Its records carry the orient byte (ble_view.h BLE_VIEW_ORIENT_KNOWN). */
+void ble_gatt_view_offer(const uint8_t *jpeg, size_t len, uint8_t orient_k);
 /* The JPEG for token (NULL / 0: dropped): its frame number once the link took it, 0 when it did not (dropped, or the
  * stream that asked for it has stopped) */
 int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len);

@@ -151,8 +151,8 @@ class Frame(unittest.TestCase):
         self.assertIn("if (ble_gatt_view_on()) ble_gatt_aim_put(&a);", f)
         we2 = read("we2_link.c")
         hv = body(we2, "static void handle_view(")
-        self.assertIn("const ble_view_aim_t *aim = jpeg ? find_aim(L, frame_id) : NULL;", hv)
-        self.assertRegex(hv, r"if \(jpeg && aim\) \{[^}]*on_picture\(L->ops\.user, jpeg, len, frame_id, aim\);")
+        self.assertIn("const ble_view_aim_t *aim = jpeg ? find_aim(L, frame_id, &orient_k) : NULL;", hv)
+        self.assertRegex(hv, r"if \(jpeg && aim\) \{[^}]*on_picture\(L->ops\.user, jpeg, len, frame_id, aim, orient_k\);")
         relay = read("view_relay.c")
         aim = body(relay, "void view_relay_aim(")
         for call in ("dms_aim_score(&ai, score_cfg, &res);", "a->seq = (uint8_t)(f->frame_id & 0xffu);"):

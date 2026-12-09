@@ -960,6 +960,25 @@ class Stream(Base):
         self.assertLessEqual(r["unacked"], 2, r)
         self.assertEqual((r["queued"], r["mbufs"]), (0, 0), r)
 
+    def test_a_fast_phone_gets_30_pictures_a_second(self):
+        h, a = self.streaming(seed=84)
+        r = self.run_stream(h, a, 10000, ack_ms=20, offer_ms=33)           # WE2_VIEW_RATE 30, the gate 28 ms
+        self.assertGreater(r["rate"], 27.0, r)
+        self.assertLessEqual(r["unacked"], 2, r)
+        self.assertEqual((r["queued"], r["mbufs"]), (0, 0), r)
+
+    def test_the_stream_asks_for_a_fast_link_and_gives_it_back(self):
+        a = phone(85)
+        h = self.host(phones=[a])
+        h.up(1, a)
+        h.rx(1, PARKED)
+        out = h.rx(1, COMMAND_VIEW_ON) + h.send("T +100")
+        self.assertIn("PARAMS 1 0 6 12 0 600", out)                          # 7.5-15 ms while streaming
+        self.assertIn("DLEN 1 251 2120", out)
+        self.assertIn("PHY 1 2 2 0", out)                                    # the 2M PHY
+        out = h.rx(1, frame("COMMAND", op=10, arg=0)) + h.send("T +100")
+        self.assertIn("PARAMS 1 0 12 24 0 600", out)                         # stopped: 15-30 ms again
+
     def test_an_old_app_acking_late_is_paced_by_the_window(self):
         for ack, lo, hi in ((300, 4.5, 6.5), (1000, 1.7, 2.1)):   # + up to one vision period waiting for a picture
             with self.subTest(ack_ms=ack):

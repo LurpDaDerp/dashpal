@@ -24,6 +24,8 @@ extern "C" {
 #define BLE_AIM_MOVING_CMS 139u        /* 5 km/h: a fresh STATE with speed_valid at or above this refuses / stops it */
 #define BLE_AIM_PERIOD_MS 200u         /* AIM frames at most this often (and at once when the face comes or goes) */
 #define BLE_VIEW_STATE_FRESH_MS 3000u  /* the gates' STATE age (the phone sends STATE every 900 ms during setup) */
+#define BLE_VIEW_GRACE_MS 5000u        /* a running stream rides out a stale own STATE (NO_STATE) or a camera gap (CAMERA)
+                                        * this long before it stops; every other gate stops it at once (ble_view_tick) */
 #define BLE_VIEW_W 160                 /* the picture: a 4 x 4 box mean of VGA (2 x 2 of QVGA), grey */
 #define BLE_VIEW_H 120
 #define BLE_VIEW_Q0 40                 /* JPEG quality (esp32-camera scale) at every stream start ... */
@@ -31,13 +33,14 @@ extern "C" {
 #define BLE_VIEW_Q_MAX 60
 #define BLE_VIEW_JPEG_TARGET 3072u
 #define BLE_VIEW_MAX_JPEG 6144u        /* an image above this is dropped */
-#define BLE_VIEW_MIN_PERIOD_MS 70u     /* a gate below the vision board's 83 ms (12/s sets the rate); at or just above it aliases: 80 ms pictures, 83 ms gate = 6.2/s */
+#define BLE_VIEW_MIN_PERIOD_MS 28u     /* a gate clearly below the vision board's 33 ms (30/s sets the rate); at or just above it aliases: 80 ms pictures, 83 ms gate = 6.2/s */
 #define BLE_VIEW_CREDITS 2             /* images sent and not yet acknowledged (COMMAND 11) */
 #define BLE_VIEW_ACK_WAIT_MS 1500u     /* an image unacknowledged this long after its last record counts as lost */
 #define BLE_VIEW_ENCODE_WAIT_MS 1000u  /* an image the encoder never handed back is given up after this long */
 #define BLE_VIEW_MIN_MTU 100u          /* 69 image bytes a record */
 #define BLE_VIEW_MAX_MTU 511u          /* records sized for at most this MTU (a sealed record of 508 bytes) */
-#define BLE_VIEW_HDR 8                 /* [kind 1][ver 1][frame u8][rsv 0][total u16][offset u16] */
+#define BLE_VIEW_HDR 8                 /* [kind 1][ver 1][frame u8][orient u8][total u16][offset u16] */
+#define BLE_VIEW_ORIENT_KNOWN 0x80u    /* the orient byte: 0x80 | k (k = 0-3, the quarter turns the picture was made at), 0 unknown */
 #define BLE_VIEW_REC_MAX (BLE_VIEW_MAX_MTU - 3u - 20u)   /* 488 = BLE_AUTH_VIEW_MAX */
 #define BLE_VIEW_MSYS_FREE_MIN 10      /* device glue: records only while NimBLE keeps this many mbufs free ... */
 #define BLE_VIEW_BURST 6               /* ... at most this many a link-task round, after every TX frame */
@@ -110,7 +113,9 @@ typedef struct {
     uint8_t *img;           /* the caller's image buffer (PSRAM on the device), at least BLE_VIEW_MAX_JPEG bytes */
     size_t img_cap;
     uint16_t img_len, img_off, pend_len;
-    uint8_t img_frame, pend_frame;
+    uint8_t img_frame, pend_frame, img_orient;   /* img_orient: the image's orient byte (BLE_VIEW_ORIENT_KNOWN | k, or 0) */
+    uint8_t transient;      /* a running stream's NO_STATE or CAMERA gate failing since transient_ms (BLE_VIEW_GRACE_MS) */
+    uint32_t transient_ms;
     struct { uint8_t used, done, frame; uint32_t at; } unacked[BLE_VIEW_CREDITS];
     int device_camera, device_usb, device_memory;
     ble_view_aim_t aim;
@@ -120,7 +125,8 @@ typedef struct {
 void ble_view_init(ble_view_t *V, uint8_t *img, size_t img_cap);
 /* The device's part of the gates: the camera delivering, the USB viewer on, the encoder set up */
 void ble_view_set_device(ble_view_t *V, int camera_ok, int usb_busy, int memory_ok);
-/* The first failing gate for conn (BLE_VIEW_R_*, BLE_VIEW_R_OK when it may stream); streaming: conn is the streaming link */
+/* The first failing gate for conn (BLE_VIEW_R_*, BLE_VIEW_R_OK when it may stream); streaming: conn is the streaming link
+ * (inside its BLE_VIEW_GRACE_MS of a failing NO_STATE or CAMERA it is answered by the gates behind those two) */
 int ble_view_reason(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_gates_t *g);
 /* VIEW_STATE left_s in whole seconds: the budget left, capped by the hold's time left while a hold lasts (0 for a setup
  * stream whose hold has ended) */
@@ -131,7 +137,9 @@ int ble_view_start(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_ga
 /* Stop (no-op when off): the image buffer is zeroed, the credits and the AIM dropped; returns 1 when it was on */
 int ble_view_stop(ble_view_t *V, uint32_t now, int reason);
 /* Timers (the link core's tick): budget accounting and the images' acknowledgement waits.  Returns the reason the stream
- * must stop now (the gates for its link), or BLE_VIEW_R_OK. */
+ * must stop now (the gates for its link), or BLE_VIEW_R_OK.  NO_STATE and CAMERA stop it only once they have failed for
+ * BLE_VIEW_GRACE_MS in a row (a late STATE, a vision-board stall); every other gate, checked also while one of those two
+ * fails, stops it at once. */
 int ble_view_tick(ble_view_t *V, uint32_t now, const ble_view_gates_t *g);
 int ble_view_on(const ble_view_t *V);
 int ble_view_kind(const ble_view_t *V);   /* BLE_VIEW_KIND_* of the stream on (or the last one), 0 before any */
@@ -149,6 +157,9 @@ uint32_t ble_view_begin_frame(ble_view_t *V, uint32_t now);
 /* The encoder's JPEG (copied into the image buffer), or jpeg NULL / len 0 when it dropped it: the image's frame number
  * (1-255), 0 when it was dropped, too long, or not this stream's (token) */
 int ble_view_put_image(ble_view_t *V, uint32_t now, uint32_t token, const uint8_t *jpeg, size_t len);
+/* The same with the picture's orientation: k = 0-3 (the quarter turns of the FRAME the picture was made from), any other
+ * value unknown; every record of the image carries it (byte 3: BLE_VIEW_ORIENT_KNOWN | k, or 0) */
+int ble_view_put_image_k(ble_view_t *V, uint32_t now, uint32_t token, const uint8_t *jpeg, size_t len, int k);
 /* The next VIEW record for the streaming link (its length, 0 none) and *conn; it stays the next one until ble_view_sent */
 int ble_view_next(ble_view_t *V, uint32_t now, uint8_t *out, size_t cap, uint16_t *conn);
 /* NimBLE took that record (ok 1: the next one follows; the image's acknowledgement wait starts at its last) or refused it

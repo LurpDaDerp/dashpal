@@ -31,7 +31,8 @@
  *   TASKFAIL <name> <n>  the next n creations of that task fail; CALLOCFAIL <n>: the next n heap_caps_calloc return NULL
  *   QFILL                fill the ble_link task's queue (as when that task is stalled)
  *   STALL <0|1>          the ble_link task stops / resumes running
- *   VOFFER <n>           ble_gatt_view_offer of a stand-in JPEG of n bytes (taken only when the stream wants a picture)
+ *   VOFFER <n> [k]       ble_gatt_view_offer of a stand-in JPEG of n bytes, made at k quarter turns (default unknown;
+ *                        taken only when the stream wants a picture)
  *   SOUND <s> <tier> <level>   ble_gatt_on_sound: the engine's continuous sound s (0 none); prints "GATE <gate>"
  *   PRESS5 | PRESS10 | PAIR | UNPAIR | STOP    ble_gatt_open_window / wipe_and_open / console_pair / unpair_all / stop
  *   STAT                 "STAT <ble_gatt_status_json>" and "FAKE <the fake's state>"
@@ -616,6 +617,12 @@ int ble_gap_set_data_len(uint16_t conn, uint16_t tx_octets, uint16_t tx_time)
     return fconn(conn) ? 0 : BLE_HS_ENOTCONN;
 }
 
+int ble_gap_set_prefered_le_phy(uint16_t conn, uint8_t tx_phys_mask, uint8_t rx_phys_mask, uint16_t phy_opts)
+{
+    printf("PHY %u %u %u %u\n", conn, tx_phys_mask, rx_phys_mask, phy_opts);
+    return fconn(conn) ? 0 : BLE_HS_ENOTCONN;
+}
+
 uint16_t ble_att_mtu(uint16_t conn)
 {
     fconn_t *c = fconn(conn);
@@ -1069,7 +1076,7 @@ static int command(char *line)
         size_t n = (size_t)strtoul(argv[1], NULL, 0);
         if (n > sizeof jpg) n = sizeof jpg;
         for (size_t k = 0; k < n; ++k) jpg[k] = (uint8_t)(k * 7u + 1u);
-        ble_gatt_view_offer(jpg, n);
+        ble_gatt_view_offer(jpg, n, argc > 2 ? (uint8_t)atoi(argv[2]) : 0xFFu);
     }
     else if (!strcmp(c, "SOUND") && argc > 3) {   /* the engine's continuous sound (0 = none), its tier, the level */
         printf("GATE %d\n", ble_gatt_on_sound((uint8_t)atoi(argv[1]), (uint8_t)atoi(argv[2]), (uint8_t)atoi(argv[3]), NULL, 0));

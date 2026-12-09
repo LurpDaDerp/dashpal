@@ -24,7 +24,12 @@ PINNED = {
     # rule or timing of the link changed.
     MAIN + "ble_link.c": "97aabfab89ae972f47b2ee01972f2822c3a8ae1ff04c168d6bc97d401e1722da",
     MAIN + "ble_link.h": "b17d238691989b4ac64005533d83d221be41207fccac60ad533130a1502c3942",
-    MAIN + "ble_view.c": "9f3efc7d7e5199bc73af8783cc0597eb03141233e9ae6e8aa7e9f5dfe8a9ed6b",
+    # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-08 (the aiming stream faster and steadier): the
+    # VIEW record's byte 3 carries the picture's quarter turns (0x80 | k, 0 unknown; receivers ignore it, BLE_PROTOCOL.md
+    # section 2), BLE_VIEW_MIN_PERIOD_MS 70 -> 28 ms (the vision board's 30/s sets the rate), and a running stream rides out
+    # NO_STATE or CAMERA for BLE_VIEW_GRACE_MS 5 s (every other gate still stops it at once).  The protocol version (3), the
+    # window of 2 (BLE_VIEW_CREDITS) and the AIM format are unchanged.
+    MAIN + "ble_view.c": "fe282b459abd6a81926eeaabe850a5fc066f2bb1bfc25bfa58bb14cc248bc3d9",
     # Re-pinned by the orchestrator's decision of 2026-12-05, on the user's request "make sure the fps of the stream is as
     # high as possible while running whatever needed then", made together with the RoadWise app side: only
     # BLE_VIEW_MIN_PERIOD_MS changed, 250 -> 70 ms, so the vision board's 12 pictures a second (83 ms) set the rate. It is
@@ -32,7 +37,7 @@ PINNED = {
     # gate gave 6.2/s in the ble_gatt_host harness), so the gate must sit clearly below it. The VIEW and AIM formats, the
     # protocol version (3) and the window of 2 (BLE_VIEW_CREDITS) are unchanged; ble_view.c is byte-identical (its pin stays).
     # (and again for a comment that names the button's gestures: BLE_AIM_BUDGET_MS's)
-    MAIN + "ble_view.h": "957b8265965ab6391129fc2b2ca18d240fe31f3684d58f64bd9678e38cdd8cd3",
+    MAIN + "ble_view.h": "e6660070e72083ca83e3364442d1bf1354a3406755e7718a8eafe7b600cd13a0",
     MAIN + "ble_auth.c": "2ebcb04aa1fc6b23457b996d4431b70571ead4fba6aade4dd2c7254198749c20",
     MAIN + "ble_auth.h": "e07e98b64df8226fdf4cb9d38d8fbb72b2c21ade159786c5a6d46fd93b4b513a",
     MAIN + "ble_crypto.h": "8e5fd6d113e091ba40b0f0df6a2100e1ef7390c2fc7b4d69c2472cb31c355286",

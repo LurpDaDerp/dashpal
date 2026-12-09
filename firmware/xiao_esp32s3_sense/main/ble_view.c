@@ -47,7 +47,8 @@ void ble_view_set_device(ble_view_t *V, int camera_ok, int usb_busy, int memory_
     V->device_memory = memory_ok != 0;
 }
 
-int ble_view_reason(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_gates_t *g)
+/* the gates in their order; tolerant: NO_STATE and CAMERA skipped (the other gates behind them still checked) */
+static int gates(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_gates_t *g, int tolerant)
 {
     budget_sync(V, g);
     account(V, now);
@@ -61,14 +62,25 @@ int ble_view_reason(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_g
         if (!g->hold_live) return BLE_VIEW_R_HOLD_ENDED;
     }
     if (g->mtu < BLE_VIEW_MIN_MTU) return BLE_VIEW_R_MTU;
-    if (!g->own_fresh) return BLE_VIEW_R_NO_STATE;
+    if (!g->own_fresh && !tolerant) return BLE_VIEW_R_NO_STATE;
     if (g->drive) return BLE_VIEW_R_DRIVE;
     if (g->moving) return BLE_VIEW_R_MOVING;
     if (V->used_ms >= BLE_AIM_BUDGET_MS) return BLE_VIEW_R_BUDGET;
     if ((V->on && !streaming) || V->device_usb) return BLE_VIEW_R_BUSY;
-    if (!V->device_camera) return BLE_VIEW_R_CAMERA;
+    if (!V->device_camera && !tolerant) return BLE_VIEW_R_CAMERA;
     if (!V->device_memory || !V->img || V->img_cap < BLE_VIEW_MAX_JPEG) return BLE_VIEW_R_MEMORY;
     return BLE_VIEW_R_OK;
+}
+
+static int transient_gate(int r) { return r == BLE_VIEW_R_NO_STATE || r == BLE_VIEW_R_CAMERA; }
+
+/* the streaming link inside its grace (ble_view_tick) is answered as the stream is: on */
+int ble_view_reason(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_gates_t *g)
+{
+    const int r = gates(V, now, conn, g, 0);
+    if (transient_gate(r) && V->on && V->conn == conn && V->transient && !elapsed(now, V->transient_ms, BLE_VIEW_GRACE_MS))
+        return gates(V, now, conn, g, 1);
+    return r;
 }
 
 uint32_t ble_view_left_s(ble_view_t *V, uint32_t now, const ble_view_gates_t *g)
@@ -107,6 +119,7 @@ int ble_view_start(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_ga
     V->encoding = 0;
     V->have_capture = 0;
     V->aim_new = V->aim_sent = 0;
+    V->transient = 0;
     memset(V->unacked, 0, sizeof V->unacked);
     drop_image(V);
     V->token++;   /* an image begun in an earlier stream is never this one's */
@@ -144,7 +157,18 @@ int ble_view_tick(ble_view_t *V, uint32_t now, const ble_view_gates_t *g)
         V->encoding = 0;
         V->st.dropped++;
     }
-    return ble_view_reason(V, now, V->conn, g);
+    const int r = gates(V, now, V->conn, g, 0);
+    if (!transient_gate(r)) {
+        V->transient = 0;
+        return r;
+    }
+    const int hard = gates(V, now, V->conn, g, 1);   /* the gates behind the transient one: at once */
+    if (hard != BLE_VIEW_R_OK) return hard;
+    if (!V->transient) {
+        V->transient = 1;
+        V->transient_ms = now;
+    }
+    return elapsed(now, V->transient_ms, BLE_VIEW_GRACE_MS) ? r : BLE_VIEW_R_OK;
 }
 
 int ble_view_on(const ble_view_t *V) { return V->on; }
@@ -189,6 +213,11 @@ uint32_t ble_view_begin_frame(ble_view_t *V, uint32_t now)
 
 int ble_view_put_image(ble_view_t *V, uint32_t now, uint32_t token, const uint8_t *jpeg, size_t len)
 {
+    return ble_view_put_image_k(V, now, token, jpeg, len, -1);
+}
+
+int ble_view_put_image_k(ble_view_t *V, uint32_t now, uint32_t token, const uint8_t *jpeg, size_t len, int k)
+{
     (void)now;
     if (!V->on || !V->encoding || token == 0 || token != V->enc_token) return 0;   /* stopped, or another stream's */
     V->encoding = 0;
@@ -199,6 +228,7 @@ int ble_view_put_image(ble_view_t *V, uint32_t now, uint32_t token, const uint8_
     memcpy(V->img, jpeg, len);
     V->frame = (uint8_t)(V->frame == 255 ? 1 : V->frame + 1);   /* 1-255, never 0 */
     V->img_frame = V->frame;
+    V->img_orient = (uint8_t)(k >= 0 && k <= 3 ? BLE_VIEW_ORIENT_KNOWN | (unsigned)k : 0u);
     V->img_len = (uint16_t)len;
     V->img_off = 0;
     V->img_ready = 1;
@@ -229,7 +259,7 @@ int ble_view_next(ble_view_t *V, uint32_t now, uint8_t *out, size_t cap, uint16_
     out[0] = BLE_VIEW_KIND_JPEG;
     out[1] = 1;
     out[2] = V->img_frame;
-    out[3] = 0;
+    out[3] = V->img_orient;
     out[4] = (uint8_t)(V->img_len & 0xff);
     out[5] = (uint8_t)(V->img_len >> 8);
     out[6] = (uint8_t)(V->img_off & 0xff);

@@ -218,6 +218,9 @@ int ble_gap_terminate(uint16_t conn, uint8_t hci_reason);
 int ble_gap_conn_find(uint16_t conn, struct ble_gap_conn_desc *out);
 int ble_gap_update_params(uint16_t conn, const struct ble_gap_upd_params *p);
 int ble_gap_set_data_len(uint16_t conn, uint16_t tx_octets, uint16_t tx_time);
+#define BLE_GAP_LE_PHY_2M_MASK 0x02
+#define BLE_GAP_LE_PHY_CODED_ANY 0
+int ble_gap_set_prefered_le_phy(uint16_t conn, uint8_t tx_phys_mask, uint8_t rx_phys_mask, uint16_t phy_opts);
 uint16_t ble_att_mtu(uint16_t conn);
 int ble_gatts_notify_custom(uint16_t conn, uint16_t chr_val_handle, struct os_mbuf *om);
 int ble_gatts_count_cfg(const struct ble_gatt_svc_def *defs);

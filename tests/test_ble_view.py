@@ -23,8 +23,9 @@ V3 = json.loads((ROOT / "tests/ble_vectors.json").read_text())["v3"]
 OK, NOT_ALLOWED, MOVING, R_DRIVE, BUDGET, BUSY, CAMERA, MEMORY, NO_STATE, HOLD_ENDED, MTU = range(11)
 START, STOP, QUERY = 1, 0, 2
 BUDGET_MS, FRESH_MS = 600_000, 3000
+GRACE_MS = 5000                    # BLE_VIEW_GRACE_MS: a running stream rides out NO_STATE or CAMERA this long
 MAX_JPEG = 6144
-PERIOD_MS = 70                     # BLE_VIEW_MIN_PERIOD_MS: below the vision board's 83 ms (12/s), which sets the rate
+PERIOD_MS = 28                     # BLE_VIEW_MIN_PERIOD_MS: below the vision board's 33 ms (30/s), which sets the rate
 I8 = ctypes.c_int8
 
 
@@ -59,6 +60,8 @@ def vlib():
         L.ble_view_begin_frame.restype = U32
         L.ble_view_put_image.argtypes = [P, U32, U32, ctypes.c_char_p, ctypes.c_size_t]
         L.ble_view_put_image.restype = ctypes.c_int
+        L.ble_view_put_image_k.argtypes = [P, U32, U32, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int]
+        L.ble_view_put_image_k.restype = ctypes.c_int
         L.ble_view_next.argtypes = [P, U32, P, ctypes.c_size_t, ctypes.POINTER(U16)]
         L.ble_view_next.restype = ctypes.c_int
         L.ble_view_sent.argtypes = [P, U32, ctypes.c_int]
@@ -300,16 +303,55 @@ class Gates(unittest.TestCase):
         c = started()
         c.at(c.t + FRESH_MS - 1)
         self.assertTrue(c.on())
+        c.at(c.t + 1)                                                        # stale: the grace starts
+        self.assertTrue(c.on())
+        c.at(c.t + GRACE_MS - 1)
+        self.assertTrue(c.on())
         c.at(c.t + 1)
         self.assertEqual((c.on(), c.last_view()), (False, (0, NO_STATE)))
+
+    def test_a_late_state_inside_the_grace_keeps_it(self):
+        c = started()
+        c.run_to(c.t + FRESH_MS + 2000)                                      # 2 s into the grace
+        self.assertTrue(c.on())
+        c.rx(1, "COMMAND", op=10, arg=2)                                     # asked meanwhile: answered as on
+        self.assertEqual(c.last_view(), (1, OK))
+        c.state(1, flags=CAN_PLAY)                                           # the late STATE
+        c.at(c.t + FRESH_MS - 1)
+        self.assertTrue(c.on())
+        c.run_to(c.t + GRACE_MS)                                             # a new grace, from its own start
+        self.assertTrue(c.on())
+
+    def test_the_safety_gates_stop_it_at_once_inside_the_grace(self):
+        c = started()
+        c.connect(3, resume=0)
+        c.at(c.t + FRESH_MS + 1000)                                          # phone 1 stale: in its grace
+        self.assertTrue(c.on())
+        c.state(3, flags=SPEED_VALID, speed=200)                             # another phone: the car moving
+        self.assertEqual((c.on(), c.last_view()), (False, (0, MOVING)))
+        c = started()
+        c.device(camera=0)
+        c.at(c.t + 1000)
+        self.assertTrue(c.on())
+        c.state(1, flags=DRIVE)
+        self.assertEqual((c.on(), c.last_view()), (False, (0, R_DRIVE)))
 
     def test_mtu_drop_and_camera_stop_it(self):
         c = started()
         c.mtu(1, 90)
         self.assertEqual(c.last_view(), (0, MTU))
         c = started()
+        c.device(camera=0)                                                   # a vision-board gap: ridden out ...
+        self.assertTrue(c.on())
+        c.keep(c.t + GRACE_MS - 1)
+        self.assertTrue(c.on())
+        c.device(camera=1)                                                   # ... back in time
+        c.keep(c.t + 2 * GRACE_MS)
+        self.assertTrue(c.on())
+        c = started()
         c.device(camera=0)
-        self.assertEqual(c.last_view(), (0, CAMERA))
+        c.keep(c.t + GRACE_MS)                                               # ... or not
+        self.assertEqual((c.on(), c.last_view()), (False, (0, CAMERA)))
         c = started()
         c.device(usb=1)
         self.assertEqual(c.last_view(), (0, BUSY))
@@ -499,6 +541,8 @@ class ReAim(unittest.TestCase):
         self.assertEqual((c.on(), c.last_view(2)), (False, (0, MOVING)))
         c = re_aiming()
         c.at(c.t + FRESH_MS)
+        self.assertTrue(c.on())
+        c.at(c.t + GRACE_MS)
         self.assertEqual((c.on(), c.last_view(2)), (False, (0, NO_STATE)))
 
     def test_a_setup_hold_stops_it_and_refuses_it(self):
@@ -578,12 +622,30 @@ class Images(unittest.TestCase):
                 tok = c.L.ble_view_begin_frame(c.V, c.t)
                 self.assertTrue(tok)
                 img = jpeg if frame + 1 == v["frame"] else dp.jpeg_gen(100, 1)
-                frame = c.L.ble_view_put_image(c.V, c.t, tok, img, len(img))
+                k = v["orient"] & 3 if v["orient"] else -1                   # the FRAME's quarter turns, or unknown
+                frame = c.L.ble_view_put_image_k(c.V, c.t, tok, img, len(img), k)
                 got = c.drain()
                 c.vack(frame)
                 c.keep(c.t + 250)
             self.assertEqual(got, want, v["desc"])
             self.assertEqual(len(want[0]) - 8, v["data_max"])
+
+    def test_every_record_carries_its_pictures_orientation(self):
+        c = started(mtu=185)
+        for k, want in ((1, 0x81), (-1, 0x00), (3, 0x83), (0, 0x80), (7, 0x00)):
+            tok = c.L.ble_view_begin_frame(c.V, c.t)
+            self.assertTrue(tok)
+            jpeg = dp.jpeg_gen(2000, 1)
+            fr = c.L.ble_view_put_image_k(c.V, c.t, tok, jpeg, len(jpeg), k)
+            recs = c.drain()
+            self.assertGreater(len(recs), 1)
+            self.assertEqual({r[3] for r in recs}, {want}, k)
+            asm = dp.ViewAssembler()                                         # a receiver that ignores byte 3 still reassembles
+            for r in recs:
+                asm.put(r)
+            self.assertEqual(asm.images, [(fr, jpeg)])
+            c.vack(fr)
+            c.keep(c.t + 100)
 
     def test_reassembly_and_wrap(self):
         c = started(mtu=185)

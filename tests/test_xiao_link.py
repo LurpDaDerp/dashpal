@@ -75,7 +75,7 @@ class LinkCore(unittest.TestCase):
     def test_every_case(self):
         expected = {"boot_sequence", "boot_auto_no_lens", "ctl_retry", "ctl_queue_and_coalesce", "boot_noise", "clock_filter",
                     "clock_through_link", "liveness_stall_reset", "liveness_boot_silent", "liveness_pause", "mismatch", "overheat",
-                    "health_orient_camera_err", "view_relay", "view_rate_fallback", "view_stop_wipes", "view_restart_on_hello", "hello_lost", "aim_record", "aim_square",
+                    "health_orient_camera_err", "view_relay", "view_rate_fallback", "view_stop_wipes", "view_restart_on_hello", "hello_lost", "aim_record", "aim_square", "view_orient",
                     "wipe_flags", "fuzz",
                     # review fixes
                     "liveness_dead_no_flicker", "liveness_camera_error_holds_reset", "liveness_hello_restarts_reset",
@@ -97,7 +97,9 @@ class Contract(unittest.TestCase):
         h = (MAIN / "we2_link.h").read_text(encoding="utf-8")
         self.assertRegex(h, r"#define WE2_STALL_US 1000000LL")
         self.assertRegex(h, r"#define WE2_RESET_US 5000000LL")
-        self.assertRegex(h, r"#define WE2_VIEW_RATE 12u")
+        self.assertRegex(h, r"#define WE2_VIEW_RATE 30u")
+        self.assertRegex(h, r"#define WE2_VIEW_RATE_MID 12u")
+        self.assertRegex(h, r"#define WE2_VIEW_RATE_OLD 4u")
         c = (MAIN / "link_clock.h").read_text(encoding="utf-8")
         self.assertRegex(c, r"#define LINK_CLOCK_WINDOW_US 10000000LL")
         cfg = (MAIN / "app_config.h").read_text(encoding="utf-8")
@@ -187,7 +189,7 @@ class Glue(unittest.TestCase):
         self.assertIn("if (view_relay_take_wipe()) we2_link_view_wipe(s_L);", task)
         self.assertIn("if (want_view != s_L->view_on) we2_link_view(s_L, t, want_view);", task)
         pic = body(self.src, "static void cb_picture(")
-        self.assertLess(pic.index("ble_gatt_aim_put(aim);"), pic.index("ble_gatt_view_offer(jpeg, len);"))
+        self.assertLess(pic.index("ble_gatt_aim_put(aim);"), pic.index("ble_gatt_view_offer(jpeg, len, orient_k);"))
         self.assertNotRegex(pic, r"ESP_LOG\w*\(|printf\(")   # nothing of the picture is logged
         gatt = strip_comments((MAIN / "ble_gatt.c").read_text(encoding="utf-8"))
         self.assertRegex(body(gatt, "static void service_pending("), r"if \(p & P_VIEW_WIPE\) \{\s*view_relay_wipe\(\);")

@@ -415,8 +415,10 @@ static int handle(char *line)
         }
         const ble_view_aim_t r = {(uint8_t)(aim_seq++ & 0xffu), (uint8_t)a, (uint8_t)b, (uint8_t)c, (uint8_t)d, (int8_t)e, (int8_t)f};
         ble_link_view_aim(L, now_ms, &r);
-    } else if (!strcmp(cmd, "VIEWF")) {   /* the back end offers a frame: when one is wanted, the encoder's JPEG of len bytes */
-        if (sscanf(line, "VIEWF %ld", &a) != 1 || a < 4 || a > 8192) { printf("ERR viewf\n"); return 0; }
+    } else if (!strcmp(cmd, "VIEWF")) {   /* the back end offers a frame: when one is wanted, the encoder's JPEG of len bytes,
+                                            * made at k quarter turns (default unknown) */
+        b = -1;
+        if (sscanf(line, "VIEWF %ld %ld", &a, &b) < 1 || a < 4 || a > 8192) { printf("ERR viewf\n"); return 0; }
         ble_view_t *V = ble_link_view(L);
         const uint32_t tok = ble_view_begin_frame(V, now_ms);
         if (tok) {
@@ -427,7 +429,7 @@ static int handle(char *line)
             for (long i = 2; i < a - 2; ++i) jpeg[i] = (uint8_t)(((unsigned long)i * 31u + fr * 7u) & 0xffu);
             jpeg[a - 2] = 0xff;
             jpeg[a - 1] = 0xd9;
-            ble_view_put_image(V, now_ms, tok, jpeg, (size_t)a);   /* over 6144 bytes: dropped, as the encoder's overflow */
+            ble_view_put_image_k(V, now_ms, tok, jpeg, (size_t)a, (int)b);   /* over 6144 bytes: dropped, as the encoder's overflow */
         }
     } else if (!strcmp(cmd, "CAM")) {   /* the camera delivering frames to the engine (gate camera) */
         if (sscanf(line, "CAM %ld", &a) != 1) { printf("ERR cam\n"); return 0; }

@@ -160,7 +160,7 @@ void ble_gatt_view_device(int camera_ok, int usb_busy)
 }
 
 void ble_gatt_aim_put(const ble_view_aim_t *a) { ble_link_view_aim(L, now_ms, a); }
-void ble_gatt_view_offer(const uint8_t *jpeg, size_t len) { (void)jpeg; (void)len; }
+void ble_gatt_view_offer(const uint8_t *jpeg, size_t len, uint8_t orient_k) { (void)jpeg; (void)len; (void)orient_k; }
 int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len) { (void)token; (void)jpeg; (void)len; return 0; }
 void ble_gatt_open_window(void) { ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON); }
 void ble_gatt_console_pair(void) { ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_CONSOLE); }

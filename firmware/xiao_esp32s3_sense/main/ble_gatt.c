@@ -106,6 +106,8 @@ static TaskHandle_t s_host;         /* NimBLE's host task while it runs (under s
 
 /* connections as NimBLE sees them (under s_lock), with the work the ble_link task owes each one: flags, never queue
  * messages, so a full queue loses nothing and a reused handle inherits nothing (the slot is cleared at its DISCONNECT) */
+#define PARAMS_FAST_MIN 6     /* the stream's connection interval request: 7.5 ms ... */
+#define PARAMS_FAST_MAX 12    /* ... to 15 ms (1.25 ms units) */
 #define TERM_RETRY_MS 2000u   /* a terminate is repeated this often until NimBLE reports the DISCONNECT (design choice:
                                * EALREADY while it is under way is harmless; an HCI error sends nothing and nothing retries) */
 typedef struct {
@@ -113,8 +115,9 @@ typedef struct {
     uint16_t conn;
     bool term_want;           /* the core ended the link: ble_gap_terminate until its DISCONNECT */
     bool forget_want;         /* COMMAND 4: its phone's record goes (on the ble_link task, or at its DISCONNECT) */
-    bool params_want;         /* its first session: the connection parameter request */
-    bool dlen_want;           /* the aiming stream started on it: the data length request */
+    bool params_want;         /* its first session, a stream's start or end: the connection parameter request ... */
+    bool params_fast;         /* ... the stream's short interval (PARAMS_FAST_*), else the normal one */
+    bool dlen_want;           /* the aiming stream started on it: the data length and 2M PHY requests */
     uint8_t term_reason;      /* BLE_TERM_* (TERM_TXT) */
     uint8_t view_kind;        /* BLE_VIEW_KIND_* of the stream that started */
     uint8_t term_tries;
@@ -235,10 +238,14 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         if (arg == BLE_VIEW_KIND_REAIM) alerts_play_system(SOUND_VIEW);   /* a paired phone opened the camera view: heard */
         if (!arg)   /* the camera may have moved: the back end recalibrates and clears the re-aim flag (never lost to a full queue) */
             __atomic_store_n(&s_view_ended, 1, __ATOMIC_SEQ_CST);
-        gconn_t *c = arg ? conn_slot(conn, false) : NULL;
-        if (c) {
+        gconn_t *c = conn_slot(conn, false);
+        if (c && arg) {   /* streaming: the longest LL packets, the 2M PHY and a short interval */
             c->dlen_want = true;
             c->view_kind = (uint8_t)arg;
+        }
+        if (c) {          /* stopped: the normal interval again */
+            c->params_want = true;
+            c->params_fast = arg != 0;
         }
         if (!arg) pend(P_VIEW_WIPE);
         kick();
@@ -873,7 +880,7 @@ static void service_conns(void)
 {
     enum { N = sizeof s_conns / sizeof s_conns[0] };
     uint16_t par[N], dl[N], term[N];
-    uint8_t dkind[N], treason[N], ttries[N];
+    uint8_t dkind[N], treason[N], ttries[N], pfast[N];
     int np = 0, nd = 0, nt = 0;
     lock();
     const uint32_t now = now_ms();
@@ -888,6 +895,7 @@ static void service_conns(void)
         }
         if (c->params_want) {
             c->params_want = false;
+            pfast[np] = c->params_fast;
             par[np++] = c->conn;
         }
         if (c->dlen_want) {
@@ -905,16 +913,19 @@ static void service_conns(void)
     }
     unlock();
     for (int i = 0; i < np; ++i) {
-        /* Apple's rules: interval 15-30 ms, latency 0, supervision timeout 6 s (the central decides) */
-        const struct ble_gap_upd_params p = {.itvl_min = 12, .itvl_max = 24, .latency = 0, .supervision_timeout = 600,
-                                             .min_ce_len = 0, .max_ce_len = 0};
+        /* normal: Apple's rules, interval 15-30 ms, latency 0, supervision timeout 6 s; streaming: 7.5-15 ms (a phone that
+         * refuses it keeps its interval); the central decides */
+        const struct ble_gap_upd_params p = {.itvl_min = pfast[i] ? PARAMS_FAST_MIN : 12, .itvl_max = pfast[i] ? PARAMS_FAST_MAX : 24,
+                                             .latency = 0, .supervision_timeout = 600, .min_ce_len = 0, .max_ce_len = 0};
         const int rc = ble_gap_update_params(par[i], &p);
         if (rc) ESP_LOGW(TAG, "conn %u: parameter request failed (rc %d)", par[i], rc);
     }
     for (int i = 0; i < nd; ++i) {
         ESP_LOGI(TAG, "conn %u: the aiming picture is on (%s)", dl[i], dkind[i] == BLE_VIEW_KIND_REAIM ? "re-aim" : "setup");
-        const int rc = ble_gap_set_data_len(dl[i], 251, 2120);   /* the longest LL packets, once per stream */
+        int rc = ble_gap_set_data_len(dl[i], 251, 2120);   /* the longest LL packets, once per stream */
         if (rc) ESP_LOGW(TAG, "conn %u: data length request failed (rc %d)", dl[i], rc);
+        rc = ble_gap_set_prefered_le_phy(dl[i], BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_CODED_ANY);   /* 2M PHY */
+        if (rc) ESP_LOGW(TAG, "conn %u: 2M PHY request failed (rc %d)", dl[i], rc);
     }
     for (int i = 0; i < nt; ++i) {
         if (ttries[i] == 1)
@@ -1312,13 +1323,16 @@ void ble_gatt_aim_put(const ble_view_aim_t *a)
     kick();
 }
 
-void ble_gatt_view_offer(const uint8_t *jpeg, size_t len)
+void ble_gatt_view_offer(const uint8_t *jpeg, size_t len, uint8_t orient_k)
 {
     if (!s_L || !s_view_on) return;
-    lock();
-    const uint32_t token = ble_view_begin_frame(ble_link_view(s_L), now_ms());
+    lock();   /* one lock: taken when the stream wants a picture, copied into the view core's buffer */
+    ble_view_t *V = ble_link_view(s_L);
+    const uint32_t now = now_ms();
+    const uint32_t token = ble_view_begin_frame(V, now);
+    const int frame = token ? ble_view_put_image_k(V, now, token, jpeg, len, orient_k <= 3u ? orient_k : -1) : 0;
     unlock();
-    if (token) ble_gatt_view_put(token, jpeg, len);   /* when the stream wants a picture: copied into the view core's buffer */
+    if (frame) kick();
 }
 
 int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len)

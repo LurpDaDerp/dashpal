@@ -191,13 +191,13 @@ static void cb_ctl_done(void *user, uint8_t op, uint8_t status, uint8_t sends)
     else if (status != DP_ACK_OK) ESP_LOGW(TAG, "CONTROL op %u: refused, status %u", op, status);
 }
 
-static void cb_picture(void *user, const uint8_t *jpeg, size_t len, uint32_t frame_id, const ble_view_aim_t *aim)
+static void cb_picture(void *user, const uint8_t *jpeg, size_t len, uint32_t frame_id, const ble_view_aim_t *aim, uint8_t orient_k)
 {
     (void)user;
     (void)frame_id;
     if (ble_gatt_view_on()) {
-        ble_gatt_aim_put(aim);           /* the AIM of the very frame the picture shows, then the picture */
-        ble_gatt_view_offer(jpeg, len);  /* copied into the view core's buffer */
+        ble_gatt_aim_put(aim);                     /* the AIM of the very frame the picture shows, then the picture */
+        ble_gatt_view_offer(jpeg, len, orient_k);  /* copied into the view core's buffer, with its quarter turns */
     } else if (s_view_test) {
         s_test_pictures++;               /* "we2 view test": counted, never sent, kept or logged */
         if (len > s_test_bytes_max) s_test_bytes_max = (uint32_t)len;

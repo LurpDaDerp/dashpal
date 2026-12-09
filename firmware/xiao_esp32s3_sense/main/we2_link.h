@@ -64,9 +64,10 @@ extern "C" {
 #define WE2_CTL_TRIES 3             /* sends per CONTROL */
 #define WE2_CTL_QUEUE 8
 #define WE2_AIM_RING 16             /* AIM records kept for the pictures (frame_id keyed) */
-#define WE2_VIEW_RATE 12u           /* pictures per second asked for (the vision board sets the BLE view's rate; its gate is 70 ms) */
-#define WE2_VIEW_RATE_OLD 4u        /* ... asked for instead, once per vision-board boot, when 12 is refused (an older dp_link:
-                                     * the encoder refuses it, or the WE2 answers BAD_ARG) */
+#define WE2_VIEW_RATE 30u           /* pictures per second asked for (the vision board sets the BLE view's rate; its gate is 28 ms) */
+#define WE2_VIEW_RATE_MID 12u       /* ... asked for instead when 30 is refused (an older dp_link: the encoder refuses it, or
+                                     * the WE2 answers BAD_ARG), then */
+#define WE2_VIEW_RATE_OLD 4u        /* ... this when 12 is refused too; each step once per vision-board boot (HELLO: 30 again) */
 #define WE2_CTL_TIMEOUT 0xFFu       /* on_ctl_done status: no ACK after the last send */
 #define WE2_HELLO_REQ_US 2000000LL  /* FRAMEs but no HELLO yet: ask again this often (the HELLO carries the capabilities) */
 
@@ -97,7 +98,7 @@ typedef struct {
     /* a CONTROL finished: DP_ACK_* status, or WE2_CTL_TIMEOUT after the last send */
     void (*on_ctl_done)(void *user, uint8_t op, uint8_t status, uint8_t sends);
     /* a complete aiming picture and the AIM record of its frame (both only for the duration of the call) */
-    void (*on_picture)(void *user, const uint8_t *jpeg, size_t len, uint32_t frame_id, const ble_view_aim_t *aim);
+    void (*on_picture)(void *user, const uint8_t *jpeg, size_t len, uint32_t frame_id, const ble_view_aim_t *aim, uint8_t orient_k);
     /* the WE2 locked a mount orientation that differs from the stored one, or an aiming stream set it back to auto
      * (DP_ORIENT_AUTO): store k in NVS */
     void (*on_orient)(void *user, uint8_t k);
@@ -188,7 +189,10 @@ typedef struct {
     uint32_t aim_frame[WE2_AIM_RING];
     ble_view_aim_t aim[WE2_AIM_RING];
     uint8_t aim_valid[WE2_AIM_RING];
+    uint8_t aim_orient[WE2_AIM_RING];   /* the orient_k of each AIM's FRAME (0-3; 0xFF unknown) */
     uint8_t aim_next;
+    uint32_t rx_frame_id;               /* the FRAME being handed to on_frame, and its orient_k (for we2_link_note_aim) */
+    uint8_t rx_orient_k;
     /* last messages */
     dp_hello_t hello;
     dp_health_t health;
@@ -219,7 +223,8 @@ void we2_link_pause(we2_link_t *L, int64_t now_us, uint8_t reason, int on);
 void we2_link_view(we2_link_t *L, int64_t now_us, int on);
 /* Wipe every buffer that may hold picture bytes (the BLE view's stop, from any edge). */
 void we2_link_view_wipe(we2_link_t *L);
-/* The AIM record computed from the FRAME of frame_id (the frame handler, while the view is on). */
+/* The AIM record computed from the FRAME of frame_id (the frame handler, while the view is on); that FRAME's orient_k is
+ * kept with it and handed to on_picture with the picture of the same frame_id. */
 void we2_link_note_aim(we2_link_t *L, uint32_t frame_id, const ble_view_aim_t *aim);
 /* A new stored orientation (console "we2 orient"): kept for the next HELLO and sent now. */
 void we2_link_set_orient(we2_link_t *L, int64_t now_us, uint8_t k);

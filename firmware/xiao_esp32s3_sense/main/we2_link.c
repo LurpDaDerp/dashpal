@@ -31,11 +31,11 @@ static int fix_due(int64_t last_us, int64_t now_us) { return last_us < 0 || now_
 
 static void control_op(we2_link_t *L, int64_t now_us, uint8_t op);
 
-/* VIEW_START at WE2_VIEW_RATE refused (an older dp_link on either side): WE2_VIEW_RATE_OLD until the next HELLO, so a new
- * XIAO with an old vision image still streams */
+/* VIEW_START refused at its rate (an older dp_link on either side): the next rate down, 30 -> 12 -> 4, until the next HELLO,
+ * so a new XIAO with an old vision image still streams */
 static void view_rate_fallback(we2_link_t *L)
 {
-    L->view_rate = WE2_VIEW_RATE_OLD;
+    L->view_rate = L->view_rate > WE2_VIEW_RATE_MID ? WE2_VIEW_RATE_MID : WE2_VIEW_RATE_OLD;
     L->n.view_rate_fallbacks++;
 }
 
@@ -78,7 +78,7 @@ static void ctl_done(we2_link_t *L, int64_t now_us, uint8_t status, int *wipe_af
     }
     if (L->ops.on_ctl_done) L->ops.on_ctl_done(L->ops.user, done.c.op, status, done.sends);
     if (done.c.op == DP_OP_VIEW_START && status == DP_ACK_BAD_ARG && done.c.view_rate != WE2_VIEW_RATE_OLD) {
-        view_rate_fallback(L);   /* the WE2 refused 12 (its glue logged the refusal): once more at 4 */
+        view_rate_fallback(L);   /* the WE2 refused the rate (its glue logged the refusal): once more, one step down */
         if (L->view_on && !L->view_stopping) control_op(L, now_us, DP_OP_VIEW_START);
     }
 }
@@ -131,7 +131,7 @@ static void control_op(we2_link_t *L, int64_t now_us, uint8_t op)
     if (op == DP_OP_VIEW_START) {
         uint8_t scratch[DP_CONTROL_MAX_LEN];
         c.view_rate = L->view_rate;
-        if (!dp_control_pack(&c, scratch, sizeof scratch) && c.view_rate != WE2_VIEW_RATE_OLD) {   /* an older dp_link refuses 12 */
+        while (!dp_control_pack(&c, scratch, sizeof scratch) && c.view_rate != WE2_VIEW_RATE_OLD) {   /* an older dp_link's cap */
             view_rate_fallback(L);
             if (L->ops.on_ctl_done) L->ops.on_ctl_done(L->ops.user, op, DP_ACK_BAD_ARG, 0);   /* logged: refused, never sent */
             c.view_rate = L->view_rate;
@@ -254,13 +254,17 @@ void we2_link_note_aim(we2_link_t *L, uint32_t frame_id, const ble_view_aim_t *a
     L->aim_frame[i] = frame_id;
     L->aim[i] = *aim;
     L->aim_valid[i] = 1;
+    L->aim_orient[i] = L->rx_frame_id == frame_id && L->rx_orient_k <= 3u ? L->rx_orient_k : 0xFFu;
     L->aim_next = (uint8_t)((i + 1) % WE2_AIM_RING);
 }
 
-static const ble_view_aim_t *find_aim(const we2_link_t *L, uint32_t frame_id)
+static const ble_view_aim_t *find_aim(const we2_link_t *L, uint32_t frame_id, uint8_t *orient_k)
 {
     for (int i = 0; i < WE2_AIM_RING; ++i)
-        if (L->aim_valid[i] && L->aim_frame[i] == frame_id) return &L->aim[i];
+        if (L->aim_valid[i] && L->aim_frame[i] == frame_id) {
+            *orient_k = L->aim_orient[i];
+            return &L->aim[i];
+        }
     return NULL;
 }
 
@@ -285,10 +289,11 @@ static void handle_view(we2_link_t *L, int64_t now_us, const dp_view_t *v)
     uint32_t frame_id = 0;
     uint16_t pic_id = 0;
     const uint8_t *jpeg = dp_view_rx_picture(&L->view, &len, &frame_id, &pic_id);
-    const ble_view_aim_t *aim = jpeg ? find_aim(L, frame_id) : NULL;
+    uint8_t orient_k = 0xFF;
+    const ble_view_aim_t *aim = jpeg ? find_aim(L, frame_id, &orient_k) : NULL;
     if (jpeg && aim) {
         L->n.pictures++;
-        if (L->ops.on_picture) L->ops.on_picture(L->ops.user, jpeg, len, frame_id, aim);
+        if (L->ops.on_picture) L->ops.on_picture(L->ops.user, jpeg, len, frame_id, aim, orient_k);
     } else {
         L->n.pictures_no_aim++;   /* the picture's FRAME was lost: its hint could not name the picture, so it is not sent */
     }
@@ -300,7 +305,7 @@ static void handle_view(we2_link_t *L, int64_t now_us, const dp_view_t *v)
 static void handle_hello(we2_link_t *L, int64_t now_us, const dp_hello_t *h)
 {
     L->n.hellos++;
-    L->view_rate = WE2_VIEW_RATE;   /* a (re)booted vision board: 12 is asked for again */
+    L->view_rate = WE2_VIEW_RATE;   /* a (re)booted vision board: 30 is asked for again */
     L->hello = *h;
     L->hello_seen = 1;
     L->last_hello_us = now_us;   /* the WE2 is booting: the reset timer restarts (its first FRAME follows) */
@@ -389,6 +394,8 @@ static void handle_packet(we2_link_t *L, int64_t now_us, const dp_pkt_t *p, int 
             L->n.state_fixes++;
             send_run_state(L, now_us);
         }
+        L->rx_frame_id = f.frame_id;
+        L->rx_orient_k = f.orient_k;
         if (L->ops.on_frame) L->ops.on_frame(L->ops.user, &f, t);
         break;
     }

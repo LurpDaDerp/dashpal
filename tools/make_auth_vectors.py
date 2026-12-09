@@ -163,16 +163,18 @@ def build() -> dict:
     ]
 
     chunks = []
-    for desc, mtu, frame, n in (("3000 B at MTU 247", 247, 1, 3000), ("3000 B at MTU 185", 185, 2, 3000), ("3000 B at MTU 100", 100, 3, 3000),
-                                ("6144 B (the largest) at MTU 247", 247, 255, dp.VIEW_MAX_JPEG)):
+    for desc, mtu, frame, n, orient in (("3000 B at MTU 247", 247, 1, 3000, 0), ("3000 B at MTU 185", 185, 2, 3000, 0),
+                                        ("3000 B at MTU 100", 100, 3, 3000, 0), ("6144 B (the largest) at MTU 247", 247, 255, dp.VIEW_MAX_JPEG, 0),
+                                        ("3000 B at MTU 247, made at 3 quarter turns (orient 0x83)", 247, 4, 3000, 0x83),
+                                        ("1000 B at MTU 247, made at 0 quarter turns (orient 0x80)", 247, 5, 1000, 0x80)):
         jpeg = dp.jpeg_gen(n, frame)
-        recs = dp.view_records(jpeg, frame, mtu)
+        recs = dp.view_records(jpeg, frame, mtu, orient)
         a = dp.ViewAssembler()
         for r in recs:
             assert len(r) + 23 <= mtu, (len(r), mtu)
             a.put(r)
         assert a.images == [(frame, jpeg)] and a.acks == [frame]
-        chunks.append({"desc": desc, "mtu": mtu, "frame": frame, "data_max": dp.view_data_max(mtu), "jpeg_len": n, "jpeg": jpeg.hex(),
+        chunks.append({"desc": desc, "mtu": mtu, "frame": frame, "orient": orient, "data_max": dp.view_data_max(mtu), "jpeg_len": n, "jpeg": jpeg.hex(),
                        "records": [r.hex() for r in recs]})
     first = dp.view_records(dp.jpeg_gen(3000, 1), 1, 247)
     sealed = [{"desc": f"record {i} of chunks[0], ctr {ctr}", "dir": dp.DIR_VIEW, "key": "k_dp", "ctr": ctr, "record": first[i].hex(),

@@ -656,7 +656,7 @@ class Aiming(Base):
                 if fr % 8 == 0:
                     s.rx(1, SETUP_STATE)                                         # the keepalive
             t += 250
-            out = s.send(f"T {t}", f"VIEWF {v['jpeg_len']}")
+            out = s.send(f"T {t}", f"VIEWF {v['jpeg_len']} {v['orient'] & 3 if v['orient'] else -1}")
             recs = self.records(s, out, ph)
             self.assertEqual(recs, [bytes.fromhex(r) for r in v["records"]], v["desc"])
             asm = dp.ViewAssembler()
@@ -699,14 +699,16 @@ class Aiming(Base):
         self.assertEqual(self.views(s, out), [(0, 6)])
         out = s.send("CAM 1") + s.rx(1, AIM_QUERY)
         self.assertEqual(self.views(s, out), [(1, 0)])
-        out = s.rx(1, AIM_ON) + s.send("T 4100")                                 # no STATE for 3 s: the keepalive
+        out = s.rx(1, AIM_ON) + s.send("T 4100")                                 # no STATE for 3 s: the keepalive's grace
+        self.assertNotIn("VIEW 1 off 8", out)
+        out = s.send("T 9100")                                                   # ... 5 s more: stopped
         self.assertIn("VIEW 1 off 8", out)
         s.rx(1, SETUP_STATE)
         s.rx(1, AIM_ON)
         out = s.rx(1, DONE)                                                      # the commit ends the picture first
         self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 off 9", "LED aim 0"])
         self.assertEqual([n for n, f in s.tx(out, 1) if n in ("VIEW_STATE", "SETUP_RESULT")], ["VIEW_STATE", "SETUP_RESULT"])
-        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 0 - 0 0 596"])   # the budget, for a re-aim
+        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 0 - 0 0 591"])   # the budget, for a re-aim (the keepalive's grace counted)
 
     def test_a_paired_phone_re_aims(self):
         """After its setup a paired phone may open the picture again (no hold): the dashcam plays the camera-view sound

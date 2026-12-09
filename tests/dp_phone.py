@@ -128,14 +128,17 @@ def view_data_max(mtu: int) -> int:
     return mtu - 3 - 20 - VIEW_HDR
 
 
-def view_record(frame: int, total: int, offset: int, data: bytes) -> bytes:
-    return bytes([VIEW_KIND_JPEG, 1, frame, 0]) + struct.pack("<HH", total, offset) + data
+VIEW_ORIENT_KNOWN = 0x80   # byte 3: 0x80 | k (the quarter turns the picture was made at), 0 unknown
 
 
-def view_records(jpeg: bytes, frame: int, mtu: int) -> list[bytes]:
-    """one image as VIEW records, in offset order, each as long as the MTU allows"""
+def view_record(frame: int, total: int, offset: int, data: bytes, orient: int = 0) -> bytes:
+    return bytes([VIEW_KIND_JPEG, 1, frame, orient]) + struct.pack("<HH", total, offset) + data
+
+
+def view_records(jpeg: bytes, frame: int, mtu: int, orient: int = 0) -> list[bytes]:
+    """one image as VIEW records, in offset order, each as long as the MTU allows; orient: byte 3 of every record"""
     step = view_data_max(mtu)
-    return [view_record(frame, len(jpeg), o, jpeg[o:o + step]) for o in range(0, len(jpeg), step)]
+    return [view_record(frame, len(jpeg), o, jpeg[o:o + step], orient) for o in range(0, len(jpeg), step)]
 
 
 class ViewAssembler:

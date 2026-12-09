@@ -54,7 +54,9 @@ typedef struct {
     size_t pic_len;
     uint32_t pic_frame;
     ble_view_aim_t pic_aim;
+    uint8_t pic_orient;
     int pictures;
+    int note_aim;   /* cb_frame notes each FRAME's AIM, as app_link.c cb_frame does while the view is on */
     int orients, orient_k;
     int resets;
     int logs;
@@ -80,11 +82,16 @@ static void cb_write(void *u, const uint8_t *b, size_t n)
     }
 }
 static void cb_hello(void *u, const dp_hello_t *h, int ok) { (void)u; (void)h; S.hellos++; S.hello_ok = ok; }
+static we2_link_t L;
 static void cb_frame(void *u, const dp_frame_t *f, int64_t t)
 {
     (void)u;
     if (S.n_frames < 64) { S.frame[S.n_frames] = *f; S.frame_t[S.n_frames] = t; }
     S.n_frames++;
+    if (S.note_aim) {
+        const ble_view_aim_t a = {(uint8_t)f->frame_id, 50, 0, BLE_AIM_F_FACE, 40, 0, 0};
+        we2_link_note_aim(&L, f->frame_id, &a);
+    }
 }
 static void cb_health(void *u, const dp_health_t *h) { (void)u; (void)h; S.healths++; }
 static void cb_log(void *u, const char *t, size_t n) { (void)u; (void)t; (void)n; S.logs++; }
@@ -94,9 +101,10 @@ static void cb_done(void *u, uint8_t op, uint8_t st, uint8_t sends)
     if (S.n_done < 64) { S.done_op[S.n_done] = op; S.done_status[S.n_done] = st; }
     S.n_done++;
 }
-static void cb_pic(void *u, const uint8_t *j, size_t n, uint32_t fid, const ble_view_aim_t *a)
+static void cb_pic(void *u, const uint8_t *j, size_t n, uint32_t fid, const ble_view_aim_t *a, uint8_t orient_k)
 {
     (void)u;
+    S.pic_orient = orient_k;
     memcpy(S.pic, j, n);
     S.pic_len = n;
     S.pic_frame = fid;
@@ -108,7 +116,6 @@ static void cb_reset(void *u, const char *why) { (void)u; (void)why; S.resets++;
 
 static const we2_link_ops_t OPS = {NULL, cb_write, cb_hello, cb_frame, cb_health, cb_log, cb_done, cb_pic, cb_orient, cb_reset};
 
-static we2_link_t L;
 static uint8_t g_seq;
 
 static void setup_lens(int64_t t0, uint8_t orient, const dp_lens_t *lens)
@@ -646,33 +653,67 @@ static void fill_jpeg(uint8_t *j, size_t n, uint8_t seed)
     j[0] = 0xFF; j[1] = 0xD8;
 }
 
-/* VIEW_START 12 refused, by this side's encoder (an older dp_link) or by the WE2 (ACK BAD_ARG): asked again once at 4, so a
- * new XIAO with an old vision image still streams; the next HELLO asks for 12 again */
+/* VIEW_START refused at its rate, by this side's encoder (an older dp_link) or by the WE2 (ACK BAD_ARG): asked again one step
+ * down, 30 -> 12 -> 4, so a new XIAO with an old vision image still streams; the next HELLO asks for 30 again */
 static void t_view_rate_fallback(void)
 {
     setup(0);
     ack_all(1 * MS);
-    if (DP_VIEW_RATE_MAX < WE2_VIEW_RATE) {   /* this build's dp_link refuses 12: the encoder path */
+    if (DP_VIEW_RATE_MAX < WE2_VIEW_RATE) {   /* this build's dp_link refuses 30: the encoder path */
         we2_link_view(&L, 10 * MS, 1);
-        CHECK(count_op(DP_OP_VIEW_START) == 1 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE_OLD, "encoder refused 12: sent at 4");
-        CHECK(L.n.view_rate_fallbacks == 1 && S.n_done >= 1 && S.done_op[S.n_done - 1] == DP_OP_VIEW_START &&
+        const uint8_t want = DP_VIEW_RATE_MAX >= WE2_VIEW_RATE_MID ? WE2_VIEW_RATE_MID : WE2_VIEW_RATE_OLD;
+        CHECK(count_op(DP_OP_VIEW_START) == 1 && S.ctl[S.n_ctl - 1].view_rate == want, "encoder refused 30: sent at %u", want);
+        CHECK(L.n.view_rate_fallbacks >= 1 && S.n_done >= 1 && S.done_op[S.n_done - 1] == DP_OP_VIEW_START &&
                   S.done_status[S.n_done - 1] == DP_ACK_BAD_ARG, "the refusal reported to the glue (logged) and counted");
         ack_all(20 * MS);
         CHECK(count_op(DP_OP_VIEW_START) == 1, "nothing more");
         return;
     }
     we2_link_view(&L, 10 * MS, 1);
-    CHECK(count_op(DP_OP_VIEW_START) == 1 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE, "VIEW_START at 12");
-    send_ack(20 * MS, S.ctl_seq[S.n_ctl - 1], DP_ACK_BAD_ARG);   /* an old vision image */
+    CHECK(count_op(DP_OP_VIEW_START) == 1 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE && WE2_VIEW_RATE == 30, "VIEW_START at 30");
+    send_ack(20 * MS, S.ctl_seq[S.n_ctl - 1], DP_ACK_BAD_ARG);   /* a vision image that takes at most 12 */
     g_acked = S.n_ctl;
-    CHECK(count_op(DP_OP_VIEW_START) == 2 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE_OLD, "BAD_ARG: once more at 4");
+    CHECK(count_op(DP_OP_VIEW_START) == 2 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE_MID, "BAD_ARG: once more at 12");
     CHECK(L.n.view_rate_fallbacks == 1 && S.done_op[S.n_done - 1] == DP_OP_VIEW_START && S.done_status[S.n_done - 1] == DP_ACK_BAD_ARG,
           "the refusal reported to the glue (logged) and counted");
+    send_ack(25 * MS, S.ctl_seq[S.n_ctl - 1], DP_ACK_BAD_ARG);   /* an old vision image: 4 only */
+    g_acked = S.n_ctl;
+    CHECK(count_op(DP_OP_VIEW_START) == 3 && S.ctl[S.n_ctl - 1].view_rate == WE2_VIEW_RATE_OLD, "BAD_ARG at 12: once more at 4");
     send_ack(30 * MS, S.ctl_seq[S.n_ctl - 1], DP_ACK_BAD_ARG);   /* refused at 4 too: no loop */
     g_acked = S.n_ctl;
-    CHECK(count_op(DP_OP_VIEW_START) == 2 && L.n.view_rate_fallbacks == 1, "a refusal at 4 is not retried");
+    CHECK(count_op(DP_OP_VIEW_START) == 3 && L.n.view_rate_fallbacks == 2, "a refusal at 4 is not retried");
     send_hello(40 * MS, DP_LINK_VERSION);
-    CHECK(L.view_rate == WE2_VIEW_RATE, "the next HELLO asks for 12 again");
+    CHECK(L.view_rate == WE2_VIEW_RATE, "the next HELLO asks for 30 again");
+}
+
+/* the picture's quarter turns are its FRAME's orient_k, kept with the AIM of that frame */
+static void t_view_orient(void)
+{
+    setup(0);
+    g_acked = 0;
+    ack_all(1 * MS);
+    we2_link_view(&L, 10 * MS, 1);
+    ack_all(11 * MS);
+    S.note_aim = 1;
+    for (uint32_t id = 1; id <= 3; ++id) {
+        dp_frame_t f;
+        make_frame(&f, id, id * 33000u);
+        f.orient_k = (uint8_t)id;   /* 1, 2, 3 */
+        uint8_t buf[DP_MAX_PACKET];
+        feed((20 + (int64_t)id) * MS, buf, dp_frame_encode(buf, sizeof buf, g_seq++, &f));
+    }
+    S.note_aim = 0;
+    uint8_t jpeg[DP_VIEW_MAX_BYTES];
+    fill_jpeg(jpeg, 1500, 5);
+    send_picture(60 * MS, 1, 3, jpeg, 1500);
+    CHECK(S.pictures == 1 && S.pic_frame == 3 && S.pic_orient == 3, "frame 3's picture: k 3 (got %u)", S.pic_orient);
+    send_picture(70 * MS, 2, 2, jpeg, 1500);
+    CHECK(S.pictures == 2 && S.pic_orient == 2, "frame 2's picture: k 2 (got %u)", S.pic_orient);
+    /* an AIM noted outside the frame handler: unknown */
+    const ble_view_aim_t a = {9, 50, 0, BLE_AIM_F_FACE, 40, 0, 0};
+    we2_link_note_aim(&L, 9, &a);
+    send_picture(80 * MS, 3, 9, jpeg, 1500);
+    CHECK(S.pictures == 3 && S.pic_orient == 0xFF, "no FRAME seen: unknown (got %u)", S.pic_orient);
 }
 
 static void t_view_relay(void)
@@ -685,7 +726,7 @@ static void t_view_relay(void)
     we2_link_view(&L, 10 * MS, 1);
     CHECK(S.ctl[S.n_ctl - 1].op == DP_OP_VIEW_START &&
               S.ctl[S.n_ctl - 1].view_rate == (DP_VIEW_RATE_MAX >= WE2_VIEW_RATE ? WE2_VIEW_RATE : WE2_VIEW_RATE_OLD),
-          "VIEW_START rate 12 (4 while dp_link caps the rate below 12)");
+          "VIEW_START rate 30 (4 while dp_link caps the rate below 30)");
     ack_all(11 * MS);
     /* frames 1..3 with their AIM records noted (as the frame handler does), then the picture of frame 2 */
     for (uint32_t id = 1; id <= 3; ++id) {
@@ -1251,6 +1292,7 @@ static const test_t TESTS[] = {
     {"health_orient_camera_err", t_health_orient_camera_err},
     {"view_relay", t_view_relay},
     {"view_rate_fallback", t_view_rate_fallback},
+    {"view_orient", t_view_orient},
     {"view_stop_wipes", t_view_stop_wipes},
     {"view_restart_on_hello", t_view_restart_on_hello},
     {"hello_lost", t_hello_lost},
