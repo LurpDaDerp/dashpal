@@ -973,7 +973,7 @@ class Stream(Base):
         h.up(1, a)
         h.rx(1, PARKED)
         out = h.rx(1, COMMAND_VIEW_ON) + h.send("T +100")
-        self.assertIn("PARAMS 1 0 6 12 0 600", out)                          # 7.5-15 ms while streaming
+        self.assertIn("PARAMS 1 0 12 12 0 600", out)                         # 15 ms exactly while streaming
         self.assertIn("DLEN 1 251 2120", out)
         self.assertIn("PHY 1 2 2 0", out)                                    # the 2M PHY
         out = h.rx(1, frame("COMMAND", op=10, arg=0)) + h.send("T +100")

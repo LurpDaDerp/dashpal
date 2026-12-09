@@ -686,7 +686,7 @@ a running stream, in this order:
   10 buffers free in the pool notifications come from, at most 6 per link-task round and the next round at once.
   A record held back for buffers is tried again within 10 ms. A refused notification is offered again, sealed
   with the next VIEW counter.
-- While a stream is on, the dashcam asks its connection for a 7.5-15 ms interval (latency 0, supervision 6 s),
+- While a stream is on, the dashcam asks its connection for a 15 ms interval (the shortest an iPhone grants) (latency 0, supervision 6 s),
   251-byte LL packets (data length extension) and the 2M PHY; the central decides. When the stream stops it asks
   for 15-30 ms again.
 - Aiming frames: while the stream is on, a vision board with the aiming capability sends detector-only frames

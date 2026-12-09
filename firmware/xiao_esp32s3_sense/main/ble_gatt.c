@@ -117,8 +117,9 @@ static TaskHandle_t s_host;         /* NimBLE's host task while it runs (under s
 
 /* connections as NimBLE sees them (under s_lock), with the work the ble_link task owes each one: flags, never queue
  * messages, so a full queue loses nothing and a reused handle inherits nothing (the slot is cleared at its DISCONNECT) */
-#define PARAMS_FAST_MIN 6     /* the stream's connection interval request: 7.5 ms ... */
-#define PARAMS_FAST_MAX 12    /* ... to 15 ms (1.25 ms units) */
+#define PARAMS_FAST_MIN 12    /* the stream's connection interval request: 15 ms exactly (1.25 ms units). An iPhone refuses a
+                               * request whose minimum is under 15 ms and keeps its 30 ms; 15-15 is the fastest it grants */
+#define PARAMS_FAST_MAX 12
 #define TERM_RETRY_MS 2000u   /* a terminate is repeated this often until NimBLE reports the DISCONNECT (design choice:
                                * EALREADY while it is under way is harmless; an HCI error sends nothing and nothing retries) */
 typedef struct {
@@ -936,7 +937,7 @@ static void service_conns(void)
     }
     unlock();
     for (int i = 0; i < np; ++i) {
-        /* normal: Apple's rules, interval 15-30 ms, latency 0, supervision timeout 6 s; streaming: 7.5-15 ms (a phone that
+        /* normal: Apple's rules, interval 15-30 ms, latency 0, supervision timeout 6 s; streaming: 15 ms exactly (a phone that
          * refuses it keeps its interval); the central decides */
         const struct ble_gap_upd_params p = {.itvl_min = pfast[i] ? PARAMS_FAST_MIN : 12, .itvl_max = pfast[i] ? PARAMS_FAST_MAX : 24,
                                              .latency = 0, .supervision_timeout = 600, .min_ce_len = 0, .max_ce_len = 0};
