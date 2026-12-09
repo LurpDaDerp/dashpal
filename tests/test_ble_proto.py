@@ -360,7 +360,8 @@ class DocSections(unittest.TestCase):
         doc = self.DOC.read_text(encoding="utf-8")
         sec = doc[doc.index("### 3.4 "):doc.index("\n## 4.")]
         flat = re.sub(r"\s+", " ", sec)
-        self.assertIn("`[kind 0x01][ver 1][frame u8][rsv 0][total u16][offset u16][data]`", flat)
+        self.assertIn("`[kind 0x01][ver 1][frame u8][orient u8][total u16][offset u16][data]`", flat)
+        self.assertIn("`orient` is `0x80 | k`", flat)
         for c in V3["view"]["chunks"]:
             with self.subTest(mtu=c["mtu"]):
                 self.assertEqual(len(bytes.fromhex(c["records"][0])) - 8, c["data_max"])   # the 8-byte header
