@@ -608,8 +608,12 @@ The `VIEW` characteristic carries the setup's aiming picture as JPEG images cut 
 record per notification, each sealed in direction 3 (section 3.3), while the stream of section 3.5
 is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors.json`).
 
-- Record: `[kind 0x01][ver 1][frame u8][rsv 0][total u16][offset u16][data]`, an 8-byte header and
+- Record: `[kind 0x01][ver 1][frame u8][orient u8][total u16][offset u16][data]`, an 8-byte header and
   then the image bytes from `offset`.
+- `orient` is `0x80 | k`, k = 0-3 the quarter turns of the mount orientation the vision board made the
+  picture at (the `orient_k` of the FRAME the picture comes from), or 0 when it is not known. Every
+  record of an image carries the same value. A receiver that does not use it ignores it, as any `rsv`
+  byte.
 - `frame` numbers the images of a stream 1-255, then wraps from 255 to 1 (never 0). `total` is the
   image's length, 1-6144 bytes. An image's records go in offset order, back to back.
 - `data` is as long as the MTU allows: `min(total - offset, MTU - 3 - 20 - 8)` (ATT, the counter and
@@ -641,8 +645,8 @@ moving or a drive, as one of two kinds fixed at its start:
 When any stream that was on stops, for whatever reason, the device recalibrates (as COMMAND 2: the
 camera may have moved) and clears the re-aim flag (STATUS bit 7): the driver has looked at the picture.
 
-Gates, checked on every COMMAND 10, every link tick (50 ms), every STATE and every change of the
-device's inputs; the first that fails is the VIEW_STATE `reason`, a refusal (`on` 0) or the stop of
+Gates, checked on every COMMAND 10, every link tick (50 ms, 10 ms while a stream is on), every STATE and every
+change of the device's inputs; the first that fails is the VIEW_STATE `reason`, a refusal (`on` 0) or the stop of
 a running stream, in this order:
 
 | reason | name | refused or stopped when |
@@ -659,6 +663,10 @@ a running stream, in this order:
 | 7 | memory | the image buffer or the encoder could not be set up |
 | 0 | ok | on; or stopped by COMMAND 10 `arg` 0 |
 
+- A running stream rides out `no_state` and `camera` for 5 s (a late STATE, a stall or reset of the vision
+  board): it stops with that reason only once the gate has failed for 5 s in a row, and a COMMAND 10 from its
+  connection meanwhile is answered `on` 1. Every other gate stops it at once, also during those 5 s. A start
+  or a query from a connection that is not streaming gets every gate at once.
 - Every COMMAND 10 is answered with VIEW_STATE. `arg` 1 on a stream already on for that connection
   answers `on` 1 again. A stop for a gate sends VIEW_STATE(0, reason). A setup stream stops with
   VIEW_STATE(0, 9) when the setup commits (before its SETUP_RESULT), is cancelled (after its
@@ -668,14 +676,24 @@ a running stream, in this order:
 - Pictures: a 192 x 144 grey JPEG (144 x 192 when the camera is mounted a quarter-turn round), each pixel the
   3 x 3 mean around its place in the VGA frame, encoded by the vision board's hardware JPEG encoder with its
   finer table, the coarser one if the file is over 6144 bytes, and skipped if it is still over; at most 6144 bytes. A new picture is taken only when fewer than 2 are unacknowledged (an image
-  takes its credit at its first record), none is waiting to be sent, and 70 ms have passed since the
-  last one; the vision board offers 12 a second, so that sets the rate (the 70 ms gate sits below its 83 ms on purpose:
+  takes its credit at its first record), none is waiting to be sent, and 28 ms have passed since the
+  last one. The XIAO asks the vision board for 30 pictures a second (12, then 4, when an older vision image
+  refuses the rate), so that sets the rate when the radio keeps up (the 28 ms gate sits below its 33 ms on purpose:
   a gate at or just above the picture period skips every other picture). An image counts as lost, and frees its credit, 1.5 s after its last
   record went out without COMMAND 11. COMMAND 11 for an image still being sent stops its remaining
   records. `frame` runs 1-255 per stream and wraps to 1.
 - Records go out only after every TX frame waiting for that connection, while NimBLE keeps at least
-  10 buffers free, at most 6 per link-task round. A refused notification is offered again, sealed with
-  the next VIEW counter.
+  10 buffers free in the pool notifications come from, at most 6 per link-task round and the next round at once.
+  A record held back for buffers is tried again within 10 ms. A refused notification is offered again, sealed
+  with the next VIEW counter.
+- While a stream is on, the dashcam asks its connection for a 7.5-15 ms interval (latency 0, supervision 6 s),
+  251-byte LL packets (data length extension) and the 2M PHY; the central decides. When the stream stops it asks
+  for 15-30 ms again.
+- Aiming frames: while the stream is on, a vision board with the aiming capability sends detector-only frames
+  (no head angles) and a centred square picture. Their AIM is scored against that square (side = the shorter
+  frame side, aspect 1), with the size ends scaled so a face at a given distance gets the size verdict it gets on
+  the full frame; their yaw and pitch count as straight ahead and the AIM's `yaw` and `pitch` are 0. They never
+  reach the engine.
 - AIM goes to the streaming connection at most every 200 ms with the newest result, at once when the
   face comes or goes, and only for a result newer than the last one sent; only the newest waits.
 - The aim score (`dms/aim.py`, `dms_aim.c`, `aim.*` settings, `docs/AIM_LIMITS.md`) is the lowest of
@@ -856,16 +874,29 @@ requested. Inside it the alert may change sound, tier or level.
 
 - Button (D1, or BOOT; `button_seq.c`): a double press (two or more presses, each released within 800 ms,
   at most 500 ms apart; acted on 500 ms after the last release) = open the pairing window (and undo a setup
-  in progress). Holding 10 s = forget every phone, disconnect every phone, then open the pairing window.
-  Holding 3 s and letting go before 10 s = turn off (event 33), refused while any authenticated phone's
-  STATE younger than 3 s has `speed_valid` with `speed_cms` 139 (5 km/h) or more, at the 3-s mark or at
-  the release (event 34). A single press, or a press released between 800 ms and 3 s, does nothing. A
-  press down at boot counts for nothing until it is released. Any press while off wakes the dashcam (a
-  full reboot of both boards).
+  in progress). A single press (one press released within 800 ms; acted on 500 ms after its release) while the
+  pairing window is open = the window's time ends now, as when it runs out: a phone in its setup hold keeps
+  the window until its setup commits or is undone, a phone that only holds the setup claim keeps it to its
+  fixed end, and the window does not reopen after an undo; the exit sound plays (a falling 3136-2794 Hz glide
+  of 160 ms, 60 ms rest, 2349 Hz for 60 ms). A single press with the window closed does nothing. Holding 10 s =
+  forget every phone, disconnect every phone, then open the pairing window. At the 3-s mark of a hold the
+  LED goes dark and the power-off sound plays (refused instead while any authenticated phone's STATE younger
+  than 3 s has `speed_valid` with `speed_cms` 139 (5 km/h) or more: the refused sound, event 34, the LED
+  unchanged, and its release does nothing); letting go before 10 s then turns off (event 33) with no second
+  sound, unless the car started moving meanwhile (refused at the release, event 34, the LED back to normal).
+  A press released between 800 ms and 3 s does nothing. A press down at boot counts for nothing until it is
+  released. Any press while off wakes the dashcam (a full reboot of both boards).
+- Pairing tick: while a pairing window opened by the button, `ble pair` / `ble unpair` or COMMAND 3 is open,
+  the dashcam plays two 20-ms pips (3520 then 3951 Hz, 30 ms apart) every 3 s, the first 3 s after the
+  opening. None for the window that opens at power-on with no phone paired, none while a setup hold lasts,
+  and a tick that falls while the buzzer plays anything (an alert included) is skipped. The tick and the exit
+  sound are heard also when muted and never go to a phone.
 - Console: `ble` (status JSON: phones paired, the window and its time left, the advertised service
   `adv`, the setup claim, the setup hold `hold` (`live`, `link`, `src`, `left_s`), each link's auth
   state, the aiming picture `view` (`on`, `link`, `unacked`, `left_s`, `used_s` and its counters: starts,
-  refusals, images, records, KB, lost, dropped, failed notifies; never a picture or a score), the
+  refusals, images, records, KB, lost, dropped, failed notifies, records held back for buffers `no_mbuf`, and
+  the link's last interval `itvl_x100` (ms x 100), PHY `phy` and LL data length `dl_tx` as the controller
+  reported them; never a picture or a score), the
   counters with `setup_busy`, `hold_commit`, `hold_undo`, `auth_ok`, `auth_fail`, `pair_ok`,
   `seal_fail`, `rx_replay`, `rekey_ok`, and `nimble_stack_free` (the NimBLE host task's stack
   high-water mark in bytes, -1 while it is not running)), `ble pair` (open the window, source

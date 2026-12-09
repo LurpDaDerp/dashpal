@@ -10,7 +10,7 @@ In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models
 | **Passive buzzer, D0 / GPIO1** | Audible alerts: one sound per kind of alert (or per tier), each with its own rhythm, pitch and contour, plus boot / detection-ready / button / power / Bluetooth (identify, paired, connected, camera view) sounds. A KY-012 active buzzer instead: `device.buzzer_type active`, the same rhythms at its one fixed tone |
 | **Status LED, D2 / GPIO3** | An LED and its series resistor (about 330 Ω-1 kΩ) to GND, dimmed by PWM (LEDC low-speed timer 2 / channel 2, 5 kHz, 10-bit): slow medium blink while starting, solid dim while monitoring, bright fast blink during an alert, a dim-bright fade while pairing is open, four bright blinks when a phone pairs or connects (PROD_SPEC section 7). The vision board's PB8 shares the net |
 | GPIO21 user LED, active low | Mirrors the status LED on / off |
-| **Button, D1 / GPIO2** (and the GPIO0 BOOT button, the same) | A push button to GND (internal pull-up): double press opens the Bluetooth pairing window; hold 3 s and let go turns off (refused while a phone reports the car moving); hold 10 s forgets every phone and opens the window; any press while off turns it on (deep-sleep ext1 wake). A single press does nothing. The vision board's PB11 shares the net and stays an input |
+| **Button, D1 / GPIO2** (and the GPIO0 BOOT button, the same) | A push button to GND (internal pull-up): double press opens the Bluetooth pairing window; a single press while the window is open closes it (the exit sound), otherwise it does nothing; hold 3 s darkens the LED and plays the power-off sound, and letting go then turns off (refused while a phone reports the car moving); hold 10 s forgets every phone and opens the window; any press while off turns it on (deep-sleep ext1 wake). The vision board's PB11 shares the net and stays an input |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
 | Chip temperature sensor | Thermal protection only, not behavior inference |
 
@@ -149,6 +149,8 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | a paired phone asks the board to show itself (the app's test; also when muted) | |
 | paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just paired: every new pairing is heard (also when muted) | |
 | camera view (Bluetooth) | 80 / 120 / 80 ms, once | a paired phone opened the camera view to re-aim it (also when muted) | |
+| pairing tick | 20 / 30 / 20 ms (3520 then 3951 Hz), every 3 s | the pairing window is open (button, console or the app's "Add another phone"; not the power-on window with no phone; skipped while anything else plays) | |
+| pairing exit | a falling 160 ms glide, 60 ms rest, 60 ms low tone | a single press closed the pairing window | |
 
 **One rhythm per tier** (`device.alert_sounds` 0: `python tools/dms_device.py set device.alert_sounds 0`, then `reboot`):
 
@@ -161,7 +163,7 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | boot | one short blip | monitoring started |
 | button | two clicks | BOOT press registered (tag / recalibrate) |
 | no face | as above: two beeps every 5 s | the no-face alert, as in the typed sounds |
-| identify, paired, camera view | as above | Bluetooth setup, every new pairing, a re-aim |
+| identify, paired, camera view, pairing tick and exit | as above | Bluetooth setup, every new pairing, a re-aim, the pairing window |
 
 ### Tones
 

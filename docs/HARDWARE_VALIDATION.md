@@ -190,18 +190,21 @@ above the default `watch_ok_score`); restore the defaults after.
 
 With A and B paired and A connected (the button on D1, or BOOT):
 
-1. Hold the button 10 s. Expected: two clicks at 3 s (the LED solid bright), then the forget sound at
+1. Hold the button 10 s. Expected: the power-off sound at 3 s (the LED dark), then the forget sound at
    10 s; the log shows `held 10 s -> every phone forgotten`, A disconnects; `ble`: `phones` 0,
    `window_open` 1. Letting go after it does not turn the dashcam off. A and B each show they need
    setting up again when they next connect, and keep retrying.
 2. Set A up again (Set up again in Settings › DashPal, or the Home card). The LED blinks four times
    with the paired sound.
-3. Double press: the pairing-open sound, the LED fades dim-bright, `ble` `window_open` 1.
+3. Double press: the pairing-open sound, the LED fades dim-bright, `ble` `window_open` 1; a short
+   two-pip tick every 3 s while it stays open. A single press: the exit sound, the fade and the ticks stop,
+   `ble` `window_open` 0.
 4. Never by accident: a single press, a 1.5-s press and a double press, each 5 times: `phones` never
    changes and the dashcam stays on.
 5. With A reporting a speed of 6 km/h or more, hold 3 s and let go: the refused sound, it stays on, and
    A's timeline gets event 34 (POWER_OFF_REFUSED). Stopped, the same gesture turns it off: the
-   power-off sound, the LED fades out; `stats` over USB no longer answers. A press turns it on: the
+   power-off sound and the LED dark at the 3-s mark, nothing more at the release; `stats` over USB no
+   longer answers. `sleep 20` over USB turns it off and it wakes by itself after 20 s, with no power-on sound. A press turns it on: the
    power-on sound after the release, the boot log shows `vision board out of reset` and the vision
    board's HELLO, and A reconnects with the connected sound and four blinks.
 
@@ -211,6 +214,7 @@ With A and B paired and A connected (the button on D1, or BOOT):
 | A and B show they need setting up again | | |
 | A sets up again | | |
 | a single press, a 1.5-s press, a double press never forget or turn off | | |
+| the tick every 3 s while the window is open; a single press ends it with the exit sound | | |
 | refused while moving (event 34 on the phone) | | |
 | off and on again, both boards rebooted | | |
 
