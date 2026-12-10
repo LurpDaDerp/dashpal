@@ -42,7 +42,7 @@ def reference_mode(cfg: dict | None = None) -> dict:
     VATS cleared after 1 s, microsleep at 1.0 s, no closure-timer suspension, closure alerts armed from the start and the open
     level never re-learned, any on-road frame counts as a return, no head-pose calibration fallback, the guard's 0.15 s time
     window, no learning gate, no closure gap bridge, every head-down frame suspends, no off-road hold through a closure, no unreadable-eye
-    downward fallback, and the samplers spaced by sample_dt_s since the last sample (no 0.2 s grid)."""
+    downward fallback, no head-drop cue, and the samplers spaced by sample_dt_s since the last sample (no 0.2 s grid)."""
     c = copy.deepcopy(cfg if cfg is not None else load())
     c["guard"].update(median_window_s=0.15, median_frames=0)
     c["calibration"].update(refine="centroid", still_gate=False)
@@ -55,7 +55,7 @@ def reference_mode(cfg: dict | None = None) -> dict:
     c["drowsy"].update(microsleep_s=1.0, close_on=0.45, close_off=0.45 * 0.8, perclos_z=0.45, suspend_look_down=False,
                        suspend_head_down=False, suspend_non_frontal=False, unresponsive_suspended=True, perclos_skip_suspended=False,
                        arm_level_s=None, relearn_gap_s=None, relearn_on_recalibration=False, gap_bridge_s=None,
-                       head_down_onset_only=False, look_down_unreadable=False, sample_grid=False)
+                       head_down_onset_only=False, look_down_unreadable=False, sample_grid=False, head_drop_deg=None, head_down_deg=None)
     return c
 
 

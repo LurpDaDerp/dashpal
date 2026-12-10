@@ -107,6 +107,7 @@ def capacities(raw=None, max_fps=MAX_FPS):
         VATS_IV=int(math.ceil(dec["vats_window_s"] * max_fps)) + 8,
         MOTION=int(math.ceil((r["lost_pre_s"] + 1.0) * max_fps)) + 8,
         HEAD_HIST=int(math.ceil(1.0 * max_fps)) + 4,
+        HEAD_DROP=int(math.ceil(d.get("head_drop_hist_s", 2.5) / d.get("head_drop_sample_s", 0.1))) + 4,
         YAWNS=int(math.floor(a["yawn_support_window_s"] / a["yawn_min_s"])) + 4,
         EVENTS=24,
         HIST_SLOTS=5,          # gaze calibrator long / short / fresh, head calibrator long, one scratch

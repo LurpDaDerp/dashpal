@@ -1,9 +1,91 @@
 /* Drowsiness from eye openness (dms/drowsy.py): closure episodes with microsleep / sleep / unresponsive timers and the
- * look-down, head-down and non-frontal suspension, blinks, blink rate, PERCLOS. The timers are armed only while the open
- * level's window holds ceil(arm_level_s / sample_dt_s) + 1 samples; a face after relearn_gap_s without one re-learns the level. */
+ * look-down, head-down, head-drop and non-frontal suspension, blinks, blink rate, PERCLOS. The timers are armed only while
+ * the open level's window holds ceil(arm_level_s / sample_dt_s) + 1 samples; a face after relearn_gap_s without one re-learns
+ * the level. */
 #include "dms_internal.h"
 
 static const dms_cfg_drowsy_t *DR(const dms_engine_t *e) { return &e->c.drowsy; }
+
+/* ---- the head-drop cue (dms HeadDrop) */
+static void hd_clear(drowsy_t *d)
+{
+    d->hd_head = d->hd_n = 0;
+    d->hd_t_due = -INFINITY;
+}
+
+static void hd_reset(drowsy_t *d)
+{
+    hd_clear(d);
+    d->hd_run = 0;
+    d->hd_ref = d->hd_t_run = d->hd_t_last = NAN;
+}
+
+void dr_reset_head(dms_engine_t *e) { hd_reset(&e->dr); }
+
+/* median of the samples taken in [t - hist_s, t - lag_s] (NaN with fewer than min_samples) */
+static double hd_reference(const dms_engine_t *e, double t)
+{
+    const drowsy_t *d = &e->dr;
+    const dms_cfg_drowsy_t *c = DR(e);
+    double v[DMS_CAP_HEAD_DROP];
+    int n = 0;
+    for (int k = 0; k < d->hd_n; k++) {
+        int q = (d->hd_head + k) % DMS_CAP_HEAD_DROP;
+        double ts = d->hd_t[q];
+        if (ts >= t - c->head_drop_hist_s - 1e-9 && ts <= t - c->head_drop_lag_s + 1e-9) {
+            double x = d->hd_v[q];
+            int i = n++;
+            while (i > 0 && v[i - 1] > x) {
+                v[i] = v[i - 1];
+                i--;
+            }
+            v[i] = x;
+        }
+    }
+    if (n < c->head_drop_min_samples) return NAN;
+    return (n % 2) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+}
+
+/* one frame: hp = raw head pitch (NaN none); eligible = no closure episode open, or a young one. Returns the run state. */
+static int hd_step(dms_engine_t *e, double t, double hp, int eligible)
+{
+    drowsy_t *d = &e->dr;
+    const dms_cfg_drowsy_t *c = DR(e);
+    if (!isfinite(c->head_drop_deg)) return 0;
+    while (d->hd_n && d->hd_t[d->hd_head] < t - c->head_drop_hist_s - 1e-9) {
+        d->hd_head = (d->hd_head + 1) % DMS_CAP_HEAD_DROP;
+        d->hd_n--;
+    }
+    if (d->hd_run && ((isfinite(d->hd_t_last) && t - d->hd_t_last > c->head_drop_hist_s + 1e-9) ||
+                      t - d->hd_t_run >= c->head_drop_max_s - 1e-9))
+        d->hd_run = 0;
+    if (isfinite(hp)) {
+        if (d->hd_run && hp >= d->hd_ref - c->head_drop_exit_deg) d->hd_run = 0;
+        if (!d->hd_run && eligible) {
+            double ref = hd_reference(e, t);
+            if (isfinite(ref) && ref - hp >= c->head_drop_deg - 1e-9) {
+                d->hd_run = 1;
+                d->hd_ref = ref;
+                d->hd_t_run = t;
+            }
+        }
+        if (t >= d->hd_t_due - 1e-9) {
+            if (d->hd_n >= DMS_CAP_HEAD_DROP) {
+                d->hd_head = (d->hd_head + 1) % DMS_CAP_HEAD_DROP;
+                d->hd_n--;
+                ring_overflow(e);
+            }
+            int q = (d->hd_head + d->hd_n) % DMS_CAP_HEAD_DROP;
+            d->hd_t[q] = t;
+            d->hd_v[q] = hp;
+            d->hd_n++;
+            double nxt = d->hd_t_due + c->head_drop_sample_s;
+            d->hd_t_due = nxt > t + 1e-9 ? nxt : t + c->head_drop_sample_s;
+        }
+        d->hd_t_last = t;
+    }
+    return d->hd_run;
+}
 
 void dr_reset(dms_engine_t *e)
 {
@@ -11,6 +93,7 @@ void dr_reset(dms_engine_t *e)
     memset(d, 0, sizeof *d);
     d->q_t_last = d->q_t_due = -INFINITY;
     d->onset = d->t_prev = d->prev_closed_t = d->t_first = d->last_t_ep = d->t_face = NAN;
+    hd_reset(d);
 }
 
 /* ---- running quantile of the open level */
@@ -66,6 +149,12 @@ static double q_value(const dms_engine_t *e)
     const drowsy_t *d = &e->dr;
     if (d->q_n < DR(e)->min_samples) return NAN;
     return g_quantile_sorted(d->q_sorted, d->q_n, DR(e)->q);
+}
+
+double dr_z_of(const dms_engine_t *e, double r)
+{
+    double lev = q_value(e);
+    return (isfinite(r) && isfinite(lev) && lev > 0) ? 1.0 - r / lev : NAN;
 }
 
 /* closure alerts armed: the open level's window holds enough samples (always, when arming is off) */
@@ -129,6 +218,8 @@ static void end_episode(dms_engine_t *e, double t_end, dr_out_t *o, int kind)
         }
     }
     dr_event(o, kind, t_end, d->onset, dur);
+    /* a closure that was no look-down: the head pitch taken during it (a nod) is no reference for the next one */
+    if (isfinite(c->head_drop_deg) && !d->ep_lookdown && dur > c->head_drop_young_s + 1e-9) hd_clear(d);
     d->closed = 0;
     d->onset = NAN;
     d->flags = 0;
@@ -211,9 +302,11 @@ void dr_relearn(dms_engine_t *e, dr_out_t *o)
     if (d->closed && isfinite(d->prev_closed_t)) end_episode(e, d->prev_closed_t, o, DR_CLOSURE_RESET);
     d->q_head = d->q_n = 0;
     d->q_t_last = d->q_t_due = -INFINITY;
+    hd_reset(d);
 }
 
-void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, int non_frontal, int face, dr_out_t *o)
+void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, int non_frontal, int face, double head_pitch,
+             dr_out_t *o)
 {
     drowsy_t *d = &e->dr;
     const dms_cfg_drowsy_t *c = DR(e);
@@ -232,6 +325,15 @@ void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, 
         d->bl_n--;
     }
     if (!isfinite(d->t_first)) d->t_first = t;
+    /* the head-drop cue: a run may start with no episode open or inside a young one (a later drop is a nod); a run that
+     * starts while the episode is young makes it a look-down closure, suspended from its onset */
+    int young = d->closed && t - d->onset <= c->head_drop_young_s + 1e-9;
+    int hd_run = hd_step(e, t, head_pitch, !d->closed || young);
+    if (hd_run && young && !d->ep_lookdown && c->suspend_look_down) {
+        d->ep_lookdown = 1;
+        double s = d->last_t_ep - d->onset;
+        if (s > d->susp_s) d->susp_s = s;
+    }
     /* dms DrowsyMonitor: the head-down suspension only for an episode that began with the head down (head_down_onset_only);
      * a gap without eye data inside an episode is bridged up to bridge_s when the eyes are still closed after it */
     int hd_ok = !c->head_down_onset_only || !d->closed || d->ep_headdown;
@@ -261,7 +363,7 @@ void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, 
             d->onset = 0.5 * (tp + t);
             d->susp_s = 0.0;
             d->last_t_ep = d->onset;
-            d->ep_lookdown = (uint8_t)(c->suspend_look_down && look_down);
+            d->ep_lookdown = (uint8_t)(c->suspend_look_down && (look_down || hd_run));
             d->ep_headdown = (uint8_t)(head_down ? 1 : 0);
         } else if (d->closed && z < c->close_off) {
             end_episode(e, 0.5 * (d->prev_closed_t + t), o, DR_CLOSURE_END);

@@ -56,6 +56,9 @@ static int check_config(const dms_config_t *c)
     if (floor(r->window_s / (r->sample_dt_s - 1e-6)) + 2 > DMS_CAP_RT_BUF) return DMS_ERR_CAPACITY;
     if (floor(k->refine_keep_s / (k->sample_dt_s - 1e-6)) + 2 > DMS_CAP_CAL_SAMPLES) return DMS_ERR_CAPACITY;
     if (floor(c->drowsy.window_s / (c->drowsy.sample_dt_s - 1e-9)) + 2 > DMS_CAP_DROWSY_LEVEL) return DMS_ERR_CAPACITY;
+    if (isfinite(c->drowsy.head_drop_deg) &&
+        (!(c->drowsy.head_drop_sample_s > 0.0) || ceil(c->drowsy.head_drop_hist_s / c->drowsy.head_drop_sample_s) + 2 > DMS_CAP_HEAD_DROP))
+        return DMS_ERR_CAPACITY;
     for (int w = 0; w < DMS_CAP_PERCLOS_WINDOWS; w++)
         if (ceil(c->drowsy.perclos_windows_s[w] * DMS_MAX_FPS) + 2 > DMS_CAP_PERCLOS) return DMS_ERR_CAPACITY;
     if (ceil(c->decision.vats_window_s * DMS_MAX_FPS) + 4 > DMS_CAP_VATS_IV) return DMS_ERR_CAPACITY;
@@ -82,6 +85,7 @@ void dms_engine_reset(dms_engine_t *e)
     e->limited = e->has_onroad_since = e->has_last_out = e->last_in_view = 0;
     e->good_run = 0.0;
     e->last_gaze_t = e->last_gaze_p = NAN;
+    e->last_gaze_open_t = e->last_gaze_open_p = NAN;
     e->down_run = e->off_prev = e->has_t_run_prev = 0;
     e->t_run_prev = 0.0;
     e->learn_open = e->has_t_learn = e->has_orient_k = e->orient_k = e->has_last_gaze_off = e->ds_closed_prev = e->has_closure_hold = 0;
@@ -135,9 +139,11 @@ static void frame_changed(dms_engine_t *e, double t)
     dec_reset(e);
     aim_reset(e);
     e->last_gaze_t = e->last_gaze_p = NAN;
+    e->last_gaze_open_t = e->last_gaze_open_p = NAN;
     e->has_last_gaze_off = 0;
     e->has_closure_hold = 0;
     e->down_run = 0;
+    dr_reset_head(e);
     dms_event_t ev;
     ev_make(&ev, DMS_EV_CALIBRATION_RESET, t, t, 0.0, DMS_DETAIL_NONE, 0);
     pend(e, &ev);
@@ -220,6 +226,18 @@ static double head_yaw_cam(const dms_frame_t *f)
     if (!head_mat(f, R)) return NAN;
     double fx = -R[2], fz = -R[8];
     return atan2(-fx, -fz) * DMS_RAD2DEG;
+}
+
+/* head pitch against the camera's optical axis from head_R (dms Frame.head_pitch_cam): asin(-f_y) of the head-forward vector
+ * f = -R[:, 2] (+ = up), the raw pitch the drowsiness head-drop cue compares with its own recent values */
+static double head_pitch_cam(const dms_frame_t *f)
+{
+    double R[9];
+    if (!head_mat(f, R)) return NAN;
+    double s = R[5];
+    if (s > 1.0) s = 1.0;
+    if (s < -1.0) s = -1.0;
+    return asin(s) * DMS_RAD2DEG;
 }
 
 static int lid_pair(const dms_frame_t *f, double *lv)
@@ -455,29 +473,40 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     }
     runtime_t *rt = &e->rt;
     /* 2. drowsiness with the suspension cues */
-    if (o.gaze_ok && isfinite(o.dev_pitch)) {
-        e->last_gaze_t = t;
-        e->last_gaze_p = o.dev_pitch;
-    }
-    double b[4];
-    dec_gaze_bounds(e, b);
-    const double b_down = isnan(c->drowsy.look_down_deg) ? b[3] : c->drowsy.look_down_deg;   /* the look-down cue's own limit (NaN = the gaze down boundary) */
-    int look_down = isfinite(e->last_gaze_t) && t - e->last_gaze_t <= c->drowsy.look_down_max_age_s + 1e-9 && e->last_gaze_p < -b_down;
-    /* unreadable-eye downward fallback: a readable gaze or a frame without a face ends the run; a closure that begins inside
-     * the run is a look-down closure */
-    if (o.gaze_ok || o.level != DMS_LEVEL_HEAD) e->down_run = 0;
-    int look_cue = look_down || e->down_run;
-    int head_down = isfinite(o.head_pitch) && o.head_pitch < -c->decision.head_deg[3];
-    double yaw_cam = face ? head_yaw_cam(f) : NAN;
-    int non_frontal = face && isfinite(yaw_cam) && fabs(yaw_cam) > c->drowsy.non_frontal_yaw_deg;
     double rd = NAN;
     int has_rd = 0;
     if (face && (f->flags & DMS_F_R_DROWSY) && isfinite(f->r_drowsy) && f->r_drowsy > 0.0f) {
         rd = f->r_drowsy;
         has_rd = 1;
     }
+    if (o.gaze_ok && isfinite(o.dev_pitch)) {
+        e->last_gaze_t = t;
+        e->last_gaze_p = o.dev_pitch;
+        /* drowsy.look_down_open_z: the closure cue takes its gaze only from frames whose eyes were open (a gaze read through
+         * closing lids reads low) */
+        const double oz = c->drowsy.look_down_open_z;
+        double zp = isnan(oz) ? NAN : dr_z_of(e, rd);
+        if (isnan(oz) || !(isfinite(zp) && zp >= oz)) {
+            e->last_gaze_open_t = t;
+            e->last_gaze_open_p = o.dev_pitch;
+        }
+    }
+    double b[4];
+    dec_gaze_bounds(e, b);
+    const double b_down = isnan(c->drowsy.look_down_deg) ? b[3] : c->drowsy.look_down_deg;   /* the look-down cue's own limit (NaN = the gaze down boundary) */
+    const double age = c->drowsy.look_down_max_age_s + 1e-9;
+    int look_down = isfinite(e->last_gaze_t) && t - e->last_gaze_t <= age && e->last_gaze_p < -b_down;
+    int look_down_open = isfinite(e->last_gaze_open_t) && t - e->last_gaze_open_t <= age && e->last_gaze_open_p < -b_down;
+    /* unreadable-eye downward fallback: a readable gaze or a frame without a face ends the run; a closure that begins inside
+     * the run is a look-down closure */
+    if (o.gaze_ok || o.level != DMS_LEVEL_HEAD) e->down_run = 0;
+    int look_cue = look_down_open || e->down_run;
+    const double b_head = isnan(c->drowsy.head_down_deg) ? c->decision.head_deg[3] : c->drowsy.head_down_deg;   /* the head-down cue's own limit (NaN = the head down boundary) */
+    int head_down = isfinite(o.head_pitch) && o.head_pitch < -b_head;
+    double yaw_cam = face ? head_yaw_cam(f) : NAN;
+    int non_frontal = face && isfinite(yaw_cam) && fabs(yaw_cam) > c->drowsy.non_frontal_yaw_deg;
     dr_out_t ds;
-    dr_step(e, t, rd, look_cue, head_down, non_frontal, face, &ds);
+    dr_step(e, t, rd, look_cue, head_down, non_frontal, face, face ? head_pitch_cam(f) : NAN, &ds);
     /* the run starts on a face frame with no readable eye and no closure episode open (blinks and closures belong to the
      * closure path), within look_down_max_age_s of a readable gaze below the down boundary */
     if (c->drowsy.look_down_unreadable && !e->down_run && o.level == DMS_LEVEL_HEAD && !ds.closed && look_down) e->down_run = 1;

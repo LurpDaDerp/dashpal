@@ -31,6 +31,9 @@ DashPal rules at the engine level (each behind a config switch; reference_mode s
   drowsy.look_down_max_age_s of a readable gaze the decision layer judged off-road keeps that gaze's deviation until the
   eyes reopen (a blink inside an eyes-only glance does not end the glance). A closure after a downward look keeps the
   look-down rule (zone 'down').
+- look-down or closure (dms/drowsy.py): the look-down closure cue takes its gaze only from frames read with open eyes
+  (drowsy.look_down_open_z), and the raw head pitch from head_R (Frame.head_pitch_cam) feeds the calibration-free head-drop
+  cue (drowsy.head_drop_*); a mount quarter-turn forgets it.
 - unreadable eyes after a downward look (drowsy.look_down_unreadable): a face frame with no readable eye and no closure
   episode open, within drowsy.look_down_max_age_s of a readable gaze below the down boundary, starts a run that counts as
   off-road 'down' until a readable gaze returns or the face is lost (lids over the iris on a look at the lap, EAR still
@@ -130,6 +133,7 @@ class Engine:
         self.t_prev = None
         self.t_frame = None              # last FRAME (face or not)
         self.last_gaze = (math.nan, math.nan)   # (t, dev_pitch) of the last readable gaze
+        self.last_gaze_open = (math.nan, math.nan)   # the same, from a frame with open eyes (drowsy.look_down_open_z)
         self.pending_events = []
         self.limited = False
         self.good_run = 0.0
@@ -172,9 +176,11 @@ class Engine:
         self.dec.reset()
         self.aim.reset()
         self.last_gaze = (math.nan, math.nan)
+        self.last_gaze_open = (math.nan, math.nan)
         self.last_gaze_off = None
         self.closure_hold = None
         self.down_run = False
+        self.drowsy.reset_head()
         self.pending_events.append(Event("CALIBRATION_RESET", t, t))
 
     def _learn_gate(self, t, v):
@@ -326,23 +332,34 @@ class Engine:
                              frame.ray_vec(), learn=learn)
         face = bool(detected)
         # 2. drowsiness with the suspension cues (before the decision layer: a look-down closure is an off-road glance)
+        dc = c["drowsy"]
+        rd = frame.r_drowsy_val() if face else None
         if o.gaze_ok and math.isfinite(o.dev_pitch):
             self.last_gaze = (t, o.dev_pitch)
-        dc = c["drowsy"]
+            # drowsy.look_down_open_z: the closure cue takes its gaze only from frames whose eyes were open (relative closure
+            # against the open level so far under the limit); a gaze read through closing lids reads low
+            oz = dc.get("look_down_open_z")
+            zp = self.drowsy.z_of(rd) if oz is not None else math.nan
+            if oz is None or not (math.isfinite(zp) and zp >= oz):
+                self.last_gaze_open = (t, o.dev_pitch)
         ld = dc.get("look_down_deg")
         b_down = self.dec.gaze_bounds()[3] if ld is None or not math.isfinite(ld) else ld   # the look-down cue's own limit (null = the gaze down boundary)
-        look_down = (math.isfinite(self.last_gaze[0]) and t - self.last_gaze[0] <= dc["look_down_max_age_s"] + 1e-9
-                     and self.last_gaze[1] < -b_down)
+        age = dc["look_down_max_age_s"] + 1e-9
+        look_down = math.isfinite(self.last_gaze[0]) and t - self.last_gaze[0] <= age and self.last_gaze[1] < -b_down
+        look_down_open = (math.isfinite(self.last_gaze_open[0]) and t - self.last_gaze_open[0] <= age
+                          and self.last_gaze_open[1] < -b_down)
         # unreadable-eye downward fallback: a readable gaze or a frame without a face ends the run; a closure that begins
         # inside the run is a look-down closure (the driver is still taken to be looking down)
         if o.gaze_ok or o.level != "head":
             self.down_run = False
-        look_cue = look_down or self.down_run
-        head_down = math.isfinite(o.head_pitch) and o.head_pitch < -c["decision"]["head_deg"][3]
+        look_cue = look_down_open or self.down_run
+        hdd = dc.get("head_down_deg")
+        b_head = c["decision"]["head_deg"][3] if hdd is None or not math.isfinite(hdd) else hdd   # the head-down cue's own limit (null = the head down boundary)
+        head_down = math.isfinite(o.head_pitch) and o.head_pitch < -b_head
         yaw_cam = frame.head_yaw_cam() if face else math.nan
         non_frontal = face and math.isfinite(yaw_cam) and abs(yaw_cam) > dc["non_frontal_yaw_deg"]
-        rd = frame.r_drowsy_val() if face else None
-        ds = self.drowsy.step(t, rd, look_down_at_onset=look_cue, head_down=head_down, non_frontal=non_frontal, face=face)
+        hp_raw = frame.head_pitch_cam() if face else math.nan
+        ds = self.drowsy.step(t, rd, look_down_at_onset=look_cue, head_down=head_down, non_frontal=non_frontal, face=face, head_pitch=hp_raw)
         # the run starts on a face frame with no readable eye and no closure episode open (blinks and closures are episodes:
         # they belong to the closure path), within look_down_max_age_s of a readable gaze below the down boundary
         if (dc.get("look_down_unreadable", False) and not self.down_run and o.level == "head" and not ds.closed and look_down):

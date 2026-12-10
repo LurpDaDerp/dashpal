@@ -19,6 +19,7 @@
 #define DMS_CAP_VATS_IV 908
 #define DMS_CAP_MOTION 68
 #define DMS_CAP_HEAD_HIST 34
+#define DMS_CAP_HEAD_DROP 29
 #define DMS_CAP_YAWNS 304
 #define DMS_CAP_EVENTS 24
 #define DMS_CAP_HIST_SLOTS 5
@@ -196,11 +197,21 @@ typedef struct {
     uint8_t perclos_skip_suspended;
     double look_down_max_age_s;
     double look_down_deg;
+    double look_down_open_z;
     uint8_t look_down_unreadable;
     uint8_t sample_grid;
     double arm_level_s;
     double relearn_gap_s;
     uint8_t relearn_on_recalibration;
+    double head_down_deg;
+    double head_drop_deg;
+    double head_drop_hist_s;
+    double head_drop_lag_s;
+    double head_drop_sample_s;
+    int32_t head_drop_min_samples;
+    double head_drop_young_s;
+    double head_drop_exit_deg;
+    double head_drop_max_s;
 } dms_cfg_drowsy_t;
 
 typedef struct {

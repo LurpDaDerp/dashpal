@@ -119,6 +119,15 @@ class Frame:
         f = R @ np.array([0.0, 0.0, -1.0])
         return math.degrees(math.atan2(-f[0], -f[2]))
 
+    def head_pitch_cam(self):
+        """Head pitch against the camera's optical axis (deg, + = up), from head_R: asin(-f_y) of the head-forward vector
+        f = -R[:, 2], i.e. asin(R[1][2]) (the pitch of mpg_euler without the line-of-sight turn). The drowsiness head-drop cue
+        compares it with its own recent values, so it needs no calibration. NaN when head_R is unknown."""
+        R = self.head_mat()
+        if R is None:
+            return math.nan
+        return math.degrees(math.asin(max(-1.0, min(1.0, float(R[1, 2])))))
+
     def eye_ok(self):
         return np.array([bool(self.flags & F_EYE_OK_R), bool(self.flags & F_EYE_OK_L)])
 

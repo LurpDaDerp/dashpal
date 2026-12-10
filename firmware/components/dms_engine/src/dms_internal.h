@@ -224,6 +224,12 @@ typedef struct {
     uint8_t ep_lookdown;
     uint8_t ep_headdown;       /* the head was down past the down boundary at the episode's onset */
     double t_face;             /* last frame with a face (the re-learning gap) */
+    /* the calibration-free head-drop cue (dms HeadDrop): raw head pitch samples on the head_drop_sample_s grid over the
+     * last head_drop_hist_s, and the run with its reference */
+    int hd_head, hd_n;
+    double hd_t[DMS_CAP_HEAD_DROP], hd_v[DMS_CAP_HEAD_DROP];
+    double hd_t_due, hd_ref, hd_t_run, hd_t_last;
+    uint8_t hd_run;
 } drowsy_t;
 
 typedef struct {
@@ -302,6 +308,7 @@ struct dms_engine {
         last_in_view;
     double t_prev, t_frame, t_last_in, t_start, t_paused, gaze_hold_t, gaze_hold[3], good_run, onroad_since;
     double last_gaze_t, last_gaze_p;
+    double last_gaze_open_t, last_gaze_open_p;   /* the same from a frame with open eyes (drowsy.look_down_open_z) */
     uint8_t down_run, off_prev, has_t_run_prev; /* unreadable-eye downward run; previous frame off-road (half-way return) */
     double t_run_prev;
     /* learning gate (runtime.learn_gate_*), mount quarter-turn, off-road hold through a closure (dms Engine) */
@@ -340,7 +347,10 @@ void dec_gaze_bounds(const dms_engine_t *e, double *b);
 void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o);
 
 void dr_reset(dms_engine_t *e);
-void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, int non_frontal, int face, dr_out_t *o);
+void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, int non_frontal, int face, double head_pitch,
+             dr_out_t *o);
+void dr_reset_head(dms_engine_t *e);
+double dr_z_of(const dms_engine_t *e, double r);   /* relative closure of r against the open level so far (NaN unknown) */             /* forget the head-drop cue (the mount quarter-turn changed the camera frame) */
 void dr_relearn(dms_engine_t *e, dr_out_t *o);   /* forget the open level (o may be NULL: its events are dropped) */
 
 void al_reset(dms_engine_t *e);

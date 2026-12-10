@@ -8,7 +8,11 @@ between frames. A gap without eye data longer than gap_reset_s ends the episode 
 time with z >= perclos_z per window, each frame weighted until the next (capped max_frame_dt_s).
 
 DashPal adaptation (config 'drowsy'): the MICROSLEEP and SLEEP timers are suspended
-- for the whole episode when the last readable gaze before the episode was below the down boundary (look_down_at_onset);
+- for the whole episode when the last readable gaze before the episode was below the down boundary (look_down_at_onset; the
+  engine takes that gaze only from frames read with open eyes, 'look_down_open_z');
+- for the whole episode when it is a head-drop closure (HeadDrop, 'head_drop_*'; no calibration needed): it begins inside a
+  head-drop run, or a run starts while it is at most head_drop_young_s old (the head dropped with the lids). A head that drops
+  later is a nod and changes nothing; a closure longer than head_drop_young_s that was no look-down clears the head samples;
 - on every frame where the head is pitched down past the head down boundary (head_down), when the head was already down
   at the episode's onset (a look at the lap; 'head_down_onset_only'). A head that drops during a closure that began with
   the head up is a nod, the classic sign of falling asleep, and does not suspend anything. head_down_onset_only false =
@@ -109,6 +113,74 @@ class RunningQuantile:
         return float(np.quantile(np.fromiter(self.v, float), self.q))
 
 
+class HeadDrop:
+    """The calibration-free head-drop cue (config 'drowsy.head_drop_*'; head_drop_deg null = off).
+
+    Input: the raw head pitch of each face frame (degrees, camera frame, + = up; NaN without a head rotation). Samples are
+    kept on a sample_s grid (as the open level's sampler) for hist_s. The reference at time t is the median of the samples
+    taken in [t - hist_s, t - lag_s] (at least min_samples of them, else none). A run starts on a frame whose head pitch is
+    drop_deg or more below the reference, when the caller says the frame is eligible (no closure episode open, or one at most
+    young_s old); the run keeps that reference and ends when the head is back within exit_deg of it, after max_s, or when no
+    head pitch has come for hist_s. clear() forgets the samples (not a run in progress); reset() forgets everything."""
+
+    def __init__(self, c):
+        x = c.get("head_drop_deg")
+        self.on = x is not None and math.isfinite(x)
+        self.drop = x if self.on else math.nan
+        self.hist_s, self.lag_s = c.get("head_drop_hist_s", 2.5), c.get("head_drop_lag_s", 0.5)
+        self.dt = c.get("head_drop_sample_s", 0.1)
+        self.min_n = int(c.get("head_drop_min_samples", 5))
+        ex, mx = c.get("head_drop_exit_deg"), c.get("head_drop_max_s")
+        self.exit = ex if ex is not None else math.nan              # null: the run never ends on the head's return
+        self.max_s = mx if mx is not None and math.isfinite(mx) else math.inf   # null: no time limit
+        self.t, self.v = deque(), deque()
+        self.reset()
+
+    def clear(self):
+        self.t.clear()
+        self.v.clear()
+        self.t_due = -math.inf
+
+    def reset(self):
+        self.clear()
+        self.run = False
+        self.ref = math.nan
+        self.t_run = math.nan
+        self.t_last = math.nan
+
+    def reference(self, t):
+        v = [x for ts, x in zip(self.t, self.v) if t - self.hist_s - 1e-9 <= ts <= t - self.lag_s + 1e-9]
+        if len(v) < self.min_n:
+            return math.nan
+        v.sort()
+        n = len(v)
+        return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
+
+    def step(self, t, hp, eligible):
+        """One frame. Returns True when a run is in progress after this frame."""
+        if not self.on:
+            return False
+        while self.t and self.t[0] < t - self.hist_s - 1e-9:
+            self.t.popleft()
+            self.v.popleft()
+        if self.run and ((math.isfinite(self.t_last) and t - self.t_last > self.hist_s + 1e-9) or t - self.t_run >= self.max_s - 1e-9):
+            self.run = False
+        if math.isfinite(hp):
+            if self.run and hp >= self.ref - self.exit:
+                self.run = False
+            if not self.run and eligible:
+                ref = self.reference(t)
+                if math.isfinite(ref) and ref - hp >= self.drop - 1e-9:
+                    self.run, self.ref, self.t_run = True, ref, t
+            if t >= self.t_due - 1e-9:
+                self.t.append(t)
+                self.v.append(hp)
+                nxt = self.t_due + self.dt
+                self.t_due = nxt if nxt > t + 1e-9 else t + self.dt
+            self.t_last = t
+        return self.run
+
+
 TIMERS = ("microsleep", "sleep", "unresponsive")
 
 
@@ -134,9 +206,18 @@ class DrowsyMonitor:
         self.t_face = math.nan        # last frame with a face (the re-learning gap)
         br = c.get("gap_bridge_s")
         self.bridge_s = max(c["gap_reset_s"], br) if br is not None and math.isfinite(br) else c["gap_reset_s"]
+        self.hd = HeadDrop(c)              # the calibration-free head-drop cue (head_drop_deg null = off)
+        self.young_s = c.get("head_drop_young_s", 0.0)
         arm = c.get("arm_level_s")
         # samples spanning arm_level_s: ceil(arm_level_s / sample_dt_s) intervals, one more sample than intervals
         self.arm_n = None if arm is None or not math.isfinite(arm) else int(math.ceil(arm / c["sample_dt_s"] - 1e-9)) + 1
+
+    def z_of(self, r):
+        """Relative closure of openness r against the open level so far (before this frame's sample); NaN if either is
+        unknown."""
+        r = float(r) if r is not None else math.nan
+        lev = self.level.value()
+        return 1.0 - r / lev if (math.isfinite(r) and math.isfinite(lev) and lev > 0) else math.nan
 
     def armed(self):
         """Closure alerts armed: the open level's window holds enough samples (always, when arming is off)."""
@@ -148,7 +229,12 @@ class DrowsyMonitor:
         if self.closed and math.isfinite(self.prev_closed_t):
             self._end_episode(self.prev_closed_t, ev, "closure_reset")
         self.level.clear()
+        self.hd.reset()
         return ev
+
+    def reset_head(self):
+        """Forget the head-drop cue's samples and run (the mount quarter-turn changed the camera frame)."""
+        self.hd.reset()
 
     def _counted(self, t):
         return (t - self.onset) - self.susp_s
@@ -169,6 +255,9 @@ class DrowsyMonitor:
                     self.flags.add(k)
                     ev.append(DEvent(k, t_end, self.onset, d))
         ev.append(DEvent(kind, t_end, self.onset, dur))
+        if self.hd.on and not self.ep_lookdown and dur > self.young_s + 1e-9:
+            # a closure that was no look-down: the head pitch taken during it (a nod) is no reference for the next one
+            self.hd.clear()
         self.closed = False
         self.onset = math.nan
         self.flags = set()
@@ -197,10 +286,11 @@ class DrowsyMonitor:
     def _perclos(self, t):
         return {w: (W[2] / W[1] if W[1] >= self.cfg["min_usable_frac"] * w else math.nan) for w, W in self.win.items()}
 
-    def step(self, t, r, look_down_at_onset=False, head_down=False, non_frontal=False, face=True) -> DState:
+    def step(self, t, r, look_down_at_onset=False, head_down=False, non_frontal=False, face=True, head_pitch=math.nan) -> DState:
         """One frame. r: raw openness (None / NaN = no eye data). look_down_at_onset: the last readable gaze before now was below
         the down boundary (used when an episode starts on this frame). head_down / non_frontal: suspension cues of this frame.
-        face: this frame has a face (a face after relearn_gap_s without one re-learns the open level)."""
+        face: this frame has a face (a face after relearn_gap_s without one re-learns the open level). head_pitch: the raw head
+        pitch of this frame (deg, camera frame, + = up; NaN = none), for the head-drop cue."""
         c = self.cfg
         ev = []
         r = float(r) if r is not None else math.nan
@@ -215,6 +305,13 @@ class DrowsyMonitor:
         if not math.isfinite(self.t_first):
             self.t_first = t
         st = DState()
+        # the head-drop cue: a run may start with no episode open or inside a young one (a later drop is a nod)
+        young = self.closed and t - self.onset <= self.young_s + 1e-9
+        hd_run = self.hd.step(t, float(head_pitch) if head_pitch is not None else math.nan, (not self.closed) or young)
+        if hd_run and young and not self.ep_lookdown and c["suspend_look_down"]:
+            # the head dropped with the lids: the young episode becomes a look-down closure, suspended from its onset
+            self.ep_lookdown = True
+            self.susp_s = max(self.susp_s, self.last_t_ep - self.onset)
         hd_ok = not c.get("head_down_onset_only", False) or not self.closed or self.ep_headdown
         susp_now = (c["suspend_head_down"] and head_down and hd_ok) or (c["suspend_non_frontal"] and non_frontal)
         if not usable:
@@ -242,7 +339,7 @@ class DrowsyMonitor:
                 self.closed, self.onset = True, 0.5 * (tp + t)
                 self.susp_s = 0.0
                 self.last_t_ep = self.onset
-                self.ep_lookdown = bool(c["suspend_look_down"] and look_down_at_onset)
+                self.ep_lookdown = bool(c["suspend_look_down"] and (look_down_at_onset or hd_run))
                 self.ep_headdown = bool(head_down)
             elif self.closed and z < off:
                 self._end_episode(0.5 * (self.prev_closed_t + t), ev)
