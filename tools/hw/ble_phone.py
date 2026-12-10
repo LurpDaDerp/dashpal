@@ -84,9 +84,11 @@ class Link:
         self.rec.setdefault("log", []).append(f"{self.now():.3f} {msg}")
 
     async def connect(self) -> None:
-        dev = await BleakScanner.find_device_by_name(NAME, timeout=20.0)
+        addr = ":".join(f"{b:02X}" for b in MAC)   # the name rides in the scan response, which a weak signal often loses
+        dev = await BleakScanner.find_device_by_filter(
+            lambda d, adv: d.address.upper() == addr or (adv.local_name or d.name) == NAME, timeout=40.0)
         if dev is None:
-            raise SystemExit(f"{NAME} not found in 20 s")
+            raise SystemExit(f"{NAME} not found in 40 s")
         t = self.now()
         self.client = BleakClient(dev, disconnected_callback=self._on_disc)
         await self.client.connect(timeout=20.0)
@@ -203,6 +205,8 @@ class Link:
                                     boot_id=self.boot_id, ack_seq=0), quiet=True)
             await asyncio.sleep(0.9)
 
+    compact = False        # ask for compact pictures (COMMAND 10 arg 3)
+    save_jpeg = ""         # write the stream's last picture here (bench checks of the picture itself)
     state_flags = 0        # STATE flags of the keepalive: 1 can play, 2 buzzer too, 4 drive active, 8 speed valid
     state_speed_cms = 0
 
@@ -236,7 +240,8 @@ class Link:
         self.img_n.clear()
         acks0 = len(self.asm.acks)
         mark = len(self.frames)
-        await self.send(enc("COMMAND", op=10, arg=1))
+        self.asm.compact = bool(self.compact)
+        await self.send(enc("COMMAND", op=10, arg=3 if self.compact else 1))
         vs = await self.wait("VIEW_STATE", 3.0, since=mark)
         out: dict = {"view_state": vs}
         if not vs or not vs.get("on"):
@@ -253,11 +258,30 @@ class Link:
                        gap_ms_p95=round(1000 * gaps[int(0.95 * (len(gaps) - 1))], 1),
                        gap_ms_max=round(1000 * gaps[-1], 1), bytes_mean=round(statistics.mean(self.img_n)),
                        bytes_max=max(self.img_n))
+        out["kinds"] = {k: self.asm.kinds.count(k) for k in sorted(set(self.asm.kinds))}
+        out["no_header"] = self.asm.no_header
+        out["jpeg_ok"] = sum(1 for _f, j in self.asm.images if j[:2] == b"\xff\xd8" and j[-2:] == b"\xff\xd9")
+        out["dims"] = sorted({dp_jpeg_dims(j) for _f, j in self.asm.images})
+        if self.save_jpeg and self.asm.images:
+            Path(self.save_jpeg).write_bytes(self.asm.images[-1][1])
         out["acks_sent"] = len(self.asm.acks) - acks0
         out["given_up"] = out["acks_sent"] - len(t)
         out["view_bad"] = self.view_bad
         out["aim_frames"] = sum(1 for _t, n, _f in self.frames if n == "AIM")
         return out
+
+
+def dp_jpeg_dims(j: bytes):
+    """(width, height) from the JPEG's SOF0 segment, or None"""
+    i = 2
+    while i + 4 <= len(j) and j[i] == 0xFF:
+        m, n = j[i + 1], (j[i + 2] << 8) | j[i + 3]
+        if m == 0xC0 and i + 9 <= len(j):
+            return ((j[i + 7] << 8) | j[i + 8], (j[i + 5] << 8) | j[i + 6])
+        if m == 0xDA:
+            break
+        i += 2 + n
+    return None
 
 
 def save_key(path: Path, ph: dp.Phone) -> None:
@@ -276,6 +300,7 @@ async def run(a) -> dict:
     rec: dict = {"test": a.cmd, "start": time.strftime("%Y-%m-%d %H:%M:%S")}
     ph = dp.Phone(os.urandom) if a.cmd == "pair" else load_key(a.key)
     L = Link(ph, rec)
+    L.compact, L.save_jpeg = a.compact, a.save_jpeg
     await L.connect()
     try:
         if a.cmd == "pair":
@@ -349,6 +374,8 @@ def main() -> None:
     ap.add_argument("--key", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--stream-s", type=float, default=60.0)
+    ap.add_argument("--compact", action="store_true", help="ask for compact pictures (COMMAND 10 arg 3)")
+    ap.add_argument("--save-jpeg", default="", help="write the stream's last picture to this file")
     ap.add_argument("--phases", default="", help='reconnect only: "flags:seconds,..." STATE flags per stretch (-1 = no STATE)')
     a = ap.parse_args()
     rec = asyncio.run(run(a))
