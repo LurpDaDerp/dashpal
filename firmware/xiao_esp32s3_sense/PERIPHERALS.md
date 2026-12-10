@@ -1,6 +1,6 @@
 # Hardware — XIAO ESP32-S3 + passive buzzer (DashPal 4.0)
 
-In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models are on the Grove Vision AI V2, linked over UART1 (`docs/rewrite/ARCHITECTURE.md` sections 1, 6 and 10). The XIAO drives one passive buzzer on header pin D0 (a piezo element, or a magnetic buzzer behind a transistor: [wiring](#passive-buzzer-wiring)); a KY-012 active buzzer module works too ([below](#ky-012-active-buzzer)). Every tone in firmware 4.0 lies in 2.0-4.0 kHz (ARCHITECTURE section 9); where a figure below names another frequency it describes firmware 3.6. Build and flash: [README](README.md#build-release-and-flash).
+In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models are on the Grove Vision AI V2, linked over UART1 (`docs/rewrite/ARCHITECTURE.md` sections 1, 6 and 10). The XIAO drives one passive buzzer on header pin D0 (a piezo element, or a magnetic buzzer behind a transistor: [wiring](#passive-buzzer-wiring)); a KY-012 active buzzer module works too ([below](#ky-012-active-buzzer)). Every tone lies in 2.0-4.0 kHz (ARCHITECTURE section 9); the sound design and its sources are in [docs/SOUNDS.md](../../docs/SOUNDS.md). Build and flash: [README](README.md#build-release-and-flash).
 
 | Resource | Use |
 |---|---|
@@ -20,13 +20,12 @@ The firmware built from source (README "Build, release and flash") is one firmwa
 setting `device.buzzer_type` (`passive` / `active`, or 1 / 0) says which buzzer is wired:
 
 * `passive` (the default): a passive buzzer has no oscillator of its own, so a steady level on its
-  pin only clicks. The firmware drives the pin with a 50 % square wave from the LEDC peripheral at
-  each note's frequency, 800–4200 Hz (low-speed timer 1 / channel 1, 10-bit; the camera's XCLK
-  config names timer 0 / channel 0). Every sound gets its own pitch and contour on top of its
-  rhythm ([tones](#tones)).
+  pin only clicks. The firmware drives the pin with a square wave from the LEDC peripheral at each
+  note's frequency, 2.0–4.0 kHz (low-speed timer 1 / channel 1, 10-bit). The duty sets the loudness
+  ([volume](#volume)). Every sound gets its own pitch and contour on top of its rhythm ([tones](#tones)).
 * `active`: an active buzzer such as the KY-012 sounds its own fixed tone (~2.3 kHz) while its pin
   is high, so the firmware switches the pin on and off with the [rhythms](#sounds) (the tones'
-  timing).
+  timing). An active buzzer has one loudness: `device.buzzer_volume` does not change it.
 
 Telling the two apart: an active buzzer beeps on its own when connected straight to 3V3 and GND; a
 passive one only clicks. Many passive buzzers have no sealed sticker and their coil measures
@@ -119,9 +118,9 @@ sound for the ~1 s between reset and firmware start, before the pin is configure
 **Check the wiring** after flashing: `python tools/dms_device.py beep` (or type `beep` in a serial
 terminal) plays the sounds in turn, even in shadow mode or muted: with typed sounds the passive
 tones boot, looking away, drowsy, eyes closed (4 levels), no face, unsafe behaviour, detection
-ready and button (~21 s), or on an active buzzer looking away, drowsy, no face, unsafe behaviour
-and detection ready (~13 s); with tier sounds tier 1, 2 and 3 (~5 s). The reply names the pin in
-use and `buzzer_drive`.
+ready and button (~19 s), or on an active buzzer looking away, drowsy, no face, unsafe behaviour
+and detection ready (~12 s); with tier sounds tier 1, 2 and 3 (~5 s). The reply names the pin in
+use and `buzzer_drive`. To hear one sound at a time, use [`sound`](#volume).
 
 **Buzzer pin:** D0 (GPIO1) only. D1 is the button, D2 the status LED, and every other header pin
 carries the link to the vision board, its reset line, I2C or SPI, so the firmware refuses them.
@@ -130,80 +129,117 @@ carries the link to the vision board, its reset line, I2C or SPI, so the firmwar
 ## Sounds
 
 Every sound has an on/off rhythm, the same for both buzzer types: an active buzzer plays it at its
-one fixed tone, so alerts differ by rhythm alone; the passive buzzer adds pitch ([tones](#tones)).
+one fixed tone, so alerts differ by rhythm alone; the passive buzzer adds pitch ([tones](#tones)) and
+a loudness per sound ([volume](#volume)). Why each sound is what it is: [docs/SOUNDS.md](../../docs/SOUNDS.md).
+
+The pulse rate carries the urgency. An advisory plays its figure once with wide gaps; a warning repeats it
+and rises in pitch and level every 4 s; a critical alert pulses fastest and speeds up every 2 s. No sound of
+a lower severity pulses faster than a critical alert.
 
 **One rhythm per kind of alert** (`device.alert_sounds` 1, the default for development;
 `main/alert_sounds.c` maps the engine's events to them, `main/buzzer_pattern.c` holds the rhythms).
 The engine still decides when an alert sounds and how urgent it is; the rhythm says what it is about:
 
-| alert | rhythm (on / off) | events | why |
-|---|---|---|---|
-| looking away (distraction) | double pip: 100 / 100 / 100 ms, 1.5 s between sets | LONG_GLANCE, VATS warning until the eyes are back on the road (at most 10 s) | short and crisp, a tap on the shoulder, not an alarm |
-| drowsy | staccato: 4 × (70 on / 60 off), 500 ms between sets | FATIGUE_DROWSY / FATIGUE_SEVERE warning | rapid and jarring, cuts through drowsiness |
-| eyes closed / no response (most urgent) | the drowsy staccato, its pause shrinking 500 → 300 → 150 → 60 ms every 2 s | MICROSLEEP, SLEEP, UNRESPONSIVE (no response to a warning), until the eyes are open and on the road | the same family as drowsy, escalating |
-| no face (driver not visible) | two beeps: 200 / 200 / 200 ms, 4.4 s between sets (one set every 5 s), the same in both sound modes | FACE_LOST: while the face has been out of view for 4 s and a live phone reports the car moving, for as long as both last (no time cap); here only when that phone cannot play it, never with no live phone | soft and spaced out, because it can last minutes |
-| unsafe behaviour (phone use) | triple pip: 3 × (100 / 100 ms), 1.5 s between sets | PHONE_PATTERN, PHONE_HANDHELD advisory (one set) | added: a prompt like distraction, told apart by its third pip |
-| detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) | added (development) |
-| boot | one short blip (60 ms) | monitoring started | |
-| button | two clicks | BOOT press registered (tag / recalibrate) | |
-| identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | a paired phone asks the board to show itself (the app's test; also when muted) | |
-| paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just paired: every new pairing is heard (also when muted) | |
-| camera view (Bluetooth) | 80 / 120 / 80 ms, once | a paired phone opened the camera view to re-aim it (also when muted) | |
-| pairing tick | 20 / 30 / 20 ms (3520 then 3951 Hz), every 3 s | the pairing window is open (button, console or the app's "Add another phone"; not the power-on window with no phone; skipped while anything else plays) | |
-| pairing exit | a falling 160 ms glide, 60 ms rest, 60 ms low tone | a single press closed the pairing window | |
+| alert | rhythm (on / off) | events |
+|---|---|---|
+| looking away (distraction) | warning: double pip 100 / 100 / 100 ms, 1.5 s between sets; advisory: 100 / 250 / 100 ms, once | LONG_GLANCE, VATS warning until the eyes are back on the road (at most 10 s) |
+| drowsy | warning: four pips 4 × (80 on / 100 off), 680 ms between sets (every 1.3 s); advisory: 4 × 90 ms, 200 ms apart, once | FATIGUE_DROWSY / FATIGUE_SEVERE |
+| eyes closed / no response (most urgent) | staccato 4 × (70 on / 60 off), the pause shrinking 500 → 300 → 150 → 60 ms every 2 s | MICROSLEEP, SLEEP, UNRESPONSIVE (no response to a warning), until the eyes are open and on the road |
+| no face (driver not visible) | two beeps: 200 / 200 / 200 ms, 4.4 s between sets (one set every 5 s), the same in both sound modes | FACE_LOST: while the face has been out of view for 4 s and a live phone reports the car moving, for as long as both last (no time cap); here only when that phone cannot play it, never with no live phone |
+| unsafe behaviour (phone use) | warning: triple pip 3 × (100 / 100 ms), 1.5 s between sets; advisory: 3 × 100 ms, 250 ms apart, once | PHONE_PATTERN, PHONE_HANDHELD |
+| detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) |
+| boot | one short blip (60 ms) | monitoring started |
+| button | two clicks | BOOT press registered (tag / recalibrate) |
+| identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | a paired phone asks the board to show itself (the app's test; also when muted) |
+| paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just paired: every new pairing is heard (also when muted) |
+| connected (Bluetooth) | 70 / 50 / 120 ms, once | a paired phone connected |
+| camera view (Bluetooth) | 80 / 120 / 80 ms, once | a paired phone opened the camera view to re-aim it (also when muted) |
+| pairing open | 4 × 80 ms, 60 ms apart, once | a double press opened the pairing window |
+| pairing tick | 20 / 30 / 20 ms, every 3 s | the pairing window is open (button, console or the app's "Add another phone"; not the power-on window with no phone; skipped while anything else plays) |
+| pairing exit | 160 / 60 / 60 ms, once | a single press closed the pairing window |
+| power on / power off | 100 / 30 / 100 / 30 / 200 ms; 120 / 40 / 120 / 40 / 300 ms, once | a press woke the dashcam / the dashcam turns off |
+| refused | 3 × 60 ms, 40 ms apart, once | not now (the car is moving) |
+| forget | 3 × 60 ms, 40 ms apart, then a 500 ms falling glide | every phone forgotten |
 
 **One rhythm per tier** (`device.alert_sounds` 0: `python tools/dms_device.py set device.alert_sounds 0`, then `reboot`):
 
 | sound | rhythm | when |
 |---|---|---|
 | tier 1 advisory | one 150 ms beep | advisory events (once) |
-| tier 2 warning | double beep every 1 s | distraction / fatigue warning, until it clears |
+| tier 2 warning | double beep every 1 s, louder every 4 s | distraction / fatigue warning, until it clears |
 | tier 3 critical | fast beeping: 2.5 → 4 → 6 → 10 beeps/s, one step every 2 s | microsleep, sleep, unresponsive driver, until eyes open and on the road |
 | calibrated | one 400 ms beep | road-centre calibration done; only with `alerts.calib_done_beep` (off by default) |
-| boot | one short blip | monitoring started |
-| button | two clicks | BOOT press registered (tag / recalibrate) |
-| no face | as above: two beeps every 5 s | the no-face alert, as in the typed sounds |
-| identify, paired, camera view, pairing tick and exit | as above | Bluetooth setup, every new pairing, a re-aim, the pairing window |
+| boot, button, no face, Bluetooth, button-sequence sounds | as above | as above |
 
 ### Tones
 
-Defined in `main/buzzer_tones.c` and tested on the host by `tests/test_fw_pure.py`. Where the
-active buzzer has a rhythm, the tones keep its on/off timing exactly and add pitch; every sound
-uses at least two pitches (two back to back sound as one beep on an active buzzer):
+Defined in `main/buzzer_tones.c` and tested on the host by `tests/test_fw_pure.py` and
+`tests/test_fw_sound_design.py`. Where the active buzzer has a rhythm, the tones keep its on/off timing
+exactly and add pitch; every sound uses at least two pitches:
 
-| sound | notes (Hz, ms) | escalation |
+| sound | notes (Hz / ms) | escalation |
 |---|---|---|
-| looking away | 1900 / 100, rest 100, 2200 / 100, rest 1500 (rising pair) | 2100/2450 after 4 s, 2300/2700 after 8 s |
-| drowsy | (3000 / 70, rest 60, 2700 / 70, rest 60) × 2, the last rest 500: a jittery hi-lo staccato | 3150/2800 after 4 s, 3300/2900 after 8 s |
-| eyes closed / no response | the staccato as a wide two-tone siren 2800/3300, pause 500 | every 2 s: 2900/3400 with pause 300; rising chirps 2600→3600 with pause 150; chirps 2800→3900 with pause 60 |
-| no face | A6 1760 / 200, rest 200, F#6 1480 / 200, rest 4400 (a soft falling pair every 5 s, below the urgent band; the same in both sound modes) | none |
-| unsafe behaviour (phone) | 2900, 2500, 2100 / 100 each, rests 100, rest 1500 ("no-no-no") | 3100/2700/2300 after 4 s, 3300/2900/2500 after 8 s |
-| detection ready | C7 2093 / 80, rest 80, E7 2637 / 80, rest 80, G7 3136 / 400 (major chord upwards) | |
-| boot | C7 2093 / 30, G7 3136 / 30 (one short rising blip) | |
-| identify | (C7 2093, E7 2637, G7 3136, B7 3951 / 60 each, rests 40) four times, 500 ms between sets | |
-| paired | D7 2349 / 150, rest 80, F#7 2960 / 150, rest 80, A7 3520 / 300 (a rising triad) | |
-| camera view | E7 2637 / 80, rest 120, G7 3136 / 80 (two rising pips) | |
-| button | 1400 / 40, rest 80, 1800 / 40 (soft: below the loud band) | |
-| tier 1 / 2 / 3 (`alert_sounds 0`) | chime E7 2637 / 70, C7 2093 / 80 (a falling "ding-dong", one 150-ms beep); warning 2400 / 150, rest 100, 2900 / 150, rest 600; critical two-tone 2800/3300 | critical every 2 s: 2900/3400, 3000/3500, 3100/3600, with the active buzzer's faster rhythm |
-| calibrated (tiers) | C7 2093 / 200, G7 3136 / 200 | |
-| `beep` | typed: boot, looking away, drowsy, eyes closed through all four levels, no face, unsafe behaviour, detection ready, button, each warning also at its top level (~21 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
+| looking away | 2100 / 100, rest 100, 2432 / 100, rest 1500 (a rising pair); advisory: the same pair, rest 250 | 2321/2708 after 4 s, 2542/2984 after 8 s |
+| drowsy | (2800 / 80, rest 100, 2500 / 80, rest 100) × 2, the last rest 680 (high-low pips); advisory: 2800, 2500, 2800, 2500 / 90 each, rests 200 | 2950/2650 after 4 s, 3100/2800 after 8 s |
+| eyes closed / no response | 2800/3300 two-tone staccato, 70 / 60, pause 500 | every 2 s: 2900/3400 with pause 300; chirps 2700→3700 with pause 150; chirps 2800→3900 with pause 60 |
+| no face | 2378 / 200, rest 200, 2000 / 200, rest 4400 (a soft falling pair every 5 s) | none |
+| unsafe behaviour (phone) | 2900, 2500, 2100 / 100 each, rests 100, rest 1500 ("no-no-no"); advisory: the same notes, rests 250 | 3100/2700/2300 after 4 s, 3300/2900/2500 after 8 s |
+| detection ready | 2093 / 80, rest 80, 2637 / 80, rest 80, 3136 / 400 (a rising major chord) | |
+| boot | 2093 / 30, 3136 / 30 (one short rising blip) | |
+| button | 2000 / 40, rest 80, 2571 / 40 | |
+| identify | (2093, 2637, 3136, 3951 / 60 each, rests 40) four times, 500 ms between sets | |
+| paired | 2349 / 150, rest 80, 2960 / 150, rest 80, 3520 / 300 (a rising triad) | |
+| connected | 2637 / 70, rest 50, 3520 / 120 | |
+| camera view | 2637 / 80, rest 120, 3136 / 80 | |
+| pairing open | 2637, 3136, 2637, 3136 / 80 each, rests 60 | |
+| pairing tick | 3520 / 20, rest 30, 3951 / 20 | |
+| pairing exit | 3136→2794 / 160, rest 60, 2349 / 60 | |
+| power on | 2093 / 100, rest 30, 2637 / 100, rest 30, 3136 / 200 | |
+| power off | 3136 / 120, rest 40, 2637 / 120, rest 40, 2093 / 300 (620 ms) | |
+| refused | 2245, 2122, 2000 / 60 each, rests 40 | |
+| forget | 3520 / 60 three times, rests 40, rest 200, 3000→2000 / 500 | |
+| tier 1 / 2 / 3 (`alert_sounds 0`) | chime 2637 / 70, 2093 / 80 (a falling "ding-dong"); warning 2400 / 150, rest 100, 2900 / 150, rest 600; critical 2800/3300 / 200, rests 200 | critical every 2 s: 2900/3400 (150 / 100), 3000/3500 (100 / 60), 3100/3600 (70 / 30) |
+| calibrated (tiers) | 2093 / 200, 3136 / 200 | |
+| `beep` | typed: boot, looking away, drowsy, eyes closed through all four levels, no face, unsafe behaviour, detection ready, button, each warning also at its top level (~19 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
 
-The tier-2 warnings other than no face escalate only in pitch, so their timing stays as specified; no face keeps one pitch. The level is read
-at the start of each set, so a set is never cut off part-way.
+A warning's level is read at the start of each set, so a set is never cut off part-way.
 
-**Why these pitches.**
+### Volume
 
-* Loudness: small passive buzzers are loudest near resonance (2–4 kHz for piezos, about 2.3–2.7 kHz
-  for magnetic ones). The ear is also most sensitive at 2–5 kHz (ISO 226), and cabin noise sits
-  mostly below 1 kHz, so the alerts use 2–3.6 kHz.
-* Upper limit: nothing goes above about 3.9 kHz, where age-related hearing loss begins.
-* Urgency: warning-design studies (Edworthy, Loxley & Dennis 1991; Hellier, Edworthy & Dennis 1993;
-  IEC 60601-1-8 alarm melodies) find that perceived urgency rises with pitch, pulse rate and wide or
-  irregular pitch movement. So drowsiness sits above distraction, and eyes-closed climbs and speeds
-  up into chirps. No face is lower (1.5–1.8 kHz) and calm, because it can last minutes while the
-  driver is out of view.
-* Recognition: each alert has its own contour (rising, alternating, falling, descending, chord), so
-  the driver can tell them apart without looking.
+The passive buzzer's loudness is set by the PWM duty. A 50 % square wave is the full drive. Duties of 1/6
+and below are quieter (the fundamental is sin(π·duty) of the 50 % wave's); duties between 1/6 and 50 % are
+never used, because on a piezo whose resonance sits at a note's 2nd harmonic they can be louder than 50 %.
+So a note is at 0 dB (full drive) or at −6 dB and below, down to −30 dB.
+
+Each note's level is set by:
+
+* its sound's class (dB at volume 100): pairing tick −14; boot, button, detection ready, calibrated, connected,
+  camera view, pairing open / exit, power on / off −8; identify, paired, refused, forget −4; advisories and no
+  face −6; warnings −4 / −2 / 0 by level (4 / 8 s); critical alerts 0;
+* the volume `device.buzzer_volume` (0–100, default 70): −(100 − volume) / 5 dB, so 70 is −6 dB and 0 is −20 dB;
+* a floor for alerts: warnings never below −12 / −9 / −6 dB by level; critical alerts never below −6 dB
+  (levels 1–2) and always at full drive from the third level (after about 4.4 s).
+
+| sound | volume 0 | default (70) | volume 100 |
+|---|---|---|---|
+| pairing tick | −30 | −20 | −14 |
+| boot, button, system sounds | −28 | −14 | −8 |
+| advisories, no face | −26 | −12 | −6 |
+| identify, paired, refused, forget | −24 | −10 | −6 |
+| warning (level 1 / 2 / 3) | −12 / −9 / −6 | −10 / −8 / −6 | −6 / 0 / 0 |
+| critical (level 1 / 2 / 3–4) | −6 / −6 / 0 | −6 / −6 / 0 | 0 / 0 / 0 |
+
+A non-critical note at −6 dB or below starts and ends a step quieter (−12 then −5 dB over 20 ms when it is 80 ms
+or longer, −8 dB for 10 ms when shorter), so it does not click on; critical alerts keep hard edges. Mute silences
+the buzzer; the volume never does.
+
+The console command `sound` (typed in a serial terminal; one JSON reply) auditions the sounds:
+
+| command | reply |
+|---|---|
+| `sound` or `sound list` | every sound: its name, levels, length, whether it repeats, and its level in dB at the volume |
+| `sound <name> [level]` | plays one pass of a sound (for example `sound drowsy_critical 3`) at the volume, also when muted; refused while an alert or another sound plays |
+| `sound volume [0-100]` | shows or sets the volume for this session; `device.buzzer_volume` sets it at boot |
 
 ## Not used
 
