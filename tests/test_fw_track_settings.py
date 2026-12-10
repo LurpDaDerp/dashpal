@@ -4,13 +4,21 @@ to its range, a non-finite one rejected; accepted keys count as having an effect
 from __future__ import annotations
 
 import json
+import unittest
 
-from tests.test_fw_console import ConsoleTest, dms_device
+from tests import test_fw_console as C
+
+dms_device = C.dms_device
 
 DEFAULTS = [1, 0.5, 3, 30, 300]   # motion_min_level, motion_on_frac, motion_window_s, motion_hold_s, new_trip_idle_s
 
 
-class TrackSettings(ConsoleTest):
+class TrackSettings(unittest.TestCase):   # ConsoleTest's fixture, not its tests
+    setUpClass = C.ConsoleTest.__dict__["setUpClass"]
+    setUp = C.ConsoleTest.setUp
+    tearDown = C.ConsoleTest.tearDown
+    load = C.ConsoleTest.load
+
     def test_defaults(self):
         self.assertEqual(self.load()["track"], DEFAULTS)
 
@@ -33,8 +41,5 @@ class TrackSettings(ConsoleTest):
         self.assertEqual(self.load()["track"][3], 45)
 
 
-del ConsoleTest   # its own tests run in tests/test_fw_console.py
-
 if __name__ == "__main__":
-    import unittest
     unittest.main()
