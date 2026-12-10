@@ -13,7 +13,7 @@
  *
  * Line protocol on stdin (one command a line; every output line starts with an upper-case word):
  *   T <ms> | T +<ms>     advance the clock (10 ms steps; each step delivers due events, runs the worker, and runs the link
- *                        task when it has a message or 50 ms passed, as its 50 ms wait does)
+ *                        task when it has a message or its wait passed: 50 ms, 10 ms streaming, 2 ms with a record held)
  *   R                    run the tasks now, without moving the clock, until nothing is left to do
  *   C <h>                a phone connects (refused unless connectable advertising runs and a connection is free)
  *   D <h> <reason hex>   the link drops (NimBLE reason: 208 supervision timeout, 213 the phone ended it, 23e failed ...)
@@ -33,6 +33,7 @@
  *   STALL <0|1>          the ble_link task stops / resumes running
  *   VOFFER <n> [k]       ble_gatt_view_offer of a stand-in JPEG of n bytes, made at k quarter turns (default unknown;
  *                        taken only when the stream wants a picture)
+ *   VOFFERJ <n> <h> [s]  the same with a parseable JPEG header of h bytes (16-1024) from seed s (ble_sim's VIEWJ header)
  *   SOUND <s> <tier> <level>   ble_gatt_on_sound: the engine's continuous sound s (0 none); prints "GATE <gate>"
  *   PRESS5 | PRESS10 | PAIR | UNPAIR | STOP    ble_gatt_open_window / wipe_and_open / console_pair / unpair_all / stop
  *   STAT                 "STAT <ble_gatt_status_json>" and "FAKE <the fake's state>"
@@ -867,13 +868,14 @@ static void run_worker(void)
 
 static size_t link_queue_len(void) { return s_q ? s_q->count : 0; }
 
-/* one moment: due events, new tasks, the worker, the link task when a message waits or its 50 ms wait ran out */
+/* one moment: due events, new tasks, the worker, the link task when a message waits or its wait ran out (link_wait_ms:
+ * 50 ms, 10 ms while streaming, 2 ms while a VIEW record is held back for mbufs; the clock moves in 10 ms steps) */
 static void step(bool force_link)
 {
     deliver_due();
     start_tasks();
     run_worker();
-    if (force_link || link_queue_len() || g_now_us - g_last_link_us >= 50000) run_link();
+    if (force_link || link_queue_len() || g_now_us - g_last_link_us >= (int64_t)link_wait_ms() * 1000) run_link();
 }
 
 static void run_now(void)
@@ -1071,12 +1073,28 @@ static int command(char *line)
         while (s_q && xQueueSend(s_q, &m, 0) == pdTRUE) n++;
         printf("QFILL %u\n", n);
     } else if (!strcmp(c, "STALL") && argc > 1) g_link_stalled = atoi(argv[1]) != 0;
-    else if (!strcmp(c, "VOFFER") && argc > 1) {   /* the vision board's picture: a stand-in JPEG of n bytes, offered */
+    else if ((!strcmp(c, "VOFFER") && argc > 1) || (!strcmp(c, "VOFFERJ") && argc > 2)) {
+        /* the vision board's picture: a stand-in JPEG of n bytes, offered.  VOFFERJ n hdr_len [seed]: its first hdr_len bytes
+         * (16-1024) a parseable header (ble_sim's VIEWJ: ff d8, ff db of length hdr_len - 14, ff da 00 08 01 01 00 00 3f 00) */
         static uint8_t jpg[BLE_VIEW_MAX_JPEG + 1];
         size_t n = (size_t)strtoul(argv[1], NULL, 0);
         if (n > sizeof jpg) n = sizeof jpg;
         for (size_t k = 0; k < n; ++k) jpg[k] = (uint8_t)(k * 7u + 1u);
-        ble_gatt_view_offer(jpg, n, argc > 2 ? (uint8_t)atoi(argv[2]) : 0xFFu);
+        uint8_t k_turns = argc > 2 ? (uint8_t)atoi(argv[2]) : 0xFFu;
+        if (c[6] == 'J') {
+            const size_t hl = (size_t)strtoul(argv[2], NULL, 0), dqt = hl - 14u;
+            const unsigned seed = argc > 3 ? (unsigned)atoi(argv[3]) : 0u;
+            k_turns = 0xFFu;
+            if (hl >= 16 && hl <= 1024 && hl + 1 <= n) {
+                size_t p = 0;
+                jpg[p++] = 0xff; jpg[p++] = 0xd8; jpg[p++] = 0xff; jpg[p++] = 0xdb;
+                jpg[p++] = (uint8_t)(dqt >> 8); jpg[p++] = (uint8_t)dqt;
+                for (size_t i = 0; i + 2 < dqt; ++i) jpg[p++] = (uint8_t)((seed * 13u + i * 7u + 1u) & 0xffu);
+                static const uint8_t SOS[10] = {0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00};
+                memcpy(jpg + p, SOS, sizeof SOS);
+            }
+        }
+        ble_gatt_view_offer(jpg, n, k_turns);
     }
     else if (!strcmp(c, "SOUND") && argc > 3) {   /* the engine's continuous sound (0 = none), its tier, the level */
         printf("GATE %d\n", ble_gatt_on_sound((uint8_t)atoi(argv[1]), (uint8_t)atoi(argv[2]), (uint8_t)atoi(argv[3]), NULL, 0));

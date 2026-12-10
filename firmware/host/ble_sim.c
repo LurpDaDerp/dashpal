@@ -10,8 +10,9 @@
  * device's worker, run inside the write; PAIRFAIL makes the next ones fail as the dashcam's own internal error), and the
  * window's key pair is precomputed after every command that leaves one wanted.  The button's gestures are PRESS5 / PRESS10,
  * the engine's tracked face FACE; the setup hold and the advertised service are printed as they change (HOLD, ADV).  The
- * aiming stream gets the engine's aim results from AIMF and the encoder's images from VIEWF (the stand-in JPEG); its VIEW
- * notifications print as VX after every TX frame waiting for that phone, its start and stop as VIEW and LED aim. */
+ * aiming stream gets the engine's aim results from AIMF and the vision board's pictures from VIEWF (the stand-in JPEG) or
+ * VIEWJ (a stand-in with a parseable header, for compact pictures); its VIEW notifications print as VX after every TX frame
+ * waiting for that phone, its start and stop as VIEW and LED aim; VIEWRUN prints the stream's diagnostics. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>
@@ -256,6 +257,22 @@ static void flush_tx(void)
     report_buzzer();
 }
 
+/* VIEWJ's header of n bytes (16-4096) at jpeg[0..n): ff d8; a quantisation-table segment ff db with length n - 14 whose
+ * bytes are (seed*13 + i*7 + 1) & 0xff (i = 0, 1, ...); a start-of-scan segment ff da 00 08 01 01 00 00 3f 00.  It
+ * depends on seed only (and n). */
+static void jpeg_header(uint8_t *jpeg, size_t n, unsigned seed)
+{
+    const size_t dqt = n - 14u;   /* the DQT segment's length field: itself and its payload (2 + 2 + dqt + 10 = n) */
+    size_t p = 2;
+    jpeg[p++] = 0xff;
+    jpeg[p++] = 0xdb;
+    jpeg[p++] = (uint8_t)(dqt >> 8);
+    jpeg[p++] = (uint8_t)(dqt & 0xffu);
+    for (size_t i = 0; i + 2 < dqt; ++i) jpeg[p++] = (uint8_t)((seed * 13u + i * 7u + 1u) & 0xffu);
+    static const uint8_t SOS[10] = {0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00};
+    memcpy(jpeg + p, SOS, sizeof SOS);
+}
+
 static int parse_hex(const char *s, uint8_t *out, size_t cap, size_t *n)
 {
     size_t len = strlen(s);
@@ -419,20 +436,30 @@ static int handle(char *line)
         }
         const ble_view_aim_t r = {(uint8_t)(aim_seq++ & 0xffu), (uint8_t)a, (uint8_t)b, (uint8_t)c, (uint8_t)d, (int8_t)e, (int8_t)f};
         ble_link_view_aim(L, now_ms, &r);
-    } else if (!strcmp(cmd, "VIEWF")) {   /* the back end offers a frame: when one is wanted, the encoder's JPEG of len bytes,
-                                            * made at k quarter turns (default unknown) */
+    } else if (!strcmp(cmd, "VIEWF") || !strcmp(cmd, "VIEWJ")) {
+        /* the vision board offers a picture: when one is wanted, the stand-in JPEG of len bytes.  VIEWF <len> [k]: ff d8, then
+         * (i*31 + frame*7) & 0xff for i = 2 .. len-3, then ff d9.  VIEWJ <len> <hdr_len> [hdr_seed] [k]: a header of hdr_len
+         * bytes (jpeg_header) in place of the first hdr_len of those.  k: the quarter turns it was made at (default unknown) */
+        const int j = cmd[4] == 'J';
+        long hl = 0, seed = 0;
         b = -1;
-        if (sscanf(line, "VIEWF %ld %ld", &a, &b) < 1 || a < 4 || a > 8192) { printf("ERR viewf\n"); return 0; }
+        const int got = j ? sscanf(line, "VIEWJ %ld %ld %ld %ld", &a, &hl, &seed, &b) : sscanf(line, "VIEWF %ld %ld", &a, &b);
+        if (got < (j ? 2 : 1) || a < 4 || a > 8192 || (j && (hl < 16 || hl > 4096 || hl + 3 > a || seed < 0 || seed > 255))) {
+            printf(j ? "ERR viewj\n" : "ERR viewf\n");
+            return 0;
+        }
         ble_view_t *V = ble_link_view(L);
         const uint32_t tok = ble_view_begin_frame(V, now_ms);
         if (tok) {
             static uint8_t jpeg[8192];
-            const unsigned fr = V->frame == 255 ? 1u : V->frame + 1u;   /* the number this image gets */
+            /* the number this image gets: a picture waiting for a credit is replaced under its number */
+            const unsigned fr = V->img_ready && !V->img_started ? V->img_frame : V->frame == 255 ? 1u : V->frame + 1u;
             jpeg[0] = 0xff;
             jpeg[1] = 0xd8;
             for (long i = 2; i < a - 2; ++i) jpeg[i] = (uint8_t)(((unsigned long)i * 31u + fr * 7u) & 0xffu);
             jpeg[a - 2] = 0xff;
             jpeg[a - 1] = 0xd9;
+            if (j) jpeg_header(jpeg, (size_t)hl, (unsigned)seed);
             ble_view_put_image_k(V, now_ms, tok, jpeg, (size_t)a, (int)b);   /* over 6144 bytes: dropped, as the encoder's overflow */
         }
     } else if (!strcmp(cmd, "CAM")) {   /* the camera delivering frames to the engine (gate camera) */
@@ -444,6 +471,14 @@ static int handle(char *line)
         printf("VIEWS %d ", vi.on);
         if (vi.conn < 0) printf("- "); else printf("%d ", vi.conn);
         printf("%u %u %u\n", vi.unacked, (unsigned)ble_link_view(L)->st.images, (unsigned)vi.left_s);
+    } else if (!strcmp(cmd, "VIEWRUN")) {   /* the current (or last) stream's diagnostics, as "ble" shows them */
+        ble_view_run_info_t ri;
+        ble_view_run_info(ble_link_view(L), now_ms, &ri);
+        printf("VIEWRUN mode=%d mtu=%u offered=%u gated=%u busy=%u taken=%u replaced=%u waits=%u sent=%u acked=%u lost=%u whole=%u "
+               "compact=%u records=%u hdr_saved=%u\n",
+               ble_link_view(L)->compact ? 3 : 1, (unsigned)ri.r.mtu, (unsigned)ri.r.offered, (unsigned)ri.r.gated, (unsigned)ri.r.busy,
+               (unsigned)ri.r.taken, (unsigned)ri.r.replaced, (unsigned)ri.r.credit_waits, (unsigned)ri.r.sent, (unsigned)ri.r.acked,
+               (unsigned)ri.r.lost, (unsigned)ri.r.whole, (unsigned)ri.r.compact, (unsigned)ri.r.records, (unsigned)ri.r.hdr_saved);
     } else if (!strcmp(cmd, "VIEWBLOCK")) {
         if (sscanf(line, "VIEWBLOCK %ld %ld", &a, &b) != 2 || a < 0 || a > 31) { printf("ERR viewblock\n"); return 0; }
         if (b) view_blocked |= 1u << a;

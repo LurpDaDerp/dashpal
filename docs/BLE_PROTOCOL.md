@@ -582,7 +582,7 @@ Type `0x09` is never used.
   | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0`; an alert routed to this phone falls back to the buzzer first (cause 3) |
   | 8 | setup done | commits the setup hold (section 2, Setup hold): SETUP_RESULT(8, ...) |
   | 9 | setup cancel | undoes the setup hold: SETUP_RESULT(9, R_OK, phones), then the connection ends 1 s later |
-  | 10 | aim | the aiming stream (section 3.5): `arg` 1 start (a setup stream from the setup hold's connection, a re-aim stream from a paired phone while no hold lasts), 0 stop, 2 query (answers whether it would start, never starts); each answered VIEW_STATE; another `arg` is ignored and counted |
+  | 10 | aim | the aiming stream (section 3.5): `arg` 1 start (a setup stream from the setup hold's connection, a re-aim stream from a paired phone while no hold lasts), 3 start as 1 does and the phone takes compact pictures (section 3.4), 0 stop, 2 query (answers whether it would start, never starts); 1 or 3 on a stream already on for that connection switches it to whole pictures only (1) or compact ones too (3); each answered VIEW_STATE; another `arg` is ignored and counted |
   | 11 | view ack | the aiming stream's image acknowledgement (`arg` the image number, section 3.4); ignored and counted with no stream on that connection |
 
   Unknown `op` values and COMMAND 6 with `arg` outside 1-5 are ignored and counted.
@@ -617,31 +617,52 @@ record per notification, each sealed in direction 3 (section 3.3), while the str
 is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors.json`).
 
 - Record: `[kind 0x01][ver 1][frame u8][orient u8][total u16][offset u16][data]`, an 8-byte header and
-  then the image bytes from `offset`.
+  then the image bytes from `offset`: a whole JPEG, `total` its length and `offset` counted from its first byte. A
+  compact picture's record is the same with `kind` 0x02: the JPEG without its header (below), `total` and `offset`
+  counting the body bytes only. Every record of an image carries the same `kind`.
 - `orient` is `0x80 | k`, k = 0-3 the quarter turns of the mount orientation the vision board made the
   picture at (the `orient_k` of the FRAME the picture comes from), or 0 when it is not known. Every
   record of an image carries the same value. A receiver that does not use it ignores it, as any `rsv`
   byte.
-- `frame` numbers the images of a stream 1-255, then wraps from 255 to 1 (never 0). `total` is the
-  image's length, 1-6144 bytes. An image's records go in offset order, back to back.
+- `frame` numbers the images of a stream 1-255, then wraps from 255 to 1 (never 0), whole and compact ones alike. `total`
+  is 1-6144 bytes. An image's records go in offset order, back to back, and images go strictly one after another.
 - `data` is as long as the MTU allows: `min(total - offset, MTU - 3 - 20 - 8)` (ATT, the counter and
-  tag, the header), so MTU 247: 216, MTU 185: 154, MTU 100: 69 bytes a record.
+  tag, the header), so MTU 247: 216, MTU 185: 154, MTU 100: 69 bytes a record; an MTU above 511 counts as 511 (480).
+- **Header.** A JPEG's header is its first H bytes, H the offset just past its start-of-scan segment: from `FF D8`,
+  segments `FF xx len_hi len_lo ...` (the big-endian length counts its own 2 bytes and the segment's) up to and including
+  the `FF DA` segment, whose length gives its end. A JPEG that does not parse that way (another byte where a segment
+  starts, a marker without a length, a length below 2, the image ending first, no body byte after the header) or whose H
+  is above 1024 has no header.
+- **Compact pictures** go only in a stream the phone started with COMMAND 10 `arg` 3 (section 3.5). The phone shows a
+  `kind` 0x02 image as header + body, the header being the first H bytes of the most recent `kind` 0x01 image of this
+  stream it completed; with none (no whole image completed yet in this stream, or that image had no header) it
+  acknowledges the `kind` 0x02 image and drops it.
+- The dashcam decides at an image's first record. It sends the image whole when the stream is on with `arg` 1, for the
+  first picture of a stream, when the picture has no header or its header differs in any byte from the header of the
+  last whole picture it sent (the bytes are compared, never assumed), when 15 compact pictures went since the last whole
+  one (at least every 16th picture is whole, so a phone that missed the header image recovers within a second), after a
+  whole image was lost (no COMMAND 11 within 1.5 s), and first after a COMMAND 10 `arg` 3 that switched a running stream
+  to compact pictures; otherwise compact. `frame` numbering, COMMAND 11, the loss timer and `orient` are shared by both
+  kinds. The header copy the dashcam compares against lives in the stream's state only and is zeroed with the image
+  buffer at every stop.
 - The phone opens a `VIEW` notification under the session's receive key in direction 3 with a replay
   window of its own (section 3.3), and reassembles with at most 2 images open: a record with another
-  `kind` or `ver`, or `frame` 0, or a frame among the last 128 it completed, is ignored; a record
+  `kind` (a phone that asked with `arg` 1: any but 0x01; with `arg` 3: any but 0x01 and 0x02) or `ver`, or `frame` 0, or a
+  frame among the last 128 it completed, is ignored; a record
   whose `offset` is not where its image stands, that runs past `total`, whose `total` is above 6144
   or differs from its image's gives that image up; a new image while 2 are open gives up the older.
   An image completes when every byte of `[0, total)` has arrived. A completed or given-up image is
   acknowledged once with COMMAND 11 (`arg` = `frame`).
 - Every stream numbers its images from 1 again (section 3.5), so at each new session, and each time
-  it asks for a start (COMMAND 10 `arg` 1) while its stream is not on, the phone forgets the frames it
-  completed and drops its open images unacknowledged. A phone that kept them would ignore the new
-  stream's first images, leave them unacknowledged and get no picture until each had been lost.
+  it asks for a start (COMMAND 10 `arg` 1 or 3) while its stream is not on, the phone forgets the frames it completed
+  and drops its open images unacknowledged, and forgets the header it holds. A phone that kept the frames would ignore the
+  new stream's first images, leave them unacknowledged and get no picture until each had been lost.
 
 ### 3.5 The aiming stream
 
 The aiming picture (`main/ble_view.c` through `ble_link.c`) is the one way the camera picture leaves the
-dashcam (in 4.0 it comes from the vision board over the board link and the XIAO relays it). COMMAND 10 `arg` 1 opens it, only while no connected phone reports the car
+dashcam (in 4.0 it comes from the vision board over the board link and the XIAO relays it). COMMAND 10 `arg` 1 (whole
+pictures only) or `arg` 3 (compact pictures too, section 3.4) opens it, only while no connected phone reports the car
 moving or a drive, as one of two kinds fixed at its start:
 
 - a **setup stream**, from the connection holding the setup hold;
@@ -675,8 +696,10 @@ a running stream, in this order:
   board): it stops with that reason only once the gate has failed for 5 s in a row, and a COMMAND 10 from its
   connection meanwhile is answered `on` 1. Every other gate stops it at once, also during those 5 s. A start
   or a query from a connection that is not streaming gets every gate at once.
-- Every COMMAND 10 is answered with VIEW_STATE. `arg` 1 on a stream already on for that connection
-  answers `on` 1 again. A stop for a gate sends VIEW_STATE(0, reason). A setup stream stops with
+- Every COMMAND 10 is answered with VIEW_STATE; `arg` 3 gets the same gates and the same answer as `arg` 1. `arg` 1 or 3
+  on a stream already on for that connection answers `on` 1 again and sets the stream's mode (an image already being
+  sent finishes as it began). A firmware without compact pictures ignores `arg` 3 (counted) and sends no VIEW_STATE: the
+  phone asks again with `arg` 1 after 1.0 s without one. A stop for a gate sends VIEW_STATE(0, reason). A setup stream stops with
   VIEW_STATE(0, 9) when the setup commits (before its SETUP_RESULT), is cancelled (after its
   SETUP_RESULT) or runs out (before its SETUP_RESULT(9, R_EXPIRED)); the committed phone, now paired,
   may then start a re-aim stream. Any stream stops silently when its connection disconnects, loses its
@@ -684,16 +707,19 @@ a running stream, in this order:
 - Pictures: a 192 x 192 grey JPEG, the centred square of the upright image at the picture's quarter-turn (a vision
   image without the aiming capability sends 192 x 144, or 144 x 192 a quarter-turn round), each pixel the
   3 x 3 mean around its place in the VGA frame, encoded by the vision board's hardware JPEG encoder with its
-  finer table, the coarser one if the file is over 6144 bytes, and skipped if it is still over; at most 6144 bytes. A new picture is taken only when fewer than 2 are unacknowledged (an image
-  takes its credit at its first record), none is waiting to be sent, and 28 ms have passed since the
-  last one. The XIAO asks the vision board for 30 pictures a second (12, then 4, when an older vision image
-  refuses the rate), so that sets the rate when the radio keeps up (the 28 ms gate sits below its 33 ms on purpose:
-  a gate at or just above the picture period skips every other picture). An image counts as lost, and frees its credit, 1.5 s after its last
+  finer table, the coarser one if the file is over 6144 bytes, and skipped if it is still over; at most 6144 bytes.
+  The dashcam takes a picture the vision board hands over when 28 ms have passed since the last one it took and the
+  image in its one buffer is not being sent (its records still waiting for the radio: the picture is skipped). At most 4
+  images are unacknowledged (an image takes its credit at its first record); a picture that finds no credit free waits in
+  the buffer, and a newer picture replaces it under the same `frame` number, so the phone always gets the newest. The XIAO
+  asks the vision board for 30 pictures a second (12, then 4, when an older vision image refuses the rate), so that sets
+  the rate when the radio keeps up (the 28 ms gate sits below its 33 ms on purpose: a gate at or just above the picture
+  period skips every other picture). An image counts as lost, and frees its credit, 1.5 s after its last
   record went out without COMMAND 11. COMMAND 11 for an image still being sent stops its remaining
   records. `frame` runs 1-255 per stream and wraps to 1.
 - Records go out only after every TX frame waiting for that connection, while NimBLE keeps at least
   10 buffers free in the pool notifications come from, at most 6 per link-task round and the next round at once.
-  A record held back for buffers is tried again within 10 ms. A refused notification is offered again, sealed
+  A record held back for buffers is tried again within 2 ms. A refused notification is offered again, sealed
   with the next VIEW counter.
 - While a stream is on, the dashcam asks its connection for a 15 ms interval (the shortest an iPhone grants) (latency 0, supervision 6 s),
   251-byte LL packets (data length extension) and the 2M PHY; the central decides. When the stream stops it asks
@@ -935,9 +961,17 @@ silent no-phone window until 10 minutes after; a single press ends either). At t
 - Console: `ble` (status JSON: phones paired, the window and its time left, the advertised service
   `adv`, the setup claim, the setup hold `hold` (`live`, `link`, `src`, `left_s`), each link's auth
   state, the aiming picture `view` (`on`, `link`, `unacked`, `left_s`, `used_s` and its counters: starts,
-  refusals, images, records, KB, lost, dropped, failed notifies, records held back for buffers `no_mbuf`, and
+  refusals, images, records, KB, lost, dropped, failed notifies, records held back for buffers `no_mbuf`, images sent
+  `whole` and `compact`, the header bytes compact images left out `hdr_saved_kb`, pictures `replaced` while they waited,
   the link's last interval `itvl_x100` (ms x 100), PHY `phy` and LL data length `dl_tx` as the controller
-  reported them; never a picture or a score), the
+  reported them, and `run`: the current stream, or the last one after its stop: `on`, `compact_mode` (started or switched
+  with `arg` 3), `mtu`, `dur_s`, pictures `offered` by the vision board, of those `gated` (inside the 28 ms) and `busy`
+  (the buffer's image still being sent: the radio), `taken`, `replaced`, `credit_waits` (images that waited for a
+  credit), `sent` (last record taken by NimBLE), `acked`, `lost`, `whole`, `compact`, the mean data bytes of a whole and a
+  compact picture `whole_mean_b` / `compact_mean_b`, records a picture x 10 `rec_x10`, `hdr_saved`, the mean time from an
+  image's last record to its COMMAND 11 `ack_ms_mean`, records held back for buffers `no_mbuf` and refused notifies
+  `notify_failed`, and acknowledged pictures a second x 10 over the last 5 s `fps5_x10` and over the stream `fps_x10`;
+  never a picture or a score), the
   counters with `setup_busy`, `hold_commit`, `hold_undo`, `auth_ok`, `auth_fail`, `pair_ok`,
   `seal_fail`, `rx_replay`, `rekey_ok`, and `nimble_stack_free` (the NimBLE host task's stack
   high-water mark in bytes, -1 while it is not running)), `ble pair` (open the window, source
@@ -1007,9 +1041,11 @@ Input (numbers decimal unless named hex):
 | `PHONES` | answered `PHONES <n> <id hex>...` |
 | `BLOCK <conn> 0\|1` | 1: notifies to that phone fail (as with ENOMEM) until `BLOCK <conn> 0` |
 | `AIMF <score> <hint> <flags> <iod> <yaw> <pitch>` | the engine's aim result for the next frame (the AIM frame's fields, section 3.1; `seq` is the simulator's frame counter): sent to the streaming phone at once when the face came or went, else on the next `T` 200 ms after the last AIM |
-| `VIEWF <len>` | the back end offers a frame (4-8192): when the stream wants one, the encoder hands back the stand-in JPEG of `len` bytes (`ff d8`, then `(i*31 + frame*7) & 0xff` for `i = 2 .. len-3`, then `ff d9`, `frame` the number the image gets); over 6144 bytes it is dropped; nothing when no image is wanted |
+| `VIEWF <len> [k]` | the vision board offers a picture (4-8192 bytes) made at `k` quarter turns (0-3; default unknown): when the stream takes one (section 3.5), the stand-in JPEG of `len` bytes (`ff d8`, then `(i*31 + frame*7) & 0xff` for `i = 2 .. len-3`, then `ff d9`, `frame` the number the image gets: a picture that replaces one waiting for a credit gets its number); it has no header (section 3.4), so it always goes whole; over 6144 bytes it is dropped; nothing when no picture is taken |
+| `VIEWJ <len> <hdr_len> [hdr_seed] [k]` | as `VIEWF`, but the first `hdr_len` bytes (16-4096, at most `len` - 3) are a parseable header that depends only on `hdr_len` and `hdr_seed` (0-255, default 0): `ff d8`, `ff db` with the length `hdr_len - 14` followed by `(hdr_seed*13 + i*7 + 1) & 0xff` for `i = 0 .. hdr_len - 17`, then `ff da 00 08 01 01 00 00 3f 00`; the body bytes and `ff d9` as `VIEWF`'s. In a compact stream the same `hdr_len` and `hdr_seed` give the same header (compact pictures); a header over 1024 bytes goes whole |
 | `CAM 0\|1` | the camera stops / starts delivering frames to the engine (gate camera) |
-| `VIEWQ` | answered `VIEWS <on> <conn\|-> <unacked> <images> <left_s>`: the aiming stream on, its phone, images not yet acknowledged, images sent, `left_s` as VIEW_STATE has it |
+| `VIEWQ` | answered `VIEWS <on> <conn\|-> <unacked> <images> <left_s>`: the aiming stream on, its phone, images not yet acknowledged (at most 4), images sent, `left_s` as VIEW_STATE has it |
+| `VIEWRUN` | answered `VIEWRUN mode=<1\|3> mtu=<n> offered=<n> gated=<n> busy=<n> taken=<n> replaced=<n> waits=<n> sent=<n> acked=<n> lost=<n> whole=<n> compact=<n> records=<n> hdr_saved=<n>`: the current (or last) stream's diagnostics as the `ble` console shows them in `view.run` (section 8; `waits` is `credit_waits`) |
 | `VIEWBLOCK <conn> 0\|1` | 1: `VIEW` notifies to that phone fail (as with ENOMEM; TX unaffected) until `VIEWBLOCK <conn> 0`; a refused record is offered again with the next VIEW counter |
 | `CTXQ` | print the engine context |
 | `Q` | quit |
@@ -1020,7 +1056,7 @@ Output:
 |---|---|
 | `BOOT <boot_id hex>` | the first line |
 | `TX <conn> <sealed hex> <frame hex>` | a frame notified to that phone, sealed (as on the air) and in clear |
-| `VX <conn> <sealed hex> <record hex>` | a `VIEW` notification to that phone (section 3.4), sealed in direction 3 and in clear; printed after the input line's `TX` lines, once no TX frame waits for that phone |
+| `VX <conn> <sealed hex> <record hex>` | a `VIEW` notification to that phone (section 3.4, `kind` 0x01 or 0x02), sealed in direction 3 and in clear; printed after the input line's `TX` lines, once no TX frame waits for that phone and the image has a credit |
 | `VIEW <conn> on` / `VIEW <conn> on reaim` / `VIEW <conn> off <reason>` | a setup / a re-aim stream started (a re-aim also prints `PLAY once 8`) / a stream stopped (`reason` as VIEW_STATE's, section 3.5; also when its phone is gone), followed by `CMD recalibrate <conn>` as the device recalibrates |
 | `LED aim 1\|0` | the status LED's aiming pattern (dash-dot) on / off, with the stream |
 | `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |

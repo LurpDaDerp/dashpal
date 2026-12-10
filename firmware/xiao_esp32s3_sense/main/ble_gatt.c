@@ -8,7 +8,7 @@
  *   - ble_link task (core 0, internal stack, APP_BLE_TASK_PRIORITY): ticks the core (<= 50 ms), seals and notifies its
  *     frames (one mbuf built per attempt: ble_gatts_notify_custom consumes it even on failure; one counter per attempt), then
  *     the aiming picture's VIEW records (after every TX frame, while NimBLE keeps BLE_VIEW_MSYS_FREE_MIN mbufs free, at most
- *     BLE_VIEW_BURST a round),
+ *     BLE_VIEW_BURST a round and the next round at once; a record held back for mbufs is tried again every VIEW_HELD_WAIT_MS),
  *     advertising (the service ble_link_adv_uuid names), disconnects, forgetting phones, connection parameters, the LED override.
  *   - ble_auth worker (core 0, PSRAM stack, APP_BLE_AUTH_PRIORITY): a pairing's X25519 and key derivation, outside the
  *     lock, and the window's next key pair.
@@ -93,6 +93,9 @@ static int s_view_ended;            /* an aiming stream that was on stopped (ble
 static uint8_t *s_view_img;         /* its image buffer (PSRAM; the view core zeroes it at every stop) */
 static uint32_t s_view_notify_fail;   /* VIEW notifies NimBLE refused */
 static uint32_t s_view_no_mbuf;       /* VIEW records held back: the mbuf floor, or no mbuf for the record */
+static uint32_t s_run_notify_fail, s_run_no_mbuf;   /* the same for the current (or last) stream: zeroed at its start */
+static volatile bool s_view_held;     /* the last VIEW record was held back for mbufs: the link task looks again soon */
+#define VIEW_HELD_WAIT_MS 2           /* ... this soon (NimBLE reports no event when the controller frees its buffers) */
 /* the link as the controller reports it (the stream's diagnosis: "ble stats" view.itvl_x100 / phy / dl_tx) */
 static volatile uint16_t s_last_itvl_x100, s_last_dl_tx;
 static volatile uint8_t s_last_phy;
@@ -247,6 +250,8 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
         break;
     case BLE_DO_VIEW: { /* the aiming stream started (1 setup, 2 re-aim) / stopped: the LED, the link's data length, the encoder's wipe */
         s_view_on = arg != 0;
+        if (arg) s_run_notify_fail = s_run_no_mbuf = 0;   /* the new stream's own counts */
+        s_view_held = false;
         if (arg == BLE_VIEW_KIND_REAIM) alerts_play_system(SOUND_VIEW);   /* a paired phone opened the camera view: heard */
         if (!arg)   /* the camera may have moved: the back end recalibrates and clears the re-aim flag (never lost to a full queue) */
             __atomic_store_n(&s_view_ended, 1, __ATOMIC_SEQ_CST);
@@ -784,10 +789,12 @@ static void drain_tx(void)
 }
 
 /* The aiming picture's VIEW records, after every TX frame waiting for their phone: sealed in direction 3 just before the
- * notify (one counter per attempt), while NimBLE keeps BLE_VIEW_MSYS_FREE_MIN mbufs free, at most BLE_VIEW_BURST a round */
+ * notify (one counter per attempt), while NimBLE keeps BLE_VIEW_MSYS_FREE_MIN mbufs free, at most BLE_VIEW_BURST a round
+ * (then a kick: the next round runs at once, its TX frames first) */
 static void drain_view(void)
 {
     static uint8_t rec[BLE_VIEW_REC_MAX], wire[BLE_VIEW_REC_MAX + 20];   /* this task only */
+    s_view_held = false;
     for (int n = 0; n < BLE_VIEW_BURST; ++n) {
         uint16_t conn = 0;
         int len = 0, sealed = -1;
@@ -808,9 +815,15 @@ static void drain_view(void)
         ble_view_sent(ble_link_view(s_L), now_ms(), rc == 0);   /* refused: offered again under the next counter */
         unlock();
         if (rc) {
-            if (om) s_view_notify_fail++;
-            else s_view_no_mbuf++;   /* the controller has not sent the queued records yet */
-            return;   /* retried on NOTIFY_TX or the next round (10 ms while streaming) */
+            if (om) {
+                s_view_notify_fail++;
+                s_run_notify_fail++;
+            } else {
+                s_view_no_mbuf++;   /* the controller has not sent the queued records yet */
+                s_run_no_mbuf++;
+            }
+            s_view_held = true;
+            return;   /* retried on NOTIFY_TX or within VIEW_HELD_WAIT_MS */
         }
     }
     kick();
@@ -1042,10 +1055,15 @@ static void link_round(TickType_t wait)
     led_update();
 }
 
+/* the link task's wait for its next turn, in ms.  Streaming: a record held back for mbufs is tried again within
+ * VIEW_HELD_WAIT_MS (the controller frees them as it sends, with no event); a picture, an acknowledgement or a NOTIFY_TX
+ * kicks the task at once, the 10 ms is the safety net */
+static uint32_t link_wait_ms(void) { return s_view_on ? (s_view_held ? VIEW_HELD_WAIT_MS : 10u) : 50u; }
+
 static void link_task(void *arg)
 {
     (void)arg;
-    for (;;) link_round(pdMS_TO_TICKS(s_view_on ? 10 : 50));   /* streaming: a record held back for mbufs is retried within 10 ms */
+    for (;;) link_round(pdMS_TO_TICKS(link_wait_ms()));
 }
 
 /* ---- public ------------------------------------------------------------------------------------ */
@@ -1475,6 +1493,9 @@ void ble_gatt_status_json(char *buf, size_t cap)
     hold.conn = -1;
     ble_view_info_t view;
     ble_view_stats_t vst;
+    ble_view_run_info_t run;
+    int vcompact = 0;
+    memset(&run, 0, sizeof run);
     memset(&view, 0, sizeof view);
     memset(&vst, 0, sizeof vst);
     view.conn = -1;
@@ -1489,6 +1510,8 @@ void ble_gatt_status_json(char *buf, size_t cap)
         ble_link_hold_info(s_L, now, &hold);
         ble_link_view_info(s_L, now, &view);
         vst = ble_link_view(s_L)->st;
+        ble_view_run_info(ble_link_view(s_L), now, &run);
+        vcompact = ble_link_view(s_L)->compact;
         adv = ble_link_adv_uuid(s_L, now);
         if (s_host) host_free = (int)uxTaskGetStackHighWaterMark(s_host);
         for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
@@ -1506,7 +1529,11 @@ void ble_gatt_status_json(char *buf, size_t cap)
         "\"hold\":{\"live\":%d,\"link\":%d,\"src\":\"%s\",\"left_s\":%u},"
         "\"view\":{\"on\":%d,\"link\":%d,\"unacked\":%u,\"left_s\":%u,\"used_s\":%u,\"starts\":%u,\"refused\":%u,\"images\":%u,"
         "\"records\":%u,\"kb\":%u,\"lost\":%u,\"dropped\":%u,\"notify_failed\":%u,\"no_mbuf\":%u,\"itvl_x100\":%u,\"phy\":%u,"
-        "\"dl_tx\":%u},\"ack_ms\":%u,\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
+        "\"dl_tx\":%u,\"whole\":%u,\"compact\":%u,\"hdr_saved_kb\":%u,\"replaced\":%u,"
+        "\"run\":{\"on\":%d,\"compact_mode\":%d,\"mtu\":%u,\"dur_s\":%u,\"offered\":%u,\"gated\":%u,\"busy\":%u,\"taken\":%u,"
+        "\"replaced\":%u,\"credit_waits\":%u,\"sent\":%u,\"acked\":%u,\"lost\":%u,\"whole\":%u,\"compact\":%u,"
+        "\"whole_mean_b\":%u,\"compact_mean_b\":%u,\"rec_x10\":%u,\"hdr_saved\":%u,\"ack_ms_mean\":%u,\"no_mbuf\":%u,"
+        "\"notify_failed\":%u,\"fps5_x10\":%u,\"fps_x10\":%u}},\"ack_ms\":%u,\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
         "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
         "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
@@ -1516,7 +1543,13 @@ void ble_gatt_status_json(char *buf, size_t cap)
         SRC_TXT[src], (unsigned)(hold.left_ms / 1000), view.on, view.conn, view.unacked, (unsigned)view.left_s,
         (unsigned)(view.used_ms / 1000), (unsigned)vst.starts, (unsigned)refused_total(&vst), (unsigned)vst.images, (unsigned)vst.records,
         (unsigned)(vst.bytes / 1024), (unsigned)vst.lost, (unsigned)vst.dropped, (unsigned)s_view_notify_fail, (unsigned)s_view_no_mbuf,
-        (unsigned)s_last_itvl_x100, (unsigned)s_last_phy, (unsigned)s_last_dl_tx, (unsigned)s_cfg.ack_ms,
+        (unsigned)s_last_itvl_x100, (unsigned)s_last_phy, (unsigned)s_last_dl_tx, (unsigned)vst.whole, (unsigned)vst.compact,
+        (unsigned)(vst.hdr_saved / 1024), (unsigned)vst.replaced, run.on, vcompact, (unsigned)run.r.mtu,
+        (unsigned)(run.dur_ms / 1000), (unsigned)run.r.offered, (unsigned)run.r.gated, (unsigned)run.r.busy, (unsigned)run.r.taken,
+        (unsigned)run.r.replaced, (unsigned)run.r.credit_waits, (unsigned)run.r.sent, (unsigned)run.r.acked, (unsigned)run.r.lost,
+        (unsigned)run.r.whole, (unsigned)run.r.compact, (unsigned)run.whole_mean_b, (unsigned)run.compact_mean_b, (unsigned)run.rec_x10,
+        (unsigned)run.r.hdr_saved, (unsigned)run.ack_ms_mean, (unsigned)s_run_no_mbuf, (unsigned)s_run_notify_fail, (unsigned)run.fps5_x10,
+        (unsigned)run.fps_x10, (unsigned)s_cfg.ack_ms,
         (unsigned)(s_idle_drop_ms / 1000),
         (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
         st.gate);

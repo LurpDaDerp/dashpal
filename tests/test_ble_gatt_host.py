@@ -926,9 +926,10 @@ JPEG_N = 3000                                            # BLE_VIEW_JPEG_TARGET 
 
 
 class Stream(Base):
-    """the aiming stream at the vision board's 12 pictures a second (WE2_VIEW_RATE; the view core's gate is 70 ms) against
-    phones of every speed, an old app included: what the device holds stays bounded (2 images unacknowledged, no TX queue,
-    no heap block or mbuf left), pictures it cannot send are dropped at the offer, and alerts go before pictures"""
+    """the aiming stream at the vision board's 12 and 30 pictures a second against phones of every speed, an old app
+    included: what the device holds stays bounded (4 images unacknowledged, no TX queue, no heap block or mbuf left), a
+    picture that finds no credit waits and a newer one replaces it, alerts go before pictures, compact pictures, and the
+    stream's diagnostics in the status"""
 
     def streaming(self, seed: int = 80):
         a = phone(seed)
@@ -939,9 +940,10 @@ class Stream(Base):
         self.assertEqual(h.stat()[0]["view"]["link"], 1)
         return h, a
 
-    def run_stream(self, h: Host, a, ms: int, ack_ms: int | None, offer_ms: int = 83, sample: bool = True) -> dict:
+    def run_stream(self, h: Host, a, ms: int, ack_ms: int | None, offer_ms: int = 83, sample: bool = True,
+                   offer: str = f"VOFFER {JPEG_N}", asm=None) -> dict:
         """ms of stream in 10 ms steps: a picture offered every offer_ms, STATE every 900 ms, each picture ACKed ack_ms
-        after its last record (None: never)"""
+        after its last record (None: never); asm: a dp.ViewAssembler that reassembles every record too"""
         t0 = h.stat()[1]["now_ms"]
         t, next_offer, next_state, acks = 0, 0, 900, {}
         got, done, offers = {}, [], 0
@@ -949,7 +951,7 @@ class Stream(Base):
         while t < ms:
             cmds = []
             if t >= next_offer:
-                cmds.append(f"VOFFER {JPEG_N}")
+                cmds.append(offer)
                 offers += 1
                 next_offer += offer_ms
             if t >= next_state:
@@ -962,6 +964,8 @@ class Stream(Base):
                 p = ln.split()
                 if p[:3] == ["NTF", "1", "view"]:
                     rec = a.sealer.open_view(bytes.fromhex(p[3]))
+                    if asm is not None:
+                        asm.put(rec)
                     f, total = rec[2], int.from_bytes(rec[4:6], "little")
                     got[f] = got.get(f, 0) + len(rec) - 8
                     if got[f] >= total:
@@ -978,23 +982,24 @@ class Stream(Base):
         rate = (len(done) - 1) * 1000 / (done[-1] - done[0]) if len(done) > 1 else 0.0
         return {"rate": rate, "pictures": len(done), "offers": offers, **worst}
 
-    def assertBounded(self, r: dict, heap: int) -> None:
-        self.assertLessEqual(r["unacked"], 2, r)                               # the window of 2
+    def assertBounded(self, r: dict, heap: int, all_sent: bool = False) -> None:
+        self.assertLessEqual(r["unacked"], 4, r)                               # the window of 4
         self.assertEqual((r["queued"], r["mbufs"], r["heap"]), (0, 0, {heap}), r)   # no queue, no mbuf, the heap flat
-        self.assertLess(r["pictures"], r["offers"], r)                        # the rest dropped at the offer
+        if not all_sent:
+            self.assertLess(r["pictures"], r["offers"], r)                    # the rest replaced while they waited
 
     def test_a_fast_phone_gets_the_vision_rate(self):
         h, a = self.streaming()
         r = self.run_stream(h, a, 10000, ack_ms=40)
         self.assertGreater(r["rate"], 11.0, r)                                 # 12/s offered (10 ms steps: 80 / 90 ms)
-        self.assertLessEqual(r["unacked"], 2, r)
+        self.assertLessEqual(r["unacked"], 4, r)
         self.assertEqual((r["queued"], r["mbufs"]), (0, 0), r)
 
     def test_a_fast_phone_gets_30_pictures_a_second(self):
         h, a = self.streaming(seed=84)
         r = self.run_stream(h, a, 10000, ack_ms=20, offer_ms=33)           # WE2_VIEW_RATE 30, the gate 28 ms
         self.assertGreater(r["rate"], 27.0, r)
-        self.assertLessEqual(r["unacked"], 2, r)
+        self.assertLessEqual(r["unacked"], 4, r)
         self.assertEqual((r["queued"], r["mbufs"]), (0, 0), r)
 
     def test_the_stream_asks_for_a_fast_link_and_gives_it_back(self):
@@ -1010,14 +1015,14 @@ class Stream(Base):
         self.assertIn("PARAMS 1 0 12 24 0 600", out)                         # stopped: 15-30 ms again
 
     def test_an_old_app_acking_late_is_paced_by_the_window(self):
-        for ack, lo, hi in ((300, 4.5, 6.5), (1000, 1.7, 2.1)):   # + up to one vision period waiting for a picture
+        for ack, lo, hi in ((300, 11.0, 12.5), (1000, 3.6, 4.2)):   # 300 ms: 4 credits keep up with 12/s
             with self.subTest(ack_ms=ack):
                 self.nvs.unlink(missing_ok=True)
                 h, a = self.streaming(seed=81 + ack % 7)
                 heap = h.stat()[1]["heap_live"]
                 r = self.run_stream(h, a, 15000, ack_ms=ack)
-                self.assertTrue(lo <= r["rate"] <= hi, r)                      # 2 images per (ACK delay + sending)
-                self.assertBounded(r, heap)
+                self.assertTrue(lo <= r["rate"] <= hi, r)                      # 4 images per (ACK delay + sending)
+                self.assertBounded(r, heap, all_sent=ack == 300)
                 self.assertEqual(h.stat()[0]["view"]["lost"], 0)
 
     def test_a_phone_that_stops_acking_loses_images_and_recovers(self):
@@ -1025,7 +1030,7 @@ class Stream(Base):
         heap = h.stat()[1]["heap_live"]
         self.run_stream(h, a, 3000, ack_ms=40, sample=False)
         r = self.run_stream(h, a, 15000, ack_ms=None)
-        self.assertTrue(1.0 <= r["rate"] <= 1.6, r)                            # 2 credits freed every 1.5 s (lost)
+        self.assertTrue(2.3 <= r["rate"] <= 3.0, r)                            # 4 credits freed every 1.5 s (lost)
         self.assertBounded(r, heap)
         st = h.stat()[0]["view"]
         self.assertEqual(st["on"], 1)
@@ -1085,3 +1090,53 @@ class Stream(Base):
             self.assertEqual(views(out), 0, out)
             out = h.send("MBUF -1", "T +50")                                   # mbufs back: the picture goes out
             self.assertEqual(views(out), 14, out)
+
+
+    def test_compact_pictures_and_the_stream_diagnostics(self):
+        """COMMAND 10 arg 3 at 24 pictures a second of 128 x 128 size (a 600-byte header, 300 bytes of body): the first whole
+        (4 records at MTU 247), the next compact (2 records), at least every 16th whole; every picture reassembled by the
+        Python phone; the status's view counters and its run object"""
+        a = phone(86)
+        h = self.host(phones=[a])
+        h.up(1, a)
+        h.rx(1, PARKED)
+        h.rx(1, frame("COMMAND", op=10, arg=3))
+        asm = dp.ViewAssembler()
+        r = self.run_stream(h, a, 5000, ack_ms=30, offer_ms=42, offer="VOFFERJ 900 600 5", asm=asm)
+        self.assertGreater(r["rate"], 22.0, r)
+        self.assertLessEqual(r["unacked"], 4, r)
+        n = len(asm.images)
+        self.assertEqual(asm.kinds[:18], [1] + [2] * 15 + [1, 2])
+        self.assertEqual(asm.no_header, 0)
+        self.assertEqual({len(img) for _, img in asm.images}, {900})
+        st = h.stat()[0]["view"]
+        run = st["run"]
+        self.assertEqual((st["whole"], st["compact"]), (asm.kinds.count(1), asm.kinds.count(2)))
+        self.assertEqual(st["hdr_saved_kb"], asm.kinds.count(2) * 600 // 1024)
+        self.assertEqual((run["on"], run["compact_mode"], run["mtu"], run["whole"], run["compact"]), (1, 1, 247, st["whole"], st["compact"]))
+        self.assertEqual((run["whole_mean_b"], run["compact_mean_b"], run["hdr_saved"]), (900, 300, 600 * st["compact"]))
+        self.assertTrue(20 <= run["rec_x10"] <= 22, run)                     # 2 records a compact picture, 5 a whole one
+        self.assertEqual(run["sent"], n)
+        self.assertLessEqual(run["sent"] - run["acked"], 4)
+        self.assertEqual((run["lost"], run["no_mbuf"], run["notify_failed"], run["busy"]), (0, 0, 0, 0))
+        self.assertTrue(220 <= run["fps5_x10"] <= 250, run)
+        self.assertTrue(run["offered"] >= run["taken"] >= run["sent"], run)
+        self.assertEqual(run["dur_s"], 5)
+        h.rx(1, frame("COMMAND", op=10, arg=0))
+        h.send("T +1000")
+        run2 = h.stat()[0]["view"]["run"]
+        self.assertEqual((run2["on"], run2["sent"], run2["dur_s"]), (0, run["sent"], 5))   # the last stream's, kept after its stop
+
+    def test_a_record_held_for_mbufs_is_retried_at_the_next_step(self):
+        """a record held back for mbufs: the link task's next turn comes within 2 ms (here: the next 10 ms step), not after
+        the streaming 10 ms or the idle 50 ms"""
+        h, a = self.streaming(seed=87)
+        h.send("MBUF 9")
+        out = h.send(f"VOFFER {JPEG_N}", "T +10")
+        self.assertEqual(sum(ln.startswith("NTF 1 view") for ln in out), 0)
+        h.send("MBUF -1")
+        out = h.send("T +10")
+        self.assertEqual(sum(ln.startswith("NTF 1 view") for ln in out), 6)    # BLE_VIEW_BURST, the rest in the next turns
+        out = h.send("T +10", "T +10")
+        self.assertEqual(sum(ln.startswith("NTF 1 view") for ln in out), 8)
+        self.assertGreater(h.stat()[0]["view"]["run"]["no_mbuf"], 0)

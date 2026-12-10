@@ -618,7 +618,7 @@ static void view_check(ble_link_t *L, uint32_t now)
     }
 }
 
-/* COMMAND 10: arg 1 start, 0 stop, 2 query; every one answered VIEW_STATE */
+/* COMMAND 10: arg 1 start (whole pictures), 3 start (compact pictures too), 0 stop, 2 query; every one answered VIEW_STATE */
 static void view_command(ble_link_t *L, uint32_t now, int i, int arg)
 {
     const uint16_t conn = L->links[i].conn;
@@ -629,9 +629,10 @@ static void view_command(ble_link_t *L, uint32_t now, int i, int arg)
         if (ble_view_conn(&L->view) == (int)conn) view_stop(L, now, BLE_VIEW_R_OK, 0);
         view_state(L, now, i, 0, BLE_VIEW_R_OK);
         break;
-    case BLE_VIEW_START: {
+    case BLE_VIEW_START:
+    case BLE_VIEW_START_COMPACT: {   /* on a running stream: its mode switches */
         const int was = ble_view_on(&L->view);
-        const int r = ble_view_start(&L->view, now, conn, &g);
+        const int r = ble_view_start_mode(&L->view, now, conn, &g, arg == BLE_VIEW_START_COMPACT);
         if (r == BLE_VIEW_R_OK && !was) emit(L, BLE_DO_VIEW, conn, ble_view_kind(&L->view));   /* 1 setup, 2 re-aim */
         view_state(L, now, i, r == BLE_VIEW_R_OK, r);
         break;

@@ -618,7 +618,7 @@ class Routing(Base):
 
 
 SETUP_STATE = frame("STATE", flags=0, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=0, ack_seq=0)
-AIM_ON, AIM_OFF, AIM_QUERY = (frame("COMMAND", op=10, arg=a) for a in (1, 0, 2))
+AIM_ON, AIM_OFF, AIM_QUERY, AIM_COMPACT = (frame("COMMAND", op=10, arg=a) for a in (1, 0, 2, 3))
 V3 = __import__("json").loads((Path(__file__).resolve().parents[1] / "tests/ble_vectors.json").read_text())["v3"]
 
 
@@ -628,7 +628,7 @@ def vack(fr: int) -> bytes:
 
 class Aiming(Base):
     """the setup's aiming stream through the line protocol: VIEW / LED aim as it starts and stops, VX records reassembled
-    byte for byte against v3.view.chunks and opened in direction 3, the 2 credits from VIEWQ, AIMF to AIM, the refusals
+    byte for byte against v3.view.chunks and opened in direction 3, the 4 credits from VIEWQ, AIMF to AIM, the refusals
     (moving, a drive, Add another phone's window, the camera), VIEWBLOCK and the stop at the commit"""
 
     def held(self, mtu: int = 247, seed: int = 60, src: str | None = None):
@@ -680,12 +680,15 @@ class Aiming(Base):
     def test_credits_aim_and_block(self):
         s, ph = self.held()
         s.rx(1, AIM_ON)
-        out = s.send("VIEWF 2900", "T 1250", "VIEWF 2900", "T 1500", "VIEWF 2900")
-        self.assertEqual(len(self.records(s, out, ph)), 2 * len(dp.view_records(dp.jpeg_gen(2900, 1), 1, 247)))
-        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 1 1 2 2 599"])   # 2 credits: no third
-        s.rx(1, vack(1))
-        out = s.send("T 1750", "VIEWF 100")
-        self.assertEqual([r[2] for r in self.records(s, out, ph)], [3])
+        out = s.send("VIEWF 2900", "T 1250", "VIEWF 2900", "T 1500", "VIEWF 2900", "T 1750", "VIEWF 2900")
+        self.assertEqual(len(self.records(s, out, ph)), 4 * len(dp.view_records(dp.jpeg_gen(2900, 1), 1, 247)))
+        self.assertEqual([x for x in s.send("VIEWQ") if x.startswith("VIEWS")], ["VIEWS 1 1 4 4 599"])   # 4 credits
+        out = s.send("T 1800", "VIEWF 100", "T 1850", "VIEWF 120")          # no credit: it waits, the newer replaces it (both waited)
+        self.assertEqual(self.records(s, out, ph), [])
+        out = s.rx(1, vack(1))
+        self.assertEqual(self.records(s, out, ph), dp.view_records(dp.jpeg_gen(120, 5), 5, 247))   # the newest, number 5
+        self.assertIn("VIEWRUN mode=1 mtu=247 offered=6 gated=0 busy=0 taken=6 replaced=1 waits=2 sent=5 acked=1 lost=0 whole=5 "
+                      "compact=0 records=57 hdr_saved=0", s.send("VIEWRUN"))
         out = s.send("AIMF 93 0 7 52 -5 3")
         aims = [f for n, f in s.tx(out, 1) if n == "AIM"]
         self.assertEqual([(f["score"], f["hint"], f["flags"], f["iod"], f["yaw"], f["pitch"]) for f in aims], [(93, 0, 7, 52, -5, 3)])
@@ -696,7 +699,33 @@ class Aiming(Base):
         self.assertEqual(self.records(s, out, ph), [])                          # VIEW refused: nothing printed ...
         out = s.send("VIEWBLOCK 1 0", "T 2010")
         recs = self.records(s, out, ph)                                          # ... and offered again, newly sealed
-        self.assertEqual(recs, dp.view_records(dp.jpeg_gen(1000, 4), 4, 247))
+        self.assertEqual(recs, dp.view_records(dp.jpeg_gen(1000, 6), 6, 247))
+
+    def test_compact_pictures(self):
+        """COMMAND 10 arg 3 and VIEWJ: the first picture whole, then compact ones the Python phone puts behind its header;
+        a new header (another seed) whole again; VIEWRUN counts them"""
+        s, ph = self.held(mtu=185)
+        out = s.rx(1, AIM_COMPACT)
+        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 on", "LED aim 1"])
+        self.assertEqual(self.views(s, out), [(1, 0)])
+        asm = dp.ViewAssembler()
+        t, kinds = 1000, []
+        for k, (n, hl, seed) in enumerate([(900, 600, 1), (900, 600, 1), (950, 600, 1), (900, 600, 2), (880, 600, 2), (700, 0, 0)]):
+            t += 40
+            line = f"VIEWJ {n} {hl} {seed}" if hl else f"VIEWF {n}"
+            recs = self.records(s, s.send(f"T {t}", line), ph)
+            kinds.append(recs[0][0])
+            for r in recs:
+                asm.put(r)
+            want = dp.jpeg_gen_h(n, k + 1, hl, seed) if hl else dp.jpeg_gen(n, k + 1)
+            self.assertEqual(asm.images[-1], (k + 1, want))
+            s.rx(1, vack(k + 1))
+        self.assertEqual(kinds, [1, 2, 2, 1, 2, 1])
+        self.assertIn("VIEWRUN mode=3 mtu=185 offered=6 gated=0 busy=0 taken=6 replaced=0 waits=0 sent=6 acked=6 lost=0 whole=3 "
+                      "compact=3 records=24 hdr_saved=1800", s.send("VIEWRUN"))   # MTU 185: whole 6 + 6 + 5, compact 2 + 3 + 2
+        self.assertEqual(s.send("VIEWJ 900 15"), ["ERR viewj"])                 # a header below 16 bytes
+        self.assertEqual(s.send("VIEWJ 900 898"), ["ERR viewj"])                # no room for a body byte and ff d9
+        self.assertEqual(s.send("VIEWJ 900"), ["ERR viewj"])
 
     def test_refusals_and_stops(self):
         s, ph = self.held()
@@ -766,7 +795,8 @@ class Docs(unittest.TestCase):
         sim = doc[doc.index("## 9. Host simulator"):]
         table = sim[sim.index("Input ("):sim.index("Output:")]
         cmds = re.findall(r'strcmp\(cmd, "([A-Z0-9]+)"\)', src)
-        self.assertTrue({"PAIRFAIL", "PRESS5", "PRESS10", "FACE", "HOLDQ", "AIMF", "VIEWF", "CAM", "VIEWQ", "VIEWBLOCK"} <= set(cmds))
+        self.assertTrue({"PAIRFAIL", "PRESS5", "PRESS10", "FACE", "HOLDQ", "AIMF", "VIEWF", "VIEWJ", "CAM", "VIEWQ", "VIEWRUN",
+                         "VIEWBLOCK"} <= set(cmds))
         for c in cmds:
             self.assertRegex(table, rf"\| `{c}[` ]", c)
         outputs = sim[sim.index("Output:"):]

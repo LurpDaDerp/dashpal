@@ -86,8 +86,10 @@ R3 = {"R_OK": 0, "R_NOT_NOW": 1, "R_UNKNOWN_PHONE": 2, "R_BUSY": 3, "R_WRONG_PRO
 R3_NAME = {v: k for k, v in R3.items()}
 DIR_VIEW = 0x03
 VIEW_HDR = 8                      # [kind][ver][frame][rsv][total u16][offset u16]
-VIEW_KIND_JPEG = 0x01
+VIEW_KIND_JPEG = 0x01             # a whole JPEG
+VIEW_KIND_COMPACT = 0x02          # a compact picture: the JPEG without its header; total / offset count the body (section 3.4)
 VIEW_MAX_JPEG = 6144
+VIEW_HDR_MAX = 1024               # a header longer than this goes whole
 # the TX frames link v3 adds (docs/BLE_PROTOCOL.md section 3): name -> (type, fields)
 V3_FRAMES = {
     "AIM": (0x0A, [("seq", "u8"), ("score", "u8"), ("hint", "u8"), ("flags", "u8"), ("iod", "u8"), ("yaw", "i8"), ("pitch", "i8")]),
@@ -123,6 +125,40 @@ def jpeg_gen(n: int, frame: int) -> bytes:
     return b"\xff\xd8" + bytes((i * 31 + frame * 7) & 0xFF for i in range(2, n - 2)) + b"\xff\xd9"
 
 
+def jpeg_header(n: int, seed: int) -> bytes:
+    """the simulator's VIEWJ header of n bytes (16-4096): ff d8, a quantisation-table segment ff db of length n - 14 whose
+    bytes are (seed*13 + i*7 + 1) & 0xff, a start-of-scan segment ff da 00 08 01 01 00 00 3f 00"""
+    dqt = n - 14
+    return (b"\xff\xd8\xff\xdb" + struct.pack(">H", dqt) + bytes((seed * 13 + i * 7 + 1) & 0xFF for i in range(dqt - 2)) +
+            bytes.fromhex("ffda000801010000" "3f00"))
+
+
+def jpeg_gen_h(n: int, frame: int, hdr_len: int, seed: int = 0) -> bytes:
+    """the simulator's VIEWJ stand-in: jpeg_gen(n, frame) with its first hdr_len bytes a parseable header (jpeg_header)"""
+    return jpeg_header(hdr_len, seed) + jpeg_gen(n, frame)[hdr_len:]
+
+
+def jpeg_header_len(jpeg: bytes) -> int:
+    """H of section 3.4: from ff d8, segments ff xx len_hi len_lo ... up to and including the ff da segment (its 2-byte length
+    gives its end); 0 when it does not parse, is longer than VIEW_HDR_MAX, or leaves no body byte"""
+    if len(jpeg) < 4 or jpeg[:2] != b"\xff\xd8":
+        return 0
+    p = 2
+    while p + 4 <= len(jpeg):
+        m = jpeg[p + 1]
+        if jpeg[p] != 0xFF or m in (0xFF, 0x00, 0x01) or 0xD0 <= m <= 0xD9:
+            return 0
+        seg = jpeg[p + 2] << 8 | jpeg[p + 3]
+        if seg < 2:
+            return 0
+        p += 2 + seg
+        if p > VIEW_HDR_MAX:
+            return 0
+        if m == 0xDA:
+            return p if p < len(jpeg) else 0
+    return 0
+
+
 def view_data_max(mtu: int) -> int:
     """the image bytes in one VIEW notification: MTU - 3 (ATT) - 20 (counter and tag) - 8 (header)"""
     return mtu - 3 - 20 - VIEW_HDR
@@ -131,41 +167,53 @@ def view_data_max(mtu: int) -> int:
 VIEW_ORIENT_KNOWN = 0x80   # byte 3: 0x80 | k (the quarter turns the picture was made at), 0 unknown
 
 
-def view_record(frame: int, total: int, offset: int, data: bytes, orient: int = 0) -> bytes:
-    return bytes([VIEW_KIND_JPEG, 1, frame, orient]) + struct.pack("<HH", total, offset) + data
+def view_record(frame: int, total: int, offset: int, data: bytes, orient: int = 0, kind: int = VIEW_KIND_JPEG) -> bytes:
+    return bytes([kind, 1, frame, orient]) + struct.pack("<HH", total, offset) + data
 
 
-def view_records(jpeg: bytes, frame: int, mtu: int, orient: int = 0) -> list[bytes]:
-    """one image as VIEW records, in offset order, each as long as the MTU allows; orient: byte 3 of every record"""
+def view_records(jpeg: bytes, frame: int, mtu: int, orient: int = 0, compact: bool = False) -> list[bytes]:
+    """one image as VIEW records, in offset order, each as long as the MTU allows; orient: byte 3 of every record;
+    compact: kind 2, the body after the header (jpeg_header_len) only"""
     step = view_data_max(mtu)
+    if compact:
+        body = jpeg[jpeg_header_len(jpeg):]
+        return [view_record(frame, len(body), o, body[o:o + step], orient, VIEW_KIND_COMPACT) for o in range(0, len(body), step)]
     return [view_record(frame, len(jpeg), o, jpeg[o:o + step], orient) for o in range(0, len(jpeg), step)]
 
 
 class ViewAssembler:
     """the phone's reassembly (docs/BLE_PROTOCOL.md section 3.4): up to 2 frames open, chunks in offset order; a complete
     or given-up frame is acknowledged once; a frame number among the last 128 completed is ignored; start() before
-    asking for a stream that is not on (each stream numbers its frames from 1 again)"""
+    asking for a stream that is not on (each stream numbers its frames from 1 again).  compact (a phone that asked with
+    COMMAND 10 arg 3): kind 2 records too, each completed one shown behind the header of the last whole image completed in
+    this stream (none: acknowledged and dropped, counted in no_header); a phone that did not ask ignores kind 2."""
 
-    def __init__(self) -> None:
+    def __init__(self, compact: bool = True) -> None:
+        self.compact = compact
         self.slots: dict[int, dict] = {}
         self.done: list[int] = []
         self.acks: list[int] = []
         self.images: list[tuple[int, bytes]] = []
+        self.kinds: list[int] = []         # the kind each image of images arrived as
+        self.header: bytes | None = None   # the first H bytes of the last whole image completed in this stream
+        self.no_header = 0
         self.seq = 0
 
     def start(self) -> None:
-        """a new stream: the completed frames forgotten, the open images dropped unacknowledged"""
+        """a new stream: the completed frames and the header forgotten, the open images dropped unacknowledged"""
         self.slots.clear()
         self.done.clear()
+        self.header = None
 
     def _give_up(self, f: int) -> None:
         self.slots.pop(f, None)
         self.acks.append(f)
 
     def put(self, rec: bytes) -> None:
-        if len(rec) < VIEW_HDR or rec[0] != VIEW_KIND_JPEG or rec[1] != 1:
+        kinds = (VIEW_KIND_JPEG, VIEW_KIND_COMPACT) if self.compact else (VIEW_KIND_JPEG,)
+        if len(rec) < VIEW_HDR or rec[0] not in kinds or rec[1] != 1:
             return
-        f, total, off = rec[2], *struct.unpack_from("<HH", rec, 4)
+        kind, f, total, off = rec[0], rec[2], *struct.unpack_from("<HH", rec, 4)
         data = rec[VIEW_HDR:]
         if f == 0 or f in self.done[-128:]:
             return
@@ -173,9 +221,9 @@ class ViewAssembler:
         if s is None:
             if len(self.slots) >= 2:
                 self._give_up(min(self.slots, key=lambda k: self.slots[k]["order"]))
-            s = self.slots[f] = {"total": total, "next": 0, "buf": bytearray(), "order": self.seq}
+            s = self.slots[f] = {"total": total, "next": 0, "buf": bytearray(), "order": self.seq, "kind": kind}
             self.seq += 1
-        if off != s["next"] or off + len(data) > total or total > VIEW_MAX_JPEG or total != s["total"]:
+        if off != s["next"] or off + len(data) > total or total > VIEW_MAX_JPEG or total != s["total"] or kind != s["kind"]:
             self._give_up(f)
             return
         s["buf"] += data
@@ -184,7 +232,17 @@ class ViewAssembler:
             self.slots.pop(f)
             self.done.append(f)
             self.acks.append(f)
-            self.images.append((f, bytes(s["buf"])))
+            img = bytes(s["buf"])
+            if kind == VIEW_KIND_JPEG:
+                h = jpeg_header_len(img)
+                self.header = img[:h] if h else None
+            elif self.header is None:
+                self.no_header += 1        # acknowledged, dropped
+                return
+            else:
+                img = self.header + img
+            self.images.append((f, img))
+            self.kinds.append(kind)
 
 
 # ---- the phone --------------------------------------------------------------------------------------

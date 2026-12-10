@@ -27,14 +27,23 @@ PINNED = {
     # also after a fallback (ALERT / ALERT_FALLBACK / ALERT_STOP unchanged); ble_link_drive_state for the tracking gate; the
     # no-phone window (ble_link_no_phone_window) with its face count new at every boot window; COMMAND 4 ends its link.
     # No frame or field changed.
-    MAIN + "ble_link.c": "bf4e911d8852815da437368fbc071e2aba33399b5d99149b2d245f1fd1b76ad3",
+    # Re-pinned for the user's request of 2026-12-09 ("when pairing, the image is very very low FPS and laggy still"), made
+    # together with the RoadWise app: COMMAND 10 arg 3 starts the aiming stream as arg 1 does and lets its pictures go
+    # compact (ble_view_start_mode). No other frame, field or rule of the link changed.
+    MAIN + "ble_link.c": "55dd25486849fc609539a13620fa8affd7cd69b69cc33e3c72417f14de49759b",
     MAIN + "ble_link.h": "93692055f6d43d62755a40ccba3ef8547fe7b03e7ed8ab71533e9800e6fd608c",
     # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-08 (the aiming stream faster and steadier): the
     # VIEW record's byte 3 carries the picture's quarter turns (0x80 | k, 0 unknown; receivers ignore it, BLE_PROTOCOL.md
     # section 2), BLE_VIEW_MIN_PERIOD_MS 70 -> 28 ms (the vision board's 30/s sets the rate), and a running stream rides out
     # NO_STATE or CAMERA for BLE_VIEW_GRACE_MS 5 s (every other gate still stops it at once).  The protocol version (3), the
     # window of 2 (BLE_VIEW_CREDITS) and the AIM format are unchanged.
-    MAIN + "ble_view.c": "fe282b459abd6a81926eeaabe850a5fc066f2bb1bfc25bfa58bb14cc248bc3d9",
+    # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-09 ("when pairing, the image is very very low FPS
+    # and laggy still"), made together with the RoadWise app: compact pictures (VIEW kind 0x02, the JPEG without the header
+    # of the last whole picture, for a stream started with COMMAND 10 arg 3; the first and at least every 16th picture
+    # whole), BLE_VIEW_CREDITS 2 -> 4, a picture waiting for a credit replaced by the newer one under its number, and the
+    # stream's diagnostics (ble_view_run_info).  Kind 0x01 records, the protocol version (3), the AIM format, the gates and
+    # the 28 ms gate are unchanged.
+    MAIN + "ble_view.c": "07e9b9421339218c0b3d0669055c13e86fccb2aaf3eb817b01e55e52b4413ea6",
     # Re-pinned by the orchestrator's decision of 2026-12-05, on the user's request "make sure the fps of the stream is as
     # high as possible while running whatever needed then", made together with the RoadWise app side: only
     # BLE_VIEW_MIN_PERIOD_MS changed, 250 -> 70 ms, so the vision board's 12 pictures a second (83 ms) set the rate. It is
@@ -42,7 +51,7 @@ PINNED = {
     # gate gave 6.2/s in the ble_gatt_host harness), so the gate must sit clearly below it. The VIEW and AIM formats, the
     # protocol version (3) and the window of 2 (BLE_VIEW_CREDITS) are unchanged; ble_view.c is byte-identical (its pin stays).
     # (and again for a comment that names the button's gestures: BLE_AIM_BUDGET_MS's)
-    MAIN + "ble_view.h": "e6660070e72083ca83e3364442d1bf1354a3406755e7718a8eafe7b600cd13a0",
+    MAIN + "ble_view.h": "b30a69ed8bbe9c5d80e05d9034e23b75e4cebf58441c40cb7cc00af2cf044a99",
     MAIN + "ble_auth.c": "2ebcb04aa1fc6b23457b996d4431b70571ead4fba6aade4dd2c7254198749c20",
     MAIN + "ble_auth.h": "e07e98b64df8226fdf4cb9d38d8fbb72b2c21ade159786c5a6d46fd93b4b513a",
     MAIN + "ble_crypto.h": "8e5fd6d113e091ba40b0f0df6a2100e1ef7390c2fc7b4d69c2472cb31c355286",

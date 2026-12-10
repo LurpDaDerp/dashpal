@@ -2,7 +2,9 @@
 3.4 and 3.5) on the host: every gate and their order, the query that never starts, the moving and drive refusals from any
 link, the aiming budget across holds (given again only by a button or console window, never by an undo), the image credits
 and pacing, the records for each MTU byte for byte against the shared vectors, the keepalive, the AIM pacing, the stop at
-the hold's commit, undo and expiry, and the wipe of the image buffer at every stop."""
+the hold's commit, undo and expiry, and the wipe of the image buffer at every stop; compact pictures (COMMAND 10 arg 3):
+whole or compact, the header kept and wiped, the record counts per MTU, the run's diagnostics, and a randomized stream
+reassembled by the Python phone."""
 
 from __future__ import annotations
 
@@ -21,7 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 V3 = json.loads((ROOT / "tests/ble_vectors.json").read_text())["v3"]
 
 OK, NOT_ALLOWED, MOVING, R_DRIVE, BUDGET, BUSY, CAMERA, MEMORY, NO_STATE, HOLD_ENDED, MTU = range(11)
-START, STOP, QUERY = 1, 0, 2
+START, STOP, QUERY, START_COMPACT = 1, 0, 2, 3
+CREDITS = 4                        # BLE_VIEW_CREDITS
+WHOLE_EVERY = 16                   # BLE_VIEW_WHOLE_EVERY
 BUDGET_MS, FRESH_MS = 600_000, 3000
 GRACE_MS = 5000                    # BLE_VIEW_GRACE_MS: a running stream rides out NO_STATE or CAMERA this long
 MAX_JPEG = 6144
@@ -35,6 +39,19 @@ class Aim(ctypes.Structure):
 
 class ViewInfo(ctypes.Structure):
     _fields_ = [("on", ctypes.c_int), ("conn", ctypes.c_int), ("unacked", ctypes.c_uint), ("used_ms", U32), ("left_s", U32)]
+
+
+_RUN = ["offered", "gated", "busy", "taken", "replaced", "credit_waits", "sent", "acked", "lost", "whole", "compact", "whole_b",
+        "compact_b", "records", "hdr_saved", "ack_ms_sum", "ack_n"]
+
+
+class Run(ctypes.Structure):       # ble_view_run_t
+    _fields_ = [("t0", U32), ("t1", U32), ("mtu", U16)] + [(n, U32) for n in _RUN]
+
+
+class RunInfo(ctypes.Structure):   # ble_view_run_info_t
+    _fields_ = [("r", Run), ("on", ctypes.c_int)] + [(n, U32) for n in ("dur_ms", "whole_mean_b", "compact_mean_b", "rec_x10",
+                                                                      "ack_ms_mean", "fps5_x10", "fps_x10")]
 
 
 _BOUND = False
@@ -73,6 +90,10 @@ def vlib():
         L.ble_view_downscale.restype = ctypes.c_int
         L.ble_view_score_byte.argtypes = [ctypes.c_double, ctypes.c_double]
         L.ble_view_score_byte.restype = ctypes.c_uint8
+        L.ble_view_jpeg_header_len.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+        L.ble_view_jpeg_header_len.restype = ctypes.c_size_t
+        L.ble_view_run_info.argtypes = [P, U32, ctypes.POINTER(RunInfo)]
+        L.ble_link_sizeof.restype = ctypes.c_size_t
         _BOUND = True
     return L
 
@@ -127,11 +148,23 @@ class Cam(Dashcam):
 
     def offer(self, n: int = 3000) -> int:
         """The back end offers a frame: when one is wanted the encoder hands back a stand-in JPEG of n bytes"""
+        return self.offer_jpeg(dp.jpeg_gen(n, 1))
+
+    def offer_jpeg(self, jpeg: bytes, k: int = -1) -> int:
+        """The vision board offers that picture: its frame number when it is taken, else 0"""
         tok = self.L.ble_view_begin_frame(self.V, self.t)
         if not tok:
             return 0
-        jpeg = dp.jpeg_gen(n, 1)
-        return self.L.ble_view_put_image(self.V, self.t, tok, jpeg, len(jpeg))
+        return self.L.ble_view_put_image_k(self.V, self.t, tok, jpeg, len(jpeg), k)
+
+    def run(self) -> RunInfo:
+        r = RunInfo()
+        self.L.ble_view_run_info(self.V, self.t, ctypes.byref(r))
+        return r
+
+    def memory(self) -> bytes:
+        """every byte of the link core (the view core's state, the stored header included) and the image buffer"""
+        return ctypes.string_at(self.mem, self.L.ble_link_sizeof()) + self.buf.raw
 
     def drain(self, limit: int = 10_000) -> list[bytes]:
         """NimBLE takes every VIEW record (none while vblock)"""
@@ -585,31 +618,55 @@ class Images(unittest.TestCase):
     def test_credits_and_pacing(self):                                     # item 22
         c = started()
         self.assertEqual(c.offer(), 1)
-        self.assertEqual(c.offer(), 0)                                        # one waiting: no other
-        c.drain()
         self.assertEqual(c.offer(), 0)                                        # PERIOD_MS since the last capture
+        c.drain()
         c.at(c.t + PERIOD_MS - 1)
         self.assertEqual(c.offer(), 0)
         c.at(c.t + 1)
         self.assertEqual(c.offer(), 2)
         c.drain()
+        t2 = c.t                                                              # frame 2's last record went out then
+        for fr in (3, 4):
+            c.at(c.t + 250)
+            self.assertEqual(c.offer(), fr)
+            c.drain()
+        self.assertEqual(c.info().unacked, CREDITS)                           # 4 unacknowledged
         c.at(c.t + 250)
-        self.assertEqual(c.offer(), 0)                                        # 2 unacknowledged: no third
-        self.assertEqual(c.info().unacked, 2)
+        self.assertEqual(c.offer(), 5)                                        # taken: it waits for a credit
+        self.assertEqual(c.drain(), [])
+        c.at(c.t + 250)
+        self.assertEqual(c.offer(), 5)                                        # the newer one replaces it, under its number
+        self.assertEqual((c.run().r.replaced, c.run().r.credit_waits), (1, 1))
         c.vack(1)
-        self.assertEqual(c.offer(), 3)
-        c.drain()
-        t2 = c.t - 250                                                        # frame 2's last record went out then
-        c.at(c.t + 250)
-        self.assertEqual(c.offer(), 0)
+        recs = c.drain()                                                      # a credit: the newest picture goes at once
+        self.assertEqual({r[2] for r in recs}, {5})
+        self.assertEqual(c.info().unacked, CREDITS)
         c.at(t2 + 1499)
-        self.assertEqual(c.offer(), 0)
+        self.assertEqual(c.offer(), 6)
+        self.assertEqual(c.drain(), [])
         c.at(t2 + 1500)                                                       # frame 2 lost after 1.5 s: its credit frees
-        self.assertEqual(c.offer(), 4)
-        self.assertEqual(c.info().unacked, 1)                                 # an image takes its credit at its first record
-        c.drain()
+        c.state(1, flags=0)
+        self.assertEqual({r[2] for r in c.drain()}, {6})
+        self.assertEqual(c.run().r.lost, 1)
         c.vack(99)                                                            # unknown: ignored
-        self.assertEqual(c.info().unacked, 2)
+        self.assertEqual(c.info().unacked, CREDITS)
+
+    def test_a_picture_being_sent_is_never_replaced(self):
+        c = started(mtu=100)
+        jpeg = dp.jpeg_gen(3000, 1)
+        self.assertEqual(c.offer_jpeg(jpeg), 1)
+        rec = ctypes.create_string_buffer(512)
+        conn = U16()
+        n = c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(conn))       # its first record out ...
+        c.L.ble_view_sent(c.V, c.t, 1)
+        c.at(c.t + 100)
+        self.assertEqual(c.offer(500), 0)                                     # ... the buffer is busy: refused at the offer
+        self.assertEqual(c.run().r.busy, 1)
+        asm = dp.ViewAssembler()
+        asm.put(rec.raw[:n])
+        for r in c.drain():
+            asm.put(r)
+        self.assertEqual(asm.images, [(1, jpeg)])
 
     def test_records_match_the_vectors(self):                              # item 23
         for v in V3["view"]["chunks"]:
@@ -695,8 +752,8 @@ class Images(unittest.TestCase):
         from tests.test_ble_proto import ROOT
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
         sec = " ".join(doc[doc.index("### 3.4 VIEW records"):doc.index("### 3.5 The aiming stream")].split())
-        self.assertIn("each time it asks for a start (COMMAND 10 `arg` 1) while its stream is not on, the phone forgets the "
-                      "frames it completed and drops its open images unacknowledged", sec)
+        self.assertIn("each time it asks for a start (COMMAND 10 `arg` 1 or 3) while its stream is not on, the phone forgets "
+                      "the frames it completed and drops its open images unacknowledged, and forgets the header it holds", sec)
 
     def test_refused_notify_offers_the_same_record(self):
         c = started()
@@ -769,6 +826,281 @@ class Images(unittest.TestCase):
             rec = ctypes.create_string_buffer(512)
             self.assertEqual(c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(U16())), 0, stop)
             self.assertFalse(c.L.ble_view_wants_frame(c.V, c.t), stop)
+
+
+def pic(body: int = 300, seed: int = 1, hdr: int = 600, frame: int = 1) -> bytes:
+    """a picture with a parseable header of hdr bytes (the simulator's VIEWJ stand-in) and body bytes behind it"""
+    return dp.jpeg_gen_h(hdr + body, frame, hdr, seed)
+
+
+class Compact(unittest.TestCase):
+    """compact pictures (docs/BLE_PROTOCOL.md section 3.4): COMMAND 10 arg 3, the first and every 16th picture whole, a
+    changed or unparseable or oversized header whole, kind 2's total and offset over the body, the header kept only inside
+    the stream and wiped at its stop, the records per MTU, the run's diagnostics, and a randomized stream"""
+
+    def send(self, c: Cam, jpeg: bytes, asm: dp.ViewAssembler | None = None, ack: bool = True) -> tuple[int, list[bytes]]:
+        """offer jpeg PERIOD_MS after the last, drain it, the phone reassembles and acknowledges it"""
+        c.at(c.t + PERIOD_MS)
+        fr = c.offer_jpeg(jpeg)
+        self.assertTrue(fr)
+        recs = c.drain()
+        if asm is not None:
+            for r in recs:
+                asm.put(r)
+        if ack:
+            c.vack(fr)
+        return fr, recs
+
+    def kinds(self, c: Cam, pictures: list[bytes], asm: dp.ViewAssembler | None = None) -> list[int]:
+        return [self.send(c, p, asm)[1][0][0] for p in pictures]
+
+    def test_arg_3_starts_as_arg_1_does_and_takes_compact_pictures(self):
+        answers = []
+        for arg, want in ((START, [1, 1, 1]), (START_COMPACT, [1, 2, 2])):
+            c = Cam()
+            c.aim(arg)
+            answers.append(c.views())
+            self.assertEqual(self.kinds(c, [pic(), pic(), pic()]), want, arg)
+        self.assertEqual(answers[0], answers[1])                             # the same VIEW_STATE
+        self.assertEqual(answers[0][0][:2], (1, OK))
+        c = Cam(state=False)                                                 # the same gates: no STATE, refused
+        c.aim(START_COMPACT)
+        self.assertEqual(c.last_view(), (0, NO_STATE))
+        c = Cam()
+        c.aim(QUERY)
+        self.assertFalse(c.on())
+
+    def test_a_restart_with_the_other_arg_switches_the_mode(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        asm = dp.ViewAssembler()
+        self.assertEqual(self.kinds(c, [pic(), pic()], asm), [1, 2])
+        c.aim(START)                                                         # whole pictures only from now
+        self.assertEqual(c.last_view(), (1, OK))
+        self.assertEqual(self.kinds(c, [pic(), pic()], asm), [1, 1])
+        c.aim(START_COMPACT)                                                 # compact again: a whole one first
+        self.assertEqual(self.kinds(c, [pic(), pic(), pic()], asm), [1, 2, 2])
+        self.assertEqual([img for _, img in asm.images], [pic()] * 7)
+        self.assertEqual(c.L.ble_view_on(c.V), 1)
+        self.assertEqual(c.run().r.t0, 1000)                                 # one stream all along
+
+    def test_the_first_and_every_16th_picture_go_whole(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        asm = dp.ViewAssembler()
+        got = self.kinds(c, [pic(frame=k % 200 + 1) for k in range(50)], asm)
+        self.assertEqual(got, ([1] + [2] * (WHOLE_EVERY - 1)) * 3 + [1, 2])
+        self.assertEqual([img for _, img in asm.images], [pic(frame=k % 200 + 1) for k in range(50)])
+
+    def test_a_changed_header_goes_whole(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        asm = dp.ViewAssembler()
+        seq = [pic(seed=1), pic(seed=1), pic(seed=2), pic(seed=2), pic(seed=1), pic(hdr=601), pic(hdr=601), pic(seed=1)]
+        self.assertEqual(self.kinds(c, seq, asm), [1, 2, 1, 2, 1, 1, 2, 1])
+        self.assertEqual([img for _, img in asm.images], seq)
+        one = bytearray(pic(seed=3))                                         # one byte of the table differs: compared, never assumed
+        two = bytearray(one)
+        two[300] ^= 0x01
+        self.assertEqual(self.kinds(c, [bytes(one), bytes(two), bytes(two)]), [1, 1, 2])
+
+    def test_an_unparseable_or_oversized_header_goes_whole(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        bad = [dp.jpeg_gen(900, 1), pic(hdr=1025), pic(hdr=1100), b"\xff\xd8\xff\xd0" + pic()[4:], pic(body=0)[:-3] + b"\xff\xd9"]
+        self.assertEqual([c.L.ble_view_jpeg_header_len(j, len(j)) for j in bad[:3]], [0, 0, 0])
+        self.assertEqual(c.L.ble_view_jpeg_header_len(pic(hdr=1024), len(pic(hdr=1024))), 1024)
+        for j in bad:
+            self.assertEqual(self.kinds(c, [j, j]), [1, 1], j[:8].hex())
+        self.assertEqual(self.kinds(c, [pic(), dp.jpeg_gen(900, 1), pic()]), [1, 1, 1])   # a whole one without a header: none kept
+        self.assertEqual(self.kinds(c, [pic(hdr=1024), pic(hdr=1024)]), [1, 2])          # 1024 bytes: compact
+
+    def test_header_parser(self):
+        L = vlib()
+        for want, j in ((18, bytes.fromhex("ffd8 ffdb0004 0102 ffda0008 010100003f00 55")),
+                        (0, bytes.fromhex("ffd8 ffdb0004 0102 ffda0008 010100003f00")),          # no body byte
+                        (0, bytes.fromhex("ffd8 ffdb0001 ffda0008010100003f0055")),             # a length below 2
+                        (0, bytes.fromhex("ffd8 00db0004 0102 ffda0008010100003f0055")),        # no FF where a segment starts
+                        (0, bytes.fromhex("ffd9 ffdb0004 0102 ffda0008010100003f0055")),        # no SOI
+                        (0, bytes.fromhex("ffd8 ffdb0040 0102")),                               # it ends first
+                        (0, bytes.fromhex("ffd8 ffd8 ffda0008010100003f0055"))):                 # a marker without a length
+            self.assertEqual(L.ble_view_jpeg_header_len(j, len(j)), want, j.hex())
+            self.assertEqual(dp.jpeg_header_len(j), want, j.hex())
+        for n in (16, 17, 600, 1024):
+            self.assertEqual(L.ble_view_jpeg_header_len(pic(hdr=n), len(pic(hdr=n))), n)
+            self.assertEqual(dp.jpeg_header_len(pic(hdr=n)), n)
+
+    def test_compact_records_count_the_body(self):
+        c = Cam(mtu=185)
+        c.aim(START_COMPACT)
+        self.send(c, pic(body=500))
+        fr, recs = self.send(c, pic(body=500, frame=2))
+        step = dp.view_data_max(185)
+        self.assertEqual([(r[0], r[2], int.from_bytes(r[4:6], "little"), int.from_bytes(r[6:8], "little")) for r in recs],
+                         [(2, fr, 500, o) for o in range(0, 500, step)])
+        self.assertEqual(b"".join(r[8:] for r in recs), pic(body=500, frame=2)[600:])
+        self.assertEqual(recs, dp.view_records(pic(body=500, frame=2), fr, 185, compact=True))
+
+    def test_record_counts_per_mtu(self):
+        for mtu in (100, 185, 247, 517):
+            for body in (300, 600):
+                with self.subTest(mtu=mtu, body=body):
+                    c = Cam(mtu=mtu)
+                    c.aim(START_COMPACT)
+                    _, whole = self.send(c, pic(body=body))
+                    _, compact = self.send(c, pic(body=body))
+                    room = dp.view_data_max(min(mtu, 511))                   # records sized for at most MTU 511
+                    self.assertEqual(len(whole), -(-(600 + body) // room))
+                    self.assertEqual(len(compact), -(-body // room))
+                    want = {(100, 300): 5, (100, 600): 9, (185, 300): 2, (185, 600): 4, (247, 300): 2, (247, 600): 3,
+                            (517, 300): 1, (517, 600): 2}[(mtu, body)]
+                    self.assertEqual(len(compact), want)
+                    self.assertTrue(all(len(r) + 23 <= min(mtu, 511) for r in whole + compact))
+
+    def test_the_header_is_wiped_at_every_stop(self):
+        for stop in ("command", "commit", "moving", "disconnect"):
+            c = Cam()
+            c.aim(START_COMPACT)
+            j = pic(seed=9)
+            marks = [j[i:i + 24] for i in range(4, 590, 24)]                 # runs of the stored header's table
+            self.send(c, j)
+            self.send(c, j)
+            self.assertTrue(any(m in c.memory() for m in marks), stop)       # kept while the stream runs
+            if stop == "command":
+                c.aim(STOP)
+            elif stop == "commit":
+                c.rx(1, "COMMAND", op=8, arg=0)
+            elif stop == "moving":
+                c.state(1, flags=SPEED_VALID, speed=200)
+            else:
+                c.disconnect(1)
+            self.assertFalse(c.on(), stop)
+            mem = c.memory()
+            self.assertFalse(any(m in mem for m in marks), stop)             # nothing of it outlives the stream
+        c = Cam()
+        c.aim(START_COMPACT)
+        self.send(c, pic())
+        c.aim(STOP)
+        c.aim(START_COMPACT)                                                 # a new stream: whole first again
+        self.assertEqual(self.kinds(c, [pic(), pic()]), [1, 2])
+
+    def test_a_lost_whole_picture_sends_the_next_one_whole(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        self.send(c, pic())
+        self.send(c, pic(), ack=False)                                       # a compact one lost: nothing forced
+        c.keep(c.t + 1600)
+        self.assertEqual(c.run().r.lost, 1)
+        self.assertEqual(self.kinds(c, [pic()]), [2])
+        self.send(c, pic(seed=4), ack=False)                                 # a whole one lost
+        c.keep(c.t + 1600)
+        self.assertEqual(self.kinds(c, [pic(seed=4), pic(seed=4)]), [1, 2])
+
+    def test_a_whole_picture_given_up_mid_way_sends_the_next_one_whole(self):
+        c = Cam(mtu=100)
+        c.aim(START_COMPACT)
+        self.send(c, pic())
+        c.at(c.t + PERIOD_MS)
+        fr = c.offer_jpeg(pic(seed=6))                                       # a new header: whole, 13 records at MTU 100
+        rec = ctypes.create_string_buffer(512)
+        c.L.ble_view_next(c.V, c.t, rec, 512, ctypes.byref(U16()))
+        c.L.ble_view_sent(c.V, c.t, 1)
+        c.vack(fr)                                                           # the phone gave it up after its first record
+        self.assertEqual(self.kinds(c, [pic(seed=6), pic(seed=6)]), [1, 2])
+
+    def test_an_old_phone_ignores_compact_records(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        old, new = dp.ViewAssembler(compact=False), dp.ViewAssembler()
+        for _ in range(3):
+            _, recs = self.send(c, pic())
+            for r in recs:
+                old.put(r)
+                new.put(r)
+        self.assertEqual((len(old.images), len(new.images)), (1, 3))
+        late = dp.ViewAssembler()                                            # joined after the whole one: no header
+        for r in self.send(c, pic())[1]:
+            late.put(r)
+        self.assertEqual((late.images, late.no_header, len(late.acks)), ([], 1, 1))   # acknowledged and dropped
+
+    def test_the_runs_counters(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        self.send(c, pic(body=300))
+        for _ in range(3):
+            self.send(c, pic(body=400))
+        c.at(c.t + 5)
+        self.assertEqual(c.offer_jpeg(pic()), 0)                             # inside the 28 ms: gated
+        r = c.run()
+        self.assertEqual((r.r.mtu, r.r.offered, r.r.gated, r.r.taken, r.r.sent, r.r.acked, r.r.whole, r.r.compact),
+                         (247, 5, 1, 4, 4, 4, 1, 3))
+        self.assertEqual((r.whole_mean_b, r.compact_mean_b, r.r.hdr_saved), (900, 400, 1800))
+        self.assertEqual(r.r.records, 5 + 3 * 2)                             # 900 B in 216-byte records, 400 B in 2
+        self.assertEqual(r.rec_x10, 28)
+        self.assertEqual(r.on, 1)
+        self.assertEqual(r.dur_ms, c.t - 1000)
+        self.assertEqual(r.fps_x10, round(10000 * 4 / (c.t - 1000)))
+        self.assertEqual(r.fps5_x10, r.fps_x10)                              # under 5 s: the same window
+        c.aim(STOP)
+        c.at(c.t + 60000)
+        r2 = c.run()
+        self.assertEqual((r2.on, r2.dur_ms, r2.r.sent, r2.fps_x10), (0, r.dur_ms, 4, r.fps_x10))   # the last stream's, kept
+
+    def test_the_rate_over_the_last_5_s(self):
+        c = Cam()
+        c.aim(START_COMPACT)
+        for k in range(300):                                                 # 10 s at 24 a second, then 5 s at 12
+            c.keep(c.t + (42 if k < 240 else 83), step=42)
+            fr = c.offer_jpeg(pic())
+            for _ in c.drain():
+                pass
+            c.vack(fr)
+        r = c.run()
+        self.assertTrue(110 <= r.fps5_x10 <= 130, r.fps5_x10)
+        self.assertTrue(180 <= r.fps_x10 <= 210, r.fps_x10)
+
+    def test_a_randomized_stream_reassembles_what_was_offered(self):
+        rnd = random.Random(20261209)
+        seen: set[str] = set()
+        for trial in range(6):
+            mtu = rnd.choice((100, 185, 247, 517))
+            c = Cam(mtu=mtu)
+            c.aim(START_COMPACT)
+            asm = dp.ViewAssembler()
+            on_air: dict[int, bytes] = {}                                    # the picture each number stands for
+            waiting: list[tuple[int, int]] = []                              # (when to ack, frame)
+            sent_kinds = []
+            for step in range(400):
+                c.keep(c.t + rnd.choice((10, 20, 30, 42, 42, 42, 60)), step=30)
+                for due, f in [w for w in waiting if w[0] <= c.t]:
+                    waiting.remove((due, f))
+                    c.vack(f)
+                roll = rnd.random()
+                hdr = rnd.choice((600, 600, 600, 610, 1100)) if roll > 0.05 else 0
+                body = rnd.randint(1, 1500)
+                seed = rnd.choice((1, 1, 1, 2))
+                j = dp.jpeg_gen(body + 600, step % 255 + 1) if hdr == 0 else pic(body=body, seed=seed, hdr=hdr, frame=step % 255 + 1)
+                fr = c.offer_jpeg(j)
+                if fr:
+                    on_air[fr] = j
+                before = len(asm.images)
+                for r in c.drain():
+                    if r[6:8] == b"\x00\x00":
+                        sent_kinds.append(r[0])
+                    asm.put(r)
+                for f, img in asm.images[before:]:
+                    self.assertEqual(img, on_air[f], (trial, step, f))
+                    if rnd.random() < 0.97:                                  # a few never acknowledged: lost after 1.5 s
+                        waiting.append((c.t + rnd.choice((5, 20, 40, 120, 400)), f))
+                self.assertLessEqual(c.info().unacked, CREDITS)
+            r = c.run()
+            self.assertGreater(r.r.compact, 30, trial)
+            self.assertGreater(r.r.whole, 10, trial)
+            self.assertEqual((r.r.whole, r.r.compact), (sent_kinds.count(1), sent_kinds.count(2)))
+            self.assertEqual(len(asm.images) + asm.no_header, r.r.sent)
+            self.assertEqual(asm.no_header, 0)
+            seen.update(k for k in ("replaced", "credit_waits", "lost", "gated", "busy") if getattr(r.r, k))
+        self.assertEqual(seen, {"replaced", "credit_waits", "lost", "gated"})   # every path taken (busy: drained at once)
 
 
 class AimFrames(unittest.TestCase):                                      # item 25
