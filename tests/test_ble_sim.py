@@ -3,8 +3,8 @@ test drives, end to end on the real ble_link.c / ble_auth.c / ble_proto.c with m
 phone of tests/dp_phone.py: one-tap pairing over AW / AR (a refused key, the setup hold, its commit and cancel, Add another
 phone, a PAIR_OPEN on an authenticated link), sessions and a re-handshake, every TX frame sealed (the phone opens it to the
 printed plain frame),
-RX frames sealed (tampered ones dropped, the 32nd ends the link), forgetting, and the alert routing, events and context
-through the sealed link.  Skipped without the cryptography package or the mbedTLS tree."""
+RX frames sealed (tampered ones dropped, the 32nd ends the link), forgetting, and the alerts on the buzzer (no alert frame to
+the phone), events and context through the sealed link.  Skipped without the cryptography package or the mbedTLS tree."""
 
 from __future__ import annotations
 
@@ -468,21 +468,24 @@ class Sessions(Base):
         self.assertEqual(s.send(f"RX 1 {good.hex()}"), ["DROP 1 replay"])
         self.assertEqual(s.send(f"RX 1 {bytes(bad).hex()}"), ["TERM 1 seal", "DROP 1 bad"])
 
-    def test_rekey_then_routing_after_the_hello(self):
+    def test_rekey_then_status_after_the_hello(self):
         a = phone(21)
         s = self.sim(phones=[a])
         s.up(1, a)
         s.rx(1, STATE)
         out = s.send("SND 1 2 0")
-        self.assertEqual([f["route"] for n, f in s.tx(out, 1) if n == "ALERT"], [1])
-        v, out = s.session(1, a)                                        # an iOS relaunch: a new handshake on the up link
+        self.assertIn("PLAY cont 1 0", out)                             # the buzzer, the phone connected
+        names = [n for n, _ in s.tx(out, 1)]
+        v, out2 = s.session(1, a)                                       # an iOS relaunch: a new handshake on the up link
         self.assertEqual(v, "R_OK")
-        self.assertIn("AUTH 1 rekey", out)
-        self.assertNotIn("PLAY cont 1 0", out)                          # fell back (cause 3), but "also beep" is off: silent
-        s.send("SNDOFF")
-        out = s.rx(1, HELLO_CMD) + s.rx(1, STATE) + s.send("SND 2 2 0")
-        self.assertEqual([n for n, _ in s.tx(out, 1)][:2], ["HELLO", "STATUS"])
-        self.assertEqual([f["route"] for n, f in s.tx(out, 1) if n == "ALERT"], [1])   # routed again, new keys
+        self.assertIn("AUTH 1 rekey", out2)
+        self.assertFalse([x for x in out2 if x.startswith(("PLAY", "STOP"))])   # the buzzer keeps it
+        self.assertIn("STOP", s.send("SNDOFF"))
+        out3 = s.rx(1, HELLO_CMD) + s.rx(1, STATE) + s.send("SND 2 2 0")
+        names3 = [n for n, _ in s.tx(out3, 1)]
+        self.assertEqual(names3[:2], ["HELLO", "STATUS"])                # new keys
+        self.assertIn("PLAY cont 2 0", out3)
+        self.assertEqual([n for n in names + names3 if n.startswith("ALERT")], [])
 
     def test_unknown_phone_and_no_request_terminated(self):
         s = self.sim(phones=[phone(22)])
@@ -504,18 +507,22 @@ class Sessions(Base):
 
 
 class Routing(Base):
-    """the routing scenarios, through the sealed link"""
+    """every alert on the buzzer, through the sealed link: no ALERT, ALERT_STOP or ALERT_FALLBACK to the phone whatever its
+    STATE says (can_play, buzzer_too), an ALERT_ACK ignored, the no-face alert only while the phone is live"""
 
-    def linked(self, *args, ack_ms: str | None = None, state: bytes | None = STATE):
+    def linked(self, *args, state: bytes | None = STATE):
         a = phone(30)
-        s = self.sim(*(["--ack-ms", ack_ms] if ack_ms else []), *args, phones=[a])
+        s = self.sim(*args, phones=[a])
         s.send("T 0")
         s.up(1, a)
         if state is not None:
             s.rx(1, state)
         return s, a
 
-    def test_backfill_and_routed_alert(self):
+    def no_alert_frames(self, s: Sim, out: list[str]) -> None:
+        self.assertEqual([n for n, _ in s.tx(out) if n.startswith("ALERT")], [])
+
+    def test_backfill_and_the_buzzer(self):
         a = phone(31)
         s = self.sim(phones=[a])
         s.send("T 0", *[f"EV 3 2 1 0 {1000 * i} 35 35" for i in range(3)], "T 5000")
@@ -523,65 +530,55 @@ class Routing(Base):
         out = s.rx(1, frame("RESUME", boot_id=BOOT, next_seq=1)) + s.rx(1, STATE) + s.send("SND 1 2 0")
         frames = s.tx(out, 1)
         self.assertEqual([f["seq"] for n, f in frames if n == "EVENT"], [1, 2])
-        alert = [f for n, f in frames if n == "ALERT"][-1]
-        self.assertEqual((alert["route"], alert["sound"]), (1, 1))
-        self.assertNotIn("PLAY cont 1 0", out)                          # on the phone: the buzzer is silent
-        self.assertFalse([x for x in s.send("T 5749") if x.startswith("PLAY")])
-        new = s.send("T 5750")                                          # no acknowledgement at 750 ms ...
-        self.assertIn(("ALERT_FALLBACK", {"alert_id": alert["alert_id"], "cause": 1}), s.tx(new, 1))
-        self.assertNotIn("PLAY cont 1 0", new)                          # ... but "also beep on DashPal" is off: silent
-        s2, _ = self.linked(state=None)                                 # no STATE from the phone: not present, the buzzer
-        s2.send("SND 1 2 0")
-        self.assertFalse([x for x in s2.send("T 749") if x.startswith("PLAY")])
-        self.assertIn("PLAY cont 1 0", s2.send("T 750"))
+        self.assertIn("PLAY cont 1 0", out)                             # the buzzer at once, the phone connected
+        self.assertTrue([f for n, f in frames if n == "STATUS"][-1]["flags"] & 0x20)
+        later = s.send("T 5750", "T 9000")
+        self.assertFalse([x for x in later if x.startswith(("PLAY", "STOP"))])   # no deadline, no fallback
+        self.no_alert_frames(s, out + later)
+        self.assertIn("STOP", s.send("SNDOFF"))
 
-    def test_acknowledged_then_quiet(self):
-        s, a = self.linked()
-        out = s.send("SND 1 2 0")
-        aid = [f for n, f in s.tx(out, 1) if n == "ALERT"][-1]["alert_id"]
-        s.rx(1, frame("ALERT_ACK", alert_id=aid, outcome=1))
-        held = []
-        for k in range(1, 12):
-            held += s.send(f"T {900 * k}")
-            held += s.rx(1, STATE)
-        held += s.send("T 12899")
-        self.assertNotIn("PLAY cont 1 0", held)                         # never joined while the phone keeps sending
-        new = s.send("T 12901")                                         # quiet for more than 3 s: falls back (cause 3)
-        self.assertIn(("ALERT_FALLBACK", {"alert_id": aid, "cause": 3}), s.tx(new, 1))
-        self.assertNotIn("PLAY cont 1 0", new)                          # its STATE is 3 s old: "also beep" off, silent
-        later = s.send("T 19899")
-        self.assertNotIn("PLAY cont 1 0", later)
-        self.assertIn("PLAY cont 1 0", s.send("T 19910"))               # the STATE is 10 s old: no phone present, the buzzer
+    def test_every_state_flag_leaves_the_alert_on_the_buzzer(self):
+        for flags in (0x05, 0x07, 0x04, 0x06, 0x01, 0x03, 0x00, None):
+            with self.subTest(flags=flags):
+                st = None if flags is None else frame("STATE", flags=flags, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT,
+                                                       ack_seq=0)
+                s, a = self.linked(state=st)
+                out = s.send("SND 1 2 0")
+                self.assertIn("PLAY cont 1 0", out)
+                out += s.rx(1, frame("ALERT_ACK", alert_id=1, outcome=1)) + s.rx(1, frame("ALERT_ACK", alert_id=1, outcome=0))
+                out += s.send("T 500", "T 2000")
+                if st is not None:
+                    toggled = frame("STATE", flags=flags ^ 0x02, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
+                    out += s.rx(1, toggled)                              # buzzer_too switched mid-alert: nothing changes
+                self.assertEqual([x for x in out if x.startswith(("PLAY", "STOP"))], ["PLAY cont 1 0"])
+                self.no_alert_frames(s, out)
 
     def test_no_face_alert(self):
         s, a = self.linked()
         out = s.send("SND 6 2 0")
-        alert = [f for n, f in s.tx(out, 1) if n == "ALERT"][-1]
-        self.assertEqual((alert["route"], alert["sound"], alert["tier"]), (1, 6, 2))
-        s.rx(1, frame("ALERT_ACK", alert_id=alert["alert_id"], outcome=1))
+        self.assertIn("PLAY cont 6 0", out)                             # a live phone: the buzzer sounds it
         cannot = frame("STATE", flags=0x04, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
         new = s.send("T 500") + s.rx(1, cannot)
-        self.assertNotIn("PLAY cont 6 0", new)                          # the phone cannot play, "also beep" off: silent
-        too = frame("STATE", flags=0x06, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
-        self.assertIn("PLAY cont 6 0", s.rx(1, too))                    # "also beep on DashPal" on: the buzzer takes it
-        s2, a2 = self.linked()
-        s2.send("SND 6 2 0", "T 500")
-        gone = s2.send("D 1", "T 5000")
-        self.assertFalse([x for x in gone if x.startswith("PLAY cont")])   # a disconnect: silent on both outputs
+        self.assertFalse([x for x in new if x.startswith(("PLAY", "STOP"))])   # cannot play: still live, still the buzzer
+        stale = s.send("T 3500", "T 3510")
+        self.assertIn("STOP", stale)                                    # its STATE past its TTL: no live phone, silent
+        self.assertIn("PLAY cont 6 0", s.rx(1, STATE))                  # live again: the buzzer
+        gone = s.send("D 1")
+        self.assertIn("STOP", gone)                                     # a disconnect: silent at once
+        self.no_alert_frames(s, out + new + stale)
         alone = self.sim(phones=[phone(32)])
         self.assertFalse([x for x in alone.send("T 0", "SND 6 2 0", "T 10000") if x.startswith(("PLAY", "TX"))])
 
     def test_critical_and_one_shot(self):
-        s, a = self.linked(state=None)                                  # no STATE: no phone present, the fallback sounds
-        out = s.send("SND 3 3 0") + s.send("T 399")
-        self.assertFalse([x for x in out if x.startswith("PLAY")])      # waits up to 400 ms for the phone
-        self.assertIn("PLAY cont 3 0", s.send("T 400"))
-        s.send("SNDOFF")
-        s.send("ONCE 5", "T 1149")
-        self.assertIn("PLAY once 5", s.send("T 1150"))                   # 750 ms with no ALERT_ACK
-        q, _ = self.linked()                                             # a fresh STATE without "also beep": all silent
-        out = q.send("SND 3 3 0", "T 400", "SNDOFF", "ONCE 5", "T 1150")
-        self.assertFalse([x for x in out if x.startswith("PLAY")])
+        for state in (None, STATE):
+            with self.subTest(state=state is not None):
+                s, a = self.linked(state=state)
+                out = s.send("SND 3 3 0")
+                self.assertIn("PLAY cont 3 0", out)                     # at once: nothing waits for a phone
+                self.assertFalse([x for x in s.send("ONCE 5", "T 400") if x.startswith("PLAY")])   # no one-shot over a critical
+                self.assertIn("STOP", s.send("SNDOFF"))
+                self.assertIn("PLAY once 5", s.send("ONCE 5"))           # at once
+                self.no_alert_frames(s, out)
 
     def test_context_and_commands(self):
         s, a = self.linked()

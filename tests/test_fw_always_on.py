@@ -201,15 +201,18 @@ class SourceChecks(unittest.TestCase):
         self.assertIn("k->used && state_fresh(k, now) && (k->st_flags & BLE_ST_SPEED_VALID)", body)
 
     def test_the_buzzer_is_the_fallback(self):
-        """With device.ble 0 or a failed Bluetooth start, ble_gatt_on_sound returns -1 and the buzzer plays as always
-        (except the phone-only no-face alert); a sound is never lost for want of a phone."""
+        """Every engine alert sound and chime plays on the buzzer: with device.ble 0 or a failed Bluetooth start,
+        ble_gatt_on_sound returns -1 and the buzzer plays as always (except the no-face alert, which needs a live phone);
+        the one-shots go to the buzzer unconditionally, never through the link; a sound is never lost for want of a phone."""
         on_sound = function_body(self.ble_gatt, "int ble_gatt_on_sound(")
         self.assertTrue(on_sound.strip().startswith("if (!s_L) return -1;"))
         body = function_body(self.main, "static void app_sound_set(")
         fallback = re.search(r"if \(gate < 0\) \{(.*?)\}", body, flags=re.S)
         self.assertIsNotNone(fallback)
         self.assertIn("alerts_set_cont_gate(false);", fallback.group(1))
-        self.assertIn("alerts_play_once(once[i]);", fallback.group(1))
+        self.assertIn("for (int i = 0; i < n_once; ++i) alerts_play_engine_once(once[i]);", body)
+        self.assertEqual(guards(body, body.index("alerts_play_engine_once(once[i]);")), ["int i = 0; i < n_once; ++i"])
+        self.assertNotIn("ALERT", function_body(self.ble_link, "int ble_link_on_sound("))
         last = body.strip().splitlines()[-1].strip()
         self.assertEqual(last, "alerts_set_continuous(cont);")
         self.assertEqual(guards(body, body.rindex("alerts_set_continuous(cont);")), [])
@@ -332,10 +335,10 @@ class SourceChecks(unittest.TestCase):
 
 class LinkWithoutAPhone(unittest.TestCase):
     """ble_link.c with Bluetooth on but no phone ever connected (bonded or not): the gate stays open
-    (the buzzer plays), one-shots go to the buzzer at once, and the engine gets no speed."""
+    (the buzzer plays), nothing is sent, and the engine gets no speed."""
 
     def test_no_phone_for_hours(self):
-        from tests.test_ble_link import Dashcam, GLANCE, WAKE, CHIME
+        from tests.test_ble_link import Dashcam, GLANCE, WAKE
 
         for bonds in (0, 1):
             with self.subTest(bonds=bonds):
@@ -347,9 +350,7 @@ class LinkWithoutAPhone(unittest.TestCase):
                     self.assertEqual(d.sound(0, 0), 0)
                     self.assertEqual(d.sound(WAKE, 3, level=2), 0)
                     self.assertEqual(d.sound(0, 0), 0)
-                    played = len(d.played)
-                    self.assertEqual(d.sound(0, 0, once=[(7, CHIME)]), 0)
-                    self.assertEqual(d.played[played:], [(d.t, 7)])
+                    self.assertEqual(d.sent, [])
                     speed, local_min = d.context()
                     self.assertTrue(math.isnan(speed) and math.isnan(local_min))
 

@@ -1,6 +1,6 @@
 /* DASHPAL_DEV_SILENT: the development build in which the buzzer pin is never configured or driven (main/Kconfig.projbuild,
  * CONFIG_DASHPAL_DEV_SILENT; build with sdkconfig.dev_silent, README "Development build without the buzzer").  Every
- * sound is still selected, routed to the phone and logged (sound_log.h) with outcome=dev-silent.  Host builds pass
+ * sound is still selected, played by the players and logged (sound_log.h) with outcome=dev-silent.  Host builds pass
  * -DCONFIG_DASHPAL_DEV_SILENT=1 to get the same code. */
 #ifndef DEV_SILENT_H
 #define DEV_SILENT_H

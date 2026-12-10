@@ -61,7 +61,7 @@ typedef struct { sound_t sound; int64_t t_us; uint8_t trig; } once_req_t;
 static QueueHandle_t s_once_q = NULL, s_button_q = NULL;
 static volatile sound_t s_cont_req = SOUND_NONE;
 static volatile bool s_muted = false, s_sleeping = false;
-static volatile bool s_gate = false;                 /* the continuous sound is on the phone (Bluetooth) */
+static volatile bool s_gate = false;                 /* the continuous sound is held silent (Bluetooth: no live phone) */
 static volatile uint32_t s_sys_req = 0;             /* alerts_play_system: sound | trigger << 8 | level << 16, taken by the task */
 static volatile bool s_sys_playing = false;          /* the system player has a sound (alerts_system_sound_playing) */
 static volatile bool s_once_playing = false;         /* the one-shot player has a sound (alerts_sound_busy) */
@@ -96,11 +96,6 @@ static const char k_build_flavour[] = "DASHPAL-BUILD:DEV-SILENT";
 #define LOG_Q_LEN 32
 static QueueHandle_t s_log_q = NULL;
 static volatile uint32_t s_log_dropped = 0;
-/* alerts_route_begin / _end: the one-shots the Bluetooth link plays at once while the engine task hands it a frame's
- * sounds (the rest it holds for the phone) */
-static volatile TaskHandle_t s_route_task = NULL;
-static sound_t s_route_played[8];
-static int s_route_n = 0;
 
 static void slog(uint8_t ev, uint8_t player, int sound, uint8_t trig, uint8_t outcome, uint8_t level, uint8_t why, uint32_t dur_ms)
 {
@@ -284,9 +279,9 @@ static void alerts_task(void *arg)
                 slog(SND_EV_DROP, SND_PL_SYS, sreq, strig, 0, 0, SND_WHY_IDENTIFY_CRITICAL, 0);
             }
         }
-        /* the Bluetooth gate: the continuous sound plays on the phone, tier 3 included; its rhythm keeps
-         * running here in phase (a fallback continues mid-pattern).  One-shots may sound over a gated
-         * warning, never over a critical, gated or not (nothing else is heard during tier 3). */
+        /* the Bluetooth gate: the continuous sound held silent (the no-face alert while no phone is live); its rhythm
+         * keeps running here in phase (it continues mid-pattern when the gate opens).  One-shots may sound over a gated
+         * sound, never over a critical (nothing else is heard during tier 3). */
         const bool gated = s_gate;
         const bool crit = alerts_sound_is_critical((sound_t)cont.sound);
         uint32_t beep = 0;                          /* the tick value: the tone and its level, or 1 = on */
@@ -489,48 +484,21 @@ static void play_once(sound_t s, uint8_t trig)
 
 void alerts_play_once_t(sound_t s, sound_trig_t trig) { play_once(s, (uint8_t)trig); }
 
-/* The plain call: inside alerts_route_begin / _end on the engine task, the frame's own sounds (app_sound_set, directly or
- * through the Bluetooth link's BLE_DO_PLAY_ONCE); otherwise the boot blip (main.cpp), the button acknowledgement
- * (main.cpp), the console "beep" (serial_io.c), or an alert one-shot the link held for the phone and now plays on the
- * buzzer (ble_gatt.c, a fallback: the link only ever plays the sounds app_sound_set handed it). */
+/* The plain call: the boot blip (main.cpp), the button acknowledgement (main.cpp), the console "beep" (serial_io.c); the
+ * engine's one-shots come through alerts_play_engine_once. */
 void alerts_play_once(sound_t s)
 {
-    uint8_t trig;
-    if (s_route_task && s_route_task == xTaskGetCurrentTaskHandle()) {
-        trig = engine_trig(s);
-        if (s_route_n < (int)(sizeof s_route_played / sizeof s_route_played[0])) s_route_played[s_route_n++] = s;
-    } else {
-        trig = s == SOUND_BOOT ? SND_TRIG_BOOT : s == SOUND_TAG_ACK ? SND_TRIG_BUTTON
-             : (s == SOUND_TEST || s == SOUND_TEST_TYPES) ? SND_TRIG_CONSOLE_BEEP : SND_TRIG_BLE_FALLBACK;
-    }
+    const uint8_t trig = s == SOUND_BOOT ? SND_TRIG_BOOT : s == SOUND_TAG_ACK ? SND_TRIG_BUTTON
+                       : (s == SOUND_TEST || s == SOUND_TEST_TYPES) ? SND_TRIG_CONSOLE_BEEP : SND_TRIG_UNKNOWN;
     play_once(s, trig);
 }
+
+void alerts_play_engine_once(sound_t s) { play_once(s, engine_trig(s)); }
 
 void alerts_play(sound_t s)
 {
     if (s == SOUND_NONE || alerts_sound_is_continuous(s)) alerts_set_continuous(s);
     else alerts_play_once(s);
-}
-
-void alerts_route_begin(void)
-{
-    s_route_n = 0;
-    s_route_task = xTaskGetCurrentTaskHandle();
-}
-
-void alerts_route_end(const sound_t *once, int n_once)
-{
-    s_route_task = NULL;
-    for (int i = 0; i < n_once; ++i) {
-        const sound_t s = once[i];
-        if (s == SOUND_NONE || (unsigned)s >= SOUND_COUNT) continue;
-        int k = 0;
-        while (k < s_route_n && s_route_played[k] != s) ++k;
-        if (k < s_route_n) { s_route_played[k] = SOUND_NONE; continue; }   /* the link played it */
-        const uint8_t trig = engine_trig(s);   /* held for the phone: it sounds there (or on the buzzer at a fallback) */
-        slog(SND_EV_START, SND_PL_ONCE, s, trig, SND_OUT_GATED, 0, SND_WHY_NONE, 0);
-        slog(SND_EV_STOP, SND_PL_ONCE, s, trig, SND_OUT_GATED, 0, SND_WHY_HELD, 0);
-    }
 }
 
 void alerts_log_drain(void)

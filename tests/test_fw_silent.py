@@ -82,7 +82,7 @@ class DevSilentSources(unittest.TestCase):
     def test_every_sound_path_still_runs(self):
         """The players and the log run in both builds: only pin_out and the init / sleep pin code are compiled out."""
         silent, normal = preprocess(ALERTS, True), preprocess(ALERTS, False)
-        for name in ("static void alerts_task(", "void alerts_play_system_t(", "static void play_once(", "void alerts_route_end(",
+        for name in ("static void alerts_task(", "void alerts_play_system_t(", "static void play_once(", "void alerts_play_engine_once(",
                      "void alerts_log_drain(", "sound_tick(&cont, drive)", "sound_tick(&once, drive)", "sound_tick(&sys, drive)"):
             self.assertIn(name, silent)
             self.assertIn(name, normal)

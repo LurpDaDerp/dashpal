@@ -3,11 +3,12 @@
 A drive becomes a dp_link byte stream from the vision board (HELLO, one FRAME per frame, HEALTH at 1 Hz) with a modelled
 capture-to-UART latency. The simulator runs the XIAO app's own main.cpp, the engine wrapper and dms_engine, the vision-board
 link core and the Bluetooth link cores. The independent Python phone of tests/dp_phone.py (stored pairing, a sealed
-session) sends its STATE every second and acknowledges every routed ALERT at once, and opens every sealed TX frame.
+session) sends its STATE every second and opens every sealed TX frame.
 
 Then the same engine calls (the simulator's ENG trace: every FRAME with its mapped time and context, every tick,
 recalibration and tag) go through dms, the Python reference, and what the phone received is checked against what dms's
-adapter output says it should have received: EVENT records, ALERT and ALERT_STOP frames, STATUS state and flags.
+adapter output says it should have received: EVENT records, STATUS state and flags, no ALERT frame; and what the buzzer
+played is checked against the alerts dms gives.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ HELLO_CMD = ref_encode("COMMAND", {"op": 7, "arg": 0})
 BLINK_MIN_S, BLINK_MAX_S, LIVE_S = 0.1, 0.5, 60.0
 SF_CALIBRATED, SF_LIVE, SF_REAIM = 0x08, 0x40, 0x80
 # dms events: sounds
-SOUND_NONE, SOUND_WARNING, SOUND_CRITICAL, SOUND_NO_FACE = 0, 2, 3, 4
+SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL, SOUND_NO_FACE = 0, 1, 2, 3, 4
 PHONE_CONT = {SOUND_WARNING: 1, SOUND_CRITICAL: 3, SOUND_NO_FACE: 6}   # alert_sounds_phone_cont (no tier-2 drowsy warning in dms)
 CHIME_SILENT = {"MONITORING_LIMITED", "FATIGUE_EARLY", "REPEATED_DISTRACTION"}   # alert_sounds_chimes
 
@@ -227,23 +228,15 @@ class XSim:
         return self.send(f"RX 1 {self.ph.sealer.seal(plain).hex()}")
 
     def run(self, drive: Drive) -> None:
-        """Feed the drive; every routed ALERT is acknowledged (playing) at once, as the app does."""
-        acked = set()
+        """Feed the drive."""
         for t_us, kind, payload in drive.items:
             if kind == "we2":
-                n0 = len(self.rx_frames)
                 self.send(f"WE2 {t_us} {payload.hex()}")
             elif kind == "state":
-                n0 = len(self.rx_frames)
                 self.send(f"TU {t_us}")
                 self.rx(state_frame(payload))
             else:
-                n0 = len(self.rx_frames)
                 self.send(f"TU {t_us}", payload)
-            for name, f in self.rx_frames[n0:]:
-                if name == "ALERT" and f["route"] == 1 and (f["alert_id"], f["level"]) not in acked:
-                    acked.add((f["alert_id"], f["level"]))
-                    self.rx(ref_encode("ALERT_ACK", dict(alert_id=f["alert_id"], outcome=1)))
         self.send(f"TU {drive.end_us}")
         self.trip = [ln for ln in self.send("TRIPLOG") if ln.startswith(("JL ", "JS "))]
 
@@ -364,52 +357,37 @@ def got_events(sim):
     return out
 
 
-def expected_alerts(calls, outs, stops=None):
-    """The ALERT frames (sound, tier, level, mode) the phone should get, from dms's sound, critical level and chime per
-    output, through the app_sound_set / ble_link_on_sound rules: a new continuous alert when its phone sound or tier
-    changes (the one before it stopped, reason 1 superseded), the same alert again at each new critical step, a stop
-    (reason 0 cleared) when the sound ends, one one-shot ALERT (phone sound 5) per chime. stops: a list that gets the
-    expected ALERT_STOP reasons."""
+def expected_buzzer(calls, outs):
+    """What the buzzer should audibly play, from dms's sound and chime per output, through the app_sound_set /
+    ble_link_on_sound rules: ("cont", code) each time the audible continuous alert changes to a new one (code: the alert
+    sound code, alert_sounds_phone_cont), the no-face alert only while the phone is live; ("chime",) once per output with
+    a chime.  Nothing goes to the phone."""
     exp = []
-    on, cur, sent = False, None, False
+    audible = 0
     for c, o in zip(calls, outs):
         if o is None:
             continue
         routed = bool(c.hello) and not c.paused
         code = PHONE_CONT.get(o.sound, 0) if routed else 0
-        tier = 3 if o.sound == SOUND_CRITICAL else 2 if o.sound in (SOUND_WARNING, SOUND_NO_FACE) else 0
-        level = o.critical_level if o.sound == SOUND_CRITICAL else 0
-        if code == 0:
-            if on and sent and stops is not None:
-                stops.append(0)
-            on, cur, sent = False, None, False
-        elif not on or (code, tier) != cur[:2]:
-            if on and sent and stops is not None:
-                stops.append(1)
-            on, cur = True, (code, tier, level)
-            sent = not (code == 6 and not c.live)   # the no-face sound without a live phone: silent, no ALERT
-            if sent:
-                exp.append((code, tier, level, 1))
-        elif level != cur[2]:
-            cur = (code, tier, level)
-            if sent:
-                exp.append((code, tier, level, 1))
+        now = 0 if code == 6 and not c.live else code   # the no-face sound without a live phone: silent
+        if now != audible and now:
+            exp.append(("cont", now))
+        audible = now
         if routed and o.chime:
             if any(e.tier == 1 and e.audible and e.type not in CHIME_SILENT for e in o.events):
-                exp.append((5, 1, 0, 0))
+                exp.append(("chime",))
     return exp
 
 
-def got_stops(sim):
-    return [f["reason"] for n, f in sim.rx_frames if n == "ALERT_STOP"]
-
-
-def got_alerts(sim):
-    seen, out = set(), []
-    for name, f in sim.rx_frames:
-        if name == "ALERT" and (f["alert_id"], f["level"]) not in seen:
-            seen.add((f["alert_id"], f["level"]))
-            out.append((f["sound"], f["tier"], f["level"], f["mode"]))
+def got_buzzer(sim):
+    """ble_sim's PLAY cont lines (what the buzzer audibly plays after the gate) and the engine's chimes (BZ1 1)."""
+    out = []
+    for ln in sim.lines:
+        p = ln.split()
+        if ln.startswith("PLAY cont "):
+            out.append(("cont", int(p[2])))
+        elif ln.startswith("BZ1 ") and int(p[1]) == SOUND_CHIME:
+            out.append(("chime",))
     return out
 
 

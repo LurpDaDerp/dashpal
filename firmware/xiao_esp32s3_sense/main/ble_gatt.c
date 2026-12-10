@@ -104,7 +104,7 @@ static volatile uint8_t s_last_phy;
 #endif
 /* A notification's mbufs always come from the first (smallest) msys pool (ble_hs_mbuf_from_flat: os_msys_get_pkthdr(0, 0)),
  * while os_msys_num_free counts both pools: the second pool's blocks are counted as free, so BLE_VIEW_MSYS_FREE_MIN stays
- * free in the first, for the alerts */
+ * free in the first, for the link's frames (STATUS, events) */
 #define VIEW_MSYS_FLOOR (CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT + BLE_VIEW_MSYS_FREE_MIN)
 static volatile int64_t s_identify_until_us, s_paired_until_us, s_fast_adv_until_us, s_job_done_us;
 /* the connected moment (CONNECTED_QUIET_US): when a phone was last seen authenticated (the ble_link task's turns), when the
@@ -210,7 +210,6 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
     (void)user;
     switch (what) {
     case BLE_DO_GATE: alerts_set_cont_gate(arg != 0); break;
-    case BLE_DO_PLAY_ONCE: alerts_play_once((sound_t)arg); break;
     case BLE_DO_PAIRED_CHIME:
         alerts_play_system(SOUND_PAIRED);
         s_paired_until_us = esp_timer_get_time() + LED_PAIRED_MS * 1000LL;   /* the four bright blinks */
@@ -389,8 +388,8 @@ static void forgotten(uint32_t now, uint16_t conn, int before, const char *when)
 }
 
 /* device.ble_idle_drop_s (s_lock held): while both connections are taken, the authenticated link silent longest - not the
- * routing target, not the aiming stream's - is ended once its last opened frame is older than s_idle_drop_ms, through the
- * core's terminate (its alerts and stream handled there; the glue repeats the terminate until the DISCONNECT) */
+ * primary link, not the aiming stream's - is ended once its last opened frame is older than s_idle_drop_ms, through the
+ * core's terminate (its stream handled there; the glue repeats the terminate until the DISCONNECT) */
 static void idle_drop(uint32_t now)
 {
     if (!s_idle_drop_ms || conn_count() < BLE_LINK_MAX_LINKS) return;
@@ -399,7 +398,7 @@ static void idle_drop(uint32_t now)
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
         ble_link_info_t li;
         ble_link_link_info(s_L, now, i, &li);
-        if (!li.used || !li.authorized || li.target || (int)li.conn == vc) continue;
+        if (!li.used || !li.authorized || li.primary || (int)li.conn == vc) continue;
         gconn_t *c = conn_slot(li.conn, false);
         if (!c || c->term_want || now - c->rx_ms <= s_idle_drop_ms) continue;
         if (!old || (int32_t)(c->rx_ms - old->rx_ms) < 0) old = c;
@@ -1092,7 +1091,7 @@ int ble_gatt_prepare(const ble_gatt_config_t *cfg)
         return -1;
     }
     /* phones are counted for the window at ble_gatt_start; until then it stays closed */
-    const ble_link_config_t lc = {cfg->boot_id, cfg->ack_ms, 1};
+    const ble_link_config_t lc = {cfg->boot_id, 1};
     s_idle_drop_ms = cfg->idle_drop_s < 0 ? 0u : (uint32_t)(cfg->idle_drop_s ? cfg->idle_drop_s : BLE_IDLE_DROP_S_DEFAULT) * 1000u;
     ble_link_init(s_L, &lc, on_do, NULL, now_ms());
     ble_link_set_view_buffer(s_L, s_view_img, s_view_img ? BLE_VIEW_MAX_JPEG : 0);   /* none: the stream refuses (memory) */
@@ -1204,11 +1203,11 @@ void ble_gatt_stop(void)
     if (xSemaphoreTake(s_stopped_sem, pdMS_TO_TICKS(1500)) != pdTRUE) ESP_LOGW(TAG, "Bluetooth did not stop in time");
 }
 
-int ble_gatt_on_sound(uint8_t cont_sound, uint8_t cont_tier, uint8_t level, const ble_once_t *once, int n_once)
+int ble_gatt_on_sound(uint8_t cont_sound)
 {
     if (!s_L) return -1;
     lock();
-    const int g = ble_link_on_sound(s_L, now_ms(), cont_sound, cont_tier, level, once, n_once);
+    const int g = ble_link_on_sound(s_L, now_ms(), cont_sound);
     unlock();
     if (s_state == ST_RUNNING) kick();
     return g;
@@ -1260,15 +1259,6 @@ int ble_gatt_drive_state(void)
     const int d = ble_link_drive_state(s_L, now_ms());
     unlock();
     return d;
-}
-
-int ble_gatt_buzzer_off(void)
-{
-    if (!s_L || s_state != ST_RUNNING) return 0;
-    lock();
-    const int off = ble_link_buzzer_off(s_L, now_ms());
-    unlock();
-    return off;
 }
 
 int ble_gatt_moving(void)
@@ -1467,8 +1457,8 @@ void ble_gatt_stats_json(char *buf, size_t cap)
         links = conn_count();
         unlock();
     }
-    snprintf(buf, cap, "\"state\":\"%s\",\"phones\":%d,\"links\":%d,\"target\":%d,\"window_open\":%d", STATE_TXT[s_state], s_bond_count, links,
-             st.target, st.window_open);
+    snprintf(buf, cap, "\"state\":\"%s\",\"phones\":%d,\"links\":%d,\"window_open\":%d", STATE_TXT[s_state], s_bond_count, links,
+             st.window_open);
 }
 
 static uint32_t refused_total(const ble_view_stats_t *v)
@@ -1533,8 +1523,8 @@ void ble_gatt_status_json(char *buf, size_t cap)
         "\"run\":{\"on\":%d,\"compact_mode\":%d,\"mtu\":%u,\"dur_s\":%u,\"offered\":%u,\"gated\":%u,\"busy\":%u,\"taken\":%u,"
         "\"replaced\":%u,\"credit_waits\":%u,\"sent\":%u,\"acked\":%u,\"lost\":%u,\"whole\":%u,\"compact\":%u,"
         "\"whole_mean_b\":%u,\"compact_mean_b\":%u,\"rec_x10\":%u,\"hdr_saved\":%u,\"ack_ms_mean\":%u,\"no_mbuf\":%u,"
-        "\"notify_failed\":%u,\"fps5_x10\":%u,\"fps_x10\":%u}},\"ack_ms\":%u,\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
-        "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,\"target\":%d,"
+        "\"notify_failed\":%u,\"fps5_x10\":%u,\"fps_x10\":%u}},\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
+        "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,"
         "\"gate\":%d,\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
         (unsigned)s_cfg.boot_id, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000), adv, adv_active, (int)s_synced,
@@ -1549,9 +1539,9 @@ void ble_gatt_status_json(char *buf, size_t cap)
         (unsigned)run.r.replaced, (unsigned)run.r.credit_waits, (unsigned)run.r.sent, (unsigned)run.r.acked, (unsigned)run.r.lost,
         (unsigned)run.r.whole, (unsigned)run.r.compact, (unsigned)run.whole_mean_b, (unsigned)run.compact_mean_b, (unsigned)run.rec_x10,
         (unsigned)run.r.hdr_saved, (unsigned)run.ack_ms_mean, (unsigned)s_run_no_mbuf, (unsigned)s_run_notify_fail, (unsigned)run.fps5_x10,
-        (unsigned)run.fps_x10, (unsigned)s_cfg.ack_ms,
+        (unsigned)run.fps_x10,
         (unsigned)(s_idle_drop_ms / 1000),
-        (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary, st.target,
+        (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary,
         st.gate);
     int first = 1;
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
@@ -1560,27 +1550,22 @@ void ble_gatt_status_json(char *buf, size_t cap)
         memset(&d, 0, sizeof d);
         const int have = s_state == ST_RUNNING && ble_gap_conn_find(li[i].conn, &d) == 0;
         const unsigned mtu = have ? ble_att_mtu(li[i].conn) : 0u;
-        OUT("%s{\"conn\":%u,\"auth\":\"%s\",\"authorized\":%d,\"synced\":%d,\"primary\":%d,\"target\":%d,\"state_age_ms\":%d,\"state_flags\":%u,"
+        OUT("%s{\"conn\":%u,\"auth\":\"%s\",\"authorized\":%d,\"synced\":%d,\"primary\":%d,\"state_age_ms\":%d,\"state_flags\":%u,"
             "\"unacked\":%u,\"queued\":%u,\"interval_ms\":%.2f,\"latency\":%u,\"timeout_ms\":%u,\"mtu\":%u}",
-            first ? "" : ",", li[i].conn, ble_auth_state_name(auth_st[i]), li[i].authorized, li[i].synced, li[i].primary, li[i].target,
+            first ? "" : ",", li[i].conn, ble_auth_state_name(auth_st[i]), li[i].authorized, li[i].synced, li[i].primary,
             li[i].state_age_ms == 0xFFFFFFFFu ? -1 : (int)li[i].state_age_ms, li[i].state_flags, (unsigned)li[i].unacked, (unsigned)li[i].queued,
             have ? d.conn_itvl * 1.25 : 0.0, have ? d.conn_latency : 0, have ? d.supervision_timeout * 10u : 0u, mtu);
         first = 0;
     }
     OUT("],\"counters\":{\"rx_frames\":%u,\"rx_bad\":%u,\"rx_unauthorized\":%u,\"rx_ack_ignored\":%u,\"cmd_ignored\":%u,\"tx_frames\":%u,"
-        "\"tx_retries\":%u,\"tx_dropped\":%u,\"notify_failed\":%u,\"events\":%u,\"event_skips\":%u,\"alerts\":%u,\"alerts_routed\":%u,"
-        "\"alerts_confirmed\":%u,\"fallback_no_ack\":%u,\"fallback_cannot\":%u,\"fallback_lost\":%u,\"fallback_quiet\":%u,\"terminated\":%u,"
+        "\"tx_retries\":%u,\"tx_dropped\":%u,\"notify_failed\":%u,\"events\":%u,\"event_skips\":%u,\"terminated\":%u,"
         "\"setup_busy\":%u,\"hold_commit\":%u,\"hold_undo\":%u,\"queue_drops\":%u,\"term_retries\":%u,\"idle_drops\":%u,\"auth_ok\":%u,\"auth_fail\":%u,\"pair_ok\":%u,\"seal_fail\":%u,"
-        "\"rx_replay\":%u,\"rekey_ok\":%u},"
-        "\"ack_latency\":{\"n\":%u,\"min_ms\":%u,\"max_ms\":%u,\"sum_ms\":%u,\"mean_ms\":%u,\"late\":%u,\"late_max_ms\":%u,\"no_ack\":%u}}}",
+        "\"rx_replay\":%u,\"rekey_ok\":%u}}}",
         (unsigned)st.rx_frames, (unsigned)st.rx_bad, (unsigned)st.rx_unauthorized, (unsigned)st.rx_ack_ignored, (unsigned)st.cmd_ignored,
         (unsigned)st.tx_frames, (unsigned)st.tx_retries, (unsigned)st.tx_dropped, (unsigned)s_notify_fail, (unsigned)st.events,
-        (unsigned)st.event_skips, (unsigned)st.alerts, (unsigned)st.alerts_routed, (unsigned)st.alerts_confirmed, (unsigned)st.fallbacks[1],
-        (unsigned)st.fallbacks[2], (unsigned)st.fallbacks[3], (unsigned)st.fallback_quiet, (unsigned)st.terminated, (unsigned)st.claim_busy,
+        (unsigned)st.event_skips, (unsigned)st.terminated, (unsigned)st.claim_busy,
         (unsigned)st.hold_commit, (unsigned)st.hold_undo, (unsigned)s_queue_drops, (unsigned)s_term_retries, (unsigned)s_idle_drops, (unsigned)as.auth_ok, (unsigned)as.auth_fail, (unsigned)as.pair_ok, (unsigned)as.seal_fail,
-        (unsigned)as.rx_replay, (unsigned)as.rekey_ok, (unsigned)st.ack_n, (unsigned)st.ack_min_ms, (unsigned)st.ack_max_ms,
-        (unsigned)st.ack_sum_ms, (unsigned)(st.ack_n ? st.ack_sum_ms / st.ack_n : 0u), (unsigned)st.ack_late, (unsigned)st.ack_late_max_ms,
-        (unsigned)st.fallbacks[BLE_FB_NO_ACK]);
+        (unsigned)as.rx_replay, (unsigned)as.rekey_ok);
 #undef OUT
 }
 

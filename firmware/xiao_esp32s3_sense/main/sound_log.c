@@ -15,14 +15,14 @@ static const char *const SOUND_NAMES[SOUND_COUNT] = {
     "PAIR_TICK", "PAIR_EXIT",
 };
 static const char *const TRIG_NAMES[SND_TRIG_COUNT] = {
-    "unknown", "engine", "calib", "ble-fallback", "boot", "button", "console-beep", "console-ble-pair",
+    "unknown", "engine", "calib", "boot", "button", "console-beep", "console-ble-pair",
     "console-ble-unpair", "ble-identify", "ble-paired", "ble-view", "ble-test", "ble-connected", "power", "pairing",
     "console-sound",
 };
-static const char *const OUT_NAMES[SND_OUT_COUNT] = {"played", "muted", "gated-to-phone", "dev-silent", "no-buzzer"};
+static const char *const OUT_NAMES[SND_OUT_COUNT] = {"played", "muted", "gated", "dev-silent", "no-buzzer"};
 static const char *const PL_NAMES[SND_PL_COUNT] = {"cont", "once", "sys"};
 static const char *const WHY_NAMES[SND_WHY_COUNT] = {
-    "-", "done", "cut", "replaced", "stopped", "sleep", "held-for-phone", "critical-playing", "queue-full", "stale",
+    "-", "done", "cut", "replaced", "stopped", "sleep", "critical-playing", "queue-full", "stale",
     "critical-started", "identify-under-critical",
 };
 static const char *const EV_NAMES[SND_EV_COUNT] = {"START", "STOP", "LEVEL", "OUTCOME", "DROP"};

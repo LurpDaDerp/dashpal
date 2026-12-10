@@ -1,12 +1,12 @@
 """End to end on the host (firmware/host/xiao_sim: main.cpp, the engine, the vision-board link and the Bluetooth link cores):
-the tracking gate and the "also beep on DashPal" switch as the dashcam lives them.
+the tracking gate and the buzzer rule as the dashcam lives them.
 
 - a connected phone with no drive: the engine gets no FRAMEs (its ticks run paused), STATUS 5, the LED dim solid, silent;
 - the phone's drive starts: tracking, and a new trip;
 - the phone is lost: the dashcam's own rule at once (no motion level from the vision board: always);
 - the vision board's scene motion: tracking while it moves, standing by after the hold;
 - a pairing window opened on purpose pauses tracking; closing it resumes with a recalibration;
-- "also beep on DashPal" off and a phone that cannot play: the buzzer silent; on: the buzzer sounds.
+- every alert on the buzzer whatever the phone's STATE says (can_play, buzzer_too), and no ALERT frame to the phone.
 Skipped without the cryptography package or the mbedTLS tree (as tests/test_xiao_sim.py)."""
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ class Run:
     none sent), motion_at(t) -> the FRAME's scene-motion level (None: no level), extra simulator lines at XIAO times."""
 
     def __init__(self, segs, *, fps=10.0, caps=DL.CAP_GAZE | DL.CAP_VIEW | DL.CAP_ORIENT | DL.CAP_LENS, flags_at=lambda t: None,
-                 speed_at=lambda t: None, motion_at=lambda t: None, extra=(), ack=True):
+                 speed_at=lambda t: None, motion_at=lambda t: None, extra=()):
         dr = Driver(fps=fps, seed=5)
         dr.segs = segs
         frames = [fr for fr, _ in dr.frames()]
@@ -59,9 +59,7 @@ class Run:
         items.sort(key=lambda x: (x[0], x[1]))
         self.sim = H.XSim()
         try:
-            acked = set()
             for t_us, _, kind, payload in items:
-                n0 = len(self.sim.rx_frames)
                 if kind == "we2":
                     self.sim.send(f"WE2 {t_us} {payload.hex()}")
                 elif kind == "state":
@@ -69,10 +67,6 @@ class Run:
                     self.sim.rx(payload)
                 else:
                     self.sim.send(f"TU {t_us}", payload)
-                for name, fr in self.sim.rx_frames[n0:]:
-                    if ack and name == "ALERT" and fr["route"] == 1 and (fr["alert_id"], fr["level"]) not in acked:
-                        acked.add((fr["alert_id"], fr["level"]))
-                        self.sim.rx(ref_encode("ALERT_ACK", dict(alert_id=fr["alert_id"], outcome=1)))
             self.sim.send(f"TU {self.end_us}")
             self.status = self.json(self.sim.send("CMD status", f"TU {self.end_us + 300_000}"), "status")
         finally:
@@ -177,13 +171,10 @@ class PhoneDecides(Base):
 
     def test_drive_ends_mid_alert_stops_it_at_once(self):
         segs = [Seg(45), Seg(8, yaw=32)]                                       # calibration, then a long glance (warning)
-        r = Run(segs, fps=15.0, flags_at=lambda t: CAN_PLAY | DRIVE | BUZZER_TOO if t < 51.0 else CAN_PLAY | BUZZER_TOO,
-                ack=False)
-        alerts = [f for n, f in r.sim.rx_frames if n == "ALERT" and f["sound"]]
-        self.assertTrue(alerts, "the glance warning never started")
-        stops = [f for n, f in r.sim.rx_frames if n == "ALERT_STOP"]
-        self.assertTrue(stops)
-        self.assertEqual(stops[-1]["reason"], 0)                               # ALERT_STOP(0) to the phone
+        r = Run(segs, fps=15.0, flags_at=lambda t: CAN_PLAY | DRIVE if t < 51.0 else CAN_PLAY)
+        self.assertIn("PLAY cont 1 0", r.lines, "the glance warning never started on the buzzer")
+        self.assertEqual([n for n, _ in r.sim.rx_frames if n.startswith("ALERT")], [])   # nothing to the phone
+        self.assertEqual(r.lines[len(r.lines) - r.lines[::-1].index("PLAY cont 1 0"):].count("STOP"), 1)   # stopped once
         bz = [ln for ln in r.lines if ln.startswith("BZ ")]
         self.assertEqual(bz[-1], "BZ 0")                                        # the buzzer off
         self.assertEqual([t for t, _, _ in r.eng("f") if t >= 51.3], [])       # the idle STATE arrives at ~51.17 s
@@ -224,23 +215,24 @@ class Pairing(Base):
 
 
 class BuzzerSwitch(Base):
+    """The phone's STATE bits can_play and buzzer_too change nothing: every engine alert sounds on the buzzer, and no
+    ALERT, ALERT_STOP or ALERT_FALLBACK goes to the phone."""
     SEGS = [Seg(45), Seg(6, yaw=32), Seg(5), Seg(4.2, closed=True), Seg(5)]   # calibration, a glance, closed eyes
 
     def run_with(self, flags):
-        return Run(self.SEGS, fps=15.0, flags_at=lambda t: flags, speed_at=lambda t: 60.0, ack=False)
+        return Run(self.SEGS, fps=15.0, flags_at=lambda t: flags, speed_at=lambda t: 60.0)
 
-    def test_switch_off_and_a_phone_that_cannot_play_is_silent(self):
-        r = self.run_with(DRIVE)                                                # cannot play, "also beep" off
-        alerts = [f for n, f in r.sim.rx_frames if n == "ALERT" and f["sound"]]
-        self.assertTrue(alerts)                                                 # the phone still hears of them (route 0)
-        self.assertTrue(all(f["route"] == 0 for f in alerts))
-        first = next(i for i, ln in enumerate(r.lines) if ln.startswith("ENG f"))
-        self.assertFalse(r.audible(first))
-
-    def test_switch_on_the_buzzer_sounds(self):
-        r = self.run_with(DRIVE | BUZZER_TOO)
-        first = next(i for i, ln in enumerate(r.lines) if ln.startswith("ENG f"))
-        self.assertTrue(r.audible(first))
+    def test_every_flag_combination_sounds_on_the_buzzer(self):
+        played = {}
+        for flags in (CAN_PLAY | DRIVE, CAN_PLAY | DRIVE | BUZZER_TOO, DRIVE, DRIVE | BUZZER_TOO):
+            with self.subTest(flags=flags):
+                r = self.run_with(flags)
+                first = next(i for i, ln in enumerate(r.lines) if ln.startswith("ENG f"))
+                self.assertTrue(r.audible(first))
+                self.assertEqual([n for n, _ in r.sim.rx_frames if n.startswith("ALERT")], [])
+                self.assertNotIn("BZGATE 1", r.lines[first:])                      # never held for the phone
+                played[flags] = [ln for ln in r.lines if ln.startswith(("PLAY cont", "BZ "))]
+        self.assertEqual(len({tuple(v) for v in played.values()}), 1, played)         # the same sounds whatever the bits
 
 
 if __name__ == "__main__":

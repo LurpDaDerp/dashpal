@@ -36,7 +36,7 @@ typedef struct {
     int behavior;              /* 1: the phone-at-ear model runs (~1.25 Hz, behavior.h) and feeds PHONE_HANDHELD */
     int behavior_margin_q;     /* its hit margin in int8 logit steps: 32 strict (default), 12 balanced (esp-behavior REPORT.md) */
     int ble;                   /* 1: the Bluetooth link to the RoadWise phone app (docs/BLE_PROTOCOL.md); 0: off (buzzer only) */
-    int ble_ack_ms;            /* a phone must acknowledge a routed alert within this (300-1500 ms), or the buzzer plays it */
+    int ble_ack_ms;            /* 300-1500 ms, accepted so an old config.json loads; no effect (no alert goes to a phone) */
     int ble_idle_drop_s;       /* both connections taken: the authenticated link silent this long (60 s - 1 day) is ended; 0 never */
     int we2_reset_pulse;       /* 1: RESETN (D3) may be pulsed low to reset the vision board; 0: never (an input always) */
     /* the vision board's lens record (SET_LENS at every WE2 hello, docs/LINK_PROTOCOL.md): pinhole fx, fy, cx, cy in pixels of

@@ -3,7 +3,7 @@
 - NVS is up before anything reads it: the re-aim flag (dms_aim/need) and, inside app_link_start, the stored mount orientation
   (dp_we2/orient) that goes to the vision board as SET_ORIENT;
 - the settings are loaded before the buzzer, the engine and the link use them;
-- the Bluetooth link state is prepared before anything can sound (app_sound_set routes every sound through it), the radio
+- the Bluetooth link state is prepared before anything can sound (app_sound_set tells it of every continuous sound), the radio
   starts once, and STATUS says "booting" with the kept re-aim flag from then on;
 - the engine is initialised before the vision board link starts, and the link starts before the engine task, so no FRAME
   can reach an engine that is not set up, and frames that arrive first wait in the link's queue;

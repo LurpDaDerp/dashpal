@@ -809,7 +809,7 @@ PARKED = frame("STATE", flags=0x01, ttl_ds=30, speed_cms=0, local_min=0xFFFF, bo
 
 class IdleDrop(Base):
     """candidate 11 (fixed): device.ble_idle_drop_s.  While both connections are taken, the authenticated link silent
-    longest (its last opened frame older than N s) is ended, the routing target and the aiming stream's link never; one
+    longest (its last opened frame older than N s) is ended, the primary link and the aiming stream's link never; one
     link is never ended; N = 0 in config.json (-1 here, as main.cpp passes it) never ends any."""
 
     def terms(self, h: Host, lines: list[str]) -> set[int]:
@@ -823,9 +823,9 @@ class IdleDrop(Base):
         h.up(2, b)
         return h, h.stat()[1]["now_ms"]
 
-    def target_conn(self, h: Host) -> int:
+    def primary_conn(self, h: Host) -> int:
         st, _ = h.stat()
-        t = [ln["conn"] for ln in st["links"] if ln["target"]]
+        t = [ln["conn"] for ln in st["links"] if ln["primary"]]
         return t[0] if t else -1
 
     def test_the_default_is_600_s(self):
@@ -836,7 +836,7 @@ class IdleDrop(Base):
         for fail in (0, 1):
             with self.subTest(termfail=fail):
                 h, t0 = self.two_silent("--idle-drop-s", "60", seed=60 + 2 * fail)
-                target = self.target_conn(h)
+                primary = self.primary_conn(h)
                 out = h.send("T +59000")
                 self.assertEqual(self.terms(h, out), set())             # within N: nothing
                 self.assertIn("CONN 3 refused", " ".join(h.send("C 3")))
@@ -845,7 +845,7 @@ class IdleDrop(Base):
                 out = h.send(f"T {t0 + 60000 + 2000 + 100}")            # N + the 2 s retry + a link task turn (50 ms) or two
                 ended = self.terms(h, out)
                 self.assertEqual(len(ended), 1, out)
-                self.assertNotIn(target, ended)                         # never the routing target
+                self.assertNotIn(primary, ended)                        # never the primary link
                 st, fk = h.stat()
                 self.assertEqual((fk["adv"], st["counters"]["idle_drops"]), (1, 1))
                 self.assertIn("CONN 3", h.send("C 3"))
@@ -879,28 +879,30 @@ class IdleDrop(Base):
         self.assertEqual((sorted(fk["conns"]), fk["adv"], st["idle_drop_s"]), ([1, 2], 0, 0))
         self.assertIn("CONN 3 refused", " ".join(h.send("C 3")))
 
-    def test_the_routed_link_is_never_dropped(self):
+    def test_the_primary_link_is_never_dropped(self):
         h, _ = self.two_silent("--idle-drop-s", "1", seed=70)
-        target = self.target_conn(h)
-        self.assertIn(target, (1, 2))
-        h.send("SOUND 1 2 1")                                           # a continuous alert routed to the target
+        primary = self.primary_conn(h)
+        self.assertIn(primary, (1, 2))
+        out = h.send("SOUND 1")                                         # an alert: on the buzzer, nothing to the phones
+        self.assertIn("GATE 0", out)
+        self.assertEqual([n for c in (1, 2) for n, f in h.tx(out, c) if n.startswith("ALERT")], [])
         out = h.send("T +1200")
         ended = self.terms(h, out)
-        self.assertEqual(ended, {3 - target})
+        self.assertEqual(ended, {3 - primary})
         out = h.send("T +600000")
         self.assertEqual(self.terms(h, out), set())
-        self.assertEqual(h.stat()[1]["conns"], [target])
+        self.assertEqual(h.stat()[1]["conns"], [primary])
 
     def test_the_streaming_link_is_never_dropped(self):
         a, b = phone(72), phone(73)
         h = self.host("--idle-drop-s", "1", phones=[a, b])
-        h.up(2, b)                                                      # b first: the primary, the routing target
+        h.up(2, b)                                                      # b first: the primary
         h.rx(2, PARKED)
         h.up(1, a)
         h.rx(1, PARKED)
         out = h.rx(1, COMMAND_VIEW_ON)
         self.assertEqual(h.stat()[0]["view"]["link"], 1, h.tx(out, 1))
-        self.assertNotEqual(self.target_conn(h), 1)
+        self.assertNotEqual(self.primary_conn(h), 1)
         ended = set()
         for _ in range(16):                                             # a: STATE every 2.5 s (the stream's 3 s), b: every 0.5 s
             cmds = [f"RX 1 {a.sealer.seal(PARKED).hex()}"] + [f"RX 2 {b.sealer.seal(PARKED).hex()}", "T +500"] * 5
@@ -913,7 +915,7 @@ class IdleDrop(Base):
         """device.ble_idle_drop_s reaches the glue: main.cpp passes it (0 in config.json = never: -1 here), and a value
         given that way (120 s) is the one the glue runs (the loader side: test_fw_console.test_bluetooth_idle_drop_setting)"""
         src = (ROOT / "firmware/xiao_esp32s3_sense/main/main.cpp").read_text()
-        self.assertIn("const ble_gatt_config_t bc = {s_boot_id, (uint32_t)dev->ble_ack_ms, dev->alert_sounds, "
+        self.assertIn("const ble_gatt_config_t bc = {s_boot_id, dev->alert_sounds, "
                       "dev->ble_idle_drop_s > 0 ? dev->ble_idle_drop_s : -1};", src)
         h, t0 = self.two_silent("--idle-drop-s", "120", seed=74)
         self.assertEqual(h.stat()[0]["idle_drop_s"], 120)
@@ -928,7 +930,7 @@ JPEG_N = 3000                                            # BLE_VIEW_JPEG_TARGET 
 class Stream(Base):
     """the aiming stream at the vision board's 12 and 30 pictures a second against phones of every speed, an old app
     included: what the device holds stays bounded (4 images unacknowledged, no TX queue, no heap block or mbuf left), a
-    picture that finds no credit waits and a newer one replaces it, alerts go before pictures, compact pictures, and the
+    picture that finds no credit waits and a newer one replaces it, link frames go before pictures, compact pictures, and the
     stream's diagnostics in the status"""
 
     def streaming(self, seed: int = 80):
@@ -1056,9 +1058,9 @@ class Stream(Base):
         r = self.run_stream(h, a, 3000, ack_ms=40)
         self.assertGreater(r["rate"], 11.0, r)
 
-    def test_alerts_go_before_pictures(self):
-        """a sound while pictures stream: its ALERT is the first notification after it, ahead of any further picture
-        record, in the link task's first turn (on the host one 10 ms step; on the device the kick wakes the task at once,
+    def test_link_frames_go_before_pictures(self):
+        """a sound while pictures stream: its STATUS (bit 5, the buzzer sounds it; no ALERT goes to a phone) is the first
+        notification after it, ahead of any further picture record, in the link task's first turn (on the host one 10 ms step; on the device the kick wakes the task at once,
         and drain_view checks for a waiting TX frame before every record)"""
         h, a = self.streaming(seed=85)
         live = f"RX 1 {a.sealer.seal(PARKED).hex()}"
@@ -1075,18 +1077,20 @@ class Stream(Base):
             with self.subTest(phase=phase):
                 quiet(2000)
                 before = h.send(live, f"VOFFER {JPEG_N}", *(["T +10"] * (phase // 10)))
-                out = h.send("SOUND 1 3 1", "T +10")
+                out = h.send("SOUND 3", "T +10")
                 after = h.send("T +30")
                 self.assertEqual(views(before + out + after), 14)              # the picture streamed around it, whole
                 ntf = [ln.split()[2] for ln in out if ln.startswith("NTF 1 ")]
-                self.assertIn("ALERT", [n for n, f in h.tx(out, 1)], out)
+                frames = h.tx(out, 1)
+                self.assertTrue([f for n, f in frames if n == "STATUS"][0]["flags"] & 0x20, out)
+                self.assertEqual([n for n, f in frames if n.startswith("ALERT")], [])
                 self.assertEqual(ntf[0], "tx", ntf)                            # no picture record before it
-                h.send("SOUND 0 0 0", "T +10")
+                h.send("SOUND 0", "T +10")
         with self.subTest(mbufs=9):                                            # NimBLE short of mbufs: pictures wait, alerts not
             quiet(2000)
             h.send("MBUF 9")                                                   # below BLE_VIEW_MSYS_FREE_MIN (10)
-            out = h.send(live, f"VOFFER {JPEG_N}", "SOUND 1 3 1", "T +10", "T +10", "T +10")
-            self.assertIn("ALERT", [n for n, f in h.tx(out, 1)], out)
+            out = h.send(live, f"VOFFER {JPEG_N}", "SOUND 3", "T +10", "T +10", "T +10")
+            self.assertIn("STATUS", [n for n, f in h.tx(out, 1)], out)
             self.assertEqual(views(out), 0, out)
             out = h.send("MBUF -1", "T +50")                                   # mbufs back: the picture goes out
             self.assertEqual(views(out), 14, out)

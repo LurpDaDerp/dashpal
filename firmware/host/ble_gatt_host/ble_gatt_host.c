@@ -34,7 +34,7 @@
  *   VOFFER <n> [k]       ble_gatt_view_offer of a stand-in JPEG of n bytes, made at k quarter turns (default unknown;
  *                        taken only when the stream wants a picture)
  *   VOFFERJ <n> <h> [s]  the same with a parseable JPEG header of h bytes (16-1024) from seed s (ble_sim's VIEWJ header)
- *   SOUND <s> <tier> <level>   ble_gatt_on_sound: the engine's continuous sound s (0 none); prints "GATE <gate>"
+ *   SOUND <s>                  ble_gatt_on_sound: the engine's continuous sound s (0 none); prints "GATE <gate>"
  *   PRESS5 | PRESS10 | PAIR | UNPAIR | STOP    ble_gatt_open_window / wipe_and_open / console_pair / unpair_all / stop
  *   STAT                 "STAT <ble_gatt_status_json>" and "FAKE <the fake's state>"
  *   PING                 "PONG" (the driver's sentinel);  Q: quit
@@ -822,7 +822,6 @@ static void fake_reset(int reason, bool resync)
 /* ---- the application's other modules ------------------------------------------------------------------------ */
 
 void alerts_play_system(sound_t s) { printf("SND sys %d\n", (int)s); }
-void alerts_play_once(sound_t s) { printf("SND once %d\n", (int)s); }
 void alerts_set_cont_gate(bool gated) { printf("GATE %d\n", gated ? 1 : 0); }
 void alerts_set_led_override(led_mode_t mode, int64_t until_us)
 {
@@ -1096,8 +1095,8 @@ static int command(char *line)
         }
         ble_gatt_view_offer(jpg, n, k_turns);
     }
-    else if (!strcmp(c, "SOUND") && argc > 3) {   /* the engine's continuous sound (0 = none), its tier, the level */
-        printf("GATE %d\n", ble_gatt_on_sound((uint8_t)atoi(argv[1]), (uint8_t)atoi(argv[2]), (uint8_t)atoi(argv[3]), NULL, 0));
+    else if (!strcmp(c, "SOUND") && argc > 1) {   /* the engine's continuous sound's alert code (0 = none) */
+        printf("GATE %d\n", ble_gatt_on_sound((uint8_t)atoi(argv[1])));
     }
     else if (!strcmp(c, "PRESS5")) ble_gatt_open_window();
     else if (!strcmp(c, "PRESS10")) ble_gatt_wipe_and_open();
@@ -1177,7 +1176,7 @@ int main(int argc, char **argv)
     g_now_us = t0_ms * 1000;
     nvs_load();
     if (seed_phones(phones, n_phones)) { fprintf(stderr, "--phone: 16HEX:64HEX\n"); return 2; }
-    const ble_gatt_config_t cfg = {boot_id, 750, 1, idle_drop_s};
+    const ble_gatt_config_t cfg = {boot_id, 1, idle_drop_s};
     const int prc = ble_gatt_prepare(&cfg);
     printf("PREPARE %d %s\n", prc, ble_gatt_state());
     g_calloc_fail = calloc_fail_at_start;   /* after the prepare: the start's tasks see it */

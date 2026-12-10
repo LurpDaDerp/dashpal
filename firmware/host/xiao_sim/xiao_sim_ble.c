@@ -25,7 +25,6 @@ static void xsim_on_do(void *user, ble_do_t what, uint16_t conn, int arg)
     s_inner_do(user, what, conn, arg);
     switch (what) {   /* ble_gatt.c on_do */
     case BLE_DO_GATE: alerts_set_cont_gate(arg != 0); break;
-    case BLE_DO_PLAY_ONCE: alerts_play_once((sound_t)arg); break;
     case BLE_DO_PAIRED_CHIME: alerts_play_system(SOUND_PAIRED); break;
     case BLE_DO_IDENTIFY: alerts_play_system(SOUND_IDENTIFY); break;
     case BLE_DO_TEST_SOUND: {
@@ -96,16 +95,15 @@ bool ble_gatt_prepared(void) { return true; }
 bool ble_gatt_running(void) { return true; }
 int ble_gatt_moving(void) { return ble_link_moving(L, now_ms); }
 int ble_gatt_drive_state(void) { return ble_link_drive_state(L, now_ms); }
-int ble_gatt_buzzer_off(void) { return ble_link_buzzer_off(L, now_ms); }
 const char *ble_gatt_state(void) { return "running"; }
 const char *ble_gatt_reason(void) { return ""; }
 
-int ble_gatt_on_sound(uint8_t sound, uint8_t tier, uint8_t level, const ble_once_t *once, int n_once)
+int ble_gatt_on_sound(uint8_t sound)
 {
-    cont_code = sound;   /* ble_sim's PLAY / STOP lines: what the buzzer audibly plays, after the gate */
-    cont_tier = tier;
-    cont_level = level;
-    const int g = ble_link_on_sound(L, now_ms, sound, tier, level, once, n_once);
+    cont_code = sound;   /* ble_sim's PLAY / STOP lines: what the buzzer audibly plays, after the gate (level 0: the device */
+    cont_tier = sound == BLE_SOUND_WAKE ? 3 : sound ? 2 : 0;   /* glue hands the link no critical step) */
+    cont_level = 0;
+    const int g = ble_link_on_sound(L, now_ms, sound);
     view_follow();
     return g;
 }

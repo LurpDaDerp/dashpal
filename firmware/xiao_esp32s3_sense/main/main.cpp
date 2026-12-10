@@ -7,8 +7,8 @@
  *     stall, 5 s = WE2 RESETN pulse); the HX6538 overheat pause; the mount orientation in NVS; the aiming picture
  *     reassembled and relayed to the Bluetooth view with the AIM record of the same frame;
  *   engine task (this file, core 1): each FRAME through the engine (app_engine.h: dms_engine, the C twin of dms/, its
- *     1.5 MB state in PSRAM), then the outputs: buzzer and LED, the Bluetooth link to the RoadWise app (STATUS,
- *     EVENTs, ALERTs routed to the phone, the buzzer as the fallback), the re-aim flag, the trip log, the console;
+ *     1.5 MB state in PSRAM), then the outputs: buzzer and LED (every alert sound plays on the buzzer), the Bluetooth
+ *     link to the RoadWise app (STATUS, EVENTs), the re-aim flag, the trip log, the console;
  *   Bluetooth (ble_gatt.c, core 0), the buzzer / LED / button task (alerts.c, core 0), the USB console (serial_io.c).
  * The tracking gate (track_gate.h) decides whether the engine watches the driver at all: not while a pairing window is open
  * on purpose or a phone is being set up, not while a connected phone says no drive is active; with no phone answer (none
@@ -107,41 +107,25 @@ static void log_heap(const char *when)
 static double now_s(void) { return (double)esp_timer_get_time() * 1e-6; }
 
 /* ---------------------------------------------------------------- sounds */
-/* Every buzzer sound change goes through here, so the Bluetooth link sees it first: it routes every alert to
- * the connected phone, which acknowledges it (the gate is set before the buzzer hears of a new sound, and a
- * one-shot advisory is held for the phone); an ending sound is cleared on the buzzer first, so opening the gate cannot let the
- * last of its rhythm sound there; whatever must sound on the buzzer now is queued to it.  route = 0 (monitoring paused,
- * booting): nothing goes to the phone, an alert it showed is stopped, the buzzer plays as before.  phone / tier / level:
- * the phone's sound code, the alert tier and the critical step. */
-static void app_sound_set(sound_t cont, uint8_t phone, uint8_t tier, uint8_t level, const sound_t *once, const uint8_t *once_phone,
-                          int n_once, bool route)
+/* Every buzzer sound change goes through here.  Every engine alert sound and chime plays on the buzzer; nothing goes to a
+ * phone.  The Bluetooth link sees the continuous sound first (STATUS, and the no-face alert, which it holds silent while no
+ * phone is live: the gate is set before the buzzer hears of a new sound, and an ending sound is cleared on the buzzer first,
+ * so opening the gate cannot let the last of its rhythm sound there).  monitored = 0 (monitoring paused, booting): the
+ * link hears of no sound and the no-face alert never sounds.  code: the continuous sound's alert sound code (6 = no face). */
+static void app_sound_set(sound_t cont, uint8_t code, const sound_t *once, int n_once, bool monitored)
 {
-    ble_once_t bo[ALERT_SOUNDS_MAX_ONCE];
-    int n = 0;
-    for (int i = 0; i < n_once && i < ALERT_SOUNDS_MAX_ONCE; ++i) bo[n++] = {(int)once[i], once_phone ? once_phone[i] : (uint8_t)0};
-    /* the no-face alert sounds only through a live phone link (ble_link.c): output that is not routed (paused,
-     * booting) never sounds it on the buzzer */
-    if (cont == SOUND_NO_FACE && !route) cont = SOUND_NONE;
+    if (cont == SOUND_NO_FACE && !monitored) cont = SOUND_NONE;
     if (cont == SOUND_NONE) alerts_set_continuous(SOUND_NONE);   /* before the gate can open */
-    alerts_route_begin();   /* the sound log: the one-shots not played here are held for the phone */
-    int gate;
-    if (route) {
-        gate = ble_gatt_on_sound(cont == SOUND_NONE ? 0 : phone, tier, level, bo, n);   /* plays (or holds) the one-shots */
-    } else {
-        gate = ble_gatt_on_sound(0, 0, 0, nullptr, 0);
-        if (gate >= 0)
-            for (int i = 0; i < n; ++i) alerts_play_once(once[i]);
-    }
-    if (gate < 0) {   /* no Bluetooth link state (device.ble 0): the buzzer, as always - except the no-face alert */
+    const int gate = ble_gatt_on_sound(monitored && cont != SOUND_NONE ? code : 0);
+    if (gate < 0) {   /* no Bluetooth link state (device.ble 0): no phone can be live, so the no-face alert stays silent */
         alerts_set_cont_gate(false);
-        for (int i = 0; i < n; ++i) alerts_play_once(once[i]);
         if (cont == SOUND_NO_FACE) cont = SOUND_NONE;
     }
-    alerts_route_end(once, n);
+    for (int i = 0; i < n_once; ++i) alerts_play_engine_once(once[i]);
     alerts_set_continuous(cont);
 }
 
-static void app_sound_off(void) { app_sound_set(SOUND_NONE, 0, 0, 0, nullptr, nullptr, 0, false); }
+static void app_sound_off(void) { app_sound_set(SOUND_NONE, 0, nullptr, 0, false); }
 
 /* STATUS temp_c: the HX6538 temperature from the vision board's HEALTH (0 until one arrives, when it cannot read it, or
  * when the last HEALTH is more than WE2_TEMP_FRESH_US old) */
@@ -475,24 +459,19 @@ static void finish_output(const app_engine_out_t *eo, bool got_frame, const dp_f
     app_link_status(&st);
     const bool view_on = ble_gatt_view_on();
     const uint8_t state = platform_state(&st, view_on, !s_tracking, eo);
-    /* monitoring: the WE2 is up, nothing pauses the engine and the tracking gate is on: the buzzer, the phone's alerts and
+    /* monitoring: the WE2 is up, nothing pauses the engine and the tracking gate is on: the buzzer's alerts, the phone's
      * events, the LIVE bit, the tracked-face clock and the aim watch */
     const bool monitoring = st.hello_seen && !st.overheated && !view_on && s_tracking;
     /* the aim watch's edges count only while the camera path works: a model or NPU fault is not a camera to re-aim */
     const bool aim_watched = monitoring && !st.camera_err && !st.mismatch && !st.stall;
 
-    /* buzzer + LED: through the Bluetooth link, which may route the sounds to the phone (app_sound_set) */
+    /* buzzer + LED: every alert sound on the buzzer, the Bluetooth link told of the continuous one (app_sound_set) */
     if (!monitoring) {
         app_sound_off();   /* nothing is monitored (booting, a hot vision board, the aiming stream, standing by): silent */
     } else {
         sound_t cont, once[ALERT_SOUNDS_MAX_ONCE];
-        uint8_t once_phone[ALERT_SOUNDS_MAX_ONCE];
         const int n_once = alert_sounds_select(&s_alert_sounds, &out, cfg->alerts.warning_beeps_s, &cont, once);
-        for (int i = 0; i < n_once; ++i) once_phone[i] = (uint8_t)alert_sounds_phone_once(&out, once[i]);
-        const uint8_t tier = out.sound == DMS_SOUND_CRITICAL ? 3
-                             : (out.sound == DMS_SOUND_WARNING || out.sound == DMS_SOUND_NO_FACE) ? 2 : 0;
-        const uint8_t level = out.sound == DMS_SOUND_CRITICAL ? (uint8_t)out.critical_level : 0;
-        app_sound_set(cont, (uint8_t)alert_sounds_phone_cont(&s_alert_sounds, &out), tier, level, once, once_phone, n_once, monitoring);
+        app_sound_set(cont, (uint8_t)alert_sounds_phone_cont(&s_alert_sounds, &out), once, n_once, monitoring);
     }
     const led_mode_t led = led_for(state, &st);
     alerts_set_led(led);
@@ -639,7 +618,7 @@ static void track_init(void)
 
 /* One decision of the gate (every loop of the engine task): pairing (a window opened on purpose, or a phone being set
  * up), the phones' drive state, the vision board's motion capability.  On a change the log gets one line, turning off
- * silences the outputs at once (ALERT_STOP 0 to the phone, the buzzer off), and turning on leaves its restart action for
+ * silences the buzzer at once, and turning on leaves its restart action for
  * the next engine output (track_restart). */
 static void track_decide(const we2_link_status_t *st, uint32_t now_ms)
 {
@@ -809,10 +788,10 @@ extern "C" void app_main(void)
      * leave a header-only CSV in every trip folder. A new per-frame log is for the cleanup track (T8b open issue 2). */
     trip_log_open(0, s_settings.engine.log.feature_rate_hz, boot);
 
-    /* the Bluetooth link's state before anything can sound (every sound is routed through it); the radio next */
+    /* the Bluetooth link's state before anything can sound (every continuous sound passes its no-face gate); the radio next */
     status_log_boot_step(6, BOOT_STEPS, "Bluetooth");
     if (dev->ble) {
-        const ble_gatt_config_t bc = {s_boot_id, (uint32_t)dev->ble_ack_ms, dev->alert_sounds, dev->ble_idle_drop_s > 0 ? dev->ble_idle_drop_s : -1};
+        const ble_gatt_config_t bc = {s_boot_id, dev->alert_sounds, dev->ble_idle_drop_s > 0 ? dev->ble_idle_drop_s : -1};
         if (ble_gatt_prepare(&bc) == 0) {
             ble_gatt_set_muted(s_muted);
         }

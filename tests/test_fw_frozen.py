@@ -30,8 +30,16 @@ PINNED = {
     # Re-pinned for the user's request of 2026-12-09 ("when pairing, the image is very very low FPS and laggy still"), made
     # together with the RoadWise app: COMMAND 10 arg 3 starts the aiming stream as arg 1 does and lets its pictures go
     # compact (ble_view_start_mode). No other frame, field or rule of the link changed.
-    MAIN + "ble_link.c": "55dd25486849fc609539a13620fa8affd7cd69b69cc33e3c72417f14de49759b",
-    MAIN + "ble_link.h": "93692055f6d43d62755a40ccba3ef8547fe7b03e7ed8ab71533e9800e6fd608c",
+    # Re-pinned for the user's request of 2026-12-10 ("play everything on the buzzer and nothing on the phone. remove the
+    # app setting for that as well"): every engine alert plays on the buzzer; the link sends no ALERT, ALERT_STOP or
+    # ALERT_FALLBACK (their type numbers stay reserved, ble_proto.c unchanged), ignores STATE bits 0 and 1 (can_play,
+    # buzzer_too) and counts a received ALERT_ACK in rx_ack_ignored.  The routing target, acknowledgement deadlines,
+    # fallbacks, the quiet guard, held one-shots, the buzzer_too hold and the 500-ms STATUS went with them; the gate now
+    # only holds the no-face alert silent while no phone is live; the primary's second rule is any fresh STATE.
+    # ble_link_on_sound takes the continuous alert sound code alone; ble_link_config_t lost ack_ms.  Every other frame,
+    # field and rule (STATUS, EVENT, HELLO / RESUME, time sync, pairing, the drive state, the aiming stream) unchanged.
+    MAIN + "ble_link.c": "f4da9fed7005ff1937466d65d9bda7ae8a07bf532501a2a3a7f72d4640ab63c0",
+    MAIN + "ble_link.h": "71a88cf80543901697a858eb47770e23a535e0df4401277eebbdfd40cf60a69c",
     # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-08 (the aiming stream faster and steadier): the
     # VIEW record's byte 3 carries the picture's quarter turns (0x80 | k, 0 unknown; receivers ignore it, BLE_PROTOCOL.md
     # section 2), BLE_VIEW_MIN_PERIOD_MS 70 -> 28 ms (the vision board's 30/s sets the rate), and a running stream rides out

@@ -270,7 +270,7 @@ int __wrap_app_engine_tag_last_alert(double t_s)
  *
  * BZ <sound> / BZ1 <sound> / BZGATE <0|1>: the requests as they reach the buzzer (unchanged lines), and the sound log as
  * the board prints it (sound_log.h), prefixed "SND ": START / STOP / OUTCOME / DROP with the sound's name, its tones,
- * what asked for it and its outcome (played, muted, gated-to-phone, dev-silent).  The host has no 100 Hz player: a
+ * what asked for it and its outcome (played, muted, gated, dev-silent).  The host has no 100 Hz player: a
  * one-shot's STOP follows its START at once with after_ms = one pass (buzzer_tone_ms), a continuous sound stops when
  * the next request replaces it, and the one-shot queue / cut rules of alerts.c are not modelled (a one-shot asked for
  * during a critical sound is logged as dropped, as there). */
@@ -280,8 +280,6 @@ static int s_muted_buz;
 static int s_gate_buz;
 static uint8_t s_cont_out, s_cont_trig;
 static int64_t s_cont_t0;
-static int s_route_on, s_route_n;
-static sound_t s_route_played[8];
 static button_event_t s_btn[16];
 static int s_btn_n;
 
@@ -340,31 +338,12 @@ static void snd_once(sound_t s, uint8_t trig)
 void alerts_play_once_t(sound_t s, sound_trig_t trig) { snd_once(s, (uint8_t)trig); }
 void alerts_play_once(sound_t s)
 {
-    uint8_t trig;
-    if (s_route_on) {
-        trig = snd_engine_trig(s);
-        if (s_route_n < 8) s_route_played[s_route_n++] = s;
-    } else {
-        trig = s == SOUND_BOOT ? SND_TRIG_BOOT : s == SOUND_TAG_ACK ? SND_TRIG_BUTTON
-             : (s == SOUND_TEST || s == SOUND_TEST_TYPES) ? SND_TRIG_CONSOLE_BEEP : SND_TRIG_BLE_FALLBACK;
-    }
+    const uint8_t trig = s == SOUND_BOOT ? SND_TRIG_BOOT : s == SOUND_TAG_ACK ? SND_TRIG_BUTTON
+                       : (s == SOUND_TEST || s == SOUND_TEST_TYPES) ? SND_TRIG_CONSOLE_BEEP : SND_TRIG_UNKNOWN;
     snd_once(s, trig);
 }
+void alerts_play_engine_once(sound_t s) { snd_once(s, snd_engine_trig(s)); }
 void alerts_play(sound_t s) { alerts_play_once(s); }
-void alerts_route_begin(void) { s_route_on = 1; s_route_n = 0; }
-void alerts_route_end(const sound_t *once, int n_once)
-{
-    s_route_on = 0;
-    for (int i = 0; i < n_once; ++i) {
-        const sound_t s = once[i];
-        if (s == SOUND_NONE || (unsigned)s >= SOUND_COUNT) continue;
-        int k = 0;
-        while (k < s_route_n && s_route_played[k] != s) ++k;
-        if (k < s_route_n) { s_route_played[k] = SOUND_NONE; continue; }
-        snd_line(SND_EV_START, SND_PL_ONCE, s, snd_engine_trig(s), SND_OUT_GATED, 0, 0);
-        snd_line(SND_EV_STOP, SND_PL_ONCE, s, snd_engine_trig(s), SND_OUT_GATED, SND_WHY_HELD, 0);
-    }
-}
 void alerts_log_drain(void) {}
 sound_t alerts_continuous(void) { return s_cont; }
 void alerts_set_muted(bool muted) { s_muted_buz = muted; snd_cont_check(); }

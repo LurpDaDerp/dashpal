@@ -1,7 +1,7 @@
 """End to end on the host: the XIAO app (main.cpp with the dms_engine wrapper, the vision-board link, the Bluetooth link
 cores; firmware/host/xiao_sim) fed by a dp_link FRAME stream, with the Python phone of tests/dp_phone.py on the other end.
-The phone must receive exactly the EVENT, ALERT and STATUS sequence that dms (the Python reference) gives for the same
-engine calls (tests/xiao_sim_harness.py). Recorded drives: the T4 replay streams (LBW tune drives); a synthetic drive
+The phone must receive exactly the EVENT and STATUS sequence that dms (the Python reference) gives for the same engine
+calls, and no ALERT frame; the buzzer must play the alerts dms gives (tests/xiao_sim_harness.py). Recorded drives: the T4 replay streams (LBW tune drives); a synthetic drive
 reaches the critical, no-face and button paths. Skipped without the cryptography package or the mbedTLS tree."""
 from __future__ import annotations
 
@@ -43,12 +43,9 @@ class Base(unittest.TestCase):
             self.assertEqual([e[:3] for e in got], [e[:3] for e in exp])
         seqs = [f["seq"] for n, f in sim.rx_frames if n == "EVENT"]
         self.assertEqual(sorted(set(seqs)), list(range(len(set(seqs)))))                # no event lost on the link (seq from 0)
-        self.assertEqual(H.got_alerts(sim), H.expected_alerts(calls, outs))              # ALERTs: sound, tier, level, mode
+        self.assertEqual(H.got_buzzer(sim), H.expected_buzzer(calls, outs))              # every alert and chime on the buzzer
         names = collections.Counter(n for n, f in sim.rx_frames)
-        self.assertEqual(names["ALERT_FALLBACK"], 0)                                     # every ALERT acknowledged in time
-        stops = []
-        H.expected_alerts(calls, outs, stops)
-        self.assertEqual(H.got_stops(sim), stops)                                       # ALERT_STOPs and their reasons
+        self.assertEqual((names["ALERT"], names["ALERT_STOP"], names["ALERT_FALLBACK"]), (0, 0, 0))   # nothing to the phone
         self.assertEqual(H.status_mismatches(sim, calls, outs, drive), [])               # STATUS state, calibrated, LIVE
         jl = [ln for ln in sim.trip if ln.startswith("JL ")]
         self.assertEqual(len(jl), len(exp))                                              # events.jsonl: every event
@@ -83,14 +80,12 @@ class SyntheticDrive(Base):
         ids = [e[0] for e in H.got_events(sim)]
         for ev in (20, 3, 12, 0, 1, 28, 5, 22):   # CALIBRATED, LONG_GLANCE, GLANCE, MICROSLEEP, SLEEP, NUISANCE_TAG, FACE_LOST, CALIBRATION_RESET
             self.assertIn(ev, ids)
-        alerts = H.got_alerts(sim)
-        self.assertIn((1, 2, 0, 1), alerts)       # glance warning on the phone
-        self.assertIn((3, 3, 1, 1), alerts)       # critical, second step
-        self.assertIn((6, 2, 0, 1), alerts)       # no-face sound, phone only, the car moving
+        played = H.got_buzzer(sim)
+        self.assertIn(("cont", 1), played)        # glance warning on the buzzer, the phone connected and able to play
+        self.assertIn(("cont", 3), played)        # critical
+        self.assertIn(("cont", 6), played)        # no-face sound, a live phone, the car moving
         self.assertEqual([c.kind for c in calls if c.kind in "rg"], ["g", "r"])   # button: tag, then recalibrate
         self.assertTrue(any(f["flags"] & H.SF_LIVE for n, f in sim.rx_frames if n == "STATUS"))   # blinks give LIVE
-        # the buzzer never plays an alert the phone acknowledged (ble_sim's PLAY cont lines = what the buzzer plays)
-        self.assertFalse([ln for ln in sim.lines if ln.startswith("PLAY cont")])
         js = "\n".join(ln[3:] for ln in sim.trip if ln.startswith("JS "))
         self.assertIn('"nuisance_tags": {"SLEEP": 1}', js)
 

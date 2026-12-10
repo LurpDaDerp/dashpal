@@ -157,14 +157,16 @@ static int device_num(app_device_t *d, const char *key, double v)
  * built-in defaults (dms/config_default.json) until it has a settings loader (T8b open issue 3), so of the old engine
  * keys only those the platform itself reads still act: shadow mode, the warning beeps and the calibration beep (main.cpp,
  * alert_sounds.c), and the aiming score (aim.*, vehicle.camera_mirrored: view_relay.c). Of the device keys, those of the
- * 3.x camera pipeline (app_device_t: kept so an old config.json still loads) and log_features (no features.csv in 4.0)
- * do nothing. Such keys are still accepted (an old config.json loads, the console can set them) but counted apart. */
+ * 3.x camera pipeline (app_device_t: kept so an old config.json still loads), log_features (no features.csv in 4.0) and
+ * ble_ack_ms (no alert goes to a phone, so none is acknowledged) do nothing. Such keys are still accepted (an old
+ * config.json loads, the console can set them) but counted apart. */
 static int key_has_effect(const char *k)
 {
     static const char *const used_engine[] = {"alerts.shadow_mode", "alerts.warning_beeps_s", "alerts.calib_done_beep", "vehicle.camera_mirrored"};
     static const char *const unused_device[] = {"device.gaze_every_n", "device.redetect_every_n", "device.clips", "device.clip_pre_s",
                                                 "device.clip_post_s", "device.clip_quality", "device.clip_fps", "device.log_features",
-                                                "device.serial_frames", "device.behavior", "device.behavior_margin_q"};
+                                                "device.serial_frames", "device.behavior", "device.behavior_margin_q",
+                                                "device.ble_ack_ms"};
     if (strncmp(k, "device.", 7) == 0) {
         for (size_t i = 0; i < sizeof unused_device / sizeof unused_device[0]; ++i)
             if (strcmp(k, unused_device[i]) == 0) return 0;

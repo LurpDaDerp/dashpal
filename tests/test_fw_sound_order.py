@@ -1,8 +1,8 @@
 """main.cpp app_sound_set, checked on the source: the order of the Bluetooth gate and the buzzer's
-continuous sound.  A new sound: the gate first (ble_gatt_on_sound may close it), then the sound, so a
-sound routed to the phone never starts on the buzzer.  An ending sound: cleared on the buzzer first,
-so the gate opening (ble_gatt_on_sound with no sound, or the device.ble 0 fallback) cannot let the
-last of a phone-played rhythm sound on the buzzer (the alerts task runs above the back end)."""
+continuous sound.  A new sound: the gate first (ble_gatt_on_sound may close it: the no-face alert while
+no phone is live), then the sound, so a held sound never starts on the buzzer.  An ending sound: cleared
+on the buzzer first, so the gate opening (ble_gatt_on_sound with no sound, or the device.ble 0 case)
+cannot let the last of a held rhythm sound on the buzzer (the alerts task runs above the back end)."""
 
 from __future__ import annotations
 

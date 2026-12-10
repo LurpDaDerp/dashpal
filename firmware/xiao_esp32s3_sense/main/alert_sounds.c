@@ -152,23 +152,6 @@ int alert_sounds_phone_cont(const alert_sounds_t *a, const dms_output_t *out)
     }
 }
 
-int alert_sounds_phone_once(const dms_output_t *out, sound_t s)
-{
-    switch (s) {
-    case SOUND_UNSAFE_ONCE: return ALERT_PHONE_PHONE;
-    case SOUND_DISTRACTION_ONCE:
-    case SOUND_DROWSY_ONCE:
-    case SOUND_NO_FACE_ONCE: return ALERT_PHONE_CHIME;
-    case SOUND_CHIME:
-        for (int i = 0; i < out->n_events; ++i) {   /* the tier chime: phone use, if that is what chimed */
-            const dms_event_t *e = &out->events[i];
-            if (alert_sounds_chimes(e) && alert_category_of(e->type) == ALERT_CAT_UNSAFE) return ALERT_PHONE_PHONE;
-        }
-        return ALERT_PHONE_CHIME;
-    default: return ALERT_PHONE_NONE;              /* detection ready, calibration: system sounds */
-    }
-}
-
 sound_t alert_sounds_test_sound(int typed, int code)
 {
     switch (code) {

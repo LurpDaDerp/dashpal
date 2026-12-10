@@ -2,17 +2,18 @@
  * mbedTLS) behind a line protocol on stdin / stdout, for the cross-repository test (RoadWise npm run e2e:dashpal) and by
  * hand.  The protocol is documented in docs/BLE_PROTOCOL.md section 9.  Build: firmware/host/build_ble.sh.
  *
- *   build/ble_sim [--boot-id HEX] [--ack-ms N] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]
+ *   build/ble_sim [--boot-id HEX] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]
  *
  * NimBLE is replaced by "every notify succeeds" (BLOCK <conn> 1 makes a phone's notifies fail, as with ENOMEM).  The
- * buzzer is replaced by PLAY / STOP lines: what it audibly plays.  The AUTH characteristic is AW (write) / AR (read), INFO
- * is INFO; every TX frame is printed sealed and in clear, every RX frame must be sealed.  A pairing computes at once (the
- * device's worker, run inside the write; PAIRFAIL makes the next ones fail as the dashcam's own internal error), and the
- * window's key pair is precomputed after every command that leaves one wanted.  The button's gestures are PRESS5 / PRESS10,
- * the engine's tracked face FACE; the setup hold and the advertised service are printed as they change (HOLD, ADV).  The
- * aiming stream gets the engine's aim results from AIMF and the vision board's pictures from VIEWF (the stand-in JPEG) or
- * VIEWJ (a stand-in with a parseable header, for compact pictures); its VIEW notifications print as VX after every TX frame
- * waiting for that phone, its start and stop as VIEW and LED aim; VIEWRUN prints the stream's diagnostics. */
+ * buzzer is replaced by PLAY / STOP lines: what it audibly plays (every alert sound: no alert goes to a phone).  The
+ * AUTH characteristic is AW (write) / AR (read), INFO is INFO; every TX frame is printed sealed and in clear, every RX
+ * frame must be sealed.  A pairing computes at once (the device's worker, run inside the write; PAIRFAIL makes the next
+ * ones fail as the dashcam's own internal error), and the window's key pair is precomputed after every command that
+ * leaves one wanted.  The button's gestures are PRESS5 / PRESS10, the engine's tracked face FACE; the setup hold and
+ * the advertised service are printed as they change (HOLD, ADV).  The aiming stream gets the engine's aim results from
+ * AIMF and the vision board's pictures from VIEWF (the stand-in JPEG) or VIEWJ (a stand-in with a parseable header, for
+ * compact pictures); its VIEW notifications print as VX after every TX frame waiting for that phone, its start and stop
+ * as VIEW and LED aim; VIEWRUN prints the stream's diagnostics. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>
@@ -55,8 +56,8 @@ static uint8_t view_buf[BLE_VIEW_MAX_JPEG];     /* the aiming stream's image buf
 static unsigned view_blocked;                   /* bit per conn handle (< 32): VIEW notifies fail */
 static unsigned aim_seq;                        /* the camera frame counter the AIM frames carry */
 
-/* the requested continuous sound is critical (tier 3), gated or not: alerts.c sounds no one-shot and no identify sound
- * on the buzzer then (alerts_play_once drops the one-shot, the identify system sound is skipped) */
+/* the requested continuous sound is critical (tier 3): alerts.c sounds no one-shot and no identify sound on the buzzer
+ * then (alerts_play_once drops the one-shot, the identify system sound is skipped) */
 static int critical_on(void) { return cont_code && cont_tier >= 3; }
 
 static void rand_fill(void *u, uint8_t *out, size_t n)   /* splitmix64: deterministic with --seed */
@@ -83,7 +84,6 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
     (void)user;
     switch (what) {
     case BLE_DO_GATE: gate = arg; break;
-    case BLE_DO_PLAY_ONCE: if (!muted && !critical_on()) printf("PLAY once %d\n", arg); break;
     case BLE_DO_PAIRED_CHIME: printf("PLAY once %d\n", SOUND_PAIRED_CODE); break;
     case BLE_DO_IDENTIFY: if (!critical_on()) printf("PLAY once %d\n", SOUND_IDENTIFY_CODE); break;
     case BLE_DO_TEST_SOUND: printf("PLAY once %d\n", arg); break;
@@ -286,10 +286,7 @@ static int parse_hex(const char *s, uint8_t *out, size_t cap, size_t *n)
     return 0;
 }
 
-static void sound(const ble_once_t *once, int n)
-{
-    ble_link_on_sound(L, now_ms, (uint8_t)cont_code, (uint8_t)cont_tier, (uint8_t)cont_level, once, n);
-}
+static void sound(void) { ble_link_on_sound(L, now_ms, (uint8_t)cont_code); }
 
 static int conn_ok(long c) { return c >= 0 && c < MAX_CONN; }
 
@@ -373,14 +370,13 @@ static int handle(char *line)
         cont_code = (int)a;
         cont_tier = (int)b;
         cont_level = (int)c;
-        sound(NULL, 0);
+        sound();
     } else if (!strcmp(cmd, "SNDOFF")) {
         cont_code = cont_tier = cont_level = 0;
-        sound(NULL, 0);
-    } else if (!strcmp(cmd, "ONCE")) {
+        sound();
+    } else if (!strcmp(cmd, "ONCE")) {   /* every one-shot plays on the buzzer (not while muted or over a critical sound) */
         if (sscanf(line, "ONCE %ld", &a) != 1 || a < 1 || a > 5) { printf("ERR once\n"); return 0; }
-        const ble_once_t o = {(int)a, (uint8_t)a};
-        sound(&o, 1);
+        if (!muted && !critical_on()) printf("PLAY once %ld\n", a);
     } else if (!strcmp(cmd, "STATE")) {
         long fps = 0, temp = 0;
         if (sscanf(line, "STATE %ld %ld %ld %ld", &a, &b, &fps, &temp) < 2) { printf("ERR state\n"); return 0; }
@@ -505,7 +501,7 @@ static int hexarg(const char *s, uint8_t *out, size_t want)
 
 int main(int argc, char **argv)
 {
-    ble_link_config_t cfg = {0, BLE_ACK_MS_DEFAULT, 0};
+    ble_link_config_t cfg = {0, 0};
     ble_auth_config_t ac;
     memset(&ac, 0, sizeof ac);
     static const uint8_t DEFAULT_MAC[6] = {0xf4, 0x12, 0xfa, 0x0c, 0x9e, 0x01};
@@ -515,7 +511,6 @@ int main(int argc, char **argv)
     size_t blob_n = 6;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--boot-id")) { cfg.boot_id = (uint32_t)strtoul(argv[i + 1], NULL, 16); have_boot = 1; }
-        else if (!strcmp(argv[i], "--ack-ms")) cfg.ack_ms = (uint32_t)strtoul(argv[i + 1], NULL, 10);
         else if (!strcmp(argv[i], "--mac")) {
             if (hexarg(argv[i + 1], ac.mac, 6)) { fprintf(stderr, "--mac: 12 hex digits\n"); return 2; }
         } else if (!strcmp(argv[i], "--seed")) {

@@ -5,8 +5,8 @@
  *
  * Two steps:
  *   ble_gatt_prepare (boot, before the back-end task): the link and auth state (PSRAM), the records, the
- *     mutex and queue.  From then on the back end routes every sound and event through it; with no phone connected that
- *     simply means "the buzzer plays".
+ *     mutex and queue.  From then on the back end tells it every continuous sound (STATUS, the no-face alert's gate) and
+ *     every event; every alert sound plays on the buzzer.
  *   ble_gatt_start (the end of app_main): the controller and the NimBLE host, if internal RAM allows;
  *     on any failure Bluetooth is released again and the reason shows in the "ble" status.
  *
@@ -31,16 +31,14 @@ extern "C" {
 #define BLE_FW_PATCH 0          /* the DIS string only (INFO carries major and minor) */
 
 /* device.ble_idle_drop_s: while both connections are taken (advertising off), the authenticated link silent longest is
- * ended once its last valid frame is this old; never the routing target or the aiming stream's link; 0 = never.
- * Design choice: 600 s default (a phone that drives sends STATE every few seconds); 60 s floor, far above the 3 s after
- * which a silent phone's routed alert falls to the buzzer, so an ended link never has an alert routed to it. */
+ * ended once its last valid frame is this old; never the primary link or the aiming stream's link; 0 = never.
+ * Design choice: 600 s default (a phone that drives sends STATE every few seconds); 60 s floor. */
 #define BLE_IDLE_DROP_S_DEFAULT 600
 #define BLE_IDLE_DROP_S_MIN 60
 #define BLE_IDLE_DROP_S_MAX 86400
 
 typedef struct {
     uint32_t boot_id;           /* random, non-zero, drawn this boot */
-    uint32_t ack_ms;            /* device.ble_ack_ms */
     int typed_sounds;           /* device.alert_sounds (COMMAND 6 test sounds) */
     int idle_drop_s;            /* device.ble_idle_drop_s: > 0 seconds; 0 (left out) = BLE_IDLE_DROP_S_DEFAULT; < 0 = off */
 } ble_gatt_config_t;
@@ -57,10 +55,9 @@ const char *ble_gatt_state(void);
 const char *ble_gatt_reason(void);
 
 /* --- the back end --- */
-/* The engine's sound request (ble_link_on_sound); one-shots the buzzer must play now are queued to it
- * here, the gate is set before this returns.  Returns the gate, or -1 when not prepared (the caller
- * then drives the buzzer itself). */
-int ble_gatt_on_sound(uint8_t cont_sound, uint8_t cont_tier, uint8_t level, const ble_once_t *once, int n_once);
+/* The engine's continuous sound (ble_link_on_sound: its alert sound code, 0 none); the gate (the no-face alert held silent
+ * with no live phone) is set before this returns.  Returns the gate, or -1 when not prepared (no phone can be live). */
+int ble_gatt_on_sound(uint8_t cont_sound);
 void ble_gatt_on_event(const ble_event_rec_t *e);
 void ble_gatt_set_device(uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
 void ble_gatt_set_muted(bool muted);
@@ -72,9 +69,6 @@ int ble_gatt_moving(void);
 /* The phones' drive state for the tracking gate (ble_link_drive_state: BLE_DRIVE_ACTIVE / IDLE / NONE); NONE while
  * Bluetooth does not run */
 int ble_gatt_drive_state(void);
-/* 1 while a present phone has "also beep on DashPal" off (ble_link_buzzer_off): the buzzer plays no engine alert; 0 while
- * Bluetooth does not run */
-int ble_gatt_buzzer_off(void);
 /* true while Bluetooth runs (the button's pairing gestures need it) */
 bool ble_gatt_running(void);
 /* epoch ms of an uptime, once a phone has sent the time: 1, else 0 */

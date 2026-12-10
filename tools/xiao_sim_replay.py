@@ -34,14 +34,14 @@ def one(drive, binary):
     diffs = H.compare_calls(calls, outs, exact=exact)
     ee, ge = H.expected_events(calls, outs), H.got_events(sim)
     ev_ok = ee == ge if exact else [e[:3] for e in ee] == [e[:3] for e in ge]
-    stops = []
-    ea, ga = H.expected_alerts(calls, outs, stops), H.got_alerts(sim)
+    ea, ga = H.expected_buzzer(calls, outs), H.got_buzzer(sim)
     bad = H.status_mismatches(sim, calls, outs, drive)
     inputs_bad = H.input_mismatches(calls, drive)   # engine times, speed, phone_live, hello against the stream and the phone
     names = collections.Counter(n for n, f in sim.rx_frames)
     r = dict(frames=len(drive.frames), calls=len(calls), call_diffs=len(diffs), dropped=sum(c.dropped for c in calls), events=len(ge),
-             events_ok=int(ev_ok), alerts=len(ga), alerts_ok=int(ea == ga), stops_ok=int(H.got_stops(sim) == stops), status=names["STATUS"],
-             status_bad=len(bad), inputs_bad=len(inputs_bad), fallbacks=names["ALERT_FALLBACK"], triplog_events=sum(1 for x in sim.trip if x.startswith("JL ")),
+             events_ok=int(ev_ok), buzzer=len(ga), buzzer_ok=int(ea == ga), status=names["STATUS"], status_bad=len(bad),
+             inputs_bad=len(inputs_bad), alert_frames=names["ALERT"] + names["ALERT_STOP"] + names["ALERT_FALLBACK"],
+             triplog_events=sum(1 for x in sim.trip if x.startswith("JL ")),
              drive_s=(drive.end_us - drive.items[0][0]) / 1e6)
     return r, ge, diffs[:2], bad[:2]
 
@@ -66,7 +66,7 @@ def main():
                 tot[k] += v
             tot["drives"] += 1
             ids.update(e[0] for e in ge)
-            if r["call_diffs"] or not (r["events_ok"] and r["alerts_ok"] and r["stops_ok"]) or r["status_bad"] or r["inputs_bad"] or r["fallbacks"]:
+            if r["call_diffs"] or not (r["events_ok"] and r["buzzer_ok"]) or r["status_bad"] or r["inputs_bad"] or r["alert_frames"]:
                 print(binary, name, r, diffs, bad, flush=True)
         tot["wall_s"] = round(time.time() - t0, 1)
         res[binary] = dict(tot) | {"event_ids": dict(sorted(ids.items()))}

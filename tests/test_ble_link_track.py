@@ -1,9 +1,9 @@
-"""ble_link.c on the host: the parts the tracking gate and the "also beep on DashPal" switch rest on, and the pairing
-windows that must never leave the dashcam stuck.
+"""ble_link.c on the host: the parts the tracking gate and the buzzer rule rest on, and the pairing windows that must never
+leave the dashcam stuck.
 
 - ble_link_drive_state: the phone's drive state for the tracking gate (DRIVE, IDLE, or NONE = no phone answer).
-- the buzzer rule: while a present phone's fresh STATE lacks buzzer_too, the buzzer plays no engine alert; the phone frames
-  go out as always.
+- the buzzer rule: every engine alert plays on the buzzer whatever the phone's STATE says (can_play and buzzer_too ignored);
+  no alert frame goes to a phone.
 - the no-phone window (ble_link_no_phone_window): source boot, its face count new at every opening, giving way to a
   deliberate window, a claim or a hold and going on after them, ended by a single press or a paired phone.
 - the forget / re-pair audit: COMMAND 4 ends its link, so no pairing can start on it before the record is gone."""
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import unittest
 
-from tests.test_ble_link import (BOOT, BUSY, BUZZER_TOO, CAN_PLAY, CHIME, CLAIM_MS, CLOSED, DRIVE, GLANCE, NO_FACE, OK, SF_BUZZER,
+from tests.test_ble_link import (BOOT, BUSY, BUZZER_TOO, CAN_PLAY, CLAIM_MS, CLOSED, DRIVE, DROWSY, GLANCE, NO_FACE, OK, PHONE, SF_BUZZER,
                                  TERM_FORGET, UNDO_WIPE, WAKE, WSRC_BOOT, WSRC_BUTTON, WSRC_COMMAND, Dashcam, with_phone)
 
 DRIVE_NONE, DRIVE_IDLE, DRIVE_ACTIVE = 0, 1, 2
@@ -21,10 +21,6 @@ WINDOW_BOOT_MS, WINDOW_MS, FACE_CLOSE_MS = 600_000, 120_000, 300_000
 
 def drive(d: Dashcam) -> int:
     return d.L.ble_link_drive_state(d.mem, d.t)
-
-
-def buzzer_off(d: Dashcam) -> int:
-    return d.L.ble_link_buzzer_off(d.mem, d.t)
 
 
 def src(d: Dashcam) -> int:
@@ -88,72 +84,77 @@ class DriveState(unittest.TestCase):
 
 
 class BuzzerRule(unittest.TestCase):
-    def test_present_phone(self):
+    """Every engine alert plays on the buzzer: with a phone connected whose STATE has can_play, with and without
+    buzzer_too, with a phone that cannot play, with a stale phone and with no phone.  No ALERT, ALERT_STOP or
+    ALERT_FALLBACK goes to any link, and the STATE bits change neither the drive state nor the primary."""
+
+    FLAGS = (CAN_PLAY | DRIVE, CAN_PLAY | DRIVE | BUZZER_TOO, DRIVE, DRIVE | BUZZER_TOO, CAN_PLAY, CAN_PLAY | BUZZER_TOO, 0)
+
+    def no_alert_frames(self, d: Dashcam) -> None:
+        self.assertEqual([n for _, _, n, _ in d.sent if n.startswith("ALERT")], [])
+
+    def test_a_connected_phone_never_takes_an_alert(self):
+        for flags in self.FLAGS:
+            for sound, tier in ((GLANCE, 2), (DROWSY, 2), (PHONE, 2), (WAKE, 3)):
+                with self.subTest(flags=flags, sound=sound):
+                    d = with_phone()
+                    d.state(1, flags=flags)
+                    self.assertEqual(d.sound(sound, tier), 0)                    # the buzzer plays it
+                    d.run_to(d.t + 3_000, phones=((1, 900, {"flags": flags}),))
+                    self.assertEqual(d.gate, 0)
+                    self.assertTrue(d.frames(1, "STATUS")[-1]["flags"] & SF_BUZZER)
+                    d.sound(0)
+                    self.assertFalse(d.frames(1, "STATUS")[-1]["flags"] & SF_BUZZER)
+                    self.no_alert_frames(d)
+
+    def test_no_phone_and_a_stale_phone(self):
         d = Dashcam(bonds=1)
         d.at(1000)
-        self.assertEqual(buzzer_off(d), 0)                                       # no phone
-        d.connect(1, resume=0)
-        self.assertEqual(buzzer_off(d), 0)                                       # no STATE: not present
-        d.state(1)
-        self.assertEqual(buzzer_off(d), 1)                                       # fresh, "also beep" off
-        d.state(1, flags=CAN_PLAY | DRIVE | BUZZER_TOO)
-        self.assertEqual(buzzer_off(d), 0)
-        d.state(1, flags=0)                                                      # idle, cannot play: still its choice
-        self.assertEqual(buzzer_off(d), 1)
-        t = d.t
-        d.at(t + 9_999)
-        self.assertEqual(buzzer_off(d), 1)
-        d.at(t + 10_000)                                                         # stale: not present
-        self.assertEqual(buzzer_off(d), 0)
-
-    def test_unrouted_alert_stays_silent_and_the_phone_still_hears_of_it(self):
-        d = with_phone()
-        d.state(1, flags=DRIVE)                                                  # cannot play: route 0
-        self.assertEqual(d.sound(WAKE, 3), 1)
-        self.assertEqual(d.last_alert(1)["route"], 0)
-        d.at(d.t + 10)
-        self.assertFalse(d.frames(1, "STATUS")[-1]["flags"] & SF_BUZZER)
-        m = d.mark()
-        d.state(1, flags=DRIVE | BUZZER_TOO)                                     # switched on mid-alert: the buzzer at once
-        self.assertEqual(d.gate, 0)
-        d.state(1, flags=DRIVE)                                                  # off again: silent at once
-        self.assertEqual(d.gate, 1)
+        self.assertEqual(d.sound(GLANCE, 2), 0)                                  # no phone
         d.sound(0)
-        self.assertEqual([n for n, _ in d.since(m, 1) if n == "ALERT_STOP"], ["ALERT_STOP"])
+        d.connect(1, resume=0)
+        self.assertEqual(d.sound(WAKE, 3), 0)                                    # connected, no STATE
+        d.sound(0)
+        d.state(1)
+        d.at(d.t + 20_000)                                                       # its STATE is stale
+        self.assertEqual(d.sound(DROWSY, 2), 0)
+        self.no_alert_frames(d)
 
-    def test_phone_goes_stale_mid_alert_then_the_buzzer(self):
+    def test_switching_buzzer_too_mid_alert_changes_nothing(self):
+        d = with_phone()
+        self.assertEqual(d.sound(WAKE, 3), 0)
+        for flags in (DRIVE | BUZZER_TOO, DRIVE, CAN_PLAY | DRIVE, 0, CAN_PLAY | DRIVE | BUZZER_TOO):
+            c = len(d.calls)
+            d.state(1, flags=flags)
+            self.assertEqual(d.gate, 0, flags)
+            self.assertNotIn("GATE", [x[0] for x in d.calls[c:]], flags)
+        d.sound(0)
+        self.no_alert_frames(d)
+
+    def test_the_bits_change_neither_drive_state_nor_primary(self):
+        for extra in (0, CAN_PLAY, BUZZER_TOO, CAN_PLAY | BUZZER_TOO):
+            with self.subTest(extra=extra):
+                d = with_phone()
+                d.state(1, flags=DRIVE | extra)
+                self.assertEqual((drive(d), d.stats().primary), (DRIVE_ACTIVE, 0))
+                d.state(1, flags=extra)
+                self.assertEqual((drive(d), d.stats().primary), (DRIVE_IDLE, 0))
+
+    def test_alert_acks_are_ignored(self):
         d = with_phone()
         d.sound(GLANCE, 2)
-        a = d.last_alert(1)["alert_id"]
-        d.ack(1, a, 1)
-        t = d.t
-        d.run_to(t + 3_010)                                                      # the quiet guard: fell back, still silent
-        self.assertEqual(d.frames(1, "ALERT_FALLBACK")[-1]["cause"], 3)
-        self.assertEqual(d.gate, 1)
-        d.run_to(t + 9_990)
-        self.assertEqual(d.gate, 1)
-        d.run_to(t + 10_010)                                                     # no phone present any more: the buzzer
+        n = d.stats().rx_ack_ignored
+        d.rx(1, "ALERT_ACK", alert_id=1, outcome=1)
+        d.rx(1, "ALERT_ACK", alert_id=1, outcome=0)
+        self.assertEqual(d.stats().rx_ack_ignored, n + 2)
         self.assertEqual(d.gate, 0)
-
-    def test_system_chime_and_held_one_shot(self):
-        d = with_phone()
-        d.sound(once=[(5, 0)])                                                   # the engine's own chime
-        self.assertEqual(d.played, [])
-        d.sound(once=[(17, CHIME)])
-        o = d.last_alert(1)
-        self.assertEqual(o["route"], 1)
-        d.ack(1, o["alert_id"], 0)
-        self.assertEqual(d.played, [])
-        d.state(1, flags=CAN_PLAY | DRIVE | BUZZER_TOO)
-        d.sound(once=[(5, 0)])
-        self.assertEqual([s for _, s in d.played], [5])
+        self.no_alert_frames(d)
 
     def test_no_face_alert_unchanged_without_a_phone(self):
         d = Dashcam(bonds=1)
         d.at(1000)
         self.assertEqual(d.sound(NO_FACE, 2), 1)                                 # no live phone: silent as before
         self.assertEqual(d.sound(GLANCE, 2), 0)                                  # any other alert: the buzzer
-        self.assertEqual(d.L.ble_link_buzzer_off(d.mem, d.t), 0)
 
 
 class NoPhoneWindow(unittest.TestCase):

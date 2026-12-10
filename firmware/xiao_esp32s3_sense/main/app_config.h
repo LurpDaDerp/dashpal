@@ -89,7 +89,7 @@
 
 /* --- Bluetooth: the link to the RoadWise phone app (ble_gatt.h, docs/BLE_PROTOCOL.md) --- */
 #define APP_BLE 1                      /* device.ble: 1 = on */
-#define APP_BLE_ACK_MS 750             /* device.ble_ack_ms: a routed alert must be acknowledged within this, or the buzzer plays */
+#define APP_BLE_ACK_MS 750             /* device.ble_ack_ms: accepted (300-1500) so an old config.json loads; no effect */
 #define APP_BLE_ACK_MS_MIN 300
 #define APP_BLE_ACK_MS_MAX 1500
 /* internal RAM the controller + NimBLE host need (the host's pools are in PSRAM: CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL).

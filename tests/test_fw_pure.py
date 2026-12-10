@@ -621,8 +621,9 @@ class FwPure(unittest.TestCase):
 
 
 class BluetoothSounds(unittest.TestCase):
-    """The Bluetooth sounds (identify, paired) and the mapping of the buzzer's choice to the phone's ALERT sound codes
-    (alert_sounds.c, docs/BLE_PROTOCOL.md section 3.1), the same in the tier and the typed modes."""
+    """The Bluetooth sounds (identify, paired) and the mapping of the buzzer's continuous sound to its alert sound code
+    (alert_sounds.c, docs/BLE_PROTOCOL.md section 3.1; the no-face code 6 is what the Bluetooth link gates), the same in the
+    tier and the typed modes, with the number of one-shots the buzzer plays."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -641,8 +642,6 @@ class BluetoothSounds(unittest.TestCase):
         lib.alert_sounds_select.restype = ctypes.c_int
         lib.alert_sounds_phone_cont.argtypes = [ctypes.POINTER(State), ctypes.POINTER(Output)]
         lib.alert_sounds_phone_cont.restype = ctypes.c_int
-        lib.alert_sounds_phone_once.argtypes = [ctypes.POINTER(Output), ctypes.c_int]
-        lib.alert_sounds_phone_once.restype = ctypes.c_int
         lib.alert_sounds_test_sound.argtypes = [ctypes.c_int, ctypes.c_int]
         lib.alert_sounds_test_sound.restype = ctypes.c_int
         lib.buzzer_pattern_ms.argtypes = [ctypes.c_int]
@@ -669,36 +668,35 @@ class BluetoothSounds(unittest.TestCase):
         cont = ctypes.c_int(-1)
         once = (ctypes.c_int * 4)()
         n = self.lib.alert_sounds_select(ctypes.byref(st), ctypes.byref(o), 5.0, ctypes.byref(cont), once)
-        return (self.lib.alert_sounds_phone_cont(ctypes.byref(st), ctypes.byref(o)),
-                [self.lib.alert_sounds_phone_once(ctypes.byref(o), s) for s in once[:n]])
+        return self.lib.alert_sounds_phone_cont(ctypes.byref(st), ctypes.byref(o)), n
 
-    def test_phone_sounds_are_the_same_in_both_modes(self):
+    def test_alert_sound_codes_are_the_same_in_both_modes(self):
         SND_NONE, SND_WARNING, SND_CRITICAL, SND_NO_FACE = 0, 2, 3, 4
-        GLANCE_, DROWSY_, WAKE_, PHONE_, CHIME_, NO_FACE_ = 1, 2, 3, 4, 5, 6
+        GLANCE_, DROWSY_, WAKE_, NO_FACE_ = 1, 2, 3, 6
         script = [
-            ((1.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, [])),
-            ((1.1, SND_WARNING, 0, []), (GLANCE_, [])),
-            ((1.2, SND_NONE, 0, []), (0, [])),
-            ((1.5, SND_NO_FACE, 0, ["FACE_LOST"]), (NO_FACE_, [])),     # the no-face alert: its own phone sound
-            ((1.6, SND_NO_FACE, 0, []), (NO_FACE_, [])),
-            ((1.8, SND_NONE, 0, []), (0, [])),
-            ((2.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, [])),
-            ((2.5, SND_WARNING, 0, ["VATS"]), (GLANCE_, [])),
-            ((2.9, SND_NONE, 0, []), (0, [])),
-            ((3.0, SND_WARNING, 0, ["FATIGUE_DROWSY"]), (DROWSY_, [])),
-            ((4.0, SND_WARNING, 0, ["VATS"]), (DROWSY_, [])),          # the fatigue warning wins while it lasts
-            ((8.5, SND_WARNING, 0, []), (GLANCE_, [])),
-            ((9.0, SND_NONE, 0, []), (0, [])),
-            ((10.0, SND_CRITICAL, 0, ["MICROSLEEP"]), (WAKE_, [])),
-            ((10.5, SND_CRITICAL, 0, ["UNRESPONSIVE"]), (WAKE_, [])),
-            ((11.0, SND_NONE, 1, ["PHONE_PATTERN"]), (0, [PHONE_])),
-            ((11.5, SND_NONE, 1, ["PHONE_HANDHELD"]), (0, [PHONE_])),
-            ((12.0, SND_NONE, 1, ["FATIGUE_EARLY"]), (0, [])),          # log-only advisories never chime
-            ((13.0, SND_NONE, 1, ["MONITORING_LIMITED"]), (0, [])),
-            ((13.5, SND_NONE, 1, ["REPEATED_DISTRACTION"]), (0, [])),
-            ((13.7, SND_NONE, 1, ["CRITICAL_STAND_DOWN"]), (0, [])),
-            ((14.0, SND_NONE, 0, ["PHONE_PATTERN"]), (0, [])),          # kept silent by the engine: nothing
-            ((16.0, SND_NONE, 0, ["CALIBRATED"]), (0, [0])),            # detection ready: a system sound, never routed
+            ((1.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, 0)),
+            ((1.1, SND_WARNING, 0, []), (GLANCE_, 0)),
+            ((1.2, SND_NONE, 0, []), (0, 0)),
+            ((1.5, SND_NO_FACE, 0, ["FACE_LOST"]), (NO_FACE_, 0)),     # the no-face alert: its own code
+            ((1.6, SND_NO_FACE, 0, []), (NO_FACE_, 0)),
+            ((1.8, SND_NONE, 0, []), (0, 0)),
+            ((2.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, 0)),
+            ((2.5, SND_WARNING, 0, ["VATS"]), (GLANCE_, 0)),
+            ((2.9, SND_NONE, 0, []), (0, 0)),
+            ((3.0, SND_WARNING, 0, ["FATIGUE_DROWSY"]), (DROWSY_, 0)),
+            ((4.0, SND_WARNING, 0, ["VATS"]), (DROWSY_, 0)),          # the fatigue warning wins while it lasts
+            ((8.5, SND_WARNING, 0, []), (GLANCE_, 0)),
+            ((9.0, SND_NONE, 0, []), (0, 0)),
+            ((10.0, SND_CRITICAL, 0, ["MICROSLEEP"]), (WAKE_, 0)),
+            ((10.5, SND_CRITICAL, 0, ["UNRESPONSIVE"]), (WAKE_, 0)),
+            ((11.0, SND_NONE, 1, ["PHONE_PATTERN"]), (0, 1)),
+            ((11.5, SND_NONE, 1, ["PHONE_HANDHELD"]), (0, 1)),
+            ((12.0, SND_NONE, 1, ["FATIGUE_EARLY"]), (0, 0)),          # log-only advisories never chime
+            ((13.0, SND_NONE, 1, ["MONITORING_LIMITED"]), (0, 0)),
+            ((13.5, SND_NONE, 1, ["REPEATED_DISTRACTION"]), (0, 0)),
+            ((13.7, SND_NONE, 1, ["CRITICAL_STAND_DOWN"]), (0, 0)),
+            ((14.0, SND_NONE, 0, ["PHONE_PATTERN"]), (0, 0)),          # kept silent by the engine: nothing
+            ((16.0, SND_NONE, 0, ["CALIBRATED"]), (0, 1)),            # detection ready: a system sound, on the buzzer
         ]
         for typed in (0, 1):
             st = self.State()

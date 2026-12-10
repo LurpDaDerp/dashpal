@@ -6,14 +6,14 @@
  *
  * Line format (the device prints it as "I (<ms>) sound: <line>", the simulator as "SND <line>"):
  *   START <NAME> player=<cont|once|sys> trig=<trigger> outcome=<outcome> level=<n> tones=<list>
- *   STOP <NAME> player=<..> trig=<..> outcome=<..> after_ms=<n> why=<done|cut|replaced|stopped|sleep|held-for-phone>
+ *   STOP <NAME> player=<..> trig=<..> outcome=<..> after_ms=<n> why=<done|cut|replaced|stopped|sleep>
  *   LEVEL <NAME> player=cont trig=<..> outcome=<..> level=<n> tones=<list>     (an escalating sound stepped up)
  *   OUTCOME <NAME> player=<..> trig=<..> outcome=<..>                          (muted / gated changed mid-sound)
  *   DROP <NAME> player=once trig=<..> why=<critical-playing|queue-full|stale|critical-started|identify-under-critical>
  * Tone list: one pass at that level, notes joined by ',': "2100Hz:100ms" a steady tone, "2600-3600Hz:70ms" a glide,
  * "rest:100ms" silence; an active buzzer (on/off) as "on:100ms" / "off:100ms".  Long lists end with "...+<n>notes".
- * Outcome: played (the pin sounds it), muted (console mute / shadow mode), gated-to-phone (the Bluetooth link routes it
- * to the phone; the buzzer stays silent), dev-silent (a DASHPAL_DEV_SILENT build: the pin is never driven), no-buzzer
+ * Outcome: played (the pin sounds it), muted (console mute / shadow mode), gated (the Bluetooth link holds it silent: the
+ * no-face alert while no phone is live), dev-silent (a DASHPAL_DEV_SILENT build: the pin is never driven), no-buzzer
  * (device.buzzer_gpio -1). */
 #ifndef SOUND_LOG_H
 #define SOUND_LOG_H
@@ -31,7 +31,7 @@ extern "C" {
 typedef enum {
     SND_OUT_PLAYED = 0,
     SND_OUT_MUTED,
-    SND_OUT_GATED,       /* "gated-to-phone" */
+    SND_OUT_GATED,       /* "gated" */
     SND_OUT_DEV_SILENT,
     SND_OUT_NO_BUZZER,
     SND_OUT_COUNT
@@ -46,7 +46,6 @@ typedef enum {
     SND_WHY_REPLACED,           /* a newer sound took the player */
     SND_WHY_STOPPED,            /* the continuous sound was cleared */
     SND_WHY_SLEEP,              /* deep sleep */
-    SND_WHY_HELD,               /* "held-for-phone": a one-shot the link holds for the phone (it plays on fallback) */
     SND_WHY_CRITICAL_PLAYING,   /* a one-shot asked for during a critical sound: dropped */
     SND_WHY_QUEUE_FULL,         /* the one-shot queue (4) was full: dropped */
     SND_WHY_STALE,              /* a one-shot waited behind a continuous sound longer than 5 s: dropped */
@@ -62,12 +61,12 @@ typedef struct {
 
 const char *sound_log_sound_name(int s);         /* "DISTRACTION", ...; "?" out of range */
 const char *sound_log_trig_name(int t);          /* "engine", "console-beep", ... */
-const char *sound_log_outcome_name(int o);       /* "played", "muted", "gated-to-phone", "dev-silent", "no-buzzer" */
+const char *sound_log_outcome_name(int o);       /* "played", "muted", "gated", "dev-silent", "no-buzzer" */
 const char *sound_log_player_name(int p);        /* "cont", "once", "sys" */
 const char *sound_log_why_name(int w);
 
 /* The outcome of a sound now: dev_silent (the build), have_buzzer (device.buzzer_gpio set), muted, exempt (a test or
- * system sound: plays also when muted), gated (the continuous sound is on the phone). */
+ * system sound: plays also when muted), gated (the continuous sound held silent by the Bluetooth gate). */
 sound_outcome_t sound_log_outcome(int dev_silent, int have_buzzer, int muted, int exempt, int gated);
 
 /* The tone list of one pass of sound s at level (tones 1: the passive buzzer's notes; 0: the active buzzer's on/off

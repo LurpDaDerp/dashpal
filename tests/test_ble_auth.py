@@ -48,7 +48,7 @@ STATE = bytes.fromhex("81010c1e00000000b979379e00000000")   # drive_active | spe
 
 
 class LinkConfig(ctypes.Structure):
-    _fields_ = [("boot_id", U32), ("ack_ms", U32), ("bond_count", U8)]
+    _fields_ = [("boot_id", U32), ("bond_count", U8)]
 
 
 class AuthConfig(ctypes.Structure):
@@ -170,7 +170,7 @@ class Cam:
             self.events.append((EV[what], conn, ctypes.string_at(idp, 8) if idp else None))
 
         self._rand, self._save, self._post, self._notify = RAND(rand), SAVE(save), POST(post), NOTIFY(notify)
-        cfg = LinkConfig(0x9E3779B9, 750, len(records))
+        cfg = LinkConfig(0x9E3779B9, len(records))
         self.L.ble_link_init(self.link, ctypes.byref(cfg), self._lcb, None, t)
         acfg = AuthConfig(self._rand, None, self._save, self._post if worker else POST(), self._notify, None, (U8 * 6)(*MAC), 3, 5)
         self.L.ble_auth_init(self.auth, ctypes.byref(acfg), self.link)

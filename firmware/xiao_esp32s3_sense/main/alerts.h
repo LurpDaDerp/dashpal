@@ -120,10 +120,9 @@ sound_t alerts_continuous(void);
 void alerts_set_muted(bool muted);
 bool alerts_muted(void);
 
-/* The Bluetooth gate (ble_link.h BLE_DO_GATE): while set, the continuous sound, whatever its tier (a critical
- * one included), is routed to the phone - its player keeps running in phase but the buzzer stays silent.
- * One-shots may play over a gated warning (a held advisory that fell back), never over a critical sound,
- * gated or not.  Set it BEFORE alerts_set_continuous when a sound starts; when one ends,
+/* The Bluetooth gate (ble_link.h BLE_DO_GATE): while set, the continuous sound (the no-face alert while no phone is
+ * live) is held silent - its player keeps running in phase but the buzzer stays silent.  One-shots may play over a
+ * gated sound, never over a critical sound.  Set it BEFORE alerts_set_continuous when a sound starts; when one ends,
  * alerts_set_continuous(SOUND_NONE) goes first, then the gate may open. */
 void alerts_set_cont_gate(bool gated);
 bool alerts_cont_gated(void);
@@ -154,19 +153,17 @@ void alerts_button_levels(int *boot, int *ext);
 void alerts_prepare_sleep(void);
 /* True while a system sound (alerts_play_system) is playing: the power-off waits for its sound. */
 bool alerts_system_sound_playing(void);
-/* True while anything is asked of the buzzer: a continuous sound (an alert, also one routed to the phone), a one-shot
+/* True while anything is asked of the buzzer: a continuous sound (an alert, also one the gate holds silent), a one-shot
  * playing or waiting, or a system sound (the pairing tick is skipped then). */
 bool alerts_sound_busy(void);
 
 /* ---- the sound log (sound_log.h) and the development build ----------------------------------------------------------
- * What asked for a sound (the "trig=" of a log line). The plain
- * alerts_play_once / alerts_play_system above are the Bluetooth link's (ble_gatt.c): their trigger follows from the
- * context (alerts_route_begin) or the sound. */
+ * What asked for a sound (the "trig=" of a log line). The engine's one-shots go through alerts_play_engine_once; the trigger
+ * of a plain alerts_play_once / alerts_play_system above follows from the sound. */
 typedef enum {
     SND_TRIG_UNKNOWN = 0,
     SND_TRIG_ENGINE,             /* the engine's alert sound (continuous, or a tier-1 one-shot) */
     SND_TRIG_CALIB,              /* the engine's calibration-done beep (alerts.calib_done_beep) */
-    SND_TRIG_BLE_FALLBACK,       /* a one-shot the Bluetooth link held for the phone, now on the buzzer (fallback) */
     SND_TRIG_BOOT,               /* monitoring started */
     SND_TRIG_BUTTON,             /* the button's gestures (held, pairing open, refused, forget) */
     SND_TRIG_CONSOLE_BEEP,       /* console "beep" */
@@ -186,10 +183,9 @@ void alerts_play_once_t(sound_t s, sound_trig_t trig);
 void alerts_play_system_t(sound_t s, sound_trig_t trig);
 /* The trigger the sound log gives the next SOUND_SYSTEM played through alerts_play_system (the console's ble pair / unpair). */
 void alerts_next_system_trig(sound_trig_t trig);
-/* Around ble_gatt_on_sound on the engine task: the one-shots the link plays at once are the frame's own; those it did not
- * play are held for the phone (logged as outcome=gated-to-phone, why=held-for-phone). */
-void alerts_route_begin(void);
-void alerts_route_end(const sound_t *once, int n_once);
+/* An engine one-shot (an alert's, or the calibration-done beep): played as alerts_play_once, logged with the engine's
+ * trigger (main.cpp app_sound_set). */
+void alerts_play_engine_once(sound_t s);
 /* Prints the queued sound log lines ("sound: START ...", at most 16 per call); the engine task calls it every loop. */
 void alerts_log_drain(void);
 /* A DASHPAL_DEV_SILENT build (dev_silent.h): the buzzer pin is never configured or driven. */

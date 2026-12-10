@@ -96,7 +96,7 @@ class SoundLogPure(unittest.TestCase):
         self.assertEqual([self.L.sound_log_sound_name(i).decode() for i in range(len(NAMES))], NAMES)
         self.assertEqual(self.L.sound_log_sound_name(len(NAMES)), b"?")
         self.assertEqual([self.L.sound_log_outcome_name(i).decode() for i in range(5)],
-                         ["played", "muted", "gated-to-phone", "dev-silent", "no-buzzer"])
+                         ["played", "muted", "gated", "dev-silent", "no-buzzer"])
 
     def test_outcome_rules(self):
         o = self.L.sound_log_outcome   # (dev_silent, have_buzzer, muted, exempt, gated)
@@ -151,16 +151,17 @@ class SoundLogPure(unittest.TestCase):
 
     def test_line_format(self):
         self.assertEqual(self.fmt(ev=0, player=0, sound=8, trig=1, outcome=2, level=0, why=0, tones=1, dur_ms=0),
-                         "START DISTRACTION player=cont trig=engine outcome=gated-to-phone level=0 "
+                         "START DISTRACTION player=cont trig=engine outcome=gated level=0 "
                          "tones=2100Hz:100ms,rest:100ms,2432Hz:100ms,rest:1500ms")
-        self.assertEqual(self.fmt(ev=1, player=1, sound=5, trig=4, outcome=3, level=0, why=1, tones=1, dur_ms=60),
+        self.assertEqual(self.fmt(ev=1, player=1, sound=5, trig=3, outcome=3, level=0, why=1, tones=1, dur_ms=60),
                          "STOP BOOT player=once trig=boot outcome=dev-silent after_ms=60 why=done")
         self.assertEqual(self.fmt(ev=3, player=0, sound=3, trig=1, outcome=1, level=0, why=0, tones=1, dur_ms=0),
                          "OUTCOME CRITICAL player=cont trig=engine outcome=muted")
-        self.assertEqual(self.fmt(ev=4, player=1, sound=1, trig=1, outcome=0, level=0, why=7, tones=1, dur_ms=0),
+        self.assertEqual(self.fmt(ev=4, player=1, sound=1, trig=1, outcome=0, level=0, why=6, tones=1, dur_ms=0),
                          "DROP CHIME player=once trig=engine why=critical-playing")
-        self.assertEqual(self.fmt(ev=1, player=1, sound=13, trig=1, outcome=2, level=0, why=6, tones=1, dur_ms=0),
-                         "STOP DISTRACTION_ONCE player=once trig=engine outcome=gated-to-phone after_ms=0 why=held-for-phone")
+        self.assertEqual(self.fmt(ev=1, player=1, sound=13, trig=1, outcome=0, level=0, why=2, tones=1, dur_ms=0),
+                         "STOP DISTRACTION_ONCE player=once trig=engine outcome=played after_ms=0 why=cut")
+        self.assertEqual([self.L.sound_log_trig_name(i).decode() for i in range(4)], ["unknown", "engine", "calib", "boot"])
 
 
 def function_body(src: str, head: str) -> str:
@@ -208,8 +209,10 @@ class SoundLogSources(unittest.TestCase):
         self.assertIn("s == SOUND_SYSTEM && s_next_sys_trig != SND_TRIG_UNKNOWN", body[:body.index("\n}\n")])
         main = (MAIN / "main.cpp").read_text()
         body = function_body(main, "static void app_sound_set(")
-        self.assertLess(body.index("alerts_route_begin();"), body.index("ble_gatt_on_sound("))
-        self.assertLess(body.rindex("alerts_play_once(once[i]);"), body.index("alerts_route_end(once, n);"))
+        self.assertLess(body.index("ble_gatt_on_sound("), body.index("alerts_play_engine_once(once[i]);"))
+        self.assertNotIn("alerts_play_once(", body)                     # every engine one-shot is logged as trig=engine
+        al_body = function_body(al, "void alerts_play_engine_once(sound_t s)")
+        self.assertIn("play_once(s, engine_trig(s));", al_body)
 
     def test_mute_semantics_unchanged(self):
         src = re.sub(r"/\*.*?\*/", "", (MAIN / "alerts.c").read_text(), flags=re.S)
