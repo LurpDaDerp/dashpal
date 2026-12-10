@@ -30,7 +30,8 @@ extern "C" {
 #define BLE_LINK_MAX_ONCE 8           /* one-shots held for the phone at once */
 
 /* timings (ms) */
-#define BLE_WINDOW_BOOT_MS 600000u    /* no phone paired: the pairing window is open this long after boot */
+#define BLE_WINDOW_BOOT_MS 600000u    /* no phone paired: the pairing window is open this long after boot (and after the last
+                                       * phone is forgotten, or every phone; ble_link_no_phone_window) */
 #define BLE_WINDOW_MS 120000u         /* button / "ble pair" / COMMAND 3; also the floor of a reopen after an undo */
 #define BLE_WINDOW_FACE_CLOSE_MS 300000u   /* the boot window closes once a face was tracked this long in total (no claim or hold) */
 #define BLE_UNDO_REOPEN_MAX 3u        /* reopens after an undo, per window opening */
@@ -64,6 +65,9 @@ extern "C" {
  * silent on both outputs with no live phone, and the quiet guard does not apply to it. */
 enum { BLE_SOUND_NONE = 0, BLE_SOUND_GLANCE = 1, BLE_SOUND_DROWSY = 2, BLE_SOUND_WAKE = 3, BLE_SOUND_PHONE = 4, BLE_SOUND_CHIME = 5,
        BLE_SOUND_NO_FACE = 6 };
+
+/* the phones' drive state (ble_link_drive_state; track_gate.h TRACK_DRIVE_*, same values) */
+enum { BLE_DRIVE_NONE = 0, BLE_DRIVE_IDLE = 1, BLE_DRIVE_ACTIVE = 2 };
 
 /* STATUS state */
 enum { BLE_STATE_BOOTING = 0, BLE_STATE_NO_FACE, BLE_STATE_CALIBRATING, BLE_STATE_MONITORING, BLE_STATE_LIMITED, BLE_STATE_PAUSED,
@@ -216,7 +220,10 @@ void ble_link_set_hold_hooks(ble_link_t *L, const ble_link_hold_hooks_t *hooks);
  * Every alert, tier 1 to 3, goes to the routing target (route 1) and the buzzer stays silent while the phone has it
  * (docs/BLE_PROTOCOL.md section 5, "Alert routing").
  * BLE_SOUND_NO_FACE sounds only while a phone is live (the primary link, its last STATE within its TTL):
- * otherwise no ALERT goes out and the gate holds the buzzer silent. */
+ * otherwise no ALERT goes out and the gate holds the buzzer silent.
+ * "Also beep on DashPal" off (ble_link_buzzer_off): no engine sound on the buzzer at all - the gate stays 1 while a
+ * continuous sound is requested and no one-shot goes out through BLE_DO_PLAY_ONCE, now or at a fallback; the ALERT frames
+ * are unchanged. */
 int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound, uint8_t cont_tier, uint8_t level, const ble_once_t *once,
                       int n_once);
 /* An engine event (seq assigned here); returns its seq. */
@@ -261,8 +268,8 @@ int ble_link_busy_for(const ble_link_t *L, uint32_t now, uint16_t conn);
 uint16_t ble_link_adv_uuid(const ble_link_t *L, uint32_t now);
 /* End conn ms from now with reason (an authenticated link gets nothing routed and sends no more commands meanwhile) */
 void ble_link_end_after(ble_link_t *L, uint32_t now, uint16_t conn, uint32_t ms, int reason);
-/* The engine tracked a face for ms more (the glue calls it per frame): a boot window with no claim or hold live closes
- * once that adds up to BLE_WINDOW_FACE_CLOSE_MS */
+/* The engine tracked a face for ms more (the glue calls it per tracked frame): a boot window with no claim or hold live
+ * closes once that adds up to BLE_WINDOW_FACE_CLOSE_MS (counted from 0 at every opening of a boot window) */
 void ble_link_note_face(ble_link_t *L, uint32_t now, uint32_t ms);
 /* Bumped by every window the button or the console opens: the aiming budget starts over then (never at an undo) */
 uint32_t ble_link_budget_gen(const ble_link_t *L);
@@ -300,13 +307,22 @@ void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *b
  * guard, primary / routing target, STATUS cadence. */
 void ble_link_tick(ble_link_t *L, uint32_t now);
 
-/* Pairing window: opened for ms (never shortened) by src (BLE_WSRC_*), which undoes a setup hold; an explicit close
- * undoes one too.  Open while its time runs or a setup hold lasts. */
+/* Pairing window: opened for ms (never shortened, except the no-phone window, which gives way to a deliberate window for
+ * that one's time and goes on after it) by src (BLE_WSRC_*), which undoes a setup hold; an explicit close undoes one too
+ * and ends the no-phone window.  Open while its time runs or a setup hold lasts. */
 void ble_link_open_window(ble_link_t *L, uint32_t now, uint32_t ms, int src);
 void ble_link_close_window(ble_link_t *L, uint32_t now);
+/* No phone is paired (boot, the last phone forgotten, every phone forgotten): the pairing window stays open, source boot
+ * (silent; its 5-minute face rule applies), until ms from now (never shortened) while no phone is paired.  A deliberate
+ * window opened meanwhile keeps its own source for its own time, a setup claim or hold runs as always, and when they end
+ * the no-phone window opens again for what is left.  A single press, an explicit close, the face rule or a paired phone end
+ * it.  The init does it for a config with no phone (bond_count 0). */
+void ble_link_no_phone_window(ble_link_t *L, uint32_t now, uint32_t ms);
+/* ms left of the no-phone window (0: none) */
+int ble_link_no_phone_left_ms(const ble_link_t *L, uint32_t now);
 /* The button's single press: the window's time ends now, exactly as when it runs out (ble_link_tick): a setup claim keeps
  * its fixed end, a live setup hold is not affected and keeps the window open until its commit or undo, and an undo after
- * it reopens nothing (until the window is next opened). */
+ * it reopens nothing (until the window is next opened); the no-phone window ends too. */
 void ble_link_end_window(ble_link_t *L, uint32_t now);
 int ble_link_window_open(const ble_link_t *L, uint32_t now);
 int ble_link_window_src(const ble_link_t *L);
@@ -363,6 +379,14 @@ int ble_link_phone_live(const ble_link_t *L, uint32_t now);
 /* 1 while an authenticated phone's fresh STATE (BLE_VIEW_STATE_FRESH_MS) reports a valid speed of BLE_AIM_MOVING_CMS (5 km/h)
  * or more: the car is moving, and the button may not turn the dashcam off. */
 int ble_link_moving(const ble_link_t *L, uint32_t now);
+/* The phones' drive state, over the authorized links that are not being ended and have a STATE: BLE_DRIVE_ACTIVE when one's
+ * STATE has drive_active and is younger than BLE_STATE_FRESH_MS; else BLE_DRIVE_NONE when one's last STATE has drive_active
+ * but is older (the phone stopped reporting in a drive); else BLE_DRIVE_IDLE when one's last STATE (any age) lacks it; else
+ * BLE_DRIVE_NONE (no phone reporting). */
+int ble_link_drive_state(const ble_link_t *L, uint32_t now);
+/* 1 while a phone is present (an authorized link, not being ended, with a STATE younger than BLE_STATE_FRESH_MS: the primary
+ * if it is one, else the newest STATE) and its STATE lacks buzzer_too: no engine sound on the buzzer */
+int ble_link_buzzer_off(const ble_link_t *L, uint32_t now);
 /* epoch ms of an uptime (ms), when a TIME_PING has given the offset: 1, else 0 */
 int ble_link_epoch_ms(const ble_link_t *L, uint32_t uptime_ms, int64_t *epoch_ms);
 uint32_t ble_link_boot_id(const ble_link_t *L);

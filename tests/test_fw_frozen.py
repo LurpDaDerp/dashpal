@@ -22,8 +22,13 @@ PINNED = {
     # a pairing sound while the window is open): two calls added, ble_link_end_window (the window's time ends now, as at
     # its timeout) and ble_link_window_gen (a count of the window's openings, for the tick's period).  No frame, field,
     # rule or timing of the link changed.
-    MAIN + "ble_link.c": "97aabfab89ae972f47b2ee01972f2822c3a8ae1ff04c168d6bc97d401e1722da",
-    MAIN + "ble_link.h": "b17d238691989b4ac64005533d83d221be41207fccac60ad533130a1502c3942",
+    # Re-pinned for the user's request of 2026-12-09 ("also beep on DashPal" off but the dashcam still beeps; track only in
+    # a drive; pairing solid): while a phone is present (a fresh STATE) without buzzer_too the buzzer plays no engine alert,
+    # also after a fallback (ALERT / ALERT_FALLBACK / ALERT_STOP unchanged); ble_link_drive_state for the tracking gate; the
+    # no-phone window (ble_link_no_phone_window) with its face count new at every boot window; COMMAND 4 ends its link.
+    # No frame or field changed.
+    MAIN + "ble_link.c": "bf4e911d8852815da437368fbc071e2aba33399b5d99149b2d245f1fd1b76ad3",
+    MAIN + "ble_link.h": "93692055f6d43d62755a40ccba3ef8547fe7b03e7ed8ab71533e9800e6fd608c",
     # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-08 (the aiming stream faster and steadier): the
     # VIEW record's byte 3 carries the picture's quarter turns (0x80 | k, 0 unknown; receivers ignore it, BLE_PROTOCOL.md
     # section 2), BLE_VIEW_MIN_PERIOD_MS 70 -> 28 ms (the vision board's 30/s sets the rate), and a running stream rides out
