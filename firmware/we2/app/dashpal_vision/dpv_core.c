@@ -113,7 +113,7 @@ void dpv_core_init(dpv_core_t *c, const dpv_platform_t *plat, const dpv_core_mem
     memcpy(c->hello.hash_gaze, hash_gaze, DP_HASH_LEN);
     c->hello.img_w = DPV_CAM_W;
     c->hello.img_h = DPV_CAM_H;
-    c->hello.caps = DP_CAP_ORIENT | DP_CAP_LENS | (plat->jpeg_encode ? DP_CAP_VIEW | DP_CAP_AIM_FAST : 0u);
+    c->hello.caps = DP_CAP_ORIENT | DP_CAP_LENS | (DPV_MOT_DISABLE ? 0u : DP_CAP_MOTION) | (plat->jpeg_encode ? DP_CAP_VIEW | DP_CAP_AIM_FAST : 0u);
     c->running = 1;   /* the pipeline runs from boot; PAUSE stops it (T6.md) */
     t = dpv_core_ms(c);
     c->t_boot_ms = t;
@@ -342,6 +342,24 @@ static void send_timing(dpv_core_t *c, uint32_t t)
     memset(&c->pipe->st, 0, sizeof(c->pipe->st));
     c->t_last_log_ms = 0;   /* the timing line is never dropped by the LOG rate limit */
     dpv_core_log(c, line);
+    {   /* scene motion over the same window: frames with a valid level, of them at level >= 1 / 2 / 3; the last frame's
+         * active cells, counted cells, noise quartile and threshold (counters only: nothing per frame) */
+        dpv_motion_t *m = &c->pipe->mot;
+        snprintf(line, sizeof(line), "mot ok=%lu l1=%lu l2=%lu l3=%lu act=%u cells=%u noise=%u thr=%u",
+                 (unsigned long)m->n_ok, (unsigned long)m->n_l1, (unsigned long)m->n_l2, (unsigned long)m->n_l3,
+                 (unsigned)m->active, (unsigned)m->unmasked, (unsigned)m->noise, (unsigned)m->thr);
+        m->n_ok = m->n_l1 = m->n_l2 = m->n_l3 = 0;
+        c->t_last_log_ms = 0;
+        dpv_core_log(c, line);
+    }
+    if (c->view.rate && c->view.last_len) {   /* while aiming, the last picture: JPEG header (to the SOS end), 4X file, kept file, table */
+        snprintf(line, sizeof(line), "pic hdr=%lu len4=%lu body4=%lu len=%lu q=%u side=%d", (unsigned long)c->view.last_hdr,
+                 (unsigned long)c->view.last_len4,
+                 (unsigned long)(c->view.last_len4 > c->view.last_hdr ? c->view.last_len4 - c->view.last_hdr : 0u),
+                 (unsigned long)c->view.last_len, (unsigned)c->view.qtable_used, DPV_AIM_SIDE);
+        c->t_last_log_ms = 0;
+        dpv_core_log(c, line);
+    }
 #if DPV_CROP_PROF
     {   /* per warp kind: calls / mean us / mean pixels by path (Helium, fill, scalar, of which float border) */
         static const char *const kn[DPV_CRP_KINDS] = {"full", "face", "tile", "last", "lmk"};

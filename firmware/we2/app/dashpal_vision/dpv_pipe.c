@@ -58,6 +58,7 @@ void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t 
     p->mopts.compute_resid = 0;
     p->mopts.fit_relief = DPV_FIT_RELIEF;   /* the every-frame fit runs below, separately timed (same function and inputs) */
     p->release_before_lmk = DPV_FRAME_IN_ARENA ? 0u : (DPV_RELEASE_EARLY_BOOT ? 1u : 0u);
+    dpv_motion_init(&p->mot);
 }
 
 void dpv_pipe_set_lens(dpv_pipe_t *p, float fx, float fy, float cx, float cy, float k1, float k2)
@@ -80,6 +81,7 @@ void dpv_pipe_reset_tracker(dpv_pipe_t *p)
 {
     mpg_track_reset(&p->tr);
     dpv_acq_reset(&p->acq);
+    dpv_motion_invalidate(&p->mot);   /* PAUSE, SET_ORIENT, RESET_TRACKER, the end of aim mode: the stored samples are stale */
 }
 
 /* The largest of the n detections in p->proj that passes the tracker's score floor (the choice mpg_track_detections
@@ -416,9 +418,10 @@ void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us)
     if (us > s->max_us[stage]) s->max_us[stage] = us;
 }
 
-/* Everything the pipeline reads from the camera frame besides the crops: aiming picture, scene luma, IR flag. */
+/* Everything the pipeline reads from the camera frame besides the crops: aiming picture, scene luma with the scene-motion
+ * samples (one read of the step-8 grid, dpv_motion.h; roi = this frame's tracker ROI or NULL), IR flag. */
 static void frame_reads(dpv_pipe_t *p, const mpg_image_t *img, const dpv_camframe_t *f, dpv_view_t *view, dp_frame_t *out,
-                        int vw, int vh)
+                        const mpg_roi_t *roi)
 {
     if (view && dpv_view_want(view, f->t_ms)) {
 #if DPV_TIM_AGE
@@ -430,7 +433,7 @@ static void frame_reads(dpv_pipe_t *p, const mpg_image_t *img, const dpv_camfram
         dpv_view_capture(view, img, f->frame_id, f->t_ms);
 #endif
     }
-    out->scene_luma = to_u8(mpg_luma_mean(img, 0.0f, 0.0f, (float)vw, (float)vh, 8));
+    out->scene_luma = to_u8(dpv_motion_sample(&p->mot, img, roi, f->t_ms));   /* = mpg_luma_mean(whole frame, step 8) */
     p->ir_last = (uint8_t)ir_scene(img);
 }
 
@@ -640,7 +643,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
             /* face luma over the central part of the ROI (the ROI is 1.5 x the face, so +-w/3 is about the face box) */
             face_luma = mpg_luma_mean(&img, roi.cx - roi.w / 3.0f, roi.cy - roi.h / 3.0f, roi.cx + roi.w / 3.0f,
                                       roi.cy + roi.h / 3.0f, 4);
-            frame_reads(p, &img, f, view, out, vw, vh);
+            frame_reads(p, &img, f, view, out, &roi);
             frame_done = 1;
             if (p->lmk_stage) memmove(ti->data, p->lmk_stage, ti->bytes);
             if (p->eye) {   /* F4: the eye crops come after the landmark model; with an early release they read a copy */
@@ -842,7 +845,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
         if (p->release_frame) p->release_frame(p->ctx);
     } else if (!released) {
         t0 = now(p);
-        frame_reads(p, &img, f, view, out, vw, vh);
+        frame_reads(p, &img, f, view, out, NULL);
         t_crop += now(p) - t0;
 #if DPV_CROP_PROF
         p->st.crp_fr_n++;
@@ -857,6 +860,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
     if (det_ran) flags |= DP_FF_DET_RAN;
     if (p->ir_last) flags |= DP_FF_IR;
     if (DPV_IMAGE_MIRRORED) flags |= DP_FF_MIRRORED;
+    flags |= dpv_motion_analyse(&p->mot);   /* bits 13-15, on the samples kept by the frame reads (the frame is released) */
     out->flags = flags;
     out->det_score = det_ran ? det_best : NAN;
     out->face_luma = face ? to_u8(face_luma) : 0;
@@ -897,6 +901,7 @@ DPV_AIM_FN void dpv_pipe_aim_begin(dpv_pipe_t *p, uint32_t t_ms)
     memset(a, 0, sizeof(*a));
     a->on = 1;
     aim_new_k(a, p->orient.k, t_ms);
+    dpv_motion_invalidate(&p->mot);   /* aim frames keep no motion samples */
     p->orient.locked = 0;   /* k is never locked while aiming; the view's end decides (dpv_pipe_aim_end) */
     p->orient.have_face_time = 0;
 }

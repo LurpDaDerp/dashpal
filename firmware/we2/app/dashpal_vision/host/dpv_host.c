@@ -938,3 +938,115 @@ int dpvh_sd_get(uint32_t *crc, uint32_t *bytes, uint32_t *calls)
     }
     return DPV_SD_N;
 }
+
+/* ---- scene-motion level on its own (dpv_motion.h; tests/test_we2_motion.py, tools/we2/motion_eval.py) ---- */
+static dpv_motion_t s_mot;
+void dpvh_mot_reset(void);
+void dpvh_mot_reset(void)
+{
+    dpv_motion_init(&s_mot);
+}
+void dpvh_mot_invalidate(void);
+void dpvh_mot_invalidate(void)
+{
+    dpv_motion_invalidate(&s_mot);
+}
+/* tunables: 14 integers (motion_eval.py INT_KEYS order: ..., hold_ms, cell_min, need_box), then 3 floats (head_hw, head_top,
+ * body_hw) */
+void dpvh_mot_params(const int32_t *iv, const float *fv);
+void dpvh_mot_params(const int32_t *iv, const float *fv)
+{
+    dpv_motion_prm_t *q = &s_mot.prm;
+    q->thr_mul_q4 = iv[0];
+    q->thr_add = iv[1];
+    q->thr_min = iv[2];
+    q->thr_max = iv[3];
+    q->act_pct = iv[4];
+    q->l1 = iv[5];
+    q->l2 = iv[6];
+    q->l3 = iv[7];
+    q->min_cells = iv[8];
+    q->row_min = iv[9];
+    q->max_gap_ms = iv[10];
+    q->hold_ms = iv[11];
+    q->cell_min = iv[12];
+    q->need_box = iv[13];
+    q->head_hw = fv[0];
+    q->head_top = fv[1];
+    q->body_hw = fv[2];
+}
+void dpvh_mot_get_params(int32_t *iv, float *fv);
+void dpvh_mot_get_params(int32_t *iv, float *fv)
+{
+    const dpv_motion_prm_t *q = &s_mot.prm;
+    const int32_t a[14] = {q->thr_mul_q4, q->thr_add, q->thr_min, q->thr_max, q->act_pct, q->l1, q->l2, q->l3, q->min_cells,
+                           q->row_min, q->max_gap_ms, q->hold_ms, q->cell_min, q->need_box};
+    memcpy(iv, a, sizeof(a));
+    fv[0] = q->head_hw;
+    fv[1] = q->head_top;
+    fv[2] = q->body_hw;
+}
+static mpg_image_t mot_img(const uint8_t *p, int fmt, int w, int h, int stride, int k)
+{
+    mpg_image_t img;
+    memset(&img, 0, sizeof(img));
+    img.fmt = fmt;
+    img.w = w;
+    img.h = h;
+    img.p0 = p;
+    img.stride0 = stride;
+    img.orient_k = k;
+    return img;
+}
+/* One frame (physical buffer p: fmt MPG_FMT_*, stride bytes per row; quarter-turn k; roi = cx, cy, w, h, rotation in virtual
+ * pixels or NULL). Writes the luma (dpv_motion_sample's float) and diag = flags, level, ok, active, unmasked, noise, thr,
+ * masked low 32 bits, masked high 32 bits, active cells low, high. Returns the flags. */
+int dpvh_mot_frame(const uint8_t *p, int fmt, int w, int h, int stride, int k, const float *roi, uint32_t t_ms, float *luma,
+                   uint32_t *diag);
+int dpvh_mot_frame(const uint8_t *p, int fmt, int w, int h, int stride, int k, const float *roi, uint32_t t_ms, float *luma,
+                   uint32_t *diag)
+{
+    const mpg_image_t img = mot_img(p, fmt, w, h, stride, k);
+    mpg_roi_t r;
+    uint16_t fl;
+    if (roi) {
+        r.cx = roi[0];
+        r.cy = roi[1];
+        r.w = roi[2];
+        r.h = roi[3];
+        r.rotation = roi[4];
+    }
+    *luma = dpv_motion_sample(&s_mot, &img, roi ? &r : NULL, t_ms);
+    fl = dpv_motion_analyse(&s_mot);
+    diag[0] = fl;
+    diag[1] = s_mot.level;
+    diag[2] = s_mot.ok;
+    diag[3] = s_mot.active;
+    diag[4] = s_mot.unmasked;
+    diag[5] = s_mot.noise;
+    diag[6] = s_mot.thr;
+    diag[7] = (uint32_t)s_mot.masked;
+    diag[8] = (uint32_t)(s_mot.masked >> 32);
+    diag[9] = (uint32_t)s_mot.act;
+    diag[10] = (uint32_t)(s_mot.act >> 32);
+    return fl;
+}
+/* mpg_luma_mean of the whole virtual frame, step 8 (the scene_luma reference) */
+float dpvh_luma_ref(const uint8_t *p, int fmt, int w, int h, int stride, int k);
+float dpvh_luma_ref(const uint8_t *p, int fmt, int w, int h, int stride, int k)
+{
+    const mpg_image_t img = mot_img(p, fmt, w, h, stride, k);
+    int vw, vh;
+    mpg_image_virtual_size(&img, &vw, &vh);
+    return mpg_luma_mean(&img, 0.0f, 0.0f, (float)vw, (float)vh, 8);
+}
+/* the pipeline's own motion state: level, ok, active, unmasked, noise, thr, n_ok, n_l1, n_l2, n_l3 */
+int dpvh_pipe_mot(uint32_t *v, int cap);
+int dpvh_pipe_mot(uint32_t *v, int cap)
+{
+    const dpv_motion_t *m = &H.pipe.mot;
+    const uint32_t s[] = {m->level, m->ok, m->active, m->unmasked, m->noise, m->thr, m->n_ok, m->n_l1, m->n_l2, m->n_l3};
+    int i, n = (int)(sizeof(s) / sizeof(s[0]));
+    for (i = 0; i < n && i < cap; ++i) v[i] = s[i];
+    return n;
+}

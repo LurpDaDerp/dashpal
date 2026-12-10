@@ -39,6 +39,13 @@ Build options (environment variables of `build.sh`):
   - `-DDPV_ACQ_ZOOM=0` goes back to track T10's full-frame detector only (no face window, no acquisition windows; `dpv_acq.h`).
   - `-DDPV_OPS_LEGACY=1` adds T6's CPU operator set and the DP_PRELU custom op to the resolver, for models that leave operators on the CPU (none of the shipped ones). It costs about 58 KB of ITCM (14 KB left).
   - `-DDPV_GAZE_FULL_RATE_US=<us>` changes the frame-time budget of the gaze rate (66,667 us = 15 fps).
+  - `-DDPV_AIM_SIDE=192` builds the 192 x 192 aiming picture (3 x 3 means) instead of 128 x 128 (4 x 4 means).
+  - `-DDPV_MOT_DISABLE=1` builds without the scene-motion level (`dpv_motion.h`): no FRAME bits 13-15, no HELLO bit 5, scene
+    luma as before (the reference build of `tests/test_we2_motion.py`).
+- Every build logs, after each `tim` line, `mot ok=<frames with a valid level> l1= l2= l3=<of them at level >= 1, 2, 3>
+  act=<active cells> cells=<counted cells> noise=<quartile DN> thr=<threshold DN>` (counts over the 10 s, the rest of the last
+  frame), and while the aiming picture runs `pic hdr=<JPEG header bytes to the SOS end> len4=<4X file> body4=<4X entropy-coded
+  bytes> len=<kept file> q=<0 4X, 1 10X> side=<128|192>` for the last picture; the `tim` line's `jpg=` is the encode time.
 - Frame-rate options (track L), none in the default build:
   - `DPV_FAST_CROP=1` (`_fc`): the exact letterbox fill on the Helium warp path. `DPV_CROP_PROF=1` (`_cp`): `crp boot`/`crp mpu` lines at boot and `crp0`/`crp1` after each `tim` line (crop time and pixel paths per warp kind).
   - `DPV_FAST_FRAME=1` (`_ff`): Y plane in SRAM2 and U/V outside the arena (arena 1624 KiB), the newest frame without waiting, the sensor at 32 fps (VTS 0x3D8, exposure up to VTS - 4), gaze on every frame, lean aiming and the `tim` fields below. Boot lines `frame split ...` and `sensor 32fps ... ok=`.

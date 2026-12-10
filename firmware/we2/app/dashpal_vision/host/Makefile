@@ -14,7 +14,7 @@ OUT ?= $(ROOT)/build_we2app
 # EXTRA: build options for a variant library (e.g. OUT=$(ROOT)/build_we2app_f1 EXTRA=-DDPV_TRACK_ONLY=1)
 EXTRA ?=
 
-CORE := $(APP)/dpv_core.c $(APP)/dpv_pipe.c $(APP)/dpv_acq.c $(APP)/dpv_view.c $(APP)/dpv_orient.c $(APP)/dpv_linkio.c $(APP)/dpv_sha256.c \
+CORE := $(APP)/dpv_core.c $(APP)/dpv_pipe.c $(APP)/dpv_motion.c $(APP)/dpv_acq.c $(APP)/dpv_view.c $(APP)/dpv_orient.c $(APP)/dpv_linkio.c $(APP)/dpv_sha256.c \
         $(APP)/dp_prelu.c $(APP)/gaze_runner.c $(APP)/dpv_gaze.c $(APP)/dpv_models.c $(APP)/dpv_stagedbg.c \
         $(APP)/dpv_gaze_ridge.c $(APP)/dpv_f4.c $(APP)/dpv_gze.c $(APP)/dpv_gze_w.c
 MPGSRC := $(wildcard $(MPG)/src/*.c)

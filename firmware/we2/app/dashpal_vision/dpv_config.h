@@ -425,4 +425,29 @@
 /* ---- infrared scene heuristic: mean |U-128| + |V-128| over the frame below this = near-monochrome (IR) image ---- */
 #define DPV_IR_CHROMA_MAX 4.0f
 
+/* ---- scene-motion level (FRAME bits 13-15, dpv_motion.h): values tuned on in-car video, tools/we2/motion_eval.py ---- */
+#ifndef DPV_MOT_DISABLE
+#define DPV_MOT_DISABLE 0           /* 1: reference build without the measure (scene luma as before, no level, no capability) */
+#endif
+#define DPV_MOT_THR_MUL_Q4 104     /* sample changed: residual above 6.5 x the frame's lower-quartile residual (about 2 sigma
+                                     * of the frame difference: the quartile of |N(0, s)| is 0.32 s) ... */
+#define DPV_MOT_THR_ADD 0           /* ... plus this ... */
+#define DPV_MOT_THR_MIN 6           /* ... and never below 6 DN (quantisation, JPEG-like texture flicker in daylight) ... */
+#define DPV_MOT_THR_MAX 48          /* ... nor above 48 DN (a frame where most samples changed must still show cells) */
+#define DPV_MOT_ACT_PCT 15          /* cell active: at least 15 % of its samples changed */
+#define DPV_MOT_L1 2                /* active unmasked cells for level 1 ... */
+#define DPV_MOT_L2 4                /* ... 2 ... */
+#define DPV_MOT_L3 8                /* ... 3 */
+#define DPV_MOT_MIN_CELLS 8         /* fewer unmasked cells than this: no valid level */
+#define DPV_MOT_ROW_MIN 8           /* unmasked samples a sensor row needs for its own common change */
+#define DPV_MOT_CELL_MIN 30         /* unmasked samples (of 100) a cell needs to count */
+#define DPV_MOT_CLIP_LO 6           /* the noise quartile uses samples from 6 ...  */
+#define DPV_MOT_CLIP_HI 249         /* ... to 249 only (clipped black and saturated samples carry no noise) */
+#define DPV_MOT_MAX_GAP_MS 250u     /* stored samples older than this (a stall, frames dropped while paused): no valid level */
+#define DPV_MOT_MASK_HOLD_MS 3000u  /* driver mask kept this long after the last tracker ROI */
+#define DPV_MOT_NEED_BOX 1          /* no valid level while the driver is not located (no ROI yet, hold ran out) */
+#define DPV_MOT_HEAD_HW 1.5f        /* head part: +-1.5 ROI half-extents (+-0.75 ROI width) ... */
+#define DPV_MOT_HEAD_TOP 1.2f       /* ... from 1.2 half-extents above the ROI centre to its bottom edge */
+#define DPV_MOT_BODY_HW 2.5f        /* body part: +-2.5 half-extents (+-1.25 ROI width) from the ROI's bottom edge down to the bottom */
+
 #endif /* DPV_CONFIG_H */

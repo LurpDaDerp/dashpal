@@ -24,6 +24,7 @@
 
 #include "dp_link.h"
 #include "dpv_acq.h"
+#include "dpv_motion.h"
 #include "dpv_orient.h"
 #include "dpv_view.h"
 #include "gaze_runner.h"
@@ -102,7 +103,7 @@ typedef struct {
     uint32_t gaze_skipped;   /* frames with a face whose gaze stage the rate skipped (DPV_GZ_SKIPPED) */
     uint32_t age_sum_us, age_max_us, age_n;   /* camera frame age when its FRAME was queued (dpv_core.c) */
     uint32_t view_pics, view_bytes, view_skips;   /* aiming pictures queued, their JPEG bytes, pictures not sent */
-    uint32_t view_caps, view_cap_us;   /* aiming-picture captures (192 x 192 centred square, 3 x 3 mean) and their time */
+    uint32_t view_caps, view_cap_us;   /* aiming-picture captures (DPV_AIM_SIDE square, dpv_view.h) and their time */
 #endif
 #if DPV_CROP_PROF
     uint32_t crp_n[DPV_CRP_KINDS], crp_us[DPV_CRP_KINDS], crp_vec[DPV_CRP_KINDS], crp_fill[DPV_CRP_KINDS],
@@ -249,6 +250,8 @@ typedef struct {
     struct dpv_eye *eye;
     float lm_mesh[MPG_NUM_LANDMARKS * 3];
     dpv_aim_t aim;                 /* aim mode (above) */
+    dpv_motion_t mot;              /* scene-motion level of normal frames (dpv_motion.h): sampled in the frame reads, analysed
+                                    * after the release; stale (invalidated) after a tracker reset and around aim mode */
 } dpv_pipe_t;
 
 void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t *gaze, uint32_t t_ms);
