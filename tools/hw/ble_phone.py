@@ -196,9 +196,36 @@ class Link:
 
     async def keepalive(self) -> None:
         while True:
-            await self.send(enc("STATE", flags=0, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=self.boot_id, ack_seq=0),
-                            quiet=True)
+            if self.state_flags >= 0:   # -1: the phone goes quiet (connected, no STATE)
+                self._kn = getattr(self, "_kn", 0) + 1   # a moving phone's speed never repeats exactly
+                sp = self.state_speed_cms + (self._kn % 7) * 40 if self.state_speed_cms else 0
+                await self.send(enc("STATE", flags=self.state_flags, ttl_ds=30, speed_cms=sp, local_min=0xFFFF,
+                                    boot_id=self.boot_id, ack_seq=0), quiet=True)
             await asyncio.sleep(0.9)
+
+    state_flags = 0        # STATE flags of the keepalive: 1 can play, 2 buzzer too, 4 drive active, 8 speed valid
+    state_speed_cms = 0
+
+    async def phases(self, spec: str) -> list:
+        """spec "flags:seconds,flags:seconds,...": the keepalive's STATE flags for each stretch (flags -1 = no STATE);
+        returns, per stretch, the STATUS states, ALERTs and EVENTs the dashcam sent in it."""
+        out = []
+        for part in spec.split(","):
+            fl, secs = part.split(":")
+            self.state_flags = int(fl, 0)
+            self.state_speed_cms = 1500 if self.state_flags > 0 and self.state_flags & 8 else 0
+            mark = len(self.frames)
+            self.log(f"PHASE flags {fl} for {secs} s")
+            await asyncio.sleep(float(secs))
+            fr = self.frames[mark:]
+            out.append({"flags": int(fl, 0), "s": float(secs),
+                        "status_states": [f["state"] for _t, n, f in fr if n == "STATUS"],
+                        "status_flags": sorted({f["flags"] for _t, n, f in fr if n == "STATUS"}),
+                        "alerts": [(f["sound"], f["tier"], f["route"]) for _t, n, f in fr if n == "ALERT"],
+                        "alert_stops": sum(1 for _t, n, _f in fr if n == "ALERT_STOP"),
+                        "fallbacks": sum(1 for _t, n, _f in fr if n == "ALERT_FALLBACK"),
+                        "events": [f["ev"] for _t, n, f in fr if n == "EVENT"]})
+        return out
 
     def start_keepalive(self) -> None:
         self._keep = asyncio.get_running_loop().create_task(self.keepalive())
@@ -281,7 +308,9 @@ async def run(a) -> dict:
             rec["hello"] = await L.wait("HELLO", 3.0, since=0)
             L.start_keepalive()
             await asyncio.sleep(0.5)   # the first STATE must be in before COMMAND 10 (the stream's own-STATE gate)
-            if a.stream_s > 0:
+            if a.phases:
+                rec["phases"] = await L.phases(a.phases)
+            elif a.stream_s > 0:
                 rec["stream"] = await L.stream(a.stream_s)
         elif a.cmd == "forget":
             rec["session"] = await L.session()
@@ -320,6 +349,7 @@ def main() -> None:
     ap.add_argument("--key", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--stream-s", type=float, default=60.0)
+    ap.add_argument("--phases", default="", help='reconnect only: "flags:seconds,..." STATE flags per stretch (-1 = no STATE)')
     a = ap.parse_args()
     rec = asyncio.run(run(a))
     with a.out.open("a") as f:
