@@ -238,7 +238,7 @@ Phone A paired and connected, RoadWise in front, the driver in view. `status` sh
 | # | Check | How | Pass |
 |---|---|---|---|
 | T1 | no drive, no tracking | A connected, no drive started in the app | `track` `on` 0 `why` `no_drive`; STATUS state 5 on A; the LED dim solid; no calibration (`calibrated` stays 0), no sound, no event on A or in `events.jsonl` |
-| T2 | a drive starts | start a drive in RoadWise | within 1 s `tracking: on (drive), a new trip` in the log; calibration starts (the LED's calibrating blink) |
+| T2 | a drive starts | start a drive in RoadWise | within 1 s `tracking: on (drive), a new trip` in the log; calibration starts (`state: ... -> calibrating` in the log; the LED stays solid dim) |
 | T3 | the drive ends mid-alert | look away until the glance warning plays on A, then end the drive | the warning stops on A at once (ALERT_STOP 0) and nothing plays on the buzzer; `track` `why` `no_drive` |
 | T4 | the phone goes away in a drive | in a drive, switch A's Bluetooth off | within 10 s `tracking: on` with `moving` (or `always` on a vision board without motion) and alerts on the buzzer |
 | T5 | pairing pauses tracking | in a drive, double press | `tracking: standing by (pairing)`; a single press: `tracking: on (drive), recalibrating after the pairing pause` |

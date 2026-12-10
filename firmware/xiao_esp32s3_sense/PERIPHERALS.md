@@ -149,7 +149,7 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | unsafe behaviour (phone use) | warning: triple pip 3 × (100 / 100 ms), 1.5 s between sets; advisory: 3 × 100 ms, 250 ms apart, once | PHONE_PATTERN, PHONE_HANDHELD |
 | detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) |
 | boot | one short blip (60 ms) | monitoring started |
-| button | two clicks | BOOT press registered (tag / recalibrate) |
+| button | two clicks | a button press registered |
 | identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | a paired phone asks the board to show itself (the app's test; also when muted) |
 | paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just paired: every new pairing is heard (also when muted) |
 | connected (Bluetooth) | 70 / 50 / 120 ms, once | a paired phone connected |

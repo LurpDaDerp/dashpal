@@ -159,7 +159,7 @@ Scene-motion level (bits 13-15; `firmware/we2/app/dashpal_vision/dpv_motion.h`, 
 4. Cells of 10 x 10 samples (80 x 80 pixels; 8 x 6 cells). A cell with fewer than 30 remaining samples does not count; a counted cell is active when at least 15 % of its remaining samples have r > t.
 5. Level = 0 with 0-1 active cells, 1 with 2-3, 2 with 4-7, 3 with 8 or more.
 
-The XIAO's use (BLE side): the car counts as moving when at least half of the valid levels of the last 3 s are 1 or more; that state is held for 30 s.
+The XIAO's use (BLE side): the car counts as moving when at least half of the valid levels of the last 3 s are 1 or more and there are at least 12 of them; that state is held for 30 s.
 
 Bits 10 and 1 together: bit 10 clear and bit 1 clear on a face frame is a frame the gaze rate skipped (the engine may reuse the previous gaze for up to 0.25 s); bit 10 set and bit 1 clear is an unreadable gaze (the engine falls to the head channel); bit 1 set is a valid gaze.
 

@@ -63,7 +63,7 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 - **The camera picture leaves the dashcam in one case: the aiming picture.** To the phone holding
   the setup hold (a setup stream), or to a paired phone while no setup hold lasts (a re-aim stream:
   the driver aims the camera again from the app), and never while a connected phone reports the car
-  moving or a drive, the dashcam sends a small grey picture (a 192 x 192 JPEG, up to 30 a second)
+  moving or a drive, the dashcam sends a small grey picture (a 128 x 128 JPEG, up to 30 a second)
   sealed in a direction of its own, with an aim score, so the driver can aim it and see that it is
   theirs (section 3.5). It is never stored, a phone mid-setup in a window "Add another phone" opened
   never gets it, it is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it
@@ -704,10 +704,11 @@ a running stream, in this order:
   SETUP_RESULT) or runs out (before its SETUP_RESULT(9, R_EXPIRED)); the committed phone, now paired,
   may then start a re-aim stream. Any stream stops silently when its connection disconnects, loses its
   session, re-keys or is ended by the dashcam. Both kinds share the aiming budget.
-- Pictures: a 192 x 192 grey JPEG, the centred square of the upright image at the picture's quarter-turn (a vision
+- Pictures: a 128 x 128 grey JPEG, the centred square of the upright image at the picture's quarter-turn (a vision
   image without the aiming capability sends 192 x 144, or 144 x 192 a quarter-turn round), each pixel the
-  3 x 3 mean around its place in the VGA frame, encoded by the vision board's hardware JPEG encoder with its
-  finer table, the coarser one if the file is over 6144 bytes, and skipped if it is still over; at most 6144 bytes.
+  mean of a 4 x 4 block of the VGA frame, encoded by the vision board's hardware JPEG encoder with its
+  finer table, the coarser one if the finer one's coded data (the file without its header) is over 430 bytes; at most
+  6144 bytes (docs/LINK_PROTOCOL.md).
   The dashcam takes a picture the vision board hands over when 28 ms have passed since the last one it took and the
   image in its one buffer is not being sent (its records still waiting for the radio: the picture is skipped). At most 4
   images are unacknowledged (an image takes its credit at its first record); a picture that finds no credit free waits in
