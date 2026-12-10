@@ -342,6 +342,7 @@ static void send_timing(dpv_core_t *c, uint32_t t)
     memset(&c->pipe->st, 0, sizeof(c->pipe->st));
     c->t_last_log_ms = 0;   /* the timing line is never dropped by the LOG rate limit */
     dpv_core_log(c, line);
+#if !DPV_MOT_DISABLE
     {   /* scene motion over the same window: frames with a valid level, of them at level >= 1 / 2 / 3; the last frame's
          * active cells, counted cells, noise quartile and threshold (counters only: nothing per frame) */
         dpv_motion_t *m = &c->pipe->mot;
@@ -352,6 +353,7 @@ static void send_timing(dpv_core_t *c, uint32_t t)
         c->t_last_log_ms = 0;
         dpv_core_log(c, line);
     }
+#endif
     if (c->view.rate && c->view.last_len) {   /* while aiming, the last picture: JPEG header (to the SOS end), 4X file, kept file, table */
         snprintf(line, sizeof(line), "pic hdr=%lu len4=%lu body4=%lu len=%lu q=%u side=%d", (unsigned long)c->view.last_hdr,
                  (unsigned long)c->view.last_len4,

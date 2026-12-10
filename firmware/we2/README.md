@@ -41,7 +41,8 @@ Build options (environment variables of `build.sh`):
   - `-DDPV_GAZE_FULL_RATE_US=<us>` changes the frame-time budget of the gaze rate (66,667 us = 15 fps).
   - `-DDPV_AIM_SIDE=192` builds the 192 x 192 aiming picture (3 x 3 means) instead of 128 x 128 (4 x 4 means).
   - `-DDPV_MOT_DISABLE=1` builds without the scene-motion level (`dpv_motion.h`): no FRAME bits 13-15, no HELLO bit 5, scene
-    luma as before (the reference build of `tests/test_we2_motion.py`).
+    luma as before (the reference build of `tests/test_we2_motion.py`). Console builds on the WE2 default to it (the F4 console
+    twin has no ITCM for the measure); `-DDPV_MOT_DISABLE=0` puts it back where ITCM allows.
 - Every build logs, after each `tim` line, `mot ok=<frames with a valid level> l1= l2= l3=<of them at level >= 1, 2, 3>
   act=<active cells> cells=<counted cells> noise=<quartile DN> thr=<threshold DN>` (counts over the 10 s, the rest of the last
   frame), and while the aiming picture runs `pic hdr=<JPEG header bytes to the SOS end> len4=<4X file> body4=<4X entropy-coded

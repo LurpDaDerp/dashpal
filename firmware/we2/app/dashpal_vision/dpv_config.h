@@ -427,7 +427,12 @@
 
 /* ---- scene-motion level (FRAME bits 13-15, dpv_motion.h): values tuned on in-car video, tools/we2/motion_eval.py ---- */
 #ifndef DPV_MOT_DISABLE
+#if defined(DPV_CONSOLE) && DPV_CONSOLE && defined(__arm__)
+#define DPV_MOT_DISABLE 1           /* console builds on the WE2 (the F4 console twin has under 1 KB of ITCM left, the measure
+                                     * needs about 3.6 KB): no measure unless built with -DDPV_MOT_DISABLE=0 */
+#else
 #define DPV_MOT_DISABLE 0           /* 1: reference build without the measure (scene luma as before, no level, no capability) */
+#endif
 #endif
 #define DPV_MOT_THR_MUL_Q4 104     /* sample changed: residual above 6.5 x the frame's lower-quartile residual (about 2 sigma
                                      * of the frame difference: the quartile of |N(0, s)| is 0.32 s) ... */
