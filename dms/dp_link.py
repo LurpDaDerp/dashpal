@@ -34,8 +34,11 @@ FF_FACE, FF_GAZE, FF_HEAD_R, FF_EYE_OK_R, FF_EYE_OK_L, FF_LID = 0x0001, 0x0002, 
 FF_R_DROWSY, FF_HEAD_PITCH, FF_DET_RAN, FF_IR, FF_GAZE_RAN, FF_MIRRORED = 0x0040, 0x0080, 0x0100, 0x0200, 0x0400, 0x0800
 
 FF_AIM = 0x1000   # a detector-only aiming frame (sent while VIEW runs, CAP_AIM_FAST)
+FF_MOTION_SHIFT, FF_MOTION_MASK = 13, 0x6000   # bits 13-14: the scene-motion level 0-3 (outside the driver), valid with FF_MOTION_OK
+FF_MOTION_OK = 0x8000   # the scene-motion level of this frame is valid (CAP_MOTION)
 
 CAP_GAZE, CAP_VIEW, CAP_ORIENT, CAP_LENS, CAP_AIM_FAST = 0x1, 0x2, 0x4, 0x8, 0x10
+CAP_MOTION = 0x20   # FRAMEs carry the scene-motion level
 
 ACK_OK, ACK_UNKNOWN_OP, ACK_BAD_ARG, ACK_BUSY = 0, 1, 2, 3
 

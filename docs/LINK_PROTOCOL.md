@@ -98,7 +98,7 @@ Fixed-size messages must have exactly the size above; a payload of any other siz
 | 30 | 2 | u16 | `img_h` | camera frame height, pixels |
 | 32 | 4 | u32 | `caps` | capability bits, below |
 
-Capability bits: bit 0 gaze model present, bit 1 aiming picture available, bit 2 automatic mount-orientation search, bit 3 accepts SET_LENS, bit 4 aim mode (while VIEW runs the WE2 sends detector-only aiming frames, FRAME bit 12, and the square picture at up to 30 per second; set with bit 1). Other bits are 0.
+Capability bits: bit 0 gaze model present, bit 1 aiming picture available, bit 2 automatic mount-orientation search, bit 3 accepts SET_LENS, bit 4 aim mode (while VIEW runs the WE2 sends detector-only aiming frames, FRAME bit 12, and the square picture at up to 30 per second; set with bit 1), bit 5 scene motion (every FRAME that is not an aiming frame carries the scene-motion level, FRAME bits 13-15). Other bits are 0.
 
 ### 0x02 FRAME
 
@@ -148,7 +148,8 @@ FRAME flag bits:
 | 10 | the gaze stage decided this frame: set on every face frame except one its rate skipped (the gaze model ran, or the gaze was judged unreadable: stage off, rule a or b failed, no camera-to-face ray) |
 | 11 | mirrored picture: the measurements are in the picture as the sensor gives it (FRAME conventions) |
 | 12 | aiming frame: sent while VIEW runs, from the face detector alone ("Aiming frames" below) |
-| 13-15 | 0 |
+| 13-14 | scene-motion level 0-3 of this frame against the last one, measured on the picture outside the driver (0 none, 3 strong); read only with bit 15 |
+| 15 | the scene-motion level is valid (HELLO capability bit 5; clear on the first frame after a start, a pause, an orientation change or an aiming stream, and on every aiming frame) |
 
 Bits 10 and 1 together: bit 10 clear and bit 1 clear on a face frame is a frame the gaze rate skipped (the engine may reuse the previous gaze for up to 0.25 s); bit 10 set and bit 1 clear is an unreadable gaze (the engine falls to the head channel); bit 1 set is a valid gaze.
 

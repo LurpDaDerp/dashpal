@@ -156,6 +156,7 @@ size_t dp_rx_pending(const dp_rx_t *rx);      /* bytes buffered and not yet deci
 #define DP_CAP_ORIENT 0x00000004u   /* automatic mount-orientation search */
 #define DP_CAP_LENS 0x00000008u     /* accepts SET_LENS */
 #define DP_CAP_AIM_FAST 0x00000010u /* while VIEW runs: detector-only aiming frames (DP_FF_AIM) and a square picture */
+#define DP_CAP_MOTION 0x00000020u   /* every FRAME that is not an aiming frame carries the scene-motion level (DP_FF_MOTION_*) */
 typedef struct {
     uint8_t fw_major, fw_minor, fw_patch;
     uint8_t link_ver;                       /* DP_LINK_VERSION */
@@ -182,6 +183,11 @@ typedef struct {
 #define DP_FF_AIM 0x1000u        /* a detector-only aiming frame (sent while VIEW runs, DP_CAP_AIM_FAST): no landmarks, lids,
                                   * gaze or head angles; face_box, lm_box, eye_px, iod_px and the roll come from the face
                                   * detector. Never given to the engine. */
+#define DP_FF_MOTION_SHIFT 13    /* bits 13-14: the scene-motion level 0-3 of this frame against the last one, measured on
+                                  * the picture outside the driver (0 none, 3 strong); read only with DP_FF_MOTION_OK */
+#define DP_FF_MOTION_MASK 0x6000u
+#define DP_FF_MOTION_OK 0x8000u  /* the scene-motion level is valid (DP_CAP_MOTION; clear on the first frame after a start,
+                                  * a pause, an orientation change or an aiming stream, and on every aiming frame) */
 typedef struct {
     uint32_t frame_id;
     uint64_t t_cap_us;        /* WE2 capture time */
