@@ -123,7 +123,7 @@ class FakeDet:
         self.det = ((cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2), (cx - dx, cy - dy), (cx + dx, cy + dy))
 
 
-def started(jpeg=True, size4x=2000) -> tuple[Sim, FakeDet]:
+def started(jpeg=True, size4x=1000) -> tuple[Sim, FakeDet]:
     s = Sim(jpeg=jpeg, size4x=size4x)
     fd = FakeDet(s)
     assert s.check_nets() == 0
@@ -204,18 +204,28 @@ def test_face_luma_is_the_mean_inside_the_box():
 UNTURN = [None, cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_CLOCKWISE]   # physical -> upright for k
 
 
-def square_ref(phys: np.ndarray, k: int, n: int = 192) -> np.ndarray:
-    """The picture by definition: the upright image at k, its centred square, n x n samples at the centres
-    floor((2i + 1) side / 2n), each the rounded mean of the 3 x 3 pixels around it."""
+def square_ref(phys: np.ndarray, k: int, n: int = 128) -> np.ndarray:
+    """The picture by definition: the upright image at k, its centred square, n x n samples; sample i averages the B x B
+    pixels from s_i = floor(((2 i + 1) side - (B - 1) n) / (2 n)) (the box centred on (2 i + 1) side / (2 n) - 1/2), moved
+    inside the image; B = 4 at 128 (rounded mean (s + 8) >> 4), B = 3 at 192 ((s + 4) // 9)."""
     up = phys if k == 0 else cv2.rotate(phys, UNTURN[k])
     vh, vw = up.shape
     side = min(vw, vh)
-    c = ((2 * np.arange(n) + 1) * side) // (2 * n)
-    cx = np.clip((vw - side) // 2 + c, 1, vw - 2)
-    cy = np.clip((vh - side) // 2 + c, 1, vh - 2)
+    b = 4 if n == 128 else 3
+    i = np.arange(n)
+    si = ((2 * i + 1) * side - (b - 1) * n) // (2 * n)          # numpy // is floor for negative values too
+    cx = np.clip((vw - side) // 2 + si, 0, vw - b)
+    cy = np.clip((vh - side) // 2 + si, 0, vh - b)
     a = up.astype(np.uint32)
-    s = sum(a[np.ix_(cy + dy, cx + dx)] for dy in (-1, 0, 1) for dx in (-1, 0, 1))
-    return ((s + 4) // 9).astype(np.uint8)
+    s = sum(a[np.ix_(cy + dy, cx + dx)] for dy in range(b) for dx in range(b))
+    return ((s + 8) >> 4).astype(np.uint8) if b == 4 else ((s + 4) // 9).astype(np.uint8)
+
+
+def test_square_ref_at_192_is_the_former_3x3_definition():
+    """At 192 (DPV_AIM_SIDE=192 build) s_i + 1 = floor((2 i + 1) side / 384): the 3 x 3 box around the old sample centre."""
+    side, n = 480, 192
+    i = np.arange(n)
+    assert np.array_equal(((2 * i + 1) * side - 2 * n) // (2 * n) + 1, ((2 * i + 1) * side) // (2 * n))
 
 
 @pytest.mark.parametrize("k", [0, 1, 2, 3])
@@ -229,13 +239,15 @@ def test_square_picture_is_the_centred_square_at_each_quarter_turn(k, portrait):
     control(s, op=L.OP_VIEW_START, view_rate=30)
     s.take()
     pk = run(s, i420_grey(phys), 1, w=pw, h=ph)
-    assert s.jpeg_calls and s.jpeg_calls[-1][:2] == (192, 192)
-    np.testing.assert_array_equal(s.greys[-1].reshape(192, 192), square_ref(phys, k))
+    assert s.jpeg_calls and s.jpeg_calls[-1][:2] == (128, 128)
+    np.testing.assert_array_equal(s.greys[-1].reshape(128, 128), square_ref(phys, k))
     assert [m for t, _, m in pk if t == L.T_VIEW]
 
 
 def test_picture_size_rule_4x_then_10x_then_skip():
-    for size4x, size10x, want_q, sent in ((3000, None, [Q4X], True), (3100, 2500, [Q4X, Q10X], True), (7000, 7000, [Q4X, Q10X], False)):
+    """4X kept when its body (after the SOS) is at most 430 bytes, else 10X; an output larger than the 5120-byte encoder
+    buffer is an encoder failure (no picture, the FRAME still goes out)."""
+    for size4x, size10x, want_q, sent in ((1000, None, [Q4X], True), (1100, 900, [Q4X, Q10X], True), (7000, 7000, [Q4X], False)):
         s, fd = started(size4x=size4x)
         s.size10x = size10x
         control(s, op=L.OP_VIEW_START, view_rate=30)
@@ -297,7 +309,7 @@ def test_aim_frame_against_the_reference_detector_and_the_normal_frame(bench):
     # the picture of that frame follows its FRAME
     views = [m for t, _, m in pk if t == L.T_VIEW]
     assert views and all(v.frame_id == aim.frame_id for v in views)
-    assert a.jpeg_calls[0][:2] == (192, 192)
+    assert a.jpeg_calls[0][:2] == (128, 128)
 
 
 @pytest.mark.parametrize("cv_angle", [-25.0, 25.0])
@@ -331,7 +343,7 @@ def test_sideways_face_turns_the_picture_upright(bench):
     assert all(k == 1 for k in ks[first:])
     up_f = fr[-1]
     assert up_f.flags & L.FF_FACE and abs(up_f.head_ypr_deg[2]) < 10.0 and (up_f.img_w, up_f.img_h) == (W, H)
-    assert s.jpeg_calls[-1][:2] == (192, 192)
+    assert s.jpeg_calls[-1][:2] == (128, 128)
     assert aim_state(s)["roll_switches"] == 1
 
 

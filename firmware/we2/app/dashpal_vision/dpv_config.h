@@ -38,13 +38,27 @@
 #define DPV_IMAGE_MIRRORED 0
 
 /* ---- aiming picture (VIEW) and aim mode (dpv_pipe.h dpv_pipe_aim_frame) ---- */
-#define DPV_AIM_SIDE 192            /* square picture, side a multiple of 16 (hardware JPEG limit): the centred square of the
-                                     * virtual upright image (480 x 480 source pixels from 640 x 480) at every quarter-turn */
+#ifndef DPV_AIM_SIDE
+#define DPV_AIM_SIDE 128            /* square picture, side a multiple of 16 (hardware JPEG limit): the centred square of the
+                                     * virtual upright image (480 x 480 source pixels from 640 x 480) at every quarter-turn;
+                                     * -DDPV_AIM_SIDE=192 builds the earlier 192 x 192 picture (3 x 3 means) */
+#endif
+#if DPV_AIM_SIDE == 128
+#define DPV_AIM_BOX 4               /* source box per output pixel: 4 x 4 covers the 3.75-pixel spacing (no aliasing) */
+#elif DPV_AIM_SIDE == 192
+#define DPV_AIM_BOX 3               /* 3 x 3 at the 2.5-pixel spacing */
+#else
+#error "DPV_AIM_SIDE is 128 or 192"
+#endif
 #define DPV_AIM_SRC_BYTES (DPV_AIM_SIDE * DPV_AIM_SIDE)   /* grey; the SRAM buffer is 1.5 x (neutral chroma planes for the TPG) */
-#define DPV_JPEG_BUF_BYTES 10240    /* >= the SDK's worst case for 192 x 192 RAW8 with the 4X table: 17.5 B per 8 x 8 block
-                                     * (7560 B for the 432 blocks of 192 x 144), 576 blocks = 10080 B (10X: 7.5 B, 4320 B) */
-#define DPV_AIM_JPEG_TARGET 3072u   /* 4X picture above this: encoded again with the coarser 10X table (a smooth stream
-                                     * matters more than detail); 10X above DP_VIEW_MAX_BYTES: skipped */
+#define DPV_JPEG_BUF_BYTES (((DPV_AIM_SIDE / 8) * (DPV_AIM_SIDE / 8) * 35 / 2 + 1023) / 1024 * 1024)
+                                    /* >= the SDK's worst case for RAW8 with the 4X table, 17.5 B per 8 x 8 block (measured
+                                     * 7560 B for the 432 blocks of 192 x 144): 4480 B at 128 (buffer 5120), 10080 B at 192
+                                     * (buffer 10240); 10X: 7.5 B per block (1920 B at 128, 4320 B at 192) */
+#define DPV_AIM_BODY_TARGET 430u    /* 4X picture whose entropy-coded body (bytes after the SOS segment) is above this: encoded
+                                     * again with the coarser 10X table. 430 = two 216-byte Bluetooth records (the XIAO drops
+                                     * the constant header); estimate for typical cabin pictures at 128 x 128: 4X body
+                                     * about 0.55 KB, 10X about 0.3 KB, so 4X is kept only for flat (night, dark) pictures */
 #define DPV_VIEW_MAX_RATE 30        /* pictures a second at most (the XIAO asks for 30, we2_link.h) */
 #define DPV_AIM_IOD_SCALE 1.43f     /* aim frames: iod_px = detector eye keypoint distance x this. The aim score's size ramp
                                      * is defined for the outer-eye-corner distance (landmarks 33-263); 1.43 estimates outer
@@ -364,7 +378,7 @@
 #define DPV_NPU_FAULT_FRAMES 5u        /* this many frames in a row with a failed detector or landmark Invoke = NPU fault */
 #define DPV_LOG_MIN_INTERVAL_MS 250u   /* LOG rate limit */
 #define DPV_LOG_MAX_CHARS 160u
-#define DPV_JPEG_TIMEOUT_MS 50u        /* hardware JPEG encode of one 192 x 192 picture */
+#define DPV_JPEG_TIMEOUT_MS 50u        /* hardware JPEG encode of one aiming picture */
 #define DPV_TIMING_LOG_MS 10000u       /* per-stage timing LOG line every 10 s (dpv_core.c) */
 #ifndef DPV_GAZE_FULL_RATE_US
 #if defined(DPV_FAST_FRAME) && DPV_FAST_FRAME

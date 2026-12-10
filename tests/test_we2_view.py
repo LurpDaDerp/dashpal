@@ -1,5 +1,6 @@
-"""T6: the aiming picture (VIEW) on the WE2 side: rate, frame pairing, the 4X -> 10X -> skip rule (4X kept up to 3072 bytes,
-10X up to 6144), chunking, the square 192 x 192 picture at every quarter-turn and
+"""T6: the aiming picture (VIEW) on the WE2 side: rate, frame pairing, the 4X -> 10X -> skip rule (4X kept while its
+entropy-coded body is at most 430 bytes, 10X up to 6144 bytes in all), chunking, the square 128 x 128 picture at every
+quarter-turn and
 the buffer wipe at VIEW_STOP and PAUSE (host build of the real code; the JPEG encoder is a stand-in whose output length the
 test chooses, the hardware encoder is only reachable on the board)."""
 from __future__ import annotations
@@ -11,7 +12,7 @@ sys.dont_write_bytecode = True
 import numpy as np  # noqa: E402
 
 from dms import dp_link as L  # noqa: E402
-from tests.we2app_lib import ROOT, Q4X, Q10X, Sim, grey_i420  # noqa: E402
+from tests.we2app_lib import FAKE_HDR, ROOT, Q4X, Q10X, Sim, grey_i420  # noqa: E402
 
 W, H = 640, 480
 
@@ -55,13 +56,13 @@ def start(s, rate):
 
 def test_rate_and_frame_pairing():
     for rate in (1, 2, 4):
-        s = Sim(size4x=2500)
+        s = Sim(size4x=1000)
         start(s, rate)
         pk = run(s, 45)                           # 3 s at 15 fps
         pics = pictures(pk)
         assert rate * 3 - 1 <= len(pics) <= rate * 3, (rate, len(pics))
         for data, frame_id, pic_id in pics:
-            assert len(data) == 2500 and data[:2] == b"\xFF\xD8" and data[-2:] == b"\xFF\xD9"
+            assert len(data) == 1000 and data[:2] == b"\xFF\xD8" and data[-2:] == b"\xFF\xD9"
         assert [p[2] for p in pics] == list(range(len(pics)))     # pic_id counts up
         assert all(q == Q4X for _, _, q in s.jpeg_calls)
         assert s.jpegs == [p[0] for p in pics]                     # the bytes sent are the encoder's bytes
@@ -73,42 +74,46 @@ def test_rates_on_a_schedule():
     period after the last one was due, not after the frame it was taken from. 30/s (the XIAO's request, the maximum) gives a
     picture with every frame slower than 30 fps."""
     for rate, lo, hi in ((12, 35, 36), (30, 45, 45)):
-        s = Sim(size4x=2500)
+        s = Sim(size4x=1000)
         start(s, rate)
         pics = pictures(run(s, 45))               # 3 s at 15 fps
         assert lo <= len(pics) <= hi, (rate, len(pics))
         assert s.state()["view_rate"] == rate
 
 def test_chunking_of_a_full_picture():
-    s = Sim(size4x=6144, size10x=6144)          # 4X over 3072 bytes: 10X, which may use the whole 6144
+    s = Sim(size4x=5120, size10x=5120)          # 4X body over 430 bytes: 10X, which may fill the 5120-byte encoder buffer
     start(s, 1)
     pk = run(s, 2)
     views = [m for t, _, m in pk if t == L.T_VIEW]
-    assert [len(v.data) for v in views] == [1000] * 6 + [144]
-    assert [v.chunk for v in views] == list(range(7)) and {v.nchunks for v in views} == {7}
+    assert [len(v.data) for v in views] == [1000] * 5 + [120]
+    assert [v.chunk for v in views] == list(range(6)) and {v.nchunks for v in views} == {6}
     assert pictures(pk)[0][0] == s.jpegs[-1]
 
 
 def test_4x_then_10x_then_skip():
-    s = Sim(size4x=3073, size10x=3000)            # 4X over 3072 bytes: the 10X table is used
+    s = Sim(size4x=FAKE_HDR + 431, size10x=3000)  # 4X body 431 bytes: the 10X table is used
     start(s, 2)
     pics = pictures(run(s, 8))
     assert len(pics) >= 1 and all(len(p[0]) == 3000 for p in pics)
-    assert s.jpeg_calls[:2] == [(192, 192, Q4X), (192, 192, Q10X)]
+    assert s.jpeg_calls[:2] == [(128, 128, Q4X), (128, 128, Q10X)]
     assert s.state()["qtable_used"] == Q10X
-    s = Sim(size4x=3072)                          # 4X at 3072 bytes: kept
+    s = Sim(size4x=FAKE_HDR + 430)                # 4X body 430 bytes (header found at its SOS): kept
     start(s, 2)
     pics = pictures(run(s, 8))
-    assert pics and all(len(p[0]) == 3072 for p in pics) and all(q == Q4X for _, _, q in s.jpeg_calls)
-    s = Sim(size4x=7000, size10x=6144)            # 10X may use the whole 6144 bytes
+    assert pics and all(len(p[0]) == FAKE_HDR + 430 for p in pics) and all(q == Q4X for _, _, q in s.jpeg_calls)
+    s = Sim(size4x=431, size10x=300)              # no SOS found: the whole file counts as the body
     start(s, 2)
     pics = pictures(run(s, 8))
-    assert pics and all(len(p[0]) == 6144 for p in pics)
+    assert pics and all(len(p[0]) == 300 for p in pics) and s.state()["qtable_used"] == Q10X
+    s = Sim(size4x=5000, size10x=5120)            # 10X may use the whole encoder buffer (5120 bytes at 128 x 128)
+    start(s, 2)
+    pics = pictures(run(s, 8))
+    assert pics and all(len(p[0]) == 5120 for p in pics)
     assert s.state()["qtable_used"] == Q10X
-    s = Sim(size4x=7000, size10x=6500)            # both over: the picture is skipped
+    s = Sim(size4x=7000, size10x=6500)            # output larger than the buffer: an encoder failure, no picture
     start(s, 2)
     pk = run(s, 16)
-    assert pictures(pk) == [] and s.state()["skipped_big"] >= 1
+    assert pictures(pk) == [] and s.state()["enc_errors"] >= 1
     assert all(t != L.T_VIEW for t, _, _ in pk)
 
 
@@ -125,7 +130,7 @@ def test_encoder_failure_is_reported():
 
 def test_picture_is_the_upright_frame_downscaled():
     """The picture shows the centred square of the virtual upright image (the FRAME coordinates): a bright block at a known
-    place in the upright image lands at the same place in the 192 x 192 picture (upright x 80..560, y 0..480, scale 0.4),
+    place in the upright image lands at the same place in the 128 x 128 picture (upright x 80..560, y 0..480, scale 0.267),
     for every mount quarter-turn. (tests/test_we2_aim.py checks every pixel against the definition.)"""
     import cv2
     up = np.full((H, W), 40, np.uint8)
@@ -143,31 +148,31 @@ def test_picture_is_the_upright_frame_downscaled():
         s.take()
         run(s, 1, frame=frame, w=pw, h=ph)
         w, h, q = s.jpeg_calls[0]
-        assert (w, h) == (192, 192)
+        assert (w, h) == (128, 128)
         grey = s.greys[0]
-        sc, x0 = 192 / 480, 80
+        sc, x0 = 128 / 480, 80
         inside = grey[int(110 * sc):int(170 * sc), int((410 - x0) * sc):int((510 - x0) * sc)]
         outside = grey[int(300 * sc):, :int((300 - x0) * sc)]
         assert inside.min() > 200 and outside.max() < 60, k
 
 
 def test_portrait_mount_gives_a_square_picture():
-    """A 480 x 640 physical frame at quarter-turn 0 is a portrait upright image: the picture is still the 192 x 192 centred
+    """A 480 x 640 physical frame at quarter-turn 0 is a portrait upright image: the picture is still the 128 x 128 centred
     square (of its middle 480 x 480)."""
     s = Sim()
     start(s, 1)
     run(s, 1, frame=grey_i420(480, 640), w=480, h=640)
-    assert s.jpeg_calls[0][:2] == (192, 192)
+    assert s.jpeg_calls[0][:2] == (128, 128)
 
 
 def test_view_stop_wipes_every_picture_buffer():
-    s = Sim(size4x=3000)
+    s = Sim(size4x=1000)
     start(s, 4)
     frame = grey_i420()
     # one frame whose picture is queued (3 packets) but not yet sent
     s.frame(frame, W, H, 1)
     jpeg = s.jpegs[-1]
-    probe = jpeg[2000:2032]                       # 32 bytes from the middle of the picture
+    probe = jpeg[700:732]                         # 32 bytes from the middle of the picture
     assert s.memory_contains(probe)
     s.send(L.Control(op=L.OP_VIEW_STOP))
     s.poll()
@@ -187,20 +192,20 @@ def test_view_stop_wipes_every_picture_buffer():
 
 
 def test_sent_pictures_leave_nothing_behind():
-    s = Sim(size4x=3000)
+    s = Sim(size4x=1000)
     start(s, 4)
     pk = run(s, 4)
     pics = pictures(pk)
     assert pics
     for data, _, _ in pics:
-        assert not s.memory_contains(data[1500:1532])
+        assert not s.memory_contains(data[700:732])
 
 
 def test_pause_stops_and_wipes_the_view():
-    s = Sim(size4x=3000)
+    s = Sim(size4x=1000)
     start(s, 2)
     s.frame(grey_i420(), W, H, 1)
-    probe = s.jpegs[-1][1000:1032]
+    probe = s.jpegs[-1][700:732]
     s.send(L.Control(op=L.OP_PAUSE))
     s.poll()
     s.take()

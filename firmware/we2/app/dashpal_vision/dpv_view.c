@@ -49,6 +49,9 @@ int dpv_view_want(const dpv_view_t *v, uint32_t t_ms)
 #if DPV_AIM_SIDE != DPV_VIEW_SIDE_MAX || (DPV_AIM_SIDE % 16) != 0
 #error "DPV_AIM_SIDE must equal DPV_VIEW_SIDE_MAX and be a multiple of 16 (hardware JPEG)"
 #endif
+#if DPV_AIM_BOX != 3 && DPV_AIM_BOX != 4
+#error "DPV_AIM_BOX is 3 (192 picture) or 4 (128 picture)"
+#endif
 
 static int clampi(int v, int lo, int hi)
 {
@@ -61,12 +64,27 @@ static uint32_t rgb_luma(const uint8_t *p)
     return (77u * p[0] + 150u * p[1] + 29u * p[2]) >> 8;
 }
 
+/* The DPV_AIM_BOX x DPV_AIM_BOX grey box whose top-left byte is c (row stride st), rounded mean: (sum + B*B/2) / (B*B). */
+static inline uint8_t box_mean(const uint8_t *c, int32_t st)
+{
+#if DPV_AIM_BOX == 4
+    const uint8_t *c1 = c + st, *c2 = c1 + st, *c3 = c2 + st;
+    const uint32_t s = (uint32_t)c[0] + c[1] + c[2] + c[3] + c1[0] + c1[1] + c1[2] + c1[3] + c2[0] + c2[1] + c2[2] + c2[3] + c3[0] +
+                       c3[1] + c3[2] + c3[3];
+    return (uint8_t)((s + 8u) >> 4);
+#else
+    const uint8_t *c1 = c + st, *c2 = c1 + st;
+    const uint32_t s = (uint32_t)c[0] + c[1] + c[2] + c1[0] + c1[1] + c1[2] + c2[0] + c2[1] + c2[2];
+    return (uint8_t)((s + 4u) / 9u);
+#endif
+}
+
 #if defined(DPV_CONSOLE) && DPV_CONSOLE && defined(__arm__)
 __attribute__((optimize("Os")))   /* console builds: ITCM room (dpv_pipe.c DPV_AIM_FN) */
 #endif
 void dpv_view_capture(dpv_view_t *v, const mpg_image_t *img, uint32_t frame_id, uint32_t t_ms)
 {
-    const int n = DPV_AIM_SIDE, k = (int)(img->orient_k & 3u), W = img->w, H = img->h;
+    const int n = DPV_AIM_SIDE, B = DPV_AIM_BOX, k = (int)(img->orient_k & 3u), W = img->w, H = img->h;
     const int bpp = img->fmt == MPG_FMT_RGB888 ? 3 : 1;
     const int32_t st = (int32_t)img->stride0;
     int vw, vh, side, offx, offy, i, y, u;
@@ -74,28 +92,32 @@ void dpv_view_capture(dpv_view_t *v, const mpg_image_t *img, uint32_t frame_id, 
     side = vw < vh ? vw : vh;
     offx = (vw - side) / 2;
     offy = (vh - side) / 2;
-    /* source offset of output row i (from the virtual y of its centre) and of output column i (virtual x): a quarter-turn
-     * maps virtual (x, y) to physical (x, y), (W-1-y, x), (W-1-x, H-1-y) or (y, H-1-x) (mpg_orient_to_physical), so each
-     * physical coordinate comes from one virtual axis and the offset is a row term plus a column term */
+    /* Output pixel i (row or column) averages the B source pixels from s_i = floor(((2 i + 1) side - (B - 1) n) / (2 n)) of
+     * the square, the B-wide box whose centre s_i + (B - 1) / 2 lies within half a pixel of the output pixel's centre
+     * (2 i + 1) side / (2 n) - 1/2 (B = 3: the pixels around floor((2 i + 1) side / (2 n))). The physical address of a box's
+     * top-left byte is a row term plus a column term: a quarter-turn maps virtual (x, y) to physical (x, y), (W-1-y, x),
+     * (W-1-x, H-1-y) or (y, H-1-x) (mpg_orient_to_physical), so each physical axis comes from one virtual axis, and a
+     * box's physical top-left corner is the mapped corner of its virtual box that is smallest on each axis. */
     for (i = 0; i < n; ++i) {
-        const int c = (int)(((2 * i + 1) * side) / (2 * n));
-        const int cx = clampi(offx + c, 1, vw - 2), cy = clampi(offy + c, 1, vh - 2);   /* the 3 x 3 box stays inside */
+        const int num = (2 * i + 1) * side - (B - 1) * n, den = 2 * n;
+        const int si = num >= 0 ? num / den : -((-num + den - 1) / den);   /* floor */
+        const int sx = clampi(offx + si, 0, vw - B), sy = clampi(offy + si, 0, vh - B);   /* the box stays inside */
         switch (k) {
         case 1:
-            v->row_off[i] = (int32_t)(W - 1 - cy) * bpp;
-            v->col_off[i] = (int32_t)cx * st;
+            v->row_off[i] = (int32_t)(W - B - sy) * bpp;
+            v->col_off[i] = (int32_t)sx * st;
             break;
         case 2:
-            v->row_off[i] = (int32_t)(H - 1 - cy) * st;
-            v->col_off[i] = (int32_t)(W - 1 - cx) * bpp;
+            v->row_off[i] = (int32_t)(H - B - sy) * st;
+            v->col_off[i] = (int32_t)(W - B - sx) * bpp;
             break;
         case 3:
-            v->row_off[i] = (int32_t)cy * bpp;
-            v->col_off[i] = (int32_t)(H - 1 - cx) * st;
+            v->row_off[i] = (int32_t)sy * bpp;
+            v->col_off[i] = (int32_t)(H - B - sx) * st;
             break;
         default:
-            v->row_off[i] = (int32_t)cy * st;
-            v->col_off[i] = (int32_t)cx * bpp;
+            v->row_off[i] = (int32_t)sy * st;
+            v->col_off[i] = (int32_t)sx * bpp;
             break;
         }
     }
@@ -105,34 +127,25 @@ void dpv_view_capture(dpv_view_t *v, const mpg_image_t *img, uint32_t frame_id, 
             for (y = 0; y < n; ++y) {
                 const uint8_t *r = p0 + v->row_off[y];
                 uint8_t *o = v->src + y * n;
-                for (u = 0; u < n; ++u) {
-                    const uint8_t *c = r + v->col_off[u];
-                    const uint32_t s = (uint32_t)c[-st - 1] + c[-st] + c[-st + 1] + c[-1] + c[0] + c[1] + c[st - 1] + c[st] +
-                                       c[st + 1];
-                    o[u] = (uint8_t)((s + 4u) / 9u);
-                }
+                for (u = 0; u < n; ++u) o[u] = box_mean(r + v->col_off[u], st);
             }
         } else {          /* odd quarter-turn: output columns run along physical rows (cache-friendly order) */
             for (u = 0; u < n; ++u) {
                 const uint8_t *r = p0 + v->col_off[u];
                 uint8_t *o = v->src + u;
-                for (y = 0; y < n; ++y) {
-                    const uint8_t *c = r + v->row_off[y];
-                    const uint32_t s = (uint32_t)c[-st - 1] + c[-st] + c[-st + 1] + c[-1] + c[0] + c[1] + c[st - 1] + c[st] +
-                                       c[st + 1];
-                    o[y * n] = (uint8_t)((s + 4u) / 9u);
-                }
+                for (y = 0; y < n; ++y) o[y * n] = box_mean(r + v->row_off[y], st);
             }
         }
     } else {
+        const uint32_t bb = (uint32_t)(B * B);
         for (y = 0; y < n; ++y)
             for (u = 0; u < n; ++u) {
                 const uint8_t *c = img->p0 + v->row_off[y] + v->col_off[u];
                 uint32_t s = 0;
                 int dy, dx;
-                for (dy = -1; dy <= 1; ++dy)
-                    for (dx = -1; dx <= 1; ++dx) s += rgb_luma(c + dy * st + dx * 3);
-                v->src[y * n + u] = (uint8_t)((s + 4u) / 9u);
+                for (dy = 0; dy < B; ++dy)
+                    for (dx = 0; dx < B; ++dx) s += rgb_luma(c + dy * st + dx * 3);
+                v->src[y * n + u] = (uint8_t)((s + bb / 2u) / bb);
             }
     }
     v->w = n;
@@ -148,9 +161,28 @@ void dpv_view_capture(dpv_view_t *v, const mpg_image_t *img, uint32_t frame_id, 
     }
 }
 
+uint32_t dpv_jpeg_header_len(const uint8_t *j, uint32_t len)
+{
+    uint32_t i = 2;
+    if (len < 4 || j[0] != 0xFFu || j[1] != 0xD8u) return 0;
+    while (i + 4 <= len) {
+        uint32_t seg;
+        if (j[i] != 0xFFu) return 0;
+        if (j[i + 1] == 0xFFu) {   /* fill byte */
+            ++i;
+            continue;
+        }
+        seg = ((uint32_t)j[i + 2] << 8) | j[i + 3];
+        if (seg < 2u || i + 2u + seg > len) return 0;
+        if (j[i + 1] == 0xDAu) return i + 2u + seg;   /* SOS: the entropy-coded data starts after its segment */
+        i += 2u + seg;
+    }
+    return 0;
+}
+
 int dpv_view_encode(dpv_view_t *v, dpv_jpeg_encode_fn enc, void *ctx)
 {
-    uint32_t len = 0;
+    uint32_t len = 0, hdr = 0;
     int q;
     if (v->state != DPV_VIEW_CAPTURED) return v->state == DPV_VIEW_READY;
     for (q = DPV_JPEG_Q4X; q <= DPV_JPEG_Q10X; ++q) {
@@ -162,7 +194,12 @@ int dpv_view_encode(dpv_view_t *v, dpv_jpeg_encode_fn enc, void *ctx)
             v->state = DPV_VIEW_IDLE;
             return 0;
         }
-        if (len > 0 && len <= DPV_AIM_JPEG_TARGET) break;   /* the 10X result is kept whatever its size (checked below) */
+        hdr = len > 0 ? dpv_jpeg_header_len(v->jpeg, len) : 0u;
+        v->last_hdr = hdr;
+        if (q == DPV_JPEG_Q4X) v->last_len4 = len;
+        /* the 4X picture is kept when its entropy-coded body (after the SOS segment; the whole file if no header is found)
+         * fits DPV_AIM_BODY_TARGET; the 10X result is kept whatever its size (checked below) */
+        if (len > 0 && len - hdr <= DPV_AIM_BODY_TARGET) break;
     }
     if (q > DPV_JPEG_Q10X) q = DPV_JPEG_Q10X;
     v->last_len = len;

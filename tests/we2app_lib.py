@@ -135,15 +135,27 @@ def u8ptr(a: np.ndarray):
     return a.ctypes.data_as(C.POINTER(C.c_uint8))
 
 
+FAKE_HDR = 600   # bytes before the entropy-coded data of the stand-in JPEG (SOI, an APP0 with the size and table, SOS)
+
+
 def fake_jpeg(grey: np.ndarray, q: int, size4x: int | None = None, size10x: int | None = None) -> bytes:
-    """A stand-in JPEG file: SOI, a marker with the picture size and quantisation table, picture bytes, EOI. Its length is
-    chosen by the test (size4x / size10x) to exercise the 6144-byte rule; the bytes depend on the picture."""
+    """A stand-in JPEG file: SOI, an APP0 segment with the picture size and quantisation table (padded so the header is
+    FAKE_HDR bytes), an SOS segment, picture bytes as the entropy-coded data, EOI. Its length is chosen by the test (size4x /
+    size10x) to exercise the 4X body rule (body = length - FAKE_HDR) and the 6144-byte limit; the bytes depend on the
+    picture. Below FAKE_HDR + 12 bytes there is no SOS (the firmware then takes the whole file as the body)."""
     h, w = grey.shape
     n = size4x if q == Q4X else size10x
     if n is None:
-        n = 2000 if q == Q4X else 1200
-    body = bytes([0xFF, 0xD8, 0xFF, 0xE0, w >> 8, w & 255, h >> 8, h & 255, q])
+        n = 1000 if q == Q4X else 900
     pix = grey.reshape(-1).tobytes()
+    if n >= FAKE_HDR + 12:
+        app = bytes([w >> 8, w & 255, h >> 8, h & 255, q])
+        app += bytes(FAKE_HDR - 14 - 2 - len(app))
+        head = b"\xFF\xD8\xFF\xE0" + (len(app) + 2).to_bytes(2, "big") + app + b"\xFF\xDA\x00\x08\x01\x01\x00\x00\x3F\x00"
+        assert len(head) == FAKE_HDR
+        reps = (n // max(len(pix), 1)) + 1
+        return head + (pix * reps)[: n - FAKE_HDR - 2] + b"\xFF\xD9"
+    body = bytes([0xFF, 0xD8, 0xFF, 0xE0, w >> 8, w & 255, h >> 8, h & 255, q])
     reps = (n // max(len(pix), 1)) + 1
     data = (body + (pix * reps))[: max(n - 2, len(body))] + b"\xFF\xD9"
     return data[:n] if n >= 11 else data

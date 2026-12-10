@@ -573,7 +573,7 @@ def test_aiming_picture_jpeg_has_its_own_timing_stage(bench, before):
     """The aiming-picture JPEG encode at the frame release (both memory plans) is timed as its own stage (jpg in the LOG
     line), on the frames that carried a picture. While VIEW runs the pipeline is in aim mode (detector only, tests/
     test_we2_aim.py): no landmark or measurement time, and the line counts the aim frames."""
-    s = Sim(size4x=2500)
+    s = Sim(size4x=1000)
     nets = FloatNets(s)
     LiteGaze(s)
     s.lib.dpvh_release_before_lmk(before)
