@@ -148,8 +148,18 @@ FRAME flag bits:
 | 10 | the gaze stage decided this frame: set on every face frame except one its rate skipped (the gaze model ran, or the gaze was judged unreadable: stage off, rule a or b failed, no camera-to-face ray) |
 | 11 | mirrored picture: the measurements are in the picture as the sensor gives it (FRAME conventions) |
 | 12 | aiming frame: sent while VIEW runs, from the face detector alone ("Aiming frames" below) |
-| 13-14 | scene-motion level 0-3 of this frame against the last one, measured on the picture outside the driver (0 none, 3 strong); read only with bit 15 |
-| 15 | the scene-motion level is valid (HELLO capability bit 5; clear on the first frame after a start, a pause, an orientation change or an aiming stream, and on every aiming frame) |
+| 13-14 | scene-motion level 0-3 of this frame against the last one, measured on the picture outside the driver (0 none, 3 strong); read only with bit 15. Definition below the table |
+| 15 | the scene-motion level is valid (HELLO capability bit 5). Clear on the first frame after a start, a pause, an orientation change, a tracker reset or an aiming stream; when the last frame is more than 250 ms old; while the driver is not located (no face ROI on this frame and none in the last 3 s); when fewer than 8 cells remain outside the driver; and on every aiming frame |
+
+Scene-motion level (bits 13-15; `firmware/we2/app/dashpal_vision/dpv_motion.h`, values in `dpv_config.h` `DPV_MOT_*`). The WE2 reads the Y plane at every 8th pixel of every 8th sensor row (80 x 60 samples at 640 x 480; the same read gives `scene_luma`) and keeps the samples of the last frame. For each sample d = this frame - last frame (saturated at +-127).
+
+1. Driver mask, from the face ROI of this frame (the last ROI for up to 3 s if this frame has none; ex, ey are the half-extents of the rotated ROI, upright pixels): a head box 1.5 ex either side of the ROI centre from 1.2 ey above the centre down to the ROI's bottom edge, and a body box 2.5 ex either side from the ROI's bottom edge to the bottom of the picture, both mapped to sensor coordinates for `orient_k`. Samples inside are left out.
+2. Per sensor row, the median of the row's remaining differences is subtracted (exposure and gain steps, mains-light banding); a row with fewer than 8 remaining samples uses the row above's median. Residual r = |d - median|.
+3. Noise n = the lower quartile of the residuals of samples valued 6 to 249, interpolated inside its 1-DN histogram bin (1/16 DN units). Threshold t = round(n x 104 / 16) DN, clamped to 6 .. 48 (about 2 standard deviations of the frame-to-frame noise).
+4. Cells of 10 x 10 samples (80 x 80 pixels; 8 x 6 cells). A cell with fewer than 30 remaining samples does not count; a counted cell is active when at least 15 % of its remaining samples have r > t.
+5. Level = 0 with 0-1 active cells, 1 with 2-3, 2 with 4-7, 3 with 8 or more.
+
+The XIAO's use (BLE side): the car counts as moving when at least half of the valid levels of the last 3 s are 1 or more; that state is held for 30 s.
 
 Bits 10 and 1 together: bit 10 clear and bit 1 clear on a face frame is a frame the gaze rate skipped (the engine may reuse the previous gaze for up to 0.25 s); bit 10 set and bit 1 clear is an unreadable gaze (the engine falls to the head channel); bit 1 set is a valid gaze.
 
@@ -183,7 +193,7 @@ Aiming frames (bit 12). While VIEW runs, the WE2 runs only the face detector on 
 
 ### 0x04 VIEW
 
-One chunk of the aiming picture: a greyscale square 192 x 192 JPEG of at most 6,144 bytes. The picture is the centred square (side min(width, height), 480 x 480 from 640 x 480) of the virtual upright image at the frame's `orient_k`, each output pixel the rounded mean of the 3 x 3 pixels at its sample point. It is encoded with the 4X table; a 4X picture over 3,072 bytes is encoded again with the 10X table, and a 10X picture over 6,144 bytes is not sent. The WE2 sends no picture for a frame whose `orient_k` moved during that frame.
+One chunk of the aiming picture: a greyscale square 128 x 128 JPEG of at most 6,144 bytes. The picture is the centred square (side min(width, height), 480 x 480 from 640 x 480) of the virtual upright image at the frame's `orient_k`. Output pixel (i, j) is the rounded mean ((sum + 8) >> 4) of the 4 x 4 source pixels whose first row and column are s_i = floor(((2 i + 1) side - 3 x 128) / 256) from the square's corner (the box centred on the output pixel's centre), moved inside the image at the edges. It is encoded with the 4X table; when the 4X picture's entropy-coded data (the bytes after the SOS segment) is over 430 bytes, it is encoded again with the 10X table and the 10X picture is sent. A picture over 6,144 bytes is not sent (at 128 x 128 the encoder's 5,120-byte buffer is below that, so this does not happen). The WE2 sends no picture for a frame whose `orient_k` moved during that frame. (A build with `DPV_AIM_SIDE=192` sends 192 x 192 with 3 x 3 means.)
 
 | Offset | Size | Type | Field | Meaning |
 |---|---|---|---|---|
@@ -204,7 +214,7 @@ Receiver rules (the reassembler, `dp_view_rx_t` in C and `ViewReassembler` in Py
 - A dropped or released picture is wiped (overwritten with zeros) at once. A reset wipes the whole buffer; the XIAO resets the reassembler at every view stop.
 - A chunk with `nchunks` 0, a chunk number not below `nchunks`, or 0 or more than 1000 data bytes is refused.
 
-The rate is 1 to 30 pictures per second, at most one per camera frame. A 3,072-byte picture is 4 chunks, 3,140 bytes on the wire. At 24 pictures per second (one with every frame at the sensor's 41.6 ms frame period) that is 75,360 bytes per second, about 82 % of the link, and with the aiming FRAMEs (4,320 bytes per second) about 86 % (calculated). 30 pictures per second of 3,072 bytes (94,200 bytes per second) or larger 10X pictures do not fit the link: pictures that do not fit the WE2's transmit queue are skipped, never sent in part.
+The rate is 1 to 30 pictures per second, at most one per camera frame. A picture is a JPEG header (to the end of the SOS segment; its length is fixed by the hardware encoder, estimated at 0.3 to 0.6 KB and not yet measured, the `pic` LOG line reports it) plus entropy-coded data of at most 430 bytes with 4X, or with 10X (estimated 0.2 to 0.4 KB for cabin pictures). Each chunk costs 17 bytes more on the wire. A 1,000-byte picture is 1 chunk, 1,017 bytes on the wire: at 24 pictures per second (one with every frame at the sensor's 41.6 ms frame period) 24,408 bytes per second, about 26 % of the link, and with the aiming FRAMEs (4,320 bytes per second) about 31 %; at 30 per second 30,510 bytes per second, about 38 % with the FRAMEs (calculated). The largest 128 x 128 picture the encoder can produce (4X worst case, 17.5 bytes per 8 x 8 block: 4,480 bytes, 5 chunks, 4,565 bytes on the wire) does not fit 24 per second: pictures that do not fit the WE2's transmit queue are skipped, never sent in part.
 
 ### 0x05 LOG
 
