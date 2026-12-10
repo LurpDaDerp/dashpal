@@ -15,7 +15,7 @@ extern "C" {
 typedef enum {
     SOUND_NONE = 0,
     SOUND_CHIME,      /* tier 1 advisory: one 150-ms beep */
-    SOUND_WARNING,    /* tier 2, continuous: double beep every 1 s */
+    SOUND_WARNING,    /* tier 2, continuous: double beep every 1 s, louder every 4 s */
     SOUND_CRITICAL,   /* tier 3, continuous: fast beeping, faster every 2 s (2.5 -> 10 beeps/s) */
     SOUND_SYSTEM,     /* one 400-ms beep: calibration done */
     SOUND_BOOT,       /* one short blip: monitoring started */
@@ -24,13 +24,13 @@ typedef enum {
     /* Per-alert-type sounds (device.alert_sounds = 1, development; alert_sounds.h maps events to them).
      * Continuous ones (alerts_set_continuous): */
     SOUND_DISTRACTION,       /* looking away: double pip 100 on / 100 off / 100 on, 1.5 s between sets */
-    SOUND_DROWSY,            /* drowsy (tier 2): staccato 4 x (70 on / 60 off), 500 ms between sets */
+    SOUND_DROWSY,            /* drowsy (tier 2): four pips 4 x (80 on / 100 off), 680 ms between sets */
     SOUND_DROWSY_CRITICAL,   /* eyes closed / unresponsive (tier 3): the staccato, the pause shrinking
                                 500 -> 300 -> 150 -> 60 ms every BUZZER_CRITICAL_STEP_MS */
     SOUND_NO_FACE,           /* no face (the engine's no_face sound, both sound modes): two beeps 200 on / 200 off /
                                 200 on, 4.4 s between sets (every 5 s), continuous */
     SOUND_UNSAFE,            /* unsafe behaviour (phone use): triple pip 3 x (100 on / 100 off), 1.5 s between sets */
-    /* ... and one set of each as a one-shot (tier-1 advisories of that type): */
+    /* ... and each kind's figure once with wide gaps (tier-1 advisories of that type; no face: one set): */
     SOUND_DISTRACTION_ONCE,
     SOUND_DROWSY_ONCE,
     SOUND_NO_FACE_ONCE,
@@ -90,6 +90,17 @@ const char *alerts_buzzer_drive(void);
  * the tier-3 ones among them (nothing else is heard while they play). */
 bool alerts_sound_is_continuous(sound_t s);
 bool alerts_sound_is_critical(sound_t s);
+/* The volume (device.buzzer_volume, 0-100; BUZZER_VOLUME_DEFAULT until set): moves every passive-buzzer sound by
+ * -(100 - volume) / 5 dB, never below a critical alert's floor (buzzer_tones.h).  Mute silences; the volume does not.
+ * An active buzzer has one loudness. */
+void alerts_set_volume(int volume);
+int alerts_volume(void);
+/* One pass of sound s at escalation level `level` through the system player, at the volume, also when muted (the
+ * console's "sound" command).  0 queued, -1 refused (alerts_sound_busy: an alert or another sound is playing), -2 not a
+ * sound it plays (none, a "beep" test) or the task is not running. */
+int alerts_audition(sound_t s, uint32_t level);
+/* The console's "sound [list | <name> [level] | volume [0-100]]" (serial_io.c): its JSON reply on stdout. */
+void alerts_sound_command(const char *arg);
 /* Typed sounds on (device.alert_sounds): the "beep" test plays SOUND_TEST_TYPES instead of SOUND_TEST. */
 void alerts_set_typed(bool typed);
 bool alerts_typed(void);
@@ -168,6 +179,7 @@ typedef enum {
     SND_TRIG_BLE_CONNECTED,      /* a paired phone connected (none had been for 30 s) */
     SND_TRIG_POWER,              /* the dashcam turning on (a button wake) or off */
     SND_TRIG_PAIRING,            /* the pairing window's tick (main.cpp pairing_tick) */
+    SND_TRIG_CONSOLE_SOUND,      /* console "sound <name> [level]" (alerts_audition) */
     SND_TRIG_COUNT
 } sound_trig_t;
 void alerts_play_once_t(sound_t s, sound_trig_t trig);

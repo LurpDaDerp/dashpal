@@ -44,7 +44,7 @@ uint32_t serial_io_take_sleep_s(void)
 }
 static QueueHandle_t s_cmds = NULL;
 
-static const char ENGINE_COMMANDS[] = "\"status\",\"stats\",\"reset\",\"calib\",\"tag\",\"mute\",\"unmute\",\"beep\",\"sleep [seconds]\",\"reboot\",\"log\",\"ble [pair|unpair|on|off|selftest]\",\"we2 [health|reset|orient <0-3|auto>|view test [on|off]]\",\"dbg [frames on|off|every <N>|rx [reset]]\"";
+static const char ENGINE_COMMANDS[] = "\"status\",\"stats\",\"reset\",\"calib\",\"tag\",\"mute\",\"unmute\",\"beep\",\"sound [list|<name> [level]|volume [0-100]]\",\"sleep [seconds]\",\"reboot\",\"log\",\"ble [pair|unpair|on|off|selftest]\",\"we2 [health|reset|orient <0-3|auto>|view test [on|off]]\",\"dbg [frames on|off|every <N>|rx [reset]]\"";
 
 /* ---- "dbg": per-frame debug lines and the FRAME receive window (serial_io.h) ---- */
 static volatile int s_fdbg_every = 0;        /* 0 off */
@@ -232,6 +232,10 @@ static void reader_task(void *arg)
         }
         if (!strcmp(line, "dbg") || !strncmp(line, "dbg ", 4)) {
             dbg_command(line[3] ? line + 4 : "");
+            continue;
+        }
+        if (!strcmp(line, "sound") || !strncmp(line, "sound ", 6)) {
+            alerts_sound_command(line[5] ? line + 6 : "");   /* here: the audition works while the engine task is busy */
             continue;
         }
         if (!strcmp(line, "we2") || !strncmp(line, "we2 ", 4)) {

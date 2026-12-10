@@ -196,7 +196,7 @@ class FwPure(unittest.TestCase):
     def test_typed_continuous_rhythms(self):
         expected = {
             DISTRACTION: [(True, 100), (False, 100), (True, 100), (False, 1500)],
-            DROWSY: [(True, 70), (False, 60)] * 3 + [(True, 70), (False, 500)],
+            DROWSY: [(True, 80), (False, 100)] * 3 + [(True, 80), (False, 680)],   # four pips every 1.3 s
             NO_FACE: [(True, 200), (False, 200), (True, 200), (False, 4400)],   # two beeps every 5 s
             UNSAFE: [(True, 100), (False, 100)] * 2 + [(True, 100), (False, 1500)],
         }
@@ -212,10 +212,10 @@ class FwPure(unittest.TestCase):
 
     def test_typed_one_shots_stop_at_their_last_beep(self):
         expected = {
-            DISTRACTION_ONCE: [(True, 100), (False, 100), (True, 100)],
-            DROWSY_ONCE: [(True, 70), (False, 60)] * 3 + [(True, 70)],
+            DISTRACTION_ONCE: [(True, 100), (False, 250), (True, 100)],          # an advisory: the figure with wide gaps
+            DROWSY_ONCE: [(True, 90), (False, 200)] * 3 + [(True, 90)],
             NO_FACE_ONCE: [(True, 200), (False, 200), (True, 200)],
-            UNSAFE_ONCE: [(True, 100), (False, 100)] * 2 + [(True, 100)],
+            UNSAFE_ONCE: [(True, 100), (False, 250)] * 2 + [(True, 100)],
             READY: [(True, 80), (False, 80), (True, 80), (False, 80), (True, 400)],
         }
         for sound, rhythm in expected.items():
@@ -448,10 +448,10 @@ class FwPure(unittest.TestCase):
         self.assertEqual(len(dist), 2)
         self.assertTrue(2000 <= dist[0] < dist[1] <= 2500, dist)
         self.assertAlmostEqual(dist[1] / dist[0], 2200 / 1900, delta=0.002)
-        # drowsy: a fast high staccato alternating pitch inside 2.7-3 kHz
+        # drowsy: four pips alternating high-low inside 2.5-2.8 kHz, below the eyes-closed sound (2.8-3.9 kHz)
         drowsy = self.pips(DROWSY)
         self.assertEqual(len(drowsy), 4)
-        self.assertTrue(all(2700 <= f <= 3000 for f in drowsy), drowsy)
+        self.assertTrue(all(2500 <= f <= 2800 for f in drowsy), drowsy)
         self.assertTrue(drowsy[0] > drowsy[1] < drowsy[2] > drowsy[3], drowsy)
         # no face: a soft falling two-note figure every 5 s at the bottom of the band, below the urgent sounds (2.6-3.9 kHz);
         # firmware 3.6's 1760 / 1480 Hz scaled into 2.0-4.0 kHz (the same interval)

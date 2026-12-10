@@ -3,8 +3,8 @@
 - sound_log.c compiled on the host with the real tone tables (buzzer_tones.c, buzzer_pattern.c): every sound has a unique
   name in sound_t order, its tone list is built from buzzer_tone_notes / the active rhythm exactly, long lists are cut
   with a count, and the line format parses.
-- The tone tables and rhythms are pinned (a SHA-256 over every sound's tone list at every level, both buzzer types): the
-  log work must not change a tone, a rhythm or a level.
+- The tone tables and rhythms are pinned (a SHA-256 over every sound's tone list at every level, both buzzer types): a
+  change to a tone, a rhythm or a level must update the hash here and docs/SOUNDS.md together.
 - alerts.c logs a START at every place a player starts a sound and a STOP at every place one ends; every system-sound
   call site in the console names its trigger.
 - The simulator (firmware/host/xiao_sim) prints START / STOP lines for the boot blip and the button acknowledgement,
@@ -29,11 +29,11 @@ NAMES = ["NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "T
          "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET", "PAIR_TICK", "PAIR_EXIT"]
 LINE_MAX = 640
 
-# SHA-256 of every sound's tone list at every level (passive and active), taken when the log was added (the first
-# HASHED_SOUNDS sounds; the button's and the connection's sounds after them are checked in tests/test_fw_pure.py): a change
-# here means a tone, a rhythm or a level changed
+# SHA-256 of every sound's tone list at every level (passive and active), of the first HASHED_SOUNDS sounds (the button's
+# and the connection's sounds after them are checked in tests/test_fw_pure.py): a change here means a tone, a rhythm or a
+# level changed (docs/SOUNDS.md lists them)
 HASHED_SOUNDS = 22
-TONES_SHA256 = "8211eb7921a337dffc5f8c217042605652b641252c04a4c0c58fde872f559407"
+TONES_SHA256 = "3da3d862b719dda3df0c31a3da09083690be37634808b8d39e302ffa05caa389"
 
 
 class Rec(ctypes.Structure):
@@ -121,7 +121,7 @@ class SoundLogPure(unittest.TestCase):
         self.assertEqual(self.tones(10, 3), "2800-3900Hz:70ms,rest:60ms,2800-3900Hz:70ms,rest:60ms,2800-3900Hz:70ms,rest:60ms,"
                                             "2800-3900Hz:70ms,rest:60ms")
         self.assertEqual(self.tones(8, passive=0), "on:100ms,off:100ms,on:100ms,off:1500ms")
-        self.assertEqual(self.tones(13, passive=0), "on:100ms,off:100ms,on:100ms")             # a one-shot ends at its last beep
+        self.assertEqual(self.tones(13, passive=0), "on:100ms,off:250ms,on:100ms")             # a one-shot ends at its last beep
         for s in range(1, len(NAMES)):
             for level in range(max(1, self.L.buzzer_tone_levels(s))):
                 exp = self.expected_passive(s, level)

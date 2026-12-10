@@ -1,6 +1,7 @@
 /* See sound_log.h. */
 #include "sound_log.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,6 +17,7 @@ static const char *const SOUND_NAMES[SOUND_COUNT] = {
 static const char *const TRIG_NAMES[SND_TRIG_COUNT] = {
     "unknown", "engine", "calib", "ble-fallback", "boot", "button", "console-beep", "console-ble-pair",
     "console-ble-unpair", "ble-identify", "ble-paired", "ble-view", "ble-test", "ble-connected", "power", "pairing",
+    "console-sound",
 };
 static const char *const OUT_NAMES[SND_OUT_COUNT] = {"played", "muted", "gated-to-phone", "dev-silent", "no-buzzer"};
 static const char *const PL_NAMES[SND_PL_COUNT] = {"cont", "once", "sys"};
@@ -140,6 +142,33 @@ size_t sound_log_format(char *buf, size_t cap, const sound_log_rec_t *r)
         k = snprintf(buf, cap, "%s %s player=%s trig=%s why=%s", ev, name, pl, trig, sound_log_why_name(r->why));
         break;
     }
+    if (k < 0) k = 0;
+    return (size_t)k < cap ? (size_t)k : cap - 1;
+}
+
+int sound_log_sound_find(const char *name)
+{
+    if (!name || !*name) return -1;
+    for (int i = 0; i < SOUND_COUNT; ++i) {
+        const char *a = SOUND_NAMES[i], *b = name;
+        while (*a && *b && toupper((unsigned char)*b) == (unsigned char)*a) { ++a; ++b; }
+        if (!*a && !*b) return i;
+    }
+    return -1;
+}
+
+size_t sound_log_describe(int s, int volume, char *buf, size_t cap)
+{
+    if (!cap) return 0;
+    buf[0] = 0;
+    if ((unsigned)s >= SOUND_COUNT) return 0;
+    const uint32_t levels = buzzer_tone_levels((sound_t)s);
+    int k = snprintf(buf, cap, "{\"name\":\"%s\",\"levels\":%u,\"ms\":%u,\"continuous\":%d,\"soft\":%d,\"db\":[",
+                     SOUND_NAMES[s], (unsigned)levels, (unsigned)buzzer_tone_ms((sound_t)s),
+                     alerts_sound_is_continuous((sound_t)s) ? 1 : 0, buzzer_tone_soft((sound_t)s, 0));
+    for (uint32_t l = 0; l < levels && k >= 0 && (size_t)k < cap; ++l)
+        k += snprintf(buf + k, cap - (size_t)k, "%s%d", l ? "," : "", buzzer_tone_db((sound_t)s, l, volume));
+    if (k >= 0 && (size_t)k < cap) k += snprintf(buf + k, cap - (size_t)k, "]}");
     if (k < 0) k = 0;
     return (size_t)k < cap ? (size_t)k : cap - 1;
 }

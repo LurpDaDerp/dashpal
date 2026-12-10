@@ -78,6 +78,16 @@ size_t sound_log_tones(int s, uint32_t level, int tones, char *buf, size_t cap);
 #define SOUND_LOG_LINE_MAX 640
 size_t sound_log_format(char *buf, size_t cap, const sound_log_rec_t *r);
 
+/* The sound named name (its log name, any case: "drowsy_critical"), or -1. */
+int sound_log_sound_find(const char *name);
+/* One JSON object describing sound s for the console's "sound list" (alerts.c): its name, escalation levels, one pass in
+ * ms, whether it is continuous and whether its notes fade, and its steady drive level at each escalation level at the
+ * volume (dB re the full drive, buzzer_tone_db), e.g.
+ *   {"name":"DROWSY_CRITICAL","levels":4,"ms":960,"continuous":1,"soft":0,"db":[-6,-6,0,0]}
+ * into buf (always NUL-terminated when cap > 0); returns the length written.  SOUND_LOG_DESCRIBE_MAX holds every one. */
+#define SOUND_LOG_DESCRIBE_MAX 160
+size_t sound_log_describe(int s, int volume, char *buf, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

@@ -4,10 +4,12 @@
  *
  * Passive buzzer (device.buzzer_type 1, the default): it has no oscillator, the pin must carry the
  * tone itself.  The pin is driven with an LEDC square wave: low-speed timer APP_BUZZER_LEDC_TIMER /
- * channel APP_BUZZER_LEDC_CHANNEL, 10-bit duty fixed at 50 % (the loudest a square wave gets); a
- * pitch change rewrites only the timer's clock divider (the counter is never reset: no runt pulse),
- * silence is duty 0 (latched at the end of the running period), so the waveform never glitches.  The
- * tones live in buzzer_tones.c.
+ * channel APP_BUZZER_LEDC_CHANNEL, 10-bit duty.  The duty sets the loudness: 50 % is the full drive (the loudest a
+ * square wave gets), 1/6 and below a quieter one (buzzer_duty_q16), chosen per 10-ms tick from the note's drive level
+ * (its sound's loudness class, the volume device.buzzer_volume, the critical alerts' floor and the fades;
+ * buzzer_tones.h).  A pitch change rewrites only the timer's clock divider (the counter is never reset: no runt pulse);
+ * a duty change and silence (duty 0) are latched at the end of the running period, so the waveform never glitches.
+ * The tones live in buzzer_tones.c.
  *
  * Active buzzer (device.buzzer_type 0, e.g. a KY-012): it sounds its own fixed tone whenever the
  * signal pin is high, so the GPIO is a plain on/off output (a square wave on an active buzzer only
@@ -24,6 +26,10 @@
  * Every sound is logged (sound_log.h): the task queues a record when a player starts or ends a sound (or its outcome
  * or level changes), the engine task formats them (alerts_log_drain), so the 100 Hz task never blocks on the console. */
 #include "alerts.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "app_config.h"
 #include "button_seq.h"
@@ -56,7 +62,7 @@ static QueueHandle_t s_once_q = NULL, s_button_q = NULL;
 static volatile sound_t s_cont_req = SOUND_NONE;
 static volatile bool s_muted = false, s_sleeping = false;
 static volatile bool s_gate = false;                 /* the continuous sound is on the phone (Bluetooth) */
-static volatile uint32_t s_sys_req = 0;             /* alerts_play_system: sound | trigger << 8, taken by the task */
+static volatile uint32_t s_sys_req = 0;             /* alerts_play_system: sound | trigger << 8 | level << 16, taken by the task */
 static volatile bool s_sys_playing = false;          /* the system player has a sound (alerts_system_sound_playing) */
 static volatile bool s_once_playing = false;         /* the one-shot player has a sound (alerts_sound_busy) */
 static volatile int s_btn_boot = 0, s_btn_ext = 0;   /* the raw button levels, 1 = pressed (alerts_button_levels) */
@@ -75,6 +81,7 @@ static int s_cfg_gpio = -1;         /* the buzzer pin config.json names (alerts_
 static int s_buzzer_on_level = 1;   /* active high */
 static bool s_ready = false;
 static volatile bool s_typed = false;
+static volatile int s_volume = BUZZER_VOLUME_DEFAULT;   /* device.buzzer_volume (alerts_set_volume) */
 /* how the buzzer pin is driven (PSRAM: no internal RAM; set before the task starts, read once by it) */
 enum { DRIVE_ONOFF = 0, DRIVE_TONES };
 EXT_RAM_BSS_ATTR static int s_drive;
@@ -127,24 +134,28 @@ static void buzzer(bool on)
 #define BZ_MODE LEDC_LOW_SPEED_MODE
 #define BZ_TIMER ((ledc_timer_t)APP_BUZZER_LEDC_TIMER)
 #define BZ_CHANNEL ((ledc_channel_t)APP_BUZZER_LEDC_CHANNEL)
-#define BZ_HALF_DUTY (1u << (APP_BUZZER_LEDC_RES_BITS - 1))
 
-/* the passive buzzer's tone: hz 0 = silent; *cur = the tone on the pin (the task's state) */
-static void tone(uint32_t hz, uint32_t *cur)
+/* the duty (in LEDC counts) of a drive level: never 0 for a sounding note */
+static uint32_t duty_counts(int db)
+{
+    const uint32_t d = (buzzer_duty_q16(db) * (1u << APP_BUZZER_LEDC_RES_BITS) + 32768u) >> 16;
+    return d ? d : 1u;
+}
+
+/* the passive buzzer's tone: hz 0 = silent, db its drive level; *cur / *cur_duty = the tone and duty on the pin (the
+ * task's state).  Each write takes effect at the end of the running PWM period. */
+static void tone(uint32_t hz, int db, uint32_t *cur, uint32_t *cur_duty)
 {
     if (hz) hz = hz < BUZZER_TONE_MIN_HZ ? BUZZER_TONE_MIN_HZ : hz > BUZZER_TONE_MAX_HZ ? BUZZER_TONE_MAX_HZ : hz;
-    if (s_buzzer_gpio < 0 || hz == *cur) return;
-    if (hz == 0) {
-        ledc_set_duty(BZ_MODE, BZ_CHANNEL, 0);
+    if (s_buzzer_gpio < 0) return;
+    const uint32_t duty = hz ? duty_counts(db) : 0u;
+    if (hz && hz != *cur) ledc_set_freq(BZ_MODE, BZ_TIMER, hz);
+    if (duty != *cur_duty) {
+        ledc_set_duty(BZ_MODE, BZ_CHANNEL, duty);
         ledc_update_duty(BZ_MODE, BZ_CHANNEL);
-    } else {
-        ledc_set_freq(BZ_MODE, BZ_TIMER, hz);
-        if (*cur == 0) {
-            ledc_set_duty(BZ_MODE, BZ_CHANNEL, BZ_HALF_DUTY);
-            ledc_update_duty(BZ_MODE, BZ_CHANNEL);
-        }
     }
     *cur = hz;
+    *cur_duty = duty;
 }
 
 /* LEDC timer + channel on the buzzer pin, silent (duty 0: the pin rests at its "off" level) */
@@ -159,21 +170,32 @@ static bool tone_init(int gpio, bool active_low)
 }
 #endif
 
-/* the pin for this tick: the tone in Hz (DRIVE_TONES) or on / off; nothing at all in a DEV_SILENT build */
-static void pin_out(int drive, uint32_t beep, uint32_t *tone_hz)
+/* A tick's value (sound_tick): 0 silent; DRIVE_TONES: the tone in Hz in bits 0-15 and its attenuation (dB below the
+ * full drive, 0-63) in bits 16-21; DRIVE_ONOFF: 1 on. */
+#define TICK_HZ(v) ((v) & 0xFFFFu)
+#define TICK_DB(v) (-(int)(((v) >> 16) & 0x3Fu))
+
+/* the pin for this tick: the tone at its drive level (DRIVE_TONES) or on / off (an active buzzer has one loudness);
+ * nothing at all in a DEV_SILENT build */
+static void pin_out(int drive, uint32_t beep, uint32_t *tone_hz, uint32_t *tone_duty)
 {
 #if DASHPAL_DEV_SILENT
-    (void)drive; (void)beep; (void)tone_hz;
+    (void)drive; (void)beep; (void)tone_hz; (void)tone_duty;
 #else
-    if (drive == DRIVE_TONES) tone(beep, tone_hz);
+    if (drive == DRIVE_TONES) tone(TICK_HZ(beep), TICK_DB(beep), tone_hz, tone_duty);
     else buzzer(beep != 0);
 #endif
 }
 
-/* one 10-ms step of a sound: the tone in Hz (DRIVE_TONES) or 1 / 0 (on / off) */
+/* one 10-ms step of a sound at the volume: its tick value (above) */
 static uint32_t sound_tick(buzzer_player_t *p, int drive)
 {
-    if (drive == DRIVE_TONES) return buzzer_tone_tick(p, TICK_MS);
+    if (drive == DRIVE_TONES) {
+        int db = 0;
+        const uint32_t hz = buzzer_tone_tick_vol(p, TICK_MS, s_volume, &db);
+        const uint32_t att = db >= 0 ? 0u : db <= -63 ? 63u : (uint32_t)-db;
+        return hz ? (hz & 0xFFFFu) | att << 16 : 0u;
+    }
     return (uint32_t)buzzer_player_tick(p, TICK_MS);
 }
 
@@ -182,10 +204,10 @@ static uint32_t sound_tick(buzzer_player_t *p, int drive)
 /* what the log knows of a player's sound: the sound, what asked for it, its outcome and level, when it started */
 typedef struct { int sound; uint8_t trig, out, level; int64_t t0; } track_t;
 
-static void track_start(track_t *t, uint8_t pl, int sound, uint8_t trig, uint8_t out, int64_t now)
+static void track_start(track_t *t, uint8_t pl, int sound, uint8_t trig, uint8_t out, uint8_t level, int64_t now)
 {
-    *t = (track_t){sound, trig, out, 0, now};
-    slog(SND_EV_START, pl, sound, trig, out, 0, SND_WHY_NONE, 0);
+    *t = (track_t){sound, trig, out, level, now};
+    slog(SND_EV_START, pl, sound, trig, out, level, SND_WHY_NONE, 0);
 }
 
 static void track_stop(track_t *t, uint8_t pl, uint8_t why, int64_t now)
@@ -206,7 +228,7 @@ static void alerts_task(void *arg)
 {
     (void)arg;
     const int drive = s_drive;
-    uint32_t tone_hz = 0;
+    uint32_t tone_hz = 0, tone_duty = 0;
     buzzer_player_t cont, once, sys;
     buzzer_player_start(&cont, SOUND_NONE, 1);
     buzzer_player_start(&once, SOUND_NONE, 0);
@@ -240,7 +262,7 @@ static void alerts_task(void *arg)
         if ((sound_t)cont.sound != want) {
             track_stop(&tc, SND_PL_CONT, want == SOUND_NONE ? SND_WHY_STOPPED : SND_WHY_REPLACED, now);
             buzzer_player_start(&cont, want, 1);
-            if (want != SOUND_NONE) track_start(&tc, SND_PL_CONT, want, SND_TRIG_ENGINE, outcome_now(false, s_gate), now);
+            if (want != SOUND_NONE) track_start(&tc, SND_PL_CONT, want, SND_TRIG_ENGINE, outcome_now(false, s_gate), 0, now);
             if (alerts_sound_is_critical(want)) {   /* nothing else is heard during tier 3: the waiting one-shots go */
                 once_req_t r;
                 while (xQueueReceive(s_once_q, &r, 0) == pdTRUE)
@@ -252,11 +274,12 @@ static void alerts_task(void *arg)
         const sound_t sreq = (sound_t)(sr & 0xFFu);
         if (sreq != SOUND_NONE) {
             s_sys_req = 0;
-            const uint8_t strig = (uint8_t)(sr >> 8);
+            const uint8_t strig = (uint8_t)(sr >> 8), slevel = (uint8_t)(sr >> 16);
             if (!(sreq == SOUND_IDENTIFY && alerts_sound_is_critical((sound_t)cont.sound))) {
                 track_stop(&ts, SND_PL_SYS, SND_WHY_REPLACED, now);
                 buzzer_player_start(&sys, sreq, 0);
-                track_start(&ts, SND_PL_SYS, sreq, strig, outcome_now(true, false), now);
+                sys.level = slevel;   /* 0, or the level the console's "sound" command asked for (alerts_audition) */
+                track_start(&ts, SND_PL_SYS, sreq, strig, outcome_now(true, false), slevel, now);
             } else {
                 slog(SND_EV_DROP, SND_PL_SYS, sreq, strig, 0, 0, SND_WHY_IDENTIFY_CRITICAL, 0);
             }
@@ -266,7 +289,7 @@ static void alerts_task(void *arg)
          * warning, never over a critical, gated or not (nothing else is heard during tier 3). */
         const bool gated = s_gate;
         const bool crit = alerts_sound_is_critical((sound_t)cont.sound);
-        uint32_t beep = 0;                          /* the tone (Hz) or 1 = on */
+        uint32_t beep = 0;                          /* the tick value: the tone and its level, or 1 = on */
         if (cont.sound != SOUND_NONE) {
             beep = sound_tick(&cont, drive);
             if (s_muted || gated) beep = 0;
@@ -282,7 +305,7 @@ static void alerts_task(void *arg)
                     if (now - r.t_us <= ONCE_STALE_US) {
                         buzzer_player_start(&once, r.sound, 0);
                         const bool test = r.sound == SOUND_TEST || r.sound == SOUND_TEST_TYPES;
-                        track_start(&to, SND_PL_ONCE, r.sound, r.trig, outcome_now(test, false), now);
+                        track_start(&to, SND_PL_ONCE, r.sound, r.trig, outcome_now(test, false), 0, now);
                         break;
                     }
                     slog(SND_EV_DROP, SND_PL_ONCE, r.sound, r.trig, 0, 0, SND_WHY_STALE, 0);
@@ -303,7 +326,7 @@ static void alerts_task(void *arg)
         }
         s_sys_playing = sys.sound != SOUND_NONE || s_sys_req != 0;
         s_once_playing = once.sound != SOUND_NONE;
-        pin_out(drive, beep, &tone_hz);
+        pin_out(drive, beep, &tone_hz, &tone_duty);
 
         /* LED: the mode's pattern; the alert blink while a tier sound runs or a one-shot hold is active (not while muted);
          * the Bluetooth link's override (aiming, identify, paired / connected, the pairing window) wins over both while it
@@ -581,6 +604,88 @@ bool alerts_sound_busy(void)
 {
     return s_cont_req != SOUND_NONE || s_once_playing || alerts_system_sound_playing() ||
            (s_once_q && uxQueueMessagesWaiting(s_once_q) > 0);
+}
+
+void alerts_set_volume(int volume)
+{
+    s_volume = volume < BUZZER_VOLUME_MIN ? BUZZER_VOLUME_MIN : volume > BUZZER_VOLUME_MAX ? BUZZER_VOLUME_MAX : volume;
+}
+int alerts_volume(void) { return s_volume; }
+
+int alerts_audition(sound_t s, uint32_t level)
+{
+    if (!s_ready || s == SOUND_NONE || (unsigned)s >= SOUND_COUNT || s == SOUND_TEST || s == SOUND_TEST_TYPES) return -2;
+    if (alerts_sound_busy()) return -1;
+    const uint32_t n = buzzer_tone_levels(s);
+    if (level >= n) level = n ? n - 1u : 0u;
+    if (level > 3) level = 3;   /* the active rhythms have at most 4 levels */
+    s_sys_req = (uint32_t)s | ((uint32_t)SND_TRIG_CONSOLE_SOUND << 8) | (level << 16);
+    return 0;
+}
+
+/* The console's "sound" command (serial_io.c): one JSON line on stdout. */
+void alerts_sound_command(const char *arg)
+{
+    if (!arg) arg = "";
+    while (*arg == ' ') ++arg;
+    if (!*arg || !strcmp(arg, "list")) {
+        EXT_RAM_BSS_ATTR static char item[SOUND_LOG_DESCRIBE_MAX];   /* PSRAM: internal RAM is short */
+        printf("{\"ok\":\"sound list\",\"volume\":%d,\"volume_db\":%d,\"buzzer_drive\":\"%s\",\"sounds\":[", s_volume,
+               buzzer_volume_db(s_volume), alerts_buzzer_drive());
+        for (int i = 1; i < SOUND_COUNT; ++i) {
+            sound_log_describe(i, s_volume, item, sizeof item);
+            printf("%s%s", i > 1 ? "," : "", item);
+        }
+        printf("],\"usage\":\"sound [list | <name> [level] | volume [0-100]]\"}\n");
+        return;
+    }
+    if (!strncmp(arg, "volume", 6) && (arg[6] == 0 || arg[6] == ' ')) {
+        const char *v = arg + 6;
+        while (*v == ' ') ++v;
+        if (*v) {
+            char *end = NULL;
+            const long n = strtol(v, &end, 10);
+            if (end == v || *end || n < BUZZER_VOLUME_MIN || n > BUZZER_VOLUME_MAX) {
+                printf("{\"error\":\"sound volume <0-100>\",\"cmd\":\"sound\"}\n");
+                return;
+            }
+            alerts_set_volume((int)n);
+        }
+        printf("{\"ok\":\"sound volume\",\"volume\":%d,\"volume_db\":%d,\"note\":\"for this session; device.buzzer_volume in config.json "
+               "sets it at boot\"}\n", s_volume, buzzer_volume_db(s_volume));
+        return;
+    }
+    char name[24];
+    size_t k = 0;
+    while (arg[k] && arg[k] != ' ' && k + 1 < sizeof name) { name[k] = arg[k]; ++k; }
+    name[k] = 0;
+    const char *rest = arg + k;
+    while (*rest == ' ') ++rest;
+    long level = 0;
+    if (*rest) {
+        char *end = NULL;
+        level = strtol(rest, &end, 10);
+        if (end == rest || *end || level < 0 || level > 3) {
+            printf("{\"error\":\"sound <name> [level 0-3]\",\"cmd\":\"sound\"}\n");
+            return;
+        }
+    }
+    const int s = sound_log_sound_find(name);
+    if (s <= SOUND_NONE || s == SOUND_TEST || s == SOUND_TEST_TYPES) {
+        printf("{\"error\":\"unknown sound (\\\"sound list\\\" names them; \\\"beep\\\" plays the test)\",\"cmd\":\"sound\"}\n");
+        return;
+    }
+    const uint32_t n = buzzer_tone_levels((sound_t)s);
+    const uint32_t lv = (uint32_t)level < n ? (uint32_t)level : (n ? n - 1u : 0u);
+    const int rc = alerts_audition((sound_t)s, lv);
+    printf("{\"ok\":\"sound\",\"name\":\"%s\",\"level\":%u,\"played\":%d,\"volume\":%d,\"db\":%d,\"note\":\"%s\"}\n",
+           sound_log_sound_name(s), (unsigned)lv, rc == 0, s_volume, buzzer_tone_db((sound_t)s, lv, s_volume),
+           rc == -1 ? "refused: a sound is playing (an alert, or one asked for)"
+           : rc != 0 ? "the buzzer task is not running"
+           : alerts_buzzer_gpio() < 0 ? "no buzzer configured (device.buzzer_gpio)"
+           : alerts_dev_silent() ? "DEV-SILENT build: logged (sound: lines), the buzzer is never driven"
+           : !strcmp(alerts_buzzer_drive(), "on-off") ? "active buzzer: its rhythm at its one loudness"
+           : "one pass, also when muted");
 }
 
 void alerts_set_typed(bool typed) { s_typed = typed; }

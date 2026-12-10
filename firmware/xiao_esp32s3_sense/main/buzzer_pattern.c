@@ -1,19 +1,24 @@
 /* On/off rhythms (buzzer_pattern.h): an active buzzer plays them as they are, the passive buzzer with pitches.  Every rhythm alternates on / off, starting on; durations in
- * ms, multiples of the alerts task's 10-ms tick.  Euro NCAP asks sleep warnings to sound more
- * urgent than distraction warnings: tier 3 beeps faster than tier 2 and speeds up while it lasts.
+ * ms, multiples of the alerts task's 10-ms tick.  The pulse rate says how urgent a sound is (docs/SOUNDS.md): no
+ * sound of a lower tier pulses faster than any level of a critical alert, an advisory spaces its pulses widely, and
+ * tier 3 beeps faster than tier 2 and speeds up while it lasts (Euro NCAP asks sleep warnings to sound more urgent than
+ * distraction warnings).
  *
  * The no-face alert (the engine's no_face sound: the face out of view while the phone reports the car
  * moving) is the same in both sound modes: two 200-ms beeps 200 ms apart every 5 s - it can last minutes,
  * so it is sparse (sound 12 % of the time) and calmer than the 1-s tier-2 warning.
  *
- * Typed sounds (device.alert_sounds = 1, development): one rhythm per kind of alert, so the driver
+ * Typed sounds (device.alert_sounds = 1): one rhythm per kind of alert, so the driver
  * hears what the alert is about (alert_sounds.h maps the engine's events to them):
  *   looking away      double pip    100 on / 100 off / 100 on, 1.5 s between sets   a tap on the shoulder
- *   drowsy            staccato      4 x (70 on / 60 off), 500 ms between sets        rapid, jarring
- *   eyes closed /     the staccato  with the pause shrinking 500 -> 300 -> 150 -> 60 ms every 2 s
+ *     advisory                      100 on / 250 off / 100 on, once
+ *   drowsy            four pips     4 x (80 on / 100 off), 680 ms between sets (every 1.3 s)
+ *     advisory                      4 x 90 on, 200 apart, once
+ *   eyes closed /     staccato      4 x (70 on / 60 off), the pause shrinking 500 -> 300 -> 150 -> 60 ms every 2 s
  *     unresponsive
  *   no face           two beeps     200 on / 200 off / 200 on, 4.4 s between sets    the driver not visible (both modes)
  *   unsafe behaviour  triple pip    3 x (100 on / 100 off), 1.5 s between sets       (phone use)
+ *     advisory                      3 x 100 on, 250 apart, once
  *   detection ready   pip-pip-beeeep 80 / 80 / 80 / 80 / 400, once                  calibration done
  *   identify          4 x (4 x 60-ms pips 40 ms apart), 500 ms between sets, ~3 s    Bluetooth setup: "this is me"
  *   paired            150 / 80 / 150 / 80 / 300, once                                a phone has paired
@@ -46,7 +51,9 @@ static const uint16_t R_TEST[] = {                                /* "beep" cons
 };
 /* typed sounds */
 static const uint16_t R_DISTRACTION[] = {100, 100, 100, 1500};
-static const uint16_t R_DROWSY[] = {70, 60, 70, 60, 70, 60, 70, 500};
+static const uint16_t R_DISTRACTION_ONCE[] = {100, 250, 100};
+static const uint16_t R_DROWSY[] = {80, 100, 80, 100, 80, 100, 80, 680};
+static const uint16_t R_DROWSY_ONCE[] = {90, 200, 90, 200, 90, 200, 90};
 static const uint16_t R_DROWSY_CRITICAL[4][8] = {
     {70, 60, 70, 60, 70, 60, 70, 500},
     {70, 60, 70, 60, 70, 60, 70, 300},
@@ -55,6 +62,7 @@ static const uint16_t R_DROWSY_CRITICAL[4][8] = {
 };
 static const uint16_t R_NO_FACE[] = {200, 200, 200, 4400};
 static const uint16_t R_UNSAFE[] = {100, 100, 100, 100, 100, 1500};
+static const uint16_t R_UNSAFE_ONCE[] = {100, 250, 100, 250, 100};
 static const uint16_t R_READY[] = {80, 80, 80, 80, 400};
 /* Bluetooth */
 static const uint16_t R_IDENTIFY[] = {                           /* "this is me": 4 sets of 4 quick pips, ~3 s */
@@ -74,7 +82,7 @@ static const uint16_t R_PAIR_TICK[] = {20, 30, 20};
 static const uint16_t R_PAIR_EXIT[] = {160, 60, 60};
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
-    70, 60, 70, 60, 70, 60, 70, 500, 70, 60, 70, 60, 70, 60, 70, 1000,   /* drowsy, two sets */
+    80, 100, 80, 100, 80, 100, 80, 680, 80, 100, 80, 100, 80, 100, 80, 1000,   /* drowsy, two sets */
     200, 200, 200, 1000,                                          /* no face, one burst */
     100, 100, 100, 100, 100, 1500, 100, 100, 100, 100, 100, 1000, /* unsafe behaviour, two sets */
     80, 80, 80, 80, 400,                                          /* detection ready */
@@ -91,15 +99,15 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_BOOT: *n = N(R_BOOT); return R_BOOT;
     case SOUND_TAG_ACK: *n = N(R_TAG_ACK); return R_TAG_ACK;
     case SOUND_TEST: *n = N(R_TEST); return R_TEST;
-    case SOUND_DISTRACTION:
-    case SOUND_DISTRACTION_ONCE: *n = N(R_DISTRACTION); return R_DISTRACTION;
-    case SOUND_DROWSY:
-    case SOUND_DROWSY_ONCE: *n = N(R_DROWSY); return R_DROWSY;
+    case SOUND_DISTRACTION: *n = N(R_DISTRACTION); return R_DISTRACTION;
+    case SOUND_DISTRACTION_ONCE: *n = N(R_DISTRACTION_ONCE); return R_DISTRACTION_ONCE;
+    case SOUND_DROWSY: *n = N(R_DROWSY); return R_DROWSY;
+    case SOUND_DROWSY_ONCE: *n = N(R_DROWSY_ONCE); return R_DROWSY_ONCE;
     case SOUND_DROWSY_CRITICAL: *n = 8; return R_DROWSY_CRITICAL[p->level];
     case SOUND_NO_FACE:
     case SOUND_NO_FACE_ONCE: *n = N(R_NO_FACE); return R_NO_FACE;
-    case SOUND_UNSAFE:
-    case SOUND_UNSAFE_ONCE: *n = N(R_UNSAFE); return R_UNSAFE;
+    case SOUND_UNSAFE: *n = N(R_UNSAFE); return R_UNSAFE;
+    case SOUND_UNSAFE_ONCE: *n = N(R_UNSAFE_ONCE); return R_UNSAFE_ONCE;
     case SOUND_READY: *n = N(R_READY); return R_READY;
     case SOUND_IDENTIFY: *n = N(R_IDENTIFY); return R_IDENTIFY;
     case SOUND_PAIRED: *n = N(R_PAIRED); return R_PAIRED;
