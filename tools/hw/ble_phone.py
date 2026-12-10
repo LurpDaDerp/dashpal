@@ -165,7 +165,19 @@ class Link:
         if name not in ("STATUS", "AIM", "TIME_ECHO"):
             self.log(f"TX {name} {f}")
 
+    view_n = 0
+    view_err = ""
+
     def _on_view(self, _ch, data: bytearray) -> None:
+        self.view_n += 1
+        try:
+            self._on_view2(data)
+        except Exception as e:   # a callback's exception is otherwise lost inside bleak
+            if not self.view_err:
+                self.view_err = repr(e)
+                self.log(f"VIEW callback failed: {e!r}")
+
+    def _on_view2(self, data: bytearray) -> None:
         rec = self.phone.sealer.open_view(bytes(data))
         if isinstance(rec, str):
             self.view_bad += 1
@@ -264,6 +276,7 @@ class Link:
         out["dims"] = sorted({dp_jpeg_dims(j) for _f, j in self.asm.images})
         if self.save_jpeg and self.asm.images:
             Path(self.save_jpeg).write_bytes(self.asm.images[-1][1])
+        out["view_records"], out["view_err"] = self.view_n, self.view_err
         out["acks_sent"] = len(self.asm.acks) - acks0
         out["given_up"] = out["acks_sent"] - len(t)
         out["view_bad"] = self.view_bad
