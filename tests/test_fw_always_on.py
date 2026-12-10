@@ -1,6 +1,9 @@
-"""The dashcam runs on its own: with no phone, no drive on the phone and no Bluetooth link it keeps
-monitoring, sounding alerts on the buzzer and logging to flash (events.jsonl) for as long as it is
-powered, and it never sleeps unless told to.
+"""The dashcam runs on its own: with no phone and no Bluetooth link it keeps monitoring while its scene moves (the
+tracking gate, track_gate.h: the vision board's motion level, or always when the board has none), sounding alerts on
+the buzzer and logging to flash (events.jsonl) for as long as it is powered, and it never sleeps unless told to.  A
+connected phone decides instead: its drive tracks, its "no drive" stands by; an open pairing window stands by too.
+Standing by is a decision of the engine task, never a wait: the loop runs, ticks the engine (paused) and serves the
+button and the console.
 
 Most of this lives in main/main.cpp, which no host build runs, so it is checked on the source (as
 test_fw_boot_order.py and test_fw_sound_order.py do): which conditions govern the engine loop and the
@@ -137,14 +140,28 @@ class SourceChecks(unittest.TestCase):
         for cond in conditions(self.task):
             self.assertIsNone(LINK_WORDS.search(cond), f"engine_task condition mentions the link: {cond!r}")
         # a vision board reporting a camera-path error (fault) is not stepped: its frames have no front end (audit)
+        # the tracking gate (s_tracking) picks between the FRAME and the tick; every non-aiming FRAME is a motion sample
         tick_cond = "engine_clock_tick(&clk, now, APP_ENGINE_TICK_MS * 1e-3, &t)"
-        self.assertEqual(conditions(self.task), [";;", "got && !fault", "s_eo.dropped", tick_cond])
+        self.assertEqual(conditions(self.task), [";;", "got && !(af.f.flags & DP_FF_AIM)", "got && !fault && s_tracking", "s_eo.dropped",
+                                                 tick_cond])
         self.assertIn("app_link_take_frame(&af, APP_BACKEND_POLL_MS)", self.task)   # a bounded wait for a FRAME, never for a phone
         self.assertEqual(EXITS.findall(blank_strings(self.task)), [])
         frame = self.task.index("app_engine_frame(&af.f, t, &ctx, &s_eo);")
-        self.assertEqual(guards(self.task, frame), ["for (;;)", "got && !fault"])
+        self.assertEqual(guards(self.task, frame), ["for (;;)", "got && !fault && s_tracking"])
         tick = self.task.index("app_engine_tick(t, &ctx, &s_eo);")
         self.assertEqual(guards(self.task, tick)[-1], tick_cond)
+        # the gate decides every loop, unguarded, before the engine step; standing by, the ticks run paused
+        decide = self.task.index("track_decide(&st, now_ms);")
+        self.assertEqual(guards(self.task, decide), ["for (;;)"])
+        self.assertLess(decide, frame)
+        self.assertIn("ctx.paused = st.overheated || ble_gatt_view_on() || !s_tracking;", self.task)
+        # its inputs never block: the link core's state under the mutex, NONE / closed while Bluetooth does not run
+        gate = function_body(self.main, "static void track_decide(")
+        self.assertEqual(EXITS.findall(blank_strings(gate)), [])
+        for fn in ("int ble_gatt_drive_state(", "int ble_gatt_pairing("):
+            body = function_body(self.ble_gatt, fn)
+            self.assertRegex(body, r"if \(!s_L \|\| s_state != ST_RUNNING[^)]*\) return")
+        self.assertIn("return BLE_DRIVE_NONE;", function_body(self.ble_gatt, "int ble_gatt_drive_state("))
 
     def test_every_output_is_finished_to_the_end(self):
         self.assertEqual(EXITS.findall(blank_strings(self.finish)), [])
@@ -156,14 +173,18 @@ class SourceChecks(unittest.TestCase):
             for g in guards(self.finish, pos):
                 self.assertIsNone(LINK_WORDS.search(g), f"{call} guarded by {g!r}")
 
-    def test_monitoring_gates_only_the_phone(self):
-        self.assertIn("const bool monitoring = st.hello_seen && !st.overheated && !view_on;", self.finish)
+    def test_monitoring_gates_the_outputs_not_the_logs(self):
+        """monitoring (the vision board up, no overheat, no aiming stream, the tracking gate on) gates the buzzer, the
+        phone's alerts and events, the LIVE bit, the tracked-face clock and the aim watch; never the logs."""
+        self.assertIn("const bool monitoring = st.hello_seen && !st.overheated && !view_on && s_tracking;", self.finish)
         uses = [line.strip() for line in self.finish.splitlines() if re.search(r"\bmonitoring\b", line) and "const bool monitoring" not in line]
-        self.assertEqual(len(uses), 6, uses)
+        self.assertEqual(len(uses), 7, uses)
         for line in uses:
-            self.assertRegex(line, r"app_sound_set\(|aim_flag_update\(|ble_live_update\(|ble_gatt_note_face|if \(monitoring\) ble_event\(e\);"
+            self.assertRegex(line, r"if \(!monitoring\) \{|app_sound_set\(|aim_flag_update\(|ble_live_update\(|ble_gatt_note_face"
+                                   r"|if \(monitoring\) ble_event\(e\);"
                                    r"|if \(monitoring && \(f->flags|const bool aim_watched = monitoring && !st\.camera_err")
         self.assertIn("if (monitoring) ble_event(e);", self.finish)
+        self.assertIn("if (!monitoring) {\n        app_sound_off();", self.finish)   # not monitored: silent on both outputs
 
     def test_the_vehicle_context_is_optional_input(self):
         ctx = self.task.index("ble_gatt_context(&ctx.speed_kmh, &ctx.local_min, &ctx.phone_live);")
@@ -193,7 +214,7 @@ class SourceChecks(unittest.TestCase):
         self.assertEqual(last, "alerts_set_continuous(cont);")
         self.assertEqual(guards(body, body.rindex("alerts_set_continuous(cont);")), [])
         self.assertIn("case BLE_DO_GATE: alerts_set_cont_gate(arg != 0); break;", self.ble_gatt)
-        self.assertRegex(function_body(self.ble_link, "int ble_link_on_sound("), r"update_gate\(L\);\s*status_check\(L, now\);\s*return L->gate;")
+        self.assertRegex(function_body(self.ble_link, "int ble_link_on_sound("), r"update_gate\(L, now\);\s*status_check\(L, now\);\s*return L->gate;")
 
     def test_the_buzzer_task_honours_the_gate_for_every_tier(self):
         alerts = strip_comments((MAIN_DIR / "alerts.c").read_text(encoding="utf-8"))
@@ -287,9 +308,9 @@ class SourceChecks(unittest.TestCase):
         self.assertRegex(cfg, r"#define APP_OVERHEAT_CLEAR_C 70\.0\b")
         link = strip_comments((MAIN_DIR / "app_link.c").read_text(encoding="utf-8"))
         self.assertIn("d->overheat_c, d->overheat_clear_c);", link)
-        self.assertIn("if (st.overheated) {\n        app_sound_off();", self.finish)
+        self.assertIn("if (!monitoring) {\n        app_sound_off();", self.finish)   # overheated is not monitoring
         state = function_body(self.main, "static uint8_t platform_state(")
-        self.assertIn("if (st->overheated || view_on) return BLE_STATE_PAUSED;", state)
+        self.assertIn("if (st->overheated || view_on || standby) return BLE_STATE_PAUSED;", state)
         self.assertNotIn("power_overheated(", self.main)   # the XIAO's own die no longer pauses anything
 
     def test_status_states_from_the_link(self):
@@ -299,13 +320,13 @@ class SourceChecks(unittest.TestCase):
         state = function_body(self.main, "static uint8_t platform_state(")
         order = [state.index(s) for s in ("if (!st->hello_seen) return st->n.resets ? BLE_STATE_CAMERA_ERROR : BLE_STATE_BOOTING;",
                                           "if (st->stall || st->camera_err || st->mismatch) return BLE_STATE_CAMERA_ERROR;",
-                                          "if (st->overheated || view_on) return BLE_STATE_PAUSED;",
+                                          "if (st->overheated || view_on || standby) return BLE_STATE_PAUSED;",
                                           "if (!eo->camera_ok) return BLE_STATE_CAMERA_ERROR;")]
         self.assertEqual(order, sorted(order))
         # STATUS fps and temperature are not repeated from an old HEALTH
         self.assertIn("st->health_age_us >= WE2_HEALTH_FRESH_US) return 0;", function_body(self.main, "static uint8_t we2_fps_x10("))
         self.assertIn("st->health_age_us < WE2_TEMP_FRESH_US", function_body(self.main, "static int8_t we2_temp_c("))
-        self.assertIn("const uint8_t state = platform_state(&st, view_on, eo);", self.finish)
+        self.assertIn("const uint8_t state = platform_state(&st, view_on, !s_tracking, eo);", self.finish)
         self.assertRegex(self.finish, r"ble_gatt_set_device\(state, ")
 
 

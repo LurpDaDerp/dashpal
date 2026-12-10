@@ -80,6 +80,13 @@
 /* deprecated alias: the on-board LED (the old single status LED) */
 #define APP_LED_GPIO APP_ONBOARD_LED_GPIO
 
+/* --- the tracking gate (track_gate.h): when the dashcam watches the driver.  config.json track.*, clamped to the ranges --- */
+#define APP_TRACK_MOTION_MIN_LEVEL 1   /* track.motion_min_level: a FRAME's scene-motion level that counts as "moved" (1-3) */
+#define APP_TRACK_MOTION_ON_FRAC 0.5   /* track.motion_on_frac: this share of the window's samples moved: the scene moves (0.05-1) */
+#define APP_TRACK_MOTION_WINDOW_S 3.0  /* track.motion_window_s: the window (1-10 s; at least 12 samples in it) */
+#define APP_TRACK_MOTION_HOLD_S 30.0   /* track.motion_hold_s: moving lasts this long after the last such window (5-600 s) */
+#define APP_TRACK_NEW_TRIP_IDLE_S 300.0   /* track.new_trip_idle_s: a standby this long or longer starts a new trip (30-3600 s) */
+
 /* --- Bluetooth: the link to the RoadWise phone app (ble_gatt.h, docs/BLE_PROTOCOL.md) --- */
 #define APP_BLE 1                      /* device.ble: 1 = on */
 #define APP_BLE_ACK_MS 750             /* device.ble_ack_ms: a routed alert must be acknowledged within this, or the buzzer plays */

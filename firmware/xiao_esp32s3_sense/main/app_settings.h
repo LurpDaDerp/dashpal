@@ -43,9 +43,19 @@ typedef struct {
     double lens_fx, lens_fy, lens_cx, lens_cy, lens_k1, lens_k2;
 } app_device_t;
 
+/* the tracking gate's knobs (track_gate.h track_cfg_t; config.json track.*, app_config.h APP_TRACK_*) */
+typedef struct {
+    int motion_min_level;      /* 1-3 */
+    double motion_on_frac;     /* 0.05-1 */
+    double motion_window_s;    /* 1-10 */
+    double motion_hold_s;      /* 5-600 */
+    double new_trip_idle_s;    /* 30-3600 */
+} app_track_t;
+
 typedef struct {
     dms_config_t engine;
     app_device_t device;
+    app_track_t track;
     int keys_applied;          /* config.json leaves accepted */
     int keys_ignored;          /* of those, the ones with no effect in firmware 4.0 (old engine keys, 3.x camera keys) */
     int keys_rejected;         /* unknown keys / bad values (listed on the console) */

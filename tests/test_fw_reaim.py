@@ -93,7 +93,7 @@ class Wiring(unittest.TestCase):
         # the aim watch's edges only while the camera path works (a model or NPU fault is no camera to re-aim; audit)
         self.assertRegex(fin, r"const bool aim_watched = monitoring && !st\.camera_err && !st\.mismatch && !st\.stall;")
         self.assertRegex(fin, r"aim_flag_update\(&s_aim, aim_watched \? out\.aim_state : -1, view_ended\)")
-        self.assertIn("const bool monitoring = st.hello_seen && !st.overheated && !view_on;", fin)
+        self.assertIn("const bool monitoring = st.hello_seen && !st.overheated && !view_on && s_tracking;", fin)
         self.assertLess(fin.index("ble_gatt_take_view_ended("), fin.index("aim_flag_update("))
         self.assertRegex(fin, r"if \(aim_flag_update\([^;]*\)\) aim_flag_store\(s_aim\.needed\);")   # NVS on a change only
         self.assertRegex(fin, r"s_aim\.needed \? BLE_SF_REAIM : 0")                              # STATUS bit 7

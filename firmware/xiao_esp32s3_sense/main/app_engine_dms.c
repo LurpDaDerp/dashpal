@@ -103,7 +103,7 @@ int aed_step(const dp_frame_t *f, double t_s, const aed_ctx_t *ctx, aed_out_t *o
     dms_frame_t fr;
     memset(&fr, 0, sizeof fr);
     fr.t = t_s;
-    fr.flags = f->flags;
+    fr.flags = f->flags & (uint16_t)~(DP_FF_MOTION_MASK | DP_FF_MOTION_OK);   /* the scene motion is the tracking gate's only */
     memcpy(fr.gaze, f->gaze, sizeof fr.gaze);
     memcpy(fr.ray, f->ray, sizeof fr.ray);
     memcpy(fr.head_R, f->head_R, sizeof fr.head_R);

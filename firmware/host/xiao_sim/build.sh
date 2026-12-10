@@ -29,7 +29,7 @@ FORCE=0
 LIB_MBED="$OUT/mbedtls/libmbedcrypto.a"
 
 C_SRC=("$HERE/xiao_sim_ble.c" "$HERE/xiao_sim_app.c" "$MAIN/app_engine.c" "$MAIN/app_engine_dms.c" "$MAIN/we2_link.c"
-       "$MAIN/link_clock.c" "$MAIN/engine_clock.c" "$MAIN/alert_sounds.c" "$MAIN/app_settings.c" "$MAIN/buzzer_pattern.c" "$MAIN/buzzer_tones.c" "$MAIN/sound_log.c" "$MAIN/pair_tick.c" "$MAIN/trip_log.c"
+       "$MAIN/link_clock.c" "$MAIN/engine_clock.c" "$MAIN/alert_sounds.c" "$MAIN/app_settings.c" "$MAIN/buzzer_pattern.c" "$MAIN/buzzer_tones.c" "$MAIN/sound_log.c" "$MAIN/pair_tick.c" "$MAIN/track_gate.c" "$MAIN/trip_log.c"
        "$HOST/trip_log_host.c" "$MAIN/aim_flag.c" "$MAIN/ble_proto.c" "$MAIN/ble_link.c" "$MAIN/ble_view.c" "$MAIN/ble_auth.c"
        "$MAIN/ble_crypto_mbedtls.c" "$DPL/dp_link.c" "$CORE/src/dms_config_gen.c" "$CJSON/cJSON.c")
 ENG_SRC=("$ENG"/src/*.c)

@@ -42,6 +42,28 @@ void app_settings_defaults(app_settings_t *s)
     d->ble_ack_ms = APP_BLE_ACK_MS;
     d->ble_idle_drop_s = BLE_IDLE_DROP_S_DEFAULT;
     d->we2_reset_pulse = APP_WE2_RESET_PULSE;
+    app_track_t *k = &s->track;
+    k->motion_min_level = APP_TRACK_MOTION_MIN_LEVEL;
+    k->motion_on_frac = APP_TRACK_MOTION_ON_FRAC;
+    k->motion_window_s = APP_TRACK_MOTION_WINDOW_S;
+    k->motion_hold_s = APP_TRACK_MOTION_HOLD_S;
+    k->new_trip_idle_s = APP_TRACK_NEW_TRIP_IDLE_S;
+}
+
+static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* track.*: a number, clamped to its range (a non-finite one is rejected) */
+static int track_num(app_track_t *k, const char *key, double v)
+{
+    if (strncmp(key, "track.", 6) != 0 || !isfinite(v)) return -1;
+    key += 6;
+    if (!strcmp(key, "motion_min_level")) k->motion_min_level = (int)clampd(floor(v + 0.5), 1.0, 3.0);
+    else if (!strcmp(key, "motion_on_frac")) k->motion_on_frac = clampd(v, 0.05, 1.0);
+    else if (!strcmp(key, "motion_window_s")) k->motion_window_s = clampd(v, 1.0, 10.0);
+    else if (!strcmp(key, "motion_hold_s")) k->motion_hold_s = clampd(v, 5.0, 600.0);
+    else if (!strcmp(key, "new_trip_idle_s")) k->new_trip_idle_s = clampd(v, 30.0, 3600.0);
+    else return -1;
+    return 0;
 }
 
 /* the spec's short install names */
@@ -142,7 +164,7 @@ static int key_has_effect(const char *k)
             if (strcmp(k, unused_device[i]) == 0) return 0;
         return 1;
     }
-    if (strncmp(k, "aim.", 4) == 0) return 1;
+    if (strncmp(k, "aim.", 4) == 0 || strncmp(k, "track.", 6) == 0) return 1;
     for (size_t i = 0; i < sizeof used_engine / sizeof used_engine[0]; ++i)
         if (strcmp(k, used_engine[i]) == 0) return 1;
     return 0;
@@ -161,7 +183,7 @@ static void on_num(void *user, const char *key, double value)
 {
     app_settings_t *s = (app_settings_t *)user;
     const char *k = app_settings_canonical(key);
-    if (device_num(&s->device, k, value) == 0 || dms_config_set(&s->engine, k, value) == 0) {
+    if (device_num(&s->device, k, value) == 0 || track_num(&s->track, k, value) == 0 || dms_config_set(&s->engine, k, value) == 0) {
         note_applied(s, key, k);
     } else {
         s->keys_rejected++;
@@ -210,8 +232,10 @@ int app_settings_load(app_settings_t *s)
     if (s->invalid) {
         ESP_LOGE(TAG, "config.json gives an invalid engine config (%s): using the defaults", s->invalid);
         app_device_t keep = s->device;
+        app_track_t keep_track = s->track;
         app_settings_defaults(s);
         s->device = keep;
+        s->track = keep_track;
         s->invalid = "config.json rejected";
     }
     ESP_LOGI(TAG, "config.json: %d keys applied (%d of them have no effect in firmware 4.0), %d rejected", s->keys_applied,

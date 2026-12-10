@@ -10,8 +10,12 @@
  *     1.5 MB state in PSRAM), then the outputs: buzzer and LED, the Bluetooth link to the RoadWise app (STATUS,
  *     EVENTs, ALERTs routed to the phone, the buzzer as the fallback), the re-aim flag, the trip log, the console;
  *   Bluetooth (ble_gatt.c, core 0), the buzzer / LED / button task (alerts.c, core 0), the USB console (serial_io.c).
+ * The tracking gate (track_gate.h) decides whether the engine watches the driver at all: not while a pairing window is open
+ * on purpose or a phone is being set up, not while a connected phone says no drive is active; with no phone answer (none
+ * connected, BLE off, a drive phone gone quiet) while the vision board sees the scene move (or always, without its motion
+ * level).  Standing by, the engine gets no FRAMEs (its clock ticks, paused), nothing sounds and no event goes to the phone.
  * The STATUS states that are not about the driver come from the platform: 0 booting (no HELLO yet), 5 paused (overheat,
- * aiming stream), 6 camera error (the WE2 silent, reporting a camera error, or speaking another link version); the engine
+ * aiming stream, standing by), 6 camera error (the WE2 silent, reporting a camera error, or speaking another link version); the engine
  * decides 1-4. Board setup and wiring: ../README.md. Nothing here has run on the assembled device. */
 #include <inttypes.h>
 #include <math.h>
@@ -44,8 +48,13 @@
 #include "serial_io.h"
 #include "status_log.h"
 #include "storage.h"
+#include "track_gate.h"
 #include "trip_log.h"
 #include "we2_link.h"
+
+/* the tracking gate reads the scene-motion bits of the FRAME's flags with its own copy of them */
+static_assert(TRACK_FF_MOTION_SHIFT == DP_FF_MOTION_SHIFT && TRACK_FF_MOTION_MASK == DP_FF_MOTION_MASK &&
+                  TRACK_FF_MOTION_OK == DP_FF_MOTION_OK, "track_gate.h's motion bits are dp_link.h's");
 
 static const char *TAG = "dms";
 #define FIRMWARE_VERSION "dms-core 4.0.0 (XIAO ESP32-S3 platform: vision on the Grove Vision AI V2 over dp_link v1 at 921600 baud; passive buzzer 2.0-4.0 kHz, Bluetooth link to the RoadWise app, on-board flash)"
@@ -59,6 +68,11 @@ EXT_RAM_BSS_ATTR static ble_live_t s_live;   /* STATUS "live": a blink in the la
 #define AIM_NVS_NS "dms_aim"
 #define AIM_NVS_KEY "need"
 static aim_flag_t s_aim;
+
+/* The tracking gate (track_gate.h): engine task only */
+EXT_RAM_BSS_ATTR static track_gate_t s_track;
+static bool s_tracking = true;   /* its last decision (the status line, finish_output) */
+static uint8_t s_track_pending;  /* a restart's action not yet done: 1 a new trip, 2 recalibrate (at the next output) */
 
 static void aim_flag_load(void)
 {
@@ -178,13 +192,14 @@ static void write_summary(double t)
  * 6 camera error while the WE2 is silent (stall; while paused only after 3 s without even a HEALTH, so a pause is not a
  * stall), reports a camera-path error, has lost its temperature while overheated, or speaks another link version: a
  * fault of the vision board comes before a pause, so a board that dies while paused for heat is not shown as paused;
- * 5 paused while the HX6538 is too hot or the aiming stream is on (frames still flow for the AIM, the engine pauses);
+ * 5 paused while the HX6538 is too hot, the aiming stream is on (frames still flow for the AIM, the engine pauses) or the
+ * tracking gate stands by (standby: no drive, a pairing window, a still scene);
  * otherwise the engine's state (1 no face, 2 calibrating, 3 monitoring, 4 limited; 6 if the engine itself sees a stall). */
-static uint8_t platform_state(const we2_link_status_t *st, bool view_on, const app_engine_out_t *eo)
+static uint8_t platform_state(const we2_link_status_t *st, bool view_on, bool standby, const app_engine_out_t *eo)
 {
     if (!st->hello_seen) return st->n.resets ? BLE_STATE_CAMERA_ERROR : BLE_STATE_BOOTING;
     if (st->stall || st->camera_err || st->mismatch) return BLE_STATE_CAMERA_ERROR;
-    if (st->overheated || view_on) return BLE_STATE_PAUSED;
+    if (st->overheated || view_on || standby) return BLE_STATE_PAUSED;
     if (!eo->camera_ok) return BLE_STATE_CAMERA_ERROR;
     return eo->state <= (uint8_t)BLE_STATE_CAMERA_ERROR ? eo->state : (uint8_t)BLE_STATE_CAMERA_ERROR;
 }
@@ -380,16 +395,29 @@ typedef struct {
 static engine_state_t s_es;
 EXT_RAM_BSS_ATTR static app_engine_out_t s_eo;   /* the last output (the "status" command) */
 
+/* the tracking gate as JSON (no braces around it): "track":{"on","why","motion":{"cap","level","frac_x100"}} */
+static void track_json(char *buf, size_t cap, const we2_link_status_t *st)
+{
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    int n = 0;
+    const int frac = track_gate_frac_x100(&s_track, now_ms, &n);
+    const int mcap = st->n.hellos && (st->hello.caps & DP_CAP_MOTION) ? 1 : 0;
+    snprintf(buf, cap, "\"track\":{\"on\":%d,\"why\":\"%s\",\"motion\":{\"cap\":%d,\"level\":%d,\"frac_x100\":%d}}",
+             s_tracking ? 1 : 0, track_gate_why_name(s_track.why), mcap, (int)s_track.level, frac);
+}
+
 static void print_status(double t)
 {
     we2_link_status_t st;
     app_link_status(&st);
+    char track[128];
+    track_json(track, sizeof track, &st);
     printf("{\"status\":{\"state\":%u,\"state_txt\":\"%s\",\"calibrated\":%d,\"live\":%d,\"reaim\":%d,\"muted\":%d,\"t\":%.2f,"
            "\"engine\":\"%s\",\"we2\":{\"hello\":%d,\"stall\":%d,\"camera_err\":%d,\"mismatch\":%d,\"overheated\":%d,\"temp_c\":%d,"
-           "\"fps\":%.1f,\"frames\":%" PRIu32 ",\"resets\":%" PRIu32 "},\"ble\":\"%s\"}}\n",
+           "\"fps\":%.1f,\"frames\":%" PRIu32 ",\"resets\":%" PRIu32 "},\"ble\":\"%s\",%s}}\n",
            s_es.state, STATE_TXT[s_es.state <= 6 ? s_es.state : 6], s_eo.out.calibrated ? 1 : 0, s_es.live ? 1 : 0, s_aim.needed ? 1 : 0,
            s_muted ? 1 : 0, t, app_engine_name(), st.hello_seen, st.stall, st.camera_err, st.mismatch, st.overheated, we2_temp_c(&st),
-           st.health_valid ? st.health.fps_x10 / 10.0 : 0.0, st.n.frames, st.n.resets, ble_gatt_state());
+           st.health_valid ? st.health.fps_x10 / 10.0 : 0.0, st.n.frames, st.n.resets, ble_gatt_state(), track);
 }
 
 static void handle_commands(double t)
@@ -412,6 +440,8 @@ static void handle_commands(double t)
             app_link_status(&st);
             char ble[160];
             ble_gatt_stats_json(ble, sizeof ble);
+            char track[128];
+            track_json(track, sizeof track, &st);
             app_engine_stats_t es;
             app_engine_get_stats(&es);
             int btn_boot = 0, btn_ext = 0;   /* 1 = pressed now */
@@ -420,13 +450,13 @@ static void handle_commands(double t)
                    "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,\"buzzer_gpio\":%d,\"buzzer_drive\":\"%s\",\"dev_silent\":%d,\"muted\":%d,"
                    "\"temp_xiao\":%.1f,\"temp_we2\":%d,\"we2_frames\":%" PRIu32 ",\"engine_queue_dropped\":%" PRIu32 ",\"engine\":\"%s\","
                    "\"engine_frames\":%" PRIu32 ",\"engine_dropped\":%" PRIu32 ",\"engine_overflows\":%" PRIu32 ",\"engine_events_lost\":%" PRIu32 ","
-                   "\"engine_state_bytes\":%" PRIu32 ",\"reset\":\"%s\",\"wake\":\"%s\",\"button\":{\"d1\":%d,\"boot\":%d},\"ble\":{%s}}}\n",
+                   "\"engine_state_bytes\":%" PRIu32 ",\"reset\":\"%s\",\"wake\":\"%s\",\"button\":{\"d1\":%d,\"boot\":%d},\"ble\":{%s},%s}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
                    (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), alerts_buzzer_drive(), alerts_dev_silent() ? 1 : 0,
                    s_muted ? 1 : 0, power_temperature_c(), we2_temp_c(&st), st.n.frames, app_link_frames_dropped(), app_engine_name(), es.frames,
                    es.engine_dropped, es.overflows, es.engine_events_lost + es.events_truncated, es.state_bytes, power_reset_reason_str(),
-                   power_wakeup_cause_str(), btn_ext, btn_boot, ble);
+                   power_wakeup_cause_str(), btn_ext, btn_boot, ble, track);
             break;
         }
         default: break;
@@ -444,15 +474,16 @@ static void finish_output(const app_engine_out_t *eo, bool got_frame, const dp_f
     we2_link_status_t st;
     app_link_status(&st);
     const bool view_on = ble_gatt_view_on();
-    const uint8_t state = platform_state(&st, view_on, eo);
-    /* monitoring: the WE2 is up and nothing pauses the engine; it gates only the phone (routing and events) */
-    const bool monitoring = st.hello_seen && !st.overheated && !view_on;
+    const uint8_t state = platform_state(&st, view_on, !s_tracking, eo);
+    /* monitoring: the WE2 is up, nothing pauses the engine and the tracking gate is on: the buzzer, the phone's alerts and
+     * events, the LIVE bit, the tracked-face clock and the aim watch */
+    const bool monitoring = st.hello_seen && !st.overheated && !view_on && s_tracking;
     /* the aim watch's edges count only while the camera path works: a model or NPU fault is not a camera to re-aim */
     const bool aim_watched = monitoring && !st.camera_err && !st.mismatch && !st.stall;
 
     /* buzzer + LED: through the Bluetooth link, which may route the sounds to the phone (app_sound_set) */
-    if (st.overheated) {
-        app_sound_off();   /* a hot vision board: nothing is monitored */
+    if (!monitoring) {
+        app_sound_off();   /* nothing is monitored (booting, a hot vision board, the aiming stream, standing by): silent */
     } else {
         sound_t cont, once[ALERT_SOUNDS_MAX_ONCE];
         uint8_t once_phone[ALERT_SOUNDS_MAX_ONCE];
@@ -471,6 +502,7 @@ static void finish_output(const app_engine_out_t *eo, bool got_frame, const dp_f
     const int view_ended = ble_gatt_take_view_ended();
     if (view_ended) {
         app_engine_recalibrate(t);
+        track_gate_note_recal(&s_track);   /* a standby that saw it needs no second recalibration when tracking resumes */
         ESP_LOGI(TAG, "the camera view stopped: recalibrating, look at the road ahead");
         printf("{\"ok\":\"recalibrating\"}\n");
     }
@@ -591,9 +623,57 @@ static void frame_dbg_line(const app_frame_t *af, const we2_link_status_t *st, d
     if (n > 0) serial_io_write_raw(buf, (size_t)n < sizeof buf ? (size_t)n : sizeof buf - 1);
 }
 
+/* ---------------------------------------------------------------- the tracking gate */
+static void track_init(void)
+{
+    track_cfg_t c;
+    track_cfg_defaults(&c);
+    const app_track_t *k = &s_settings.track;
+    c.motion_min_level = k->motion_min_level;
+    c.motion_on_frac = k->motion_on_frac;
+    c.motion_window_ms = (uint32_t)(k->motion_window_s * 1000.0 + 0.5);
+    c.motion_hold_ms = (uint32_t)(k->motion_hold_s * 1000.0 + 0.5);
+    c.new_trip_idle_ms = (uint32_t)(k->new_trip_idle_s * 1000.0 + 0.5);
+    track_gate_init(&s_track, &c);
+}
+
+/* One decision of the gate (every loop of the engine task): pairing (a window opened on purpose, or a phone being set
+ * up), the phones' drive state, the vision board's motion capability.  On a change the log gets one line, turning off
+ * silences the outputs at once (ALERT_STOP 0 to the phone, the buzzer off), and turning on leaves its restart action for
+ * the next engine output (track_restart). */
+static void track_decide(const we2_link_status_t *st, uint32_t now_ms)
+{
+    int src = 0, hold = 0;
+    uint32_t gen = 0;
+    const int open = ble_gatt_pairing(&src, &gen, &hold);
+    const int pairing = open && (src != BLE_WSRC_BOOT || hold);
+    const int d = ble_gatt_drive_state();
+    const int drive = d == BLE_DRIVE_ACTIVE ? TRACK_DRIVE_ACTIVE : d == BLE_DRIVE_IDLE ? TRACK_DRIVE_IDLE : TRACK_DRIVE_NONE;
+    const int cap = st->n.hellos && (st->hello.caps & DP_CAP_MOTION) ? 1 : 0;
+    track_step_t ts;
+    track_gate_update(&s_track, now_ms, pairing, drive, cap, &ts);
+    if (ts.changed) {
+        s_tracking = ts.on != 0;
+        if (ts.on) ESP_LOGI(TAG, "tracking: on (%s)%s", track_gate_why_name(ts.why),
+                            ts.new_trip ? ", a new trip" : ts.recalibrate ? ", recalibrating after the pairing pause" : "");
+        else ESP_LOGI(TAG, "tracking: standing by (%s)", track_gate_why_name(ts.why));
+        if (!ts.on) app_sound_off();   /* at once: an alert sounding now stops on both outputs */
+        s_track_pending = !ts.on ? 0 : ts.new_trip ? 1 : ts.recalibrate ? 2 : 0;
+    }
+}
+
+/* a restart's action, before the engine's next output (engine time t) */
+static void track_restart(double t)
+{
+    if (s_track_pending == 1) app_engine_new_trip();
+    else if (s_track_pending == 2) app_engine_recalibrate(t);
+    s_track_pending = 0;
+}
+
 /* ---------------------------------------------------------------- the engine task */
-/* Each FRAME through the engine; without one for APP_ENGINE_TICK_MS a tick (the engine's stall clock and critical steps
- * keep running). Console commands are served at least every APP_BACKEND_POLL_MS. */
+/* Each FRAME through the engine while the tracking gate is on; without one for APP_ENGINE_TICK_MS a tick (the engine's
+ * stall clock and critical steps keep running; standing by, every output is a tick, paused).  Every FRAME that is not an
+ * aiming frame is a motion sample, tracked or not. Console commands are served at least every APP_BACKEND_POLL_MS. */
 static void engine_task(void *arg)
 {
     (void)arg;
@@ -612,20 +692,24 @@ static void engine_task(void *arg)
         alerts_log_drain();   /* the sound log lines (sound_log.h), formatted here: never in the 100 Hz alerts task */
         we2_link_status_t st;
         app_link_status(&st);
+        const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+        if (got && !(af.f.flags & DP_FF_AIM)) track_gate_sample(&s_track, now_ms, track_gate_level_of(af.f.flags));
+        track_decide(&st, now_ms);
         app_engine_ctx_t ctx;
         ctx.speed_kmh = NAN;
         ctx.local_min = NAN;
         ctx.phone_live = 0.0;
         ble_gatt_context(&ctx.speed_kmh, &ctx.local_min, &ctx.phone_live);   /* optional input: NaN / 0 without a phone */
-        ctx.paused = st.overheated || ble_gatt_view_on();
+        ctx.paused = st.overheated || ble_gatt_view_on() || !s_tracking;
         ctx.hello = st.hello_seen;   /* no mute in the context: shadow mode is read by app_engine_init (app_engine.h) */
         /* a vision board that reports a camera-path error (or speaks another link version) sends FRAMEs without a usable
          * front end (flags 0): they are not an absent driver. The engine is not stepped with them; its ticks then report a
          * camera stall after status.camera_stall_s (no face-lost rule, no aim watch), as for a silent board. */
         const bool fault = st.camera_err || st.mismatch;
-        if (got && !fault) {
+        if (got && !fault && s_tracking) {
             /* capture time in XIAO uptime seconds (link_clock.h), never earlier than a tick's output (engine_clock.h) */
             const double t = engine_clock_frame(&clk, (double)af.t_us * 1e-6, now);
+            track_restart(t);
             const int64_t t_eng0 = esp_timer_get_time();
             app_engine_frame(&af.f, t, &ctx, &s_eo);
             const uint32_t eng_us = (uint32_t)(esp_timer_get_time() - t_eng0);
@@ -638,6 +722,7 @@ static void engine_task(void *arg)
         } else {
             double t;
             if (engine_clock_tick(&clk, now, APP_ENGINE_TICK_MS * 1e-3, &t)) {   /* on the FRAMEs' time base */
+                track_restart(t);
                 app_engine_tick(t, &ctx, &s_eo);
                 finish_output(&s_eo, false, nullptr, t);
             }
@@ -700,6 +785,7 @@ extern "C" void app_main(void)
      * (camera error) and the trip.json boot line exists, and halts after step 6. config.json cannot cause it (the engine
      * runs its built-in defaults). */
     const int engine_rc = app_engine_init(&s_settings);
+    track_init();
     const char *engine_fail = engine_rc == APP_ENGINE_ERR_NOMEM
                                   ? "step 4, engine init failed: no PSRAM for its 1.5 MB state (is the PSRAM enabled and working? see the heap line at boot)"
                               : engine_rc != 0 ? "step 4, engine init failed: the engine refused its built-in configuration (a firmware build fault)"
