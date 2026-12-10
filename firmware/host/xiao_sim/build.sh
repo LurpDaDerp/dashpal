@@ -39,7 +39,7 @@ DEPS=("${C_SRC[@]}" "${ENG_SRC[@]}" "${CXX_SRC[@]}" "$HOST/ble_sim.c" "$HERE"/*.
 for f in "${DEPS[@]}"; do [ -f "$f" ] || { echo "missing $f"; exit 3; }; done
 
 INC=(-I"$HERE/shim" -I"$HERE" -I"$MAIN" -I"$CORE/include" -I"$ENG/include" -I"$ENG/src" -I"$DPL" -I"$CJSON" -isystem "$MBED/include")
-WRAP="-Wl,--wrap=app_engine_frame,--wrap=app_engine_tick,--wrap=app_engine_recalibrate,--wrap=app_engine_tag_last_alert"
+WRAP="-Wl,--wrap=app_engine_frame,--wrap=app_engine_tick,--wrap=app_engine_recalibrate,--wrap=app_engine_tag_last_alert,--wrap=app_engine_new_trip"
 
 stale() {
     local t="$1"; shift

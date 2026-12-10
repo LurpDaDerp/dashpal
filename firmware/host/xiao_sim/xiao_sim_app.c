@@ -218,6 +218,7 @@ void __real_app_engine_frame(const dp_frame_t *f, double t_s, const app_engine_c
 void __real_app_engine_tick(double t_s, const app_engine_ctx_t *ctx, app_engine_out_t *o);
 void __real_app_engine_recalibrate(double t_s);
 int __real_app_engine_tag_last_alert(double t_s);
+void __real_app_engine_new_trip(void);
 
 static void trace_out(char kind, uint32_t frame_id, double t_s, const app_engine_ctx_t *c, const app_engine_out_t *o)
 {
@@ -249,6 +250,12 @@ void __wrap_app_engine_recalibrate(double t_s)
 {
     if (xsim_trace) printf("ENG r 0 %.17g %" PRId64 "\n", t_s, xsim_now_us());
     __real_app_engine_recalibrate(t_s);
+}
+
+void __wrap_app_engine_new_trip(void)   /* not an ENG line: the replay harness parses those */
+{
+    if (xsim_trace) printf("NEWTRIP %" PRId64 "\n", xsim_now_us());
+    __real_app_engine_new_trip();
 }
 
 int __wrap_app_engine_tag_last_alert(double t_s)

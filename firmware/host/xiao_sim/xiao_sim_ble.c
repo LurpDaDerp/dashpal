@@ -24,6 +24,7 @@ static void xsim_on_do(void *user, ble_do_t what, uint16_t conn, int arg)
 {
     s_inner_do(user, what, conn, arg);
     switch (what) {   /* ble_gatt.c on_do */
+    case BLE_DO_GATE: alerts_set_cont_gate(arg != 0); break;
     case BLE_DO_PLAY_ONCE: alerts_play_once((sound_t)arg); break;
     case BLE_DO_PAIRED_CHIME: alerts_play_system(SOUND_PAIRED); break;
     case BLE_DO_IDENTIFY: alerts_play_system(SOUND_IDENTIFY); break;
