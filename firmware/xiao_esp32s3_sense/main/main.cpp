@@ -356,9 +356,9 @@ static void halt_poll(void)
 }
 
 static const char *const LED_TXT[LED_MODE_COUNT] = {
-    "slow blink, medium = starting up (waiting for the vision board)", "short flash every 1 s = no face",
-    "slow blink, medium = calibrating (look at the road ahead)", "solid dim = monitoring",
-    "dim, dark blip every 2 s = monitoring limited (camera placement)", "three flashes every 3 s = vision board overheated, paused",
+    "slow blink, medium = starting up (waiting for the vision board)", "solid dim = no face",
+    "solid dim = calibrating (look at the road ahead)", "solid dim = monitoring",
+    "solid dim = monitoring limited (camera placement)", "three flashes every 3 s = vision board overheated, paused",
     "bright fast blink = alert", "off = sleep",
     "two bright flashes every 2 s = error: the vision board is silent or reports a camera error (see the log)",
     "bright flicker = identify (Bluetooth)", "fading dim / bright = Bluetooth pairing window open",
