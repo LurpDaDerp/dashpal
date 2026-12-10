@@ -362,27 +362,23 @@ static int conn_count(void)
     return n;
 }
 
-/* No phone paired: the pairing window stays open BLE_WINDOW_BOOT_MS from since - the boot (ble_gatt_start), or the forget
- * that left no phone (forgotten) - source boot, so it also closes after BLE_WINDOW_FACE_CLOSE_MS of a tracked face.
- * s_lock held. */
+/* No phone paired: the pairing window stays open until BLE_WINDOW_BOOT_MS after since - the boot (ble_gatt_start), the
+ * forget that left no phone (forgotten), every phone forgotten (service_pending) - source boot, so it also closes after
+ * BLE_WINDOW_FACE_CLOSE_MS of a tracked face (counted anew for this window).  A deliberate window, a setup claim or a hold
+ * under way keeps the dashcam meanwhile; the no-phone window goes on after them (ble_link_no_phone_window).  s_lock held. */
 static void open_no_phone_window(uint32_t now, uint32_t since)
 {
     const uint32_t up = now - since;
-    if (up < BLE_WINDOW_BOOT_MS) ble_link_open_window(s_L, now, BLE_WINDOW_BOOT_MS - up, BLE_WSRC_BOOT);
+    if (up < BLE_WINDOW_BOOT_MS) ble_link_no_phone_window(s_L, now, BLE_WINDOW_BOOT_MS - up);
 }
 
-/* After a COMMAND 4 forget (s_lock held): the bond count, and the no-phone window when it was the last phone, unless a
- * setup is under way (opening the window would undo it; its commit or undo settles the window itself) */
+/* After a COMMAND 4 forget (s_lock held): the bond count, and the no-phone window when it was the last phone (a setup under
+ * way is not undone: the window goes on after its commit or undo) */
 static void forgotten(uint32_t now, uint16_t conn, int before, const char *when)
 {
     s_bond_count = ble_auth_count(s_A);
     ESP_LOGW(TAG, "conn %u: its phone forgotten%s (%d paired)", conn, when, s_bond_count);
     if (before <= 0 || s_bond_count != 0) return;
-    ble_link_hold_info_t hold;
-    ble_link_stats_t st;
-    ble_link_hold_info(s_L, now, &hold);
-    ble_link_stats(s_L, now, &st);
-    if (hold.live || st.claim >= 0) return;
     open_no_phone_window(now, now);
     ESP_LOGW(TAG, "no phone paired: pairing open for %u s", (unsigned)(BLE_WINDOW_BOOT_MS / 1000));
 }
@@ -887,7 +883,8 @@ static void service_pending(void)
         ble_link_open_window(s_L, now_ms(), BLE_WINDOW_MS, s_open_src);
         unlock();
     }
-    if (p & P_UNPAIR) {   /* no phone left: the window of a device with none (open_no_phone_window), as after a boot */
+    if (p & P_UNPAIR) {   /* no phone left: the window of a device with none (open_no_phone_window), as after a boot; the
+                           * source just opened (button / console) keeps it for its 120 s, the silent window goes on after */
         lock();
         if (s_bond_count == 0) open_no_phone_window(now_ms(), now_ms());
         unlock();
@@ -1236,6 +1233,24 @@ void ble_gatt_context(double *speed_kmh, double *local_min, double *phone_live)
     ble_link_context(s_L, now, speed_kmh, local_min);
     *phone_live = ble_link_phone_live(s_L, now) ? 1.0 : 0.0;
     unlock();
+}
+
+int ble_gatt_drive_state(void)
+{
+    if (!s_L || s_state != ST_RUNNING) return BLE_DRIVE_NONE;
+    lock();
+    const int d = ble_link_drive_state(s_L, now_ms());
+    unlock();
+    return d;
+}
+
+int ble_gatt_buzzer_off(void)
+{
+    if (!s_L || s_state != ST_RUNNING) return 0;
+    lock();
+    const int off = ble_link_buzzer_off(s_L, now_ms());
+    unlock();
+    return off;
 }
 
 int ble_gatt_moving(void)

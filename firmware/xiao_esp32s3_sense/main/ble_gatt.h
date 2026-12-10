@@ -69,6 +69,12 @@ void ble_gatt_set_muted(bool muted);
 void ble_gatt_context(double *speed_kmh, double *local_min, double *phone_live);
 /* 1 while a connected phone reports the car moving (5 km/h or more; ble_link_moving): the button may not turn it off */
 int ble_gatt_moving(void);
+/* The phones' drive state for the tracking gate (ble_link_drive_state: BLE_DRIVE_ACTIVE / IDLE / NONE); NONE while
+ * Bluetooth does not run */
+int ble_gatt_drive_state(void);
+/* 1 while a present phone has "also beep on DashPal" off (ble_link_buzzer_off): the buzzer plays no engine alert; 0 while
+ * Bluetooth does not run */
+int ble_gatt_buzzer_off(void);
 /* true while Bluetooth runs (the button's pairing gestures need it) */
 bool ble_gatt_running(void);
 /* epoch ms of an uptime, once a phone has sent the time: 1, else 0 */
@@ -99,8 +105,10 @@ int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len);
 /* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
 void ble_gatt_open_window(void);     /* the button's double press: 120 s, source button (a setup in progress is undone) */
 void ble_gatt_console_pair(void);    /* "ble pair": 120 s, source console */
-void ble_gatt_unpair_all(void);      /* "ble unpair": every phone forgotten and disconnected, then the window (120 s, console) */
-void ble_gatt_wipe_and_open(void);   /* the button's 10-s hold: every phone forgotten and disconnected, then the window (button) */
+/* "ble unpair" / the button's 10-s hold: every phone forgotten and disconnected, then the window: 120 s with its source
+ * (console / button), then silent (source boot) until 10 minutes after; a single press ends it */
+void ble_gatt_unpair_all(void);
+void ble_gatt_wipe_and_open(void);
 void ble_gatt_end_window(void);      /* the button's single press: the window's time ends now (ble_link_end_window) */
 /* true while the pairing window is open (as BLE_DO_WINDOW last reported it; a setup hold keeps it open) */
 bool ble_gatt_window_open(void);

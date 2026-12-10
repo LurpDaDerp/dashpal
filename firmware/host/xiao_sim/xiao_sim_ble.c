@@ -94,6 +94,8 @@ void ble_gatt_stop(void) {}
 bool ble_gatt_prepared(void) { return true; }
 bool ble_gatt_running(void) { return true; }
 int ble_gatt_moving(void) { return ble_link_moving(L, now_ms); }
+int ble_gatt_drive_state(void) { return ble_link_drive_state(L, now_ms); }
+int ble_gatt_buzzer_off(void) { return ble_link_buzzer_off(L, now_ms); }
 const char *ble_gatt_state(void) { return "running"; }
 const char *ble_gatt_reason(void) { return ""; }
 
@@ -164,7 +166,12 @@ void ble_gatt_view_offer(const uint8_t *jpeg, size_t len, uint8_t orient_k) { (v
 int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len) { (void)token; (void)jpeg; (void)len; return 0; }
 void ble_gatt_open_window(void) { ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON); }
 void ble_gatt_console_pair(void) { ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_CONSOLE); }
-void ble_gatt_unpair_all(void) { ble_auth_forget_all(A, now_ms); }
+void ble_gatt_unpair_all(void)   /* as ble_gatt.c service_pending: forget, the window (console), then the no-phone window */
+{
+    ble_auth_forget_all(A, now_ms);
+    ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_CONSOLE);
+    ble_link_no_phone_window(L, now_ms, BLE_WINDOW_BOOT_MS);
+}
 void ble_gatt_end_window(void) { ble_link_end_window(L, now_ms); }
 bool ble_gatt_window_open(void) { return ble_link_window_open(L, now_ms) != 0; }
 int ble_gatt_pairing(int *src, uint32_t *gen, int *hold)
@@ -179,6 +186,7 @@ void ble_gatt_wipe_and_open(void)
 {
     ble_auth_forget_all(A, now_ms);
     ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON);
+    ble_link_no_phone_window(L, now_ms, BLE_WINDOW_BOOT_MS);
 }
 void ble_gatt_status_json(char *buf, size_t cap) { snprintf(buf, cap, "{}"); }
 void ble_gatt_stats_json(char *buf, size_t cap) { snprintf(buf, cap, "\"state\":\"running\""); }

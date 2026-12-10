@@ -545,6 +545,29 @@ class StuckStates(Base):
         st, fk = h.stat()
         self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (0, 1, "00f0"))
 
+    def test_c6_forget_during_another_phones_setup_reopens_after_it(self):
+        """The last phone forgets itself while a second phone's setup hold runs: the hold is not undone, and when it is
+        (here its phone walks away for 60 s) the no-phone window goes on until 10 minutes after the forget (it was left
+        shut before: no phone paired and no window)."""
+        a, b = phone(35), phone(36, False)
+        h = self.host(phones=[a])
+        h.send("T 700000")
+        h.up(1, a)
+        h.send("PAIR", "R")                                          # the owner opens the window for a second phone
+        h.setup(2, b, commit=False)                                  # its setup hold
+        h.rx(1, FORGET)
+        h.send("T +2000")
+        st, _ = h.stat()
+        self.assertEqual((st["phones"], st["hold"]["live"]), (0, 1))
+        h.send("D 2 208", "T +61000")                                # the second phone walks away: undone at 60 s
+        st, fk = h.stat()
+        self.assertEqual((st["phones"], st["hold"]["live"], st["window_open"], fk["uuid"]), (0, 0, 1, "00f0"))
+        h.send("T +200000")                                          # past the undo's reopen: still the no-phone window
+        st, _ = h.stat()
+        self.assertEqual(st["window_open"], 1)
+        h.send("T +340000")                                          # 10 minutes after the forget: shut
+        self.assertEqual(h.stat()[0]["window_open"], 0)
+
     def test_c6_a_phone_left_keeps_the_window_shut(self):
         a, b = phone(32), phone(33)
         h = self.host(phones=[a, b])
@@ -560,7 +583,14 @@ class StuckStates(Base):
         h.send("T 700000", "UNPAIR", "T +200")
         st, fk = h.stat()
         self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (0, 1, "00f0"))
-        self.assertGreaterEqual(st["window_left_s"], 598)            # 600 s, not the 120 s of "ble pair"
+        self.assertGreaterEqual(st["window_left_s"], 118)            # "ble unpair"'s own 120 s (console) first ...
+        h.send("T +120000")
+        st, fk = h.stat()
+        self.assertEqual((st["phones"], st["window_open"], fk["uuid"]), (0, 1, "00f0"))
+        self.assertGreaterEqual(st["window_left_s"], 478)            # ... then silent until 600 s after the unpair
+        h.send("T +480000")
+        st, _ = h.stat()
+        self.assertEqual(st["window_open"], 0)
 
     # 7: NVS fails at the commit
     def test_c7_store_failure_holds_at_most_10_minutes(self):

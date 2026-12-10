@@ -359,7 +359,7 @@ class Pairing(Base):
         self.assertEqual(s.send("PHONES"), [f"PHONES 1 {b.id_p.hex()}"])
         s.send("D 1")
         s.up(2, b)
-        self.assertEqual(s.send("WIPE"), ["TERM 2 forget", "PHONES 0"])
+        self.assertEqual(s.send("WIPE"), ["TERM 2 forget", "WINDOW 1", "PHONES 0", "ADV 00f0"])   # no phone: the window
         s.send("D 2", "C 2")
         self.assertEqual(s.session(2, b)[0], "R_UNKNOWN_PHONE")
         self.assertEqual(s.send("AR 2"), ["AR 2 e00202"])

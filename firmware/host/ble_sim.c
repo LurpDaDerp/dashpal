@@ -191,7 +191,9 @@ static void deferred(void)
     if (forget_conn >= 0) {
         const uint16_t c = (uint16_t)forget_conn;
         forget_conn = -1;
+        const int before = ble_auth_count(A);
         ble_auth_forget(A, now_ms, c);
+        if (before > 0 && ble_auth_count(A) == 0) ble_link_no_phone_window(L, now_ms, BLE_WINDOW_BOOT_MS);   /* the last one */
     }
     if (ble_auth_wants_pair(A, now_ms)) {
         uint8_t b[32], B[32];
@@ -379,12 +381,14 @@ static int handle(char *line)
         pair_fail = (int)a;
     } else if (!strcmp(cmd, "WIPE")) {   /* 10 presses' first half / "ble unpair": every phone forgotten, every link ended */
         ble_auth_forget_all(A, now_ms);
+        ble_link_no_phone_window(L, now_ms, BLE_WINDOW_BOOT_MS);   /* no phone left: silent window until 10 min from now */
         printf("PHONES 0\n");
     } else if (!strcmp(cmd, "PRESS5")) {   /* the button 5 times: the window for 120 s (a setup in progress undone) */
         ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON);
     } else if (!strcmp(cmd, "PRESS10")) {   /* 10 times within 6 s: every phone forgotten, then the window */
         ble_auth_forget_all(A, now_ms);
-        ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON);
+        ble_link_open_window(L, now_ms, BLE_WINDOW_MS, BLE_WSRC_BUTTON);   /* 120 s with the button's source ... */
+        ble_link_no_phone_window(L, now_ms, BLE_WINDOW_BOOT_MS);            /* ... then silent until 10 min from now */
     } else if (!strcmp(cmd, "FACE")) {
         if (sscanf(line, "FACE %ld", &a) != 1 || a < 0 || a > 3600000) { printf("ERR face\n"); return 0; }
         ble_link_note_face(L, now_ms, (uint32_t)a);
