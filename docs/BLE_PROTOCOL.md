@@ -52,8 +52,8 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   per window, and every pairing plays the paired chime.
 - **The camera picture leaves the dashcam in one case: the aiming picture.** To the phone holding
   the setup hold (a setup stream), or to a paired phone while no setup hold lasts (a re-aim stream:
-  the driver aims the camera again from the app), and never while a connected phone reports the car
-  moving or a drive, the dashcam sends a small grey picture (a 128 x 128 JPEG, up to 30 a second)
+  the driver aims the camera again from the app), and never while a connected phone reports a drive
+  (a phone's speed alone does not stop it), the dashcam sends a small grey picture (a 128 x 128 JPEG, up to 30 a second)
   sealed in a direction of its own, with an aim score, so the driver can aim it and see that it is
   theirs (section 3.5). It is never stored, a phone mid-setup in a window "Add another phone" opened
   never gets it, it is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it
@@ -627,8 +627,9 @@ is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors
 
 The aiming picture (`main/ble_view.c` through `ble_link.c`) is the one way the camera picture leaves the
 dashcam (in 4.0 it comes from the vision board over the board link and the XIAO relays it). COMMAND 10 `arg` 1 (whole
-pictures only) or `arg` 3 (compact pictures too, section 3.4) opens it, only while no connected phone reports the car
-moving or a drive, as one of two kinds fixed at its start:
+pictures only) or `arg` 3 (compact pictures too, section 3.4) opens it, only while no connected phone reports a drive
+(a phone's speed is no gate: a STATE with `speed_valid` at any speed and no `drive_active` neither refuses nor stops
+it), as one of two kinds fixed at its start:
 
 - a **setup stream**, from the connection holding the setup hold;
 - a **re-aim stream**, from a paired phone (an authenticated connection that is not ending and is not a
@@ -650,7 +651,7 @@ a running stream, in this order:
 | 10 | mtu | the connection's ATT MTU is below 100 |
 | 8 | no_state | the connection's own last STATE is 3 s old or older (the phone sends one every 900 ms during setup: the keepalive) |
 | 3 | drive | any authenticated connection's STATE younger than 3 s has `drive_active` |
-| 2 | moving | any such STATE has `speed_valid` with `speed_cms` 139 (5 km/h) or more |
+| 2 | moving | reserved: never sent (an older dashcam refused or stopped the picture for a STATE with `speed_valid` at 5 km/h or more; the number is never reused) |
 | 4 | budget | 10 minutes of aiming were used since boot, the button's last double press or 10-s hold, or the last `ble pair` (a setup undone never gives time back) |
 | 5 | busy | another connection streams (4.0 has no USB viewer) |
 | 6 | camera | the camera is not delivering frames (in 4.0: no HELLO from the vision board yet, a stall, a camera error, a link version mismatch, or an overheat pause) |
