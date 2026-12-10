@@ -354,6 +354,11 @@ Before and after, all classes (closure-alert clips / MICROSLEEP-or-SLEEP clips; 
 | Awake classes, closure alerts per clip-hour | 93.0 | 92.2 |
 | PERCLOS advisories: Look_Down, Text, Sleep, awake (Talk, Yawning, Drive_Safe) | 7, 21, 23, 12 | 0, 7, 23, 13 |
 
+The same clips at a known speed of 0 (the centre never learned, so only the head-drop cue can tell a look-down),
+before / after: Sleep 111 / 111 -> 110 / 108 (recall 66.9 -> 66.3 %), Look_Down 116 / 116 -> 36 / 5, Text_Left
+65 / 65 -> 42 / 33, Text_Right 81 / 81 -> 35 / 21, Operate_Radio 36 / 36 -> 11 / 8, Operate_GPS 12 / 12 -> 9 / 7; awake
+94.6 -> 92.2 per clip-hour.
+
 The 33 Look_Down clips that still alert are mostly the 6 s eyes-closed UNRESPONSIVE, kept on purpose. Closure alerts on
 awake drivers are about the same: most of them come from yawns, talk and Look_Up, where the head does not drop.
 
