@@ -65,7 +65,7 @@ result text only, document not read). The reference list follows the table.
 | 32 | Closure alerts armed after | 30 s of EAR samples (151 samples on the 0.2 s grid = 150 intervals) | J:181 / C:147; `dms/drowsy.py:130,134`, `dms_drowsy.c:72` | design choice (architect, after track T4 measured 26.1 false microsleep/sleep per hour). Inside the [EN] 1 allowance of 1 minute before measuring | design choice (within EN) | time (grid; was F2a: 37.5 s at 8-16 fps) |
 | 33 | Open level re-learned after | 10 s without a face, or a forced recalibration | J:182-183 / C:148-149 | design choice (same as the calibrator's gap check) | design choice | time |
 | 34 | Gap without eye data ends a closure / bridged | 0.5 s / 1.0 s | J:160-161 / C:129-130 | design choice (gaze-deploy; bridge for low frame rates) | design choice | time |
-| 35 | Look-down suspension of MICROSLEEP/SLEEP | last readable gaze below the down boundary at most 2 s before, or a closure inside an unreadable-eye downward run (#53); head down > 30 deg at onset | J:173-180 / C:139-146 | Stoller and Meyer 1994 (lids drop in downgaze) is cited by the architecture note; not fetched in this run. Snippet only, source unidentified: "The palpebral aperture generally becomes smaller associated with a downward shift in gaze angle" | design choice (physiology not verified here) | time |
+| 35 | Look-down suspension of MICROSLEEP/SLEEP | head drop >= 12 deg below the median raw head pitch of 0.5-2.5 s before, with the lids or at most 0.4 s after (`drowsy.head_drop_*`, no calibration); last gaze read with open eyes (relative closure < 0.3, `drowsy.look_down_open_z`) below the down boundary at most 2 s before; a closure inside an unreadable-eye downward run (#53); head down > 30 deg at onset. See "Look-down or closure" | J:173-180 / C:139-146; `dms/drowsy.py` `HeadDrop`, `dms_drowsy.c` `hd_step` | Stoller and Meyer 1994 (lids drop in downgaze) is cited by the architecture note; not fetched in this run. Snippet only, source unidentified: "The palpebral aperture generally becomes smaller associated with a downward shift in gaze angle" | design choice (physiology not verified here) | time |
 | 36 | Non-frontal suspension | head yaw > 45 deg | J:177 / C:143 | design choice, measured on 100-Driver tune streams | design choice | - |
 | 37 | Blink = closure episode shorter than | 1.5 s (blink rate, log only) | `dms/drowsy.py` `_end_episode` | [ISO] 3.8: "Normal blinks: <= 300 ms ... Long closed durations: 300 ms - 500 ms Eye-lid closures: >= 500 ms (indicating microsleeps)" | looser (counts closures of up to 1.5 s as blinks); not used for alerts | time |
 | 38 | PERCLOS advisory (FATIGUE_DROWSY, chime) | relative closure >= 0.45 for >= 15 % of 60 s | J:186-188, J:170 / C:152-154, C:136 | Definition: [FR99] "PERCLOS is defined as the percent of time eyelids are closed 80% or more". No published alarm level was found (the config cites Llaneras and Meyer, VTTI, and Dziuda et al. 2021: not read). [DG98] defines P80 over a minute ("the proportion of time in a minute that the eyes are at least 80 percent closed") and gives no alarm level. Drowsiness level: [EN] 1.3.2 "KSS level >7 at the latest ... functional from 50 km/h"; [DDAW] 3.3.1 warns at KSS 8 (may at 7), active above 70 km/h | design choice (the measure is not P80; 15 % is unsourced here). Speed rule stricter (20 km/h vs EN 50 / DDAW 70) | time (F7 with drops) |
@@ -199,10 +199,11 @@ Rules that act on a downward pitch, in the units the engine compares:
 | Gaze down boundary | 8.0 deg below the learned centre = 30 true deg (`decision.true_deg[3]`) x down gain 0.2667 (`decision.gain[3]`, chosen on the G5 device-path replay of V9_R192: the most Look_Down clips within the LBW and Drive_Safe false-warning budget); floor 3 x 1.62 deg on-road noise = 4.86 deg | gaze-model output degrees, with the measured gain applied | `dms/decision.py` `gaze_bounds()`, config lines 102-117; C `dms_decision.c` |
 | Head down boundary | 30 deg below the resting head direction (`decision.head_deg[3]`) | head-pose degrees (WE2 head rotation); no gain measured | config line 119 |
 | Hysteresis | back on road inside 90 % of the boundary (gaze 18.68 left / 14.4 right / 11.12 up / 7.2 down model deg; 27 deg head) | | `decision.hyst_frac` |
-| Look-down closure | eyes close (relative closure >= 0.45) while the last readable gaze, at most 2 s old (`drowsy.look_down_max_age_s`), was below the gaze down boundary (-8.0 model deg; `drowsy.look_down_deg` null = the down boundary): the closure counts as an off-road glance, zone "down" | model degrees | `dms/engine.py:322-339` |
+| Look-down closure | eyes close (relative closure >= 0.45) while the last gaze read with open eyes (relative closure < 0.3, `drowsy.look_down_open_z`), at most 2 s old (`drowsy.look_down_max_age_s`), was below the gaze down boundary (-8.0 model deg; `drowsy.look_down_deg` null = the down boundary): the closure counts as an off-road glance, zone "down" | model degrees | `dms/engine.py` step 2-3 |
+| Head drop | the raw head pitch (camera frame, from the head rotation) falls 12 deg or more below the median of its 0.1 s samples from 2.5 s to 0.5 s before, while the eyes are open or in the first 0.4 s of a closure; the closure is a look-down closure. Section "Look-down or closure" | head-pose degrees, no calibration | `drowsy.head_drop_*`, `dms/drowsy.py` `HeadDrop` |
 | Unreadable-eye downward fallback | a face frame with no readable eye and no closure episode open, while the last readable gaze, at most 2 s old, was below the gaze down boundary (-8.0 model deg), starts a run that counts as off-road, zone "down", until a readable gaze returns or the face is lost; a closure that begins inside the run is a look-down closure | model degrees | `drowsy.look_down_unreadable`, `dms/engine.py` step 2-3 |
 | Closure after an off-road gaze | a closure that begins within 2 s of a readable off-road gaze keeps that gaze's deviation until the eyes reopen | | `decision.closure_holds_offroad`, `dms/engine.py:331-342` |
-| Suspension of MICROSLEEP and SLEEP | the look-down closure above, or head pitched down more than 30 head deg at the episode's onset (`drowsy.head_down_onset_only`) | | `dms/engine.py:324`, `dms/drowsy.py` |
+| Suspension of MICROSLEEP and SLEEP | the look-down closure or head drop above, or head pitched down more than 30 head deg at the episode's onset (`drowsy.head_down_onset_only`; `drowsy.head_down_deg` null = the head down boundary) | | `dms/engine.py`, `dms/drowsy.py` |
 | Eyes-closed UNRESPONSIVE (6 s) | never suspended | | `drowsy.unresponsive_suspended` false |
 
 When the gaze is invalid during a downward glance (host, synthetic, 12 fps; before = HEAD 84738e2 Python engine, after =
@@ -254,6 +255,130 @@ samplers; "rate fixes only" turns off the fallback (both runs include the half-w
 
 Note: the LBW counts in this table were measured with no-data rows on two of every three ticks of the 15 Hz index; the
 boards send data on every frame, so they are understated. The boards' figures follow.
+
+### Look-down or closure
+
+Problem: a driver looking down (phone, console, lap) has lowered lids, and with the camera above eye level the EAR falls
+to the closure level. The only cues were calibrated (gaze below the down boundary, head 30 deg below the resting pose), so
+before calibration, at a known speed of 0, and whenever the gaze model read the eyes as on-road, a look down of 1.5 s
+became a MICROSLEEP. The rule now has a cue that needs no calibration, and the calibrated gaze cue ignores gaze read
+through closing lids.
+
+The rule (`dms/drowsy.py` `HeadDrop` and `DrowsyMonitor.step`, `dms_drowsy.c` `hd_step` / `dr_step`, the same in both;
+`tests/test_engine4_headdrop.py`):
+
+| Part | Value | Key | Source |
+|---|---|---|---|
+| Head pitch | asin(R[1][2]) of the head rotation, degrees, + = up, against the camera axis; every face frame | `dms/frame.py` `head_pitch_cam` | the FRAME's head rotation (the device sends no calibrated head pitch) |
+| History | samples on a 0.1 s grid, kept 2.5 s (29-sample ring) | `head_drop_sample_s` 0.1, `head_drop_hist_s` 2.5 | design choice |
+| Reference | median of the samples from 2.5 s to 0.5 s before, at least 5 | `head_drop_lag_s` 0.5, `head_drop_min_samples` 5 | design choice (the lag keeps the drop itself out of the reference) |
+| Run starts | head pitch 12 deg or more below the reference, while no closure is open or the open one is at most 0.4 s old | `head_drop_deg` 12.0, `head_drop_young_s` 0.4 | measured (below) |
+| Run ends | head back within 6 deg of the reference; 10 s after it started; 2.5 s without a head pitch; recalibration, quarter-turn or re-learning of the open level | `head_drop_exit_deg` 6.0, `head_drop_max_s` 10.0 | design choice; 3 / 9 deg and 5 s measured (below) |
+| Effect | a closure that begins inside a run, or whose run starts in its first 0.4 s, is a look-down closure: MICROSLEEP and SLEEP suspended for its whole length, its frames out of PERCLOS (except the first 0.4 s when the run came after the lids), zone "down" for distraction; the 6 s eyes-closed UNRESPONSIVE is not suspended | | contract (suspension); design choice (6 s cap) |
+| Nod guard | a closure that ends after its first 0.4 s without being a look-down closure clears the history, so a nod during it is never the reference of the next closure; a head that drops later than 0.4 s into a closure changes nothing | | design choice |
+| Open-eye gaze | the calibrated gaze cue keeps the last readable gaze only from frames whose relative closure is under 0.3 against the open level so far | `look_down_open_z` 0.3 | measured (below) |
+| Head down boundary (calibrated) | 30 deg below the resting pose at onset, onset only | `head_down_deg` null (= `decision.head_deg[3]`), `head_down_onset_only` true | design choice; lower values measured (below) |
+
+Method. Host device-path replay of the boards' configuration (F4 front end with E1 gaze, FMEAN lids, closure 0.45 /
+0.36, product configuration otherwise), Python engine, `tools/engine_lookdown_eval.py`, results in
+`build_engine/replay/lookdown/`. The 100-Driver test clips (7.5 Hz) are held to the boards' 13.6 fps (73.5 ms tick) and
+each is played after 110 s of the same driver's held-out Drive_Safe clips looped, so the open level is armed and the
+centre calibrated. "Closure alert" = MICROSLEEP, SLEEP or eyes-closed UNRESPONSIVE. The official armed Sleep test and
+the normal-driving check are the scorers of "The boards at their real feed". Before = the same build with
+`head_drop_deg` null and `look_down_open_z` null (the engine as it was).
+
+Why these cues. Per closure episode on the armed 13.6 fps streams (alerted episodes: Sleep 113, Look_Down 63,
+Text 138): the head drop at onset (0.4 s window) has median 1.7 deg in Sleep and 26.9 deg in Look_Down. At 12 deg it
+marks 2 of 113 Sleep episodes, 57 of 63 Look_Down and 75 of 138 Text. Cues measured and left out:
+
+| Cue | Sleep episodes marked | Look_Down marked | Reason left out |
+|---|---|---|---|
+| Gaze drop against its own last 2 s (15 / 20 model deg) | 10 / 0 of 113 | - / 33 of 63 | the gaze reads about 8 model deg low through closing lids (Sleep median 8.3, 90th percentile 14.8), so a relative gaze cue marks real closures |
+| EAR fall speed (lids at closure within 0.3 s) | 81 of 113 | 50 of 63 | no separation |
+| Per-eye agreement (both eyes at closure) | Sleep asymmetry median 0.84, awake about 0.85 | | no separation; requiring both eyes lost Sleep episodes |
+| Mouth open (MAR) | | | separates yawns, but real sleep drops the jaw |
+| Minimum 1.0 s at closure before an episode counts | 110 of 113 kept | | removes only 10 of 70 awake episodes; not applied |
+
+Choice of values (official armed Sleep test recall %, day / night; awake closure alerts per clip-hour; 100-Driver
+clips with a closure alert / with MICROSLEEP or SLEEP):
+
+| Setting | Sleep recall | Awake /h | Look_Down (165) | Text_Left (144) | Text_Right (175) |
+|---|---|---|---|---|---|
+| Before | 61.4 (80.7 / 39.7) | 91.2 | 63 / 45 | 52 / 51 | 64 / 61 |
+| Head drop 8 deg only | 61.4 | 89.6 | 32 / 1 | 29 / 17 | 30 / 13 |
+| Head drop 10 deg only | 61.4 | 91.2 | 32 / 2 | 33 / 23 | 30 / 14 |
+| Head drop 12 deg only | 61.4 | 91.2 | 32 / 1 | 35 / 26 | 32 / 17 |
+| Head drop 15 deg only | 61.4 | 91.2 | 32 / 2 | 37 / 29 | 36 / 21 |
+| Head drop 12, young window 0.2 / 0.6 s | 61.4 | | 33 / 3; - | 36 / 27; 34 / 23 | 38 / 24; 31 / 15 |
+| Calibrated head boundary 20 / 15 deg alone | 61.4 | | 41 / 14; 36 / 8 | 46 / 43; 42 / 35 | 55 / 48; 49 / 39 |
+| Head boundary not onset-only | 61.4 | | 51 / 32 | | |
+| Gaze cue at 6 model deg | 59.6 (78.4 / 38.5) | 85.0 | | | |
+| Gaze cue off | 66.9 (85.2 / 46.2) | | 89 / 73 | 65 / 65 | 80 / 80 |
+| Open-eye gaze 0.3 alone | 63.9 (84.1 / 41.0) | | | | |
+| Open-eye gaze 0.2 alone | 64.5 (84.1 / 42.3) | | | | |
+| **Head drop 12 + open-eye gaze 0.3 (product)** | **63.9 (84.1 / 41.0)** | **92.7** | **33 / 2** | **38 / 29** | **33 / 19** |
+| Head drop 12 + open-eye gaze 0.2 | 64.5 (84.1 / 42.3) | 91.4 | 34 / 3 | 42 / 33 | 32 / 18 |
+| Head drop 12 + gaze cue off | 66.3 (85.2 / 44.9) | 92.2 | 35 / 4 | 42 / 33 | 35 / 21 |
+| Head drop 12 + calibrated head 15 deg | | | | 34 / 25 | 31 / 16 |
+| Product with exit 3 deg | 63.3 (83.0 / 41.0) | 92.7 | 33 / 2 | 34 / 25 | 31 / 17 |
+| Product with exit 9 deg | 63.9 (84.1 / 41.0) | 92.7 | 33 / 3 | 42 / 33 | 38 / 24 |
+| Product with run cap 5 s | 63.9 (84.1 / 41.0) | 92.7 | 35 / 4 | 39 / 30 | 36 / 22 |
+
+12 deg is the smallest drop that loses no Sleep clip on the class replay (10 deg loses 1, 8 deg 2). The 0.4 s young
+window is the brief's value; 0.2 and 0.6 s were measured and change a few Text clips either way. The open-eye level
+0.3 sits under the episode-off level 0.36; 0.2, or the gaze cue off, gain 0.6 or 2.4 points of Sleep recall but give
+back 1-2 Look_Down and 4-9 Text clips. The calibrated look-down angle, the 30 deg head boundary and its onset-only rule
+stay: lowering the angle costs Sleep recall, a 15 deg head boundary on top of the head drop spares only 2 more Text clips
+(20 deg none), and dropping onset-only alone keeps 32 Look_Down clips with MICROSLEEP or SLEEP (a nod during a real
+closure must not suspend it). The 6 deg exit sits between 3 deg (fewer Text alerts, but one Sleep clip lost: the run
+outlives the glance and suspends a closure that follows) and 9 deg (the run ends while the head is still down: 4-5 more
+Text clips each side). The 10 s cap against 5 s keeps 1-3 more clips per look-down class quiet; Sleep is the same. The
+open-level quantile (0.7) is an operating point: 0.6 cuts awake alerts to 83.5 per
+clip-hour and Sleep recall to 60.8 %; 0.8 gives 63.9 % and 102.0 per clip-hour. It stays.
+
+Before and after, all classes (closure-alert clips / MICROSLEEP-or-SLEEP clips; PERCLOS = FATIGUE_DROWSY advisories):
+
+| Set | Before | After |
+|---|---|---|
+| Official armed Sleep test, 166 clips: recall (day / night) | 61.4 % (80.7 / 39.7) | 63.9 % (84.1 / 41.0) |
+| Official: closure alerts on awake drivers (693 clips, 1.294 h) | 91.2 per clip-hour | 92.7 per clip-hour |
+| Normal driving: LBW 4.39 h, Drive_Safe held-out 0.230 h and prefix 0.258 h | 0 | 0 |
+| Sleep (166) | 103 / 102; recall 62.0 % | 105 / 103; recall 63.3 % |
+| Look_Down (165) | 63 / 45 | 33 / 2 |
+| Text_Left (144) | 52 / 51 | 38 / 29 |
+| Text_Right (175) | 64 / 61 | 33 / 19 |
+| Operate_Radio | 18 / 17 | 9 / 6 |
+| Operate_GPS | 8 / 8 | 9 / 7 |
+| Make_Up | 6 / 5 | 3 / 2 |
+| Look_Up, Yawning, Talk_Left, Talk_Right | 8 / 8, 28 / 28, 11 / 11, 12 / 12 | same |
+| Awake classes, closure alerts per clip-hour | 93.0 | 92.2 |
+| PERCLOS advisories: Look_Down, Text, Sleep, awake (Talk, Yawning, Drive_Safe) | 7, 21, 23, 12 | 0, 7, 23, 13 |
+
+The 33 Look_Down clips that still alert are mostly the 6 s eyes-closed UNRESPONSIVE, kept on purpose. Closure alerts on
+awake drivers are about the same: most of them come from yawns, talk and Look_Up, where the head does not drop.
+
+Synthetic stress (the camera above eye level, SYNTHETIC): in the 793 armed clips of the look-down classes (Look_Down,
+Text_Left, Text_Right, Operate_Radio, Operate_GPS) the EAR is lowered so the relative closure is at least 0.55 on every
+face frame, with head and gaze untouched. Profiles: step (from the clip's first frame), ramp (over the first 0.5 s), late
+(from 1.0 s in, the head already down), dark (step, with the gaze unreadable on the lowered frames). Clips with MICROSLEEP
+or SLEEP of 793; Sleep clips (unchanged) with MICROSLEEP or SLEEP (any closure alert) of 166:
+
+| Condition | Step before / after | Ramp | Late | Dark | Sleep before / after |
+|---|---|---|---|---|---|
+| 13.6 fps, calibrated | 676 / 256 | 481 / 210 | 435 / 193 | 676 / 256 | 102 (103) / 103 (105) |
+| 8 fps, calibrated | 668 / 268 | 489 / 218 | 428 / 196 | 668 / 268 | 103 (104) / 105 (107) |
+| 13.6 fps, known speed 0 (never calibrated) | 746 / 260 | 737 / 233 | 726 / 230 | 746 / 260 | 111 (111) / 108 (110) |
+| 13.6 fps, speed unknown, never calibrated | 670 / 252 | 477 / 206 | 430 / 189 | 670 / 252 | 102 (103) / 103 (105) |
+
+UNRESPONSIVE (6 s) is the same before and after (423 step clips at 13.6 fps). PERCLOS advisories on the step profile
+fall from 177 to 64 clips; clips with a distraction warning rise from 351 to 521, because a look-down closure is a "down"
+glance. The clips still alerting are look-downs made with the eyes and less than 12 deg of head drop. At speed 0 the head drop costs 3 Sleep clips (111 to 108, 1.8
+points): with no calibrated cues there, the head-drop cue alone decides, and a few drivers drop the head with the lids.
+
+Not verified: no real person was measured; the datasets' cameras sit below or at eye level, so a camera above eye level
+is covered only by the synthetic stress; 13.6 fps is 7.5 Hz content held; the armed streams are spliced; a nod within
+0.4 s of the lids suspends that closure; a real closure that begins while a run is on (the head held down, up to 10 s
+after the drop) is suspended for its whole length and caught only by the 6 s UNRESPONSIVE.
 
 ### The boards at their real feed (F4 + E1, flashed 2026-12-06)
 
