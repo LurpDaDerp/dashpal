@@ -212,18 +212,24 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
 
 ### Pairing window
 
-- No phones paired: open for the first 10 minutes after each boot (source boot). That window closes
-  sooner once the engine has tracked a face for 5 minutes in total while no setup claim or hold is
-  live (a driver is using the DashPal).
+- No phones paired (the no-phone window): open until 10 minutes after each boot, after the forget that left no
+  phone (COMMAND 4 from the last one) and after the button's 10-s hold or `ble unpair` (source boot: silent, no
+  pairing tick). A window opened on purpose meanwhile keeps its own source for its own time, a setup claim and its
+  hold run as always, and when they end the no-phone window opens again for what is left of its 10 minutes. It
+  closes sooner once the engine has tracked a face for 5 minutes in total while it is open with no setup claim
+  or hold live (a driver is using the DashPal; the count starts again at every opening), at a single press of the
+  button, at an explicit close and when a phone is paired.
 - Otherwise it opens for 120 s on: the button's double press (section 8; source button), its 10-s hold
   (after every phone is forgotten; button), the `ble pair` console command and `ble unpair` (after
   every phone is forgotten; console), COMMAND 3 from an authenticated phone ("Add another phone";
-  command).
-- Opening it (again) never shortens it, undoes a setup hold and ends any setup claim; an explicit
-  close does the same.
+  command). After the 10-s hold and `ble unpair` no phone is left, so the no-phone window follows the 120 s.
+- Opening it (again) never shortens it (the no-phone window gives way, see above), undoes a setup hold and ends
+  any setup claim; an explicit close does the same.
 - It closes when its time is up (a setup hold keeps it open meanwhile), when a setup commits, and
-  the boot window after the 5 minutes of a tracked face. A setup claim and its hold keep the source
+  the no-phone window after the 5 minutes of a tracked face. A setup claim and its hold keep the source
   of the window they were taken in; a reopen after an undo keeps the hold's.
+- Forgetting one phone of several opens no window (the button's double press, `ble pair` or COMMAND 3 from a
+  remaining phone does).
 - While open, the pairing services are advertised, and an accepted PAIR_OPEN takes the claim unless
   another connection holds it or a setup hold is live.
 
@@ -451,8 +457,10 @@ Type `0x09` is never used.
   another event) is sent as 0.
 - EVENT `value_x10` = the engine event's `value` x 10, rounded, clamped to the i16 range (NaN = 0).
 - STATUS `state`: 0 booting, 1 no_face, 2 calibrating, 3 monitoring, 4 limited, 5 paused (overheat of the
-  vision board, or an aiming stream on: in 4.0 monitoring pauses while the aiming picture is sent), 6
-  camera_error (the vision board silent for 1 s, reporting a camera error, or speaking another link version).
+  vision board; an aiming stream on: in 4.0 monitoring pauses while the aiming picture is sent; or standing by:
+  the dashcam is not tracking the driver because a connected phone reports no drive active, a pairing window
+  opened on purpose is open or a phone is being set up, or with no phone answer the scene is still; section 5,
+  "Tracking"), 6 camera_error (the vision board silent for 1 s, reporting a camera error, or speaking another link version).
 - STATUS `flags`: bit 0 muted (mute command or shadow mode), bit 1 pairing window open, bit 2 time
   synced (a TIME_PING arrived this boot), bit 3 calibrated (detection ready), bit 4 primary (this
   link is the dashcam's primary link), bit 5 buzzer active (the buzzer is sounding an alert), bit 6
@@ -568,7 +576,7 @@ Type `0x09` is never used.
   | 1 | identify | identify melody + LED pattern, ~3 s (an authenticated phone's "beep my DashPal") |
   | 2 | recalibrate | restarts the road-centre calibration |
   | 3 | open pairing window | opens the window for 120 s, source command ("Add another phone"; until one new phone commits); undoes another phone's setup hold and ends any setup claim; ignored from the setup hold's own connection |
-  | 4 | forget me | deletes this phone's pairing record (persisted), then disconnects; from the setup hold's connection it cancels the setup instead (as op 9) |
+  | 4 | forget me | deletes this phone's pairing record (persisted), then disconnects (within 1 s; from then on the link takes no more commands and no PAIR_OPEN: a new pairing needs a new connection); the last phone forgotten opens the no-phone window (section 2); from the setup hold's connection it cancels the setup instead (as op 9) |
   | 5 | pair confirm | plays the paired chime unless a pairing chime played in the last 10 s, then sends PAIRED |
   | 6 | test sound | `arg` = ALERT sound 1-5, played on the buzzer (ignored while an alert sounds) |
   | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0`; an alert routed to this phone falls back to the buzzer first (cause 3) |
@@ -820,19 +828,50 @@ requested. Inside it the alert may change sound, tier or level.
 - `buzzer_too` (the routed link's last STATE, whatever its age): the buzzer always plays as well,
   warnings, critical alerts and one-shots alike (a one-shot at once, never again at fallback); ALERT
   is still `route = 1`. It is the only case where both sound.
-- No routing target: the buzzer plays at once; ALERT `route = 0` to every synced link.
+- **"Also beep on DashPal" off**: while a phone is present (an authorized link, not being ended, with a STATE
+  younger than 10 s: the primary if it is one, else the one whose STATE arrived last) and that STATE lacks
+  `buzzer_too`, the buzzer plays no engine alert at all: the continuous sound stays gated whatever the routing
+  does (unrouted, fallen back, a phone that cannot play), and no engine one-shot is played (the engine's ready
+  chime included). ALERT, ALERT_FALLBACK and ALERT_STOP go out exactly as described here, so the phone shows
+  every alert; STATUS bit 5 stays clear. When no phone is present (none connected, or its STATE 10 s old) the
+  rules above apply and the buzzer is the fallback. Never affected: the boot, pairing, paired, connected,
+  identify, test (COMMAND 6), camera-view, power-off and refused sounds.
+- No routing target: ALERT `route = 0` to every synced link; the buzzer plays at once (unless "also beep on
+  DashPal" is off, above).
 - Other synced links always get the same ALERT with `route = 0`.
 - **One-shots** (advisories): with a routing target, outside a fallen-back episode, the sound is
   held back from the buzzer and sent as ALERT `mode = 0`, `route = 1`. ALERT_ACK(0), a missed
   deadline, the routing target changing or a disconnect before the confirm: the buzzer plays it at
   that moment and ALERT_FALLBACK is sent. After a confirm the dashcam still honours ALERT_ACK(0) for
   3 s (the phone could not finish it). Without a routing target, the buzzer plays it at once.
-- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, the aiming stream in 4.0)
+- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, the aiming stream in 4.0, standing by)
   and deep sleep go through the same path and send ALERT_STOP(0).
 - Mute (the `mute` command or shadow mode): ALERT_STOP(2), and no ALERT while muted. Unmute while a
   sound is active starts a new alert (a new episode, normal routing).
 - On a (re)connect while an alert is active: after HELLO and STATUS the link gets ALERT `route = 0`
   (visual only, never re-routed).
+
+### Tracking (`track_gate.c`, `main.cpp`)
+
+The dashcam watches the driver only while its tracking gate is on; standing by, the engine gets no frames (its
+clock ticks, paused), nothing sounds, no EVENT or ALERT goes to the phone, nothing is calibrated, STATUS `state` is
+5 and the LED stays dim solid. The rules, in order:
+
+1. A pairing window opened on purpose (button, console, COMMAND 3) is open, or a phone is in its setup hold: stand by.
+2. A connected, authorized phone has sent a STATE: `drive_active` in a STATE younger than 10 s tracks; a STATE
+   without `drive_active` (any age) stands by. A phone whose last STATE had `drive_active` but is 10 s old, a
+   disconnect, or no phone at all: no phone answer, rule 3.
+3. No phone answer: the vision board's scene-motion level (HELLO capability bit 5, FRAME flag bits 13-15). The scene
+   moves while at least half of the last 3 s of frames (at least 12 of them) have level 1 or more; tracking lasts
+   30 s after the last such window. A vision board without the capability: always track.
+
+When tracking resumes after a standby, the engine starts a new trip if the phone's drive started (an idle phone
+before) or the standby lasted 5 minutes or more; after a pairing pause it recalibrates (unless an aiming stream's
+end already did); otherwise it carries on. The console's `status` and `stats` carry
+`"track":{"on","why","motion":{"cap","level","frac_x100"}}`, `why` one of `drive`, `moving`, `always` (on) or
+`no_drive`, `pairing`, `still` (off). Settings: `track.motion_min_level` (1; 1-3), `track.motion_on_frac` (0.5;
+0.05-1), `track.motion_window_s` (3; 1-10), `track.motion_hold_s` (30; 5-600), `track.new_trip_idle_s` (300;
+30-3600), clamped to the ranges.
 
 ## 6. Alert handling (phone)
 
@@ -880,7 +919,8 @@ requested. Inside it the alert may change sound, tier or level.
   the window until its setup commits or is undone, a phone that only holds the setup claim keeps it to its
   fixed end, and the window does not reopen after an undo; the exit sound plays (a falling 3136-2794 Hz glide
   of 160 ms, 60 ms rest, 2349 Hz for 60 ms). A single press with the window closed does nothing. Holding 10 s =
-  forget every phone, disconnect every phone, then open the pairing window. At the 3-s mark of a hold the
+  forget every phone, disconnect every phone, then open the pairing window (120 s with the pairing tick, then the
+silent no-phone window until 10 minutes after; a single press ends either). At the 3-s mark of a hold the
   LED goes dark and the power-off sound plays (refused instead while any authenticated phone's STATE younger
   than 3 s has `speed_valid` with `speed_cms` 139 (5 km/h) or more: the refused sound, event 34, the LED
   unchanged, and its release does nothing); letting go before 10 s then turns off (event 33) with no second
@@ -901,7 +941,8 @@ requested. Inside it the alert may change sound, tier or level.
   counters with `setup_busy`, `hold_commit`, `hold_undo`, `auth_ok`, `auth_fail`, `pair_ok`,
   `seal_fail`, `rx_replay`, `rekey_ok`, and `nimble_stack_free` (the NimBLE host task's stack
   high-water mark in bytes, -1 while it is not running)), `ble pair` (open the window, source
-  console; beeps), `ble unpair` (forget every phone, then open the window for 120 s; beeps),
+  console; beeps), `ble unpair` (forget every phone, then open the window for 120 s, followed by the silent
+  no-phone window until 10 minutes after; beeps),
   `ble selftest` (the cryptography against published values and the shared vectors, a timed X25519
   and a timed pairing answer through the worker: `{"ok":true,"x25519_ms":N,"pair_resp_ms":M}`),
   `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`). The console is the board's
@@ -912,7 +953,7 @@ requested. Inside it the alert may change sound, tier or level.
   `stream preview` are refused while the aiming picture is on, and the picture is refused (busy) while
   either runs.
 - Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500); the aim score's limits
-  are the `aim.*` settings.
+  are the `aim.*` settings; the tracking gate's are `track.*` (section 5, "Tracking").
 
 ## 9. Host simulator
 
@@ -958,9 +999,9 @@ Input (numbers decimal unless named hex):
 | `MUTE 0\|1` | mute / unmute |
 | `PAIRWIN 0\|1` | open (120 s, source console, as `ble pair`) / close the pairing window |
 | `PAIRFAIL <n>` | the next `n` pairings (0-255; 0 cancels) fail as the dashcam's own internal error: the PAIR_OPEN is accepted and the claim taken, and the AUTH read gives R_NOT_NOW instead of PAIR_RESP |
-| `WIPE` | every phone forgotten and every connection ended ("ble unpair"); answered `PHONES 0` |
+| `WIPE` | every phone forgotten and every connection ended; the no-phone window opens until 10 minutes from now (`WINDOW 1`, `ADV`); answered `PHONES 0` |
 | `PRESS5` | the button pressed 5 times: the pairing window for 120 s, source button (a setup in progress is undone) |
-| `PRESS10` | the button pressed 10 times within 6 s: every phone forgotten and every connection ended, then the window for 120 s, source button |
+| `PRESS10` | the button pressed 10 times within 6 s: every phone forgotten and every connection ended, then the window for 120 s, source button, followed by the no-phone window (source boot) until 10 minutes from now |
 | `FACE <ms>` | the engine tracked a face for `ms` more (a boot window with no setup closes once that adds up to 5 minutes) |
 | `HOLDQ` | answered `HOLD <conn>\|- <source> <left_s>`: the setup hold's link (`-` while its phone is away), the window source it was taken in (`boot`, `button`, `console`, `command`) and the seconds left of its 10 minutes; `HOLD - none 0` with no hold |
 | `PHONES` | answered `PHONES <n> <id hex>...` |
@@ -1000,4 +1041,7 @@ Output:
 | `ERR <msg>` | a malformed input line |
 
 `PLAY cont` / `STOP` describe what is audible: the requested sound combined with the gate. A gated
-sound (routed to the phone, a critical one included) prints nothing until it falls back.
+sound (routed to the phone, a critical one included) prints nothing until it falls back. While a phone is present
+with "also beep on DashPal" off (a STATE younger than 10 s without `buzzer_too`), no `PLAY cont` or `PLAY once` of
+an engine sound is printed at all, also after a fallback. A COMMAND 4 ends its link (`TERM <conn> forget`) and the
+link takes no more commands.

@@ -143,12 +143,14 @@ Phone A is paired unless a row says otherwise; B and C are not. nRF Connect on C
 | H17 | cancel and undo | Stop setup on B at each step (before Pair, while connecting, on each later screen); once more with B switched off right after its pairing | within 2 s of each stop the board advertises `00f0` or `00f2` again (`setup undone (cancelled)`); with B off, within 65 s (`its phone away 60 s`); `phones` unchanged; a third phone can then pair |
 | | 10 minutes | set B up and leave it on the last screen | at 10 minutes B shows "Setup took too long. Try again."; the log shows `setup undone (10 minutes passed)`; `phones` unchanged |
 | | the boot window and a driver | a board with no phone paired: power on, sit in front of it as when driving for 5 minutes, do not set it up | `pairing window closed` after 5 minutes of a tracked face (not at 10 minutes); a double press opens it again |
+| | forget, then pair again | A alone paired and connected: Settings › DashPal › Forget (COMMAND 4), then at once set A up again; once more after the board has watched a face for 5 minutes since boot | A is disconnected within 1 s; `phones` 0, `window_open` 1 (`adv` `00f0`) for up to 10 minutes; the new setup pairs on a new connection both times (the face count starts again with the new window) |
+| | forget during another phone's setup | A paired and connected, `ble pair`, B in its setup hold; A forgets itself; then switch B off | B's setup goes on; after B's undo (`its phone away 60 s`) `window_open` stays 1 until 10 minutes after A's forget |
 | H10 | an impostor board set to the same name nearby | power both boards; A connects | A shows "Can't verify DashPal" for the impostor, never sends it STATE, and connects to the real one |
 | H11 | an iPhone setting up again while connected | Settings › DashPal › Set up again on a connected iPhone (a double press first) | pairing completes on the kept connection (the log may show its session dropped first) or on a new one, never refused as not now; the record count is unchanged after the commit |
 | H18 | an iOS reinstall | delete RoadWise from a paired iPhone, install it again, double press, set it up | the first launch connects to nothing; the setup adds a phone (`phones` +1: the old record stays until evicted or a 10-s button hold) |
 | | the record store full | 4 phones paired, A connected; set B up | at B's commit the oldest phone not connected is dropped; A still works; that dropped phone later shows it needs setting up again |
 | | phone count | after A and B are paired | `ble`: `phones` 2; every STATUS carries `bond_count` 2; during a third phone's setup INFO counts 3 |
-| | the console | `ble unpair` | it beeps, every phone shows it needs setting up again, and `window_open` is 1 for 120 s |
+| | the console | `ble unpair` | it beeps, every phone shows it needs setting up again, `window_open` is 1 with the pairing tick for 120 s, then silently (`src` boot) until 10 minutes after the unpair |
 
 Pass: every row as expected, and no phone is stored unless its setup finished.
 
@@ -192,7 +194,8 @@ With A and B paired and A connected (the button on D1, or BOOT):
 
 1. Hold the button 10 s. Expected: the power-off sound at 3 s (the LED dark), then the forget sound at
    10 s; the log shows `held 10 s -> every phone forgotten`, A disconnects; `ble`: `phones` 0,
-   `window_open` 1. Letting go after it does not turn the dashcam off. A and B each show they need
+   `window_open` 1 (the pairing tick for 120 s, then silent until 10 minutes after the hold; a single press
+   ends it). Letting go after it does not turn the dashcam off. A and B each show they need
    setting up again when they next connect, and keep retrying.
 2. Set A up again (Set up again in Settings › DashPal, or the Home card). The LED blinks four times
    with the paired sound.
@@ -227,6 +230,21 @@ iOS app suspended and the dashcam power-cycled; Android in the background during
 state-restoration relaunch: authenticated and routing within 5 s of the dashcam advertising, and the
 restore path re-keys on the kept connection (`AUTH ... 0x21 ...: answered, link up` after
 `up_rekey`) with no disconnect.
+
+### 1g. Tracking only in a drive, and "Also beep on DashPal"
+
+Phone A paired and connected, RoadWise in front, the driver in view. `status` shows `"track":{...}`.
+
+| # | Check | How | Pass |
+|---|---|---|---|
+| T1 | no drive, no tracking | A connected, no drive started in the app | `track` `on` 0 `why` `no_drive`; STATUS state 5 on A; the LED dim solid; no calibration (`calibrated` stays 0), no sound, no event on A or in `events.jsonl` |
+| T2 | a drive starts | start a drive in RoadWise | within 1 s `tracking: on (drive), a new trip` in the log; calibration starts (the LED's calibrating blink) |
+| T3 | the drive ends mid-alert | look away until the glance warning plays on A, then end the drive | the warning stops on A at once (ALERT_STOP 0) and nothing plays on the buzzer; `track` `why` `no_drive` |
+| T4 | the phone goes away in a drive | in a drive, switch A's Bluetooth off | within 10 s `tracking: on` with `moving` (or `always` on a vision board without motion) and alerts on the buzzer |
+| T5 | pairing pauses tracking | in a drive, double press | `tracking: standing by (pairing)`; a single press: `tracking: on (drive), recalibrating after the pairing pause` |
+| T6 | no phone: the scene decides | A off, the car parked, then driven | parked: `track` `why` `still` about 30 s after the scene stops moving; driving: `moving` within 2 s |
+| T7 | "Also beep on DashPal" off | the switch off in RoadWise, in a drive; take a call (A cannot play) and look away | A shows the warning; the buzzer stays silent (no `sound:` line with `outcome=played` for it) |
+| T8 | "Also beep on DashPal" on | the switch on, the same | the warning on A and on the buzzer |
 
 ## 2. Reconnect
 
