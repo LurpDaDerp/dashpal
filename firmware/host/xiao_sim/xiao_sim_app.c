@@ -368,6 +368,9 @@ void alerts_route_end(const sound_t *once, int n_once)
 void alerts_log_drain(void) {}
 sound_t alerts_continuous(void) { return s_cont; }
 void alerts_set_muted(bool muted) { s_muted_buz = muted; snd_cont_check(); }
+static int s_volume = BUZZER_VOLUME_DEFAULT;
+void alerts_set_volume(int v) { s_volume = v < 0 ? 0 : v > 100 ? 100 : v; }
+int alerts_volume(void) { return s_volume; }
 bool alerts_muted(void) { return s_muted_buz; }
 void alerts_set_cont_gate(bool gated) { printf("BZGATE %d\n", gated ? 1 : 0); s_gate_buz = gated; snd_cont_check(); }
 bool alerts_cont_gated(void) { return false; }

@@ -29,6 +29,7 @@ typedef struct {
     int log_features;          /* features.csv on the flash file system (a bounded ring per trip) */
     int serial_frames;         /* one JSON line per frame on USB: 0 off, 1 while a USB host is attached (the default), 2 always */
     int buzzer_gpio;           /* the buzzer's signal pin (a free header GPIO, buzzer_gpio_ok), -1 = no buzzer */
+    int buzzer_volume;         /* 0-100: buzzer loudness (buzzer_tones.h); warnings and critical alerts keep their floors */
     int buzzer_active_low;     /* 1: the module sounds while its pin is LOW */
     int buzzer_type;           /* 1: passive buzzer (PWM tones, the default), 0: active buzzer (on/off rhythms) */
     int alert_sounds;          /* 0: one rhythm per alert tier; 1: one rhythm per kind of alert (development; alert_sounds.h) */

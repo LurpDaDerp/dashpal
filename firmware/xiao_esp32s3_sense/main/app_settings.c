@@ -8,6 +8,7 @@
 #include "app_config.h"
 #include "ble_gatt.h"   /* BLE_IDLE_DROP_S_* */
 #include "buzzer_pattern.h"
+#include "buzzer_tones.h"   /* BUZZER_VOLUME_DEFAULT */
 #include "cJSON.h"
 #include "esp_log.h"
 #include "storage.h"
@@ -33,6 +34,7 @@ void app_settings_defaults(app_settings_t *s)
     d->log_features = 1;
     d->serial_frames = 1;
     d->buzzer_gpio = APP_BUZZER_GPIO;
+    d->buzzer_volume = BUZZER_VOLUME_DEFAULT;
     d->buzzer_active_low = APP_BUZZER_ACTIVE_LOW;
     d->buzzer_type = APP_BUZZER_TYPE;   /* passive */
     d->alert_sounds = APP_ALERT_SOUNDS;
@@ -99,6 +101,10 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "clip_fps")) d->clip_fps = v > 0.0 ? v : 1.0;
     else if (!strcmp(key, "log_features")) d->log_features = v != 0.0;
     else if (!strcmp(key, "serial_frames")) d->serial_frames = v >= 2.0 ? 2 : v != 0.0;   /* 0 off, 1 (true) while a USB host is attached, 2 always */
+    else if (!strcmp(key, "buzzer_volume")) {
+        if (!(v >= 0.0 && v <= 100.0) || v != floor(v)) return -1;
+        d->buzzer_volume = (int)v;
+    }
     else if (!strcmp(key, "buzzer_gpio")) {
         if (!(v >= -1.0 && v <= 48.0) || v != floor(v) || (v != -1.0 && !buzzer_gpio_ok((int)v))) return -1;   /* only D0: D1 is the button, D2 the status LED, the others carry the WE2 link, its reset, I2C or SPI */
         d->buzzer_gpio = (int)v;

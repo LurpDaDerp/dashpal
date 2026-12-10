@@ -447,13 +447,13 @@ static void handle_commands(double t)
             int btn_boot = 0, btn_ext = 0;   /* 1 = pressed now */
             alerts_button_levels(&btn_boot, &btn_ext);
             printf("{\"stats\":{\"heap_internal\":%u,\"heap_psram\":%u,\"storage\":%d,\"trip\":%d,\"storage_kb\":%.0f,\"storage_free_kb\":%.0f,"
-                   "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,\"buzzer_gpio\":%d,\"buzzer_drive\":\"%s\",\"dev_silent\":%d,\"muted\":%d,"
+                   "\"storage_low\":%d,\"log_dropped\":%u,\"files_deleted\":%u,\"buzzer_gpio\":%d,\"buzzer_drive\":\"%s\",\"buzzer_volume\":%d,\"dev_silent\":%d,\"muted\":%d,"
                    "\"temp_xiao\":%.1f,\"temp_we2\":%d,\"we2_frames\":%" PRIu32 ",\"engine_queue_dropped\":%" PRIu32 ",\"engine\":\"%s\","
                    "\"engine_frames\":%" PRIu32 ",\"engine_dropped\":%" PRIu32 ",\"engine_overflows\":%" PRIu32 ",\"engine_events_lost\":%" PRIu32 ","
                    "\"engine_state_bytes\":%" PRIu32 ",\"reset\":\"%s\",\"wake\":\"%s\",\"button\":{\"d1\":%d,\"boot\":%d},\"ble\":{%s},%s}}\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                    ss.mounted, ss.trip_index, (double)ss.total_bytes / 1024.0, (double)ss.free_bytes / 1024.0, ss.low_space,
-                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), alerts_buzzer_drive(), alerts_dev_silent() ? 1 : 0,
+                   (unsigned)ss.dropped_bytes, (unsigned)ss.files_deleted, alerts_buzzer_gpio(), alerts_buzzer_drive(), alerts_volume(), alerts_dev_silent() ? 1 : 0,
                    s_muted ? 1 : 0, power_temperature_c(), we2_temp_c(&st), st.n.frames, app_link_frames_dropped(), app_engine_name(), es.frames,
                    es.engine_dropped, es.overflows, es.engine_events_lost + es.events_truncated, es.state_bytes, power_reset_reason_str(),
                    power_wakeup_cause_str(), btn_ext, btn_boot, ble, track);
@@ -772,6 +772,7 @@ extern "C" void app_main(void)
     alerts_set_typed(dev->alert_sounds != 0);
     alert_sounds_init(&s_alert_sounds, dev->alert_sounds, s_settings.engine.alerts.calib_done_beep != 0.0);
     if (alerts_init(dev->buzzer_gpio, dev->buzzer_active_low != 0, dev->buzzer_type) != 0) ESP_LOGW(TAG, "alerts unavailable");
+    alerts_set_volume(dev->buzzer_volume);
     alerts_set_led(LED_BOOT);
     status_log_set_halt_poll(halt_poll);   /* a halted boot still turns off with the button */
     if (power_woke_from_sleep() && !power_woke_by_timer())
