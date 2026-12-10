@@ -38,8 +38,13 @@ PINNED = {
     # only holds the no-face alert silent while no phone is live; the primary's second rule is any fresh STATE.
     # ble_link_on_sound takes the continuous alert sound code alone; ble_link_config_t lost ack_ms.  Every other frame,
     # field and rule (STATUS, EVENT, HELLO / RESUME, time sync, pairing, the drive state, the aiming stream) unchanged.
-    MAIN + "ble_link.c": "f4da9fed7005ff1937466d65d9bda7ae8a07bf532501a2a3a7f72d4640ab63c0",
-    MAIN + "ble_link.h": "71a88cf80543901697a858eb47770e23a535e0df4401277eebbdfd40cf60a69c",
+    # Re-pinned for the user's request of 2026-12-10 ("theres a weird "stop the car to aim dashpal" indicator in app. remove
+    # that"): the aiming picture has no speed gate.  A phone's STATE with speed_valid, at any speed, without drive_active,
+    # neither refuses nor stops it; VIEW_STATE reason 2 (BLE_VIEW_R_MOVING) stays reserved and is never sent; the gates'
+    # `moving` input and BLE_AIM_MOVING_CMS went.  The drive refusal (reason 3) is unchanged; ble_link_moving (the button's
+    # power-off refusal) keeps its 5 km/h threshold as BLE_MOVING_CMS in ble_link.h.
+    MAIN + "ble_link.c": "5d63d72e0f7daed3b66f5009d1a8502c67f3839bb7de69b27dd4172bac426948",
+    MAIN + "ble_link.h": "a9aa4bba2c96d1f7548a001f9bf45ea7202cafe228acbd3b3db138ce1717a606",
     # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-08 (the aiming stream faster and steadier): the
     # VIEW record's byte 3 carries the picture's quarter turns (0x80 | k, 0 unknown; receivers ignore it, BLE_PROTOCOL.md
     # section 2), BLE_VIEW_MIN_PERIOD_MS 70 -> 28 ms (the vision board's 30/s sets the rate), and a running stream rides out
@@ -51,7 +56,12 @@ PINNED = {
     # whole), BLE_VIEW_CREDITS 2 -> 4, a picture waiting for a credit replaced by the newer one under its number, and the
     # stream's diagnostics (ble_view_run_info).  Kind 0x01 records, the protocol version (3), the AIM format, the gates and
     # the 28 ms gate are unchanged.
-    MAIN + "ble_view.c": "07e9b9421339218c0b3d0669055c13e86fccb2aaf3eb817b01e55e52b4413ea6",
+    # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-10 ("theres a weird "stop the car to aim dashpal" indicator in app. remove
+    # that"): the aiming picture has no speed gate.  A phone's STATE with speed_valid, at any speed, without drive_active,
+    # neither refuses nor stops it; VIEW_STATE reason 2 (BLE_VIEW_R_MOVING) stays reserved and is never sent; the gates'
+    # `moving` input and BLE_AIM_MOVING_CMS went.  The drive refusal (reason 3) is unchanged; ble_link_moving (the button's
+    # power-off refusal) keeps its 5 km/h threshold as BLE_MOVING_CMS in ble_link.h.
+    MAIN + "ble_view.c": "cb3f2c2429b00b99e1894846534c3b6279160f2b5339b3a5770e4b0690cfee61",
     # Re-pinned by the orchestrator's decision of 2026-12-05, on the user's request "make sure the fps of the stream is as
     # high as possible while running whatever needed then", made together with the RoadWise app side: only
     # BLE_VIEW_MIN_PERIOD_MS changed, 250 -> 70 ms, so the vision board's 12 pictures a second (83 ms) set the rate. It is
@@ -59,7 +69,8 @@ PINNED = {
     # gate gave 6.2/s in the ble_gatt_host harness), so the gate must sit clearly below it. The VIEW and AIM formats, the
     # protocol version (3) and the window of 2 (BLE_VIEW_CREDITS) are unchanged; ble_view.c is byte-identical (its pin stays).
     # (and again for a comment that names the button's gestures: BLE_AIM_BUDGET_MS's)
-    MAIN + "ble_view.h": "b30a69ed8bbe9c5d80e05d9034e23b75e4cebf58441c40cb7cc00af2cf044a99",
+    # (and again for the user's request of 2026-12-10, above: no speed gate)
+    MAIN + "ble_view.h": "3507cb88b48f1730ce53f339e79069a9833d8830ad0b6a5b9a03ceaacfef2632",
     MAIN + "ble_auth.c": "2ebcb04aa1fc6b23457b996d4431b70571ead4fba6aade4dd2c7254198749c20",
     MAIN + "ble_auth.h": "e07e98b64df8226fdf4cb9d38d8fbb72b2c21ade159786c5a6d46fd93b4b513a",
     MAIN + "ble_crypto.h": "8e5fd6d113e091ba40b0f0df6a2100e1ef7390c2fc7b4d69c2472cb31c355286",

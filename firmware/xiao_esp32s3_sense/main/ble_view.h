@@ -1,6 +1,6 @@
 /* The aiming stream (docs/BLE_PROTOCOL.md sections 3.4 and 3.5): the one way the camera picture leaves the board.  To the
  * setup hold's link (a setup stream), or to a paired phone while no setup hold lasts (a re-aim stream: the device plays the
- * camera-view sound at its start), while no connected phone reports the car moving or a drive, for at most
+ * camera-view sound at its start), while no connected phone reports a drive, for at most
  * BLE_AIM_BUDGET_MS of aiming per boot (a button gesture or "ble pair" gives it again), the dashcam sends the vision board's
  * grey JPEG at most every BLE_VIEW_MIN_PERIOD_MS with at most BLE_VIEW_CREDITS images unacknowledged, cut into VIEW records
  * (a whole JPEG, or for a phone that asked for them with COMMAND 10 arg 3 a compact picture: the JPEG without the header
@@ -23,7 +23,6 @@ extern "C" {
 #endif
 
 #define BLE_AIM_BUDGET_MS 600000u      /* aiming per boot; given again only by the button's double press or 10-s hold, or "ble pair" */
-#define BLE_AIM_MOVING_CMS 139u        /* 5 km/h: a fresh STATE with speed_valid at or above this refuses / stops it */
 #define BLE_AIM_PERIOD_MS 200u         /* AIM frames at most this often (and at once when the face comes or goes) */
 #define BLE_VIEW_STATE_FRESH_MS 3000u  /* the gates' STATE age (the phone sends STATE every 900 ms during setup) */
 #define BLE_VIEW_GRACE_MS 5000u        /* a running stream rides out a stale own STATE (NO_STATE) or a camera gap (CAMERA)
@@ -55,12 +54,12 @@ extern "C" {
 #define BLE_VIEW_FPS_WINDOW_MS 5000u   /* ... 5 s (the 28 ms gate allows at most 179 in 5 s) */
 
 /* VIEW_STATE reasons, in docs/BLE_PROTOCOL.md section 3.5's table (the gates are checked in the order
- * NOT_ALLOWED, HOLD_ENDED, MTU, NO_STATE, DRIVE, MOVING, BUDGET, BUSY, CAMERA, MEMORY) */
+ * NOT_ALLOWED, HOLD_ENDED, MTU, NO_STATE, DRIVE, BUDGET, BUSY, CAMERA, MEMORY; a phone's speed is no gate) */
 enum {
     BLE_VIEW_R_OK = 0,           /* on; or stopped by COMMAND 10 arg 0 */
     BLE_VIEW_R_NOT_ALLOWED = 1,  /* a setup hold lasts and this is not its link (or its window was "Add another phone"
                                   * opened); or, with no hold, the link is not a paired phone */
-    BLE_VIEW_R_MOVING = 2,       /* a fresh STATE reports speed_valid with BLE_AIM_MOVING_CMS or more */
+    BLE_VIEW_R_MOVING = 2,       /* reserved: never sent (the number is never reused) */
     BLE_VIEW_R_DRIVE = 3,        /* a fresh STATE reports drive_active */
     BLE_VIEW_R_BUDGET = 4,       /* BLE_AIM_BUDGET_MS of aiming used */
     BLE_VIEW_R_BUSY = 5,         /* another link streams, or the USB viewer is on */
@@ -87,7 +86,6 @@ typedef struct {
     uint16_t mtu;        /* the link's ATT MTU */
     int own_fresh;       /* the link's own last STATE is younger than BLE_VIEW_STATE_FRESH_MS */
     int drive;           /* any authenticated link's fresh STATE has drive_active */
-    int moving;          /* ... has speed_valid with speed_cms >= BLE_AIM_MOVING_CMS */
     uint32_t budget_gen; /* ble_link_budget_gen: a change gives the whole budget again */
 } ble_view_gates_t;
 

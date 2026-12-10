@@ -64,7 +64,6 @@ static int gates(ble_view_t *V, uint32_t now, uint16_t conn, const ble_view_gate
     if (g->mtu < BLE_VIEW_MIN_MTU) return BLE_VIEW_R_MTU;
     if (!g->own_fresh && !tolerant) return BLE_VIEW_R_NO_STATE;
     if (g->drive) return BLE_VIEW_R_DRIVE;
-    if (g->moving) return BLE_VIEW_R_MOVING;
     if (V->used_ms >= BLE_AIM_BUDGET_MS) return BLE_VIEW_R_BUDGET;
     if ((V->on && !streaming) || V->device_usb) return BLE_VIEW_R_BUSY;
     if (!V->device_camera && !tolerant) return BLE_VIEW_R_CAMERA;

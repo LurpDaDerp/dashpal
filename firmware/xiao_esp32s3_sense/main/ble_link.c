@@ -266,7 +266,6 @@ static void view_gates(const ble_link_t *L, uint32_t now, int i, ble_view_gates_
         const link_t *o = &L->links[j];
         if (!o->used || !o->authorized || !o->have_state || elapsed(now, o->st_rx_ms, BLE_VIEW_STATE_FRESH_MS)) continue;
         if (o->st_flags & BLE_ST_DRIVE_ACTIVE) g->drive = 1;
-        if ((o->st_flags & BLE_ST_SPEED_VALID) && o->st_speed_cms >= BLE_AIM_MOVING_CMS) g->moving = 1;
     }
     g->budget_gen = L->budget_gen;
 }
@@ -751,7 +750,7 @@ void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *b
             if (seq_lt(k->ack_seq, (uint32_t)v[BF_STATE_ACK_SEQ])) k->ack_seq = (uint32_t)v[BF_STATE_ACK_SEQ];
         }
         refresh(L, now);
-        view_check(L, now);   /* a phone reporting the car moving or a drive stops the picture at once */
+        view_check(L, now);   /* a phone reporting a drive stops the picture at once */
         break;
     case BLE_ACK:
         if ((uint32_t)v[BF_ACK_BOOT_ID] == L->boot_id) {
@@ -1086,10 +1085,10 @@ uint32_t ble_link_boot_id(const ble_link_t *L) { return L->boot_id; }
 
 int ble_link_moving(const ble_link_t *L, uint32_t now)
 {
-    for (int j = 0; j < BLE_LINK_MAX_LINKS; ++j) {   /* the aiming picture's "moving" gate (view_gates), on every link */
+    for (int j = 0; j < BLE_LINK_MAX_LINKS; ++j) {   /* any authenticated link's fresh STATE (the power-off refusal) */
         const link_t *o = &L->links[j];
         if (!o->used || !o->authorized || !o->have_state || elapsed(now, o->st_rx_ms, BLE_VIEW_STATE_FRESH_MS)) continue;
-        if ((o->st_flags & BLE_ST_SPEED_VALID) && o->st_speed_cms >= BLE_AIM_MOVING_CMS) return 1;
+        if ((o->st_flags & BLE_ST_SPEED_VALID) && o->st_speed_cms >= BLE_MOVING_CMS) return 1;
     }
     return 0;
 }

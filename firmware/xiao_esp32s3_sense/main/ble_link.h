@@ -332,8 +332,9 @@ void ble_link_context(const ble_link_t *L, uint32_t now, double *speed_kmh, doub
 /* 1 while a phone is live (the primary link, its last STATE within its TTL), else 0: the engine's phone_live input,
  * the same test that lets the no-face sound (6) play on the buzzer */
 int ble_link_phone_live(const ble_link_t *L, uint32_t now);
-/* 1 while an authenticated phone's fresh STATE (BLE_VIEW_STATE_FRESH_MS) reports a valid speed of BLE_AIM_MOVING_CMS (5 km/h)
- * or more: the car is moving, and the button may not turn the dashcam off. */
+/* 1 while an authenticated phone's fresh STATE (BLE_VIEW_STATE_FRESH_MS) reports a valid speed of BLE_MOVING_CMS (5 km/h)
+ * or more: the car is moving, and the button may not turn the dashcam off.  The aiming picture has no speed gate. */
+#define BLE_MOVING_CMS 139u
 int ble_link_moving(const ble_link_t *L, uint32_t now);
 /* The phones' drive state, over the authorized links that are not being ended and have a STATE: BLE_DRIVE_ACTIVE when one's
  * STATE has drive_active and is younger than BLE_STATE_FRESH_MS; else BLE_DRIVE_NONE when one's last STATE has drive_active

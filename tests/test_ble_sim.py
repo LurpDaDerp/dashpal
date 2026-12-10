@@ -626,7 +626,7 @@ def vack(fr: int) -> bytes:
 class Aiming(Base):
     """the setup's aiming stream through the line protocol: VIEW / LED aim as it starts and stops, VX records reassembled
     byte for byte against v3.view.chunks and opened in direction 3, the 4 credits from VIEWQ, AIMF to AIM, the refusals
-    (moving, a drive, Add another phone's window, the camera), VIEWBLOCK and the stop at the commit"""
+    (a drive, Add another phone's window, the camera; a moving speed is none), VIEWBLOCK and the stop at the commit"""
 
     def held(self, mtu: int = 247, seed: int = 60, src: str | None = None):
         s = self.sim()
@@ -728,11 +728,14 @@ class Aiming(Base):
         s, ph = self.held()
         s.rx(1, AIM_ON)
         moving = frame("STATE", flags=0x08, ttl_ds=30, speed_cms=139, local_min=0xFFFF, boot_id=0, ack_seq=0)
-        out = s.rx(1, moving)
-        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 off 2", "LED aim 0"])
-        self.assertEqual(self.views(s, out), [(0, 2)])
-        out = s.rx(1, frame("STATE", flags=0x04, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=0, ack_seq=0)) + s.rx(1, AIM_ON)
-        self.assertEqual(self.views(s, out), [(0, 3)])                          # a drive open
+        out = s.rx(1, moving)                                                    # a moving speed without a drive: no stop
+        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], [])
+        self.assertEqual(self.views(s, out), [])
+        out = s.rx(1, frame("STATE", flags=0x04, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=0, ack_seq=0))
+        self.assertEqual([x for x in out if x.startswith(("VIEW ", "LED "))], ["VIEW 1 off 3", "LED aim 0"])   # a drive open
+        self.assertEqual(self.views(s, out), [(0, 3)])
+        out = s.rx(1, AIM_ON)
+        self.assertEqual(self.views(s, out), [(0, 3)])
         s.rx(1, SETUP_STATE)
         out = s.send("CAM 0") + s.rx(1, AIM_ON)
         self.assertEqual(self.views(s, out), [(0, 6)])

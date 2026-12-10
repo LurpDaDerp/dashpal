@@ -1,6 +1,6 @@
 """The setup's aiming stream (firmware/xiao_esp32s3_sense/main/ble_view.c through ble_link.c; docs/BLE_PROTOCOL.md sections
-3.4 and 3.5) on the host: every gate and their order, the query that never starts, the moving and drive refusals from any
-link, the aiming budget across holds (given again only by a button or console window, never by an undo), the image credits
+3.4 and 3.5) on the host: every gate and their order, the query that never starts, the drive refusal from any link (a
+phone's speed is no gate: reason 2 is never sent), the aiming budget across holds (given again only by a button or console window, never by an undo), the image credits
 and pacing, the records for each MTU byte for byte against the shared vectors, the keepalive, the AIM pacing, the stop at
 the hold's commit, undo and expiry, and the wipe of the image buffer at every stop; compact pictures (COMMAND 10 arg 3):
 whole or compact, the header kept and wiped, the record counts per MTU, the run's diagnostics, and a randomized stream
@@ -254,9 +254,9 @@ class Gates(unittest.TestCase):
         c.aim(START)
         cases.append((c.last_view(), (0, R_DRIVE)))
         c = Cam()
-        c.state(1, flags=SPEED_VALID, speed=139)
+        c.state(1, flags=SPEED_VALID, speed=5000)                            # a moving speed without a drive: no gate
         c.aim(START)
-        cases.append((c.last_view(), (0, MOVING)))
+        cases.append((c.last_view(), (1, OK)))
         c = Cam()
         c.device(usb=1)
         c.aim(START)
@@ -276,7 +276,7 @@ class Gates(unittest.TestCase):
             self.assertEqual(got, want)
 
     def test_gate_order(self):
-        """not_allowed, hold_ended, mtu, no_state, drive, moving, budget, busy, camera, memory: the first failing one"""
+        """not_allowed, hold_ended, mtu, no_state, drive, budget, busy, camera, memory: the first failing one"""
         c = Cam(mtu=50, state=False)
         c.aim(START)
         self.assertEqual(c.last_view(), (0, MTU))                            # mtu before no_state
@@ -289,12 +289,9 @@ class Gates(unittest.TestCase):
         self.assertEqual(c.last_view(), (0, NO_STATE))
         c.state(1, flags=0)
         c.aim(START)
-        self.assertEqual(c.last_view(), (0, R_DRIVE))                        # drive before moving
-        c.state(2, flags=SPEED_VALID, speed=500)
+        self.assertEqual(c.last_view(), (0, R_DRIVE))                        # drive before busy
+        c.state(2, flags=SPEED_VALID, speed=500)                             # moving, no drive: no gate
         c.device(camera=0, usb=1, memory=0)
-        c.aim(START)
-        self.assertEqual(c.last_view(), (0, MOVING))                         # moving before busy
-        c.state(2, flags=0)
         c.aim(START)
         self.assertEqual(c.last_view(), (0, BUSY))
         c.device(camera=0, usb=0, memory=0)
@@ -302,19 +299,28 @@ class Gates(unittest.TestCase):
         self.assertEqual(c.last_view(), (0, CAMERA))
         self.assertEqual(c.stats().cmd_ignored, 0)
 
-    def test_moving_from_any_link_stops_at_once(self):                     # item 19
-        for flags, speed, stops in ((SPEED_VALID, 139, True), (SPEED_VALID, 138, False), (0, 5000, False)):
-            c = started()
-            c.connect(2, resume=0)
-            c.state(2, flags=flags, speed=speed)
-            self.assertEqual(c.on(), not stops, (flags, speed))
-            if stops:
-                self.assertEqual(c.last_view(), (0, MOVING))
-                self.assertEqual(c.did("VIEW")[-1], ("VIEW", 1, 0))
-        c = started()                                                        # a stale STATE does not count
+    def test_a_moving_speed_neither_refuses_nor_stops_it(self):            # item 19
+        """A phone's speed is no gate: a fresh STATE with speed_valid at any speed, from the streaming link or another,
+        without drive_active, neither stops a running stream nor refuses a start; VIEW_STATE reason 2 is never sent."""
+        for conn in (1, 2):
+            for speed in (139, 5000, 65535):
+                c = started()
+                c.connect(2, resume=0)
+                c.state(conn, flags=SPEED_VALID, speed=speed)
+                self.assertTrue(c.on(), (conn, speed))
+                c.keep(c.t + 2000, flags=SPEED_VALID, speed=speed)
+                self.assertTrue(c.on(), (conn, speed))
+                self.assertNotIn(MOVING, [v[1] for v in c.views()], (conn, speed))
+        c = Cam()
+        c.state(1, flags=SPEED_VALID, speed=5000)
+        c.aim(QUERY)
+        self.assertEqual(c.last_view(), (1, OK))
+        c.aim(START)
+        self.assertEqual((c.on(), c.last_view()), (True, (1, OK)))
+        c = started()
         c.connect(2, resume=0)
         c.state(2, flags=SPEED_VALID, speed=900)
-        self.assertFalse(c.on())
+        self.assertTrue(c.on())
         c = started()
         c.connect(2, resume=0)
         c.at(c.t + 10)
@@ -360,8 +366,10 @@ class Gates(unittest.TestCase):
         c.connect(3, resume=0)
         c.at(c.t + FRESH_MS + 1000)                                          # phone 1 stale: in its grace
         self.assertTrue(c.on())
-        c.state(3, flags=SPEED_VALID, speed=200)                             # another phone: the car moving
-        self.assertEqual((c.on(), c.last_view()), (False, (0, MOVING)))
+        c.state(3, flags=SPEED_VALID, speed=200)                             # another phone: moving, no drive: no gate
+        self.assertTrue(c.on())
+        c.state(3, flags=DRIVE)                                              # another phone: a drive
+        self.assertEqual((c.on(), c.last_view()), (False, (0, R_DRIVE)))
         c = started()
         c.device(camera=0)
         c.at(c.t + 1000)
@@ -550,10 +558,7 @@ class ReAim(unittest.TestCase):
         c.aim(START, conn=2)
         cases.append((c.last_view(2), (0, R_DRIVE)))
         c = PairedCam()
-        c.state(2, flags=SPEED_VALID, speed=139)
-        c.aim(START, conn=2)
-        cases.append((c.last_view(2), (0, MOVING)))
-        c = PairedCam()
+        c.state(2, flags=SPEED_VALID, speed=5000)                            # a moving speed without a drive: no gate
         c.device(usb=1)
         c.aim(START, conn=2)
         cases.append((c.last_view(2), (0, BUSY)))
@@ -564,14 +569,14 @@ class ReAim(unittest.TestCase):
         for got, want in cases:
             self.assertEqual(got, want)
 
-    def test_drive_moving_and_keepalive_stop_it(self):
+    def test_drive_and_keepalive_stop_it_a_speed_does_not(self):
         c = re_aiming()
         c.connect(3, resume=0)                                               # another phone reports a drive
         c.state(3, flags=DRIVE)
         self.assertEqual((c.on(), c.last_view(2)), (False, (0, R_DRIVE)))
         c = re_aiming()
         c.state(2, flags=SPEED_VALID, speed=200)
-        self.assertEqual((c.on(), c.last_view(2)), (False, (0, MOVING)))
+        self.assertTrue(c.on())
         c = re_aiming()
         c.at(c.t + FRESH_MS)
         self.assertTrue(c.on())
@@ -809,7 +814,7 @@ class Images(unittest.TestCase):
         self.assertEqual(c.L.ble_link_tx_pending(c.mem, 1), 0)
 
     def test_stop_wipes_the_buffer(self):                                  # item 26
-        for stop in ("command", "commit", "moving", "disconnect"):
+        for stop in ("command", "commit", "drive", "disconnect"):
             c = started()
             c.offer(MAX_JPEG)
             self.assertNotEqual(c.buf.raw, bytes(MAX_JPEG))
@@ -817,8 +822,8 @@ class Images(unittest.TestCase):
                 c.aim(STOP)
             elif stop == "commit":
                 c.rx(1, "COMMAND", op=8, arg=0)
-            elif stop == "moving":
-                c.state(1, flags=SPEED_VALID, speed=200)
+            elif stop == "drive":
+                c.state(1, flags=DRIVE)
             else:
                 c.disconnect(1)
             self.assertFalse(c.on(), stop)
@@ -958,7 +963,7 @@ class Compact(unittest.TestCase):
                     self.assertTrue(all(len(r) + 23 <= min(mtu, 511) for r in whole + compact))
 
     def test_the_header_is_wiped_at_every_stop(self):
-        for stop in ("command", "commit", "moving", "disconnect"):
+        for stop in ("command", "commit", "drive", "disconnect"):
             c = Cam()
             c.aim(START_COMPACT)
             j = pic(seed=9)
@@ -970,8 +975,8 @@ class Compact(unittest.TestCase):
                 c.aim(STOP)
             elif stop == "commit":
                 c.rx(1, "COMMAND", op=8, arg=0)
-            elif stop == "moving":
-                c.state(1, flags=SPEED_VALID, speed=200)
+            elif stop == "drive":
+                c.state(1, flags=DRIVE)
             else:
                 c.disconnect(1)
             self.assertFalse(c.on(), stop)
