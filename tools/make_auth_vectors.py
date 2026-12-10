@@ -196,6 +196,29 @@ def build() -> dict:
         outcome = "bad" if got is None else ("ok" if win.accept(got[0]) else "replay")
         assert outcome == v["expect"], v
 
+    compact = []
+    for desc, mtu, seed, pics in (("MTU 247: a whole picture, then two compact ones", 247, 5, ((1, 900), (2, 900), (3, 1000))),
+                                  ("MTU 185: a whole picture, then two compact ones", 185, 9, ((1, 1200), (2, 700), (3, 650)))):
+        a = dp.ViewAssembler()
+        images, ctr, sealed_recs = [], 0, []
+        for frame, n in pics:
+            jpeg = dp.jpeg_gen_h(n, frame, 600, seed)
+            whole = frame == 1
+            recs = dp.view_records(jpeg, frame, mtu, 0, compact=not whole)
+            for r in recs:
+                assert len(r) + 23 <= mtu, (len(r), mtu)
+                a.put(r)
+                sealed_recs.append({"frame": frame, "ctr": ctr, "record": r.hex(), "wire": dp.seal(k_dp, dp.DIR_VIEW, ctr, r).hex()})
+                ctr += 1
+            assert a.images[-1] == (frame, jpeg) and a.acks[-1] == frame
+            h = dp.jpeg_header_len(jpeg)
+            images.append({"frame": frame, "kind": dp.VIEW_KIND_JPEG if whole else dp.VIEW_KIND_COMPACT, "jpeg_len": n,
+                           "total": n if whole else n - h, "jpeg": jpeg.hex(), "records": [r.hex() for r in recs],
+                           "sha256": hashlib.sha256(jpeg).hexdigest()})
+        compact.append({"desc": desc, "mtu": mtu, "data_max": dp.view_data_max(mtu), "hdr_len": 600, "hdr_seed": seed,
+                        "images": images, "sealed": sealed_recs})
+        assert all(v["records"] for v in images)
+
     return {
         "notes": [
             "Link v3 (docs/BLE_PROTOCOL.md) from fixed inputs through tests/dp_phone.py (tools/make_auth_vectors.py).",
@@ -204,6 +227,7 @@ def build() -> dict:
             "schema/valid/invalid follow the top-level notes; a v3 codec knows the top-level schema plus this one.",
             "pair.replace: prev_proof = HMAC(prev_K_pair, 'DPv3 replace' || mac || nc || id_p || prev_id || A || np)[0..16]; its relay entries carry that proof behind another A (and np): unproven, a new phone.",
             "view: VIEW notifications, dir 3 under k_dp of session_after_pair.",
+            "view.compact: a stream started with COMMAND 10 arg 3: frame 1 whole (kind 1), then compact pictures (kind 2: the JPEG without its first hdr_len bytes, total and offset over the body); the phone shows the header of the last whole image completed (hdr_len bytes: SOI up to the end of the SOS segment) + the body; sha256 is that of the picture shown (jpeg); sealed: every record of the sequence in order, dir 3 under k_dp, ctr from 0.",
         ],
         "link_version": 3,
         "adv": [{"suffix": s, "uuid": BASE_UUID.format(int(s, 16)), "state": st}
@@ -218,7 +242,7 @@ def build() -> dict:
         "schema": schema,
         "valid": valid,
         "invalid": invalid,
-        "view": {"chunks": chunks, "sealed": sealed, "sealed_invalid": sealed_invalid},
+        "view": {"chunks": chunks, "sealed": sealed, "sealed_invalid": sealed_invalid, "compact": compact},
     }
 
 
