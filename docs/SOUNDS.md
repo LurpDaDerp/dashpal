@@ -48,6 +48,14 @@ So each sound is only as urgent and as loud as its severity calls for, and every
    and the critical alert have floors it cannot go below, and the critical alert reaches full drive by
    its third level whatever the volume.
 
+## Where the sounds play
+
+Every engine alert sound and chime plays on the dashcam's buzzer, with or without a connected phone and whatever the
+phone's STATE says; no alert sound goes to the phone (docs/BLE_PROTOCOL.md section 5, "Alert sounds"). The phone
+shows the alerts from their events. The no-face alert sounds only while a phone is live, since only a phone's speed
+raises it. The sound log (`sound:` lines, `main/sound_log.h`) names a continuous sound the Bluetooth gate holds silent
+`outcome=gated`; only the no-face alert with no live phone is held.
+
 ## Severity ladder (typed sounds)
 
 | kind | advisory (once) | warning (repeats; level up every 4 s) | critical (level up every 2 s) |

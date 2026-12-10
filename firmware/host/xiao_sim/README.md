@@ -13,7 +13,7 @@ What it replaces: NimBLE (by `firmware/host/ble_sim.c` and its line protocol, `d
 
 ## Running
 
-`xiao_sim [--boot-id HEX] [--seed HEX] [--ack-ms N] [--phone 16HEX:64HEX ...] [--trace]`. Options come in pairs as in `ble_sim`; put `--trace` last. Every `ble_sim` line works as there. Changed and added lines:
+`xiao_sim [--boot-id HEX] [--seed HEX] [--phone 16HEX:64HEX ...] [--trace]`. Options come in pairs as in `ble_sim`; put `--trace` last. Every `ble_sim` line works as there. Changed and added lines:
 
 | Line | What it does |
 |---|---|
@@ -25,11 +25,11 @@ What it replaces: NimBLE (by `firmware/host/ble_sim.c` and its line protocol, `d
 | `TRIPLOG` | `events.jsonl` as `JL` lines and `summary.json` as `JS` lines, then `TRIPLOG end`. |
 | `SIMQ` | The clock (`SIM <us>`). |
 
-Output added to `ble_sim`'s: `ENG ...` with `--trace` (one line per engine call: kind `f` frame, `k` tick, `r` recalibrate, `g` tag; frame id; engine time; clock; the context speed, phone live, paused, hello; then STATUS state, camera_ok, sound, chime, critical level, eyes_closed, aim state, calibrated and the events), `BZ <sound_t>` (the buzzer's continuous request before the Bluetooth gate), `BZ1 <sound_t>` (a one-shot), `BZGATE`, `LED <mode>`, `W2X ctl <op> seq <n>` (a CONTROL to the vision board), `W2RESET`, `NVS <key> <value>`, and the JSON lines `main.cpp` prints for console commands. Logs go to stderr.
+Output added to `ble_sim`'s: `ENG ...` with `--trace` (one line per engine call: kind `f` frame, `k` tick, `r` recalibrate, `g` tag; frame id; engine time; clock; the context speed, phone live, paused, hello; then STATUS state, camera_ok, sound, chime, critical level, eyes_closed, aim state, calibrated and the events), `BZ <sound_t>` (the buzzer's continuous request before the Bluetooth gate; `ble_sim`'s `PLAY cont <code> 0` lines say what is audible after it, the level always 0: the link is told the alert sound code alone), `BZ1 <sound_t>` (a one-shot), `BZGATE`, `LED <mode>`, `W2X ctl <op> seq <n>` (a CONTROL to the vision board), `W2RESET`, `NVS <key> <value>`, and the JSON lines `main.cpp` prints for console commands. Logs go to stderr.
 
 ## Tests
 
-`tests/test_xiao_sim.py` (with `tests/xiao_sim_harness.py`) builds both programs, turns recorded drives (the T4 replay streams, `build_engine/streams/lbw_tune.npz`) and a synthetic drive into dp_link streams, drives them with the Python phone of `tests/dp_phone.py`, and checks that the phone receives the EVENT, ALERT, ALERT_STOP and STATUS frames that `dms` gives for the same engine calls. `tools/xiao_sim_replay.py` does the same for all 47 LBW tune drives.
+`tests/test_xiao_sim.py` (with `tests/xiao_sim_harness.py`) builds both programs, turns recorded drives (the T4 replay streams, `build_engine/streams/lbw_tune.npz`) and a synthetic drive into dp_link streams, drives them with the Python phone of `tests/dp_phone.py`, and checks that the phone receives the EVENT and STATUS frames that `dms` gives for the same engine calls and no ALERT frame, and that the buzzer plays the alerts `dms` gives (`PLAY cont` codes, engine chimes as `BZ1 1`). `tools/xiao_sim_replay.py` does the same for all 47 LBW tune drives.
 
 `tests/xiao_sim_harness.py` `input_mismatches` also checks the engine's inputs against the stream and the phone, not against the trace: each FRAME's engine time (capture time plus the clock offset and the smallest link delay), the speed and phone_live from the phone's STATEs, hello and paused.
 

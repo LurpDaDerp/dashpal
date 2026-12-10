@@ -13,7 +13,7 @@ Equipment:
 - a digital multimeter; an oscilloscope (for the 3.3 V rail and the UART lines); a USB-C power meter that sits between the car adapter and the vision board; a DC clamp meter or an inline ammeter for the 12 V side and the IR converter;
 - a 3.3 V USB-UART adapter (CP2102, FT232 or similar) for listening to the link between the boards (optional, needed for sections 6.11 and 6.13);
 - a thermometer with a probe (cabin air and board surface);
-- a phone with the RoadWise app, a second phone for the routing checks;
+- a phone with the RoadWise app, a second phone for the primary-link checks;
 - a tape measure, a stopwatch, and a helper to drive for the in-car checks.
 
 Tools in this repository:
@@ -225,7 +225,7 @@ On a quiet road with a driver and a co-driver, the phone recording a drive (spee
 | 7 | 50 km/h or more | many 2 s glances adding to 10 s within 30 s | `VATS` |
 | 8 | 50 km/h or more | stay away after the warning (the co-driver watches the road) | `UNRESPONSIVE` (no return) 3 s after the warning, only on a closed road or parked with a simulated speed |
 
-- Pass: every expected event appears with its timing within one frame period (about 0.2 s) plus the 0.3 s blip tolerance, the sound plays on the phone (or the buzzer without a phone), and no warning appears without a look away. Write down the onset times from `events.jsonl` (`t_start`, `t`) and the co-driver's stopwatch.
+- Pass: every expected event appears with its timing within one frame period (about 0.2 s) plus the 0.3 s blip tolerance, the sound plays on the buzzer (with or without a phone), and no warning appears without a look away. Write down the onset times from `events.jsonl` (`t_start`, `t`) and the co-driver's stopwatch.
 
 ### 6.13 Scripted drowsiness test (parked)
 

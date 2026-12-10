@@ -3,7 +3,7 @@
 A driver-facing dashcam that learns where the driver normally looks, warns when the gaze or head stays off the road too long, and raises critical alerts when the eyes close. DashPal 4.0 splits the work between two boards:
 
 - **Grove Vision AI V2** (Himax HX6538, called WE2): the camera, the MediaPipe Face Landmarker graph (face detector, 478-point landmark model, ROI tracking, face geometry), the gaze model on the Ethos-U55 NPU, and every per-frame measurement. It sends one FRAME per camera frame to the XIAO.
-- **Seeed XIAO ESP32-S3**: the driver-monitoring engine (calibration, attentive zone, distraction timers, drowsiness, alerts), the Bluetooth link to the RoadWise phone app (unchanged from firmware 3.6), the buzzer, the LED, the button, settings and trip logs.
+- **Seeed XIAO ESP32-S3**: the driver-monitoring engine (calibration, attentive zone, distraction timers, drowsiness, alerts), the Bluetooth link to the RoadWise phone app (events, status, pairing and the aiming picture; every alert sounds on the buzzer, none goes to the phone), the buzzer, the LED, the button, settings and trip logs.
 
 The device has not been assembled yet: nothing in this repository has run on the hardware. Every board time or size in the docs is an estimate until it is measured on the device.
 

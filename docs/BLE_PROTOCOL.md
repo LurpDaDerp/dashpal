@@ -13,7 +13,7 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   canonical SHA-256 is pinned); `v2.session`, `v2.sealed`, `v2.sealed_invalid` and `v2.x25519` apply
   unchanged. `tools/make_auth_vectors.py` writes `v3`. The file is append-only.
 - Firmware codec: `firmware/xiao_esp32s3_sense/main/ble_proto.c` (pure C99).
-- Firmware link logic: `main/ble_link.c` (pure C99: routing, acknowledgements, event ring, the
+- Firmware link logic: `main/ble_link.c` (pure C99: the primary link, the no-face alert's gate, event ring, the
   pairing window and its source, the setup claim and the setup hold, the advertised state,
   authentication deadlines). Authentication: `main/ble_auth.c` (pure C99: the phone records and the
   provisional phone, the AUTH handshakes, the commit and undo of a setup, sealed frames) over
@@ -22,28 +22,18 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 
 ## 1. Why the design looks like this
 
-- **The dashcam sends every alert to its connected phone, and the phone acknowledges each one.**
-  While a phone is connected (authenticated and synced), the dashcam routes each new alert, tier 1
-  to 3, to its primary phone and keeps its buzzer silent while it waits for the phone's answer and
-  while the phone plays it.
-  The ALERT itself wakes a suspended iOS app; the Android app keeps a foreground service while a
-  DashPal is paired. "Connected" never means "the phone can play sound": a BLE link can stay up while
-  the app is suspended, and a silent link loss is detected only after the supervision timeout (6 s or
-  more on iOS). So the phone must answer each routed alert within `device.ble_ack_ms` (default
-  750 ms; a critical alert within `min(ble_ack_ms, 400 ms)`) or the buzzer plays it, a phone whose
-  fresh STATE says it cannot play gets nothing routed, and a confirmed alert whose phone sends
-  nothing for more than 3 s (1.5 s for a critical) goes to the buzzer.
-- **The buzzer is the fallback, never a second speaker.** It plays an alert only when no phone is
-  connected, the phone cannot play it, does not answer in time, goes quiet or disconnects, or the
-  driver turned on "Also beep on DashPal". Critical alerts follow the same rule, with the shorter
-  deadline and quiet time above.
-- **The no-face alert sounds only through a live phone.** The dashcam raises it only while the phone
+- **Every alert sounds on the dashcam's buzzer; no alert goes to a phone.** The buzzer plays every
+  engine alert sound and chime, tier 1 to 3, at once, with or without a connected phone and whatever
+  the phone's STATE says. "Connected" never means "the phone can play sound": a BLE link can stay up
+  while the app is suspended, and a silent link loss is detected only after the supervision timeout
+  (6 s or more on iOS). So the dashcam never waits for a phone to sound an alert: there is no
+  hand-off, no acknowledgement and no fallback. The phone learns of an alert from its EVENT and from
+  STATUS bit 5 (the buzzer is sounding an alert).
+- **The no-face alert sounds only while a phone is live.** The dashcam raises it only while the phone
   reports the car moving (STATE `speed_valid` at 10 km/h or more for 3 s with three different readings,
   or for 6 s, until below 10 km/h for 3 s or no speed for 3 s) at 20 km/h or more (until below 15 km/h
-  for 2 s), and it plays it only while a phone is live (the primary link, its last STATE
-  within its TTL). With no phone, or one whose STATEs stopped, it is silent on both outputs; a phone
-  that is live but cannot play hands it to the buzzer like any other alert.
-  Advisories (tier 1, one-shots) stay phone-only while the phone acknowledges them.
+  for 2 s), and the buzzer sounds it only while a phone is live (the primary link, its last STATE
+  within its TTL). With no phone, or one whose STATEs stopped, it is silent.
 - **Events are delivered at least once.** Every engine event gets a per-boot sequence number. The
   dashcam keeps the last 256 in a ring and replays them after a reconnect. The phone persists an
   event before it acknowledges it and de-duplicates on `(dashcam_id, boot_id, seq)`.
@@ -172,8 +162,8 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
     another phone) or closed, or every phone is forgotten (the button's 10-s hold, `ble unpair`); a reboot leaves nothing
     to undo. After a cancel or an expiry the window opens again until the later of its own end and
     120 s from then, with the hold's source, at most 3 times per opening of the window (after that it
-    keeps its own end, closed if that has passed). The hold's connection, if connected, gets nothing
-    more routed, its commands are ignored, and it is disconnected 1 s later (after its last
+    keeps its own end, closed if that has passed). The hold's connection, if connected, is no longer
+    primary, its commands are ignored, and it is disconnected 1 s later (after its last
     SETUP_RESULT). COMMAND 9 from any other connection: SETUP_RESULT(9, R_NOT_NOW, phones).
 - Up to 4 phones are stored. A new one replaces `prev_id` only when `prev_proof` proves that record's
   key; otherwise it is a new phone and, with 4 stored, replaces the oldest whose phone is not
@@ -362,7 +352,7 @@ proof_d = HMAC(k_conf, "DPv2 dashcam" || T_s)[0..16], proof_p = HMAC(k_conf, "DP
 | wrong, connection not authenticated | R_WRONG_PROOF, condemned |
 | wrong, a re-handshake | R_WRONG_PROOF; the pending session is dropped, the current keys stay and the failure counts toward 32 |
 | right, the first session | the keys installed (counters 0): authenticated, may be primary; under the provisional record it is the setup hold's connection again; the same phone authenticated on the other connection is disconnected: R_OK |
-| right, a re-handshake | the new keys and counters replace the old: the connection is not synced until its next COMMAND 7, so an alert routed to it goes to the buzzer: R_OK |
+| right, a re-handshake | the new keys and counters replace the old: the connection is not synced until its next COMMAND 7: R_OK |
 
 The dashcam switches keys when the FIN verifies; the phone tries the new receive key first and the
 old one for frames sealed before the switch, and seals with the new key only after reading R_OK. An
@@ -411,7 +401,11 @@ already passed when the window closes ends the connection at the link's next tic
 | `0x0b` | VIEW_STATE | `on u8, reason u8, left_s u16` | 6 |
 | `0x0c` | SETUP_RESULT | `op u8, code u8, bond_count u8` | 5 |
 
-Type `0x09` is never used.
+Type `0x09` is never used. Types `0x04` ALERT, `0x05` ALERT_STOP and `0x06` ALERT_FALLBACK are reserved: the
+dashcam never sends them, and the numbers are never given to another frame. The codec (`ble_proto.c`) and the golden
+vectors keep their layouts, so a phone still decodes them from a dashcam with older firmware; such a dashcam, given
+the STATE flags the phone sends (section 3.2: bit 0 `can_play` 0, bit 1 `buzzer_too` 1), plays every alert on its
+buzzer and sends its ALERTs with `route` 0 (informational: shown, never played, never acknowledged).
 
 - `boot_id`: a random non-zero u32 drawn at every boot (hardware RNG). Never a counter: a merged-image
   flash erases NVS. The phone only compares it for equality.
@@ -450,7 +444,7 @@ Type `0x09` is never used.
   (`value` = that phone's speed in km/h). Both have `dur_ds` 0 and `detail` 0.
   The phone stores an unknown id as `UNKNOWN_<n>` and never scores it.
 - EVENT `tier_aud`: bits 0-1 = tier (0 log, 1 advisory, 2 warning, 3 critical), bit 7 = `audible`
-  (the engine would sound it; independent of mute, shadow mode and routing).
+  (the engine would sound it; independent of mute and shadow mode).
 - EVENT `detail`: 0 none. UNRESPONSIVE: 1 `no_return` (D4, no return after a distraction warning),
   2 `eyes_closed`, 3 `no_return_critical` (F3, no return after a critical alert). MICROSLEEP: 4
   `nod`. CRITICAL_STAND_DOWN: 5 `face_gone`. Any other engine detail text (or one of these texts on
@@ -463,7 +457,8 @@ Type `0x09` is never used.
   "Tracking"), 6 camera_error (the vision board silent for 1 s, reporting a camera error, or speaking another link version).
 - STATUS `flags`: bit 0 muted (mute command or shadow mode), bit 1 pairing window open, bit 2 time
   synced (a TIME_PING arrived this boot), bit 3 calibrated (detection ready), bit 4 primary (this
-  link is the dashcam's primary link), bit 5 buzzer active (the buzzer is sounding an alert), bit 6
+  link is the dashcam's primary link), bit 5 buzzer active (the buzzer is sounding an alert: a continuous
+  alert sound is requested, not muted and not held by the no-face gate, section 5), bit 6
   live (a blink was detected in the last 60 s), bit 7 re-aim (the camera needs re-aiming: the
   engine's aim watch raised CAMERA_AIM; kept in NVS across power cycles until the watch finds the
   placement good again or an aiming stream that was on stops; sent on every STATUS, at boot and
@@ -471,13 +466,11 @@ Type `0x09` is never used.
 - STATUS `fps_x10`: the frame rate x 10 (saturating at 255; in 4.0 the vision board's processed frame rate from its
   HEALTH, 0 once that is 3 s old). `temp_c`: chip temperature, clamped (in 4.0 the vision board's HX6538).
 - STATUS is sent after every HELLO, on any change of `state` or `flags` (per link: bit 4 differs
-  between links), every 500 ms to a link any alert is routed to (a continuous alert or a one-shot
-  waiting for its ALERT_ACK or confirmed; a confirmed one-shot for 3 s after its confirm), whatever
-  the age of its STATE, and periodically: every 2 s (every 1 s while an alert is active) to links
-  whose last STATE arrived less than 10 s ago. Other links get STATUS on change only. The 500-ms
-  STATUS wakes a suspended iOS app and ticks an Android app whose timers are paused, so the phone's
-  repeats, its playback-failure timers and its STATEs keep going while it plays the alert.
-- ALERT `sound` (the same in the tier and the typed sound modes):
+  between links), and periodically: every 2 s (every 1 s while an alert sound is requested and not
+  muted) to links whose last STATE arrived less than 10 s ago. Other links get STATUS on change only.
+- Alert sound codes (the same in the tier and the typed sound modes): the codes of COMMAND 6's test
+  sounds (1-5), of the simulator's `SND` / `ONCE` / `PLAY` lines (section 9) and of the reserved
+  ALERT frame's `sound`:
 
   | sound | name | what |
   |---|---|---|
@@ -486,30 +479,10 @@ Type `0x09` is never used.
   | 3 | wake | a critical alert (SOUND_CRITICAL, SOUND_DROWSY_CRITICAL) |
   | 4 | phone | phone use (SOUND_UNSAFE, SOUND_UNSAFE_ONCE, or a chime caused by PHONE_PATTERN / PHONE_HANDHELD) |
   | 5 | chime | any other audible advisory one-shot |
-  | 6 | no_face | the no-face alert: the driver's face out of view while the phone reports the car moving at 20 km/h or more (FACE_LOST; buzzer SOUND_NO_FACE, two beeps every 5 s). Continuous, tier 2, silent on both outputs while no phone is live |
+  | 6 | no_face | the no-face alert: the driver's face out of view while the phone reports the car moving at 20 km/h or more (FACE_LOST; buzzer SOUND_NO_FACE, two beeps every 5 s). Continuous, tier 2, silent while no phone is live |
 
-  A phone treats a `sound` it does not know as the chime (level 1, every 2.5 s). An app that
-  predates sound 6 therefore plays the no-face alert as a continuous chime and, because it is
-  continuous, holds other audio ducked and mutes its own event tones for as long as the face is out
-  of view. The app and the firmware ship together; there is no capability negotiation.
-
-  Never routed, gated or sent as ALERT: the ready, calibration, boot, button, test, identify and
-  paired sounds and the COMMAND 6 test sounds.
-- ALERT `tier` 1-3. `level` 0-3 (the critical escalation step, else 0). `mode` 0 one-shot, 1
-  continuous. `route` 1 = routed to this phone: it must answer ALERT_ACK within the firmware's
-  `device.ble_ack_ms`; 0 = informational: visual and haptic only, never acknowledged, never played
-  as sound. `alert_id` counts per boot, wraps, and is never 0.
-- **Alert identity.** A change of `tier` or `sound` ends the alert (ALERT_STOP reason 1) and starts a
-  new `alert_id`. A `level` change re-sends ALERT with the same id and the same `route`; it needs no
-  new acknowledgement.
-- ALERT_STOP `reason`: 0 cleared (also: monitoring paused, sleep, overheat), 1 superseded by a new
-  alert, 2 muted.
-- ALERT_FALLBACK `cause`: 1 no acknowledgement in time, 2 the phone said it cannot play (at any
-  time, also after a confirm), 3 the phone was lost (another link became primary, the phone
-  disconnected, its fresh STATE dropped `can_play`, a confirmed continuous alert's phone sent
-  nothing for more than 3 s, 1.5 s for a critical, or the phone sent COMMAND 7 hello again: its app
-  started over and forgot the alert), 4 reserved: the dashcam does not send it; a
-  phone that receives it keeps playing.
+  Never held by the gate: the ready, calibration, boot, button, test, identify and paired sounds and
+  the COMMAND 6 test sounds.
 - PAIRED is the answer to COMMAND 5.
 - SETUP_RESULT answers COMMAND 8 and 9 (section 2, Setup hold): `op` 8 commit or 9 cancel, `code` a
   result code (section 2.2), `bond_count` the phones stored after it. The dashcam also sends
@@ -538,29 +511,21 @@ Type `0x09` is never used.
 | `0x85` | RESUME | `boot_id u32, next_seq u32` | 10 |
 | `0x86` | COMMAND | `op u8, arg u8` | 4 |
 
-- `0x87` and `0x88` are not types: dropped and counted.
+- `0x87` and `0x88` are not types: dropped and counted. `0x83` ALERT_ACK is reserved: the phone does not send it, and
+  the dashcam ignores one (below).
 
-- STATE is the phone's context and its "cannot play" signal. `flags`: bit 0 `can_play`, bit 1
-  `buzzer_too` ("Also beep on DashPal"), bit 2 `drive_active`, bit 3 `speed_valid`. `ttl_ds`: how
+- STATE is the phone's context. `flags`: bit 0 `can_play`, bit 1 `buzzer_too`, bit 2 `drive_active`,
+  bit 3 `speed_valid`. The dashcam ignores bits 0 and 1; the phone sends bit 0 = 0 and bit 1 = 1,
+  values that make a dashcam with older firmware play every alert on its buzzer. `ttl_ds`: how
   long the STATE counts as fresh, in 0.1 s; the phone sends 30 and the dashcam clamps it to 10-50.
-  A fresh STATE without `can_play` stops routing to that phone; a stale or missing STATE does not.
   `speed_cms`: GPS speed in cm/s,
   meaningful only with `speed_valid`. `local_min`: local time of day in minutes, 0-1439, or `0xFFFF`
   unknown. `boot_id` + `ack_seq`: cumulative acknowledgement for that boot (every `seq < ack_seq` is
   persisted; 0 = nothing yet). The dashcam ignores an acknowledgement whose `boot_id` is not its
   current one, and uses acknowledgements for diagnostics only (`unacked` in the `ble` status).
   Replay happens only on RESUME (or after a hello, section 5).
-- ALERT_ACK `outcome`: 1 playing, 0 cannot (any other value counts as 0). The phone answers every
-  `route = 1` ALERT at once with 1 or 0, and sends 0 later if playback fails or is interrupted.
-  A new `route = 1` ALERT the phone handles more than 750 ms after its `uptime_ms` (400 ms for tier
-  3, the dashcam's default deadlines; the phone's app woke late, past the ACK deadline) gets
-  ALERT_ACK(0) and is shown without sound, so a one-shot never sounds on both the phone and the
-  buzzer. The phone judges an ALERT late only with a clock offset measured on this connection in the
-  last 10 minutes; without one it does not judge it, sends TIME_PINGs at once, and the dashcam's
-  deadline and ALERT_FALLBACK decide. A new `route = 1` ALERT that arrives before the phone has a
-  clock offset for the dashcam's boot on this connection gets ALERT_ACK(0) and is shown without
-  sound.
-  The dashcam accepts an ALERT_ACK only from the link the alert was routed to.
+- ALERT_ACK (`outcome` 1 playing, 0 cannot) is reserved: the phone does not send it. The dashcam
+  decodes one, ignores it and counts it (`rx_ack_ignored`); it changes nothing.
 - TIME_PING: the phone's epoch ms at sending. The dashcam answers TIME_ECHO (`req_id`, its uptime at
   receipt) and stores `epoch_offset = epoch_ms - uptime_ms` for its own logs (`events.jsonl` `unix`).
   Within a burst (pings less than 2 s apart) it keeps the largest offset, the sample with the
@@ -578,8 +543,8 @@ Type `0x09` is never used.
   | 3 | open pairing window | opens the window for 120 s, source command ("Add another phone"; until one new phone commits); undoes another phone's setup hold and ends any setup claim; ignored from the setup hold's own connection |
   | 4 | forget me | deletes this phone's pairing record (persisted), then disconnects (within 1 s; from then on the link takes no more commands and no PAIR_OPEN: a new pairing needs a new connection); the last phone forgotten opens the no-phone window (section 2); from the setup hold's connection it cancels the setup instead (as op 9) |
   | 5 | pair confirm | plays the paired chime unless a pairing chime played in the last 10 s, then sends PAIRED |
-  | 6 | test sound | `arg` = ALERT sound 1-5, played on the buzzer (ignored while an alert sounds) |
-  | 7 | hello | sends HELLO + STATUS and, if an alert is active, ALERT with `route = 0`; an alert routed to this phone falls back to the buzzer first (cause 3) |
+  | 6 | test sound | `arg` = alert sound code 1-5, played on the buzzer (ignored while an alert sounds) |
+  | 7 | hello | sends HELLO + STATUS |
   | 8 | setup done | commits the setup hold (section 2, Setup hold): SETUP_RESULT(8, ...) |
   | 9 | setup cancel | undoes the setup hold: SETUP_RESULT(9, R_OK, phones), then the connection ends 1 s later |
   | 10 | aim | the aiming stream (section 3.5): `arg` 1 start (a setup stream from the setup hold's connection, a re-aim stream from a paired phone while no hold lasts), 3 start as 1 does and the phone takes compact pictures (section 3.4), 0 stop, 2 query (answers whether it would start, never starts); 1 or 3 on a stream already on for that connection switches it to whole pictures only (1) or compact ones too (3); each answered VIEW_STATE; another `arg` is ignored and counted |
@@ -758,15 +723,14 @@ a running stream, in this order:
    sends nothing. A non-zero ATT status on an AUTH write is a transport fault, never a verdict.
 4. `startNotification(TX)`, then sealed **COMMAND 7 hello**.
 5. On HELLO: TIME_PING x3 (100 ms apart); **RESUME after the 3 echoes or 500 ms**, whichever comes
-   first; then STATE at least every second while the app is in the foreground, a drive is open, or
-   the phone is sounding a DashPal alert (every 450 ms while it sounds a critical one); otherwise
-   only when its flags change.
+   first; then STATE at least every second while the app is in the foreground or a drive is open;
+   otherwise only when its flags change.
 6. TIME_PING x3 again every 10 minutes.
 
 Setup (a new phone, while the window is open; no system pairing dialog): read INFO (`proto`, window
 open, not busy, `Nc`); PAIR_OPEN; read AUTH until it is not pending (every 100 ms, up to 3 s); check
 `proof_d`; PAIR_FIN; read the RESULT; read INFO again (new `Nc`); the session on the same connection;
-COMMAND 7; STATE every 0.9 s without `can_play`, with `speed_valid` only from a fresh location
+COMMAND 7; STATE every 0.9 s, with `speed_valid` only from a fresh location
 sample; COMMAND 5, PAIRED; the setup's steps; then COMMAND 8, and the phone keeps the pairing on
 SETUP_RESULT(8, R_OK). To cancel, COMMAND 9 instead: SETUP_RESULT(9, R_OK), and the connection ends
 1 s later. Busy (flags bit 1 or R_BUSY): read INFO again every second for up to 16 s. R_NOT_NOW to a
@@ -786,102 +750,55 @@ which admits one phone.
 ### Links and sync
 
 - A link gets no frames until its first COMMAND 7 hello or RESUME ("synced").
-- COMMAND 7: HELLO + STATUS (+ ALERT `route = 0` if an alert is active). A hello on a link that
-  already has alerts routed to it means the phone's app started over (a new process, iOS state
-  restoration) and forgot them: the continuous alert, confirmed or not, and every one-shot still
-  waiting for its ALERT_ACK fall back to the buzzer (ALERT_FALLBACK cause 3) before the STATUS, so
-  the STATUS shows the buzzer playing; a one-shot already confirmed stays as it is. Live events are then held
-  back for that link until its RESUME arrives. With no RESUME within 2 s the dashcam sends the whole
-  ring from `oldest_seq` and then live events.
+- COMMAND 7: HELLO + STATUS. Live events are then held back for that link until its RESUME arrives.
+  With no RESUME within 2 s the dashcam sends the whole ring from `oldest_seq` and then live events.
 - RESUME: as in section 3.2, then live events.
 - Outgoing frames wait in a per-link queue until NimBLE has taken them ("keep until sent"): a notify
-  that fails for lack of buffers is retried with a freshly built buffer, in order. Alerts, STATUS,
-  HELLO, TIME_ECHO and PAIRED go before events.
+  that fails for lack of buffers is retried with a freshly built buffer, in order. STATUS, HELLO,
+  TIME_ECHO, PAIRED and the setup frames go before events.
 - If a link's event cursor falls behind the ring (more than 256 events waiting), it skips to
   `oldest_seq` and the dashcam sends a HELLO first, so the phone moves its floor past the gap.
 - 256 events in the ring (4 KB, PSRAM).
 
-### Primary link, routing target and context
+### Primary link and context
 
 - **Primary link** (at most one) among authenticated, synced links, by the first rule that has a
   candidate: (1) links whose STATE is under 10 s old and has `drive_active`; (2) links whose STATE
-  is under 10 s old and has `can_play`; in both the current primary if it qualifies, else the one
-  whose STATE arrived last; (3) the current primary, for as long as it stays connected, authenticated
-  and synced; (4) the link heard from last (any valid RX frame). STATUS bit 4 tells each link
-  whether it is primary. A primary change while an alert is routed hands that alert to the buzzer
-  (cause 3). So a phone in a drive wins, a phone that just said it can play beats a primary gone
-  quiet in the background, a phone that just said it cannot play never takes the primary from
-  another, and two quiet phones keep the current primary.
-- **Routing target** = the primary, unless its last STATE is within its TTL and lacks `can_play`.
-  A primary with no STATE yet, or an older one, is the target: the ALERT wakes it and its
-  ALERT_ACK decides.
-- **Live phone** = the primary with its last STATE within its TTL, whether or not it can play (the
-  no-face alert and the engine's `phone_live` input).
+  is under 10 s old; in both the current primary if it qualifies, else the one whose STATE arrived
+  last; (3) the current primary, for as long as it stays connected, authenticated and synced; (4)
+  the link heard from last (any valid RX frame). STATUS bit 4 tells each link whether it is
+  primary. So a phone in a drive wins, a phone that just sent a STATE beats a primary gone quiet in
+  the background, and two quiet phones keep the current primary. STATE bits 0 and 1 play no part.
+- **Live phone** = the primary with its last STATE within its TTL, whatever its flags (the no-face
+  alert and the engine's `phone_live` input).
 - Context for the engine (`ble_link_context`): `speed_kmh` = the primary's last STATE speed if that
   STATE had `speed_valid` and is at most 10 s old; a STATE with `speed_valid = 0` makes it unknown at
   once; no primary = unknown, except that while a setup hold lasts it is 0, a known stop. `local_min` = the last received value (from any authenticated link)
   advanced by the elapsed uptime, unknown if never received. `yaw_rate_dps` is always unknown.
 
-### Alert routing
+### Alert sounds
 
-An **episode** runs from the moment a continuous sound starts to the moment no continuous sound is
-requested. Inside it the alert may change sound, tier or level.
-
-- Every new alert, tier 1 to 3, continuous or one-shot, with a routing target and the episode not
-  fallen back: ALERT `route = 1` to the target. A continuous sound is gated on the buzzer (silent;
-  its rhythm keeps running underneath); a one-shot is held back. The acknowledgement deadline is
-  armed when NimBLE accepts the ALERT: `ble_ack_ms` later (`min(ble_ack_ms, 400)` for tier 3). If
-  NimBLE has not accepted it within that time of the alert's start, that counts as a missed
-  deadline too.
-  - ALERT_ACK(1): confirmed. The buzzer stays silent for as long as the phone plays it; it never
-    joins.
-  - **Fallback**: ALERT_ACK(0) at any time, a missed deadline, the routing target changing
-    (another primary, a disconnect, a fresh STATE without `can_play`), a hello from the routed link
-    (its app started over), or a confirmed continuous
-    alert other than sound 6 whose link has sent no valid frame for more than 3 s (1.5 s for tier 3;
-    the quiet guard). The gate opens (the buzzer continues in phase), ALERT_FALLBACK goes to every
-    synced link, and the episode is fallen back: every later alert in it stays on the buzzer and
-    goes out with `route = 0`.
-- While the continuous sound is critical, no one-shot sounds on the buzzer, whether the critical is
-  gated or not.
-- **The no-face alert (sound 6) is phone-only.** It is routed as above while a phone is live: the
-  primary link, its last STATE within its TTL (`ttl_ds`), whether or not it can play. A fallback
-  while the phone is live (ALERT_ACK(0), a missed deadline, a fresh STATE without `can_play`) hands
-  it to the buzzer as usual; the quiet guard does not apply to it. When no phone is live (a disconnect, or the primary's
-  STATE older than its TTL) the dashcam ends it with ALERT_STOP(0) to every remaining synced link and
-  holds the buzzer silent: no ALERT_FALLBACK, in the same call for a disconnect, within one tick for
-  a lapsed TTL. A sound-6 episode that starts with no live phone sends no ALERT and stays silent. When
-  a phone is live again while the engine still requests it, a new alert starts with normal routing.
-- `buzzer_too` (the routed link's last STATE, whatever its age): the buzzer always plays as well,
-  warnings, critical alerts and one-shots alike (a one-shot at once, never again at fallback); ALERT
-  is still `route = 1`. It is the only case where both sound.
-- **"Also beep on DashPal" off**: while a phone is present (an authorized link, not being ended, with a STATE
-  younger than 10 s: the primary if it is one, else the one whose STATE arrived last) and that STATE lacks
-  `buzzer_too`, the buzzer plays no engine alert at all: the continuous sound stays gated whatever the routing
-  does (unrouted, fallen back, a phone that cannot play), and no engine one-shot is played (the engine's ready
-  chime included). ALERT, ALERT_FALLBACK and ALERT_STOP go out exactly as described here, so the phone shows
-  every alert; STATUS bit 5 stays clear. When no phone is present (none connected, or its STATE 10 s old) the
-  rules above apply and the buzzer is the fallback. Never affected: the boot, pairing, paired, connected,
-  identify, test (COMMAND 6), camera-view, power-off and refused sounds.
-- No routing target: ALERT `route = 0` to every synced link; the buzzer plays at once (unless "also beep on
-  DashPal" is off, above).
-- Other synced links always get the same ALERT with `route = 0`.
-- **One-shots** (advisories): with a routing target, outside a fallen-back episode, the sound is
-  held back from the buzzer and sent as ALERT `mode = 0`, `route = 1`. ALERT_ACK(0), a missed
-  deadline, the routing target changing or a disconnect before the confirm: the buzzer plays it at
-  that moment and ALERT_FALLBACK is sent. After a confirm the dashcam still honours ALERT_ACK(0) for
-  3 s (the phone could not finish it). Without a routing target, the buzzer plays it at once.
-- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, the aiming stream in 4.0, standing by)
-  and deep sleep go through the same path and send ALERT_STOP(0).
-- Mute (the `mute` command or shadow mode): ALERT_STOP(2), and no ALERT while muted. Unmute while a
-  sound is active starts a new alert (a new episode, normal routing).
-- On a (re)connect while an alert is active: after HELLO and STATUS the link gets ALERT `route = 0`
-  (visual only, never re-routed).
+- Every engine alert sound and chime, tier 1 to 3, continuous or one-shot, plays on the buzzer at once,
+  with or without a connected phone and whatever its STATE says (bits 0 and 1 are ignored). The
+  dashcam sends no ALERT, ALERT_STOP or ALERT_FALLBACK; a received ALERT_ACK is ignored and counted
+  (`rx_ack_ignored`).
+- While the continuous sound is critical, no one-shot sounds on the buzzer.
+- **The no-face alert (sound 6) needs a live phone.** The buzzer sounds it only while a phone is live
+  (the primary link, its last STATE within its TTL `ttl_ds`), whatever that STATE's flags. When no
+  phone is live (none connected, a disconnect, or the primary's STATE older than its TTL) the gate
+  holds it silent: in the same call for a disconnect, within one tick for a lapsed TTL. When a phone
+  is live again while the engine still requests it, the buzzer sounds it again.
+- STATUS bit 5 is set while the buzzer sounds an alert: a continuous alert sound is requested, the
+  dashcam is not muted and the gate does not hold it.
+- Mute (the `mute` command or shadow mode) silences the alerts; monitoring pausing (overheat, the
+  aiming stream in 4.0, standing by) and deep sleep clear the sound.
+- Never held by the gate: the boot, pairing, paired, connected, identify, test (COMMAND 6),
+  camera-view, power-off and refused sounds.
 
 ### Tracking (`track_gate.c`, `main.cpp`)
 
 The dashcam watches the driver only while its tracking gate is on; standing by, the engine gets no frames (its
-clock ticks, paused), nothing sounds, no EVENT or ALERT goes to the phone, nothing is calibrated, STATUS `state` is
+clock ticks, paused), nothing sounds, no EVENT goes to the phone, nothing is calibrated, STATUS `state` is
 5 and the LED stays dim solid. The rules, in order:
 
 1. A pairing window opened on purpose (button, console, COMMAND 3) is open, or a phone is in its setup hold: stand by.
@@ -902,24 +819,12 @@ end already did); otherwise it carries on. The console's `status` and `stats` ca
 
 ## 6. Alert handling (phone)
 
-- `route = 1`: ALERT_ACK(1) **before** starting playback if the phone can play now, else
-  ALERT_ACK(0); then play (or haptic + visual only). `route = 0`: haptic + visual only, no
-  acknowledgement, no sound.
-- Continuous: repeat until ALERT_STOP, ALERT_FALLBACK cause 1-3, a disconnect, or **3 s without any
-  frame from the dashcam**. Cause 4 (never sent by the dashcam): keep playing.
-- The phone can play when its alert player works, its alert style allows sound, no call is active
-  or ringing, its media volume is at least a quarter of the maximum and no wired or USB headphones
-  (on Android also an LE-audio headset) are connected, whether the app is in front, in the
-  background, or woken by the ALERT itself, with or without a drive open. On Android, with the app
-  in the background and no drive recording, it can play only while its DashPal link service runs
-  (the service keeps the app running, so Android lets it take audio focus); otherwise it answers
-  ALERT_ACK(0).
-  After a playback failure it answers ALERT_ACK(0) for 30 s. A critical alert counts as a playback
-  failure when the phone's audio session is not active 500 ms after the alert was asked to play, or
-  its tone has neither loaded nor started 500 ms after that.
-- Repeat cadence (start to start, never faster than an item finishes): glance 2.5 s, drowsy 4 s,
-  no face 5 s, wake 1.5 s at level 0 down to 1.0 s at level 2 or more. One-shots play once.
-- A HELLO with a different `boot_id`, or a new connection, clears the phone's alert table.
+- The dashcam's buzzer sounds every alert; the phone plays no DashPal alert sound and sends no
+  ALERT_ACK. It shows alerts from the EVENT frames (`tier_aud`, section 3.1) and STATUS bit 5 (the
+  buzzer sounding an alert).
+- Every STATE has bit 0 `can_play` = 0 and bit 1 `buzzer_too` = 1 (section 3.2), so a dashcam with
+  older firmware plays every alert on its buzzer too and sends its ALERTs with `route` 0; the phone
+  shows such an ALERT without sound and never acknowledges it.
 
 ## 7. Events and timeline (phone)
 
@@ -987,8 +892,9 @@ silent no-phone window until 10 minutes after; a single press ends either). At t
   150, every second), before every other pattern, identify and pairing included. `stream on` and
   `stream preview` are refused while the aiming picture is on, and the picture is refused (busy) while
   either runs.
-- Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500); the aim score's limits
-  are the `aim.*` settings; the tracking gate's are `track.*` (section 5, "Tracking").
+- Settings: `device.ble` (1 = Bluetooth on); `device.ble_ack_ms` (300-1500) is accepted so an older
+  `config.json` loads and has no effect; the aim score's limits are the `aim.*` settings; the tracking
+  gate's are `track.*` (section 5, "Tracking").
 
 ## 9. Host simulator
 
@@ -1006,7 +912,7 @@ cmake -S firmware/host -B firmware/host/build -DCMAKE_BUILD_TYPE=Release && cmak
 
 `tests/test_ble_sim.py` builds it with `build_ble.sh` whenever a source is newer than the binary.
 
-Run: `build/ble_sim [--boot-id HEX] [--ack-ms N] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]`.
+Run: `build/ble_sim [--boot-id HEX] [--mac 12HEX] [--phone 16HEX:64HEX ...] [--seed HEX]`.
 Without `--boot-id` it draws a random non-zero boot id, like the device at every boot. `--mac` is the
 identity address (default `f412fa0c9e01`).
 `--phone id:K_pair` is a pairing stored before boot (repeatable, 4 at most); with none the pairing
@@ -1027,9 +933,9 @@ Input (numbers decimal unless named hex):
 | `AR <conn>` | an AUTH read: answered `AR <conn> <hex>` (PAIR_RESP, SESSION_RESP, RESULT or `00`) |
 | `RX <conn> <hex>` | a sealed frame written to RX |
 | `EV <ev> <tier> <audible> <detail> <t_ms> <dur_ds> <value_x10>` | an engine event |
-| `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (ALERT sound code 1-4 or 6) |
+| `SND <cont_sound_code> <tier> <level>` | the continuous sound the engine requests (alert sound code 1-4 or 6); `tier` 3 = critical (no one-shot over it), `level` is printed in `PLAY cont` |
 | `SNDOFF` | no continuous sound |
-| `ONCE <sound_code>` | an advisory one-shot (ALERT sound code 4 or 5) |
+| `ONCE <sound_code>` | an engine one-shot (alert sound code 1-5): the buzzer plays it at once (`PLAY once`), unless muted or the requested continuous sound is tier 3 |
 | `STATE <state> <flags> [fps_x10] [temp_c]` | the dashcam's STATUS `state` and the device flags it reports (only bit 3 calibrated, bit 6 live and bit 7 re-aim are taken; the others are the link's own) |
 | `MUTE 0\|1` | mute / unmute |
 | `PAIRWIN 0\|1` | open (120 s, source console, as `ble pair`) / close the pairing window |
@@ -1060,8 +966,8 @@ Output:
 | `VX <conn> <sealed hex> <record hex>` | a `VIEW` notification to that phone (section 3.4, `kind` 0x01 or 0x02), sealed in direction 3 and in clear; printed after the input line's `TX` lines, once no TX frame waits for that phone and the image has a credit |
 | `VIEW <conn> on` / `VIEW <conn> on reaim` / `VIEW <conn> off <reason>` | a setup / a re-aim stream started (a re-aim also prints `PLAY once 8`) / a stream stopped (`reason` as VIEW_STATE's, section 3.5; also when its phone is gone), followed by `CMD recalibrate <conn>` as the device recalibrates |
 | `LED aim 1\|0` | the status LED's aiming pattern (dash-dot) on / off, with the stream |
-| `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = ALERT sound code) |
-| `PLAY once <code>` | the buzzer plays a one-shot (code = ALERT sound code; 6 = paired chime, 7 = identify, 8 = camera view); never a one-shot or the identify sound while the requested continuous sound is tier 3, gated or not |
+| `PLAY cont <code> <level>` | the buzzer audibly plays a continuous sound (code = alert sound code) |
+| `PLAY once <code>` | the buzzer plays a one-shot (code = alert sound code; 6 = paired chime, 7 = identify, 8 = camera view); never a one-shot or the identify sound while the requested continuous sound is tier 3 |
 | `STOP` | the buzzer's continuous sound is no longer audible |
 | `PAIRED <conn> <id hex>` | that phone paired (PAIR_FIN verified): held provisionally under the setup hold |
 | `COMMIT <conn> <id hex>` | the provisional phone was committed (COMMAND 8) and stored |
@@ -1077,8 +983,7 @@ Output:
 | `CTX <speed_kmh\|nan> <local_min\|nan>` | the answer to `CTXQ` |
 | `ERR <msg>` | a malformed input line |
 
-`PLAY cont` / `STOP` describe what is audible: the requested sound combined with the gate. A gated
-sound (routed to the phone, a critical one included) prints nothing until it falls back. While a phone is present
-with "also beep on DashPal" off (a STATE younger than 10 s without `buzzer_too`), no `PLAY cont` or `PLAY once` of
-an engine sound is printed at all, also after a fallback. A COMMAND 4 ends its link (`TERM <conn> forget`) and the
-link takes no more commands.
+`PLAY cont` / `STOP` describe what is audible: the requested sound combined with mute and the gate, which holds only
+the no-face alert (code 6) while no phone is live. No `TX` line carries ALERT, ALERT_STOP or ALERT_FALLBACK, whatever
+the phone's STATE says; an ALERT_ACK written to RX prints nothing. A COMMAND 4 ends its link (`TERM <conn> forget`)
+and the link takes no more commands.

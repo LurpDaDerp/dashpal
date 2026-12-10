@@ -131,6 +131,8 @@ carries the link to the vision board, its reset line, I2C or SPI, so the firmwar
 Every sound has an on/off rhythm, the same for both buzzer types: an active buzzer plays it at its
 one fixed tone, so alerts differ by rhythm alone; the passive buzzer adds pitch ([tones](#tones)) and
 a loudness per sound ([volume](#volume)). Why each sound is what it is: [docs/SOUNDS.md](../../docs/SOUNDS.md).
+Every engine alert sound and chime plays on the buzzer, with or without a connected phone; no alert sound goes to the
+phone.
 
 The pulse rate carries the urgency. An advisory plays its figure once with wide gaps; a warning repeats it
 and rises in pitch and level every 4 s; a critical alert pulses fastest and speeds up every 2 s. No sound of
@@ -145,7 +147,7 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | looking away (distraction) | warning: double pip 100 / 100 / 100 ms, 1.5 s between sets; advisory: 100 / 250 / 100 ms, once | LONG_GLANCE, VATS warning until the eyes are back on the road (at most 10 s) |
 | drowsy | warning: four pips 4 × (80 on / 100 off), 680 ms between sets (every 1.3 s); advisory: 4 × 90 ms, 200 ms apart, once | FATIGUE_DROWSY / FATIGUE_SEVERE |
 | eyes closed / no response (most urgent) | staccato 4 × (70 on / 60 off), the pause shrinking 500 → 300 → 150 → 60 ms every 2 s | MICROSLEEP, SLEEP, UNRESPONSIVE (no response to a warning), until the eyes are open and on the road |
-| no face (driver not visible) | two beeps: 200 / 200 / 200 ms, 4.4 s between sets (one set every 5 s), the same in both sound modes | FACE_LOST: while the face has been out of view for 4 s and a live phone reports the car moving, for as long as both last (no time cap); here only when that phone cannot play it, never with no live phone |
+| no face (driver not visible) | two beeps: 200 / 200 / 200 ms, 4.4 s between sets (one set every 5 s), the same in both sound modes | FACE_LOST: while the face has been out of view for 4 s and a live phone reports the car moving, for as long as both last (no time cap); on the buzzer while that phone is live, never with no live phone |
 | unsafe behaviour (phone use) | warning: triple pip 3 × (100 / 100 ms), 1.5 s between sets; advisory: 3 × 100 ms, 250 ms apart, once | PHONE_PATTERN, PHONE_HANDHELD |
 | detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) |
 | boot | one short blip (60 ms) | monitoring started |

@@ -95,7 +95,7 @@ PERCLOS is the share of the last 60 s (and 180 s) with relative closure 0.45 or 
 
 The adapter keeps today's DashPal rules where the contract says so.
 
-`audible` means "the engine would sound it", whatever mute, shadow mode or phone routing then do. Advisories, distraction warnings and MICROSLEEP need the speed gate open (20 km/h on, off after 2 s below 15 km/h; an unknown speed keeps it open). SLEEP and UNRESPONSIVE sound at any speed. Before the centre is provisional only MICROSLEEP, SLEEP, UNRESPONSIVE and CAMERA_AIM can be audible. MONITORING_LIMITED is logged and never sounds. While the face is out of view no advisory or warning starts, except FACE_LOST, CAMERA_AIM and a distraction warning from a glance the face-lost rule attributed to a turn away.
+`audible` means "the engine would sound it", whatever mute or shadow mode then do. Advisories, distraction warnings and MICROSLEEP need the speed gate open (20 km/h on, off after 2 s below 15 km/h; an unknown speed keeps it open). SLEEP and UNRESPONSIVE sound at any speed. Before the centre is provisional only MICROSLEEP, SLEEP, UNRESPONSIVE and CAMERA_AIM can be audible. MONITORING_LIMITED is logged and never sounds. While the face is out of view no advisory or warning starts, except FACE_LOST, CAMERA_AIM and a distraction warning from a glance the face-lost rule attributed to a turn away.
 
 Advisories (tier 1) play one chime, at most once per kind every 10 minutes, and never while a critical alert sounds.
 
