@@ -72,7 +72,10 @@ def _bits(a):
 
 def _same(a, b, keys):
     for k in keys:
-        assert np.array_equal(_bits(a[k]), _bits(b[k])), k
+        x, y = a[k], b[k]
+        if k == "flags":   # FRAME bits 13-15 (scene motion) are not in the old library: every other bit must match
+            x, y = np.asarray(x).astype(np.int64) & ~0xE000, np.asarray(y).astype(np.int64) & ~0xE000
+        assert np.array_equal(_bits(x), _bits(y)), k
 
 
 def test_mode0_merged_is_unchanged(runs):

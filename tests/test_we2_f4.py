@@ -235,6 +235,7 @@ def test_f4_release_order_and_switch_back():
     assert lib.dpvh_lm_mode(256) == 0
     s.frame(i420, W, H, 2)
     f = frames_of(s)[-1]
-    assert f.flags == c_frame.flags
+    motion = L.FF_MOTION_OK | L.FF_MOTION_MASK                # scene motion: valid on a second frame only
+    assert f.flags & ~motion == c_frame.flags & ~motion
     np.testing.assert_array_equal(np.asarray(f.head_R), np.asarray(c_frame.head_R))
     np.testing.assert_array_equal(np.asarray(f.eye_px), np.asarray(c_frame.eye_px))
