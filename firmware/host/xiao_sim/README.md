@@ -20,7 +20,7 @@ What it replaces: NimBLE (by `firmware/host/ble_sim.c` and its line protocol, `d
 | `T <ms>`, `TU <us>` | Moves the simulation clock (XIAO uptime) in 20 ms steps. Each step ticks the vision-board link and the Bluetooth link, runs the engine task when its wait is over, and sends what the Bluetooth link queued. |
 | `WE2 <t_us> <hex>` | Moves the clock to `t_us`, then the vision board's bytes arrive (one dp_link packet, then a quiet line); the link task finishes its loop, then the engine task runs. |
 | `CMD reset\|calib\|tag\|stats\|mute\|unmute\|sleep\|status` | A console command (served by the engine task at its next loop). |
-| `BTN short\|long` | A press of the BOOT button. |
+| `BTN pair\|hold\|off\|wipe\|single\|test` | A button gesture as `button_seq` reports it: a double press, the 3-s mark, the release after it, the 10-s mark, a single press, five presses (test mode). |
 | `LINKQ` | The vision-board link state (`LINKQ hello .. stall .. frames .. resets .. offset ..`). |
 | `TRIPLOG` | `events.jsonl` as `JL` lines and `summary.json` as `JS` lines, then `TRIPLOG end`. |
 | `SIMQ` | The clock (`SIM <us>`). |

@@ -360,6 +360,7 @@ static void alerts_task(void *arg)
         case BUTTON_SEQ_OFF: e = BUTTON_OFF; break;
         case BUTTON_SEQ_WIPE: e = BUTTON_WIPE; break;
         case BUTTON_SEQ_SINGLE: e = BUTTON_SINGLE; break;
+        case BUTTON_SEQ_TEST: e = BUTTON_TEST; break;
         default: break;
         }
         if (e != BUTTON_NONE) xQueueSend(s_button_q, &e, 0);

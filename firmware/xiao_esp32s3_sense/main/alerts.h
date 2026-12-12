@@ -50,6 +50,9 @@ typedef enum {
     SOUND_FORGET,            /* 10-s hold: every phone forgotten (three high pips and a falling sweep) */
     SOUND_PAIR_TICK,         /* the pairing window opened on purpose is open: two very short high rising pips, every 3 s */
     SOUND_PAIR_EXIT,         /* a single press closed the pairing window: a short falling pair */
+    /* Test mode (five presses; main.cpp): */
+    SOUND_TEST_MODE,         /* test mode on: five short pips climbing (alerts_play_system: also when muted) */
+    SOUND_TEST_CALIB,        /* test mode: calibration done, one 500-ms sweep from low to high (an engine one-shot) */
     SOUND_COUNT
 } sound_t;
 
@@ -74,7 +77,7 @@ typedef enum {
 } led_mode_t;
 
 /* What the button asked for (button_seq.h), queued by the alerts task for the engine task (alerts_button_poll). */
-typedef enum { BUTTON_NONE = 0, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE, BUTTON_SINGLE } button_event_t;
+typedef enum { BUTTON_NONE = 0, BUTTON_PAIR, BUTTON_OFF_ARMED, BUTTON_OFF, BUTTON_WIPE, BUTTON_SINGLE, BUTTON_TEST } button_event_t;
 
 /* The on-board LED (GPIO21) and the external status LED (D2, GPIO3, PWM brightness; status_led.h), the buttons (BOOT,
  * GPIO0, and the external one on D1, GPIO2: either acts) and the buzzer signal pin (buzzer_gpio, -1 = no
@@ -141,7 +144,8 @@ void alerts_set_led_button(led_mode_t mode, int64_t until_us);
 
 /* Next button event (button_seq.h; the BOOT button and the D1 button, debounced 30 ms, sampled at 100 Hz by the task,
  * queued up to 4): SINGLE = exactly one press (reported 500 ms after its release), PAIR = a double press (reported 500 ms
- * after its last release), OFF_ARMED = held 3 s (reported at the mark, while still held), OFF = released after OFF_ARMED
+ * after its last release; 2-4 presses), TEST = five or more presses (test mode, reported 500 ms after the last release),
+ * OFF_ARMED = held 3 s (reported at the mark, while still held), OFF = released after OFF_ARMED
  * and before 10 s, WIPE = held 10 s (reported at the mark).  A press already down when the dashcam starts counts for
  * nothing until it is released (the press that woke it).  Poll from the engine task. */
 button_event_t alerts_button_poll(void);

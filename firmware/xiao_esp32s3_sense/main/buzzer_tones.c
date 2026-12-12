@@ -19,7 +19,7 @@
  *     volume, and gets faster every 2 s (the pause shrinking 500 -> 300 -> 150 -> 60 ms), its pips turning into rising
  *     chirps.  No sound of a lower tier has a faster pulse rate than any critical level.
  * Loudness classes (dB re the full drive at volume 100; floor; fade): pairing tick -14; system sounds -8; identify,
- * paired, refused, forget -4; advisories and no face -6; warnings -4 / -2 / 0 by level (floors -12 / -9 / -6); critical
+ * paired, refused, forget, the test mode's two sounds -4; advisories and no face -6; warnings -4 / -2 / 0 by level (floors -12 / -9 / -6); critical
  * alerts 0 (floors -6, -6, 0, 0); soft fades on every class but the critical alerts.
  *
  *   sound                  level 0 (Hz, ms)                               escalation
@@ -41,6 +41,9 @@
  *   paired                 2349 150, 2960 150, 3520 300 (rests 80)        (D7 F#7 A7)
  *   camera view            2637 80, rest 120, 3136 80                     (E7 G7)
  *   button                 2000 40, rest 80, 2571 40
+ *   test mode on           2093, 2349, 2637, 3136, 3520 / 60 each,        (C7 D7 E7 G7 A7: one pip per press)
+ *                          rests 60
+ *   test mode calibrated   glide 2000 -> 4000 500                         (one sweep, low to high)
  *   tier 1 chime           2637 70, 2093 80                               (E7 C7: "ding-dong")
  *   tier 2 warning         2400 150, rest 100, 2900 150, rest 600         louder every 4 s
  *   tier 3 critical        two-tone 2800/3300 (200 / 200)                 2900/3400 (150/100), 3000/3500 (100/60),
@@ -65,7 +68,7 @@ typedef struct { int8_t gain_db, floor_db; uint8_t soft; } loudness_def_t;
 static const loudness_def_t LOUDNESS[LV_COUNT] = {
     [LV_TICK] = {-14, BUZZER_NO_FLOOR, 1},      /* the pairing window's tick: every 3 s for minutes */
     [LV_SYSTEM] = {-8, BUZZER_NO_FLOOR, 1},     /* boot, ready, connected, view, the button's acknowledgements */
-    [LV_NOTICE] = {-4, BUZZER_NO_FLOOR, 1},     /* identify, paired, refused, forget: must be noticed */
+    [LV_NOTICE] = {-4, BUZZER_NO_FLOOR, 1},     /* identify, paired, refused, forget, test mode: must be noticed */
     [LV_ADVISORY] = {-6, BUZZER_NO_FLOOR, 1},   /* tier-1 advisories, played once */
     [LV_STATUS] = {-6, BUZZER_NO_FLOOR, 1},     /* no face: continuous, can last minutes */
     [LV_WARN0] = {-4, -12, 1},                  /* tier-2 warnings, rising every 4 s */
@@ -150,6 +153,10 @@ static const tone_note_t N_FORGET[] = {T(3520, 60), R(40), T(3520, 60), R(40), T
 /* --- the pairing window --- */
 static const tone_note_t N_PAIR_TICK[] = {T(3520, 20), R(30), T(3951, 20)};          /* soft: two 20-ms pips, the highest pair */
 static const tone_note_t N_PAIR_EXIT[] = {G(3136, 2794, 160), R(60), T(2349, 60)};   /* a short falling pair */
+/* --- test mode --- */
+static const tone_note_t N_TEST_MODE[] = {T(2093, 60), R(60), T(2349, 60), R(60), T(2637, 60), R(60), T(3136, 60), R(60),
+                                          T(3520, 60)};                              /* five pips climbing: one per press */
+static const tone_note_t N_TEST_CALIB[] = {G(2000, 4000, 500)};                      /* one sweep, low to high */
 
 static const tone_note_t N_REST500[] = {R(500)};
 static const tone_note_t N_REST600[] = {R(600)};
@@ -205,6 +212,8 @@ static const pass_t L_REFUSED[] = {PASS1(N_REFUSED, LV_NOTICE)};
 static const pass_t L_FORGET[] = {PASS1(N_FORGET, LV_NOTICE)};
 static const pass_t L_PAIR_TICK[] = {PASS1(N_PAIR_TICK, LV_TICK)};
 static const pass_t L_PAIR_EXIT[] = {PASS1(N_PAIR_EXIT, LV_SYSTEM)};
+static const pass_t L_TEST_MODE[] = {PASS1(N_TEST_MODE, LV_NOTICE)};
+static const pass_t L_TEST_CALIB[] = {PASS1(N_TEST_CALIB, LV_NOTICE)};
 static const pass_t L_TEST_TYPES[] = {{P_TEST_TYPES, N(P_TEST_TYPES)}};
 
 #define ONE(levels) {(levels), 1, 0}
@@ -240,6 +249,8 @@ static const tone_sound_t SOUNDS[SOUND_COUNT] = {
     [SOUND_FORGET] = ONE(L_FORGET),
     [SOUND_PAIR_TICK] = ONE(L_PAIR_TICK),
     [SOUND_PAIR_EXIT] = ONE(L_PAIR_EXIT),
+    [SOUND_TEST_MODE] = ONE(L_TEST_MODE),
+    [SOUND_TEST_CALIB] = ONE(L_TEST_CALIB),
 };
 
 static const tone_sound_t *sound_of(int s)

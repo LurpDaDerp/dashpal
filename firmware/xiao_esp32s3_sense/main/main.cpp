@@ -73,6 +73,10 @@ static aim_flag_t s_aim;
 EXT_RAM_BSS_ATTR static track_gate_t s_track;
 static bool s_tracking = true;   /* its last decision (the status line, finish_output) */
 static uint8_t s_track_pending;  /* a restart's action not yet done: 1 a new trip, 2 recalibrate (at the next output) */
+/* Test mode (five presses of the button, PROD_SPEC section 7): the dashcam monitors whatever the pairing window, the phones'
+ * drive state, the phone's speed or the scene's motion say, and every calibration plays the test sweep; in RAM only, so it
+ * lasts until the dashcam is turned off (deep sleep and every restart start from scratch).  Engine task only. */
+static bool s_test_mode;
 
 static void aim_flag_load(void)
 {
@@ -279,6 +283,15 @@ static void handle_buttons(double t)
                 ESP_LOGW(TAG, "button: double press, but Bluetooth is not running (device.ble 0 or failed): no pairing window");
                 alerts_play_system_t(SOUND_REFUSED, SND_TRIG_BUTTON);
             }
+            break;
+        case BUTTON_TEST:   /* five presses or more: test mode until turned off */
+            ESP_LOGW(TAG, "button: five presses -> test mode%s: monitoring always (no pairing, drive, phone speed or motion "
+                          "gate) until the dashcam is turned off; every calibration plays the test sweep",
+                     s_test_mode ? " (already on)" : "");
+            s_test_mode = true;
+            track_gate_set_test(&s_track, 1);
+            alert_sounds_set_test_mode(&s_alert_sounds, 1);
+            alerts_play_system_t(SOUND_TEST_MODE, SND_TRIG_BUTTON);
             break;
         case BUTTON_OFF_ARMED:   /* the 3-s mark, still held: the turn-off cue now (LED dark, the power-off sound) */
             off_refused = ble_gatt_moving() != 0;
@@ -614,6 +627,7 @@ static void track_init(void)
     c.motion_hold_ms = (uint32_t)(k->motion_hold_s * 1000.0 + 0.5);
     c.new_trip_idle_ms = (uint32_t)(k->new_trip_idle_s * 1000.0 + 0.5);
     track_gate_init(&s_track, &c);
+    track_gate_set_test(&s_track, s_test_mode ? 1 : 0);
 }
 
 /* One decision of the gate (every loop of the engine task): pairing (a window opened on purpose, or a phone being set
@@ -679,6 +693,7 @@ static void engine_task(void *arg)
         ctx.local_min = NAN;
         ctx.phone_live = 0.0;
         ble_gatt_context(&ctx.speed_kmh, &ctx.local_min, &ctx.phone_live);   /* optional input: NaN / 0 without a phone */
+        if (s_test_mode) ctx.speed_kmh = NAN;   /* test mode: no speed source, the camera-only policy (every gate open) */
         ctx.paused = st.overheated || ble_gatt_view_on() || !s_tracking;
         ctx.hello = st.hello_seen;   /* no mute in the context: shadow mode is read by app_engine_init (app_engine.h) */
         /* a vision board that reports a camera-path error (or speaks another link version) sends FRAMEs without a usable

@@ -80,6 +80,8 @@ static const uint16_t R_REFUSED[] = {60, 40, 60, 40, 60};
 static const uint16_t R_FORGET[] = {60, 40, 60, 40, 60, 200, 500};
 static const uint16_t R_PAIR_TICK[] = {20, 30, 20};
 static const uint16_t R_PAIR_EXIT[] = {160, 60, 60};
+static const uint16_t R_TEST_MODE[] = {60, 60, 60, 60, 60, 60, 60, 60, 60};   /* test mode on: five pips */
+static const uint16_t R_TEST_CALIB[] = {500};                                /* test mode: calibration done */
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     80, 100, 80, 100, 80, 100, 80, 680, 80, 100, 80, 100, 80, 100, 80, 1000,   /* drowsy, two sets */
@@ -120,6 +122,8 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_FORGET: *n = N(R_FORGET); return R_FORGET;
     case SOUND_PAIR_TICK: *n = N(R_PAIR_TICK); return R_PAIR_TICK;
     case SOUND_PAIR_EXIT: *n = N(R_PAIR_EXIT); return R_PAIR_EXIT;
+    case SOUND_TEST_MODE: *n = N(R_TEST_MODE); return R_TEST_MODE;
+    case SOUND_TEST_CALIB: *n = N(R_TEST_CALIB); return R_TEST_CALIB;
     case SOUND_TEST_TYPES: *n = N(R_TEST_TYPES); return R_TEST_TYPES;
     default: *n = 0; return NULL;
     }

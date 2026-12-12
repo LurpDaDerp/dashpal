@@ -58,6 +58,7 @@ void alert_sounds_init(alert_sounds_t *a, int typed, int ready_beep)
     a->warn_type = -1;
     a->fatigue_until = -INFINITY;
     a->ready_beep = ready_beep != 0;
+    a->test_mode = 0;
 }
 
 int alert_sounds_chimes(const dms_event_t *e)
@@ -74,6 +75,8 @@ int alert_sounds_chimes(const dms_event_t *e)
 }
 
 void alert_sounds_set_ready_beep(alert_sounds_t *a, int on) { a->ready_beep = on != 0; }
+
+void alert_sounds_set_test_mode(alert_sounds_t *a, int on) { a->test_mode = on != 0; }
 
 static sound_t continuous_of(alert_category_t c)
 {
@@ -111,7 +114,8 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
     for (int i = 0; i < out->n_events; ++i) {
         const dms_event_t *e = &out->events[i];
         if (e->type == DMS_EV_CALIBRATED) {   /* detection ready: a dev / diagnostic beep (alerts.calib_done_beep) */
-            if (a->ready_beep) n_once = add_once(once, n_once, a->typed ? SOUND_READY : SOUND_SYSTEM);
+            if (a->test_mode) n_once = add_once(once, n_once, SOUND_TEST_CALIB);   /* test mode: the sweep, always */
+            else if (a->ready_beep) n_once = add_once(once, n_once, a->typed ? SOUND_READY : SOUND_SYSTEM);
             continue;
         }
         if (!e->audible) continue;

@@ -1,5 +1,7 @@
 /* The tracking gate: one rule decides whether the dashcam tracks the driver (the engine gets the FRAMEs, calibrates and
  * alerts) or stands by (the engine is ticked paused, no sound, no event to a phone, STATUS 5).  In this order:
+ *   0. Test mode (track_gate_set_test: five presses of the button, until the dashcam is turned off) -> track ("test"),
+ *      whatever the pairing window, the phones or the camera's motion say.
  *   1. Bluetooth pairing active (a pairing window somebody opened on purpose: source button, console or a phone's "Add
  *      another phone"; or a setup hold) -> stand by ("pairing").  The silent window that opens by itself while no phone
  *      is paired does not count.
@@ -32,7 +34,8 @@ extern "C" {
 enum { TRACK_DRIVE_NONE = 0, TRACK_DRIVE_IDLE = 1, TRACK_DRIVE_ACTIVE = 2 };
 
 /* why the gate is on or off (track_gate_why_name) */
-enum { TRACK_WHY_ALWAYS = 0, TRACK_WHY_MOVING, TRACK_WHY_DRIVE, TRACK_WHY_PAIRING, TRACK_WHY_NO_DRIVE, TRACK_WHY_STILL };
+enum { TRACK_WHY_ALWAYS = 0, TRACK_WHY_MOVING, TRACK_WHY_DRIVE, TRACK_WHY_PAIRING, TRACK_WHY_NO_DRIVE, TRACK_WHY_STILL,
+       TRACK_WHY_TEST };
 
 /* the FRAME flag bits of the scene-motion level (dp_link.h DP_FF_MOTION_*, checked equal in main.cpp) */
 #define TRACK_FF_MOTION_SHIFT 13
@@ -61,6 +64,7 @@ typedef struct {
     uint8_t started, on, why;     /* the gate as last decided */
     uint32_t off_ms;              /* the standby's start */
     uint8_t off_pairing, off_idle, off_recal;   /* during this standby: a pairing pause, a phone with no drive, a recalibration */
+    uint8_t test;                 /* test mode: rule 0, track always (track_gate_set_test) */
 } track_gate_t;
 
 /* What one update decided */
@@ -84,9 +88,11 @@ int track_gate_moving(const track_gate_t *g, uint32_t now_ms);
 int track_gate_frac_x100(const track_gate_t *g, uint32_t now_ms, int *n_samples);
 /* Decide now.  pairing: rule 1; drive: TRACK_DRIVE_*; cap: the vision board measures motion (HELLO DP_CAP_MOTION). */
 void track_gate_update(track_gate_t *g, uint32_t now_ms, int pairing, int drive, int cap, track_step_t *out);
+/* Test mode on (1) or off (0): while on, every update tracks ("test"), the other rules unread */
+void track_gate_set_test(track_gate_t *g, int on);
 /* The engine was recalibrated (the aiming stream's end) while standing by: no second recalibration at the restart */
 void track_gate_note_recal(track_gate_t *g);
-/* "always", "moving", "drive", "pairing", "no_drive", "still" */
+/* "always", "moving", "drive", "pairing", "no_drive", "still", "test" */
 const char *track_gate_why_name(int why);
 
 #ifdef __cplusplus

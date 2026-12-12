@@ -12,7 +12,7 @@ static const char *const SOUND_NAMES[SOUND_COUNT] = {
     "NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "TEST", "DISTRACTION", "DROWSY",
     "DROWSY_CRITICAL", "NO_FACE", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE", "READY",
     "TEST_TYPES", "IDENTIFY", "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET",
-    "PAIR_TICK", "PAIR_EXIT",
+    "PAIR_TICK", "PAIR_EXIT", "TEST_MODE", "TEST_CALIB",
 };
 static const char *const TRIG_NAMES[SND_TRIG_COUNT] = {
     "unknown", "engine", "calib", "boot", "button", "console-beep", "console-ble-pair",

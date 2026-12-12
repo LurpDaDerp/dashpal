@@ -71,10 +71,13 @@ void track_gate_note_recal(track_gate_t *g)
     if (g->started && !g->on) g->off_recal = 1;
 }
 
+void track_gate_set_test(track_gate_t *g, int on) { g->test = (uint8_t)(on != 0); }
+
 void track_gate_update(track_gate_t *g, uint32_t now_ms, int pairing, int drive, int cap, track_step_t *out)
 {
     int on, why;
-    if (pairing) { on = 0; why = TRACK_WHY_PAIRING; }
+    if (g->test) { on = 1; why = TRACK_WHY_TEST; }
+    else if (pairing) { on = 0; why = TRACK_WHY_PAIRING; }
     else if (drive == TRACK_DRIVE_ACTIVE) { on = 1; why = TRACK_WHY_DRIVE; }
     else if (drive == TRACK_DRIVE_IDLE) { on = 0; why = TRACK_WHY_NO_DRIVE; }
     else if (!cap) { on = 1; why = TRACK_WHY_ALWAYS; }
@@ -105,6 +108,6 @@ void track_gate_update(track_gate_t *g, uint32_t now_ms, int pairing, int drive,
 
 const char *track_gate_why_name(int why)
 {
-    static const char *const N[] = {"always", "moving", "drive", "pairing", "no_drive", "still"};
-    return why >= 0 && why <= TRACK_WHY_STILL ? N[why] : "?";
+    static const char *const N[] = {"always", "moving", "drive", "pairing", "no_drive", "still", "test"};
+    return why >= 0 && why <= TRACK_WHY_TEST ? N[why] : "?";
 }

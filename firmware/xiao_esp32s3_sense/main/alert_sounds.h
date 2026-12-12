@@ -36,12 +36,16 @@ typedef struct {
     int warn_type;            /* the event that started the current tier-2 distraction warning (-1 none) */
     double fatigue_until;     /* a drowsy tier-2 warning sounds until then */
     int ready_beep;           /* the engine's alerts.calib_done_beep: sound the detection-ready beep on CALIBRATED */
+    int test_mode;            /* test mode (five presses): CALIBRATED plays SOUND_TEST_CALIB, whatever ready_beep says */
 } alert_sounds_t;
 
 /* typed: device.alert_sounds; ready_beep: the engine config's alerts.calib_done_beep (default off) */
 void alert_sounds_init(alert_sounds_t *a, int typed, int ready_beep);
 /* alerts.calib_done_beep: 0 = CALIBRATED (detection ready) plays no sound */
 void alert_sounds_set_ready_beep(alert_sounds_t *a, int on);
+/* Test mode (main.cpp, five presses of the button): 1 = every CALIBRATED plays SOUND_TEST_CALIB (the 500-ms sweep from low
+ * to high) in place of the detection-ready beep, in both sound modes */
+void alert_sounds_set_test_mode(alert_sounds_t *a, int on);
 
 /* 1 if the event may chime: an audible tier-1 advisory that is not one of the engine's log-only
  * advisories (FATIGUE_EARLY, REPEATED_DISTRACTION, MONITORING_LIMITED).  Tier-0 and non-audible events

@@ -5,7 +5,9 @@
  *     (the press that woke it, a stuck or held button) is ignored until it is let go;
  *   - a tap is a press released within BUTTON_TAP_MAX_MS; taps at most BUTTON_SEQ_GAP_MS apart (release to the next press)
  *     form one sequence, which ends BUTTON_SEQ_GAP_MS after its last release;
- *   - 2 or more taps: BUTTON_SEQ_DOUBLE (open the pairing window), reported when the sequence ends;
+ *   - 2 to 4 taps: BUTTON_SEQ_DOUBLE (open the pairing window), reported when the sequence ends;
+ *   - BUTTON_TEST_TAPS (5) or more taps: BUTTON_SEQ_TEST (test mode: monitor until the dashcam is turned off), reported
+ *     when the sequence ends;
  *   - exactly 1 tap: BUTTON_SEQ_SINGLE (close an open pairing window), reported when the sequence ends; a press released
  *     between BUTTON_TAP_MAX_MS and BUTTON_OFF_HOLD_MS: nothing, and it ends the sequence (the taps before it count for
  *     nothing);
@@ -25,14 +27,16 @@ extern "C" {
 #define BUTTON_TAP_MAX_MS 800u
 #define BUTTON_OFF_HOLD_MS 3000u
 #define BUTTON_WIPE_HOLD_MS 10000u
+#define BUTTON_TEST_TAPS 5
 
 typedef enum {
     BUTTON_SEQ_NONE = 0,
-    BUTTON_SEQ_DOUBLE,      /* 2+ taps: the pairing window */
+    BUTTON_SEQ_DOUBLE,      /* 2-4 taps: the pairing window */
     BUTTON_SEQ_OFF_ARMED,   /* held 3 s: release now to turn off */
     BUTTON_SEQ_OFF,         /* released after 3 s and before 10 s: turn off */
     BUTTON_SEQ_WIPE,        /* held 10 s: forget every phone and open the pairing window */
     BUTTON_SEQ_SINGLE,      /* exactly 1 tap: close an open pairing window */
+    BUTTON_SEQ_TEST,        /* 5+ taps: test mode (monitor until turned off, whatever the drive and the phones) */
 } button_seq_event_t;
 
 typedef struct {
