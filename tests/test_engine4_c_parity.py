@@ -138,6 +138,30 @@ class TimerEdges(unittest.TestCase):
         eng, _ = dual_run(d.frames())
         self._check(eng)
 
+    def test_face_out_of_view_and_the_aim_watch(self):
+        # no FACE_LOST or no-face sound in either engine; the aim watch's 'no_face' part (face lost while a live phone reports
+        # the car moving, the speed gate open, the engine ready) with its edges: a stop, a closed speed gate, the phone gone,
+        # speed unknown, a warning when the face leaves, and the face back
+        mv = dict(speed_kmh=40.0, phone_live=1.0)
+        cases = {
+            "moving": [Seg(3, **mv), Seg(6.0, yaw=40, **mv), Seg(125, face=False, **mv), Seg(5, **mv)],
+            "edges": [Seg(3, **mv), Seg(30, face=False, **mv), Seg(4, face=False, speed_kmh=5.0, phone_live=1.0),
+                      Seg(10, face=False, **mv), Seg(5, face=False, speed_kmh=12.0, phone_live=1.0), Seg(20, face=False, **mv),
+                      Seg(5, face=False, speed_kmh=40.0, phone_live=0.0), Seg(8, face=False), Seg(80, face=False, **mv), Seg(3, **mv)],
+        }
+        for name, segs in cases.items():
+            with self.subTest(name):
+                d = calibrated_driver(segs=segs, fps=10.0, **mv)
+                eng, outs = dual_run(d.frames())
+                self._check(eng)
+                self.assertFalse(any(e.type == "FACE_LOST" for o in outs for e in o.events))
+                self.assertFalse(any(o.sound == 4 for o in outs))
+                self.assertEqual(sum(e.type == "CAMERA_AIM" and e.detail == "no_face" for o in outs for e in o.events), 1)
+        d = Driver(fps=10.0, segs=[Seg(5, **mv), Seg(130, face=False, **mv)])      # never calibrated: not bad placement
+        eng, outs = dual_run(d.frames())
+        self._check(eng)
+        self.assertFalse(any(e.type == "CAMERA_AIM" for o in outs for e in o.events))
+
     def test_closure_timers(self):
         for closed in (1.4, 1.5, 2.9, 3.0, 5.9, 6.0, 8.0):
             with self.subTest(closed=closed):

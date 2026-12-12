@@ -1,6 +1,6 @@
 """dms output adapter and system rules: BLE event ids / tiers / detail codes / audible, sounds and critical escalation, the
-unresponsive escalations, start-up, camera stall, mount shift, face lost with and without a live phone, the critical
-stand-down, eyes_closed per frame, the aim watch and STATUS."""
+unresponsive escalations, start-up, camera stall, mount shift, a face out of view (no alert, with or without a live phone),
+the critical stand-down, eyes_closed per frame, the aim watch (its 'no_face' part included) and STATUS."""
 from __future__ import annotations
 
 import math
@@ -175,11 +175,11 @@ class Startup(unittest.TestCase):
         self.assertGreaterEqual(cal[0].t, 35.0)
         self.assertEqual(outs[-1].status, E.ST_MONITORING)
 
-    def test_face_lost_before_ready_not_audible(self):
+    def test_face_out_of_view_before_ready_raises_nothing(self):
         d = Driver(segs=[Seg(10, speed_kmh=40, phone_live=1), Seg(6.0, face=False, speed_kmh=41, phone_live=1)])
         outs = run(Engine(), d.frames())
-        self.assertTrue(all(not e.audible for e in events(outs, "FACE_LOST")))
-        self.assertTrue(all(o.sound != E.SOUND_NO_FACE for o in outs))
+        self.assertEqual(events(outs, "FACE_LOST"), [])
+        self.assertTrue(all(o.sound == E.SOUND_NONE for o in outs))
 
 
 def moving(n_s, fps=15, base=40.0):
@@ -187,26 +187,43 @@ def moving(n_s, fps=15, base=40.0):
     return [base + (k % 7) * 0.3 for k in range(int(n_s * fps))]
 
 
-class FaceLost(unittest.TestCase):
-    def _stream(self, phone_live):
-        d = calibrated_driver(segs=[Seg(10), Seg(8.0, face=False)])
+class FaceOutOfView(unittest.TestCase):
+    """A face out of view raises no alert: no FACE_LOST (id 5 reserved) and no no-face sound (SOUND_NO_FACE 4 reserved), with
+    or without a live phone reporting the car moving. STATUS says no face."""
+
+    def _stream(self, phone_live, segs=None):
+        d = calibrated_driver(segs=segs or [Seg(10), Seg(8.0, face=False)])
         fr = d.frames()
         sp = moving(len(fr) / 15)
         return [(f, Context(speed_kmh=sp[i], phone_live=phone_live)) for i, (f, _) in enumerate(fr)]
 
-    def test_face_lost_sound_with_live_phone_moving(self):
+    def _no_alert(self, outs):
+        self.assertEqual([e for e in events(outs) if e.id == E.EV["FACE_LOST"]], [])
+        self.assertTrue(all(o.sound != E.SOUND_NO_FACE for o in outs))
+
+    def test_no_alert_with_live_phone_moving(self):
         outs = run(Engine(), self._stream(1.0))
-        fl = events(outs, "FACE_LOST")
-        self.assertTrue(any(e.audible for e in fl))
-        self.assertTrue(any(o.sound == E.SOUND_NO_FACE for o in outs))
+        self._no_alert(outs)
+        self.assertEqual(outs[-1].sound, E.SOUND_NONE)
         self.assertEqual(outs[-1].status, E.ST_NO_FACE)
 
-    def test_face_lost_silent_without_phone(self):
+    def test_no_alert_without_phone(self):
         outs = run(Engine(), self._stream(0.0))
-        fl = events(outs, "FACE_LOST")
-        self.assertEqual(len(fl), 1)
-        self.assertFalse(fl[0].audible)
-        self.assertTrue(all(o.sound != E.SOUND_NO_FACE for o in outs))
+        self._no_alert(outs)
+        self.assertEqual(outs[-1].status, E.ST_NO_FACE)
+
+    def test_face_leaving_during_a_glance_warning(self):
+        # the warning keeps its own rules out of view: no gaze return within 3 s escalates to UNRESPONSIVE no_return
+        outs = run(Engine(), self._stream(1.0, segs=[Seg(5), Seg(6.0, yaw=40), Seg(12.0, face=False)]))
+        self._no_alert(outs)
+        lg = events(outs, "LONG_GLANCE")
+        self.assertEqual(len(lg), 1)
+        self.assertTrue(lg[0].audible)
+        t_lost = next(o.t for o in outs if o.status == E.ST_NO_FACE)
+        self.assertTrue(any(o.sound == E.SOUND_WARNING and o.t > t_lost for o in outs))
+        un = events(outs, "UNRESPONSIVE")
+        self.assertEqual([e.detail for e in un], ["no_return"])
+        self.assertEqual(outs[-1].sound, E.SOUND_CRITICAL)
 
     def test_critical_stand_down_after_30s_face_gone(self):
         d = calibrated_driver(segs=[Seg(5), Seg(2.0, closed=True), Seg(35.0, face=False)])
@@ -282,6 +299,36 @@ class AimWatch(unittest.TestCase):
         outs = run(Engine(), calibrated_driver(segs=[Seg(130)], warm_s=5).frames())
         self.assertEqual(outs[-1].aim_state, 1)
         self.assertEqual(events(outs, "CAMERA_AIM"), [])
+
+    def test_face_out_of_view_at_speed_raises_camera_aim_no_face(self):
+        # the runtime's face-lost condition while a live phone reports the car moving counts as bad placement
+        d = calibrated_driver(segs=[Seg(130, face=False, speed_kmh=40.0, phone_live=1.0)], speed_kmh=40.0, phone_live=1.0, fps=10.0)
+        outs = run(Engine(), d.frames())
+        aim = events(outs, "CAMERA_AIM")
+        self.assertEqual(len(aim), 1)
+        self.assertEqual(aim[0].detail, "no_face")
+        self.assertTrue(aim[0].audible)
+        self.assertEqual(outs[-1].aim_state, 2)
+        self.assertEqual(events(outs, "FACE_LOST"), [])
+        self.assertTrue(all(o.sound == E.SOUND_NONE for o in outs))
+        self.assertEqual(outs[-1].status, E.ST_NO_FACE)
+
+    def test_face_out_of_view_counts_only_moving_ready_and_gated(self):
+        cases = {
+            "no live phone": calibrated_driver(segs=[Seg(130, face=False, speed_kmh=40.0, phone_live=0.0)], speed_kmh=40.0,
+                                               phone_live=0.0, fps=10.0),
+            "stopped": calibrated_driver(segs=[Seg(130, face=False, speed_kmh=5.0, phone_live=1.0)], speed_kmh=5.0, phone_live=1.0,
+                                         fps=10.0),
+            "moving, speed gate closed": calibrated_driver(segs=[Seg(130, face=False, speed_kmh=12.0, phone_live=1.0)],
+                                                           speed_kmh=12.0, phone_live=1.0, fps=10.0),
+            "not calibrated": Driver(fps=10.0, segs=[Seg(5, speed_kmh=40.0, phone_live=1.0),
+                                                     Seg(130, face=False, speed_kmh=40.0, phone_live=1.0)]),
+        }
+        for name, d in cases.items():
+            with self.subTest(name):
+                outs = run(Engine(), d.frames())
+                self.assertEqual(events(outs, "CAMERA_AIM"), [])
+                self.assertNotEqual(outs[-1].aim_state, 2)
 
 
 class HeadOnly(unittest.TestCase):
