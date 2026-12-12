@@ -455,4 +455,42 @@
 #define DPV_MOT_HEAD_TOP 1.2f       /* ... from 1.2 half-extents above the ROI centre to its bottom edge */
 #define DPV_MOT_BODY_HW 2.5f        /* body part: +-2.5 half-extents (+-1.25 ROI width) from the ROI's bottom edge down to the bottom */
 
+/* Face clipping gate (dpv_clip.h; docs/CLIP_BENCH.md, "Thresholds"). Overhang = the share of the face's landmark box past
+ * the frame edge, in box widths (left / right) or heights (top / bottom). Past an output's cut-off on any side that output is
+ * not produced on the frame: gaze (no eye network, no gaze stage, eyes not readable), lids (no lid / r_drowsy), head pose
+ * (no head_R / head pitch, only with DPV_CLIP_HEAD_GATE). The cut-offs are the benchmark's last overhang bins whose p90 error
+ * stays within the pipeline's own noise + 2 deg (gaze, head) or + 0.02 EAR (lids), on the host twin (tracking, IOD 60). */
+#ifndef DPV_CLIP_GATE
+#if defined(DPV_CONSOLE) && DPV_CONSOLE && defined(__arm__)
+#define DPV_CLIP_GATE 0                 /* console builds on the WE2: compiled out (the F4 console twin overflowed ITCM by
+                                         * 2136 bytes with it); -DDPV_CLIP_GATE=1 puts it back where ITCM allows */
+#else
+#define DPV_CLIP_GATE 1                 /* 0: no gate, compiled out (every output on every face frame) */
+#endif
+#endif
+#define DPV_CLIP_GAZE_LR 0.06f          /* gaze: left / right ... */
+#define DPV_CLIP_GAZE_TOP 0.25f         /* ... top (forehead first: only the brows end it) ... */
+#define DPV_CLIP_GAZE_BOTTOM 0.35f      /* ... bottom (chin and mouth carry little gaze) */
+#define DPV_CLIP_HEAD_LR 0.125f         /* head pose: left / right, top, bottom */
+#define DPV_CLIP_HEAD_TOP 0.25f
+#define DPV_CLIP_HEAD_BOTTOM 0.30f
+#define DPV_CLIP_LID_LR 0.06f           /* lids: left / right, top, bottom */
+#define DPV_CLIP_LID_TOP 0.25f
+#define DPV_CLIP_LID_BOTTOM 0.50f
+#define DPV_CLIP_HYST 0.02f             /* a gated output comes back when every side is 0.02 below its cut-off (frame jitter
+                                         * of the overhang: p90 0.014) */
+#define DPV_CLIP_SHRINK 0.85f           /* mesh collapse: sqrt(w h) below 0.85 x the held size gates gaze (81 % of collapse
+                                         * frames caught, 0.6 % of unclipped frames; unclipped ratio p1 0.885) ... */
+#define DPV_CLIP_SHRINK_EXIT 0.87f      /* ... until it is back at 0.87 */
+#define DPV_CLIP_SHRINK_EDGE 0.10f      /* the shrink check runs only with the box within 0.10 box sizes of an edge */
+#define DPV_CLIP_HOLD_OVH 0.02f         /* held size: frames with every side <= 0.02 (the "none" band of the re-aim severity) */
+#define DPV_CLIP_HOLD_EW 0.125f         /* exponential mean, weight 1/8 per frame (about 0.6 s at 13.6 fps) */
+#define DPV_CLIP_HOLD_MIN 3             /* clean frames of the track before the shrink check is armed */
+#ifndef DPV_CLIP_HEAD_GATE
+#define DPV_CLIP_HEAD_GATE 0            /* 1: clear head_R / head pitch past the head cut-off. Off: the XIAO engine reads a
+                                         * face frame without gaze and head_R as a lost face (runtime level 'lost'), which
+                                         * stops the aim watch from observing the clipped face it should report
+                                         * (console 'x cgh 0|1') */
+#endif
+
 #endif /* DPV_CONFIG_H */

@@ -1,7 +1,8 @@
 /*
  * The per-frame vision pipeline (docs/rewrite/ARCHITECTURE.md sections 3 and 6): camera frame -> MediaPipe front end
- * (mpgraph tracker, detector when needed, orientation search) -> landmark model -> face geometry -> measurements -> gaze
- * stage -> one dp_link FRAME.
+ * (mpgraph tracker, detector when needed, orientation search) -> landmark model -> face clipping gate (dpv_clip.h: a face cut
+ * off by the frame edge skips the eye network and the gaze stage and has the inaccurate outputs cleared) -> F4 eye network
+ * -> face geometry -> measurements -> gaze stage -> one dp_link FRAME.
  *
  * Networks are reached through dpv_net_t: input and output tensors (type, shape, quantisation, data pointer) and an invoke
  * function. On the WE2 dpv_tflm.cc fills them from the TFLM interpreters after AllocateTensors (shapes and quantisation are
@@ -24,6 +25,7 @@
 
 #include "dp_link.h"
 #include "dpv_acq.h"
+#include "dpv_clip.h"
 #include "dpv_motion.h"
 #include "dpv_orient.h"
 #include "dpv_view.h"
@@ -111,6 +113,9 @@ typedef struct {
     uint32_t crp_fr_n, crp_fr_us;   /* the rest of the crop stage: face luma, frame_reads, staging memmove */
 #endif
     uint32_t aim_frames;     /* frames processed in aim mode (dpv_pipe_aim_frame); the tim line adds aim=<n> when not 0 */
+    /* face clipping gate (dpv_clip.h): face frames with gaze / lids / head pose gated (head: past its cut-off, cleared only
+     * with the head gate on) and frames whose eye network did not run for it; the tim line adds clip=<g>/<l>/<h>/<e> */
+    uint32_t clip_gaze, clip_lid, clip_head, clip_eye;
 } dpv_stage_stats_t;
 void dpv_stage_add(dpv_stage_stats_t *s, int stage, uint32_t us);
 
@@ -252,6 +257,12 @@ typedef struct {
     dpv_aim_t aim;                 /* aim mode (above) */
     dpv_motion_t mot;              /* scene-motion level of normal frames (dpv_motion.h): sampled in the frame reads, analysed
                                     * after the release; stale (invalidated) after a tracker reset and around aim mode */
+    /* face clipping gate (dpv_clip.h), judged on the mesh's own points before the eye stage of every tracked face frame */
+    dpv_clip_t clip;
+    dpv_clip_res_t clip_last;      /* this frame's decision (zeroed on frames without a judged face) */
+    uint8_t clip_on;               /* gate on (DPV_CLIP_GATE); 0 = every output on every face frame */
+    uint8_t clip_head;             /* head gate on (DPV_CLIP_HEAD_GATE, console 'x cgh') */
+    uint8_t clip_eye_skipped;      /* this frame: the eye network did not run because of the gate (tests) */
 } dpv_pipe_t;
 
 void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t *gaze, uint32_t t_ms);

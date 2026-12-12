@@ -342,6 +342,18 @@ static void send_timing(dpv_core_t *c, uint32_t t)
     memset(&c->pipe->st, 0, sizeof(c->pipe->st));
     c->t_last_log_ms = 0;   /* the timing line is never dropped by the LOG rate limit */
     dpv_core_log(c, line);
+    if (DPV_CLIP_GATE && (c->last_timing.clip_gaze || c->last_timing.clip_lid || c->last_timing.clip_head || c->last_timing.clip_eye)) {
+        /* face clipping gate (dpv_clip.h) over the same window, only when it gated something: face frames with gaze, lids
+         * and head pose past their cut-offs (head cleared only with the head gate on), frames without the eye network; the
+         * shrink and iris rules' frames and the gate's switches since boot */
+        const dpv_clip_t *k = &c->pipe->clip;
+        snprintf(line, sizeof(line), "clip g=%lu l=%lu h=%lu e=%lu shrink=%lu iris=%lu hg=%u on=%u",
+                 (unsigned long)c->last_timing.clip_gaze, (unsigned long)c->last_timing.clip_lid,
+                 (unsigned long)c->last_timing.clip_head, (unsigned long)c->last_timing.clip_eye, (unsigned long)k->n_shrink,
+                 (unsigned long)k->n_iris, (unsigned)c->pipe->clip_head, (unsigned)c->pipe->clip_on);
+        c->t_last_log_ms = 0;
+        dpv_core_log(c, line);
+    }
 #if !DPV_MOT_DISABLE
     {   /* scene motion over the same window: frames with a valid level, of them at level >= 1 / 2 / 3; the last frame's
          * active cells, counted cells, noise quartile and threshold (counters only: nothing per frame) */

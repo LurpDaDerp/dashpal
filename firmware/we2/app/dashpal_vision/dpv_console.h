@@ -67,7 +67,10 @@
  *                            the arena only), fit 0|1 (rigid mesh fit on every face frame, default 1; the state line's
  *                            fit=<on>:<mean>/<max>/<n> us is its time, reset by 'x fit'), hr 0|1 (C head's rotation from
  *                            the mesh fit's R_fit instead of head_R), relief <500..1500> (mesh fit's relief scale in
- *                            thousandths, 1000 = off), gzr 0|1 (gaze rate AUTO / every face frame); nothing is kept: a reset boots the build's defaults
+ *                            thousandths, 1000 = off), gzr 0|1 (gaze rate AUTO / every face frame), cg 0|1 (face clipping gate,
+ *                            dpv_clip.h; builds with DPV_CLIP_GATE 1 only, off in WE2 console builds by default), cgh 0|1 (its head gate; default DPV_CLIP_HEAD_GATE); the
+ *                            state line's cg= cgh= clip=<judged>/<gaze>/<lid>/<head past cut-off>/<shrink>/<iris> are the
+ *                            gate's switches and frame counts since boot; nothing is kept: a reset boots the build's defaults
  *                            Every change reads the registers back and prints the state line; a readback that differs
  *                            restores the boot values at once. Nothing is kept: a reset boots the good configuration.
  */

@@ -269,6 +269,14 @@ void gaze_e1_combine(const float c[3], const float e[3], int eye_ok, float out[3
 }
 #endif
 
+void gaze_runner_gate(gaze_runner_t *g, gaze_result_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    g->frames++;
+    g->ran_last = 0;
+    invalid_out(g, out, DPV_GZ_CLIPPED);
+}
+
 int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out)
 {
     const uint32_t t0 = now(g);

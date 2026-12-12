@@ -145,7 +145,7 @@ FRAME flag bits:
 | 7 | head_pitch valid |
 | 8 | the face detector ran on this frame |
 | 9 | infrared scene |
-| 10 | the gaze stage decided this frame: set on every face frame except one its rate skipped (the gaze model ran, or the gaze was judged unreadable: stage off, rule a or b failed, no camera-to-face ray) |
+| 10 | the gaze stage decided this frame: set on every face frame except one its rate skipped (the gaze model ran, or the gaze was judged unreadable: stage off, rule a or b failed, no camera-to-face ray, or the face is clipped by the frame edge, "Clipped face" below) |
 | 11 | mirrored picture: the measurements are in the picture as the sensor gives it (FRAME conventions) |
 | 12 | aiming frame: sent while VIEW runs, from the face detector alone ("Aiming frames" below) |
 | 13-14 | scene-motion level 0-3 of this frame against the last one, measured on the picture outside the driver (0 none, 3 strong); read only with bit 15. Definition below the table |
@@ -162,6 +162,24 @@ Scene-motion level (bits 13-15; `firmware/we2/app/dashpal_vision/dpv_motion.h`, 
 The XIAO's use (BLE side): the car counts as moving when at least half of the valid levels of the last 3 s are 1 or more and there are at least 12 of them; that state is held for 30 s.
 
 Bits 10 and 1 together: bit 10 clear and bit 1 clear on a face frame is a frame the gaze rate skipped (the engine may reuse the previous gaze for up to 0.25 s); bit 10 set and bit 1 clear is an unreadable gaze (the engine falls to the head channel); bit 1 set is a valid gaze.
+
+Clipped face. The WE2 does not run the eye network and the gaze stage on a face that the frame edge cuts off beyond the point where their output is accurate (`firmware/we2/app/dashpal_vision/dpv_clip.h`; cut-offs from `docs/CLIP_BENCH.md`, constants `DPV_CLIP_*` in `dpv_config.h`). It decides on every tracked face frame from the face mesh's own points, before the eye network:
+
+- Overhang per side, in box sizes: with the box of the 468 mesh points normalised to the frame (x0, y0, x1, y1; the same box as `face_box` / (`img_w`, `img_h`), and the same overhang as `lm_box` gives), w = x1 - x0, h = y1 - y0: left = -x0 / w, right = (x1 - 1) / w, top = -y0 / h, bottom = (y1 - 1) / h. A value of 0 or less means that side is inside.
+- Cut-offs (an output is withheld while any side is above its value; corners count through their left / right side):
+
+| output | left / right | top | bottom |
+|---|---|---|---|
+| gaze (and both eyes readable) | 0.06 | 0.25 | 0.35 |
+| lids (and r_drowsy) | 0.06 | 0.25 | 0.50 |
+| head pose (only with the head gate on, below) | 0.125 | 0.25 | 0.30 |
+
+- Hysteresis: a withheld output comes back only when every side is at least 0.02 below its cut-off.
+- Mesh collapse (withholds gaze): when the face mesh pulls itself inside the frame its box shrinks. With the box within 0.10 box sizes of an edge, a box size sqrt(w h) below 0.85 times the size held from this track's frames with every side at or below 0.02 (an exponential mean, weight 1/8, armed after 3 such frames) withholds gaze until the ratio is back at 0.87 or the box leaves the edge.
+- One iris out (withholds gaze and lids): all 16 contour points of one eye (lids and corners) outside the frame. A closed eye keeps its points inside the frame, so a closure is never withheld.
+- The state (hysteresis, held size) starts afresh with every new track, on a frame without a tracked face and on a tracker reset.
+
+A frame with gaze withheld has bit 0 set, **bit 10 set and bits 1, 3 and 4 clear**, `gaze` NaN: "gaze decided: none on this frame", not a rate skip, so the engine does not reuse the previous gaze and falls to the head channel. When lids are also withheld (always so on the left, right and top, and with one iris out), the eye network does not run either; `ray`, `eye_px`, `iod_px`, `head_R`, `head_ypr_deg` and `lm_box` are then measured on the face mesh's own eye corners instead of the eye network's (a sub-pixel to pixel difference). A frame with lids withheld has bits 5 and 6 clear and `lid`, `r_drowsy` NaN (the drowsiness rules get no sample). With the head gate on, a frame with head pose withheld has bits 2 and 7 clear and `head_R`, `head_pitch_deg` NaN; `head_ypr_deg` (the aiming score's angles) stays. The head gate is off in the shipped build (`DPV_CLIP_HEAD_GATE 0`): the engine takes a face frame with neither gaze nor `head_R` for a lost face, and the aim watch would stop observing the clipped face it should report. `face_box`, `lm_box`, `iod_px`, `eye_px`, `presence`, `det_score`, `mar`, the lumas and bits 8-15 are sent on every face frame, clipped or not, so the XIAO computes the same overhang for the re-aim severity. Every 10 s statistics window in which the gate acted adds a LOG line `clip g=<frames with gaze withheld> l=<lids withheld> h=<past the head cut-off> e=<eye network not run> shrink=<collapse frames since boot> iris=<one-iris frames since boot> hg=<head gate> on=<gate>` after the timing line. The shipped production image has the gate; the WE2 console twins are built without it unless asked (`DPV_CLIP_GATE`, ITCM room).
 
 The WE2 sends no FRAME for a frame on which the detector's or the landmark model's Invoke failed: that frame has no measurement, and a FRAME with flags 0 would read as an absent driver. HEALTH bit 18 reports a run of them.
 

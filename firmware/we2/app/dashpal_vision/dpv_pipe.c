@@ -59,6 +59,9 @@ void dpv_pipe_init(dpv_pipe_t *p, dpv_net_t *det, dpv_net_t *lmk, gaze_runner_t 
     p->mopts.fit_relief = DPV_FIT_RELIEF;   /* the every-frame fit runs below, separately timed (same function and inputs) */
     p->release_before_lmk = DPV_FRAME_IN_ARENA ? 0u : (DPV_RELEASE_EARLY_BOOT ? 1u : 0u);
     dpv_motion_init(&p->mot);
+    if (DPV_CLIP_GATE) dpv_clip_init(&p->clip, NULL);   /* compiled out with the gate (WE2 console builds) */
+    p->clip_on = DPV_CLIP_GATE ? 1u : 0u;
+    p->clip_head = DPV_CLIP_HEAD_GATE ? 1u : 0u;
 }
 
 void dpv_pipe_set_lens(dpv_pipe_t *p, float fx, float fy, float cx, float cy, float k1, float k2)
@@ -82,6 +85,7 @@ void dpv_pipe_reset_tracker(dpv_pipe_t *p)
     mpg_track_reset(&p->tr);
     dpv_acq_reset(&p->acq);
     dpv_motion_invalidate(&p->mot);   /* PAUSE, SET_ORIENT, RESET_TRACKER, the end of aim mode: the stored samples are stale */
+    if (DPV_CLIP_GATE) dpv_clip_reset(&p->clip);   /* the clipping gate's hysteresis and held size belong to the track */
 }
 
 /* The largest of the n detections in p->proj that passes the tracker's score floor (the choice mpg_track_detections
@@ -484,6 +488,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
     uint32_t t0, t_crop = 0, t_det = 0;
     int vw, vh, rc = 0, released = 0, face = 0, det_ran = 0, det_src = DPV_WIN_FULL;
     int had_track, frame_done = 0, eye_hold = 0;   /* frame_reads done; F4: the eye stage still needs the live frame */
+    int clip_judged = 0;                           /* the clipping gate judged this frame's face (p->clip_last) */
     float det_best = NAN, face_luma = NAN;
     uint16_t flags = 0;
 
@@ -493,6 +498,8 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
     p->frames++;
     p->st.frames++;
     memset(&p->last_gaze, 0, sizeof(p->last_gaze));
+    memset(&p->clip_last, 0, sizeof(p->clip_last));
+    p->clip_eye_skipped = 0;
     /* frame clock: the period since the previous frame's start feeds the gaze rate decision and the timing statistics */
     if (p->have_prev_start) {
         const uint32_t period = t_start - p->t_prev_start_us;
@@ -721,11 +728,25 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             mpg_track_reset(&p->tr);
                             dpv_acq_reset(&p->acq);
                         }
+                        /* face clipping gate (dpv_clip.h): on the mesh's own points, before the eye stage, so a face cut off
+                         * by the frame edge costs neither the eye network nor the gaze stage; a new track starts afresh */
+                        if (DPV_CLIP_GATE && p->clip_on) {
+                            if (!had_track) dpv_clip_reset(&p->clip);
+                            dpv_clip_frame(&p->clip, p->lm, &p->clip_last);
+                            clip_judged = 1;
+                        }
                         if (p->eye) {   /* F4: eye network on both eyes; Invokes count as landmark time, crops as crop time */
                             const uint32_t c0 = p->eye->crop_us, n0 = p->eye->net_us;
                             uint32_t dc, dn;
                             memcpy(p->lm_mesh, p->lm, sizeof(p->lm_mesh));
-                            if (dpv_eye_run(p->eye, &img, p->lm, vw, vh) != 0) {
+                            if (clip_judged && p->clip_last.gaze && p->clip_last.lid) {
+                                /* gated: neither gaze nor lids read the eye network's points on this frame. The measurements
+                                 * take the mesh's own eye points (ray, eye_px, iod_px through the mesh's eye corners) */
+                                dpv_eye_no_band(p->eye);
+                                p->eye->ok[0] = p->eye->ok[1] = 0;
+                                p->clip_eye_skipped = 1;
+                                p->st.clip_eye++;
+                            } else if (dpv_eye_run(p->eye, &img, p->lm, vw, vh) != 0) {
                                 p->npu_errors++;
                                 p->npu_errors_since++;
                                 rc = -1;
@@ -779,6 +800,26 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                                 }
                             }
                             flags |= frame_from_measure(&p->meas, out);
+                            if (clip_judged) {   /* the gated outputs are not sent (LINK_PROTOCOL.md, "Clipped face") */
+                                if (p->clip_last.gaze) {
+                                    flags &= (uint16_t)~(DP_FF_EYE_OK_R | DP_FF_EYE_OK_L);
+                                    p->st.clip_gaze++;
+                                }
+                                if (p->clip_last.lid) {
+                                    flags &= (uint16_t)~(DP_FF_LID | DP_FF_R_DROWSY);
+                                    out->lid[0] = out->lid[1] = out->r_drowsy = NAN;
+                                    p->st.clip_lid++;
+                                }
+                                if (p->clip_last.head) {
+                                    p->st.clip_head++;
+                                    if (p->clip_head) {
+                                        int i;
+                                        flags &= (uint16_t)~(DP_FF_HEAD_R | DP_FF_HEAD_PITCH);
+                                        for (i = 0; i < 9; ++i) out->head_R[i] = NAN;
+                                        out->head_pitch_deg = NAN;
+                                    }
+                                }
+                            }
                             t_meas += now(p) - t0;
 #if DPV_STAGE_DBG
                             dpv_sd_add(DPV_SD_MEAS, out->head_R, sizeof(out->head_R));
@@ -788,13 +829,17 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                             dpv_sd_add(DPV_SD_MEAS, out->eye_px, sizeof(out->eye_px));
 #endif
                             if (p->gaze && !(DPV_AIM_LEAN && view)) {   /* DPV_AIM_LEAN: no gaze while aiming */
-                                int grc;
-                                p->gaze->lm_me = p->eye ? p->lm_mesh : NULL;   /* eye head: R192's own points, ray, size */
-                                p->gaze->K[0] = lv.fx;
-                                p->gaze->K[1] = lv.fy;
-                                p->gaze->K[2] = lv.cx;
-                                p->gaze->K[3] = lv.cy;
-                                grc = gaze_runner_run(p->gaze, p->lm, vw, vh, &p->meas, &gr);
+                                int grc = 0;
+                                if (clip_judged && p->clip_last.gaze) {   /* clipped face: the stage does not run (why CLIPPED) */
+                                    gaze_runner_gate(p->gaze, &gr);
+                                } else {
+                                    p->gaze->lm_me = p->eye ? p->lm_mesh : NULL;   /* eye head: R192's own points, ray, size */
+                                    p->gaze->K[0] = lv.fx;
+                                    p->gaze->K[1] = lv.fy;
+                                    p->gaze->K[2] = lv.cx;
+                                    p->gaze->K[3] = lv.cy;
+                                    grc = gaze_runner_run(p->gaze, p->lm, vw, vh, &p->meas, &gr);
+                                }
                                 p->last_gaze = gr;
 #if DPV_STAGE_DBG
                                 if (gr.ran) dpv_sd_add(DPV_SD_GAZE, gr.gaze_cam, sizeof(gr.gaze_cam));
@@ -810,8 +855,9 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
                                 }
                                 /* C side of the gaze stage counts as measurement time; the Invokes are their own stages */
                                 t_meas += gr.t_us - gr.t_a_us - gr.t_b_us;
-                                /* bit 10: the gaze stage decided this frame (ran, or judged the gaze unreadable); only a
-                                 * frame the rate skipped has bits 10 and 1 clear (LINK_PROTOCOL.md, gaze_runner.h) */
+                                /* bit 10: the gaze stage decided this frame (ran, or judged the gaze unreadable, a clipped face
+                                 * included); only a frame the rate skipped has bits 10 and 1 clear (LINK_PROTOCOL.md,
+                                 * gaze_runner.h) */
                                 if (gr.why != DPV_GZ_SKIPPED) flags |= DP_FF_GAZE_RAN;
                                 if (gr.ran) {
                                     const uint32_t ca = gr.t_cpu_a_us < gr.t_a_us ? gr.t_cpu_a_us : gr.t_a_us;
@@ -856,6 +902,8 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
     if (det_ran) dpv_stage_add(&p->st, DPV_ST_DET, t_det);
     dpv_stage_add(&p->st, DPV_ST_CROP, t_crop);
     dpv_orient_report(&p->orient, face, t_ms);
+    if (DPV_CLIP_GATE && !clip_judged && (p->clip.hold_n || p->clip.gaze_on || p->clip.head_on || p->clip.lid_on || p->clip.shrink_on))
+        dpv_clip_reset(&p->clip);   /* no tracked face on this frame: the next one starts a new track */
 
     if (det_ran) flags |= DP_FF_DET_RAN;
     if (p->ir_last) flags |= DP_FF_IR;

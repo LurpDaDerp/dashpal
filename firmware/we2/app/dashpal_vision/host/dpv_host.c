@@ -19,6 +19,7 @@
 #include "dpv_f4.h"
 #include "dpv_gaze_ridge.h"
 #include "dpv_gze.h"
+#include "dpv_clip.h"
 #include "dpv_sha256.h"
 #include "gaze_runner.h"
 
@@ -1049,4 +1050,119 @@ int dpvh_pipe_mot(uint32_t *v, int cap)
     int i, n = (int)(sizeof(s) / sizeof(s[0]));
     for (i = 0; i < n && i < cap; ++i) v[i] = s[i];
     return n;
+}
+
+/* ---- face clipping gate (dpv_clip.h) ---- */
+/* The pipeline's gate: on (0/1), head gate (0/1); a negative value keeps that switch. */
+void dpvh_clip_cfg(int on, int head);
+void dpvh_clip_cfg(int on, int head)
+{
+    if (on >= 0) H.pipe.clip_on = (uint8_t)(on != 0);
+    if (head >= 0) H.pipe.clip_head = (uint8_t)(head != 0);
+}
+static int clip_state(const dpv_clip_t *k, const dpv_clip_res_t *r, uint8_t eye_skipped, uint32_t *v, int cap)
+{
+    const uint32_t s[] = {k->frames, k->n_gaze, k->n_head, k->n_lid, k->n_shrink, k->n_iris, k->resets, k->gaze_on, k->head_on,
+                          k->lid_on, k->shrink_on, k->hold_n, r->gaze, r->head, r->lid, r->iris, r->why, eye_skipped};
+    int i, n = (int)(sizeof(s) / sizeof(s[0]));
+    for (i = 0; i < n && i < cap; ++i) v[i] = s[i];
+    return n;
+}
+/* The pipeline's gate state (tests/we2app_lib.py CLIP_STATE) and the last frame's overhangs, size and the held size. */
+int dpvh_clip_state(uint32_t *v, int cap, float *f);
+int dpvh_clip_state(uint32_t *v, int cap, float *f)
+{
+    int i;
+    if (f) {
+        for (i = 0; i < 4; ++i) f[i] = H.pipe.clip_last.o[i];
+        f[4] = H.pipe.clip_last.size;
+        f[5] = H.pipe.clip.held;
+    }
+    return clip_state(&H.pipe.clip, &H.pipe.clip_last, H.pipe.clip_eye_skipped, v, cap);
+}
+/* A standalone gate for the unit tests: init (cfg NULL = the dpv_config.h cut-offs; else gaze[4], head[4], lid[4], hyst,
+ * shrink, shrink_exit, shrink_edge, hold_ovh, hold_ew, hold_min), reset, one step on a box or on landmarks, its state. */
+static dpv_clip_t s_clipu;
+static dpv_clip_res_t s_clipu_r;
+void dpvh_clipu_init(const float *cfg);
+void dpvh_clipu_init(const float *cfg)
+{
+    dpv_clip_cfg_t c;
+    int i;
+    dpv_clip_default_cfg(&c);
+    if (cfg) {
+        for (i = 0; i < 4; ++i) {
+            c.gaze[i] = cfg[i];
+            c.head[i] = cfg[4 + i];
+            c.lid[i] = cfg[8 + i];
+        }
+        c.hyst = cfg[12];
+        c.shrink = cfg[13];
+        c.shrink_exit = cfg[14];
+        c.shrink_edge = cfg[15];
+        c.hold_ovh = cfg[16];
+        c.hold_ew = cfg[17];
+        c.hold_min = (uint8_t)cfg[18];
+    }
+    dpv_clip_init(&s_clipu, &c);
+    memset(&s_clipu_r, 0, sizeof(s_clipu_r));
+}
+void dpvh_clipu_cfg(float *cfg);
+void dpvh_clipu_cfg(float *cfg)
+{
+    dpv_clip_cfg_t c;
+    int i;
+    dpv_clip_default_cfg(&c);
+    for (i = 0; i < 4; ++i) {
+        cfg[i] = c.gaze[i];
+        cfg[4 + i] = c.head[i];
+        cfg[8 + i] = c.lid[i];
+    }
+    cfg[12] = c.hyst;
+    cfg[13] = c.shrink;
+    cfg[14] = c.shrink_exit;
+    cfg[15] = c.shrink_edge;
+    cfg[16] = c.hold_ovh;
+    cfg[17] = c.hold_ew;
+    cfg[18] = (float)c.hold_min;
+}
+void dpvh_clipu_reset(void);
+void dpvh_clipu_reset(void)
+{
+    dpv_clip_reset(&s_clipu);
+}
+int dpvh_clipu_step(const float *box, int iris, uint32_t *v, int cap, float *f);
+int dpvh_clipu_step(const float *box, int iris, uint32_t *v, int cap, float *f)
+{
+    int i;
+    dpv_clip_step(&s_clipu, box, (uint8_t)iris, &s_clipu_r);
+    for (i = 0; i < 4; ++i) f[i] = s_clipu_r.o[i];
+    f[4] = s_clipu_r.size;
+    f[5] = s_clipu.held;
+    return clip_state(&s_clipu, &s_clipu_r, 0, v, cap);
+}
+int dpvh_clipu_frame(const float *lm, uint32_t *v, int cap, float *f);
+int dpvh_clipu_frame(const float *lm, uint32_t *v, int cap, float *f)
+{
+    int i;
+    dpv_clip_frame(&s_clipu, lm, &s_clipu_r);
+    for (i = 0; i < 4; ++i) f[i] = s_clipu_r.o[i];
+    f[4] = s_clipu_r.size;
+    f[5] = s_clipu.held;
+    return clip_state(&s_clipu, &s_clipu_r, 0, v, cap);
+}
+int dpvh_clip_box(const float *lm, int n, float *box);
+int dpvh_clip_box(const float *lm, int n, float *box)
+{
+    return dpv_clip_box(lm, n, box);
+}
+void dpvh_clip_overhang(const float *box, float *o);
+void dpvh_clip_overhang(const float *box, float *o)
+{
+    dpv_clip_overhang(box, o);
+}
+int dpvh_clip_iris_out(const float *lm);
+int dpvh_clip_iris_out(const float *lm)
+{
+    return dpv_clip_iris_out(lm);
 }

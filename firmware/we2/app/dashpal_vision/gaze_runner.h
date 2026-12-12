@@ -7,7 +7,8 @@
  *
  * Validity (manifest "validity"): any rule failing gives gaze invalid (FRAME bit 1 off, gaze NaN). FRAME bit 10 means "the
  * gaze stage decided this frame" (dpv_pipe.c): it is set on every face frame except one the rate skipped (why
- * DPV_GZ_SKIPPED), so a frame judged unreadable (stage off, rule a or b failed, no ray) is never taken by the XIAO's engine
+ * DPV_GZ_SKIPPED), so a frame judged unreadable (stage off, rule a or b failed, no ray, or a face clipped by the frame edge:
+ * gaze_runner_gate, why DPV_GZ_CLIPPED) is never taken by the XIAO's engine
  * for a rate skip (bits 10 and 1 clear), whose gaze it would fill from the previous frame. gaze_result_t.ran (the graphs
  * ran) drives only the stage timings. Graph B is not run when rule c fails
  * (its input R would be degenerate). Besides rules a-d the stage needs the camera->face ray (mpg_measure MPG_M_RAY) for
@@ -68,7 +69,8 @@ enum {
     DPV_GZ_RULE_D = 5,
     DPV_GZ_NO_RAY = 6,
     DPV_GZ_SKIPPED = 7,    /* the rate skipped this frame */
-    DPV_GZ_NET = 8         /* an Invoke failed */
+    DPV_GZ_NET = 8,        /* an Invoke failed */
+    DPV_GZ_CLIPPED = 9     /* the face clipping gate held the stage back (dpv_clip.h, gaze_runner_gate) */
 };
 
 enum { DPV_GZ_RATE_AUTO = 0, DPV_GZ_RATE_EVERY = 1, DPV_GZ_RATE_HALF = 2 };
@@ -118,7 +120,7 @@ typedef struct {
     uint32_t hold_grown;       /* consecutive hold frames with the frame grown */
     uint32_t skip_max_us;      /* longest period at which a frame may be skipped (DPV_GAZE_SKIP_MAX_US) */
     /* counters */
-    uint32_t frames, runs, skipped, invalid[9];
+    uint32_t frames, runs, skipped, invalid[10];
     /* scratch (the last frame's values, readable by the host tests) */
     float feat[DPV_GZ_TOKENS * DPV_GZ_FEATS];
     float head[DPV_GZ_HEAD_N * 2], eye[DPV_GZ_EYE_N * 4];
@@ -154,6 +156,10 @@ void gaze_runner_note_frame(gaze_runner_t *g, uint32_t period_us, uint32_t prev_
  * unchanged (e is not read). Exposed for the host tests. */
 void gaze_e1_combine(const float c[3], const float e[3], int eye_ok, float out[3]);
 int gaze_runner_run(gaze_runner_t *g, const float *lm, int img_w, int img_h, const mpg_measure_t *m, gaze_result_t *out);
+/* A face frame the face clipping gate (dpv_clip.h) keeps from the stage, instead of gaze_runner_run: nothing runs, out is
+ * invalid with why DPV_GZ_CLIPPED (t_us 0, ran 0), counted in frames and invalid[]; like a rule-a failure it is not a rate
+ * skip, so the next face frame runs (ran_last 0) and the rate's measurements see a frame without gaze time. */
+void gaze_runner_gate(gaze_runner_t *g, gaze_result_t *out);
 
 #ifdef __cplusplus
 }

@@ -1114,13 +1114,20 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
             g_gaze.rate_mode = val ? DPV_GZ_RATE_EVERY : DPV_GZ_RATE_AUTO;   /* gaze on every face frame, or AUTO */
         } else if (strcmp(key, "hr") == 0 && (val == 0 || val == 1)) {
             g_gaze.head_rfit = (uint8_t)val;
+#if DPV_CLIP_GATE
+        } else if (strcmp(key, "cg") == 0 && (val == 0 || val == 1)) {
+            g_pipe.clip_on = (uint8_t)val;   /* face clipping gate (dpv_clip.h) */
+            dpv_clip_reset(&g_pipe.clip);
+        } else if (strcmp(key, "cgh") == 0 && (val == 0 || val == 1)) {
+            g_pipe.clip_head = (uint8_t)val;   /* its head gate (head_R / head pitch past the head cut-off) */
+#endif
         } else if (strcmp(key, "gz") == 0 && gaze_runner_set_head(&g_gaze, (int)val) == 0) {
             dpv_core_refresh_caps(&g_core);
         } else {
             rc = -1;
         }
     }
-    snprintf(out, (size_t)cap, "x trk=%d roi=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu gz=%d gzp=%d fs=%d up=%lu/%lu fit=%d:%lu/%lu/%lu relief=%d hr=%d gzr=%d",
+    snprintf(out, (size_t)cap, "x trk=%d roi=%d trk_ms=%lu redet=%lu/%lu/%lu/%lu/%lu/%lu tf=%lu dr=%lu gz=%d gzp=%d fs=%d up=%lu/%lu fit=%d:%lu/%lu/%lu relief=%d hr=%d gzr=%d cg=%d cgh=%d clip=%lu/%lu/%lu/%lu/%lu/%lu",
              tr->opt.track_only, tr->opt.roi_mode,
              (unsigned long)tr->opt.redetect_ms, (unsigned long)tr->n_redet[0], (unsigned long)tr->n_redet[1],
              (unsigned long)tr->n_redet[2], (unsigned long)tr->n_redet[3], (unsigned long)tr->n_redet[4],
@@ -1129,7 +1136,9 @@ static int con_xset(void *ctx, const char *key, int32_t val, char *out, int cap)
              (unsigned long)(s_con_up_n ? s_con_up_sum / s_con_up_n : 0u), (unsigned long)s_con_up_max, (int)g_pipe.fit_every,
              (unsigned long)(g_pipe.fit_n ? g_pipe.fit_sum / g_pipe.fit_n : 0u), (unsigned long)g_pipe.fit_max,
              (unsigned long)g_pipe.fit_n, (int)(g_pipe.mopts.fit_relief * 1000.0f + 0.5f), (int)g_gaze.head_rfit,
-             (int)(g_gaze.rate_mode == DPV_GZ_RATE_EVERY));
+             (int)(g_gaze.rate_mode == DPV_GZ_RATE_EVERY), (int)g_pipe.clip_on, (int)g_pipe.clip_head,
+             (unsigned long)g_pipe.clip.frames, (unsigned long)g_pipe.clip.n_gaze, (unsigned long)g_pipe.clip.n_lid,
+             (unsigned long)g_pipe.clip.n_head, (unsigned long)g_pipe.clip.n_shrink, (unsigned long)g_pipe.clip.n_iris);
 #if DPV_F4
     {   /* F4 and camera line before the x line: per-part means/maxima (us), eye stage, datapath event counters */
         const uint32_t n = g_chain.n ? g_chain.n : 1u, r = g_eye.n_run ? g_eye.n_run : 1u, b = g_eye.n_band ? g_eye.n_band : 1u;

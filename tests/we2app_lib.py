@@ -29,11 +29,15 @@ SO = BUILD / "libdpv_host.so"
 T_F32, T_I8, T_I16 = 0, 1, 2
 NET_DET, NET_LMK, NET_GAZE_A, NET_GAZE_B = 0, 1, 2, 3
 GZ_RATE_AUTO, GZ_RATE_EVERY, GZ_RATE_HALF = 0, 1, 2
-GZ_WHY = ["ok", "off", "rule_a", "rule_b", "rule_c", "rule_d", "no_ray", "skipped", "net"]
+GZ_WHY = ["ok", "off", "rule_a", "rule_b", "rule_c", "rule_d", "no_ray", "skipped", "net", "clipped"]
 ST_NAMES = ["wait", "det", "crop", "lmk", "meas", "gaze_a", "matmul", "gaze_b", "tx", "jpeg", "period"]
 GAZE_STATE = ["every_frame", "runs", "skipped", "rate_switches", "frames", "present", "ran", "valid", "why", "n_rest", "n_gaze",
               "ew_rest_us", "ew_gaze_us", "no_gain_switches", "hold_frames", "hold_reprobes", "skip_max_us"]
 Q4X, Q10X = 0, 1
+# face clipping gate (dpv_clip.h): dpvh_clip_state / dpvh_clipu_* order; why bits
+CLIP_STATE = ["frames", "n_gaze", "n_head", "n_lid", "n_shrink", "n_iris", "resets", "gaze_on", "head_on", "lid_on", "shrink_on",
+              "hold_n", "gaze", "head", "lid", "iris", "why", "eye_skipped"]
+CLIP_WHY_GAZE, CLIP_WHY_LID, CLIP_WHY_HEAD, CLIP_WHY_SHRINK, CLIP_WHY_IRIS = 1, 2, 4, 8, 16
 
 STATE_FIELDS = ["running", "control_seen", "view_rate", "view_state", "orient_k", "orient_locked", "has_roi", "controls",
                 "acks", "frames_processed", "frames_dropped", "err_state", "camera_on", "camera_run_calls",
@@ -127,6 +131,15 @@ def load():
     lib.dpvh_eye_last.argtypes = [u8p, f32p, u8p, f32p, u32p]
     lib.dpvh_eye_warp.argtypes = [u8p, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.POINTER(C.c_double), u8p]
     lib.dpvh_eye_warp.restype = C.c_uint32
+    if hasattr(lib, "dpvh_clip_cfg"):   # face clipping gate (libraries built before it have none: pinned twins)
+        lib.dpvh_clip_cfg.argtypes = [C.c_int, C.c_int]
+        lib.dpvh_clip_state.argtypes = [u32p, C.c_int, f32p]
+        lib.dpvh_clipu_init.argtypes = [f32p]
+        lib.dpvh_clipu_cfg.argtypes = [f32p]
+        lib.dpvh_clipu_step.argtypes = [f32p, C.c_int, u32p, C.c_int, f32p]
+        lib.dpvh_clipu_frame.argtypes = [f32p, u32p, C.c_int, f32p]
+        lib.dpvh_clip_box.argtypes = [f32p, C.c_int, f32p]
+        lib.dpvh_clip_overhang.argtypes = [f32p, f32p]
     _lib = lib
     return lib
 
@@ -299,6 +312,15 @@ class Sim:
         v = (C.c_uint32 * 32)()
         n = self.lib.dpvh_gaze_state(v, 32)
         return dict(zip(GAZE_STATE, list(v)[:n]))
+
+    def clip_state(self) -> dict:
+        """The pipeline's face clipping gate (dpv_clip.h): counters, hysteresis state, the last frame's decision (CLIP_STATE)
+        and o (overhang L, R, T, B), size, held."""
+        v, f = (C.c_uint32 * 32)(), (C.c_float * 8)()
+        n = self.lib.dpvh_clip_state(v, 32, f)
+        d = dict(zip(CLIP_STATE, list(v)[:n]))
+        d.update(o=list(f)[:4], size=f[4], held=f[5])
+        return d
 
     def stage_stats(self, which: int = 0) -> dict:
         v = (C.c_uint32 * 64)()

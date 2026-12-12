@@ -584,7 +584,7 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         }
 #endif
     } else if (strcmp(tok[0], "x") == 0) {
-        char out[200];
+        char out[256];
         long v = 0;
         char *end = NULL;
         out[0] = '\0';
