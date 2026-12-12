@@ -8,7 +8,7 @@ glance open.
 
 DashPal adaptations (config 'decision'):
 - speed tiers (single_glance_by_speed): the single-glance limit is single_glance_speed_ge50_s (3.0 s) at a known speed of
-  speed_tier_high_kmh (50) or more, single_glance_speed_20to50_s (4.0 s) below that, single_glance_speed_unknown_s (3.5 s)
+  speed_tier_high_kmh (50) or more, single_glance_speed_20to50_s (4.0 s) below that, single_glance_speed_unknown_s (2.5 s)
   without a known speed, for every zone. Off: the reference's single_mirror_s / single_cabin_s by zone category.
 - speed gate (speed_gate 'hysteresis'): with a known speed, warnings are allowed from speed_gate_on_kmh (20) and stay allowed
   until the speed has stayed below speed_gate_off_kmh (15) for speed_gate_off_hold_s (2 s). While the gate is closed the

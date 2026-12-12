@@ -67,7 +67,7 @@ class HeadOnlyCalibration(unittest.TestCase):
         outs = run(Engine(), sunglasses([Seg(90, eyes_ok=DARK), Seg(8, yaw=60, head_yaw=60.0, eyes_ok=DARK), Seg(10, eyes_ok=DARK)]))
         lg = events(outs, "LONG_GLANCE")
         self.assertEqual(len(lg), 1)
-        self.assertAlmostEqual(lg[0].t - 90.0, 3.5, delta=0.2)          # speed unknown: the 3.5 s tier
+        self.assertAlmostEqual(lg[0].t - 90.0, 2.5, delta=0.2)          # speed unknown: the 2.5 s tier
         self.assertTrue(lg[0].audible)
         self.assertIn(lg[0].detail, ("left", "right"))
 
@@ -94,7 +94,7 @@ class HeadOnlyCalibration(unittest.TestCase):
         # an eyes-only glance now warns (gaze path)
         lg = events(outs, "LONG_GLANCE")
         self.assertEqual(len(lg), 1)
-        self.assertAlmostEqual(lg[0].t - 90.0, 3.5, delta=0.3)
+        self.assertAlmostEqual(lg[0].t - 90.0, 2.5, delta=0.3)
 
     def test_short_readable_stretch_during_fallback_keeps_head_only(self):
         eng = Engine()

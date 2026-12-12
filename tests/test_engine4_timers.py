@@ -76,12 +76,12 @@ class SingleGlance(unittest.TestCase):
         ev, _ = feed(layer(), glance(1.0, 1.2, 5.0), speed=30.0)
         self.assertEqual(starts(ev), [])
 
-    def test_tier_unknown_speed_is_3_5s(self):
-        ev, _ = feed(layer(), glance(1.0, 1.2, 4.6, step=0.1))
+    def test_tier_unknown_speed_is_2_5s(self):
+        ev, _ = feed(layer(), glance(1.0, 1.2, 3.6, step=0.1))
         s = starts(ev, "long_glance")
         self.assertEqual(len(s), 1)
-        self.assertAlmostEqual(s[0].t - s[0].t_onset, 3.5, places=6)
-        ev, _ = feed(layer(), glance(1.0, 1.2, 4.5, step=0.1))
+        self.assertAlmostEqual(s[0].t - s[0].t_onset, 2.5, places=6)
+        ev, _ = feed(layer(), glance(1.0, 1.2, 3.5, step=0.1))
         self.assertEqual(starts(ev), [])
 
     def test_boundary_50kmh_belongs_to_the_3s_tier(self):

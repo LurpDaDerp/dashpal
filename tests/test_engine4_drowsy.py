@@ -108,8 +108,8 @@ class Suspension(unittest.TestCase):
         self.assertIn("microsleep", kinds(ev))       # about 2.05 s counted
 
     def test_engine_head_down_closure_gives_no_alert(self):
-        d = calibrated_driver(segs=[Seg(5), Seg(1.0, pitch=-30, head_pitch=-35), Seg(5.0, pitch=-30, head_pitch=-35, closed=True), Seg(5)])
-        outs = run(Engine(), d.frames())
+        d = calibrated_driver(segs=[Seg(5), Seg(1.0, pitch=-30, head_pitch=-35), Seg(4.0, pitch=-30, head_pitch=-35, closed=True), Seg(5)])
+        outs = run(Engine(), d.frames())   # 5 s looking down in all: under the glance's no-return (2.5 s + 3 s)
         self.assertEqual([e for e in events(outs) if e.type in ("MICROSLEEP", "SLEEP", "UNRESPONSIVE")], [])
 
     def test_engine_forward_closure_alerts(self):

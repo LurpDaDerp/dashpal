@@ -92,7 +92,7 @@ class FrameRateTiming(unittest.TestCase):
     def test_glance_speed_unknown(self):
         for fps in RATES:
             with self.subTest(fps=fps):
-                self._glance(fps, math.nan, 3.5)
+                self._glance(fps, math.nan, 2.5)
 
     def test_glance_speed_tiers(self):
         for fps in (8.0, 16.0):
@@ -107,7 +107,7 @@ class FrameRateTiming(unittest.TestCase):
 
     def test_drops_12fps(self):
         # every fifth frame lost: gaps of 2 frame periods (0.167 s)
-        self._glance(12.0, math.nan, 3.5, drop_every=5)
+        self._glance(12.0, math.nan, 2.5, drop_every=5)
         self._closure(12.0, drop_every=5)
 
     def _streams_with_drops(self, seg, speed=math.nan):

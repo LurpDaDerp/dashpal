@@ -4,7 +4,7 @@ Per texting clip, for a given gaze model and down boundary (g5_engine's swap; sa
 duration (frames / 7.5, assumed rate), face share, readable-gaze share (engine level 'both' / 'one'), calibrated at the clip start,
 warned (LONG_GLANCE or VATS), longest off-road run (engine off-road flag, consecutive frames, seconds), off-road share, longest
 glance timer (core glance_s), the zone mix of off-road frames, and the clip's median deviation from the learned centre (yaw,
-pitch, model degrees). The shortest warning path with speed unknown is the single glance: 3.5 s off-road
+pitch, model degrees). The shortest warning path with speed unknown is the single glance: 2.5 s off-road
 (decision.single_glance_speed_unknown_s) plus about one frame of guard latency; VATS needs 10 s off-road within 30 s.
 Labels: host float (record float landmarks; 100-Driver 7.5 Hz assumed), until the device-path replay replaces them.
 
