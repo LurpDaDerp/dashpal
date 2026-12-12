@@ -269,7 +269,10 @@ section 5 (the highest scores 0.58), and its bad mark `aim.watch_bad_score` 0.50
 mounts at the edge of the reliable range (0.55-0.65 at rest, the camera about 40° to the side): those
 neither raise the flag nor keep it from clearing. What scores under 0.50 at rest - the face within the
 movement margin of an edge, a face found only from closer, and most unreliable placements - raises it
-after `aim.watch_raise_s` (2 minutes) of such frames.
+after `aim.watch_raise_s` (2 minutes) of such frames. The face out of view while the car moves counts as
+bad too (part `no_face`, `dms/adapter.py` `face_out_moving`): the runtime's face-lost condition while a
+live phone reports the car moving, the speed gate open and the engine calibrated. It raises no alert of
+its own; only the aim watch counts it.
 
 ## 5. Validation against the measured placements
 
