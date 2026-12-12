@@ -53,7 +53,7 @@ class UnreadableDown(unittest.TestCase):
         self.assertEqual(eng.mismatches, [], "Python and C engines differ")
 
     def test_probe_case_b_caught(self):
-        """Readable down 1 s, then 5 s eyes open but unreadable: LONG_GLANCE (down) at the 3.5 s rule (+1 frame, F1)."""
+        """Readable down 1 s, then 5 s eyes open but unreadable: LONG_GLANCE (down) at the 2.5 s rule (+1 frame, F1)."""
         for fps in RATES:
             with self.subTest(fps=fps):
                 st = _stream(fps, [Seg(1.0, **DOWN), Seg(5.0, eyes_ok=DARK, **DOWN)])
@@ -63,7 +63,7 @@ class UnreadableDown(unittest.TestCase):
                 self.assertTrue(lg, "no LONG_GLANCE")
                 self.assertEqual(lg[0].detail, "down")
                 t0 = min(fr.t for fr, _ in st if fr.t > WARM_S + EPS)
-                late = lg[0].t - (t0 + 3.5)
+                late = lg[0].t - (t0 + 2.5)
                 self.assertGreaterEqual(late, -EPS)
                 self.assertLessEqual(late, 1.0 / fps + EPS)
                 # every unreadable frame of the run is off-road 'down'

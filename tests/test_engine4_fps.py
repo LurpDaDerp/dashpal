@@ -96,7 +96,7 @@ class FrameRateTiming(unittest.TestCase):
 
     def test_glance_speed_tiers(self):
         for fps in (8.0, 16.0):
-            for speed, limit in ((60.0, 3.0), (30.0, 4.0)):
+            for speed, limit in ((60.0, 2.5), (30.0, 3.5)):
                 with self.subTest(fps=fps, speed=speed):
                     self._glance(fps, speed, limit)
 

@@ -62,7 +62,7 @@ A face that disappears right after the head turned away by at least 10 degrees (
 
 ## Distraction
 
-Single long glance. An off-road glance warns (LONG_GLANCE, tier 2) when it has lasted 3.0 s at a phone speed of 50 km/h or more, 4.0 s at 20 to 50 km/h, or 2.5 s when no speed is known. When the speed is known and below 20 km/h no distraction warning starts; once allowed, warnings stay allowed until the speed has stayed below 15 km/h for 2 s. While warnings are blocked the glance timer and the VATS window restart, but glances are still logged. A glance that began while warnings were blocked is timed from the moment they were allowed again, and the LONG_GLANCE onset and value say so; the GLANCE log keeps the glance's real start and length.
+Single long glance. An off-road glance warns (LONG_GLANCE, tier 2) when it has lasted 2.5 s at a phone speed of 50 km/h or more, 3.5 s at 20 to 50 km/h, or 2.5 s when no speed is known. When the speed is known and below 20 km/h no distraction warning starts; once allowed, warnings stay allowed until the speed has stayed below 15 km/h for 2 s. While warnings are blocked the glance timer and the VATS window restart, but glances are still logged. A glance that began while warnings were blocked is timed from the moment they were allowed again, and the LONG_GLANCE onset and value say so; the GLANCE log keeps the glance's real start and length.
 
 Look-down closure. When the eyes close right after a downward look (a look-down closure, see Drowsiness: the head dropped with or just before the lids, or the last gaze read with open eyes, at most 2 s old, was below the down boundary) and no gaze can be read, the closure counts as an off-road glance, zone "down": the eyes are not on the road, whatever the cause. So a long look at the lap with dropped lids warns as a long glance and escalates like any other distraction. Glance time starts half-way between the last on-road frame and the first off-road frame, so the frame rate does not bias it. On-road blips shorter than 0.3 s do not end a glance.
 
@@ -167,7 +167,7 @@ S = published source, T = tuned or measured in gaze-deploy, D = design choice, C
 | Head zone | 30 deg each way | T (gaze-deploy) |
 | Hysteresis | 10 % | D and C |
 | Face-lost rule | turn 10 deg, rise 5 deg, up to 5 s; face-lost condition after 2 s | T/D (gaze-deploy) |
-| Long glance | 3.0 s at 50 km/h or more, 4.0 s at 20-50, 2.5 s unknown (owner's choice) | C [S: Euro NCAP 2026 3-4 s; EU 2023/2590 3.5 s and 6 s caps] |
+| Long glance | 2.5 s at 50 km/h or more, 3.5 s at 20-50, 2.5 s unknown (the owner's choices) | C [S: Euro NCAP 2026 3-4 s; EU 2023/2590 3.5 s and 6 s caps] |
 | Speed gate | on at 20 km/h, off after 2 s below 15 km/h | S (EU 2023/2590, 20 km/h) and C (today's hysteresis) |
 | Blip tolerance | 0.3 s | D (gaze-deploy); S: at least 50 ms (EU 2023/2590) |
 | VATS | 10 s in 30 s, cleared after 2 s on the road | S (Euro NCAP v1.2 1.2.2; 2023 reset 2 s) |

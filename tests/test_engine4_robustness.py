@@ -268,7 +268,7 @@ class GatedGlance(unittest.TestCase):
         lg = [e for e in ev if e.kind == "distraction_start"]
         self.assertEqual(len(lg), 1)
         self.assertAlmostEqual(lg[0].t_onset, 2.9, places=6)      # the last gated frame
-        self.assertAlmostEqual(lg[0].detail, 3.0, places=6)
+        self.assertAlmostEqual(lg[0].detail, 2.5, places=6)
         self.assertAlmostEqual(lg[0].t, 5.9, places=6)
         gl = [e for e in ev if e.kind == "glance"]
         self.assertEqual(len(gl), 1)

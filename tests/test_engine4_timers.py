@@ -56,24 +56,24 @@ def starts(ev, cause=None):
 
 
 class SingleGlance(unittest.TestCase):
-    def test_exactly_3s_at_50kmh(self):
-        # last on-road frame 1.0, first off-road frame 1.2: the glance starts half-way, at 1.1; off-road frames to 4.1
-        ev, outs = feed(layer(), glance(1.0, 1.2, 4.1), speed=60.0)
+    def test_exactly_2_5s_at_50kmh(self):
+        # last on-road frame 1.0, first off-road frame 1.2: the glance starts half-way, at 1.1; off-road frames to 3.6
+        ev, outs = feed(layer(), glance(1.0, 1.2, 3.6), speed=60.0)
         s = starts(ev, "long_glance")
         self.assertEqual(len(s), 1)
-        self.assertAlmostEqual(s[0].t, 4.1, places=9)
-        self.assertAlmostEqual(s[0].t - s[0].t_onset, 3.0, places=9)
+        self.assertAlmostEqual(s[0].t, 3.6, places=9)
+        self.assertAlmostEqual(s[0].t - s[0].t_onset, 2.5, places=9)
 
-    def test_2_9s_does_not_fire_at_50kmh(self):
-        ev, _ = feed(layer(), glance(1.0, 1.2, 4.0), speed=60.0)
+    def test_2_4s_does_not_fire_at_50kmh(self):
+        ev, _ = feed(layer(), glance(1.0, 1.2, 3.5), speed=60.0)
         self.assertEqual(starts(ev), [])
 
-    def test_tier_20_to_50_is_4s(self):
-        ev, _ = feed(layer(), glance(1.0, 1.2, 5.1), speed=30.0)
+    def test_tier_20_to_50_is_3_5s(self):
+        ev, _ = feed(layer(), glance(1.0, 1.2, 4.6), speed=30.0)
         s = starts(ev, "long_glance")
         self.assertEqual(len(s), 1)
-        self.assertAlmostEqual(s[0].t - s[0].t_onset, 4.0, places=9)
-        ev, _ = feed(layer(), glance(1.0, 1.2, 5.0), speed=30.0)
+        self.assertAlmostEqual(s[0].t - s[0].t_onset, 3.5, places=9)
+        ev, _ = feed(layer(), glance(1.0, 1.2, 4.5), speed=30.0)
         self.assertEqual(starts(ev), [])
 
     def test_tier_unknown_speed_is_2_5s(self):
@@ -84,7 +84,7 @@ class SingleGlance(unittest.TestCase):
         ev, _ = feed(layer(), glance(1.0, 1.2, 3.5, step=0.1))
         self.assertEqual(starts(ev), [])
 
-    def test_boundary_50kmh_belongs_to_the_3s_tier(self):
+    def test_boundary_50kmh_belongs_to_the_2_5s_tier(self):
         ev, _ = feed(layer(), glance(1.0, 1.2, 4.1), speed=50.0)
         self.assertEqual(len(starts(ev, "long_glance")), 1)
         ev, _ = feed(layer(), glance(1.0, 1.2, 4.1), speed=49.9)
@@ -140,14 +140,14 @@ class SpeedGate(unittest.TestCase):
 
 class Blips(unittest.TestCase):
     def test_short_blip_keeps_glance(self):
-        # off-road 1.2-2.6, on-road blip frames 2.7-2.8 (0.2 s), off-road again 2.9-...: one glance, alert at 3 s from onset
+        # off-road 1.2-2.6, on-road blip frames 2.7-2.8 (0.2 s), off-road again 2.9-...: one glance, alert at 2.5 s from onset
         fr = [(round(0.1 * k, 6), ON) for k in range(11)] + [(round(1.2 + 0.1 * k, 6), OFF) for k in range(15)]
         fr += [(2.7, ON), (2.8, ON)] + [(round(2.9 + 0.1 * k, 6), OFF) for k in range(25)]
         ev, _ = feed(layer(), fr, speed=60.0)
         s = starts(ev, "long_glance")
         self.assertEqual(len(s), 1)
         self.assertAlmostEqual(s[0].t_onset, 1.1, places=6)
-        self.assertAlmostEqual(s[0].t, 4.4, places=6)          # the 0.2 s blip itself does not count toward the 3 s
+        self.assertAlmostEqual(s[0].t, 3.9, places=6)          # the 0.2 s blip itself does not count toward the 2.5 s
 
     def test_long_blip_ends_glance(self):
         fr = [(round(0.1 * k, 6), ON) for k in range(11)] + [(round(1.2 + 0.1 * k, 6), OFF) for k in range(15)]

@@ -87,10 +87,10 @@ class DistractionAndUnresponsive(unittest.TestCase):
         self.assertEqual(events(outs, "LONG_GLANCE"), [])
         self.assertEqual(len(events(outs, "GLANCE")), 1)
 
-    def test_glance_tier_at_30kmh_is_4s(self):
-        d = calibrated_driver(segs=[Seg(5, speed_kmh=30), Seg(3.8, yaw=40, speed_kmh=30), Seg(3, speed_kmh=30)], speed_kmh=30)
+    def test_glance_tier_at_30kmh_is_3_5s(self):
+        d = calibrated_driver(segs=[Seg(5, speed_kmh=30), Seg(3.2, yaw=40, speed_kmh=30), Seg(3, speed_kmh=30)], speed_kmh=30)
         self.assertEqual(events(run(Engine(), d.frames()), "LONG_GLANCE"), [])
-        d = calibrated_driver(segs=[Seg(5, speed_kmh=60), Seg(3.8, yaw=40, speed_kmh=60), Seg(3, speed_kmh=60)], speed_kmh=60)
+        d = calibrated_driver(segs=[Seg(5, speed_kmh=60), Seg(3.2, yaw=40, speed_kmh=60), Seg(3, speed_kmh=60)], speed_kmh=60)
         self.assertEqual(len(events(run(Engine(), d.frames()), "LONG_GLANCE")), 1)
 
     def test_muted_keeps_audible(self):

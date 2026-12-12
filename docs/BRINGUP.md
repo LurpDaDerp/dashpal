@@ -215,9 +215,9 @@ On a quiet road with a driver and a co-driver, the phone recording a drive (spee
 | run | speed | look away for | expected |
 |---|---|---|---|
 | 1 | 50 km/h or more | 2 s, five times | `GLANCE` events (2 s or more), no warning |
-| 2 | 50 km/h or more | 3.5 s, three times | `LONG_GLANCE` at 3.0 s each time (the second within 15 s of the first logs silent) |
-| 3 | 20-50 km/h | 3.5 s, three times | no warning (the 4.0 s tier), `GLANCE` logged |
-| 4 | 20-50 km/h | 5 s, three times | `LONG_GLANCE` at 4.0 s |
+| 2 | 50 km/h or more | 3.5 s, three times | `LONG_GLANCE` at 2.5 s each time (the second within 15 s of the first logs silent) |
+| 3 | 20-50 km/h | 3 s, three times | no warning (the 3.5 s tier), `GLANCE` logged |
+| 4 | 20-50 km/h | 5 s, three times | `LONG_GLANCE` at 3.5 s |
 | 5 | phone not recording (speed unknown) | 3.5 s and 5 s | `LONG_GLANCE` at 2.5 s |
 | 6 | below 20 km/h (known) | 5 s | no warning, `GLANCE` logged |
 | 6a | stopped (known 0 km/h), then 50 km/h or more | read a phone on the lap for 90 s while stopped, then drive looking ahead | no warning after driving off: the centre does not learn below 20 km/h |

@@ -31,9 +31,9 @@ result text only, document not read). The reference list follows the table.
 
 | # | Threshold | Value | Location (Python / C) | Source: quote | Verdict | Frame rate |
 |---|---|---|---|---|---|---|
-| 1 | Single long glance, speed known >= 50 km/h | 3.0 s | J:131 / C:100; `dms/decision.py:152-157`, `dms_decision.c:65` | [EN] 1.2.1: "a single long duration driver gaze away from the forward road between 3 and 4 seconds". [ADDW] 3.3.2.1: "(a) vehicle's speed at 50 km/h or above; (b) the gaze of the driver in the Area 3 last for a maximum time of 3,5 seconds in the nominal situation" | agrees with EN (low end of its range); stricter than ADDW by 0.5 s (ADDW sets a maximum, so this is allowed) | time; +1 frame from F1 |
-| 2 | Single long glance, 20-50 km/h | 4.0 s | J:132 / C:101 | [EN] 1.2.1 (3-4 s; the protocol has no speed bands). [ADDW] 3.3.2.2: "(a) vehicle's speed at 20 km/h or above; (b) the gaze of the driver in the Area 3 last for a maximum time of 6 seconds in the nominal situation" | agrees with EN (top of the range); stricter than ADDW by 2 s | time; F1 |
-| 3 | Single long glance, speed unknown (no phone) | 2.5 s | J:135 / C:103 | [EN] 1.2.1 (3-4 s); [ADDW] 3.3.2.1 (3.5 s nominal at >= 50 km/h) | stricter than both (the owner's choice): warns 1.0 s before the ADDW nominal, and 0.5 s before the 3.0 s used at a known 50 km/h or more | time; F1 |
+| 1 | Single long glance, speed known >= 50 km/h | 2.5 s | J:133 / C:101; `dms/decision.py:152-157`, `dms_decision.c:65` | [EN] 1.2.1: "a single long duration driver gaze away from the forward road between 3 and 4 seconds". [ADDW] 3.3.2.1: "(a) vehicle's speed at 50 km/h or above; (b) the gaze of the driver in the Area 3 last for a maximum time of 3,5 seconds in the nominal situation" | stricter than both (the owner's choice): 0.5 s under EN's range, 1.0 s under the ADDW maximum (a maximum, so this is allowed) | time; +1 frame from F1 |
+| 2 | Single long glance, 20-50 km/h | 3.5 s | J:134 / C:102 | [EN] 1.2.1 (3-4 s; the protocol has no speed bands). [ADDW] 3.3.2.2: "(a) vehicle's speed at 20 km/h or above; (b) the gaze of the driver in the Area 3 last for a maximum time of 6 seconds in the nominal situation" | agrees with EN (inside its range); stricter than ADDW by 2.5 s (the owner's choice) | time; F1 |
+| 3 | Single long glance, speed unknown (no phone) | 2.5 s | J:135 / C:103 | [EN] 1.2.1 (3-4 s); [ADDW] 3.3.2.1 (3.5 s nominal at >= 50 km/h) | stricter than both (the owner's choice): warns 1.0 s before the ADDW nominal, the same as at a known 50 km/h or more | time; F1 |
 | 4 | Speed tier boundary | 50 km/h | J:134 / C:103 | [ADDW] 3.3.2.1 "vehicle's speed at 50 km/h or above" | agrees | - |
 | 5 | Distraction warnings enabled (speed gate on) | 20 km/h | J:146 / C:115 | [EN] 1: "For the distraction, microsleep, sleep and unresponsive driver states, the vehicle shall warn and/or intervene at forward speed of at least 20 km/h". [ADDW] 3.1.1: "The ADDW system shall be automatically activated above the speed of 20 km/h" | agrees | - |
 | 6 | Speed gate off | below 15 km/h for 2 s | J:147-148 / C:116-117 | design choice: hysteresis so the gate does not chatter around 20 km/h. Consistent with [ADDW] 3.3.2.3: "This length of time is measured regardless of the speed of the vehicle, as long as the ADDW system is activated" | design choice (stricter: stays on down to 15 km/h) | time |
@@ -167,7 +167,7 @@ Measured alert timing (`tests/test_engine4_fps.py`; time rule = first frame of t
 | 30 fps | +0.033 s | 0 | 0 |
 | 12 fps, every 5th frame dropped | +0.083 s | 0 | -0.083 s (the onset lies half-way across the lost frame) |
 
-The speed tiers (3.0 s at 60 km/h, 4.0 s at 30 km/h) were checked the same way at 8 and 16 fps. Both engines agree on
+The speed tiers (2.5 s at 60 km/h, 3.5 s at 30 km/h) were checked the same way at 8 and 16 fps. Both engines agree on
 every frame of every run. Alert timing stays within one frame period of the time rule (within the longest frame gap with
 drops) at all four rates.
 
