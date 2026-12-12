@@ -15,13 +15,14 @@ typedef struct {
     const char *name;
     const field_t *fields;
     uint8_t n;          /* entries of fields, the reserved bytes included */
+    uint8_t n_opt;      /* trailing entries a receiver may miss (a field added later: read as 0 when absent) */
 } frame_t;
 
 #define N(a) ((uint8_t)(sizeof(a) / sizeof(a[0])))
 
 static const field_t F_HELLO[] = {{"boot_id", F_U32}, {"next_seq", F_U32}, {"oldest_seq", F_U32}, {"uptime_ms", F_U32}};
 static const field_t F_STATUS[] = {{"uptime_ms", F_U32}, {"state", F_U8}, {"flags", F_U8}, {"fps_x10", F_U8}, {"temp_c", F_I8},
-                                   {"bond_count", F_U8}};
+                                   {"bond_count", F_U8}, {"aim_level", F_U8}};
 static const field_t F_EVENT[] = {{"seq", F_U32}, {"t_ms", F_U32}, {"dur_ds", F_U16}, {"ev", F_U8}, {"tier_aud", F_U8},
                                   {"detail", F_U8}, {"value_x10", F_I16}, {NULL, F_RSV}};
 static const field_t F_ALERT[] = {{"alert_id", F_U16}, {"sound", F_U8}, {"tier", F_U8}, {"level", F_U8}, {"mode", F_U8},
@@ -42,23 +43,23 @@ static const field_t F_RESUME[] = {{"boot_id", F_U32}, {"next_seq", F_U32}};
 static const field_t F_COMMAND[] = {{"op", F_U8}, {"arg", F_U8}};
 
 static const frame_t FRAMES[] = {
-    {BLE_HELLO, "HELLO", F_HELLO, N(F_HELLO)},
-    {BLE_STATUS, "STATUS", F_STATUS, N(F_STATUS)},
-    {BLE_EVENT, "EVENT", F_EVENT, N(F_EVENT)},
-    {BLE_ALERT, "ALERT", F_ALERT, N(F_ALERT)},
-    {BLE_ALERT_STOP, "ALERT_STOP", F_ALERT_STOP, N(F_ALERT_STOP)},
-    {BLE_ALERT_FALLBACK, "ALERT_FALLBACK", F_ALERT_FALLBACK, N(F_ALERT_FALLBACK)},
-    {BLE_TIME_ECHO, "TIME_ECHO", F_TIME_ECHO, N(F_TIME_ECHO)},
-    {BLE_PAIRED, "PAIRED", F_PAIRED, N(F_PAIRED)},
-    {BLE_AIM, "AIM", F_AIM, N(F_AIM)},
-    {BLE_VIEW_STATE, "VIEW_STATE", F_VIEW_STATE, N(F_VIEW_STATE)},
-    {BLE_SETUP_RESULT, "SETUP_RESULT", F_SETUP_RESULT, N(F_SETUP_RESULT)},
-    {BLE_STATE, "STATE", F_STATE, N(F_STATE)},
-    {BLE_ACK, "ACK", F_ACK, N(F_ACK)},
-    {BLE_ALERT_ACK, "ALERT_ACK", F_ALERT_ACK, N(F_ALERT_ACK)},
-    {BLE_TIME_PING, "TIME_PING", F_TIME_PING, N(F_TIME_PING)},
-    {BLE_RESUME, "RESUME", F_RESUME, N(F_RESUME)},
-    {BLE_COMMAND, "COMMAND", F_COMMAND, N(F_COMMAND)},
+    {BLE_HELLO, "HELLO", F_HELLO, N(F_HELLO), 0},
+    {BLE_STATUS, "STATUS", F_STATUS, N(F_STATUS), 1},   /* aim_level: absent from firmware before 4.0 */
+    {BLE_EVENT, "EVENT", F_EVENT, N(F_EVENT), 0},
+    {BLE_ALERT, "ALERT", F_ALERT, N(F_ALERT), 0},
+    {BLE_ALERT_STOP, "ALERT_STOP", F_ALERT_STOP, N(F_ALERT_STOP), 0},
+    {BLE_ALERT_FALLBACK, "ALERT_FALLBACK", F_ALERT_FALLBACK, N(F_ALERT_FALLBACK), 0},
+    {BLE_TIME_ECHO, "TIME_ECHO", F_TIME_ECHO, N(F_TIME_ECHO), 0},
+    {BLE_PAIRED, "PAIRED", F_PAIRED, N(F_PAIRED), 0},
+    {BLE_AIM, "AIM", F_AIM, N(F_AIM), 0},
+    {BLE_VIEW_STATE, "VIEW_STATE", F_VIEW_STATE, N(F_VIEW_STATE), 0},
+    {BLE_SETUP_RESULT, "SETUP_RESULT", F_SETUP_RESULT, N(F_SETUP_RESULT), 0},
+    {BLE_STATE, "STATE", F_STATE, N(F_STATE), 0},
+    {BLE_ACK, "ACK", F_ACK, N(F_ACK), 0},
+    {BLE_ALERT_ACK, "ALERT_ACK", F_ALERT_ACK, N(F_ALERT_ACK), 0},
+    {BLE_TIME_PING, "TIME_PING", F_TIME_PING, N(F_TIME_PING), 0},
+    {BLE_RESUME, "RESUME", F_RESUME, N(F_RESUME), 0},
+    {BLE_COMMAND, "COMMAND", F_COMMAND, N(F_COMMAND), 0},
 };
 
 static int kind_size(int kind)
@@ -84,6 +85,15 @@ int ble_frame_len(int type)
     if (!f) return 0;
     int len = 2;
     for (int i = 0; i < f->n; ++i) len += kind_size(f->fields[i].kind);
+    return len;
+}
+
+int ble_frame_min_len(int type)
+{
+    const frame_t *f = frame_of(type);
+    if (!f) return 0;
+    int len = 2;
+    for (int i = 0; i < f->n - f->n_opt; ++i) len += kind_size(f->fields[i].kind);
     return len;
 }
 
@@ -138,13 +148,14 @@ int ble_unpack(const uint8_t *buf, size_t len, int dir, int *type, int64_t vals[
     const frame_t *f = frame_of(buf[0]);
     if (!f || ble_frame_dir(buf[0]) != dir) return BLE_E_TYPE;
     if (buf[1] != BLE_PROTO_VERSION) return BLE_E_VERSION;
-    if (len < (size_t)ble_frame_len(buf[0])) return BLE_E_SHORT;
+    if (len < (size_t)ble_frame_min_len(buf[0])) return BLE_E_SHORT;
     size_t pos = 2;
     int v = 0;
     for (int i = 0; i < f->n; ++i) {
         const int kind = f->fields[i].kind, size = kind_size(kind);
         uint64_t x = 0;
-        for (int b = 0; b < size; ++b) x |= (uint64_t)buf[pos + (size_t)b] << (8 * b);
+        if (pos + (size_t)size <= len)   /* an optional trailing field the sender did not send reads as 0 */
+            for (int b = 0; b < size; ++b) x |= (uint64_t)buf[pos + (size_t)b] << (8 * b);
         pos += (size_t)size;
         if (kind == F_RSV) continue;
         int64_t s;

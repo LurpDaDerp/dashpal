@@ -106,12 +106,13 @@ def ref_decode(raw: bytes, direction: str):
     if raw[1] != 1:
         return "version"
     name, sch = by_type[raw[0]]
-    if len(raw) < sch["len"]:
+    if len(raw) < sch.get("min_len", sch["len"]):
         return "short"
     pos, out = 2, {}
     for f, k in sch["fields"]:
         size = struct.calcsize("<" + FMT[k])
-        (val,) = struct.unpack_from("<" + FMT[k], raw, pos)
+        # a field past min_len (added later) reads as 0 when the sender did not send it
+        (val,) = struct.unpack_from("<" + FMT[k], raw, pos) if pos + size <= len(raw) else (0,)
         pos += size
         if f != "rsv":
             out[f] = val
@@ -262,7 +263,7 @@ class Codec(unittest.TestCase):
     def test_every_truncation_of_every_vector_is_short(self):
         for v in VALID:
             raw = bytes.fromhex(v["hex"])
-            for n in range(len(raw)):
+            for n in range(SCHEMA[v["type"]].get("min_len", len(raw))):   # past min_len the later fields read as 0
                 with self.subTest(v["desc"], n=n):
                     rc, _, _ = self.unpack(raw[:n], DIR[v["dir"]])
                     self.assertEqual(rc, E_SHORT)
@@ -281,7 +282,7 @@ class Codec(unittest.TestCase):
             if rc == E_OK:
                 name, fields = ref
                 self.assertEqual(t, raw[0])
-                self.assertGreaterEqual(len(raw), known[t]["len"])
+                self.assertGreaterEqual(len(raw), known[t].get("min_len", known[t]["len"]))
                 # a u64 above 2^63 - 1 comes back as its int64 bit pattern (ble_proto.h): compare modulo 2^64
                 self.assertEqual([x % 2 ** 64 for x in vals[:len(fields)]], [x % 2 ** 64 for x in fields.values()])
             else:

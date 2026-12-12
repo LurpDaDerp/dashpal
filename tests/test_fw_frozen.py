@@ -16,8 +16,11 @@ MAIN = "firmware/xiao_esp32s3_sense/main/"
 CORE = "firmware/components/dms_core/"
 
 PINNED = {
-    MAIN + "ble_proto.c": "efe0cc51ec1b03943817cde9514dd6d2a8a7901f7038db1d8c7b773386b7fb36",
-    MAIN + "ble_proto.h": "c2dd52bc35e5ce4618f59d5b775e770321057a388e1ba13ceb3e50f0871b9990",
+    # ble_proto.c / ble_proto.h re-pinned for the user's request of 2026-12-11 (re-aim severity levels in the app): STATUS
+    # gains a trailing aim_level u8 (12 bytes); a receiver still accepts the 11-byte STATUS of older firmware and reads
+    # aim_level as 0 (frame_t.n_opt, ble_frame_min_len).  Every other frame unchanged.
+    MAIN + "ble_proto.c": "e71aed3d6d6f2aa0197a4bddf5a0372809178b047859b7d77d8cc4201dbb5589",
+    MAIN + "ble_proto.h": "f7a8151878507f2224d885f4e96e86566fc10341b6f1b4e7bb66149d9a37d5a3",
     # Re-pinned for the user's request of 2026-12-08 ("pressing the button once while in pairing mode exits from it", and
     # a pairing sound while the window is open): two calls added, ble_link_end_window (the window's time ends now, as at
     # its timeout) and ble_link_window_gen (a count of the window's openings, for the tick's period).  No frame, field,
@@ -48,8 +51,10 @@ PINNED = {
     # returns nothing, STATUS bit 5 is the continuous sound on and not muted, and alert sound code 6 (BLE_SOUND_NO_FACE)
     # is reserved, never sent.  ble_link_phone_live (the engine's phone_live input) and every frame, field and other rule
     # unchanged.
-    MAIN + "ble_link.c": "89a9143ef6b3aceeea29317355a4bc69622f5e0d349c1aed210099c16c2308c7",
-    MAIN + "ble_link.h": "a89e61fa5f3b7ac8c59ce198c449c25c7208a92c9052bf84f93c3bef580d0dd3",
+    # Re-pinned for the same request of 2026-12-11 (re-aim severity levels): ble_link_set_aim_level, sent as STATUS
+    # aim_level while the re-aim flag is set (0 otherwise); a change of it sends STATUS like a change of flags.
+    MAIN + "ble_link.c": "0d4beffa19a7a2d093c672571e794422b18a281c60882c5e83b3d092f427e7e7",
+    MAIN + "ble_link.h": "d491422eabf39f7ef81762309cb221c85927caa12201c24c3b29cbde385fc09c",
     # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-08 (the aiming stream faster and steadier): the
     # VIEW record's byte 3 carries the picture's quarter turns (0x80 | k, 0 unknown; receivers ignore it, BLE_PROTOCOL.md
     # section 2), BLE_VIEW_MIN_PERIOD_MS 70 -> 28 ms (the vision board's 30/s sets the rate), and a running stream rides out

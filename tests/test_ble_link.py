@@ -90,6 +90,8 @@ def lib():
         L.ble_link_on_event.restype = U32
         L.ble_link_set_device.argtypes = [P, U32, U8, U8, U8, ctypes.c_int8]
         L.ble_link_set_muted.argtypes = [P, U32, ctypes.c_int]
+        L.ble_link_set_aim_level.argtypes = [P, U32, U8]
+        L.ble_link_set_aim_level.restype = None
         L.ble_link_set_bonds.argtypes = [P, U32, U8]
         for fn in ("ble_link_on_connect", "ble_link_on_disconnect"):
             getattr(L, fn).argtypes = [P, U32, U16]
@@ -303,6 +305,10 @@ class Dashcam:
 
     def device(self, state: int = 3, flags: int = SF_CALIB, fps: int = 175, temp: int = 45) -> None:
         self.L.ble_link_set_device(self.mem, self.t, state, flags, fps, temp)
+        self.flush()
+
+    def aim_level(self, level: int) -> None:
+        self.L.ble_link_set_aim_level(self.mem, self.t, level)
         self.flush()
 
     def mute(self, on: bool) -> None:
@@ -1623,6 +1629,25 @@ class ContextStatusClock(unittest.TestCase):
         d.sound(0)
         self.assertEqual([f["_t"] - t0 for f in d.frames(1, "STATUS") if f["_t"] >= t0], [0, 6000])
         self.assertEqual([n for _, _, n, _ in d.sent if n.startswith("ALERT")], [])
+
+    def test_status_aim_level(self):
+        """STATUS aim_level: the re-aim severity, sent only while the re-aim flag is set; a change sends STATUS at once."""
+        d = with_phone()
+        d.device(state=3, flags=SF_CALIB)
+        d.aim_level(2)                                                            # no flag: still 0 on the air
+        self.assertEqual(d.frames(1, "STATUS")[-1]["aim_level"], 0)
+        m = d.mark()
+        d.device(state=4, flags=SF_CALIB | SF_REAIM)
+        self.assertEqual([(x["flags"] & SF_REAIM, x["aim_level"]) for n, x in d.since(m, 1) if n == "STATUS"], [(SF_REAIM, 2)])
+        for level, want in ((1, 1), (3, 3), (9, 3)):                              # a change alone sends STATUS; clamped to 3
+            m = d.mark()
+            d.aim_level(level)
+            got = [x["aim_level"] for n, x in d.since(m, 1) if n == "STATUS"]
+            self.assertEqual(got, [want] if level != 9 else [], level)            # 9 clamps to 3: no change, no frame
+            self.assertEqual(d.frames(1, "STATUS")[-1]["aim_level"], want)
+        m = d.mark()
+        d.device(state=3, flags=SF_CALIB)                                         # the flag cleared: 0 again
+        self.assertEqual([x["aim_level"] for n, x in d.since(m, 1) if n == "STATUS"], [0])
 
     def test_status_flags(self):
         d = with_phone()

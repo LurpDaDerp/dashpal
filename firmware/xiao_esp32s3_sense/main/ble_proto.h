@@ -97,7 +97,7 @@ enum {
 
 /* field indexes: the value order of ble_pack / ble_unpack (BF_<frame>_<field>) */
 enum { BF_HELLO_BOOT_ID, BF_HELLO_NEXT_SEQ, BF_HELLO_OLDEST_SEQ, BF_HELLO_UPTIME_MS };
-enum { BF_STATUS_UPTIME_MS, BF_STATUS_STATE, BF_STATUS_FLAGS, BF_STATUS_FPS_X10, BF_STATUS_TEMP_C, BF_STATUS_BOND_COUNT };
+enum { BF_STATUS_UPTIME_MS, BF_STATUS_STATE, BF_STATUS_FLAGS, BF_STATUS_FPS_X10, BF_STATUS_TEMP_C, BF_STATUS_BOND_COUNT, BF_STATUS_AIM_LEVEL };
 enum { BF_EVENT_SEQ, BF_EVENT_T_MS, BF_EVENT_DUR_DS, BF_EVENT_EV, BF_EVENT_TIER_AUD, BF_EVENT_DETAIL, BF_EVENT_VALUE_X10 };
 enum { BF_ALERT_ID, BF_ALERT_SOUND, BF_ALERT_TIER, BF_ALERT_LEVEL, BF_ALERT_MODE, BF_ALERT_ROUTE, BF_ALERT_UPTIME_MS };
 enum { BF_STOP_ALERT_ID, BF_STOP_REASON };
@@ -121,9 +121,11 @@ enum { BLE_DIR_TX = 0,   /* dashcam -> phone: what the phone receives */
 /* ble_unpack / ble_info_unpack results, in the receiver's check order */
 enum { BLE_OK = 0, BLE_E_SHORT = -1, BLE_E_TYPE = -2, BLE_E_VERSION = -3 };
 
-/* The v1 length of a frame type (0 = unknown type), its direction (-1 unknown), its name ("HELLO" ...,
+/* The length a sender writes for a frame type (0 = unknown type); the shortest a receiver accepts (without the trailing
+ * fields added later, which read as 0 when absent: STATUS aim_level); its direction (-1 unknown), its name ("HELLO" ...,
  * NULL unknown), its field count and names (the reserved bytes are not counted). */
 int ble_frame_len(int type);
+int ble_frame_min_len(int type);
 int ble_frame_dir(int type);
 const char *ble_type_name(int type);
 int ble_field_count(int type);

@@ -29,7 +29,7 @@ typedef struct {
     uint16_t st_speed_cms;
     uint32_t st_rx_ms, ack_seq;
     uint32_t ev_next;
-    uint8_t status_sent, last_state, last_flags;
+    uint8_t status_sent, last_state, last_flags, last_aim;
     uint32_t last_status_ms;
     qent_t q[BLE_LINK_TXQ];
     uint8_t q_head, q_n;
@@ -55,7 +55,7 @@ struct ble_link {
     uint32_t np_until;          /* deliberate window, claim or hold has it (ble_link_no_phone_window) */
     uint32_t budget_gen;
     ble_link_hold_hooks_t hooks;
-    uint8_t dev_state, dev_flags, fps_x10, muted;
+    uint8_t dev_state, dev_flags, fps_x10, muted, aim_level;
     int8_t temp_c;
     link_t links[BLE_LINK_MAX_LINKS];
     int primary;
@@ -188,15 +188,20 @@ static uint8_t status_flags(const ble_link_t *L, uint32_t now, int i)
     return f;
 }
 
+/* the re-aim severity for STATUS: 0 while the re-aim flag is clear */
+static uint8_t status_aim(const ble_link_t *L) { return (L->dev_flags & BLE_SF_REAIM) ? L->aim_level : 0; }
+
 static void send_status(ble_link_t *L, uint32_t now, int i)
 {
     link_t *k = &L->links[i];
     const uint8_t f = status_flags(L, now, i);
-    const int64_t v[] = {now, L->dev_state, f, L->fps_x10, L->temp_c, L->bond_count};
+    const uint8_t aim = status_aim(L);
+    const int64_t v[] = {now, L->dev_state, f, L->fps_x10, L->temp_c, L->bond_count, aim};
     send_frame(L, i, BLE_STATUS, v);
     k->status_sent = 1;
     k->last_state = L->dev_state;
     k->last_flags = f;
+    k->last_aim = aim;
     k->last_status_ms = now;
 }
 
@@ -208,7 +213,7 @@ static void status_check(ble_link_t *L, uint32_t now)
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
         link_t *k = &L->links[i];
         if (!k->used || !k->synced) continue;
-        if (!k->status_sent || k->last_state != L->dev_state || k->last_flags != status_flags(L, now, i) ||
+        if (!k->status_sent || k->last_state != L->dev_state || k->last_flags != status_flags(L, now, i) || k->last_aim != status_aim(L) ||
             (state_fresh(k, now) && elapsed(now, k->last_status_ms, period)))
             send_status(L, now, i);
     }
@@ -1029,6 +1034,12 @@ void ble_link_set_device(ble_link_t *L, uint32_t now, uint8_t state, uint8_t dev
     L->dev_flags = (uint8_t)(dev_flags & (BLE_SF_CALIBRATED | BLE_SF_LIVE | BLE_SF_REAIM));
     L->fps_x10 = fps_x10;
     L->temp_c = temp_c;
+    status_check(L, now);
+}
+
+void ble_link_set_aim_level(ble_link_t *L, uint32_t now, uint8_t level)
+{
+    L->aim_level = level > BLE_AIM_LEVEL_OFF ? BLE_AIM_LEVEL_OFF : level;
     status_check(L, now);
 }
 

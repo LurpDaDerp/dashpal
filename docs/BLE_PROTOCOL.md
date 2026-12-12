@@ -370,13 +370,14 @@ already passed when the window closes ends the connection at the link's next tic
 - `rsv` bytes are reserved: a sender writes 0 and a receiver ignores them.
 - A sender never sends more than 20 bytes.
 - A receiver **accepts a frame whose length is at least the v1 length for its type and ignores any
-  trailing bytes** (it does not enforce the 20-byte maximum). Everything else is dropped and
+  trailing bytes** (it does not enforce the 20-byte maximum). The v1 length leaves out fields added later: STATUS's v1
+  length is 11, without `aim_level`, which reads as 0 when absent. Everything else is dropped and
   counted, never a crash. A receiver checks, in this order:
   1. length < 2: rejected `short`;
   2. the type is not a known type of this direction (dashcam-to-phone types are `0x01`-`0x08` and
      `0x0a`-`0x0c`, phone-to-dashcam types `0x81`-`0x86`): rejected `type`;
   3. version byte other than 1: rejected `version`;
-  4. length < the type's v1 length: rejected `short`.
+  4. length < the type's v1 length (STATUS: 11): rejected `short`.
 - Field validity (for example a COMMAND `op` the firmware does not know) is the receiver's logic,
   not the codec's: such frames are decoded and then ignored and counted.
 
@@ -385,7 +386,7 @@ already passed when the window closes ends the connection at the link's next tic
 | Type | Name | Fields after `[type][ver]` | Length |
 |---|---|---|---|
 | `0x01` | HELLO | `boot_id u32, next_seq u32, oldest_seq u32, uptime_ms u32` | 18 |
-| `0x02` | STATUS | `uptime_ms u32, state u8, flags u8, fps_x10 u8, temp_c i8, bond_count u8` | 11 |
+| `0x02` | STATUS | `uptime_ms u32, state u8, flags u8, fps_x10 u8, temp_c i8, bond_count u8, aim_level u8` | 12 |
 | `0x03` | EVENT | `seq u32, t_ms u32, dur_ds u16, ev u8, tier_aud u8, detail u8, value_x10 i16, rsv u8` | 18 |
 | `0x04` | ALERT | `alert_id u16, sound u8, tier u8, level u8, mode u8, route u8, rsv u8, uptime_ms u32` | 14 |
 | `0x05` | ALERT_STOP | `alert_id u16, reason u8` | 5 |
@@ -420,7 +421,7 @@ buzzer and sends its ALERTs with `route` 0 (informational: shown, never played, 
   | 2 | UNRESPONSIVE | 13 | LOOK_BACK | 24 | DRIVER_CHANGE |
   | 3 | LONG_GLANCE | 14 | YAWN | 25 | RECENTRED |
   | 4 | VATS | 15 | HEAD_NOD | 26 | POSTURE_CHANGE |
-  | 5 | (reserved) | 16 | REPEAT_MICROSLEEP | 27 | ZONE_LEARNED |
+  | 5 | FACE_LOST | 16 | REPEAT_MICROSLEEP | 27 | ZONE_LEARNED |
   | 6 | FATIGUE_DROWSY | 17 | GAZE_CONCENTRATION | 28 | NUISANCE_TAG |
   | 7 | FATIGUE_SEVERE | 18 | NO_SCANNING | 29 | MONITORING_RESTORED |
   | 8 | FATIGUE_EARLY | 19 | FATIGUE_LEVEL | 30 | PHONE_HANDHELD |
@@ -459,6 +460,10 @@ buzzer and sends its ALERTs with `route` 0 (informational: shown, never played, 
   engine's aim watch raised CAMERA_AIM; kept in NVS across power cycles until the watch finds the
   placement good again or an aiming stream that was on stops; sent on every STATUS, at boot and
   while monitoring is paused too; 0 on firmware before 3.6).
+- STATUS `aim_level`: how badly the camera needs re-aiming, sent with the re-aim flag (bit 7) and 0 while that flag is
+  clear: 1 slight (the face clipped a little at the frame's edge), 2 clipped (clipped past the point where the gaze is
+  measured), 3 off (the face mostly or wholly out of the frame). Firmware before 4.0 sends an 11-byte STATUS without it:
+  a receiver accepts 11 bytes and reads `aim_level` as 0 (a phone then shows the re-aim flag at level 2).
 - STATUS `fps_x10`: the frame rate x 10 (saturating at 255; in 4.0 the vision board's processed frame rate from its
   HEALTH, 0 once that is 3 s old). `temp_c`: chip temperature, clamped (in 4.0 the vision board's HX6538).
 - STATUS is sent after every HELLO, on any change of `state` or `flags` (per link: bit 4 differs

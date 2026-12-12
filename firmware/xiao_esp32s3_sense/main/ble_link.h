@@ -185,6 +185,10 @@ uint32_t ble_link_on_event(ble_link_t *L, uint32_t now, const ble_event_rec_t *e
 /* The device state for STATUS: state (BLE_STATE_*), dev_flags (BLE_SF_CALIBRATED | BLE_SF_LIVE | BLE_SF_REAIM; other
  * bits ignored), fps x 10, chip temperature. */
 void ble_link_set_device(ble_link_t *L, uint32_t now, uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
+/* The re-aim severity for STATUS `aim_level` (sent only while the re-aim flag BLE_SF_REAIM is set, 0 otherwise): how much
+ * of the face the aim watch saw clipped off the frame.  Clamped to BLE_AIM_LEVEL_OFF. */
+enum { BLE_AIM_LEVEL_NONE = 0, BLE_AIM_LEVEL_SLIGHT = 1, BLE_AIM_LEVEL_CLIPPED = 2, BLE_AIM_LEVEL_OFF = 3 };
+void ble_link_set_aim_level(ble_link_t *L, uint32_t now, uint8_t level);
 void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted);
 /* the number of phones paired (STATUS / PAIRED bond_count) */
 void ble_link_set_bonds(ble_link_t *L, uint32_t now, uint8_t bond_count);

@@ -6,6 +6,7 @@
   "hex: the exact bytes on the air, lowercase, no separators. dir: tx = dashcam -> phone (TX notify), rx = phone -> dashcam (RX write).",
   "fields: every field after [type][ver] in wire order, little-endian; the reserved byte 'rsv' is not a field: written 0, ignored on read.",
   "valid: encode(fields) == hex and decode(hex) == fields. decode_only: decode(hex) == fields (trailing bytes ignored, rsv ignored).",
+  "min_len (when present): the shortest frame a receiver accepts; the fields past it were added later and read as 0 when absent (STATUS aim_level).",
   "invalid: decode(hex) in direction dir is rejected with reason short | version | type (never a crash); the receiver counts it and drops it.",
   "INFO has no [type][ver] header: its first byte is its own layout version (1). mac: 6 bytes MSB first, as lowercase hex; dashcam_id = mac; name = 'DashPal-' + last 2 bytes upper-case hex.",
   "u64 values stay at or below 2^53 - 1 (JavaScript-safe)."
@@ -20,8 +21,9 @@
   "STATUS": {
    "type": 2,
    "dir": "tx",
-   "len": 11,
-   "fields": [["uptime_ms", "u32"], ["state", "u8"], ["flags", "u8"], ["fps_x10", "u8"], ["temp_c", "i8"], ["bond_count", "u8"]]
+   "len": 12,
+   "min_len": 11,
+   "fields": [["uptime_ms", "u32"], ["state", "u8"], ["flags", "u8"], ["fps_x10", "u8"], ["temp_c", "i8"], ["bond_count", "u8"], ["aim_level", "u8"]]
   },
   "EVENT": {
    "type": 3,
@@ -104,9 +106,10 @@
   {"desc": "HELLO typical", "dir": "tx", "type": "HELLO", "fields": {"boot_id": 2654435769, "next_seq": 42, "oldest_seq": 0, "uptime_ms": 123456}, "hex": "0101b979379e2a0000000000000040e20100"},
   {"desc": "HELLO max values", "dir": "tx", "type": "HELLO", "fields": {"boot_id": 4294967295, "next_seq": 4294967295, "oldest_seq": 4294967040, "uptime_ms": 4294967295}, "hex": "0101ffffffffffffffff00ffffffffffffff"},
   {"desc": "HELLO fresh boot (no events yet)", "dir": "tx", "type": "HELLO", "fields": {"boot_id": 1, "next_seq": 0, "oldest_seq": 0, "uptime_ms": 0}, "hex": "010101000000000000000000000000000000"},
-  {"desc": "STATUS monitoring, calibrated, primary, live, time synced", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 65000, "state": 3, "flags": 92, "fps_x10": 175, "temp_c": 48, "bond_count": 1}, "hex": "0201e8fd0000035caf3001"},
-  {"desc": "STATUS edge: cold chip, all flags, fps max", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 4294967295, "state": 6, "flags": 127, "fps_x10": 255, "temp_c": -128, "bond_count": 4}, "hex": "0201ffffffff067fff8004"},
-  {"desc": "STATUS edge: hot chip, booting", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 0, "state": 0, "flags": 0, "fps_x10": 0, "temp_c": 127, "bond_count": 0}, "hex": "0201000000000000007f00"},
+  {"desc": "STATUS monitoring, calibrated, primary, live, time synced", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 65000, "state": 3, "flags": 92, "fps_x10": 175, "temp_c": 48, "bond_count": 1, "aim_level": 0}, "hex": "0201e8fd0000035caf300100"},
+  {"desc": "STATUS edge: cold chip, all flags, fps max", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 4294967295, "state": 6, "flags": 127, "fps_x10": 255, "temp_c": -128, "bond_count": 4, "aim_level": 0}, "hex": "0201ffffffff067fff800400"},
+  {"desc": "STATUS edge: hot chip, booting", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 0, "state": 0, "flags": 0, "fps_x10": 0, "temp_c": 127, "bond_count": 0, "aim_level": 0}, "hex": "0201000000000000007f0000"},
+  {"desc": "STATUS limited, re-aim flag set, aim_level 3 (face mostly off the frame)", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 65000, "state": 4, "flags": 136, "fps_x10": 120, "temp_c": 45, "bond_count": 1, "aim_level": 3}, "hex": "0201e8fd00000488782d0103"},
   {"desc": "EVENT LONG_GLANCE tier 2 audible", "dir": "tx", "type": "EVENT", "fields": {"seq": 7, "t_ms": 600123, "dur_ds": 35, "ev": 3, "tier_aud": 130, "detail": 0, "value_x10": 35}, "hex": "0301070000003b2809002300038200230000"},
   {"desc": "EVENT UNRESPONSIVE tier 3 audible, detail no_return_critical", "dir": "tx", "type": "EVENT", "fields": {"seq": 8, "t_ms": 601000, "dur_ds": 50, "ev": 2, "tier_aud": 131, "detail": 3, "value_x10": 0}, "hex": "030108000000a82b09003200028303000000"},
   {"desc": "EVENT MICROSLEEP detail nod", "dir": "tx", "type": "EVENT", "fields": {"seq": 9, "t_ms": 700000, "dur_ds": 12, "ev": 0, "tier_aud": 131, "detail": 4, "value_x10": 12}, "hex": "03010900000060ae0a000c000083040c0000"},
@@ -153,6 +156,7 @@
   {"desc": "ALERT no-face warning routed to this phone", "dir": "tx", "type": "ALERT", "fields": {"alert_id": 2, "sound": 6, "tier": 2, "level": 0, "mode": 1, "route": 1, "uptime_ms": 601234}, "hex": "04010200060200010100922c0900"}
  ],
  "decode_only": [
+  {"desc": "STATUS from firmware before aim_level (11 bytes): aim_level reads 0", "dir": "tx", "type": "STATUS", "fields": {"uptime_ms": 65000, "state": 3, "flags": 92, "fps_x10": 175, "temp_c": 48, "bond_count": 1, "aim_level": 0}, "hex": "0201e8fd0000035caf3001"},
   {"desc": "HELLO with 2 trailing bytes (20 bytes, the maximum a sender uses)", "dir": "tx", "type": "HELLO", "fields": {"boot_id": 2654435769, "next_seq": 42, "oldest_seq": 0, "uptime_ms": 123456}, "hex": "0101b979379e2a0000000000000040e20100dead"},
   {"desc": "STATE with 2 trailing bytes", "dir": "rx", "type": "STATE", "fields": {"flags": 13, "ttl_ds": 30, "speed_cms": 2778, "local_min": 1439, "boot_id": 2654435769, "ack_seq": 42}, "hex": "81010d1eda0a9f05b979379e2a0000000102"},
   {"desc": "STATE with 6 trailing bytes (22 bytes: receivers do not enforce the 20-byte sender maximum)", "dir": "rx", "type": "STATE", "fields": {"flags": 13, "ttl_ds": 30, "speed_cms": 2778, "local_min": 1439, "boot_id": 2654435769, "ack_seq": 42}, "hex": "81010d1eda0a9f05b979379e2a000000000102030405"},
