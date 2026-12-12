@@ -462,7 +462,9 @@ buzzer and sends its ALERTs with `route` 0 (informational: shown, never played, 
   while monitoring is paused too; 0 on firmware before 3.6).
 - STATUS `aim_level`: how badly the camera needs re-aiming, sent with the re-aim flag (bit 7) and 0 while that flag is
   clear: 1 slight (the face clipped a little at the frame's edge), 2 clipped (clipped past the point where the gaze is
-  measured), 3 off (the face mostly or wholly out of the frame). Firmware before 4.0 sends an 11-byte STATUS without it:
+  measured, or a placement problem that is not clipping: the face too small, at a steep angle or tilted), 3 off (the face
+  mostly or wholly out of the frame, or out of view while the car is moving). The level is the worst one that held for at
+  least half of the aim watch's bad time (docs/ENGINE.md). Firmware before 4.0 sends an 11-byte STATUS without it:
   a receiver accepts 11 bytes and reads `aim_level` as 0 (a phone then shows the re-aim flag at level 2).
 - STATUS `fps_x10`: the frame rate x 10 (saturating at 255; in 4.0 the vision board's processed frame rate from its
   HEALTH, 0 once that is 3 s old). `temp_c`: chip temperature, clamped (in 4.0 the vision board's HX6538).
