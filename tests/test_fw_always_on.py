@@ -142,7 +142,7 @@ class SourceChecks(unittest.TestCase):
         # a vision board reporting a camera-path error (fault) is not stepped: its frames have no front end (audit)
         # the tracking gate (s_tracking) picks between the FRAME and the tick; every non-aiming FRAME is a motion sample
         tick_cond = "engine_clock_tick(&clk, now, APP_ENGINE_TICK_MS * 1e-3, &t)"
-        self.assertEqual(conditions(self.task), [";;", "got && !(af.f.flags & DP_FF_AIM)", "got && !fault && s_tracking", "s_eo.dropped",
+        self.assertEqual(conditions(self.task), [";;", "got && !(af.f.flags & DP_FF_AIM)", "s_test_mode", "got && !fault && s_tracking", "s_eo.dropped",
                                                  tick_cond])
         self.assertIn("app_link_take_frame(&af, APP_BACKEND_POLL_MS)", self.task)   # a bounded wait for a FRAME, never for a phone
         self.assertEqual(EXITS.findall(blank_strings(self.task)), [])
