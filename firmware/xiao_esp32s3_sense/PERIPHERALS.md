@@ -10,7 +10,7 @@ In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models
 | **Passive buzzer, D0 / GPIO1** | Audible alerts: one sound per kind of alert (or per tier), each with its own rhythm, pitch and contour, plus boot / detection-ready / button / power / Bluetooth (identify, paired, connected, camera view) sounds. A KY-012 active buzzer instead: `device.buzzer_type active`, the same rhythms at its one fixed tone |
 | **Status LED, D2 / GPIO3** | An LED and its series resistor (about 330 Ω-1 kΩ) to GND, dimmed by PWM (LEDC low-speed timer 2 / channel 2, 5 kHz, 10-bit): slow medium blink while starting, solid dim while monitoring, bright fast blink during an alert, a dim-bright fade while pairing is open, four bright blinks when a phone pairs or connects (PROD_SPEC section 7). The vision board's PB8 shares the net |
 | GPIO21 user LED, active low | Mirrors the status LED on / off |
-| **Button, D1 / GPIO2** (and the GPIO0 BOOT button, the same) | A push button to GND (internal pull-up): double press opens the Bluetooth pairing window; a single press while the window is open closes it (the exit sound), otherwise it does nothing; hold 3 s darkens the LED and plays the power-off sound, and letting go then turns off (refused while a phone reports the car moving); hold 10 s forgets every phone and opens the window; any press while off turns it on (deep-sleep ext1 wake). The vision board's PB11 shares the net and stays an input |
+| **Button, D1 / GPIO2** (and the GPIO0 BOOT button, the same) | A push button to GND (internal pull-up): double press (2-4 presses) opens the Bluetooth pairing window; five or more presses turn on test mode until the dashcam is turned off (monitoring whatever the drive, the phone and the pairing window say, a sweep at every calibration); a single press while the window is open closes it (the exit sound), otherwise it does nothing; hold 3 s darkens the LED and plays the power-off sound, and letting go then turns off (refused while a phone reports the car moving); hold 10 s forgets every phone and opens the window; any press while off turns it on (deep-sleep ext1 wake). The vision board's PB11 shares the net and stays an input |
 | Native USB-C | Power, flashing, settings, live JSON and file downloads |
 | Chip temperature sensor | Thermal protection only, not behavior inference |
 
@@ -162,6 +162,8 @@ The engine still decides when an alert sounds and how urgent it is; the rhythm s
 | power on / power off | 100 / 30 / 100 / 30 / 200 ms; 120 / 40 / 120 / 40 / 300 ms, once | a press woke the dashcam / the dashcam turns off |
 | refused | 3 × 60 ms, 40 ms apart, once | not now (the car is moving) |
 | forget | 3 × 60 ms, 40 ms apart, then a 500 ms falling glide | every phone forgotten |
+| test mode | 5 × 60 ms, 60 ms apart, once | five presses turned test mode on (also when muted) |
+| test calibrated | one 500 ms rising sweep, once | test mode: a calibration finished (every CALIBRATED, whatever `alerts.calib_done_beep` says) |
 
 **One rhythm per tier** (`device.alert_sounds` 0: `python tools/dms_device.py set device.alert_sounds 0`, then `reboot`):
 
@@ -200,6 +202,8 @@ exactly and add pitch; every sound uses at least two pitches:
 | power off | 3136 / 120, rest 40, 2637 / 120, rest 40, 2093 / 300 (620 ms) | |
 | refused | 2245, 2122, 2000 / 60 each, rests 40 | |
 | forget | 3520 / 60 three times, rests 40, rest 200, 3000→2000 / 500 | |
+| test mode | 2093, 2349, 2637, 3136, 3520 / 60 each, rests 60 (climbing) | |
+| test calibrated | 2000→4000 / 500 (one sweep, low to high) | |
 | tier 1 / 2 / 3 (`alert_sounds 0`) | chime 2637 / 70, 2093 / 80 (a falling "ding-dong"); warning 2400 / 150, rest 100, 2900 / 150, rest 600; critical 2800/3300 / 200, rests 200 | critical every 2 s: 2900/3400 (150 / 100), 3000/3500 (100 / 60), 3100/3600 (70 / 30) |
 | calibrated (tiers) | 2093 / 200, 3136 / 200 | |
 | `beep` | typed: boot, looking away, drowsy, eyes closed through all four levels, no face, unsafe behaviour, detection ready, button, each warning also at its top level (~19 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
@@ -216,7 +220,7 @@ So a note is at 0 dB (full drive) or at −6 dB and below, down to −30 dB.
 Each note's level is set by:
 
 * its sound's class (dB at volume 100): pairing tick −14; boot, button, detection ready, calibrated, connected,
-  camera view, pairing open / exit, power on / off −8; identify, paired, refused, forget −4; advisories and no
+  camera view, pairing open / exit, power on / off −8; identify, paired, refused, forget, test mode, test calibrated −4; advisories and no
   face −6; warnings −4 / −2 / 0 by level (4 / 8 s); critical alerts 0;
 * the volume `device.buzzer_volume` (0–100, default 70): −(100 − volume) / 5 dB, so 70 is −6 dB and 0 is −20 dB;
 * a floor for alerts: warnings never below −12 / −9 / −6 dB by level; critical alerts never below −6 dB
@@ -227,7 +231,7 @@ Each note's level is set by:
 | pairing tick | −30 | −20 | −14 |
 | boot, button, system sounds | −28 | −14 | −8 |
 | advisories, no face | −26 | −12 | −6 |
-| identify, paired, refused, forget | −24 | −10 | −6 |
+| identify, paired, refused, forget, test mode, test calibrated | −24 | −10 | −6 |
 | warning (level 1 / 2 / 3) | −12 / −9 / −6 | −10 / −8 / −6 | −6 / 0 / 0 |
 | critical (level 1 / 2 / 3–4) | −6 / −6 / 0 | −6 / −6 / 0 | 0 / 0 / 0 |
 

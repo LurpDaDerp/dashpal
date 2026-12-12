@@ -802,6 +802,9 @@ The dashcam watches the driver only while its tracking gate is on; standing by, 
 clock ticks, paused), nothing sounds, no EVENT goes to the phone, nothing is calibrated, STATUS `state` is
 5 and the LED stays dim solid. The rules, in order:
 
+0. Test mode (five or more presses of the button, section 8) is on: track, whatever the rules below say. It lasts until
+   the dashcam is turned off, and the engine gets no speed while it lasts (the camera-only policy), so the phone's
+   STATE changes neither tracking nor the alert gates.
 1. A pairing window opened on purpose (button, console, COMMAND 3) is open, or a phone is in its setup hold: stand by.
 2. A connected, authorized phone has sent a STATE: `drive_active` in a STATE younger than 10 s tracks; a STATE
    without `drive_active` (any age) stands by. A phone whose last STATE had `drive_active` but is 10 s old, a
@@ -814,7 +817,7 @@ When tracking resumes after a standby, the engine starts a new trip if the phone
 before) or the standby lasted 5 minutes or more; after a pairing pause it recalibrates (unless an aiming stream's
 end already did); otherwise it carries on. The console's `status` and `stats` carry
 `"track":{"on","why","motion":{"cap","level","frac_x100"}}`, `why` one of `drive`, `moving`, `always` (on) or
-`no_drive`, `pairing`, `still` (off). Settings: `track.motion_min_level` (1; 1-3), `track.motion_on_frac` (0.5;
+`test` (on) or `no_drive`, `pairing`, `still` (off). Settings: `track.motion_min_level` (1; 1-3), `track.motion_on_frac` (0.5;
 0.05-1), `track.motion_window_s` (3; 1-10), `track.motion_hold_s` (30; 5-600), `track.new_trip_idle_s` (300;
 30-3600), clamped to the ranges.
 
@@ -845,9 +848,12 @@ end already did); otherwise it carries on. The console's `status` and `stats` ca
 
 ## 8. Dashcam controls
 
-- Button (D1, or BOOT; `button_seq.c`): a double press (two or more presses, each released within 800 ms,
+- Button (D1, or BOOT; `button_seq.c`): a double press (two to four presses, each released within 800 ms,
   at most 500 ms apart; acted on 500 ms after the last release) = open the pairing window (and undo a setup
-  in progress). A single press (one press released within 800 ms; acted on 500 ms after its release) while the
+  in progress). Five or more such presses = test mode until the dashcam is turned off (Tracking, rule 0): five
+  climbing pips (2093, 2349, 2637, 3136, 3520 Hz, 60 ms each, 60 ms apart, also when muted), then every
+  CALIBRATED plays a 500 ms sweep from 2000 to 4000 Hz; nothing changes on the link but STATUS following the
+  tracking it causes. A single press (one press released within 800 ms; acted on 500 ms after its release) while the
   pairing window is open = the window's time ends now, as when it runs out: a phone in its setup hold keeps
   the window until its setup commits or is undone, a phone that only holds the setup claim keeps it to its
   fixed end, and the window does not reopen after an undo; the exit sound plays (a falling 3136-2794 Hz glide

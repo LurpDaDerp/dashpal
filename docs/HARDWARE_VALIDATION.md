@@ -244,6 +244,7 @@ Phone A paired and connected, RoadWise in front, the driver in view. `status` sh
 | T6 | no phone: the scene decides | A off, the car parked, then driven | parked: `track` `why` `still` about 30 s after the scene stops moving; driving: `moving` within 2 s |
 | T7 | every alert on the buzzer | in a drive, RoadWise in front, look away; then the same during a call on A | the warning on the buzzer each time (a `sound:` line with `outcome=played`); A plays no alert sound |
 | T8 | the phone in the background | the same with RoadWise in the background, the screen locked | the warning on the buzzer; A plays no alert sound |
+| T9 | test mode | A connected, no drive (standing by, T1); press the button five times quickly; sit in front of it 30 s; then double press | five climbing pips; `button: five presses -> test mode` and `tracking: on (test)` in the log; `track` `why` `test`; after about 30 s of face time one rising 0.5-s sweep (`sound: START TEST_CALIB`); the double press opens the pairing window and tracking stays on; off and on again: standing by as in T1 |
 
 ## 2. Reconnect
 

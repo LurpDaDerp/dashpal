@@ -90,7 +90,7 @@ A note's level is its sound's class gain + −(100 − volume) / 5 dB, raised to
 |---|---|---|---|
 | tick | −14 | none | pairing tick |
 | system | −8 | none | boot, button, detection ready, calibrated, connected, camera view, pairing open / exit, power on / off |
-| notice | −4 | none | identify, paired, refused, forget |
+| notice | −4 | none | identify, paired, refused, forget, test mode, test calibrated |
 | advisory | −6 | none | chime, the typed advisories |
 | status | −6 | none | no face |
 | warning, levels 1 / 2 / 3 | −4 / −2 / 0 | −12 / −9 / −6 | the warnings of each kind and tier 2 |
