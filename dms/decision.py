@@ -23,6 +23,9 @@ DashPal adaptations (config 'decision'):
 - look-down closure (FrameIn.force_down): a calibrated face frame inside a closure episode that began right after a
   downward look (the drowsiness monitor suspends its microsleep / sleep timers there) is off-road, zone 'down': the eyes
   are not on the road, whichever the cause. Never set in reference mode.
+- no on-road credit without a gaze (FrameIn.no_credit): on a frame the engine marks (a clipped face with no gaze reading,
+  dms/engine.py) a head channel that reads on the road gives an unknown state instead (timers held, nothing ended); a head
+  channel that reads off the road still counts. Never set in reference mode (no landmark box there).
 - a glance that runs while the speed gate is closed is not timed; once the gate opens, the single-glance timer and the
   LONG_GLANCE onset and value start from the last gated frame, not from the glance's start (the GLANCE log keeps the
   glance's real start and length).
@@ -49,6 +52,7 @@ class FrameIn(NamedTuple):
     lost_off: bool = False
     speed_kmh: float = math.nan
     force_down: bool = False
+    no_credit: bool = False
 
 
 class DEvent(NamedTuple):
@@ -215,7 +219,9 @@ class DecisionLayer:
             if math.isfinite(f.hy) and math.isfinite(f.hp) and math.isfinite(min(c["head_deg"])):
                 rh, uh, vh = self._norm(f.hy, f.hp, c["head_deg"])
                 out.r_head = rh
-            if rg >= 0 or rh >= 0:
+            if (rg >= 0 or rh >= 0) and f.no_credit and not (rg > lv or rh > lv):
+                pass                    # on the road by the head alone on a clipped, gaze-less frame: unknown (no credit)
+            elif rg >= 0 or rh >= 0:
                 state = rg > lv or rh > lv
                 u, v = (ug, vg) if rg >= rh else (uh, vh)
                 if u or v:

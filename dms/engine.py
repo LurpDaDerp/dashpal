@@ -4,9 +4,9 @@ One FRAME (dms/frame.py: the WE2's per-frame measurements, time already in XIAO 
 one EngineOut out. The engine never sees landmarks or pixels. Per frame:
 
   gaze outlier guard -> runtime (validity ladder, face-lost rule, attentive centre from the calibrator, driver axes)
-  -> decision layer (boundary, zones, speed-tiered single glance, VATS, glance log) -> drowsiness (EAR closure timers with
+  -> face-clipping band (dms/aim.py ClipBand; a clipped face without a gaze gets no on-road credit) -> decision layer (boundary, zones, speed-tiered single glance, VATS, glance log) -> drowsiness (EAR closure timers with
   look-down / non-frontal suspension, armed once the open-eye level rests on 30 s of samples; PERCLOS) -> PERCLOS advisory and yawns -> alert state machine -> aim watch
-  -> output adapter (BLE events, sounds, critical level, audible) -> STATUS state.
+  (clip band, placement, face out of view at speed; aim_level) -> output adapter (BLE events, sounds, critical level, audible) -> STATUS state.
 
   from dms.engine import Engine
   from dms.frame import Frame, Context
@@ -67,7 +67,7 @@ from . import config as CFG
 from . import events as E
 from .adapter import Adapter
 from .advisory import PerclosAdvisory, YawnDetector
-from .aim import AimWatch, placement
+from .aim import AimWatch, ClipBand, placement
 from .alerts import AlertMachine
 from .decision import DecisionLayer, FrameIn
 from .drowsy import DrowsyMonitor
@@ -106,6 +106,8 @@ class EngineOut:
     chime: bool = False
     critical_level: int = 0
     aim_state: int = 0
+    aim_level: int = 0                  # the re-aim severity while aim_state is 2 (1 gray, 2 yellow, 3 red), else 0 (dms/aim.py)
+    clip_band: int = -1                 # the held face-clipping band on a face frame with a usable landmark box, else -1
     drowsy_armed: bool = False          # closure alerts armed (the open-eye level rests on drowsy.arm_level_s of samples)
     dropped: bool = False               # this input was dropped by the time rule (no state changed)
     events: list = field(default_factory=list)
@@ -129,6 +131,7 @@ class Engine:
         self.perclos_adv = PerclosAdvisory(c["advisory"])
         self.yawn = YawnDetector(c["advisory"])
         self.aim = AimWatch(c["aim"])
+        self.clip = ClipBand(c["aim"])
         self.adapter = Adapter(c["adapter"])
         self.t_prev = None
         self.t_frame = None              # last FRAME (face or not)
@@ -165,6 +168,7 @@ class Engine:
         self.dec.reset()
         self.alerts.reset()
         self.aim.reset()
+        self.clip.reset()
         self.down_run = False
         self.pending_events.append(Event("CALIBRATION_RESET", t, t))
 
@@ -175,6 +179,7 @@ class Engine:
         self.gaze_hold = None
         self.dec.reset()
         self.aim.reset()
+        self.clip.reset()
         self.last_gaze = (math.nan, math.nan)
         self.last_gaze_open = (math.nan, math.nan)
         self.last_gaze_off = None
@@ -252,7 +257,8 @@ class Engine:
         time-out at t."""
         b = self.last_out
         if b is None:
-            return EngineOut(t, status=self._status(ctx, stalled=False, face=False), eyes_closed=-1, aim_state=self.aim.state)
+            return EngineOut(t, status=self._status(ctx, stalled=False, face=False), eyes_closed=-1, aim_state=self.aim.state,
+                             aim_level=self.aim.level)
         out = dataclasses.replace(b, t=t, events=[], chime=False, core={}, dropped=False)
         out.critical_level = self.adapter.critical_level_at(t)
         if out.sound == E.SOUND_WARNING and t - self.adapter.warning_start >= self.cfg["adapter"]["warning_max_s"]:
@@ -283,7 +289,7 @@ class Engine:
                                     muted=ctx.muted, stalled=True, context_done=True)
         out = EngineOut(t, status=self._status(ctx, stalled=stalled, face=False), camera_ok=not stalled, calibrated=self.rt.calibrated,
                         sound=ao["sound"], chime=ao["chime"], critical_level=ao["critical_level"], aim_state=self.aim.state,
-                        events=evs, eyes_closed=-1)
+                        aim_level=self.aim.level, events=evs, eyes_closed=-1)
         out.alert = self.alerts.state
         self.last_in_view = False
         self.last_out = out
@@ -331,6 +337,11 @@ class Engine:
             o = self.rt.step(t, True, g, frame.head_mat(), frame.lid_pair(), eok, frame.resid if math.isfinite(frame.resid) else None,
                              frame.ray_vec(), learn=learn)
         face = bool(detected)
+        # the face-clipping band from the landmark box (dms/aim.py ClipBand: a few float operations, no new input)
+        clip_band = self.clip.step(t, frame.lm_box if face else None)
+        # a clipped face (some side past aim.clip_none_box on this frame) with no gaze reading gets no on-road credit: the
+        # vision board withholds the gaze past its cut-off, and the head pose near the edge is degraded (docs/CLIP_BENCH.md)
+        no_credit = face and self.clip.raw >= 1 and not o.gaze_ok
         # 2. drowsiness with the suspension cues (before the decision layer: a look-down closure is an off-road glance)
         dc = c["drowsy"]
         rd = frame.r_drowsy_val() if face else None
@@ -379,7 +390,7 @@ class Engine:
         if not force_down and self.closure_hold is not None and o.level == "head":
             lvl, dy, dp = "both", self.closure_hold[0], self.closure_hold[1]
         d = self.dec.step(FrameIn(o.t, o.data, bool(o.calibrated), lvl, dy, dp, o.head_yaw, o.head_pitch,
-                                  bool(o.lost_off), speed, force_down))
+                                  bool(o.lost_off), speed, force_down, no_credit))
         if o.gaze_ok and math.isfinite(o.dev_yaw) and math.isfinite(o.dev_pitch):
             self.last_gaze_off = (t, o.dev_yaw, o.dev_pitch) if d.offroad is True else None
         # 4. alert machine
@@ -449,10 +460,12 @@ class Engine:
         place, limit = (math.nan, -1)
         if face:
             ypr = frame.head_ypr_deg
-            place, limit = placement(ac2, frame.lm_box, frame.img_w, frame.img_h, frame.iod_px, ypr[0], ypr[1], ypr[2])
+            place, limit = placement(ac2, frame.lm_box, frame.img_w, frame.img_h, frame.iod_px, ypr[0], ypr[1], ypr[2], frame=False)
         # the face out of view while the car is known to be moving counts as bad placement (part 'no_face')
         face_out = self.adapter.face_out_moving(self.rt.lost_alert, bool(o.calibrated))
-        r_aim = self.aim.step(t, dt, observed, place, limit, face_out)
+        # a clipped face counts by its band while the speed allows observing (no head-pose gate, no need to be tracked)
+        clip_observed = face and clip_band >= 0 and (not math.isfinite(speed) or speed >= ac2["observe_min_kmh"])
+        r_aim = self.aim.step(t, dt, observed, place, limit, face_out, clip_band, clip_observed)
         if r_aim is not None:
             raw.append(Event("CAMERA_AIM", t, r_aim[1], value=r_aim[2], detail=r_aim[3], audible=True))
         # 8. adapter
@@ -477,7 +490,7 @@ class Engine:
                         eye_openness=(1.0 - ds.z) if math.isfinite(ds.z) else math.nan,
                         eyes_closed=(-1 if not face else 1 if ds.closed else 0 if rd is not None else -1), closure_s=ds.counted_s, perclos=pc, alert=a.state,
                         urgency=a.urgency, degraded=a.degraded, sound=ao["sound"], chime=ao["chime"], critical_level=ao["critical_level"],
-                        aim_state=self.aim.state, drowsy_armed=ds.armed, events=evs)
+                        aim_state=self.aim.state, aim_level=self.aim.level, clip_band=clip_band, drowsy_armed=ds.armed, events=evs)
         out.core = self._core(o, d, ds, a)
         self.last_out = out
         return out

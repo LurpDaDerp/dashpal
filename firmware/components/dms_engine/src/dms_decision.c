@@ -233,7 +233,9 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
         for (int k = 1; k < 4; k++)
             if (c->head_deg[k] < hmin) hmin = c->head_deg[k];
         if (isfinite(f->hy) && isfinite(f->hp) && isfinite(hmin)) rh = norm_r(f->hy, f->hp, c->head_deg, &uh, &vh);
-        if (rg >= 0 || rh >= 0) {
+        if ((rg >= 0 || rh >= 0) && f->no_credit && !(rg > lv || rh > lv)) {
+            /* on the road by the head alone on a clipped, gaze-less frame: unknown (no on-road credit) */
+        } else if (rg >= 0 || rh >= 0) {
             state = (rg > lv || rh > lv) ? 1 : 0;
             double u = rg >= rh ? ug : uh, v = rg >= rh ? vg : vh;
             if (u != 0.0 || v != 0.0) d->last_dir = zone_of(d, u, v);

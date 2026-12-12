@@ -207,6 +207,10 @@ void aim_reset(dms_engine_t *e)
 {
     memset(&e->aim, 0, sizeof e->aim);
     e->aim.since = NAN;
+    e->aim.better_t = NAN;
+    e->aim.size_ref = NAN;
+    e->aim.size_t = NAN;
+    e->aim.raw = -1;
 }
 
 static double ramp(double v, double bad, double good)
@@ -216,7 +220,7 @@ static double ramp(double v, double bad, double good)
     return r < 0.0 ? 0.0 : r > 1.0 ? 1.0 : r;
 }
 
-void aim_placement(const dms_engine_t *e, const dms_frame_t *f, double *place, int *limit)
+void aim_placement(const dms_engine_t *e, const dms_frame_t *f, int with_frame, double *place, int *limit)
 {
     const dms_cfg_aim_t *c = &e->c.aim;
     *place = NAN;
@@ -249,25 +253,140 @@ void aim_placement(const dms_engine_t *e, const dms_frame_t *f, double *place, i
     double s_angle = s_yaw * s_pitch;
     double s_roll = isfinite(roll) ? ramp(fabs(roll), c->roll_bad_deg, c->roll_good_deg) : 1.0;
     double parts[4] = {s_frame, s_size, s_angle, s_roll};
-    int lim = 0;
-    for (int i = 1; i < 4; i++)
+    int lim = with_frame ? 0 : 1;
+    for (int i = lim + 1; i < 4; i++)
         if (parts[i] < parts[lim]) lim = i;
     *place = parts[lim];
     *limit = lim;
 }
 
-int aim_step(dms_engine_t *e, double t, double dt, int observed, double place, int limit, int no_face_moving, double *since, double *bad_s,
-             int *part_out)
+/* the band one frame's overhangs o reach, every threshold lowered by margin (not below 0) (dms aim.raw_band) */
+static int clip_past(const double *o, double lr, double top, double bottom, double margin)
+{
+    lr = lr - margin > 0.0 ? lr - margin : 0.0;
+    top = top - margin > 0.0 ? top - margin : 0.0;
+    bottom = bottom - margin > 0.0 ? bottom - margin : 0.0;
+    return o[0] > lr || o[1] > lr || o[2] > top || o[3] > bottom;
+}
+
+static int clip_raw_band(const dms_cfg_aim_t *c, const double *o, int shrunk, double margin)
+{
+    if (clip_past(o, c->clip_off_side_box, c->clip_off_top_box, c->clip_off_bottom_box, margin)) return 3;
+    if (shrunk || clip_past(o, c->clip_gaze_side_box, c->clip_gaze_top_box, c->clip_gaze_bottom_box, margin)) return 2;
+    if (clip_past(o, c->clip_none_box, c->clip_none_box, c->clip_none_box, margin)) return 1;
+    return 0;
+}
+
+int aim_clip_step(dms_engine_t *e, double t, const dms_frame_t *f)
 {
     aim_t *a = &e->aim;
     const dms_cfg_aim_t *c = &e->c.aim;
-    int kind, part;
-    if (no_face_moving) {
+    double x0 = NAN, y0 = NAN, x1 = NAN, y1 = NAN;
+    if (f) {
+        x0 = f->lm_box[0];
+        y0 = f->lm_box[1];
+        x1 = f->lm_box[2];
+        y1 = f->lm_box[3];
+    }
+    const double w = x1 - x0, h = y1 - y0;
+    if (!(isfinite(w) && isfinite(h) && w > 0.0 && h > 0.0)) {
+        a->worse_n = 0;
+        a->better_t = NAN;
+        a->raw = -1;
+        return -1;
+    }
+    /* per-side overhang in box widths / heights (<= 0 inside) */
+    const double o[4] = {-x0 / w, (x1 - 1.0) / w, -y0 / h, (y1 - 1.0) / h};
+    const double size = sqrt(w * h);
+    const int held = isfinite(a->size_ref) && t - a->size_t <= c->clip_shrink_hold_s + 1e-9;
+    const double omax = fmax(fmax(o[0], o[1]), fmax(o[2], o[3]));
+    const int near = omax > -c->clip_shrink_edge_box;   /* the shrink test only near an edge (as the vision board's gate) */
+    const int shrunk = held && near && size < c->clip_shrink_ratio * a->size_ref;
+    if (!shrunk && o[0] <= 0.0 && o[1] <= 0.0 && o[2] <= 0.0 && o[3] <= 0.0) {
+        if (held) {
+            const double k = 1.0 - exp(-(t - a->size_t) / c->clip_shrink_tau_s);
+            a->size_ref = a->size_ref + k * (size - a->size_ref);
+        } else {
+            a->size_ref = size;
+        }
+        a->size_t = t;
+    }
+    const int ev = clip_raw_band(c, o, shrunk, 0.0);
+    a->raw = ev;
+    if (ev > a->band) {
+        a->worse_min = (a->worse_n == 0 || ev < a->worse_min) ? ev : a->worse_min;
+        a->worse_n++;
+        a->better_t = NAN;
+        if (a->worse_n >= c->clip_worsen_frames) {
+            a->band = a->worse_min;
+            a->worse_n = 0;
+        }
+        return a->band;
+    }
+    a->worse_n = 0;
+    const int sv = clip_raw_band(c, o, shrunk, c->clip_margin_box);
+    if (sv < a->band) {
+        if (!isfinite(a->better_t)) {
+            a->better_t = t;
+            a->better_max = sv;
+        } else if (sv > a->better_max) {
+            a->better_max = sv;
+        }
+        if (t - a->better_t >= c->clip_improve_s - 1e-9) {
+            a->band = a->better_max;
+            a->better_t = NAN;
+        }
+    } else {
+        a->better_t = NAN;
+    }
+    return a->band;
+}
+
+/* the highest b with lvl_s[b] >= share x bad seconds; past the first, up only at share + m, the current level held down
+ * to share - m (dms AimWatch._level) */
+static int aim_level_of(const aim_t *a, double share, double m)
+{
+    const double tot = a->lvl_s[1];
+    const int cur = a->level;
+    if (cur == 0) return a->lvl_s[3] >= share * tot ? 3 : a->lvl_s[2] >= share * tot ? 2 : 1;
+    for (int b = 3; b > cur; b--)
+        if (a->lvl_s[b] >= (share + m) * tot) return b;
+    if (a->lvl_s[cur] >= (share - m) * tot) return cur;
+    for (int b = cur - 1; b >= 1; b--)
+        if (a->lvl_s[b] >= share * tot) return b;
+    return 1;
+}
+
+/* bad_s drains by dt; every level share scales with it (dms AimWatch._drain) */
+static void aim_drain(aim_t *a, double dt)
+{
+    if (a->bad_s > 0.0) {
+        double nb = a->bad_s - dt;
+        if (nb < 0.0) nb = 0.0;
+        const double f = nb / a->bad_s;
+        for (int k = 1; k < 4; k++) a->lvl_s[k] = a->lvl_s[k] * f;
+        a->bad_s = nb;
+    }
+}
+
+int aim_step(dms_engine_t *e, double t, double dt, int observed, double place, int limit, int no_face_moving, int clip_band, int clip_observed,
+             double *since, double *bad_s, int *part_out)
+{
+    aim_t *a = &e->aim;
+    const dms_cfg_aim_t *c = &e->c.aim;
+    int kind, part, lvl;
+    if (clip_observed && clip_band >= 1) {
+        kind = 2;
+        part = 0;
+        lvl = clip_band;
+    } else if (no_face_moving) {
         kind = 2;
         part = 4;
+        lvl = 3;
     } else if (observed && isfinite(place)) {
         kind = place < c->watch_bad_score ? 2 : place >= c->watch_ok_score ? 1 : 0;
         part = (limit >= 0 && limit < 4) ? limit : 0;
+        lvl = 2;
     } else {
         return 0;
     }
@@ -275,21 +394,32 @@ int aim_step(dms_engine_t *e, double t, double dt, int observed, double place, i
         if (a->bad_s == 0.0) {
             a->since = t;
             for (int i = 0; i < 5; i++) a->part_s[i] = 0.0;
+            for (int k = 0; k < 4; k++) a->lvl_s[k] = 0.0;
         }
-        double b = a->bad_s + dt;
-        a->bad_s = c->watch_raise_s <= b ? c->watch_raise_s : b;
+        const double cap = c->watch_raise_s;
+        double b = a->bad_s + dt, f, add;
+        if (b <= cap) {
+            f = 1.0;
+            add = dt;
+        } else {
+            const double keep = cap - dt > 0.0 ? cap - dt : 0.0;
+            f = a->bad_s > 0.0 ? keep / a->bad_s : 0.0;
+            add = cap - keep;
+            b = cap;
+        }
+        for (int k = 1; k < 4; k++) a->lvl_s[k] = a->lvl_s[k] * f + (k <= lvl ? add : 0.0);
+        a->bad_s = b;
         double g = a->good_s - dt;
         a->good_s = 0.0 >= g ? 0.0 : g;
         a->part_s[part] += dt;
     } else if (kind == 1) {
         double g = a->good_s + dt;
         a->good_s = c->watch_clear_s <= g ? c->watch_clear_s : g;
-        double b = a->bad_s - dt;
-        a->bad_s = 0.0 >= b ? 0.0 : b;
+        aim_drain(a, dt);
     } else {
-        double b = a->bad_s - dt;
-        a->bad_s = 0.0 >= b ? 0.0 : b;
+        aim_drain(a, dt);
     }
+    int raised = 0;
     if (a->state != 2 && a->bad_s >= c->watch_raise_s) {
         a->state = 2;
         int best = 0;
@@ -298,8 +428,14 @@ int aim_step(dms_engine_t *e, double t, double dt, int observed, double place, i
         *since = a->since;
         *bad_s = a->bad_s;
         *part_out = best;
-        return 1;
+        raised = 1;
+    } else if (a->state != 1 && a->good_s >= c->watch_clear_s) {
+        a->state = 1;
     }
-    if (a->state != 1 && a->good_s >= c->watch_clear_s) a->state = 1;
-    return 0;
+    if (a->state == 2) {
+        if (a->lvl_s[1] > 0.0) a->level = aim_level_of(a, c->level_share, c->level_margin);
+    } else {
+        a->level = 0;
+    }
+    return raised;
 }

@@ -69,8 +69,9 @@ class COutS(ctypes.Structure):
                  ("vats_s", _D), ("eye_openness", _D), ("closure_s", _D), ("perclos", _D), ("perclos_long", _D), ("blink_rate_per_min", _D),
                  ("centre", _D * 3), ("offroad", ctypes.c_int8), ("eyes_closed", ctypes.c_int8)]
                 + [(k, _U8) for k in ("status", "camera_ok", "calibrated", "quality", "level", "zone", "category", "alert", "urgency", "degraded",
-                                      "closed", "sound", "chime", "critical_level", "aim_state", "dropped", "head_only_mode", "drowsy_armed", "n_events",
-                                      "events_lost")]
+                                      "closed", "sound", "chime", "critical_level", "aim_state", "dropped", "head_only_mode", "drowsy_armed",
+                                      "aim_level")]
+                + [("clip_band", ctypes.c_int8), ("n_events", _U8), ("events_lost", _U8)]
                 + [("events", CEvent * N_EV)])
 
 
@@ -204,6 +205,8 @@ class COut:
     drowsy_armed: bool = False
     centre: tuple = (math.nan,) * 3
     events_lost: int = 0
+    aim_level: int = 0
+    clip_band: int = -1
 
 
 def _event(L, ce: CEvent) -> Event:
@@ -220,7 +223,7 @@ def from_cout(L, o: COutS) -> COut:
                 critical_level=o.critical_level, aim_state=o.aim_state, dropped=bool(o.dropped),
                 events=[_event(L, o.events[k]) for k in range(o.n_events)], perclos_long=o.perclos_long,
                 blink_rate_per_min=o.blink_rate_per_min, closed=bool(o.closed), head_only_mode=bool(o.head_only_mode), centre=tuple(o.centre),
-                events_lost=o.events_lost, drowsy_armed=bool(o.drowsy_armed))
+                events_lost=o.events_lost, drowsy_armed=bool(o.drowsy_armed), aim_level=o.aim_level, clip_band=o.clip_band)
 
 
 class CEngine:
@@ -317,7 +320,7 @@ class CEngine:
 
 # ------------------------------------------------------------------------------------------------ comparison
 INT_FIELDS = ("status", "camera_ok", "calibrated", "quality", "level", "offroad", "zone", "category", "eyes_closed", "alert", "urgency", "degraded",
-              "sound", "chime", "critical_level", "aim_state", "dropped", "drowsy_armed")
+              "sound", "chime", "critical_level", "aim_state", "aim_level", "clip_band", "dropped", "drowsy_armed")
 # float fields and their absolute tolerances: timers and PERCLOS are sums of double time differences done in the same order
 # (identical up to the last bit); deviations depend on the centre, which numpy computes with vectorised kernels whose
 # results differ from libm in the last bits (about 1e-15 relative), and on the spherical median's 1e-7 stopping rule

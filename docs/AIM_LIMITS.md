@@ -262,17 +262,23 @@ The limits with their evidence:
 
 ### The aim watch's placement
 
-The engine's aim watch (`dms/aim_watch.py`, DESIGN §2) scores every face frame with the same ramps
-without the light part (`aim_placement`: a dark cabin is not fixed by moving the camera) while the
-driver faces the road. Its good mark `aim.watch_ok_score` 0.60 lies above every unreliable placement of
-section 5 (the highest scores 0.58), and its bad mark `aim.watch_bad_score` 0.50 under the off-axis
-mounts at the edge of the reliable range (0.55-0.65 at rest, the camera about 40° to the side): those
-neither raise the flag nor keep it from clearing. What scores under 0.50 at rest - the face within the
-movement margin of an edge, a face found only from closer, and most unreliable placements - raises it
-after `aim.watch_raise_s` (2 minutes) of such frames. The face out of view while the car moves counts as
-bad too (part `no_face`, `dms/adapter.py` `face_out_moving`): the runtime's face-lost condition while a
-live phone reports the car moving, the speed gate open and the engine calibrated. It raises no alert of
-its own; only the aim watch counts it.
+The engine's aim watch (`dms/aim.py`, docs/ENGINE.md "Aim watch and STATUS") scores every face frame with the same ramps
+without the light part (a dark cabin is not fixed by moving the camera) and without the frame part, while the driver faces
+the road. Where the face sits in the picture is judged by the face-clipping band instead (docs/CLIP_BENCH.md): a face fully
+in the frame, even at an edge or off-centre, is never bad placement, and a face clipped even slightly (an overhang of the
+landmark box over 0.02 of its size) is bad on every frame at 20 km/h or more, or with no speed, without the head-pose gate.
+Its good mark `aim.watch_ok_score` 0.60 lies above every unreliable placement of section 5 (the highest scores 0.58), and its
+bad mark `aim.watch_bad_score` 0.50 under the off-axis mounts at the edge of the reliable range (0.55-0.65 at rest, the
+camera about 40° to the side): those neither raise the flag nor keep it from clearing. What scores under 0.50 at rest (a face
+found only from closer, a steep angle, a strong roll) or is clipped raises it after `aim.watch_raise_s` (2 minutes) of such
+frames. The face out of view while the car moves counts as bad too (part `no_face`, `dms/adapter.py` `face_out_moving`): the
+runtime's face-lost condition while a live phone reports the car moving, the speed gate open and the engine calibrated. It
+raises no alert of its own; only the aim watch counts it.
+
+The re-aim flag carries a severity, the engine's `aim_level` (STATUS `aim_level`): 1 gray when the bad time is a slight clip
+(within the gaze cut-offs: left / right 0.06, top 0.25, bottom 0.35), 2 yellow when half of it or more is clipped past a gaze
+cut-off, or the placement is bad for size, angle or roll, 3 red when half of it or more is the face mostly off the frame
+(left / right 0.25, top 0.40, bottom 0.50) or out of view at speed.
 
 ## 5. Validation against the measured placements
 

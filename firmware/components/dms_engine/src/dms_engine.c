@@ -320,6 +320,7 @@ static void out_default(dms_out_t *o, double t)
     o->centre[0] = o->centre[1] = o->centre[2] = NAN;
     o->offroad = -1;
     o->eyes_closed = -1;
+    o->clip_band = -1;
     o->camera_ok = 1;
     o->quality = DMS_QUALITY_LOST;
     o->level = DMS_LEVEL_NONE;
@@ -332,6 +333,7 @@ static void hold(dms_engine_t *e, double t, const dms_ctx_t *ctx, dms_out_t *o)
         out_default(o, t);
         o->status = (uint8_t)status_of(e, ctx, 0, 0);
         o->aim_state = (uint8_t)e->aim.state;
+        o->aim_level = (uint8_t)e->aim.level;
         return;
     }
     *o = e->last_out;
@@ -472,6 +474,10 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
         rt_step(e, t, 1, gp, hasR ? R : NULL, hasL ? lv : NULL, eok, isfinite(resid) ? &resid : NULL, hasRay ? ray : NULL, learn, &o);
     }
     runtime_t *rt = &e->rt;
+    /* the face-clipping band from the landmark box (dms ClipBand: a few float operations, no new input) */
+    const int clip_band = aim_clip_step(e, t, face ? f : NULL);
+    /* a clipped face (some side past aim.clip_none_box on this frame) with no gaze reading gets no on-road credit */
+    const uint8_t no_credit = (uint8_t)(face && e->aim.raw >= 1 && !o.gaze_ok);
     /* 2. drowsiness with the suspension cues */
     double rd = NAN;
     int has_rd = 0;
@@ -531,7 +537,7 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
         dyv = e->closure_hold_y;
         dpv = e->closure_hold_p;
     }
-    dec_in_t di = {o.t, o.data, o.calibrated, lvl, dyv, dpv, o.head_yaw, o.head_pitch, o.lost_off, speed, force_down};
+    dec_in_t di = {o.t, o.data, o.calibrated, lvl, dyv, dpv, o.head_yaw, o.head_pitch, o.lost_off, speed, force_down, no_credit};
     dec_out_t d;
     dec_step(e, &di, &d);
     if (o.gaze_ok && isfinite(o.dev_yaw) && isfinite(o.dev_pitch)) {
@@ -619,12 +625,14 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
         observed = fabs(o.head_yaw) <= c->aim.watch_head_deg && fabs(o.head_pitch) <= c->aim.watch_head_deg;
     double place = NAN;
     int limit = -1;
-    if (face) aim_placement(e, f, &place, &limit);
+    if (face) aim_placement(e, f, 0, &place, &limit);
     /* the face out of view while the car is known to be moving counts as bad placement (part 'no_face') */
     int face_out = ad_face_out_moving(e, rt->lost_alert, o.calibrated, 0);
+    /* a clipped face counts by its band while the speed allows observing (no head-pose gate, no need to be tracked) */
+    int clip_observed = face && clip_band >= 0 && (!isfinite(speed) || speed >= c->aim.observe_min_kmh);
     double since, bad_s;
     int part;
-    if (aim_step(e, t, dt, observed, place, limit, face_out, &since, &bad_s, &part))
+    if (aim_step(e, t, dt, observed, place, limit, face_out, clip_band, clip_observed, &since, &bad_s, &part))
         n = add_ev(e, raw, n, DMS_EV_CAMERA_AIM, t, since, bad_s, DMS_DETAIL_FRAME + part, 1);
     /* 8. adapter */
     if (d.offroad == 0) {
@@ -684,6 +692,8 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     out->chime = (uint8_t)chime;
     out->critical_level = (uint8_t)clevel;
     out->aim_state = (uint8_t)e->aim.state;
+    out->aim_level = (uint8_t)e->aim.level;
+    out->clip_band = (int8_t)clip_band;
     out->head_only_mode = rt->head_fb;
     e->last_out = *out;
     e->has_last_out = 1;
@@ -796,6 +806,7 @@ void dms_engine_tick(dms_engine_t *e, double t, const dms_ctx_t *ctx, dms_out_t 
     out->chime = (uint8_t)chime;
     out->critical_level = (uint8_t)clevel;
     out->aim_state = (uint8_t)e->aim.state;
+    out->aim_level = (uint8_t)e->aim.level;
     out->eyes_closed = -1;
     out->alert = (uint8_t)e->al.state;
     e->last_in_view = 0;

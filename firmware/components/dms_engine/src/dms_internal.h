@@ -194,6 +194,7 @@ typedef struct {
     uint8_t lost_off;
     double speed_kmh;
     uint8_t force_down;
+    uint8_t no_credit;         /* a clipped face with no gaze reading: an on-road head channel gives no credit (unknown) */
 } dec_in_t;
 
 /* ------------------------------------------------------------------ drowsiness (dms_drowsy.c) */
@@ -272,6 +273,11 @@ typedef struct {
     double bad_s, good_s, since;
     int state;
     double part_s[5];
+    double lvl_s[4];            /* bad seconds of level b or worse in bad_s (b = 1 gray, 2 yellow, 3 red; [0] unused) */
+    int level;                  /* aim_level while state is 2, else 0 */
+    /* the clip band (dms ClipBand) */
+    int band, worse_n, worse_min, better_max, raw;
+    double better_t, size_ref, size_t;
 } aim_t;
 
 /* ------------------------------------------------------------------ adapter (dms_adapter.c) */
@@ -362,9 +368,13 @@ void yawn_reset(dms_engine_t *e);
 int yawn_recent(dms_engine_t *e, double t);
 int yawn_step(dms_engine_t *e, double t, double mar, double *onset, double *dur);
 void aim_reset(dms_engine_t *e);
-void aim_placement(const dms_engine_t *e, const dms_frame_t *f, double *place, int *limit);
-int aim_step(dms_engine_t *e, double t, double dt, int observed, double place, int limit, int no_face_moving, double *since, double *bad_s,
-             int *part);
+/* with_frame 0: without the frame part (the aim watch), limit 1-3 */
+void aim_placement(const dms_engine_t *e, const dms_frame_t *f, int with_frame, double *place, int *limit);
+/* the clip band (dms ClipBand.step): f NULL for a frame without a face; returns the held band, -1 when this frame has no usable
+ * landmark box */
+int aim_clip_step(dms_engine_t *e, double t, const dms_frame_t *f);
+int aim_step(dms_engine_t *e, double t, double dt, int observed, double place, int limit, int no_face_moving, int clip_band, int clip_observed,
+             double *since, double *bad_s, int *part);
 
 void ad_reset(dms_engine_t *e);
 void ad_context(dms_engine_t *e, double t, double dt, double speed_kmh, double phone_live);

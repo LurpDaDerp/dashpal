@@ -353,8 +353,8 @@ class ConfigFile(unittest.TestCase):
                     "watch_bad_score", "watch_ok_score", "limited_aim_state", "resid_max", "unresponsive_suspended", "perclos_skip_suspended",
                     "head_fallback", "relearn_on_recalibration", "median_frames", "head_fallback_handover_recent",
                     "head_fallback_handover_agree", "closure_holds_offroad", "head_down_onset_only", "look_down_unreadable",
-                    "sample_grid", "head_drop_min_samples", "look_down_open_z"}
-        suffixes = ("_s", "_deg", "_dps", "_kmh", "_px", "_iod", "_frac")
+                    "sample_grid", "head_drop_min_samples", "look_down_open_z", "clip_shrink_ratio", "clip_worsen_frames", "level_share", "level_margin"}
+        suffixes = ("_s", "_deg", "_dps", "_kmh", "_px", "_iod", "_frac", "_box")
         covered, prefixes = set(), set()
         for sk in cfg["sources"]:
             if "." not in sk:

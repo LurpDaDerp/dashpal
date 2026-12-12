@@ -283,6 +283,22 @@ typedef struct {
     double watch_raise_s;
     double watch_clear_s;
     double observe_min_kmh;
+    double clip_none_box;
+    double clip_gaze_side_box;
+    double clip_gaze_top_box;
+    double clip_gaze_bottom_box;
+    double clip_off_side_box;
+    double clip_off_top_box;
+    double clip_off_bottom_box;
+    double clip_margin_box;
+    double clip_shrink_ratio;
+    double clip_shrink_tau_s;
+    double clip_shrink_hold_s;
+    double clip_shrink_edge_box;
+    int32_t clip_worsen_frames;
+    double clip_improve_s;
+    double level_share;
+    double level_margin;
 } dms_cfg_aim_t;
 
 typedef struct {

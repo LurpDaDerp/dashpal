@@ -2,7 +2,7 @@
  *
  * One FRAME from the vision board (architecture section 6; its time already mapped to XIAO uptime seconds) plus the XIAO
  * context in, one dms_out_t out: BLE events in the frozen vocabulary (ids 0-32), the continuous sound, the advisory chime,
- * the critical level, eyes_closed for the LIVE bit, the aim state and the STATUS state.
+ * the critical level, eyes_closed for the LIVE bit, the aim state with its severity (aim_level) and the STATUS state.
  *
  *   static dms_engine_t eng;                       // or heap_caps_malloc(dms_engine_size(), MALLOC_CAP_SPIRAM) once at boot
  *   dms_engine_init(&eng, &dms_config_default);    // dms_engine_config.h, generated from dms/config_default.json
@@ -65,6 +65,8 @@ enum {
     DMS_DETAIL_GAP, DMS_DETAIL_YOUNG, DMS_DETAIL_SHIFT, DMS_DETAIL_FRAME, DMS_DETAIL_SIZE, DMS_DETAIL_ANGLE, DMS_DETAIL_ROLL,
     DMS_DETAIL_NO_FACE, DMS_DETAIL_COUNT, DMS_DETAIL_EVENT_BASE = 100
 };
+/* CAMERA_AIM detail: DMS_DETAIL_FRAME + the part that limited most bad seconds; DMS_DETAIL_FRAME means the face clipped at
+ * the frame's edge (the clip band), the others the placement's size / angle / roll, or the face out of view at speed */
 
 /* the continuous sound (dms_out_t.sound). DMS_SOUND_NO_FACE is reserved: the engine never asks for it; the number is kept so
  * it is never reused. */
@@ -130,6 +132,9 @@ typedef struct {
     uint8_t status, camera_ok, calibrated, quality, level, zone, category, alert, urgency, degraded, closed;
     uint8_t sound, chime, critical_level, aim_state, dropped, head_only_mode;
     uint8_t drowsy_armed;      /* closure alerts armed: the open-eye level rests on drowsy.arm_level_s of samples */
+    uint8_t aim_level;         /* the re-aim severity while aim_state is 2: 1 gray (slightly clipped), 2 yellow (clipped past the
+                                * gaze cut-off, or placement), 3 red (mostly off, or out of view at speed); 0 otherwise */
+    int8_t clip_band;          /* the held face-clipping band 0-3 on a face frame with a usable landmark box, else -1 */
     uint8_t n_events;
     uint8_t events_lost;       /* events that did not fit in this step (never expected; capped at 255): beyond DMS_CAP_EVENTS
                                 * here or in an internal per-step list, or queued recalibration / tag events beyond 16
