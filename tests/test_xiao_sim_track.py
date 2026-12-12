@@ -6,7 +6,8 @@ the tracking gate and the buzzer rule as the dashcam lives them.
 - the phone is lost: the dashcam's own rule at once (no motion level from the vision board: always);
 - the vision board's scene motion: tracking while it moves, standing by after the hold;
 - a pairing window opened on purpose pauses tracking; closing it resumes with a recalibration;
-- every alert on the buzzer whatever the phone's STATE says (can_play, buzzer_too), and no ALERT frame to the phone.
+- every alert on the buzzer whatever the phone's STATE says (can_play, buzzer_too), and no ALERT frame to the phone;
+- test mode (five presses): tracking whatever the phone says, the phone's speed ignored, the test sweep at calibration.
 Skipped without the cryptography package or the mbedTLS tree (as tests/test_xiao_sim.py)."""
 from __future__ import annotations
 
@@ -212,6 +213,37 @@ class Pairing(Base):
         self.assertLess(after[0], 20.5)
         self.assertTrue([t for t in r.times("ENG r ") if t >= 20.0])           # recalibrated when it resumed
         self.assertEqual(r.times("NEWTRIP"), [])                                # carried on: no new trip
+
+
+class TestMode(Base):
+    """Five presses of the button: monitoring whatever the phone reports, until the dashcam is turned off."""
+
+    @staticmethod
+    def snd(r, name):
+        return [ln for ln in r.lines if ln.startswith(f"SND START {name} ")]
+
+    def test_a_phone_with_no_drive_no_longer_stops_it(self):
+        r = Run([Seg(45)], flags_at=lambda t: CAN_PLAY, extra=[(5.0, "BTN test")])
+        frames = [t for t, _, _ in r.eng("f")]
+        self.assertEqual([t for t in frames if t < 5.0], [])                    # standing by for the idle phone ...
+        self.assertTrue(frames)
+        self.assertLess(frames[0], 5.5)                                          # ... then tracking at once
+        self.assertEqual((r.status["track"]["on"], r.status["track"]["why"]), (1, "test"))
+        self.assertEqual(len(self.snd(r, "TEST_MODE")), 1)
+        calib = self.snd(r, "TEST_CALIB")                                        # the sweep once the centre is learned
+        self.assertEqual(len(calib), 1, calib)
+        self.assertIn("trig=engine", calib[0])
+        self.assertTrue([e for e in r.eng("f") if e[2]])                         # the engine reports calibrated
+
+    def test_the_phones_speed_is_ignored(self):
+        segs = [Seg(45), Seg(8, yaw=32)]                                         # calibration, then a long glance
+        slow = dict(fps=15.0, flags_at=lambda t: CAN_PLAY | DRIVE, speed_at=lambda t: 10.0)
+        r = Run(segs, **slow)
+        self.assertNotIn("PLAY cont 1 0", r.lines)                              # 10 km/h: no distraction warning
+        self.assertEqual(self.snd(r, "TEST_CALIB"), [])
+        r = Run(segs, extra=[(2.0, "BTN test")], **slow)
+        self.assertIn("PLAY cont 1 0", r.lines)                                 # test mode: the warning sounds
+        self.assertEqual(len(self.snd(r, "TEST_CALIB")), 1)
 
 
 class BuzzerSwitch(Base):

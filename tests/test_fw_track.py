@@ -16,7 +16,7 @@ BUILD = ROOT / "firmware/host/build"
 LIB = BUILD / "libtrack_gate.so"
 
 NONE, IDLE, ACTIVE = 0, 1, 2
-ALWAYS, MOVING, DRIVE, PAIRING, NO_DRIVE, STILL = range(6)
+ALWAYS, MOVING, DRIVE, PAIRING, NO_DRIVE, STILL, TEST = range(7)
 RING = 64
 
 
@@ -43,7 +43,7 @@ class Gate(ctypes.Structure):
     _fields_ = [("cfg", Cfg), ("t_ms", ctypes.c_uint32 * RING), ("moved", ctypes.c_uint8 * RING), ("head", ctypes.c_uint8),
                 ("n", ctypes.c_uint8), ("met", ctypes.c_uint8), ("met_ms", ctypes.c_uint32), ("level", ctypes.c_uint8),
                 ("started", ctypes.c_uint8), ("on", ctypes.c_uint8), ("why", ctypes.c_uint8), ("off_ms", ctypes.c_uint32),
-                ("off_pairing", ctypes.c_uint8), ("off_idle", ctypes.c_uint8), ("off_recal", ctypes.c_uint8)]
+                ("off_pairing", ctypes.c_uint8), ("off_idle", ctypes.c_uint8), ("off_recal", ctypes.c_uint8), ("test", ctypes.c_uint8)]
 
 
 class Step(ctypes.Structure):
@@ -65,6 +65,7 @@ def setUpModule():
     lib.track_gate_frac_x100.argtypes = [ctypes.POINTER(Gate), ctypes.c_uint32, ctypes.POINTER(ctypes.c_int)]
     lib.track_gate_update.argtypes = [ctypes.POINTER(Gate), ctypes.c_uint32, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(Step)]
     lib.track_gate_note_recal.argtypes = [ctypes.POINTER(Gate)]
+    lib.track_gate_set_test.argtypes = [ctypes.POINTER(Gate), ctypes.c_int]
     lib.track_gate_why_name.argtypes = [ctypes.c_int]
     lib.track_gate_why_name.restype = ctypes.c_char_p
 
@@ -105,8 +106,8 @@ class Defaults(unittest.TestCase):
         lib.track_cfg_defaults(ctypes.byref(c))
         self.assertEqual((c.motion_min_level, c.motion_on_frac, c.motion_window_ms, c.motion_hold_ms, c.new_trip_idle_ms),
                          (1, 0.5, 3000, 30000, 300000))
-        self.assertEqual([lib.track_gate_why_name(i).decode() for i in range(6)],
-                         ["always", "moving", "drive", "pairing", "no_drive", "still"])
+        self.assertEqual([lib.track_gate_why_name(i).decode() for i in range(7)],
+                         ["always", "moving", "drive", "pairing", "no_drive", "still", "test"])
         self.assertEqual(lib.track_gate_why_name(9), b"?")
 
     def test_level_of_the_frame_flags(self):
@@ -134,6 +135,42 @@ class Rule(unittest.TestCase):
         self.assertFalse(g.update(100, drive=ACTIVE).changed)
         self.assertTrue(g.update(200, drive=NONE, cap=0).changed)                           # on, but another reason
         self.assertFalse(g.update(300, drive=NONE, cap=0).changed)
+
+
+class TestMode(unittest.TestCase):
+    """Five presses of the button: the gate tracks whatever the pairing window, the phones and the camera say."""
+
+    def test_it_tracks_whatever_the_other_rules_say(self):
+        g = G()
+        self.assertEqual(g.update(0, drive=IDLE).on, 0)
+        self.assertEqual(g.g.test, 0)                                                       # off after init
+        lib.track_gate_set_test(ctypes.byref(g.g), 1)
+        s = g.update(1000, drive=IDLE)
+        self.assertEqual((s.on, s.why, s.changed), (1, TEST, 1))
+        for t, kw in enumerate([dict(pairing=1), dict(pairing=1, drive=ACTIVE), dict(drive=IDLE, cap=1), dict(cap=1),
+                                dict(cap=0), dict(drive=ACTIVE)], 2):
+            s = g.update(t * 1000, **kw)
+            self.assertEqual((s.on, s.why, s.changed), (1, TEST, 0), kw)
+
+    def test_a_restart_into_test_mode_keeps_the_restart_rules(self):
+        g = G()
+        g.update(0, drive=ACTIVE)
+        g.update(1000, pairing=1, drive=ACTIVE)                                             # a pairing pause ...
+        lib.track_gate_set_test(ctypes.byref(g.g), 1)
+        s = g.update(5000, pairing=1, drive=ACTIVE)                                         # ... ended by test mode
+        self.assertEqual((s.on, s.why, s.new_trip, s.recalibrate), (1, TEST, 0, 1))
+        g = G()
+        g.update(0, drive=IDLE)                                                             # standing by 5 minutes
+        lib.track_gate_set_test(ctypes.byref(g.g), 1)
+        s = g.update(300000, drive=IDLE)
+        self.assertEqual((s.on, s.new_trip), (1, 1))
+
+    def test_off_again_returns_to_the_rules(self):
+        g = G()
+        lib.track_gate_set_test(ctypes.byref(g.g), 1)
+        self.assertEqual(g.update(0, drive=IDLE).why, TEST)
+        lib.track_gate_set_test(ctypes.byref(g.g), 0)
+        self.assertEqual((g.update(1000, drive=IDLE).on, g.g.why), (0, NO_DRIVE))
 
 
 class Motion(unittest.TestCase):

@@ -181,7 +181,7 @@ class SoundDesign(unittest.TestCase):
         expect_default = {   # dB re today's 50 % wave at the default volume
             "PAIR_TICK": -20, "BOOT": -14, "TAG_ACK": -14, "READY": -14, "SYSTEM": -14, "VIEW": -14, "CONNECTED": -14,
             "PAIR_OPEN": -14, "PAIR_EXIT": -14, "POWER_ON": -14, "POWER_OFF": -14,
-            "IDENTIFY": -10, "PAIRED": -10, "REFUSED": -10, "FORGET": -10,
+            "IDENTIFY": -10, "PAIRED": -10, "REFUSED": -10, "FORGET": -10, "TEST_MODE": -10, "TEST_CALIB": -10,
             "CHIME": -12, "DISTRACTION_ONCE": -12, "DROWSY_ONCE": -12, "NO_FACE_ONCE": -12, "UNSAFE_ONCE": -12,
             "NO_FACE": -12,
         }

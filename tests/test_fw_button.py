@@ -3,7 +3,7 @@ plays, and turning off refused while a connected phone reports the car moving (P
 
 The gesture timing itself (button_seq.c) is tested in tests/test_fw_pure.py ButtonSequence; here the simulator's BTN lines
 inject what button_seq reports: single (one press), pair (a double press), hold (3 s reached), off (released after it),
-wipe (10 s reached)."""
+wipe (10 s reached), test (five presses: test mode)."""
 from __future__ import annotations
 
 import subprocess
@@ -48,6 +48,25 @@ class ButtonGestures(unittest.TestCase):
     def test_double_press_opens_pairing(self):
         out = self.at(100, "BTN pair") + self.at(100)
         self.assertIn("PAIR_OPEN", sounds(out))
+
+    def status_track(self):
+        import json
+        out = self.at(10, "CMD status") + self.at(300)
+        return next(json.loads(ln)["status"]["track"] for ln in out if ln.startswith('{"status"'))
+
+    def test_five_presses_turn_on_test_mode(self):
+        self.at(10, "CMD mute")
+        out = self.at(100, "BTN test") + self.at(100)
+        self.assertEqual(sounds(out), ["TEST_MODE"])                 # heard also when muted
+        self.assertTrue(any(ln.startswith("SND START TEST_MODE") and "outcome=played" in ln for ln in out), out)
+        self.assertEqual((self.status_track()["on"], self.status_track()["why"]), (1, "test"))
+        # a pairing window opened on purpose does not stop it; five presses again change nothing but the sound
+        out = self.at(100, "BTN pair") + self.at(100)
+        self.assertEqual(sounds(out), ["PAIR_OPEN"])
+        self.assertEqual((self.status_track()["on"], self.status_track()["why"]), (1, "test"))
+        out = self.at(100, "BTN test") + self.at(100)
+        self.assertEqual(sounds(out), ["TEST_MODE"])
+        self.assertEqual(self.status_track()["why"], "test")
 
     def test_hold_10s_forgets_every_phone(self):
         out = self.at(100, "BTN hold") + self.at(100, "BTN wipe") + self.at(100)

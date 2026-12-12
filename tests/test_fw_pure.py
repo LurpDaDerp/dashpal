@@ -58,7 +58,7 @@ U32 = ctypes.c_uint32
 # sound_t (alerts.h)
 (NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
  DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED, VIEW,
- CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT) = range(30)
+ CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT, TEST_MODE, TEST_CALIB) = range(32)
 # alert_category_t (alert_sounds.h)
 CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE, CAT_SYSTEM = range(6)
 
@@ -90,7 +90,7 @@ class ToneNote(ctypes.Structure):
     _fields_ = [("f0", ctypes.c_uint16), ("f1", ctypes.c_uint16), ("ms", ctypes.c_uint16)]
 
 
-SOUND_COUNT = 30
+SOUND_COUNT = 32
 TONE_MIN_HZ, TONE_MAX_HZ = 2000, 4000           # buzzer_tones.h: every tone inside 2.0-4.0 kHz (ARCHITECTURE.md section 9)
 WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
 
@@ -271,12 +271,14 @@ class FwPure(unittest.TestCase):
 
         class State(ctypes.Structure):
             _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double),
-                        ("ready_beep", ctypes.c_int)]
+                        ("ready_beep", ctypes.c_int), ("test_mode", ctypes.c_int)]
 
         lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int, ctypes.c_int]
         lib.alert_sounds_init.restype = None
         lib.alert_sounds_set_ready_beep.argtypes = [ctypes.POINTER(State), ctypes.c_int]
         lib.alert_sounds_set_ready_beep.restype = None
+        lib.alert_sounds_set_test_mode.argtypes = [ctypes.POINTER(State), ctypes.c_int]
+        lib.alert_sounds_set_test_mode.restype = None
         lib.alert_sounds_select.argtypes = [ctypes.POINTER(State), ctypes.POINTER(Output), ctypes.c_double,
                                             ctypes.POINTER(ctypes.c_int), ctypes.c_int * 4]
         lib.alert_sounds_select.restype = ctypes.c_int
@@ -362,6 +364,16 @@ class FwPure(unittest.TestCase):
         lib.alert_sounds_init(ctypes.byref(fresh), 1, int(DmsConfig().alerts.calib_done_beep))
         self.assertEqual(fresh.ready_beep, 0)
         self.assertEqual(step(fresh, 21.0, SND_NONE, events=["CALIBRATED"]), (NONE, []))
+        # test mode (five presses): every CALIBRATED plays the test sweep, in both sound modes, whatever calib_done_beep says
+        self.assertEqual(fresh.test_mode, 0)
+        for st, beep in ((fresh, 0), (typed, 1), (tiers_mode, 0), (tiers_mode, 1)):
+            lib.alert_sounds_set_ready_beep(ctypes.byref(st), beep)
+            lib.alert_sounds_set_test_mode(ctypes.byref(st), 1)
+            self.assertEqual(step(st, 22.0, SND_NONE, events=["CALIBRATED"]), (NONE, [TEST_CALIB]))
+        self.assertEqual(step(fresh, 23.0, SND_WARNING, events=["CALIBRATED", "LONG_GLANCE"]), (DISTRACTION, [TEST_CALIB]))
+        self.assertEqual(step(fresh, 24.0, SND_NONE, events=["RECENTRED"]), (NONE, []))       # only the calibration
+        lib.alert_sounds_set_test_mode(ctypes.byref(fresh), 0)
+        self.assertEqual(step(fresh, 25.0, SND_NONE, events=["CALIBRATED"]), (NONE, []))
 
     def test_calib_done_beep_default_matches_engine(self):
         """The detection-ready beep is off by default (alerts.calib_done_beep = false: the phone app shows "ready"); the
@@ -509,7 +521,8 @@ class FwPure(unittest.TestCase):
         self.assertLess(mean[DROWSY], np.mean(self.centres(DROWSY_CRITICAL, 3)))
         # every kind of alert has its own pitch contour
         kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM, IDENTIFY,
-                 PAIRED, VIEW, CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT)
+                 PAIRED, VIEW, CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT, TEST_MODE,
+                 TEST_CALIB)
         contours = [tuple(self.notes(s)) for s in kinds]
         self.assertEqual(len(set(contours)), len(kinds))
         # the pairing tick: soft and short (two 20-ms pips, 70 ms in all), the highest pair; the exit: a short falling pair
@@ -522,6 +535,20 @@ class FwPure(unittest.TestCase):
         self.assertLessEqual(self.lib.buzzer_tone_ms(PAIR_EXIT), 300)
         exit_c = self.centres(PAIR_EXIT)
         self.assertGreater(exit_c[0], exit_c[-1])
+        # test mode on: five short pips climbing (one per press); test mode's calibration: one 500-ms sweep from low to high,
+        # the whole band, no gap
+        mode = self.pips(TEST_MODE)
+        self.assertEqual(len(mode), 5)
+        self.assertEqual(mode, sorted(set(mode)))
+        self.assertEqual(self.lib.buzzer_tone_ms(TEST_MODE), self.lib.buzzer_pattern_ms(TEST_MODE))
+        self.assertEqual(self.notes(TEST_CALIB), [(TONE_MIN_HZ, TONE_MAX_HZ, 500)])
+        self.assertEqual(self.lib.buzzer_pattern_ms(TEST_CALIB), 500)
+        for s in (TEST_MODE, TEST_CALIB):
+            self.assertFalse(self.lib.alerts_sound_is_continuous(s))
+        hz, _ = self.tones(TEST_CALIB, 700)                       # played: rising every tick, silent after 500 ms
+        heard = [f for f in hz[:50]]
+        self.assertTrue(all(b > a for a, b in zip(heard, heard[1:])), heard)
+        self.assertFalse(hz[50:].any())
 
     def test_passive_warnings_rise_in_pitch_while_they_last(self):
         for sound in (DISTRACTION, DROWSY, UNSAFE):
@@ -633,7 +660,7 @@ class BluetoothSounds(unittest.TestCase):
 
         class State(ctypes.Structure):
             _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double),
-                        ("ready_beep", ctypes.c_int)]
+                        ("ready_beep", ctypes.c_int), ("test_mode", ctypes.c_int)]
 
         cls.State = State
         lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int, ctypes.c_int]
@@ -715,7 +742,7 @@ class BluetoothSounds(unittest.TestCase):
 
 class ButtonSequence(unittest.TestCase):
     """The button's gestures (button_seq.c, PROD_SPEC section 7) at the alerts task's 10-ms ticks."""
-    DOUBLE, OFF_ARMED, OFF, WIPE, SINGLE = 1, 2, 3, 4, 5
+    DOUBLE, OFF_ARMED, OFF, WIPE, SINGLE, TEST = 1, 2, 3, 4, 5, 6
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -752,6 +779,24 @@ class ButtonSequence(unittest.TestCase):
         self.assertEqual(self.run_presses([(0, 100), (300, 400)], 3000), [(900, self.DOUBLE)])   # 500 ms after the release
         self.assertEqual(self.run_presses([(0, 100), (300, 400), (600, 700)], 3000), [(1200, self.DOUBLE)])   # more: once
         self.assertEqual(self.run_presses([(0, 700), (1100, 1800)], 4000), [(2300, self.DOUBLE)])   # slow taps still count
+
+    @staticmethod
+    def taps(n, gap=200, down=100):
+        return [(k * (down + gap), k * (down + gap) + down) for k in range(n)]
+
+    def test_five_presses_turn_on_test_mode(self):
+        last = lambda n: self.taps(n)[-1][1]
+        for n in (2, 3, 4):                                                     # 2-4 presses: the pairing window
+            self.assertEqual(self.run_presses(self.taps(n), 4000), [(last(n) + 500, self.DOUBLE)], n)
+        for n in (5, 6, 9):                                                     # 5 or more: test mode, once
+            self.assertEqual(self.run_presses(self.taps(n), 6000), [(last(n) + 500, self.TEST)], n)
+        self.assertEqual(self.run_presses(self.taps(5, gap=450), 6000), [(self.taps(5, gap=450)[-1][1] + 500, self.TEST)])
+        # a gap of 500 ms or more splits them: a double press, then three presses (another double press)
+        split = self.taps(2) + [(a + 1000, b + 1000) for a, b in self.taps(3)]
+        self.assertEqual(self.run_presses(split, 4000), [(900, self.DOUBLE), (1000 + last(3) + 500, self.DOUBLE)])
+        # a medium press among them ends the sequence; a hold after four taps turns off, never test mode
+        self.assertEqual(self.run_presses(self.taps(4) + [(1200, 2400)], 5000), [])
+        self.assertEqual(self.run_presses(self.taps(5)[:4] + [(1200, 5000)], 7000), [(4200, self.OFF_ARMED), (5000, self.OFF)])
 
     def test_presses_too_far_apart_are_two_single_presses(self):
         self.assertEqual(self.run_presses([(0, 100), (700, 800)], 3000), [(600, self.SINGLE), (1300, self.SINGLE)])   # 600-ms gap

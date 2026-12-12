@@ -26,7 +26,8 @@ SRC = ["sound_log.c", "buzzer_tones.c", "buzzer_pattern.c"]
 
 NAMES = ["NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "TEST", "DISTRACTION", "DROWSY", "DROWSY_CRITICAL",
          "NO_FACE", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE", "READY", "TEST_TYPES", "IDENTIFY",
-         "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET", "PAIR_TICK", "PAIR_EXIT"]
+         "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET", "PAIR_TICK", "PAIR_EXIT",
+         "TEST_MODE", "TEST_CALIB"]
 LINE_MAX = 640
 
 # SHA-256 of every sound's tone list at every level (passive and active), of the first HASHED_SOUNDS sounds (the button's
