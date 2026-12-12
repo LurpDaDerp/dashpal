@@ -251,7 +251,7 @@ static int ble_sim_ext_line(char *line)
             extern uint32_t xsim_sleep_s;
             xsim_sleep_s = secs;
         }
-        static const char *const names[] = {"", "reset", "calib", "tag", "stats", "mute", "unmute", "sleep", "status"};
+        static const char *const names[] = {"", "reset", "calib", "tag", "stats", "mute", "unmute", "sleep", "status", "test"};
         for (int i = 1; i < (int)(sizeof names / sizeof names[0]); ++i)
             if (!strcmp(what, names[i])) {
                 serial_io_inject((serial_cmd_t)i);

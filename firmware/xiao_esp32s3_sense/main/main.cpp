@@ -251,6 +251,18 @@ static void refuse_off(double t)
 }
 
 /* The button's gestures (alerts.h button_event_t), from the engine task, or from a halted boot's loop (no engine). */
+/* Test mode on (the button's five presses, the console's "test"): monitoring always, until the dashcam is turned off. */
+static void enter_test_mode(const char *by)
+{
+    ESP_LOGW(TAG, "%s -> test mode%s: monitoring always (no pairing, drive, phone speed or motion "
+                  "gate) until the dashcam is turned off; every calibration plays the test sweep",
+             by, s_test_mode ? " (already on)" : "");
+    s_test_mode = true;
+    track_gate_set_test(&s_track, 1);
+    alert_sounds_set_test_mode(&s_alert_sounds, 1);
+    alerts_play_system_t(SOUND_TEST_MODE, SND_TRIG_BUTTON);
+}
+
 static void handle_buttons(double t)
 {
     static bool off_refused = false;   /* this hold was refused at its 3-s mark: its release does nothing */
@@ -280,13 +292,7 @@ static void handle_buttons(double t)
             }
             break;
         case BUTTON_TEST:   /* five presses or more: test mode until turned off */
-            ESP_LOGW(TAG, "button: five presses -> test mode%s: monitoring always (no pairing, drive, phone speed or motion "
-                          "gate) until the dashcam is turned off; every calibration plays the test sweep",
-                     s_test_mode ? " (already on)" : "");
-            s_test_mode = true;
-            track_gate_set_test(&s_track, 1);
-            alert_sounds_set_test_mode(&s_alert_sounds, 1);
-            alerts_play_system_t(SOUND_TEST_MODE, SND_TRIG_BUTTON);
+            enter_test_mode("button: five presses");
             break;
         case BUTTON_OFF_ARMED:   /* the 3-s mark, still held: the turn-off cue now (LED dark, the power-off sound) */
             off_refused = ble_gatt_moving() != 0;
@@ -425,6 +431,7 @@ static void handle_commands(double t)
         case CMD_UNMUTE: s_muted = false; alerts_set_muted(false); ble_gatt_set_muted(false); ESP_LOGI(TAG, "unmuted: the buzzer sounds alerts"); printf("{\"ok\":\"unmuted\"}\n"); break;
         case CMD_SLEEP: power_set_wake_timer(serial_io_take_sleep_s()); turn_off(t, OFF_BY_CONSOLE); break;
         case CMD_STATUS: print_status(t); break;
+        case CMD_TEST: enter_test_mode("console: test"); printf("{\"ok\":\"test mode\"}\n"); break;
         case CMD_STATS: {
             storage_stats_t ss;
             storage_get_stats(&ss);

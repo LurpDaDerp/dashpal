@@ -28,7 +28,7 @@ Tools in this repository:
 | `tools/release_firmware.py`, `firmware/xiao_esp32s3_sense/flash.sh` / `flash.bat` | make and flash the XIAO image |
 | `tools/we2/frame_time_estimate.py` | prints the estimate table the measured stage times are compared with (`tools/we2/results/frame_time_estimate.json`) |
 
-The XIAO console commands used below: `status`, `stats`, `log`, `we2 health`, `we2 reset`, `we2 orient <0-3|auto>`, `we2 view test on|off`, `ble`, `beep`, `calib`, `reset`, `mute`, `unmute`, `sleep`.
+The XIAO console commands used below: `status`, `stats`, `log`, `we2 health`, `we2 reset`, `we2 orient <0-3|auto>`, `we2 view test on|off`, `ble`, `beep`, `calib`, `reset`, `mute`, `unmute`, `test` (test mode on, as five button presses), `sleep`.
 
 How to read the logs:
 

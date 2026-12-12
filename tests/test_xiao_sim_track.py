@@ -7,7 +7,7 @@ the tracking gate and the buzzer rule as the dashcam lives them.
 - the vision board's scene motion: tracking while it moves, standing by after the hold;
 - a pairing window opened on purpose pauses tracking; closing it resumes with a recalibration;
 - every alert on the buzzer whatever the phone's STATE says (can_play, buzzer_too), and no ALERT frame to the phone;
-- test mode (five presses): tracking whatever the phone says, the phone's speed ignored, the test sweep at calibration.
+- test mode (five presses, or the console's "test"): tracking whatever the phone says, the phone's speed ignored, the test sweep at calibration.
 Skipped without the cryptography package or the mbedTLS tree (as tests/test_xiao_sim.py)."""
 from __future__ import annotations
 
@@ -228,6 +228,16 @@ class TestMode(Base):
         self.assertEqual(len(calib), 1, calib)
         self.assertIn("trig=engine", calib[0])
         self.assertTrue([e for e in r.eng("f") if e[2]])                         # the engine reports calibrated
+
+    def test_the_console_test_command_does_the_same(self):
+        r = Run([Seg(45)], flags_at=lambda t: CAN_PLAY, extra=[(5.0, "CMD test")])
+        frames = [t for t, _, _ in r.eng("f")]
+        self.assertEqual([t for t in frames if t < 5.0], [])
+        self.assertTrue(frames)
+        self.assertLess(frames[0], 5.5)
+        self.assertEqual((r.status["track"]["on"], r.status["track"]["why"]), (1, "test"))
+        self.assertEqual(len(self.snd(r, "TEST_MODE")), 1)
+        self.assertEqual(len(self.snd(r, "TEST_CALIB")), 1)
 
     def test_the_phones_speed_is_ignored(self):
         segs = [Seg(45), Seg(8, yaw=32)]                                         # calibration, then a long glance

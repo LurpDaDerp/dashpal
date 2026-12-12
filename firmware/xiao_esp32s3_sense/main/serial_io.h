@@ -1,6 +1,6 @@
 /* USB-Serial-JTAG console of the XIAO (bench use: in the car the 5 V adapter feeds the vision board). Text commands in, one
  * JSON line per event and per answer out:
- *   engine / device: "status", "stats", "reset", "calib", "tag", "mute" / "unmute", "sleep", "beep", "reboot", "log" (replay
+ *   engine / device: "status", "stats", "reset", "calib", "tag", "mute" / "unmute", "test", "sleep", "beep", "reboot", "log" (replay
  *   the retained ESP_LOG lines since power-up, status_log.h);
  *   the file / settings commands of console_fs.h (ls, get, put, rm, config, set, unset, defaults);
  *   "ble [pair|unpair|on|off|selftest]" (the Bluetooth link: status, pairing window, forget every phone, device.ble, the
@@ -31,6 +31,7 @@ typedef enum {
     CMD_SLEEP,      /* "sleep [seconds]": end the trip, vision board paused, deep-sleep now (the buttons wake it; with
                      * seconds, 1..SERIAL_SLEEP_MAX_S, a timer also wakes it after that long: serial_io_take_sleep_s) */
     CMD_STATUS,     /* "status": the STATUS the phone gets, the engine and the link in one line */
+    CMD_TEST,       /* "test": test mode on, as the button's five presses (until the dashcam is turned off) */
 } serial_cmd_t;
 
 #define SERIAL_SLEEP_MAX_S 3600
