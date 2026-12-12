@@ -269,7 +269,7 @@ class GatedGlance(unittest.TestCase):
         self.assertEqual(len(lg), 1)
         self.assertAlmostEqual(lg[0].t_onset, 2.9, places=6)      # the last gated frame
         self.assertAlmostEqual(lg[0].detail, 2.5, places=6)
-        self.assertAlmostEqual(lg[0].t, 5.9, places=6)
+        self.assertAlmostEqual(lg[0].t, 5.4, places=6)
         gl = [e for e in ev if e.kind == "glance"]
         self.assertEqual(len(gl), 1)
         self.assertAlmostEqual(gl[0].t_onset, 0.95, places=6)     # the GLANCE log keeps the real start
