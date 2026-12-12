@@ -693,7 +693,8 @@ static void engine_task(void *arg)
         ctx.local_min = NAN;
         ctx.phone_live = 0.0;
         ble_gatt_context(&ctx.speed_kmh, &ctx.local_min, &ctx.phone_live);   /* optional input: NaN / 0 without a phone */
-        if (s_test_mode) ctx.speed_kmh = NAN;   /* test mode: no speed source, the camera-only policy (every gate open) */
+        if (s_test_mode) ctx.speed_kmh = NAN;   /* test mode: no speed source, the camera-only policy (no speed gate; the
+                                                    no-face alert, which needs the phone's speed, stays silent) */
         ctx.paused = st.overheated || ble_gatt_view_on() || !s_tracking;
         ctx.hello = st.hello_seen;   /* no mute in the context: shadow mode is read by app_engine_init (app_engine.h) */
         /* a vision board that reports a camera-path error (or speaks another link version) sends FRAMEs without a usable
