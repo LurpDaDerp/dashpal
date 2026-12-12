@@ -114,7 +114,7 @@ Pass:
 - `vision board hello: firmware 4.0.0, link v1, frame 640x480, caps ..., models det a464d57f9a6c05aa lm 182823842d26f6d1 gaze 523a29fe6c6b7eae` (the first 8 bytes of each Vela model's SHA-256; gaze is graph A). Measure the time from power to HELLO and from HELLO to the first frame (the state leaves `booting`); the XIAO allows 5 s from HELLO before its first reset pulse.
 - State `booting -> no face` (or `calibrating` with a face in view), LED fast blink with no face; boot blip on the buzzer.
 - `we2 health`: `link_ver` 1, no error bit other than none, `resets` 0.
-- XIAO `stats`: free internal RAM after Bluetooth started at least 40 KB (record the figure; the build leaves 195,781 B (about 196 KB) of DIRAM free, build_prod), PSRAM holds the 1,495,584-byte engine state.
+- XIAO `stats`: free internal RAM after Bluetooth started at least 40 KB (record the figure; the build leaves 195,781 B (about 196 KB) of DIRAM free, build_prod), PSRAM holds the 1,496,184-byte engine state.
 
 ## 5. Link integrity and recovery
 
