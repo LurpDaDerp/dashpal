@@ -1,5 +1,6 @@
 /* Output adapter (dms/adapter.py): BLE events with tier / audible / detail, the continuous sound, the advisory chime, the
- * critical level and the no-face rules, with DashPal 3.6's alert-manager semantics. */
+ * critical level and the aim watch's face-out-of-view input (the no-face 'moving' rule), with DashPal 3.6's alert-manager
+ * semantics. The engine never raises FACE_LOST and never asks for the no-face sound (both reserved). */
 #include "dms_internal.h"
 
 static const dms_cfg_adapter_t *AC(const dms_engine_t *e) { return &e->c.adapter; }
@@ -11,8 +12,7 @@ int ev_tier(int id)
     case DMS_EV_SLEEP:
     case DMS_EV_UNRESPONSIVE: return 3;
     case DMS_EV_LONG_GLANCE:
-    case DMS_EV_VATS:
-    case DMS_EV_FACE_LOST: return 2;
+    case DMS_EV_VATS: return 2;
     case DMS_EV_FATIGUE_DROWSY:
     case DMS_EV_CAMERA_AIM:
     case DMS_EV_MONITORING_LIMITED: return 1;
@@ -49,12 +49,11 @@ void ad_reset(dms_engine_t *e)
     a->alert_ok = 1;
     a->move_start_t = NAN;
     a->move_last_kmh = NAN;
-    a->nf_quiet_until = -1e9;
     a->critical_pending = NAN;
     a->last_glance_t = -1e9;
 }
 
-int ad_context(dms_engine_t *e, double t, double dt, double speed_kmh, double phone_live)
+void ad_context(dms_engine_t *e, double t, double dt, double speed_kmh, double phone_live)
 {
     adapter_t *a = &e->ad;
     const dms_cfg_adapter_t *c = AC(e);
@@ -108,8 +107,12 @@ int ad_context(dms_engine_t *e, double t, double dt, double speed_kmh, double ph
         if (a->speed_unknown_s >= c->no_face_unknown_s - 1e-9) a->nf_moving = 0;
     }
     a->move_last_kmh = speed_kmh;
-    a->nf_sound_now = a->nf_moving && a->alert_ok;
-    return a->nf_sound_now;
+}
+
+int ad_face_out_moving(const dms_engine_t *e, int lost_alert, int ready, int stalled)
+{
+    const adapter_t *a = &e->ad;
+    return lost_alert && a->nf_moving && a->alert_ok && ready && !stalled;
 }
 
 static int is_dist_warning(int id) { return id == DMS_EV_LONG_GLANCE || id == DMS_EV_VATS; }
@@ -124,7 +127,7 @@ static void voice(dms_engine_t *e, dms_event_t *ev, double t, int ready, int in_
         ev->audible = 0;
         return;
     }
-    if (!in_view && tier < 3 && id != DMS_EV_FACE_LOST && id != DMS_EV_CAMERA_AIM && !is_dist_warning(id)) {
+    if (!in_view && tier < 3 && id != DMS_EV_CAMERA_AIM && !is_dist_warning(id)) {
         ev->audible = 0;
         return;
     }
@@ -186,22 +189,10 @@ int ad_step(dms_engine_t *e, double t, double dt, const ad_in_t *in, dms_event_t
 {
     adapter_t *a = &e->ad;
     const dms_cfg_adapter_t *c = AC(e);
-    int nf_sound = a->nf_sound_now;     /* the engine always runs ad_context first */
+    /* the engine always runs ad_context first */
     *sound = DMS_SOUND_NONE;
     *chime = 0;
     *critical_level = 0;
-    if (in->face_lost_active && !in->stalled) {
-        int aud = nf_sound && in->ready;
-        if (!a->face_lost_logged || (aud && !a->face_lost_logged_audible)) {
-            a->face_lost_logged = 1;
-            a->face_lost_logged_audible = a->face_lost_logged_audible || aud;
-            dms_event_t ev;
-            ev_make(&ev, DMS_EV_FACE_LOST, t, t - a->absent_s, a->absent_s, DMS_DETAIL_NONE, aud);
-            n = push(evs, n, cap, &ev, lost);
-        }
-    } else if (!in->face_lost_active) {
-        a->face_lost_logged = a->face_lost_logged_audible = 0;
-    }
     for (int tier = 3; tier >= 0; tier--)
         for (int k = 0; k < n; k++)
             if (evs[k].tier == tier) voice(e, &evs[k], t, in->ready, in->in_view, chime);
@@ -219,8 +210,6 @@ int ad_step(dms_engine_t *e, double t, double dt, const ad_in_t *in, dms_event_t
             }
         }
     }
-    int want_nf = in->face_lost_active && nf_sound && in->ready && !in->stalled;
-    if (want_nf) a->distraction_warning = 0;
     int back = in->has_sustained ? in->forward_sustained : in->forward_ok;
     if (a->distraction_warning && (back || a->stopped || !in->decision_gate_open || in->stalled)) a->distraction_warning = 0;
     if (!in->in_view) {
@@ -247,15 +236,10 @@ int ad_step(dms_engine_t *e, double t, double dt, const ad_in_t *in, dms_event_t
         }
     }
     a->ok_prev = (uint8_t)(ok ? 1 : 0);
-    if (want_nf && !a->nf_on && t < a->nf_quiet_until) want_nf = 0;
-    if (a->nf_on && !want_nf) a->nf_quiet_until = t + c->no_face_restart_s;
-    a->nf_on = (uint8_t)want_nf;
     int warning_active = a->distraction_warning && t - a->warning_start < c->warning_max_s;
     if (a->critical) {
         *sound = DMS_SOUND_CRITICAL;
         *critical_level = (int)ad_critical_level_at(e, t);
-    } else if (a->nf_on) {
-        *sound = DMS_SOUND_NO_FACE;
     } else if (warning_active) {
         *sound = DMS_SOUND_WARNING;
     }

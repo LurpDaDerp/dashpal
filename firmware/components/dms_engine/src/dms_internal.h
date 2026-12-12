@@ -278,8 +278,8 @@ typedef struct {
 typedef struct {
     uint8_t has_t_prev;
     double t_prev;
-    uint8_t alert_ok, stopped, nf_moving, nf_sound_now, nf_on, face_lost_logged, face_lost_logged_audible;
-    double alert_low_s, stop_s, speed_unknown_s, move_start_t, move_last_kmh, nf_quiet_until;
+    uint8_t alert_ok, stopped, nf_moving;   /* nf_moving: the no-face 'moving' rule (the aim watch's face-out-of-view input) */
+    double alert_low_s, stop_s, speed_unknown_s, move_start_t, move_last_kmh;
     int move_readings;
     uint8_t critical, distraction_warning, dist_unresp_prev, absent_moving, has_last_voiced;
     double critical_start, clear_run, critical_pending, warning_start, last_glance_t, absent_s;
@@ -367,10 +367,13 @@ int aim_step(dms_engine_t *e, double t, double dt, int observed, double place, i
              int *part);
 
 void ad_reset(dms_engine_t *e);
-int ad_context(dms_engine_t *e, double t, double dt, double speed_kmh, double phone_live);
+void ad_context(dms_engine_t *e, double t, double dt, double speed_kmh, double phone_live);
+/* the aim watch's 'no_face' input (after ad_context): the runtime's face-lost condition while the car is known to be moving,
+ * the speed gate open, the engine ready and not stalled */
+int ad_face_out_moving(const dms_engine_t *e, int lost_alert, int ready, int stalled);
 double ad_critical_level_at(const dms_engine_t *e, double t);
 typedef struct {
-    int ready, in_view, face_lost_active, eyes_open, forward_ok, decision_gate_open, muted, stalled, has_sustained, forward_sustained;
+    int ready, in_view, eyes_open, forward_ok, decision_gate_open, muted, stalled, has_sustained, forward_sustained;
     double speed_kmh;
 } ad_in_t;
 /* events: in/out list (raw events in, raw + extra out); returns the count */

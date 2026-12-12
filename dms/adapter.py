@@ -1,15 +1,15 @@
 """Output adapter: turns the engine core's per-frame results into DashPal's frozen BLE semantics - events (ids 0-32 with
-tier, `audible`, detail, value), the continuous sound (none / warning / critical / no face), the advisory chime,
-`critical_level`, and the inputs of STATUS. It reproduces today's alert-manager rules (dashpal 3.6 dms/alert_manager.py,
-dms/context.py, the no-face 'moving' rule of dms/engine.py) where the architecture contract keeps them:
+tier, `audible`, detail, value), the continuous sound (none / warning / critical), the advisory chime, `critical_level`,
+the inputs of STATUS and the aim watch's face-out-of-view input. It reproduces today's alert-manager rules (dashpal 3.6
+dms/alert_manager.py, dms/context.py, the no-face 'moving' rule of dms/engine.py) where the architecture contract keeps them:
 
 - `audible` = "the engine would sound it" given the speed gates and the rules, independent of mute, shadow mode and routing.
   Speed gate for advisories, warnings and MICROSLEEP (alert_ok): on from alert_gate_on_kmh (20), off after
   alert_gate_off_hold_s (2 s) below alert_gate_off_kmh (15); an unknown speed keeps the gate open (camera-only policy).
   SLEEP and UNRESPONSIVE sound at any speed. Before the attentive centre is provisional only MICROSLEEP, SLEEP,
   UNRESPONSIVE and CAMERA_AIM may be audible. LOG_ONLY tier-1 kinds (MONITORING_LIMITED) never sound. While the face is out
-  of view no tier-1 / tier-2 alert starts except FACE_LOST, CAMERA_AIM and distraction warnings (a glance the runtime's
-  face-lost rule attributed to a turn away is a real glance).
+  of view no tier-1 / tier-2 alert starts except CAMERA_AIM and distraction warnings (a glance the runtime's face-lost
+  rule attributed to a turn away is a real glance).
 - Tier 1 (advisory): one chime; at most one per kind per advisory_repeat_s (600 s); never while a critical sounds.
 - Tier 2 distraction warnings (LONG_GLANCE, VATS): the warning sound runs until the gaze is back on the road (for
   return_min_s, the blip tolerance, so a blink does not end it), the speed gate
@@ -22,10 +22,12 @@ dms/context.py, the no-face 'moving' rule of dms/engine.py) where the architectu
 - UNRESPONSIVE detail no_return (1): the alert machine's 'unresponsive' from a distraction warning whose gaze did not return
   within 3 s; eyes_closed (2): closure >= 6 s; no_return_critical (3): no open-eyed on-road gaze within critical_return_s (3 s)
   of a MICROSLEEP / SLEEP critical.
-- FACE_LOST (tier 2) and the no-face sound (phone sound 6): only while a live phone reports the car moving (a known speed of
-  stationary_kmh or more held no_face_move_hold_s with no_face_move_readings different values, or no_face_move_hold_max_s;
-  ended by a known stop or no_face_unknown_s without a speed; never without a live phone) and the speed gate is open. Once
-  stopped, the no-face sound restarts no sooner than no_face_restart_s. A wanted no-face sound ends the distraction warning.
+- No alert for a face out of view: the engine never raises FACE_LOST (id 5 stays reserved) and never plays the no-face sound
+  (SOUND_NO_FACE 4 stays reserved). STATUS still says no face (state 1).
+- The aim watch's face-out-of-view input (face_out_moving): the runtime's face-lost condition while a live phone reports the
+  car moving (the no-face 'moving' rule: a known speed of stationary_kmh or more held no_face_move_hold_s with
+  no_face_move_readings different values, or no_face_move_hold_max_s; ended by a known stop or no_face_unknown_s without a
+  speed; never without a live phone), the speed gate open, the engine ready and not stalled.
 - Shadow mode or mute: no sound and no chime; `audible` unchanged.
 """
 from __future__ import annotations
@@ -48,17 +50,12 @@ class Adapter:
         self.alert_low_s = 0.0
         self.stop_s = 0.0
         self.stopped = False
-        # no-face 'moving'
+        # no-face 'moving' (the aim watch's face-out-of-view input)
         self.nf_moving = False
-        self.nf_sound_now = False
         self.speed_unknown_s = 0.0
         self.move_start_t = math.nan
         self.move_readings = 0
         self.move_last_kmh = math.nan
-        self.nf_on = False
-        self.nf_quiet_until = -1e9
-        self.face_lost_logged = False
-        self.face_lost_logged_audible = False
         # alert manager
         self.critical = False
         self.critical_start = 0.0
@@ -93,10 +90,10 @@ class Adapter:
         stationary = known and v < c["stationary_kmh"]
         self.stop_s = self.stop_s + dt if stationary else 0.0
         self.stopped = stationary and self.stop_s >= c["stop_hold_s"] - 1e-9
-        # 'moving' for the no-face rules
+        # 'moving' for the aim watch's face-out-of-view input
         phone_gone = math.isfinite(phone_live) and phone_live < 0.5
         if phone_gone:
-            # no live phone: nothing out of view sounds (NaN = no link layer known: the speed alone decides)
+            # no live phone: a face out of view is never 'moving' (NaN = no link layer known: the speed alone decides)
             self.nf_moving, self.speed_unknown_s = False, 0.0
             self.move_start_t, self.move_readings = math.nan, 0
         elif known:
@@ -122,8 +119,11 @@ class Adapter:
             if self.speed_unknown_s >= c["no_face_unknown_s"] - 1e-9:
                 self.nf_moving = False
         self.move_last_kmh = speed_kmh
-        self.nf_sound_now = self.nf_moving and self.alert_ok
-        return self.nf_sound_now
+
+    def face_out_moving(self, lost_alert, ready, stalled=False):
+        """The aim watch's 'no_face' input for this step (after context()): the runtime's face-lost condition while the car is
+        known to be moving (the no-face 'moving' rule), the speed gate open, the engine ready and not stalled."""
+        return bool(lost_alert and self.nf_moving and self.alert_ok and ready and not stalled)
 
     # ---- voicing (today's AlertManager._voice)
     def _voice(self, e: Event, t, ready, in_view, out):
@@ -132,7 +132,7 @@ class Adapter:
         if tier == 0 or not e.audible or e.type in E.LOG_ONLY:
             e.audible = False
             return
-        if not in_view and tier < 3 and e.type not in ("FACE_LOST", "CAMERA_AIM") and e.type not in E.DISTRACTION_WARNINGS:
+        if not in_view and tier < 3 and e.type != "CAMERA_AIM" and e.type not in E.DISTRACTION_WARNINGS:
             e.audible = False
             return
         if not ready and e.type not in E.PRE_READY_AUDIBLE:
@@ -165,24 +165,16 @@ class Adapter:
         self.last_voiced = e
 
     # ---- one step
-    def step(self, t, dt, *, ready, in_view, face_lost_active, eyes_open, forward_ok, decision_gate_open, raw, speed_kmh,
-             phone_live, muted, stalled=False, forward_sustained=None, context_done=False):
+    def step(self, t, dt, *, ready, in_view, eyes_open, forward_ok, decision_gate_open, raw, speed_kmh, phone_live, muted,
+             stalled=False, forward_sustained=None, context_done=False):
         """raw: list of Event (audible = the raw rule's speed condition, before the voicing rules). Returns (events, out) with
-        out = dict(sound, chime, critical_level, nf_sound). context_done: the caller already ran context() for this step (the
-        engine does, before it builds the raw events, so their `audible` uses this frame's speed gate)."""
+        out = dict(sound, chime, critical_level). context_done: the caller already ran context() for this step (the engine
+        does, before it builds the raw events, so their `audible` uses this frame's speed gate)."""
         c = self.cfg
-        nf_sound = self.nf_sound_now if context_done else self.context(t, dt, speed_kmh, phone_live)
-        out = dict(sound=E.SOUND_NONE, chime=False, critical_level=0, nf_sound=nf_sound)
+        if not context_done:
+            self.context(t, dt, speed_kmh, phone_live)
+        out = dict(sound=E.SOUND_NONE, chime=False, critical_level=0)
         evs = list(raw)
-        # FACE_LOST: at the runtime's face-lost alert; logged again once audible if the first one was silent
-        if face_lost_active and not stalled:
-            aud = nf_sound and ready
-            if not self.face_lost_logged or (aud and not self.face_lost_logged_audible):
-                self.face_lost_logged = True
-                self.face_lost_logged_audible = self.face_lost_logged_audible or aud
-                evs.append(Event("FACE_LOST", t, t - self.absent_s, value=self.absent_s, audible=aud))
-        elif not face_lost_active:
-            self.face_lost_logged = self.face_lost_logged_audible = False
         for e in sorted(evs, key=lambda x: -x.tier):
             self._voice(e, t, ready, in_view, out)
         ok = eyes_open and (forward_ok or not ready)
@@ -198,10 +190,6 @@ class Adapter:
                               audible=True)
                     extra.append(e)
                     self._voice(e, t, ready, in_view, out)
-        # the no-face sound wanted: it replaces the distraction warning
-        want_nf = face_lost_active and nf_sound and ready and not stalled
-        if want_nf:
-            self.distraction_warning = False
         back = forward_ok if forward_sustained is None else forward_sustained
         if self.distraction_warning and (back or self.stopped or not decision_gate_open or stalled):
             self.distraction_warning = False
@@ -226,18 +214,10 @@ class Adapter:
                 self.distraction_warning = False
                 extra.append(Event("CRITICAL_STAND_DOWN", t, t - face_gone_s, value=face_gone_s, detail="face_gone"))
         self.ok_prev = ok
-        # the no-face sound with its restart quiet time
-        if want_nf and not self.nf_on and t < self.nf_quiet_until:
-            want_nf = False
-        if self.nf_on and not want_nf:
-            self.nf_quiet_until = t + c["no_face_restart_s"]
-        self.nf_on = want_nf
         warning_active = self.distraction_warning and t - self.warning_start < c["warning_max_s"]
         if self.critical:
             out["sound"] = E.SOUND_CRITICAL
             out["critical_level"] = min(c["critical_levels"] - 1, int((t - self.critical_start) / c["critical_step_s"] + 1e-9))
-        elif self.nf_on:
-            out["sound"] = E.SOUND_NO_FACE
         elif warning_active:
             out["sound"] = E.SOUND_WARNING
         if c["shadow_mode"] or muted:

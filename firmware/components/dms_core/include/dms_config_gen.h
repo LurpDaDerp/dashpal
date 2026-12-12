@@ -448,7 +448,7 @@ typedef enum {
     DMS_EV_UNRESPONSIVE,
     DMS_EV_LONG_GLANCE,
     DMS_EV_VATS,
-    DMS_EV_FACE_LOST,
+    DMS_EV_FACE_LOST,           /* reserved: the 4.0 engine never raises it; the id is never reused */
     DMS_EV_FATIGUE_DROWSY,
     DMS_EV_FATIGUE_SEVERE,
     DMS_EV_FATIGUE_EARLY,
@@ -481,7 +481,8 @@ typedef enum {
 extern const char *const DMS_EVENT_NAMES[DMS_EVENT_COUNT];
 extern const unsigned char DMS_EVENT_TIER[DMS_EVENT_COUNT];   /* 0 log, 1 advisory, 2 warning, 3 critical */
 extern const char *const DMS_EVENT_MESSAGE[DMS_EVENT_COUNT];
-/* the engine's continuous sound (dms_output_t.sound; dms/alerts.py SOUND_*) */
+/* the engine's continuous sound (dms_output_t.sound; dms/events.py SOUND_*). DMS_SOUND_NO_FACE is reserved: the 4.0 engine
+ * never asks for it; the number is never reused. */
 enum { DMS_SOUND_NONE = 0, DMS_SOUND_CHIME = 1, DMS_SOUND_WARNING = 2, DMS_SOUND_CRITICAL = 3, DMS_SOUND_NO_FACE = 4, DMS_SOUND_COUNT = 5 };
 extern const char *const DMS_SOUND_NAMES[DMS_SOUND_COUNT];
 

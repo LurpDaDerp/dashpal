@@ -6,9 +6,10 @@ four linear ramps - frame (room between the landmark box and each picture side, 
 
 Aim watch (dashpal dms/aim_watch.py, unchanged semantics): on observed frames (face in view, head near its resting pose,
 learning allowed: speed unknown or at least observe_min_kmh) a placement below watch_bad_score is bad, at watch_ok_score or more
-good, in between neutral; the face out of view at speed (the no-face state while its sound may play) is bad with part
-'no_face'. Two leaky buckets of seconds: bad_s (fills on bad, drains on good and neutral, cap watch_raise_s) and good_s (fills
-on good, drains on bad, cap watch_clear_s). state 0 undecided, 2 when bad_s reaches watch_raise_s (CAMERA_AIM, detail = the
+good, in between neutral; the face out of view at speed (the runtime's face-lost condition while a live phone reports the
+car moving and the speed gate is open, once the engine is ready: Adapter.face_out_moving) is bad with part 'no_face'. Two
+leaky buckets of seconds: bad_s (fills on bad, drains on good and neutral, cap watch_raise_s) and good_s (fills on good,
+drains on bad, cap watch_clear_s). state 0 undecided, 2 when bad_s reaches watch_raise_s (CAMERA_AIM, detail = the
 part that limited most bad seconds), 1 when good_s reaches watch_clear_s. It changes only on those crossings.
 """
 from __future__ import annotations

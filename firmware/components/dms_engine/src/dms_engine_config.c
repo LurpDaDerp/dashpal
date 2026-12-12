@@ -198,7 +198,6 @@ const dms_config_t dms_config_default = {
         .alert_gate_off_hold_s = 2.0,
         .stationary_kmh = 10.0,
         .stop_hold_s = 3.0,
-        .no_face_restart_s = 5.0,
         .no_face_unknown_s = 3.0,
         .no_face_move_hold_s = 3.0,
         .no_face_move_readings = 3,

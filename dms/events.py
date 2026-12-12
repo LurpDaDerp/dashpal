@@ -15,11 +15,12 @@ EVENT_NAMES = (
     "MONITORING_RESTORED", "PHONE_HANDHELD", "CRITICAL_STAND_DOWN", "CAMERA_AIM",
 )
 EV = {n: i for i, n in enumerate(EVENT_NAMES)}
+# FACE_LOST (5) is reserved: the engine never raises it (a face out of view is STATUS state 1, no face, not an alert)
 
 # tiers of the kinds this engine emits (architecture section 7); every other kind is reserved (not emitted)
 TIER = {
     "MICROSLEEP": 3, "SLEEP": 3, "UNRESPONSIVE": 3,
-    "LONG_GLANCE": 2, "VATS": 2, "FACE_LOST": 2,
+    "LONG_GLANCE": 2, "VATS": 2,
     "FATIGUE_DROWSY": 1, "CAMERA_AIM": 1, "MONITORING_LIMITED": 1,
     "GLANCE": 0, "YAWN": 0, "CALIBRATED": 0, "CAMERA_BUMP": 0, "RECENTRED": 0, "MONITORING_RESTORED": 0,
     "CRITICAL_STAND_DOWN": 0, "NUISANCE_TAG": 0, "CALIBRATION_RESET": 0,
@@ -36,7 +37,8 @@ PRE_READY_AUDIBLE = frozenset({"MICROSLEEP", "SLEEP", "UNRESPONSIVE", "CAMERA_AI
 DETAIL_CODE = {("UNRESPONSIVE", "no_return"): 1, ("UNRESPONSIVE", "eyes_closed"): 2, ("UNRESPONSIVE", "no_return_critical"): 3,
                ("MICROSLEEP", "nod"): 4, ("CRITICAL_STAND_DOWN", "face_gone"): 5}
 
-# the engine's continuous sound (dms_config_gen.h DMS_SOUND_*); chimes are one-shots (EngineOutput.chime)
+# the engine's continuous sound (dms_config_gen.h DMS_SOUND_*); chimes are one-shots (EngineOutput.chime). SOUND_NO_FACE (4)
+# is reserved: the engine never asks for it, and the number is not reused
 SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL, SOUND_NO_FACE = 0, 1, 2, 3, 4
 SOUND_NAMES = ("none", "chime", "warning", "critical", "no_face")
 

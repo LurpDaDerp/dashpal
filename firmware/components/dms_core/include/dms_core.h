@@ -102,7 +102,7 @@ typedef struct {
     double closure_s, perclos, blink_rate_pm, yawns_15min;
     double fatigue_score;
     int fatigue_level, fatigue_active;  /* dms_fatigue_level_t */
-    int sound;                        /* DMS_SOUND_NONE / _WARNING / _CRITICAL / _NO_FACE: the continuous pattern */
+    int sound;                        /* DMS_SOUND_NONE / _WARNING / _CRITICAL: the continuous pattern (_NO_FACE reserved, never set) */
     int chime;                        /* 1: play the advisory chime once, now */
     int critical_level;               /* 0..critical_levels-1: louder every 2 s */
     int aim_state;                    /* the aim watch: 0 undecided, 1 the camera placed well enough, 2 it needs re-aiming */

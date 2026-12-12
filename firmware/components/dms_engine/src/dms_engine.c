@@ -620,11 +620,11 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     double place = NAN;
     int limit = -1;
     if (face) aim_placement(e, f, &place, &limit);
-    int face_lost_active = rt->lost_alert;
-    int nf_sound_prev = e->ad.nf_moving && e->ad.alert_ok;
+    /* the face out of view while the car is known to be moving counts as bad placement (part 'no_face') */
+    int face_out = ad_face_out_moving(e, rt->lost_alert, o.calibrated, 0);
     double since, bad_s;
     int part;
-    if (aim_step(e, t, dt, observed, place, limit, face_lost_active && nf_sound_prev, &since, &bad_s, &part))
+    if (aim_step(e, t, dt, observed, place, limit, face_out, &since, &bad_s, &part))
         n = add_ev(e, raw, n, DMS_EV_CAMERA_AIM, t, since, bad_s, DMS_DETAIL_FRAME + part, 1);
     /* 8. adapter */
     if (d.offroad == 0) {
@@ -642,7 +642,7 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     double rmin = c->alerts.return_min_s;
     int sustained = e->has_onroad_since && t - e->onroad_since >= rmin - 1e-9;
     int eyes_open = face && !ds.closed;
-    ad_in_t ai = {o.calibrated, in_view, face_lost_active, eyes_open, d.offroad == 0, d.gate_open, ctx->muted, 0, 1, sustained, speed};
+    ad_in_t ai = {o.calibrated, in_view, eyes_open, d.offroad == 0, d.gate_open, ctx->muted, 0, 1, sustained, speed};
     out_default(out, t);
     memcpy(evs, raw, (size_t)n * sizeof(dms_event_t));
     int sound, chime, clevel;
@@ -781,7 +781,7 @@ void dms_engine_tick(dms_engine_t *e, double t, const dms_ctx_t *ctx, dms_out_t 
         e->has_t_prev = 1;
     }
     ad_context(e, t, dt, ctx->speed_kmh, ctx->phone_live);
-    ad_in_t ai = {e->rt.calibrated, 0, 0, 0, 0, 1, ctx->muted, 1, 0, 0, ctx->speed_kmh};
+    ad_in_t ai = {e->rt.calibrated, 0, 0, 0, 1, ctx->muted, 1, 0, 0, ctx->speed_kmh};
     out_default(out, t);
     int n = take_pending(e, out->events, DMS_CAP_EVENTS);
     int sound, chime, clevel;

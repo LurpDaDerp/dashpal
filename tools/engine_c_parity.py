@@ -9,7 +9,7 @@ replayed from a copy of each engine after the stream's prefix, as the replay doe
 Runs:
   product   the product configuration, speed unknown (as tools/engine_replay.py)
   speed     the product configuration with a synthetic phone context (speed steps through the 10 / 15 / 20 / 50 km/h edges,
-            phone gone, mute) so the speed gates, the no-face rules and the stand-down clock are exercised
+            phone gone, mute) so the speed gates, the no-face moving rule (the aim watch) and the stand-down clock are exercised
   reference reference_mode() (the gaze-deploy settings), where the reference outputs also exist
 
   .venv/bin/python tools/engine_c_parity.py                 # every stream, the three runs; build_engine/replay/c_parity.json

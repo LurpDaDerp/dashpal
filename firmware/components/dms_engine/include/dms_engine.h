@@ -49,7 +49,8 @@ extern "C" {
 #define DMS_F_GAZE_RAN (1u << 10)
 #define DMS_F_MIRRORED (1u << 11)
 
-/* frozen BLE event ids (docs/BLE_PROTOCOL.md 3.1) */
+/* frozen BLE event ids (docs/BLE_PROTOCOL.md 3.1). DMS_EV_FACE_LOST is reserved: the engine never raises it (a face out of
+ * view is STATUS DMS_ST_NO_FACE, not an alert); the id is kept so it is never reused. */
 enum {
     DMS_EV_MICROSLEEP = 0, DMS_EV_SLEEP = 1, DMS_EV_UNRESPONSIVE = 2, DMS_EV_LONG_GLANCE = 3, DMS_EV_VATS = 4, DMS_EV_FACE_LOST = 5,
     DMS_EV_FATIGUE_DROWSY = 6, DMS_EV_MONITORING_LIMITED = 11, DMS_EV_GLANCE = 12, DMS_EV_YAWN = 14, DMS_EV_CALIBRATED = 20,
@@ -65,6 +66,8 @@ enum {
     DMS_DETAIL_NO_FACE, DMS_DETAIL_COUNT, DMS_DETAIL_EVENT_BASE = 100
 };
 
+/* the continuous sound (dms_out_t.sound). DMS_SOUND_NO_FACE is reserved: the engine never asks for it; the number is kept so
+ * it is never reused. */
 enum { DMS_SOUND_NONE = 0, DMS_SOUND_CHIME = 1, DMS_SOUND_WARNING = 2, DMS_SOUND_CRITICAL = 3, DMS_SOUND_NO_FACE = 4 };
 enum { DMS_ST_BOOTING = 0, DMS_ST_NO_FACE, DMS_ST_CALIBRATING, DMS_ST_MONITORING, DMS_ST_LIMITED, DMS_ST_PAUSED, DMS_ST_CAMERA_ERROR };
 enum { DMS_LEVEL_BOTH = 0, DMS_LEVEL_ONE, DMS_LEVEL_HEAD, DMS_LEVEL_LOST, DMS_LEVEL_NONE };

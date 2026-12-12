@@ -252,7 +252,6 @@ typedef struct {
     double alert_gate_off_hold_s;
     double stationary_kmh;
     double stop_hold_s;
-    double no_face_restart_s;
     double no_face_unknown_s;
     double no_face_move_hold_s;
     int32_t no_face_move_readings;

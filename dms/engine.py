@@ -264,7 +264,7 @@ class Engine:
         """Called by the XIAO when no FRAME arrived (at least every 0.5 s). Before camera_stall_s without an accepted FRAME it
         returns a fresh output for t (no events, no chime). After that it reports a camera stall: STATUS 6, camera_ok 0, and
         only the adapter's clocks run (the critical stand-down, the warning stop). While ctx.paused the missing frames are not
-        a stall: STATUS 5, camera_ok 1, the adapter runs as during a stall (no warning, no FACE_LOST); the stall clock
+        a stall: STATUS 5, camera_ok 1, the adapter runs as during a stall (no warning); the stall clock
         restarts when the pause ends."""
         ctx = ctx or Context()
         t = float(t)
@@ -278,9 +278,9 @@ class Engine:
         dt = 0.0 if self.t_prev is None else max(0.0, t - self.t_prev)
         self.t_prev = max(t, self.t_prev) if self.t_prev is not None else t
         self.adapter.context(t, dt, ctx.speed_kmh, ctx.phone_live)
-        evs, ao = self.adapter.step(t, dt, ready=self.rt.calibrated, in_view=False, face_lost_active=False, eyes_open=False,
-                                    forward_ok=False, decision_gate_open=True, raw=self._take_pending(), speed_kmh=ctx.speed_kmh,
-                                    phone_live=ctx.phone_live, muted=ctx.muted, stalled=True, context_done=True)
+        evs, ao = self.adapter.step(t, dt, ready=self.rt.calibrated, in_view=False, eyes_open=False, forward_ok=False,
+                                    decision_gate_open=True, raw=self._take_pending(), speed_kmh=ctx.speed_kmh, phone_live=ctx.phone_live,
+                                    muted=ctx.muted, stalled=True, context_done=True)
         out = EngineOut(t, status=self._status(ctx, stalled=stalled, face=False), camera_ok=not stalled, calibrated=self.rt.calibrated,
                         sound=ao["sound"], chime=ao["chime"], critical_level=ao["critical_level"], aim_state=self.aim.state,
                         events=evs, eyes_closed=-1)
@@ -450,9 +450,9 @@ class Engine:
         if face:
             ypr = frame.head_ypr_deg
             place, limit = placement(ac2, frame.lm_box, frame.img_w, frame.img_h, frame.iod_px, ypr[0], ypr[1], ypr[2])
-        face_lost_active = bool(self.rt.lost_alert)
-        nf_sound_prev = self.adapter.nf_moving and self.adapter.alert_ok
-        r_aim = self.aim.step(t, dt, observed, place, limit, face_lost_active and nf_sound_prev)
+        # the face out of view while the car is known to be moving counts as bad placement (part 'no_face')
+        face_out = self.adapter.face_out_moving(self.rt.lost_alert, bool(o.calibrated))
+        r_aim = self.aim.step(t, dt, observed, place, limit, face_out)
         if r_aim is not None:
             raw.append(Event("CAMERA_AIM", t, r_aim[1], value=r_aim[2], detail=r_aim[3], audible=True))
         # 8. adapter
@@ -466,7 +466,7 @@ class Engine:
         rmin = c["alerts"].get("return_min_s", 0.0)
         sustained = self.onroad_since is not None and t - self.onroad_since >= rmin - 1e-9
         eyes_open = face and not ds.closed
-        evs, ao = self.adapter.step(t, dt, ready=bool(o.calibrated), in_view=in_view, face_lost_active=face_lost_active, eyes_open=eyes_open,
+        evs, ao = self.adapter.step(t, dt, ready=bool(o.calibrated), in_view=in_view, eyes_open=eyes_open,
                                     forward_ok=d.offroad is False, decision_gate_open=d.gate_open, raw=raw, speed_kmh=speed,
                                     phone_live=ctx.phone_live, muted=ctx.muted, forward_sustained=sustained, context_done=True)
         self.last_in_view = in_view
