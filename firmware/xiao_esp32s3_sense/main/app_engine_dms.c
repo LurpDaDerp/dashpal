@@ -79,6 +79,7 @@ static void from_out(const dms_out_t *s, aed_out_t *o)
     o->chime = s->chime;
     o->critical_level = s->critical_level;
     o->aim_state = s->aim_state;
+    o->aim_level = s->aim_level;
     o->dropped = s->dropped;
     o->head_only_mode = s->head_only_mode;
     o->events_lost = s->events_lost;

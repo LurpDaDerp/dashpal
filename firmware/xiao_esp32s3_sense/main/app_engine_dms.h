@@ -42,6 +42,7 @@ typedef struct {
     int8_t offroad;          /* -1 unknown, 0 on the road, 1 off */
     uint8_t status;          /* the engine's STATUS state 0-6 */
     uint8_t camera_ok, calibrated, quality, sound, chime, critical_level, aim_state, dropped, head_only_mode;
+    uint8_t aim_level;       /* the re-aim severity while aim_state is 2 (1 slight, 2 clipped, 3 off), else 0 */
     uint8_t events_lost;
     int n_events;
     aed_event_t events[AED_MAX_EVENTS];

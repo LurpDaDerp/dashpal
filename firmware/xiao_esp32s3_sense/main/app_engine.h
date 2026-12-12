@@ -52,6 +52,8 @@ typedef struct {
     uint8_t dropped;      /* this frame was dropped (time rule) */
     uint8_t head_only;    /* the engine runs on the head-pose centre (head-only calibration fallback) */
     int8_t offroad;       /* -1 unknown, 0 on the road, 1 off the road */
+    uint8_t aim_level;    /* the re-aim severity while out.aim_state is 2 (1 slight, 2 clipped, 3 off), else 0 (dms_out_t;
+                           * not in the old dms_output_t) */
 } app_engine_out_t;
 
 typedef struct {

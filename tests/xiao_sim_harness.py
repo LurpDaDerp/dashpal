@@ -39,6 +39,9 @@ BLINK_MIN_S, BLINK_MAX_S, LIVE_S = 0.1, 0.5, 60.0
 SF_CALIBRATED, SF_LIVE, SF_REAIM = 0x08, 0x40, 0x80
 # dms events: sounds
 SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL = 0, 1, 2, 3   # 4 reserved (the removed no-face sound)
+# a tier-1 advisory's one-shot on the buzzer (alerts.h): the chime, or with typed sounds its kind's figure once
+# (SOUND_DISTRACTION_ONCE, SOUND_DROWSY_ONCE, SOUND_CAMERA_AIM, SOUND_UNSAFE_ONCE)
+CHIME_SOUNDS = (SOUND_CHIME, 12, 13, 14, 15)
 PHONE_CONT = {SOUND_WARNING: 1, SOUND_CRITICAL: 3}   # alert_sounds_phone_cont (no tier-2 drowsy warning in dms; code 6 reserved)
 CHIME_SILENT = {"MONITORING_LIMITED", "FATIGUE_EARLY", "REPEATED_DISTRACTION"}   # alert_sounds_chimes
 
@@ -262,6 +265,7 @@ class Call:
     calibrated: int = 0
     events: list = field(default_factory=list)   # (id, tier, audible, detail, t, t_start, value)
     dropped: int = 0
+    aim_level: int = 0
 
 
 def parse_trace(lines) -> list[Call]:
@@ -284,6 +288,8 @@ def parse_trace(lines) -> list[Call]:
             i, tier, aud, det, et, ets, ev = e.split(",")
             c.events.append((int(i), int(tier), int(aud), "" if det == "-" else det, float(et), float(ets), float(ev)))
         c.dropped = int(o[9 + n + 1])
+        if len(o) > 9 + n + 2:
+            c.aim_level = int(o[9 + n + 2])
         calls.append(c)
     return calls
 
@@ -319,7 +325,8 @@ def compare_calls(calls, outs, exact=True):
             continue
         pairs = (("status", c.status, o.status), ("camera_ok", c.camera_ok, int(bool(o.camera_ok))), ("sound", c.sound, o.sound),
                  ("chime", c.chime, int(bool(o.chime))), ("level", c.level, o.critical_level), ("eyes_closed", c.eyes_closed, o.eyes_closed),
-                 ("aim_state", c.aim_state, o.aim_state), ("calibrated", c.calibrated, int(bool(o.calibrated))),
+                 ("aim_state", c.aim_state, o.aim_state), ("aim_level", c.aim_level, o.aim_level),
+                 ("calibrated", c.calibrated, int(bool(o.calibrated))),
                  ("dropped", c.dropped, int(bool(o.dropped))))
         for name, a, b in pairs:
             if a != b:
@@ -379,13 +386,14 @@ def expected_buzzer(calls, outs):
 
 
 def got_buzzer(sim):
-    """ble_sim's PLAY cont lines (what the buzzer audibly plays: the request unless muted) and the engine's chimes (BZ1 1)."""
+    """ble_sim's PLAY cont lines (what the buzzer audibly plays: the request unless muted) and the engine's chimes (BZ1 1, or
+    the advisory's typed one-shot)."""
     out = []
     for ln in sim.lines:
         p = ln.split()
         if ln.startswith("PLAY cont "):
             out.append(("cont", int(p[2])))
-        elif ln.startswith("BZ1 ") and int(p[1]) == SOUND_CHIME:
+        elif ln.startswith("BZ1 ") and int(p[1]) in CHIME_SOUNDS:
             out.append(("chime",))
     return out
 
@@ -518,3 +526,18 @@ def synth_drive():
     frames = [(fr.t, fr) for fr, _ in dr.frames()]
     extra = [(1.5 + 70.0, "CMD tag"), (1.5 + 125.0, "CMD calib")]
     return make_drive(frames, speed_fn=lambda t: 58.0 + (int(t) % 7), extra=extra, seed=11)
+
+
+def reaim_drive():
+    """A synthetic 15 fps drive for the re-aim severity: calibration, then the face slightly clipped at the right edge (gray)
+    until the aim watch raises CAMERA_AIM (level 1), then mostly off the frame (red: past the vision board's gaze and head
+    cut-offs, so gaze, eye, lid and head bits clear) until the level turns 3, then back in the frame, and a console "status". The phone
+    reports 58-64 km/h (the watch observes)."""
+    from tests.engine4_synth import Driver, Seg, clipped_box
+    from dms.frame import F_EYE_OK_L, F_EYE_OK_R, F_GAZE, F_HEAD_PITCH, F_HEAD_R, F_LID, F_R_DROWSY
+    cut = F_GAZE | F_EYE_OK_R | F_EYE_OK_L | F_LID | F_R_DROWSY | F_HEAD_R | F_HEAD_PITCH
+    dr = Driver(fps=15.0, seed=5)
+    dr.segs = [Seg(45), Seg(130, lm_box=clipped_box("right", 0.04)), Seg(100, lm_box=clipped_box("right", 0.30), gaze_ran=True, flags_off=cut),
+               Seg(10)]
+    frames = [(fr.t, fr) for fr, _ in dr.frames()]
+    return make_drive(frames, speed_fn=lambda t: 58.0 + (int(t) % 7), extra=[(1.5 + 282.0, "CMD status")], seed=13)

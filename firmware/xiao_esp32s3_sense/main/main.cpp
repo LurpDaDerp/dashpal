@@ -64,7 +64,8 @@ static bool s_muted = false;
 static alert_sounds_t s_alert_sounds;   /* device.alert_sounds: the rhythm per alert (alert_sounds.h) */
 static uint32_t s_boot_id = 1;          /* random, non-zero, every boot: the Bluetooth link's event key (boot_id, seq) */
 EXT_RAM_BSS_ATTR static ble_live_t s_live;   /* STATUS "live": a blink in the last 60 s (ble_link.h) */
-/* The camera's re-aim flag (aim_flag.h, STATUS bit 7): kept in NVS across power cycles, about the camera, not the driver */
+/* The camera's re-aim flag and its severity (aim_flag.h, STATUS bit 7 and aim_level): kept in NVS across power cycles as one
+ * byte (aim_flag_stored), about the camera, not the driver */
 #define AIM_NVS_NS "dms_aim"
 #define AIM_NVS_KEY "need"
 static aim_flag_t s_aim;
@@ -87,17 +88,17 @@ static void aim_flag_load(void)
         nvs_close(h);
     }
     aim_flag_init(&s_aim, v);
-    if (v) ESP_LOGW(TAG, "the camera needs re-aiming (kept from an earlier drive)");
+    if (s_aim.needed) ESP_LOGW(TAG, "the camera needs re-aiming, level %u (kept from an earlier drive)", (unsigned)s_aim.level);
 }
 
-/* the flag changed (the engine task, on a change only: a few times a drive at most) */
-static void aim_flag_store(uint8_t needed)
+/* the flag or its level changed (the engine task, on a change only: a few times a drive at most) */
+static void aim_flag_store(void)
 {
     nvs_handle_t h;
     if (nvs_open(AIM_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_set_u8(h, AIM_NVS_KEY, needed) == ESP_OK) nvs_commit(h);
+    if (nvs_set_u8(h, AIM_NVS_KEY, aim_flag_stored(&s_aim)) == ESP_OK) nvs_commit(h);
     nvs_close(h);
-    if (needed) ESP_LOGW(TAG, "the camera needs re-aiming");
+    if (s_aim.needed) ESP_LOGW(TAG, "the camera needs re-aiming, level %u", (unsigned)s_aim.level);
     else ESP_LOGI(TAG, "the camera's re-aim flag cleared");
 }
 
@@ -144,6 +145,7 @@ static void ble_state_paused(uint8_t state)
 {
     we2_link_status_t st;
     app_link_status(&st);
+    if (s_aim.needed) ble_gatt_set_aim_level(s_aim.level);   /* before the flag: one STATUS */
     ble_gatt_set_device(state, s_aim.needed ? BLE_SF_REAIM : 0, we2_fps_x10(&st), we2_temp_c(&st));
 }
 
@@ -402,11 +404,11 @@ static void print_status(double t)
     app_link_status(&st);
     char track[128];
     track_json(track, sizeof track, &st);
-    printf("{\"status\":{\"state\":%u,\"state_txt\":\"%s\",\"calibrated\":%d,\"live\":%d,\"reaim\":%d,\"muted\":%d,\"t\":%.2f,"
+    printf("{\"status\":{\"state\":%u,\"state_txt\":\"%s\",\"calibrated\":%d,\"live\":%d,\"reaim\":%d,\"aim_level\":%u,\"muted\":%d,\"t\":%.2f,"
            "\"engine\":\"%s\",\"we2\":{\"hello\":%d,\"stall\":%d,\"camera_err\":%d,\"mismatch\":%d,\"overheated\":%d,\"temp_c\":%d,"
            "\"fps\":%.1f,\"frames\":%" PRIu32 ",\"resets\":%" PRIu32 "},\"ble\":\"%s\",%s}}\n",
            s_es.state, STATE_TXT[s_es.state <= 6 ? s_es.state : 6], s_eo.out.calibrated ? 1 : 0, s_es.live ? 1 : 0, s_aim.needed ? 1 : 0,
-           s_muted ? 1 : 0, t, app_engine_name(), st.hello_seen, st.stall, st.camera_err, st.mismatch, st.overheated, we2_temp_c(&st),
+           (unsigned)s_aim.level, s_muted ? 1 : 0, t, app_engine_name(), st.hello_seen, st.stall, st.camera_err, st.mismatch, st.overheated, we2_temp_c(&st),
            st.health_valid ? st.health.fps_x10 / 10.0 : 0.0, st.n.frames, st.n.resets, ble_gatt_state(), track);
 }
 
@@ -483,7 +485,8 @@ static void finish_output(const app_engine_out_t *eo, bool got_frame, const dp_f
     alerts_set_led(led);
 
     /* the camera's re-aim flag: the aim watch's edges on monitored output, cleared once an aiming stream stopped; that stop
-     * also recalibrates (the camera may have moved), here in the engine's own task */
+     * also recalibrates (the camera may have moved), here in the engine's own task.  Its level follows the engine's
+     * aim_level while the watch stays raised. */
     const int view_ended = ble_gatt_take_view_ended();
     if (view_ended) {
         app_engine_recalibrate(t);
@@ -491,11 +494,12 @@ static void finish_output(const app_engine_out_t *eo, bool got_frame, const dp_f
         ESP_LOGI(TAG, "the camera view stopped: recalibrating, look at the road ahead");
         printf("{\"ok\":\"recalibrating\"}\n");
     }
-    if (aim_flag_update(&s_aim, aim_watched ? out.aim_state : -1, view_ended)) aim_flag_store(s_aim.needed);
+    if (aim_flag_update(&s_aim, aim_watched ? out.aim_state : -1, aim_watched ? eo->aim_level : -1, view_ended)) aim_flag_store();
 
     /* STATUS for the phone: state, detection ready, a live face (a blink in the last 60 s), re-aim; HX6538 fps and temperature */
     if (got_frame) s_es.live = monitoring && ble_live_update(&s_live, t, (f->flags & DP_FF_FACE) ? out.eyes_closed : -1);
     else if (state == BLE_STATE_CAMERA_ERROR) s_es.live = monitoring && ble_live_update(&s_live, t, -1);   /* no face: a closure in progress is dropped */
+    if (s_aim.needed) ble_gatt_set_aim_level(s_aim.level);   /* STATUS aim_level, before the flag: a raise sends one STATUS */
     ble_gatt_set_device(state, (uint8_t)((out.calibrated ? BLE_SF_CALIBRATED : 0) | (s_es.live ? BLE_SF_LIVE : 0) | (s_aim.needed ? BLE_SF_REAIM : 0)),
                         we2_fps_x10(&st), we2_temp_c(&st));
     {   /* a tracked face's time: the boot pairing window closes once a driver has been watched for 5 minutes (ble_link.h) */
@@ -814,6 +818,7 @@ extern "C" void app_main(void)
         }
     }
     if (engine_fail) {   /* the engine cannot run: the app shows camera error (with the kept re-aim flag), then the boot halts */
+        if (s_aim.needed) ble_gatt_set_aim_level(s_aim.level);
         ble_gatt_set_device(BLE_STATE_CAMERA_ERROR, s_aim.needed ? BLE_SF_REAIM : 0, 0, 0);
         status_log_halt(engine_fail);
     }

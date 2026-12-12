@@ -151,6 +151,7 @@ static void convert_fields(const aed_out_t *a, app_engine_out_t *o)
     o->dropped = a->dropped;
     o->head_only = a->head_only_mode;
     o->offroad = a->offroad;
+    o->aim_level = a->aim_level;
 }
 
 /* one engine output (its events counted once: the engine's own lost events, and the carry) */

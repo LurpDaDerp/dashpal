@@ -231,7 +231,7 @@ static void trace_out(char kind, uint32_t frame_id, double t_s, const app_engine
         const dms_event_t *e = &x->events[i];
         printf(" %d,%u,%u,%s,%.17g,%.17g,%.17g", e->type, e->tier, e->audible, e->detail[0] ? e->detail : "-", e->t, e->t_start, e->value);
     }
-    printf(" | %u\n", o->dropped);
+    printf(" | %u %u\n", o->dropped, o->aim_level);   /* aim_level last: older readers stop at dropped */
 }
 
 void __wrap_app_engine_frame(const dp_frame_t *f, double t_s, const app_engine_ctx_t *ctx, app_engine_out_t *o)

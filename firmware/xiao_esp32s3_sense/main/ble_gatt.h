@@ -60,6 +60,10 @@ const char *ble_gatt_reason(void);
 void ble_gatt_on_sound(uint8_t cont_sound);
 void ble_gatt_on_event(const ble_event_rec_t *e);
 void ble_gatt_set_device(uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
+/* The re-aim severity for STATUS aim_level (ble_link_set_aim_level: sent only while the re-aim flag is set, 0 otherwise;
+ * BLE_AIM_LEVEL_*).  Set it before the flag (ble_gatt_set_device), and only while the flag is set, so a raise or a clear
+ * sends one STATUS. */
+void ble_gatt_set_aim_level(uint8_t level);
 void ble_gatt_set_muted(bool muted);
 /* speed (km/h) and local time (minutes of the day): NaN when unknown or not prepared; phone_live 1 while a phone is
  * live (ble_link_phone_live), else 0 (also when not prepared) */

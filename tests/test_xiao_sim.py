@@ -2,10 +2,11 @@
 cores; firmware/host/xiao_sim) fed by a dp_link FRAME stream, with the Python phone of tests/dp_phone.py on the other end.
 The phone must receive exactly the EVENT and STATUS sequence that dms (the Python reference) gives for the same engine
 calls, and no ALERT frame; the buzzer must play the alerts dms gives (tests/xiao_sim_harness.py). Recorded drives: the T4 replay streams (LBW tune drives); a synthetic drive
-reaches the critical, face-out-of-view (silent) and button paths. Skipped without the cryptography package or the mbedTLS tree."""
+reaches the critical, face-out-of-view (silent) and button paths; another the re-aim flag with its STATUS aim_level. Skipped without the cryptography package or the mbedTLS tree."""
 from __future__ import annotations
 
 import collections
+import json
 import unittest
 
 from tests import xiao_sim_harness as H
@@ -92,6 +93,29 @@ class SyntheticDrive(Base):
 
     def test_device_arithmetic_build(self):
         self.check(H.synth_drive(), binary="xiao_sim_fast")
+
+
+class ReaimLevel(Base):
+    def test_status_aim_level_reaches_the_phone(self):
+        """The aim watch's severity end to end: the engine's aim_level (the ENG trace equal to dms's, call by call), kept
+        with the re-aim flag and sent in STATUS: 0 while the flag is clear, 1 (slight) from the raise on a gray clip, 3 (off)
+        once the face has been mostly out of the frame long enough; never a STATUS with the flag set and level 0."""
+        sim, calls, outs = self.check(H.reaim_drive())
+        self.assertEqual([e[0] for e in H.got_events(sim) if e[0] == 32], [32])            # one CAMERA_AIM
+        st = [f for n, f in sim.rx_frames if n == "STATUS"]
+        self.assertTrue(st)
+        for f in st:
+            self.assertEqual(f["aim_level"] != 0, bool(f["flags"] & H.SF_REAIM), f)
+        levels = [f["aim_level"] for f in st if f["flags"] & H.SF_REAIM]
+        self.assertEqual(levels[0], 1)
+        self.assertEqual(levels[-1], 3)
+        self.assertEqual(sorted(set(levels)), [1, 3])
+        self.assertEqual(levels, sorted(levels))
+        # the engine's level as dms gives it, on the frame the phone's level changed
+        t_red = next(c.t for c in calls if c.aim_level == 3)
+        self.assertEqual(next(o.t for o in outs if o is not None and o.aim_level == 3), t_red)
+        js = [json.loads(ln)["status"] for ln in sim.lines if ln.startswith('{"status"')]
+        self.assertEqual([(s["reaim"], s["aim_level"]) for s in js], [(1, 3)])          # the console's status line
 
 
 if __name__ == "__main__":

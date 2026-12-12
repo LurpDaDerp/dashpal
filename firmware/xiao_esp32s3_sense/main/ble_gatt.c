@@ -1228,6 +1228,14 @@ void ble_gatt_set_device(uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8
     unlock();
 }
 
+void ble_gatt_set_aim_level(uint8_t level)
+{
+    if (!s_L) return;
+    lock();
+    ble_link_set_aim_level(s_L, now_ms(), level);
+    unlock();
+}
+
 void ble_gatt_set_muted(bool muted)
 {
     if (!s_L) return;
