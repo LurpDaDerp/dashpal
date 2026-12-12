@@ -112,19 +112,12 @@ static double now_s(void) { return (double)esp_timer_get_time() * 1e-6; }
 
 /* ---------------------------------------------------------------- sounds */
 /* Every buzzer sound change goes through here.  Every engine alert sound and chime plays on the buzzer; nothing goes to a
- * phone.  The Bluetooth link sees the continuous sound first (STATUS, and the no-face alert, which it holds silent while no
- * phone is live: the gate is set before the buzzer hears of a new sound, and an ending sound is cleared on the buzzer first,
- * so opening the gate cannot let the last of its rhythm sound there).  monitored = 0 (monitoring paused, booting): the
- * link hears of no sound and the no-face alert never sounds.  code: the continuous sound's alert sound code (6 = no face). */
+ * phone.  The Bluetooth link sees the continuous sound first (STATUS).  monitored = 0 (monitoring paused, booting): the
+ * link hears of no sound.  code: the continuous sound's alert sound code (ble_link.h BLE_SOUND_*). */
 static void app_sound_set(sound_t cont, uint8_t code, const sound_t *once, int n_once, bool monitored)
 {
-    if (cont == SOUND_NO_FACE && !monitored) cont = SOUND_NONE;
-    if (cont == SOUND_NONE) alerts_set_continuous(SOUND_NONE);   /* before the gate can open */
-    const int gate = ble_gatt_on_sound(monitored && cont != SOUND_NONE ? code : 0);
-    if (gate < 0) {   /* no Bluetooth link state (device.ble 0): no phone can be live, so the no-face alert stays silent */
-        alerts_set_cont_gate(false);
-        if (cont == SOUND_NO_FACE) cont = SOUND_NONE;
-    }
+    if (cont == SOUND_NONE) alerts_set_continuous(SOUND_NONE);   /* an ending sound stops on the buzzer first */
+    ble_gatt_on_sound(monitored && cont != SOUND_NONE ? code : 0);
     for (int i = 0; i < n_once; ++i) alerts_play_engine_once(once[i]);
     alerts_set_continuous(cont);
 }
@@ -693,8 +686,7 @@ static void engine_task(void *arg)
         ctx.local_min = NAN;
         ctx.phone_live = 0.0;
         ble_gatt_context(&ctx.speed_kmh, &ctx.local_min, &ctx.phone_live);   /* optional input: NaN / 0 without a phone */
-        if (s_test_mode) ctx.speed_kmh = NAN;   /* test mode: no speed source, the camera-only policy (no speed gate; the
-                                                    no-face alert, which needs the phone's speed, stays silent) */
+        if (s_test_mode) ctx.speed_kmh = NAN;   /* test mode: no speed source, the camera-only policy (no speed gate) */
         ctx.paused = st.overheated || ble_gatt_view_on() || !s_tracking;
         ctx.hello = st.hello_seen;   /* no mute in the context: shadow mode is read by app_engine_init (app_engine.h) */
         /* a vision board that reports a camera-path error (or speaks another link version) sends FRAMEs without a usable
@@ -804,7 +796,7 @@ extern "C" void app_main(void)
      * leave a header-only CSV in every trip folder. A new per-frame log is for the cleanup track (T8b open issue 2). */
     trip_log_open(0, s_settings.engine.log.feature_rate_hz, boot);
 
-    /* the Bluetooth link's state before anything can sound (every continuous sound passes its no-face gate); the radio next */
+    /* the Bluetooth link's state before anything can sound (STATUS follows every continuous sound); the radio next */
     status_log_boot_step(6, BOOT_STEPS, "Bluetooth");
     if (dev->ble) {
         const ble_gatt_config_t bc = {s_boot_id, dev->alert_sounds, dev->ble_idle_drop_s > 0 ? dev->ble_idle_drop_s : -1};

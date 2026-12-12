@@ -35,7 +35,7 @@
 static ble_link_t *L;
 static ble_auth_t *A;
 static uint32_t now_ms;
-static int muted, gate;
+static int muted;
 static int cont_code, cont_tier, cont_level;   /* what the engine requests */
 static int audible_code = -1, audible_level = -1;
 static unsigned blocked;                        /* bit per conn handle (< 32): notifies fail */
@@ -83,7 +83,6 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
 {
     (void)user;
     switch (what) {
-    case BLE_DO_GATE: gate = arg; break;
     case BLE_DO_PAIRED_CHIME: printf("PLAY once %d\n", SOUND_PAIRED_CODE); break;
     case BLE_DO_IDENTIFY: if (!critical_on()) printf("PLAY once %d\n", SOUND_IDENTIFY_CODE); break;
     case BLE_DO_TEST_SOUND: printf("PLAY once %d\n", arg); break;
@@ -143,10 +142,10 @@ static int post_job(void *user, const ble_auth_job_t *job)
     return 0;
 }
 
-/* what the buzzer plays now: the requested continuous sound unless muted or gated */
+/* what the buzzer plays now: the requested continuous sound unless muted */
 static void report_buzzer(void)
 {
-    const int code = (cont_code && !muted && !gate) ? cont_code : 0;
+    const int code = (cont_code && !muted) ? cont_code : 0;
     const int level = code ? cont_level : 0;
     if (code == audible_code && level == audible_level) return;
     if (code) printf("PLAY cont %d %d\n", code, level);

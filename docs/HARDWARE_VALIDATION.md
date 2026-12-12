@@ -4,7 +4,7 @@ DashPal 4.0 note: the Bluetooth, pairing, phone and buzzer checks below apply to
 
 The board-and-phone measurements that the host tests cannot make: pairing and reconnects on iOS and
 Android, the pairing gate on real phones (the 10-s setup target, the Home card's detection, the setup
-claim and hold, cancel and undo, one phone per window, the phone count, the 10-s hold recovery gesture), every alert on the buzzer with a phone connected, the no-face alert gated by the phone's speed, whether the buzzer's alert sounds can be told apart by ear,
+claim and hold, cancel and undo, one phone per window, the phone count, the 10-s hold recovery gesture), every alert on the buzzer with a phone connected, the aim watch at speed, whether the buzzer's alert sounds can be told apart by ear,
 Bluetooth's internal-RAM use against its guards, the frame rate with Bluetooth on and off, the chip
 temperature over a long run with Bluetooth on, and the current draw. Each section names the exact
 commands, what to write down and what passes. Fill in the result tables in this file, then carry the
@@ -66,8 +66,7 @@ Useful readings, used throughout:
 - `python tools/dms_device.py ble`: the Bluetooth status as JSON. `state` (`running`, or `failed`
   with `reason`), `phones` (paired and stored), `window_open`, `adv` (the advertised service: `0001`,
   `00f0`, `00f1`, `00f2`), `claim` (the conn holding the setup claim, -1 none), `hold` (the setup
-  hold: `live`, `link`, `src`, `left_s`), `primary` (the primary link's slot, -1 none), `gate` (1 while
-  the no-face alert is held silent: no live phone), `heap_internal_before` /
+  hold: `live`, `link`, `src`, `left_s`), `primary` (the primary link's slot, -1 none), `heap_internal_before` /
   `heap_internal_after`, `nimble_stack_free` (the NimBLE host task's stack high-water mark in bytes,
   -1 while it is not running), per link `auth` (`none`, `pair_computing`, `pair_wait_fin`, `session_wait`,
   `up`, `up_rekey`), `authorized`, `synced`, `interval_ms`, `latency`, `timeout_ms`, `mtu`,
@@ -293,12 +292,12 @@ The dashcam plays every alert on its buzzer and sends the phone none (`docs/BLE_
    at least 20 s apart) and 5 critical alerts (close your eyes until the wake alarm sounds).
 4. In one foreground row, provoke a glance warning during a call on the phone, with the media volume
    at zero, and with wired headphones connected.
-5. `python tools/dms_device.py ble`: copy `counters.rx_ack_ignored` and `gate`.
+5. `python tools/dms_device.py ble`: copy `counters.rx_ack_ignored`.
 
 Pass: every warning and critical alert sounds on the buzzer when the engine raises it (a `sound:` line
 with `outcome=played` in the USB log), in every row and every case of step 4; the phone plays no alert
 sound; `rx_ack_ignored` 0 (a RoadWise build that still acknowledges alerts makes it grow: a finding for
-the app); `gate` 0.
+the app).
 
 | phone | app state | warnings on the buzzer (of 10) | criticals on the buzzer (of 5) | step 4 cases on the buzzer | phone silent | rx_ack_ignored | pass |
 |---|---|---|---|---|---|---|---|
@@ -307,92 +306,47 @@ the app); `gate` 0.
 | Android | foreground | | | | | | |
 | Android | background, locked, no drive (Doze) | | | | | | |
 
-### 3b. No-face alert (the phone's speed)
+### 3b. Face out of view at speed (no alert; the aim watch)
 
-The no-face alert (alert sound 6) sounds on the buzzer only while the phone reports the car moving at
-10 km/h (6 mph) or more during a recorded drive (held 3 s with three different readings, or 6 s), and
-only while a phone is live: with no phone, or one whose STATEs stopped, the dashcam stays silent (`docs/BLE_PROTOCOL.md` §5, `docs/DESIGN.md` §4).  It cannot
-be checked without a moving car.
+The dashcam has no alert for a face out of view: the buzzer stays silent and no event is sent while the driver is
+not visible. The engine's aim watch counts the time the face is out of view while the phone reports the car moving
+(and the time the placement is clearly bad) and raises CAMERA_AIM, the camera-aim advisory, after `aim.watch_raise_s`
+(120 s); the app shows its re-aim card from STATUS bit 7. It cannot be checked without a moving car.
 
 Setup: a car driven by someone else, the dashcam aimed at a passenger tester, the phone recording a
-drive in RoadWise, connected; `python tools/dms_device.py ble` and the USB log open
-on a laptop.
+drive in RoadWise, connected; `python tools/dms_device.py ble` and the USB log open on a laptop.
 
 1. The tester faces the camera 5 s or more, then leans out of view (or covers the lens) at 10 km/h
-   or more (counted as moving about 3 s after the speed first reaches it). Expected: two short beeps on
-   the buzzer about 4 s later, then every 5 s; no tone on the phone.
-2. During the absence, wave a hand through the view for a single moment. Expected: no stop, no new
-   banner or voice line.
-3. Slow below 10 km/h. Expected: silent within about 3-4 s of the phone's GPS reading (at most one
-   more tone).
-4. With the alert sounding, end the drive in the app. Expected: silent within about 4 s.
-5. With the alert sounding, turn the phone's Bluetooth off. Expected: silent within the STATE's TTL
-   (3 s), whatever supervision timeout the phone chose.
-6. Repeat 1 with no phone connected. Expected: never a sound; `FACE_LOST` in `events.jsonl` with
-   `audible` 0.
-7. Repeat 1 with a call in progress on the phone. Expected: as in 1 (the call changes nothing).
-8. Aim the camera away before the drive and drive at 10 km/h or more, in daylight. Expected: the
-   alert from about 30 s after the car counts as moving.
-9. The tester drops the head forward quickly out of view at speed. Expected: the no-face tone at
-   about 4 s, the critical alarm on the buzzer at about 9 s.
-10. On each Android phone used, check that the location reports a speed accuracy (the alert depends
-    on it: without one the phone never sends a speed); record the phones that do not.
-11. At speed with the face in view, turn the phone's Bluetooth off, and about 2 s later the tester
-    drops the head forward quickly out of view and stays out 15 s. Expected: never a sound on the
-    buzzer (no no-face tone, no critical at ~9 s, although the dashcam still holds the phone's last
-    speed for 10 s); `FACE_LOST` in `events.jsonl` with `audible` 0 and no `UNRESPONSIVE`.
-12. At speed the tester looks down until the glance warning sounds, turns the phone's Bluetooth off,
-    and within 1 s leans out of view for 40 s, then sits back looking down 3 s, then at the road.
-    Expected: no critical on the buzzer when the face is back (the pending `UNRESPONSIVE` is dropped
-    at 30 s of absence); `LONG_GLANCE` and a `FACE_LOST` with `audible` 0 in `events.jsonl`, no
-    `UNRESPONSIVE`.
-13. In daylight at speed, the tester faces the camera 5 s, then covers the lens with a palm for 20 s.
-    Expected: the no-face tone about 4 s after covering, every 5 s, stopping about 1 s after
-    uncovering; in `features.csv` `scene_luma` below 20 on the covered frames (if it stays at 20 or
-    more, the cover counted as an ordinary absence: report the values).
-14. A night drive in a dark cabin, the tester facing forward 5 min. Expected: no tone. Then, with the
-    face tracked, the tester turns to the back seat for 10 s and faces forward again. Expected: the tone
-    about 4 s after the turn, stopping about 1 s after facing forward. If it keeps sounding, record for
-    how long (it stops at the latest 15 s after the face was lost, `quality.blind_turn_s`): the face was
-    not found again in the dark. Record `scene_luma` from `features.csv` for frames with and without a face; if the face goes
-    undetected while `scene_luma` is 20 or more, report the values (`quality.blind_luma_lo` is tuned
-    from them).
-15. Stopped at a light (or parked with the drive recording) for 2 min, the tester out of view. Expected:
-    never a tone; `FACE_LOST` with `audible` 0 at most.
-16. At speed, five quick shoulder checks of about 1.5 s with about 0.5 s back facing the road between
-    them. Expected: record whether the tone sounds (each check passes the 1-s drain floor,
-    `quality.face_drain_below_s`, so the checks add up and it can sound in the third; a figure for tuning
-    the drain, no expected value).
-17. A second person in the rear seat, visible to the camera. At speed the tester turns fully away for
-    3 s and back. Expected: the status line shows "another face (re-detecting)" while away and the
-    tester's face tracked within 0.5 s of turning back; no `FACE_LOST` for a turn under 4 s.
-18. Drive toward a low sun (backlit). Record the `FACE_LOST` count with the tester facing forward (a
-    figure for later exposure tuning; no expected value).
-19. At night, drive from a continuously lit road onto an unlit one with the tester facing forward.
-    Record whether the tone sounds on the unlit stretch and the `scene_luma` and face luma of the last
-    face frames (a figure for the stated limit; no expected value).
+   or more for 30 s. Expected: no sound on the buzzer and no event in `events.jsonl` for the absence.
+2. Aim the camera away before the drive and drive at 10 km/h or more, in daylight, for 3 min. Expected:
+   CAMERA_AIM about 120 s after the car counts as moving (the camera-aim advisory once on the buzzer,
+   STATUS bit 7 set, the app's re-aim card on Home).
+3. The tester drops the head forward quickly out of view at speed. Expected: the critical alarm on the
+   buzzer at about 9 s.
+4. At speed with the face in view, turn the phone's Bluetooth off, and about 2 s later the tester
+   drops the head forward quickly out of view and stays out 15 s. Expected: never a sound on the
+   buzzer (no critical at ~9 s, although the dashcam still holds the phone's last speed for 10 s); no
+   `UNRESPONSIVE` in `events.jsonl`.
+5. At speed the tester looks down until the glance warning sounds, turns the phone's Bluetooth off,
+   and within 1 s leans out of view for 40 s, then sits back looking down 3 s, then at the road.
+   Expected: no critical on the buzzer when the face is back (the pending `UNRESPONSIVE` is dropped
+   at 30 s of absence); `LONG_GLANCE` in `events.jsonl`, no `UNRESPONSIVE`.
+6. A second person in the rear seat, visible to the camera. At speed the tester turns fully away for
+   3 s and back. Expected: the status line shows "another face (re-detecting)" while away and the
+   tester's face tracked within 0.5 s of turning back.
+7. Drive toward a low sun (backlit), and at night from a lit road onto an unlit one, the tester facing
+   forward. Record the share of frames without a face and the `scene_luma` and face luma of the last
+   face frames (figures for exposure tuning; no expected value).
 
-| step | phone | expected | seen (latency, s) | pass |
+| step | phone | expected | seen | pass |
 |---|---|---|---|---|
-| 1 start at speed | | buzzer at ~4 s, then every 5 s, no phone tone | | |
-| 2 single-frame return | | no stop, no new voice | | |
-| 3 slow below 10 km/h | | silent within ~3-4 s | | |
-| 4 drive ended | | silent within ~4 s | | |
-| 5 Bluetooth off | | silent within 3 s | | |
-| 6 no phone | | silent, FACE_LOST audible 0 | | |
-| 7 a call on the phone | | as step 1 | | |
-| 8 camera aimed away | | alert from ~30 s after moving | | |
-| 9 quick head drop | | tone ~4 s, critical ~9 s | | |
-| 10 Android speed accuracy | | reported | | |
-| 11 Bluetooth off, then a head drop | | buzzer never, FACE_LOST audible 0, no UNRESPONSIVE | | |
-| 12 glance warning, Bluetooth off, 40 s out of view | | no critical on the return, no UNRESPONSIVE | | |
-| 13 lens covered in daylight | | tone ~4 s, stops ~1 s after uncovering; scene_luma < 20 | | |
-| 14 dark cabin | | no tone facing forward; tone ~4 s after a turn, stops ~1 s after facing forward (at the latest 15 s after the loss: record how long); scene_luma values | | |
-| 15 stopped, out of view | | never a tone | | |
-| 16 five shoulder checks | | record (no expected value) | | |
-| 17 rear passenger visible | | "another face (re-detecting)", driver back within 0.5 s | | |
-| 18 low sun | | FACE_LOST count (no expected value) | | |
-| 19 lit road onto unlit | | record tone and luma (no expected value) | | |
+| 1 out of view at speed | | silent, no event | | |
+| 2 camera aimed away | | CAMERA_AIM ~120 s after moving, re-aim card | | |
+| 3 quick head drop | | critical ~9 s | | |
+| 4 Bluetooth off, then a head drop | | buzzer never, no UNRESPONSIVE | | |
+| 5 glance warning, Bluetooth off, 40 s out of view | | no critical on the return, no UNRESPONSIVE | | |
+| 6 rear passenger visible | | "another face (re-detecting)", driver back within 0.5 s | | |
+| 7 low sun, unlit road | | record (no expected value) | | |
 
 ## 4. Alert sounds told apart
 

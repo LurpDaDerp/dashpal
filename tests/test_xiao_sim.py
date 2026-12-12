@@ -2,7 +2,7 @@
 cores; firmware/host/xiao_sim) fed by a dp_link FRAME stream, with the Python phone of tests/dp_phone.py on the other end.
 The phone must receive exactly the EVENT and STATUS sequence that dms (the Python reference) gives for the same engine
 calls, and no ALERT frame; the buzzer must play the alerts dms gives (tests/xiao_sim_harness.py). Recorded drives: the T4 replay streams (LBW tune drives); a synthetic drive
-reaches the critical, no-face and button paths. Skipped without the cryptography package or the mbedTLS tree."""
+reaches the critical, face-out-of-view (silent) and button paths. Skipped without the cryptography package or the mbedTLS tree."""
 from __future__ import annotations
 
 import collections
@@ -78,12 +78,13 @@ class SyntheticDrive(Base):
     def test_every_alert_path(self):
         sim, calls, outs = self.check(H.synth_drive())
         ids = [e[0] for e in H.got_events(sim)]
-        for ev in (20, 3, 12, 0, 1, 28, 5, 22):   # CALIBRATED, LONG_GLANCE, GLANCE, MICROSLEEP, SLEEP, NUISANCE_TAG, FACE_LOST, CALIBRATION_RESET
+        for ev in (20, 3, 12, 0, 1, 28, 22):   # CALIBRATED, LONG_GLANCE, GLANCE, MICROSLEEP, SLEEP, NUISANCE_TAG, CALIBRATION_RESET
             self.assertIn(ev, ids)
+        self.assertNotIn(5, ids)                  # 9 s out of view at speed: no FACE_LOST (id 5 reserved)
         played = H.got_buzzer(sim)
         self.assertIn(("cont", 1), played)        # glance warning on the buzzer, the phone connected and able to play
         self.assertIn(("cont", 3), played)        # critical
-        self.assertIn(("cont", 6), played)        # no-face sound, a live phone, the car moving
+        self.assertNotIn(("cont", 6), played)     # no no-face sound (code 6 reserved)
         self.assertEqual([c.kind for c in calls if c.kind in "rg"], ["g", "r"])   # button: tag, then recalibrate
         self.assertTrue(any(f["flags"] & H.SF_LIVE for n, f in sim.rx_frames if n == "STATUS"))   # blinks give LIVE
         js = "\n".join(ln[3:] for ln in sim.trip if ln.startswith("JS "))

@@ -56,11 +56,11 @@ F32 = ctypes.c_float
 U32 = ctypes.c_uint32
 
 # sound_t (alerts.h)
-(NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
- DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED, VIEW,
- CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT, TEST_MODE, TEST_CALIB) = range(32)
+(NONE, CHIME, WARNING, CRITICAL, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, UNSAFE,
+ DISTRACTION_ONCE, DROWSY_ONCE, CAMERA_AIM, UNSAFE_ONCE, READY, TEST_TYPES, IDENTIFY, PAIRED, VIEW,
+ CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT, TEST_MODE, TEST_CALIB) = range(31)
 # alert_category_t (alert_sounds.h)
-CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE, CAT_SYSTEM = range(6)
+CAT_NONE, CAT_DISTRACTION, CAT_DROWSY, CAT_CAMERA, CAT_UNSAFE, CAT_SYSTEM = range(6)
 
 
 def event_types() -> dict[str, int]:
@@ -90,7 +90,7 @@ class ToneNote(ctypes.Structure):
     _fields_ = [("f0", ctypes.c_uint16), ("f1", ctypes.c_uint16), ("ms", ctypes.c_uint16)]
 
 
-SOUND_COUNT = 32
+SOUND_COUNT = 31
 TONE_MIN_HZ, TONE_MAX_HZ = 2000, 4000           # buzzer_tones.h: every tone inside 2.0-4.0 kHz (ARCHITECTURE.md section 9)
 WARNING_STEP_MS, CRITICAL_STEP_MS = 4000, 2000  # BUZZER_WARNING_STEP_MS, BUZZER_CRITICAL_STEP_MS
 
@@ -197,7 +197,6 @@ class FwPure(unittest.TestCase):
         expected = {
             DISTRACTION: [(True, 100), (False, 100), (True, 100), (False, 1500)],
             DROWSY: [(True, 80), (False, 100)] * 3 + [(True, 80), (False, 680)],   # four pips every 1.3 s
-            NO_FACE: [(True, 200), (False, 200), (True, 200), (False, 4400)],   # two beeps every 5 s
             UNSAFE: [(True, 100), (False, 100)] * 2 + [(True, 100), (False, 1500)],
         }
         for sound, period in expected.items():
@@ -214,7 +213,7 @@ class FwPure(unittest.TestCase):
         expected = {
             DISTRACTION_ONCE: [(True, 100), (False, 250), (True, 100)],          # an advisory: the figure with wide gaps
             DROWSY_ONCE: [(True, 90), (False, 200)] * 3 + [(True, 90)],
-            NO_FACE_ONCE: [(True, 200), (False, 200), (True, 200)],
+            CAMERA_AIM: [(True, 200), (False, 200), (True, 200)],               # the camera needs re-aiming: once
             UNSAFE_ONCE: [(True, 100), (False, 250)] * 2 + [(True, 100)],
             READY: [(True, 80), (False, 80), (True, 80), (False, 80), (True, 400)],
         }
@@ -255,14 +254,15 @@ class FwPure(unittest.TestCase):
             self.assertEqual(cat[name], CAT_DISTRACTION, name)
         for name in ("MICROSLEEP", "SLEEP", "UNRESPONSIVE", "FATIGUE_DROWSY", "FATIGUE_SEVERE", "FATIGUE_EARLY", "YAWN", "HEAD_NOD"):
             self.assertEqual(cat[name], CAT_DROWSY, name)
-        for name in ("FACE_LOST", "MONITORING_LIMITED", "CAMERA_AIM"):   # the camera cannot see the driver (well)
-            self.assertEqual(cat[name], CAT_NO_FACE, name)
+        for name in ("MONITORING_LIMITED", "CAMERA_AIM"):   # the camera cannot see the driver (well)
+            self.assertEqual(cat[name], CAT_CAMERA, name)
+        self.assertEqual(self.lib.alert_category_of(5), CAT_NONE)   # id 5 (FACE_LOST) reserved: never raised, no sound
         self.assertEqual(cat["PHONE_PATTERN"], CAT_UNSAFE)
         self.assertEqual(cat["PHONE_HANDHELD"], CAT_UNSAFE)
         self.assertEqual(cat["CALIBRATED"], CAT_SYSTEM)
         for name, v in ev.items():   # every event that can sound has a rhythm of its own kind
-            if tiers[v] >= 1:
-                self.assertIn(cat[name], (CAT_DISTRACTION, CAT_DROWSY, CAT_NO_FACE, CAT_UNSAFE), name)
+            if tiers[v] >= 1 and v != 5:
+                self.assertIn(cat[name], (CAT_DISTRACTION, CAT_DROWSY, CAT_CAMERA, CAT_UNSAFE), name)
 
     def test_alert_sounds_select(self):
         """main.cpp's per-frame choice: the engine's tier sound -> the rhythm of the alert's kind."""
@@ -284,7 +284,7 @@ class FwPure(unittest.TestCase):
         lib.alert_sounds_select.restype = ctypes.c_int
         ev = event_types()
         tiers = event_tiers()
-        SND_NONE, SND_WARNING, SND_CRITICAL, SND_NO_FACE = 0, 2, 3, 4      # DMS_SOUND_*
+        SND_NONE, SND_WARNING, SND_CRITICAL, SND_RESERVED = 0, 2, 3, 4     # DMS_SOUND_* (4: the removed no-face sound)
 
         def step(st, t, sound, chime=0, events=(), audible=None):
             o = Output()
@@ -308,15 +308,13 @@ class FwPure(unittest.TestCase):
         self.assertEqual(step(typed, 1.1, SND_WARNING), (DISTRACTION, []))
         self.assertEqual(step(typed, 1.2, SND_NONE), (NONE, []))
         self.assertEqual(step(tiers_mode, 1.0, SND_WARNING, events=["LONG_GLANCE"]), (WARNING, []))
-        # no face (the engine's no_face sound): two beeps every 5 s, the same in both sound modes
+        # the reserved engine sound 4 (the removed no-face sound) plays nothing in either sound mode
         for st in (typed, tiers_mode):
-            self.assertEqual(step(st, 2.0, SND_NO_FACE, events=["FACE_LOST"]), (NO_FACE, []))
-            self.assertEqual(step(st, 2.1, SND_NO_FACE), (NO_FACE, []))
+            self.assertEqual(step(st, 2.0, SND_RESERVED), (NONE, []))
             self.assertEqual(step(st, 2.5, SND_NONE), (NONE, []))
-        # a silent FACE_LOST under a warning never turns the warning into the no-face sound
-        self.assertEqual(step(typed, 2.6, SND_WARNING, events=["LONG_GLANCE"]), (DISTRACTION, []))
-        self.assertEqual(step(typed, 2.7, SND_WARNING, events=["FACE_LOST"], audible=0), (DISTRACTION, []))
-        self.assertEqual(step(typed, 2.8, SND_NONE), (NONE, []))
+        # the camera needs re-aiming: its soft falling pair once (tiers: the chime)
+        self.assertEqual(step(typed, 2.6, SND_NONE, chime=1, events=["CAMERA_AIM"], audible=1), (NONE, [CAMERA_AIM]))
+        self.assertEqual(step(tiers_mode, 2.6, SND_NONE, chime=1, events=["CAMERA_AIM"], audible=1), (NONE, [CHIME]))
         # drowsy warning: the staccato for warning_beeps_s, and it wins over a distraction warning meanwhile
         self.assertEqual(step(typed, 3.0, SND_WARNING, events=["FATIGUE_DROWSY"]), (DROWSY, []))
         self.assertEqual(step(typed, 4.0, SND_WARNING, events=["VATS"]), (DROWSY, []))
@@ -440,8 +438,8 @@ class FwPure(unittest.TestCase):
 
     def test_passive_keeps_the_active_timing(self):
         """Pitch on top of the owner's rhythms: the on/off envelope of the tones IS the active buzzer's."""
-        for sound in (CHIME, WARNING, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE,
-                      DISTRACTION_ONCE, DROWSY_ONCE, NO_FACE_ONCE, UNSAFE_ONCE, READY, IDENTIFY, PAIRED, VIEW):
+        for sound in (CHIME, WARNING, SYSTEM, BOOT, TAG_ACK, TEST, DISTRACTION, DROWSY, DROWSY_CRITICAL, UNSAFE,
+                      DISTRACTION_ONCE, DROWSY_ONCE, CAMERA_AIM, UNSAFE_ONCE, READY, IDENTIFY, PAIRED, VIEW):
             with self.subTest(sound=sound):
                 loop = bool(self.lib.alerts_sound_is_continuous(sound))
                 ms = 20_000 if loop else self.lib.buzzer_pattern_ms(sound) + 500
@@ -465,14 +463,12 @@ class FwPure(unittest.TestCase):
         self.assertEqual(len(drowsy), 4)
         self.assertTrue(all(2500 <= f <= 2800 for f in drowsy), drowsy)
         self.assertTrue(drowsy[0] > drowsy[1] < drowsy[2] > drowsy[3], drowsy)
-        # no face: a soft falling two-note figure every 5 s at the bottom of the band, below the urgent sounds (2.6-3.9 kHz);
+        # camera aim: a soft falling two-note figure, once, at the bottom of the band, below the urgent sounds (2.6-3.9 kHz);
         # firmware 3.6's 1760 / 1480 Hz scaled into 2.0-4.0 kHz (the same interval)
-        nf = self.notes(NO_FACE)
-        self.assertEqual([n for n in nf if n[0]], [(2378, 2378, 200), (2000, 2000, 200)])
+        ca = self.notes(CAMERA_AIM)
+        self.assertEqual(ca, [(2378, 2378, 200), (0, 0, 200), (2000, 2000, 200)])
         self.assertAlmostEqual(2378 / 2000, 1760 / 1480, delta=0.002)
-        self.assertEqual(sum(ms for _, _, ms in nf), 5000)
-        self.assertEqual(self.lib.buzzer_tone_levels(NO_FACE), 1)          # one level: it never escalates
-        self.assertEqual(self.pips(NO_FACE_ONCE), self.pips(NO_FACE))
+        self.assertEqual(self.lib.buzzer_tone_levels(CAMERA_AIM), 1)       # one level: it never escalates
         # unsafe behaviour: three descending pips
         unsafe = self.pips(UNSAFE)
         self.assertEqual(len(unsafe), 3)
@@ -514,13 +510,13 @@ class FwPure(unittest.TestCase):
         crit = self.pips(DROWSY_CRITICAL)
         self.assertEqual(len(set(crit)), 2)
         self.assertGreaterEqual(max(crit) - min(crit), 400)
-        mean = {s: np.mean(self.centres(s)) for s in (NO_FACE, DISTRACTION, UNSAFE, DROWSY, DROWSY_CRITICAL)}
-        self.assertLess(mean[NO_FACE], mean[DISTRACTION])
+        mean = {s: np.mean(self.centres(s)) for s in (CAMERA_AIM, DISTRACTION, UNSAFE, DROWSY, DROWSY_CRITICAL)}
+        self.assertLess(mean[CAMERA_AIM], mean[DISTRACTION])
         self.assertLess(mean[DISTRACTION], mean[DROWSY])
         self.assertLess(mean[DISTRACTION], mean[UNSAFE])
         self.assertLess(mean[DROWSY], np.mean(self.centres(DROWSY_CRITICAL, 3)))
         # every kind of alert has its own pitch contour
-        kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, NO_FACE, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM, IDENTIFY,
+        kinds = (DISTRACTION, DROWSY, DROWSY_CRITICAL, CAMERA_AIM, UNSAFE, READY, BOOT, TAG_ACK, CHIME, WARNING, CRITICAL, SYSTEM, IDENTIFY,
                  PAIRED, VIEW, CONNECTED, PAIR_OPEN, POWER_ON, POWER_OFF, REFUSED, FORGET, PAIR_TICK, PAIR_EXIT, TEST_MODE,
                  TEST_CALIB)
         contours = [tuple(self.notes(s)) for s in kinds]
@@ -597,7 +593,7 @@ class FwPure(unittest.TestCase):
         def contains(part):
             return any(test[i:i + len(part)] == part for i in range(len(test) - len(part) + 1))
 
-        for sound in (BOOT, DISTRACTION, DROWSY, NO_FACE, UNSAFE, READY):
+        for sound in (BOOT, DISTRACTION, DROWSY, CAMERA_AIM, UNSAFE, READY):
             with self.subTest(sound=sound):
                 self.assertTrue(contains(self.notes(sound)[:-1] or self.notes(sound)))
         self.assertTrue(contains(self.notes(TAG_ACK)))
@@ -649,7 +645,7 @@ class FwPure(unittest.TestCase):
 
 class BluetoothSounds(unittest.TestCase):
     """The Bluetooth sounds (identify, paired) and the mapping of the buzzer's continuous sound to its alert sound code
-    (alert_sounds.c, docs/BLE_PROTOCOL.md section 3.1; the no-face code 6 is what the Bluetooth link gates), the same in the
+    (alert_sounds.c, docs/BLE_PROTOCOL.md section 3.1; code 6, the removed no-face alert, is reserved), the same in the
     tier and the typed modes, with the number of one-shots the buzzer plays."""
 
     @classmethod
@@ -698,14 +694,14 @@ class BluetoothSounds(unittest.TestCase):
         return self.lib.alert_sounds_phone_cont(ctypes.byref(st), ctypes.byref(o)), n
 
     def test_alert_sound_codes_are_the_same_in_both_modes(self):
-        SND_NONE, SND_WARNING, SND_CRITICAL, SND_NO_FACE = 0, 2, 3, 4
-        GLANCE_, DROWSY_, WAKE_, NO_FACE_ = 1, 2, 3, 6
+        SND_NONE, SND_WARNING, SND_CRITICAL, SND_RESERVED = 0, 2, 3, 4   # 4: the removed no-face sound
+        GLANCE_, DROWSY_, WAKE_ = 1, 2, 3
         script = [
             ((1.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, 0)),
             ((1.1, SND_WARNING, 0, []), (GLANCE_, 0)),
             ((1.2, SND_NONE, 0, []), (0, 0)),
-            ((1.5, SND_NO_FACE, 0, ["FACE_LOST"]), (NO_FACE_, 0)),     # the no-face alert: its own code
-            ((1.6, SND_NO_FACE, 0, []), (NO_FACE_, 0)),
+            ((1.5, SND_RESERVED, 0, []), (0, 0)),                      # reserved: no code (6 is never sent)
+            ((1.6, SND_NONE, 1, ["CAMERA_AIM"]), (0, 1)),             # camera aim: one one-shot, no continuous code
             ((1.8, SND_NONE, 0, []), (0, 0)),
             ((2.0, SND_WARNING, 0, ["LONG_GLANCE"]), (GLANCE_, 0)),
             ((2.5, SND_WARNING, 0, ["VATS"]), (GLANCE_, 0)),

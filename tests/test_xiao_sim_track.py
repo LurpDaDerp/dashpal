@@ -112,16 +112,10 @@ class Run:
         return [s for s in self.statuses() if s != 6][-1]
 
     def audible(self, after_line=0):
-        """True when the buzzer sounded an engine alert: a continuous request with the gate open, or an engine one-shot"""
-        cont, gate, heard = 0, 0, False
+        """True when the buzzer sounded an engine alert: a continuous request, or an engine one-shot"""
+        heard = False
         for ln in self.lines[after_line:]:
-            if ln.startswith("BZ "):
-                cont = int(ln.split()[1])
-            elif ln.startswith("BZGATE "):
-                gate = int(ln.split()[1])
-            elif ln.startswith("BZ1 ") and int(ln.split()[1]) != 0:
-                heard = True
-            if cont and not gate:
+            if ln.startswith(("BZ ", "BZ1 ")) and int(ln.split()[1]) != 0:
                 heard = True
         return heard
 
@@ -262,7 +256,7 @@ class BuzzerSwitch(Base):
                 first = next(i for i, ln in enumerate(r.lines) if ln.startswith("ENG f"))
                 self.assertTrue(r.audible(first))
                 self.assertEqual([n for n, _ in r.sim.rx_frames if n.startswith("ALERT")], [])
-                self.assertNotIn("BZGATE 1", r.lines[first:])                      # never held for the phone
+                self.assertFalse([ln for ln in r.lines if ln.startswith("BZGATE")])   # no gate: nothing held for the phone
                 played[flags] = [ln for ln in r.lines if ln.startswith(("PLAY cont", "BZ "))]
         self.assertEqual(len({tuple(v) for v in played.values()}), 1, played)         # the same sounds whatever the bits
 

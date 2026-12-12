@@ -4,10 +4,6 @@
  * tier 3 beeps faster than tier 2 and speeds up while it lasts (Euro NCAP asks sleep warnings to sound more urgent than
  * distraction warnings).
  *
- * The no-face alert (the engine's no_face sound: the face out of view while the phone reports the car
- * moving) is the same in both sound modes: two 200-ms beeps 200 ms apart every 5 s - it can last minutes,
- * so it is sparse (sound 12 % of the time) and calmer than the 1-s tier-2 warning.
- *
  * Typed sounds (device.alert_sounds = 1): one rhythm per kind of alert, so the driver
  * hears what the alert is about (alert_sounds.h maps the engine's events to them):
  *   looking away      double pip    100 on / 100 off / 100 on, 1.5 s between sets   a tap on the shoulder
@@ -16,7 +12,7 @@
  *     advisory                      4 x 90 on, 200 apart, once
  *   eyes closed /     staccato      4 x (70 on / 60 off), the pause shrinking 500 -> 300 -> 150 -> 60 ms every 2 s
  *     unresponsive
- *   no face           two beeps     200 on / 200 off / 200 on, 4.4 s between sets    the driver not visible (both modes)
+ *   camera aim        two beeps     200 on / 200 off / 200 on, once                  CAMERA_AIM: re-aim the camera
  *   unsafe behaviour  triple pip    3 x (100 on / 100 off), 1.5 s between sets       (phone use)
  *     advisory                      3 x 100 on, 250 apart, once
  *   detection ready   pip-pip-beeeep 80 / 80 / 80 / 80 / 400, once                  calibration done
@@ -60,7 +56,7 @@ static const uint16_t R_DROWSY_CRITICAL[4][8] = {
     {70, 60, 70, 60, 70, 60, 70, 150},
     {70, 60, 70, 60, 70, 60, 70, 60},
 };
-static const uint16_t R_NO_FACE[] = {200, 200, 200, 4400};
+static const uint16_t R_CAMERA_AIM[] = {200, 200, 200};           /* the camera needs re-aiming (CAMERA_AIM) */
 static const uint16_t R_UNSAFE[] = {100, 100, 100, 100, 100, 1500};
 static const uint16_t R_UNSAFE_ONCE[] = {100, 250, 100, 250, 100};
 static const uint16_t R_READY[] = {80, 80, 80, 80, 400};
@@ -85,7 +81,7 @@ static const uint16_t R_TEST_CALIB[] = {500};                                /* 
 static const uint16_t R_TEST_TYPES[] = {                          /* "beep" with typed sounds: each type in turn */
     100, 100, 100, 1500, 100, 100, 100, 1500,                     /* looking away, two sets */
     80, 100, 80, 100, 80, 100, 80, 680, 80, 100, 80, 100, 80, 100, 80, 1000,   /* drowsy, two sets */
-    200, 200, 200, 1000,                                          /* no face, one burst */
+    200, 200, 200, 1000,                                          /* camera aim */
     100, 100, 100, 100, 100, 1500, 100, 100, 100, 100, 100, 1000, /* unsafe behaviour, two sets */
     80, 80, 80, 80, 400,                                          /* detection ready */
 };
@@ -106,8 +102,7 @@ static const uint16_t *rhythm(const buzzer_player_t *p, uint32_t *n)
     case SOUND_DROWSY: *n = N(R_DROWSY); return R_DROWSY;
     case SOUND_DROWSY_ONCE: *n = N(R_DROWSY_ONCE); return R_DROWSY_ONCE;
     case SOUND_DROWSY_CRITICAL: *n = 8; return R_DROWSY_CRITICAL[p->level];
-    case SOUND_NO_FACE:
-    case SOUND_NO_FACE_ONCE: *n = N(R_NO_FACE); return R_NO_FACE;
+    case SOUND_CAMERA_AIM: *n = N(R_CAMERA_AIM); return R_CAMERA_AIM;
     case SOUND_UNSAFE: *n = N(R_UNSAFE); return R_UNSAFE;
     case SOUND_UNSAFE_ONCE: *n = N(R_UNSAFE_ONCE); return R_UNSAFE_ONCE;
     case SOUND_READY: *n = N(R_READY); return R_READY;
@@ -179,7 +174,7 @@ uint32_t buzzer_pattern_ms(sound_t s)
 bool alerts_sound_is_continuous(sound_t s)
 {
     return s == SOUND_WARNING || s == SOUND_CRITICAL || s == SOUND_DISTRACTION || s == SOUND_DROWSY || s == SOUND_DROWSY_CRITICAL ||
-           s == SOUND_NO_FACE || s == SOUND_UNSAFE;
+           s == SOUND_UNSAFE;
 }
 
 bool alerts_sound_is_critical(sound_t s) { return s == SOUND_CRITICAL || s == SOUND_DROWSY_CRITICAL; }

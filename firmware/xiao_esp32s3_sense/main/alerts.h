@@ -27,13 +27,11 @@ typedef enum {
     SOUND_DROWSY,            /* drowsy (tier 2): four pips 4 x (80 on / 100 off), 680 ms between sets */
     SOUND_DROWSY_CRITICAL,   /* eyes closed / unresponsive (tier 3): the staccato, the pause shrinking
                                 500 -> 300 -> 150 -> 60 ms every BUZZER_CRITICAL_STEP_MS */
-    SOUND_NO_FACE,           /* no face (the engine's no_face sound, both sound modes): two beeps 200 on / 200 off /
-                                200 on, 4.4 s between sets (every 5 s), continuous */
     SOUND_UNSAFE,            /* unsafe behaviour (phone use): triple pip 3 x (100 on / 100 off), 1.5 s between sets */
-    /* ... and each kind's figure once with wide gaps (tier-1 advisories of that type; no face: one set): */
+    /* ... and each kind's figure once with wide gaps (tier-1 advisories of that type): */
     SOUND_DISTRACTION_ONCE,
     SOUND_DROWSY_ONCE,
-    SOUND_NO_FACE_ONCE,
+    SOUND_CAMERA_AIM,        /* CAMERA_AIM (the camera needs re-aiming): a soft falling pair, 200 on / 200 off / 200 on, once */
     SOUND_UNSAFE_ONCE,
     SOUND_READY,             /* calibration done, detection ready: pip-pip-beeeep (80/80/80/80/400) */
     SOUND_TEST_TYPES,        /* "beep" with typed sounds: each type in turn (~9 s); plays even when muted */
@@ -123,12 +121,6 @@ sound_t alerts_continuous(void);
 void alerts_set_muted(bool muted);
 bool alerts_muted(void);
 
-/* The Bluetooth gate (ble_link.h BLE_DO_GATE): while set, the continuous sound (the no-face alert while no phone is
- * live) is held silent - its player keeps running in phase but the buzzer stays silent.  One-shots may play over a
- * gated sound, never over a critical sound.  Set it BEFORE alerts_set_continuous when a sound starts; when one ends,
- * alerts_set_continuous(SOUND_NONE) goes first, then the gate may open. */
-void alerts_set_cont_gate(bool gated);
-bool alerts_cont_gated(void);
 /* One pass of any sound over everything else (the continuous rhythm keeps running underneath, one-shots
  * wait), also when muted: SOUND_IDENTIFY, SOUND_PAIRED and the Bluetooth test sounds.  SOUND_IDENTIFY is
  * not played over a tier-3 sound.  A newer request replaces a playing one. */
@@ -157,7 +149,7 @@ void alerts_button_levels(int *boot, int *ext);
 void alerts_prepare_sleep(void);
 /* True while a system sound (alerts_play_system) is playing: the power-off waits for its sound. */
 bool alerts_system_sound_playing(void);
-/* True while anything is asked of the buzzer: a continuous sound (an alert, also one the gate holds silent), a one-shot
+/* True while anything is asked of the buzzer: a continuous sound (an alert), a one-shot
  * playing or waiting, or a system sound (the pairing tick is skipped then). */
 bool alerts_sound_busy(void);
 

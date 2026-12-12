@@ -1,7 +1,7 @@
 /* DashPal BLE link logic (docs/BLE_PROTOCOL.md sections 2, 3 and 5): the phone links and their
  * authentication deadlines, the pairing window and its source, the setup claim and the setup hold (commit, undo), the
- * advertised pairing state, the primary link, the live phone and the no-face alert's buzzer gate (every alert sound
- * plays on the buzzer; no alert goes to a phone), the event ring with hello / RESUME replay, the TX queues (status /
+ * advertised pairing state, the primary link and the live phone (every alert sound plays on the buzzer; no alert goes
+ * to a phone), the event ring with hello / RESUME replay, the TX queues (status /
  * echo before events, kept until NimBLE takes them), STATUS cadence, the engine context (speed, local time) and the
  * clock offset.
  *
@@ -50,10 +50,9 @@ extern "C" {
 #define BLE_PAIRED_CHIME_MS 10000u    /* COMMAND 5 plays the paired chime unless it played this recently */
 #define BLE_PING_BURST_MS 2000u       /* TIME_PINGs this close belong to one burst (the best offset wins) */
 
-/* Alert sound codes (the ALERT frame's sound field, docs/BLE_PROTOCOL.md section 3.1; COMMAND 6 test sounds 1-5).  6 no
- * face: the driver not visible while the phone reports the car moving; the buzzer sounds it only while a phone is live. */
-enum { BLE_SOUND_NONE = 0, BLE_SOUND_GLANCE = 1, BLE_SOUND_DROWSY = 2, BLE_SOUND_WAKE = 3, BLE_SOUND_PHONE = 4, BLE_SOUND_CHIME = 5,
-       BLE_SOUND_NO_FACE = 6 };
+/* Alert sound codes (the ALERT frame's sound field, docs/BLE_PROTOCOL.md section 3.1; COMMAND 6 test sounds 1-5).  6 is
+ * reserved (the no-face alert, which this firmware no longer has): never sent, never reused. */
+enum { BLE_SOUND_NONE = 0, BLE_SOUND_GLANCE = 1, BLE_SOUND_DROWSY = 2, BLE_SOUND_WAKE = 3, BLE_SOUND_PHONE = 4, BLE_SOUND_CHIME = 5 };
 
 /* the phones' drive state (ble_link_drive_state; track_gate.h TRACK_DRIVE_*, same values) */
 enum { BLE_DRIVE_NONE = 0, BLE_DRIVE_IDLE = 1, BLE_DRIVE_ACTIVE = 2 };
@@ -100,8 +99,7 @@ enum { BLE_DETAIL_NONE = 0, BLE_DETAIL_NO_RETURN = 1, BLE_DETAIL_EYES_CLOSED = 2
 
 /* What the core asks of the device (the callback's what). */
 typedef enum {
-    BLE_DO_GATE = 1,         /* arg 1: the buzzer's continuous sound is held silent (the no-face alert, no live phone), 0: audible */
-    BLE_DO_PAIRED_CHIME = 3, /* a phone paired (its setup hold starts), or COMMAND 5: the paired chime + LED */
+    BLE_DO_PAIRED_CHIME = 3, /* (1 and 2 are not used) */ /* a phone paired (its setup hold starts), or COMMAND 5: the paired chime + LED */
     BLE_DO_IDENTIFY,         /* COMMAND 1 from an authenticated phone: the identify melody + LED, ~3 s */
     BLE_DO_TEST_SOUND,       /* COMMAND 6: arg = ALERT sound code 1-5, on the buzzer */
     BLE_DO_RECALIBRATE,      /* COMMAND 2 */
@@ -144,7 +142,6 @@ typedef struct {
     uint32_t tx_frames, tx_retries, tx_dropped, events, event_skips;
     uint32_t terminated;
     int primary;               /* link index, -1 none */
-    int gate;                  /* 1: the continuous sound is held silent (the no-face alert with no live phone) */
     int window_open;
     uint32_t window_left_ms;
     uint32_t next_seq, oldest_seq;
@@ -181,10 +178,8 @@ void ble_link_set_hold_hooks(ble_link_t *L, const ble_link_hold_hooks_t *hooks);
 /* --- the device (backend task) --- */
 /* The engine's continuous sound for this frame, BEFORE the buzzer is told (alerts_set_continuous): its alert sound code
  * (BLE_SOUND_*, 0 none).  Every alert sound plays on the buzzer and nothing goes to a phone (docs/BLE_PROTOCOL.md section
- * 5, "Alert sounds"); the link keeps the sound for STATUS (bit 5, the faster cadence, COMMAND 6 refused) and holds
- * BLE_SOUND_NO_FACE silent while no phone is live (the primary link, its last STATE within its TTL).  Returns the gate
- * (1 = the continuous sound must stay silent on the buzzer). */
-int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound);
+ * 5, "Alert sounds"); the link keeps the sound for STATUS (bit 5, the faster cadence, COMMAND 6 refused). */
+void ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound);
 /* An engine event (seq assigned here); returns its seq. */
 uint32_t ble_link_on_event(ble_link_t *L, uint32_t now, const ble_event_rec_t *e);
 /* The device state for STATUS: state (BLE_STATE_*), dev_flags (BLE_SF_CALIBRATED | BLE_SF_LIVE | BLE_SF_REAIM; other
@@ -260,8 +255,8 @@ void ble_link_terminate(ble_link_t *L, uint32_t now, uint16_t conn, int reason);
 /* A frame written to RX, already opened from its seal (ble_auth_open): decoded, dispatched; dropped and counted unless
  * conn is authorized (and not ending). */
 void ble_link_on_rx(ble_link_t *L, uint32_t now, uint16_t conn, const uint8_t *buf, size_t len);
-/* Timers (call at least every 50 ms): window expiry, authorization timeouts, RESUME waits, the primary link, the live
- * phone (the no-face gate), STATUS cadence. */
+/* Timers (call at least every 50 ms): window expiry, authorization timeouts, RESUME waits, the primary link, STATUS
+ * cadence. */
 void ble_link_tick(ble_link_t *L, uint32_t now);
 
 /* Pairing window: opened for ms (never shortened, except the no-phone window, which gives way to a deliberate window for
@@ -325,12 +320,10 @@ int ble_link_tx_next(ble_link_t *L, uint32_t now, unsigned skip, ble_tx_t *tx);
 void ble_link_tx_done(ble_link_t *L, uint32_t now, const ble_tx_t *tx, int ok);
 
 /* --- queries --- */
-int ble_link_gate(const ble_link_t *L);
 /* speed (km/h) and local time (minutes of the day, advanced by uptime); NaN when unknown.  The speed is the primary's
  * fresh valid one; with none, 0 (a known stop) while a setup hold lasts. */
 void ble_link_context(const ble_link_t *L, uint32_t now, double *speed_kmh, double *local_min);
-/* 1 while a phone is live (the primary link, its last STATE within its TTL), else 0: the engine's phone_live input,
- * the same test that lets the no-face sound (6) play on the buzzer */
+/* 1 while a phone is live (the primary link, its last STATE within its TTL), else 0: the engine's phone_live input */
 int ble_link_phone_live(const ble_link_t *L, uint32_t now);
 /* 1 while an authenticated phone's fresh STATE (BLE_VIEW_STATE_FRESH_MS) reports a valid speed of BLE_MOVING_CMS (5 km/h)
  * or more: the car is moving, and the button may not turn the dashcam off.  The aiming picture has no speed gate. */

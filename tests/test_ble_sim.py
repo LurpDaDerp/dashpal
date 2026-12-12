@@ -508,7 +508,7 @@ class Sessions(Base):
 
 class Routing(Base):
     """every alert on the buzzer, through the sealed link: no ALERT, ALERT_STOP or ALERT_FALLBACK to the phone whatever its
-    STATE says (can_play, buzzer_too), an ALERT_ACK ignored, the no-face alert only while the phone is live"""
+    STATE says (can_play, buzzer_too), an ALERT_ACK ignored, and whether or not a phone is live (no gate)"""
 
     def linked(self, *args, state: bytes | None = STATE):
         a = phone(30)
@@ -553,21 +553,22 @@ class Routing(Base):
                 self.assertEqual([x for x in out if x.startswith(("PLAY", "STOP"))], ["PLAY cont 1 0"])
                 self.no_alert_frames(s, out)
 
-    def test_no_face_alert(self):
+    def test_the_buzzer_whether_or_not_a_phone_is_live(self):
         s, a = self.linked()
-        out = s.send("SND 6 2 0")
-        self.assertIn("PLAY cont 6 0", out)                             # a live phone: the buzzer sounds it
+        out = s.send("SND 1 2 0")
+        self.assertIn("PLAY cont 1 0", out)                             # a live phone: the buzzer sounds it
         cannot = frame("STATE", flags=0x04, ttl_ds=30, speed_cms=0, local_min=0xFFFF, boot_id=BOOT, ack_seq=0)
         new = s.send("T 500") + s.rx(1, cannot)
-        self.assertFalse([x for x in new if x.startswith(("PLAY", "STOP"))])   # cannot play: still live, still the buzzer
-        stale = s.send("T 3500", "T 3510")
-        self.assertIn("STOP", stale)                                    # its STATE past its TTL: no live phone, silent
-        self.assertIn("PLAY cont 6 0", s.rx(1, STATE))                  # live again: the buzzer
-        gone = s.send("D 1")
-        self.assertIn("STOP", gone)                                     # a disconnect: silent at once
-        self.no_alert_frames(s, out + new + stale)
+        stale = s.send("T 3500", "T 3510")                              # its STATE past its TTL: no live phone
+        back = s.rx(1, STATE)
+        gone = s.send("D 1", "T 10000")                                 # a disconnect
+        self.assertFalse([x for x in new + stale + back + gone if x.startswith(("PLAY", "STOP"))])   # the buzzer plays on
+        self.no_alert_frames(s, out + new + stale + back)
+        self.assertIn("STOP", s.send("SNDOFF"))
         alone = self.sim(phones=[phone(32)])
-        self.assertFalse([x for x in alone.send("T 0", "SND 6 2 0", "T 10000") if x.startswith(("PLAY", "TX"))])
+        out = alone.send("T 0", "SND 1 2 0", "T 10000")
+        self.assertIn("PLAY cont 1 0", out)                             # no phone at all: the buzzer sounds it
+        self.assertFalse([x for x in out if x.startswith(("STOP", "TX"))])
 
     def test_critical_and_one_shot(self):
         for state in (None, STATE):

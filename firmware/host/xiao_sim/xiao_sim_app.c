@@ -268,16 +268,15 @@ int __wrap_app_engine_tag_last_alert(double t_s)
 /* ------------------------------------------------------------------ alerts.h: the buzzer, the LED, the button
  * (alerts_sound_is_continuous / _critical are buzzer_pattern.c's, linked as they are)
  *
- * BZ <sound> / BZ1 <sound> / BZGATE <0|1>: the requests as they reach the buzzer (unchanged lines), and the sound log as
+ * BZ <sound> / BZ1 <sound>: the requests as they reach the buzzer (unchanged lines), and the sound log as
  * the board prints it (sound_log.h), prefixed "SND ": START / STOP / OUTCOME / DROP with the sound's name, its tones,
- * what asked for it and its outcome (played, muted, gated, dev-silent).  The host has no 100 Hz player: a
+ * what asked for it and its outcome (played, muted, dev-silent).  The host has no 100 Hz player: a
  * one-shot's STOP follows its START at once with after_ms = one pass (buzzer_tone_ms), a continuous sound stops when
  * the next request replaces it, and the one-shot queue / cut rules of alerts.c are not modelled (a one-shot asked for
  * during a critical sound is logged as dropped, as there). */
 static sound_t s_cont = SOUND_NONE;
 static led_mode_t s_led = LED_MODE_COUNT;
 static int s_muted_buz;
-static int s_gate_buz;
 static uint8_t s_cont_out, s_cont_trig;
 static int64_t s_cont_t0;
 static button_event_t s_btn[16];
@@ -290,17 +289,17 @@ static void snd_line(uint8_t ev, uint8_t pl, int s, uint8_t trig, uint8_t out, u
     sound_log_format(b, sizeof b, &r);
     printf("SND %s\n", b);
 }
-static uint8_t snd_out(int exempt, int gated) { return (uint8_t)sound_log_outcome(DASHPAL_DEV_SILENT, 1, s_muted_buz, exempt, gated); }
+static uint8_t snd_out(int exempt) { return (uint8_t)sound_log_outcome(DASHPAL_DEV_SILENT, 1, s_muted_buz, exempt); }
 static uint8_t snd_engine_trig(sound_t s) { return (s == SOUND_READY || s == SOUND_SYSTEM) ? SND_TRIG_CALIB : SND_TRIG_ENGINE; }
-static void snd_cont_check(void)   /* a mute or gate change mid-sound */
+static void snd_cont_check(void)   /* a mute change mid-sound */
 {
     if (s_cont == SOUND_NONE) return;
-    const uint8_t o = snd_out(0, s_gate_buz);
+    const uint8_t o = snd_out(0);
     if (o != s_cont_out) { s_cont_out = o; snd_line(SND_EV_OUTCOME, SND_PL_CONT, s_cont, s_cont_trig, o, 0, 0); }
 }
 static void snd_pass(uint8_t pl, sound_t s, uint8_t trig, int exempt)
 {
-    const uint8_t o = snd_out(exempt, 0);
+    const uint8_t o = snd_out(exempt);
     snd_line(SND_EV_START, pl, s, trig, o, 0, 0);
     snd_line(SND_EV_STOP, pl, s, trig, o, SND_WHY_DONE, buzzer_tone_ms(s));
 }
@@ -314,7 +313,7 @@ bool alerts_typed(void) { return true; }
 void alerts_set_continuous(sound_t s)
 {
     if (s == s_cont) return;
-    printf("BZ %d\n", (int)s);   /* the buzzer's continuous request (before the Bluetooth gate) */
+    printf("BZ %d\n", (int)s);   /* the buzzer's continuous request */
     const int64_t now = xsim_now_us();
     if (s_cont != SOUND_NONE)
         snd_line(SND_EV_STOP, SND_PL_CONT, s_cont, s_cont_trig, s_cont_out, s == SOUND_NONE ? SND_WHY_STOPPED : SND_WHY_REPLACED,
@@ -322,7 +321,7 @@ void alerts_set_continuous(sound_t s)
     s_cont = s;
     if (s != SOUND_NONE) {
         s_cont_trig = SND_TRIG_ENGINE;
-        s_cont_out = snd_out(0, s_gate_buz);
+        s_cont_out = snd_out(0);
         s_cont_t0 = now;
         snd_line(SND_EV_START, SND_PL_CONT, s, s_cont_trig, s_cont_out, 0, 0);
     }
@@ -351,8 +350,6 @@ static int s_volume = BUZZER_VOLUME_DEFAULT;
 void alerts_set_volume(int v) { s_volume = v < 0 ? 0 : v > 100 ? 100 : v; }
 int alerts_volume(void) { return s_volume; }
 bool alerts_muted(void) { return s_muted_buz; }
-void alerts_set_cont_gate(bool gated) { printf("BZGATE %d\n", gated ? 1 : 0); s_gate_buz = gated; snd_cont_check(); }
-bool alerts_cont_gated(void) { return false; }
 void alerts_play_system_t(sound_t s, sound_trig_t trig)
 {
     printf("BZ1 %d\n", (int)s);

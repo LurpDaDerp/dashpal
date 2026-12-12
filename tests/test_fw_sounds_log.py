@@ -25,7 +25,7 @@ BUILD = ROOT / "firmware/host/build"
 SRC = ["sound_log.c", "buzzer_tones.c", "buzzer_pattern.c"]
 
 NAMES = ["NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "TEST", "DISTRACTION", "DROWSY", "DROWSY_CRITICAL",
-         "NO_FACE", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE", "READY", "TEST_TYPES", "IDENTIFY",
+         "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "CAMERA_AIM", "UNSAFE_ONCE", "READY", "TEST_TYPES", "IDENTIFY",
          "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET", "PAIR_TICK", "PAIR_EXIT",
          "TEST_MODE", "TEST_CALIB"]
 LINE_MAX = 640
@@ -33,8 +33,8 @@ LINE_MAX = 640
 # SHA-256 of every sound's tone list at every level (passive and active), of the first HASHED_SOUNDS sounds (the button's
 # and the connection's sounds after them are checked in tests/test_fw_pure.py): a change here means a tone, a rhythm or a
 # level changed (docs/SOUNDS.md lists them)
-HASHED_SOUNDS = 22
-TONES_SHA256 = "3da3d862b719dda3df0c31a3da09083690be37634808b8d39e302ffa05caa389"
+HASHED_SOUNDS = 21
+TONES_SHA256 = "9edc74ce974ddc444beee6e3ed8c86c004f661fcb92c37bb2351b28329c1f508"
 
 
 class Rec(ctypes.Structure):
@@ -65,7 +65,7 @@ def build_lib() -> ctypes.CDLL:
     L.sound_log_tones.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t]
     L.sound_log_format.restype = ctypes.c_size_t
     L.sound_log_format.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(Rec)]
-    L.sound_log_outcome.argtypes = [ctypes.c_int] * 5
+    L.sound_log_outcome.argtypes = [ctypes.c_int] * 4
     L.buzzer_tone_notes.restype = ctypes.c_uint32
     L.buzzer_tone_notes.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.POINTER(Note), ctypes.c_uint32]
     L.buzzer_tone_levels.restype = ctypes.c_uint32
@@ -96,17 +96,17 @@ class SoundLogPure(unittest.TestCase):
         self.assertEqual(order[:-1], NAMES)   # the last is SOUND_COUNT
         self.assertEqual([self.L.sound_log_sound_name(i).decode() for i in range(len(NAMES))], NAMES)
         self.assertEqual(self.L.sound_log_sound_name(len(NAMES)), b"?")
-        self.assertEqual([self.L.sound_log_outcome_name(i).decode() for i in range(5)],
-                         ["played", "muted", "gated", "dev-silent", "no-buzzer"])
+        self.assertEqual([self.L.sound_log_outcome_name(i).decode() for i in range(4)],
+                         ["played", "muted", "dev-silent", "no-buzzer"])
+        self.assertEqual(self.L.sound_log_outcome_name(4), b"?")
 
     def test_outcome_rules(self):
-        o = self.L.sound_log_outcome   # (dev_silent, have_buzzer, muted, exempt, gated)
-        self.assertEqual(o(1, 1, 1, 0, 1), 3)
-        self.assertEqual(o(0, 0, 0, 0, 0), 4)
-        self.assertEqual(o(0, 1, 1, 0, 0), 1)
-        self.assertEqual(o(0, 1, 1, 1, 0), 0)   # a test / system sound plays when muted
-        self.assertEqual(o(0, 1, 0, 0, 1), 2)
-        self.assertEqual(o(0, 1, 0, 0, 0), 0)
+        o = self.L.sound_log_outcome   # (dev_silent, have_buzzer, muted, exempt)
+        self.assertEqual(o(1, 1, 1, 0), 2)
+        self.assertEqual(o(0, 0, 0, 0), 3)
+        self.assertEqual(o(0, 1, 1, 0), 1)
+        self.assertEqual(o(0, 1, 1, 1), 0)   # a test / system sound plays when muted
+        self.assertEqual(o(0, 1, 0, 0), 0)
 
     def expected_passive(self, s: int, level: int) -> list[str]:
         notes = (Note * 256)()
@@ -122,7 +122,8 @@ class SoundLogPure(unittest.TestCase):
         self.assertEqual(self.tones(10, 3), "2800-3900Hz:70ms,rest:60ms,2800-3900Hz:70ms,rest:60ms,2800-3900Hz:70ms,rest:60ms,"
                                             "2800-3900Hz:70ms,rest:60ms")
         self.assertEqual(self.tones(8, passive=0), "on:100ms,off:100ms,on:100ms,off:1500ms")
-        self.assertEqual(self.tones(13, passive=0), "on:100ms,off:250ms,on:100ms")             # a one-shot ends at its last beep
+        self.assertEqual(self.tones(12, passive=0), "on:100ms,off:250ms,on:100ms")             # a one-shot ends at its last beep
+        self.assertEqual(self.tones(14), "2378Hz:200ms,rest:200ms,2000Hz:200ms")                # CAMERA_AIM, once
         for s in range(1, len(NAMES)):
             for level in range(max(1, self.L.buzzer_tone_levels(s))):
                 exp = self.expected_passive(s, level)
@@ -131,15 +132,15 @@ class SoundLogPure(unittest.TestCase):
                     self.assertEqual(got, ",".join(exp))
 
     def test_long_lists_are_cut_with_a_count(self):
-        full = self.expected_passive(18, 0)   # TEST_TYPES
+        full = self.expected_passive(17, 0)   # TEST_TYPES
         self.assertGreater(len(full), 60)
-        got = self.tones(18)
+        got = self.tones(17)
         m = re.fullmatch(r"(.*)\.\.\.\+(\d+)notes", got)
         self.assertIsNotNone(m)
         shown = m.group(1).split(",")
         self.assertEqual(shown, full[:len(shown)])
         self.assertEqual(len(shown) + int(m.group(2)), len(full))
-        line = self.fmt(ev=0, player=1, sound=18, trig=6, outcome=0, level=0, why=0, tones=1, dur_ms=0)
+        line = self.fmt(ev=0, player=1, sound=17, trig=6, outcome=0, level=0, why=0, tones=1, dur_ms=0)
         self.assertLess(len(line), LINE_MAX - 1)
 
     def test_tones_are_unchanged(self):
@@ -151,16 +152,16 @@ class SoundLogPure(unittest.TestCase):
         self.assertEqual(h.hexdigest(), TONES_SHA256)
 
     def test_line_format(self):
-        self.assertEqual(self.fmt(ev=0, player=0, sound=8, trig=1, outcome=2, level=0, why=0, tones=1, dur_ms=0),
-                         "START DISTRACTION player=cont trig=engine outcome=gated level=0 "
+        self.assertEqual(self.fmt(ev=0, player=0, sound=8, trig=1, outcome=0, level=0, why=0, tones=1, dur_ms=0),
+                         "START DISTRACTION player=cont trig=engine outcome=played level=0 "
                          "tones=2100Hz:100ms,rest:100ms,2432Hz:100ms,rest:1500ms")
-        self.assertEqual(self.fmt(ev=1, player=1, sound=5, trig=3, outcome=3, level=0, why=1, tones=1, dur_ms=60),
+        self.assertEqual(self.fmt(ev=1, player=1, sound=5, trig=3, outcome=2, level=0, why=1, tones=1, dur_ms=60),
                          "STOP BOOT player=once trig=boot outcome=dev-silent after_ms=60 why=done")
         self.assertEqual(self.fmt(ev=3, player=0, sound=3, trig=1, outcome=1, level=0, why=0, tones=1, dur_ms=0),
                          "OUTCOME CRITICAL player=cont trig=engine outcome=muted")
         self.assertEqual(self.fmt(ev=4, player=1, sound=1, trig=1, outcome=0, level=0, why=6, tones=1, dur_ms=0),
                          "DROP CHIME player=once trig=engine why=critical-playing")
-        self.assertEqual(self.fmt(ev=1, player=1, sound=13, trig=1, outcome=0, level=0, why=2, tones=1, dur_ms=0),
+        self.assertEqual(self.fmt(ev=1, player=1, sound=12, trig=1, outcome=0, level=0, why=2, tones=1, dur_ms=0),
                          "STOP DISTRACTION_ONCE player=once trig=engine outcome=played after_ms=0 why=cut")
         self.assertEqual([self.L.sound_log_trig_name(i).decode() for i in range(4)], ["unknown", "engine", "calib", "boot"])
 
@@ -218,7 +219,8 @@ class SoundLogSources(unittest.TestCase):
     def test_mute_semantics_unchanged(self):
         src = re.sub(r"/\*.*?\*/", "", (MAIN / "alerts.c").read_text(), flags=re.S)
         task = function_body(src, "static void alerts_task(")
-        self.assertIn("if (s_muted || gated) beep = 0;", task)
+        self.assertIn("if (s_muted) beep = 0;", task)
+        self.assertNotRegex(task, r"\bgated?\b")                         # no Bluetooth gate holds a sound silent
         self.assertIn("if (!test && s_muted) ob = 0;", task)
         self.assertRegex(task, r"if \(sys\.sound != SOUND_NONE\) \{\s*beep = sound_tick\(&sys, drive\);")
 

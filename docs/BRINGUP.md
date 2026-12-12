@@ -185,7 +185,7 @@ Measure with the USB-C meter at the vision board's input and the clamp or inline
 
 ### 6.8 Bluetooth pairing and the RoadWise app
 
-- Follow `docs/HARDWARE_VALIDATION.md` sections 1 to 5 (pairing and the 10 s target, the setup hold and security, the aiming picture, re-aim and the camera's flag, the recovery gesture, reconnect, alert confirm latency, the no-face alert with the phone's speed, tone distinctiveness, Bluetooth internal RAM). Its pass criteria apply unchanged.
+- Follow `docs/HARDWARE_VALIDATION.md` sections 1 to 5 (pairing and the 10 s target, the setup hold and security, the aiming picture, re-aim and the camera's flag, the recovery gesture, reconnect, alert confirm latency, the aim watch at speed, tone distinctiveness, Bluetooth internal RAM). Its pass criteria apply unchanged.
 - 4.0 checks on top: INFO and the Device Information Service report firmware 4.0 (`dms-core 4.0.0`); STATUS shows `paused` while the aiming picture runs and the dashcam recalibrates when it stops; every aiming start sets the orientation back to automatic (`we2 health` orient auto, then locked again within about 5 s of seeing the face); STATUS `temp_c` and `fps_x10` follow the vision board's HEALTH; the RoadWise e2e flows (setup, recalibrate, "Adjust DashPal's camera") work as in the app's spec.
 
 ### 6.9 Mount orientations
@@ -247,7 +247,7 @@ Pass: each expected event appears or stays away as written; record the times. A 
 
 - An alert driver drives for 1 hour on mixed roads (city and highway), by day; then once by night with the IR LEDs. The phone records the drive. The driver behaves normally (mirrors, instruments, normal glances) and the co-driver notes every real long look away.
 - Afterwards pull the trip (`python tools\dms_device.py pull`) and list the events from `events.jsonl`.
-- Pass against the design budget (ARCHITECTURE section 7): distraction warnings without a real off-road glance behind them under 1 per hour; drowsiness advisories (`FATIGUE_DROWSY`) on the alert driver under 1 per hour; `MICROSLEEP` / `SLEEP` on the alert driver under 0.1 per hour (none in the hour). Count `CAMERA_AIM`, `MONITORING_LIMITED`, `FACE_LOST` and `CAMERA_BUMP` too. Every alert that the co-driver did not see a reason for is a false alarm in this count.
+- Pass against the design budget (ARCHITECTURE section 7): distraction warnings without a real off-road glance behind them under 1 per hour; drowsiness advisories (`FATIGUE_DROWSY`) on the alert driver under 1 per hour; `MICROSLEEP` / `SLEEP` on the alert driver under 0.1 per hour (none in the hour). Count `CAMERA_AIM`, `MONITORING_LIMITED` and `CAMERA_BUMP` too. Every alert that the co-driver did not see a reason for is a false alarm in this count.
 
 ### 6.15 Gaze noise at the device frame rate
 

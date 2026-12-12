@@ -10,7 +10,7 @@
 
 static const char *const SOUND_NAMES[SOUND_COUNT] = {
     "NONE", "CHIME", "WARNING", "CRITICAL", "SYSTEM", "BOOT", "TAG_ACK", "TEST", "DISTRACTION", "DROWSY",
-    "DROWSY_CRITICAL", "NO_FACE", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE", "READY",
+    "DROWSY_CRITICAL", "UNSAFE", "DISTRACTION_ONCE", "DROWSY_ONCE", "CAMERA_AIM", "UNSAFE_ONCE", "READY",
     "TEST_TYPES", "IDENTIFY", "PAIRED", "VIEW", "CONNECTED", "PAIR_OPEN", "POWER_ON", "POWER_OFF", "REFUSED", "FORGET",
     "PAIR_TICK", "PAIR_EXIT", "TEST_MODE", "TEST_CALIB",
 };
@@ -19,7 +19,7 @@ static const char *const TRIG_NAMES[SND_TRIG_COUNT] = {
     "console-ble-unpair", "ble-identify", "ble-paired", "ble-view", "ble-test", "ble-connected", "power", "pairing",
     "console-sound",
 };
-static const char *const OUT_NAMES[SND_OUT_COUNT] = {"played", "muted", "gated", "dev-silent", "no-buzzer"};
+static const char *const OUT_NAMES[SND_OUT_COUNT] = {"played", "muted", "dev-silent", "no-buzzer"};
 static const char *const PL_NAMES[SND_PL_COUNT] = {"cont", "once", "sys"};
 static const char *const WHY_NAMES[SND_WHY_COUNT] = {
     "-", "done", "cut", "replaced", "stopped", "sleep", "critical-playing", "queue-full", "stale",
@@ -35,12 +35,11 @@ const char *sound_log_outcome_name(int o) { return NAME_OF(OUT_NAMES, SND_OUT_CO
 const char *sound_log_player_name(int p) { return NAME_OF(PL_NAMES, SND_PL_COUNT, p); }
 const char *sound_log_why_name(int w) { return NAME_OF(WHY_NAMES, SND_WHY_COUNT, w); }
 
-sound_outcome_t sound_log_outcome(int dev_silent, int have_buzzer, int muted, int exempt, int gated)
+sound_outcome_t sound_log_outcome(int dev_silent, int have_buzzer, int muted, int exempt)
 {
     if (dev_silent) return SND_OUT_DEV_SILENT;
     if (!have_buzzer) return SND_OUT_NO_BUZZER;
     if (muted && !exempt) return SND_OUT_MUTED;
-    if (gated) return SND_OUT_GATED;
     return SND_OUT_PLAYED;
 }
 

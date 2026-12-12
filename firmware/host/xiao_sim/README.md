@@ -25,7 +25,7 @@ What it replaces: NimBLE (by `firmware/host/ble_sim.c` and its line protocol, `d
 | `TRIPLOG` | `events.jsonl` as `JL` lines and `summary.json` as `JS` lines, then `TRIPLOG end`. |
 | `SIMQ` | The clock (`SIM <us>`). |
 
-Output added to `ble_sim`'s: `ENG ...` with `--trace` (one line per engine call: kind `f` frame, `k` tick, `r` recalibrate, `g` tag; frame id; engine time; clock; the context speed, phone live, paused, hello; then STATUS state, camera_ok, sound, chime, critical level, eyes_closed, aim state, calibrated and the events), `BZ <sound_t>` (the buzzer's continuous request before the Bluetooth gate; `ble_sim`'s `PLAY cont <code> 0` lines say what is audible after it, the level always 0: the link is told the alert sound code alone), `BZ1 <sound_t>` (a one-shot), `BZGATE`, `LED <mode>`, `W2X ctl <op> seq <n>` (a CONTROL to the vision board), `W2RESET`, `NVS <key> <value>`, and the JSON lines `main.cpp` prints for console commands. Logs go to stderr.
+Output added to `ble_sim`'s: `ENG ...` with `--trace` (one line per engine call: kind `f` frame, `k` tick, `r` recalibrate, `g` tag; frame id; engine time; clock; the context speed, phone live, paused, hello; then STATUS state, camera_ok, sound, chime, critical level, eyes_closed, aim state, calibrated and the events), `BZ <sound_t>` (the buzzer's continuous request; `ble_sim`'s `PLAY cont <code> 0` lines say what is audible, the request unless muted, the level always 0: the link is told the alert sound code alone), `BZ1 <sound_t>` (a one-shot), `LED <mode>`, `W2X ctl <op> seq <n>` (a CONTROL to the vision board), `W2RESET`, `NVS <key> <value>`, and the JSON lines `main.cpp` prints for console commands. Logs go to stderr.
 
 ## Tests
 

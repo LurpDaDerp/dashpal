@@ -4,8 +4,7 @@
  *   1 "typed" (development): one rhythm per kind of alert (buzzer_pattern.c) -
  *     looking away / distraction, drowsy (escalating staccato while eyes are closed or the driver
  *     does not respond), unsafe behaviour (phone use: PHONE_PATTERN, PHONE_HANDHELD), detection ready.
- * The engine's no_face sound (the face out of view while the phone reports the car moving) plays
- * SOUND_NO_FACE in both modes.
+ * CAMERA_AIM and MONITORING_LIMITED play SOUND_CAMERA_AIM once (typed; the chime with tiers).
  * Pure C (no ESP-IDF): tests/test_fw_pure.py runs it on the host. */
 #ifndef ALERT_SOUNDS_H
 #define ALERT_SOUNDS_H
@@ -21,7 +20,7 @@ typedef enum {
     ALERT_CAT_NONE = 0,      /* no sound of its own (log-only events) */
     ALERT_CAT_DISTRACTION,   /* eyes off the road: glances, VATS, look-back, scanning, repeated distraction */
     ALERT_CAT_DROWSY,        /* eye closure, fatigue, yawns, head nods */
-    ALERT_CAT_NO_FACE,       /* the face is not tracked: monitoring blocked */
+    ALERT_CAT_CAMERA,        /* the camera cannot see the driver well: CAMERA_AIM, MONITORING_LIMITED */
     ALERT_CAT_UNSAFE,        /* unsafe behaviour: phone use */
     ALERT_CAT_SYSTEM,        /* calibration / device state */
     ALERT_CAT_COUNT
@@ -59,13 +58,12 @@ int alert_sounds_chimes(const dms_event_t *e);
 int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warning_beeps_s, sound_t *continuous,
                         sound_t once[ALERT_SOUNDS_MAX_ONCE]);
 
-/* The alert sound code of the same choice (ble_link.h BLE_SOUND_*, docs/BLE_PROTOCOL.md section 3.1: the Bluetooth link
- * holds 6, the no-face alert, silent while no phone is live; COMMAND 6 test sounds use 1-5); the same in the tier and the
- * typed sound modes. */
+/* The alert sound code of the same choice (ble_link.h BLE_SOUND_*, docs/BLE_PROTOCOL.md section 3.1; 6 is reserved,
+ * never sent; COMMAND 6 test sounds use 1-5); the same in the tier and the typed sound modes. */
 enum { ALERT_PHONE_NONE = 0, ALERT_PHONE_GLANCE = 1, ALERT_PHONE_DROWSY = 2, ALERT_PHONE_WAKE = 3, ALERT_PHONE_PHONE = 4,
-       ALERT_PHONE_CHIME = 5, ALERT_PHONE_NO_FACE = 6 };
+       ALERT_PHONE_CHIME = 5 };
 /* The continuous sound alert_sounds_select just chose for out (call right after it): 3 wake for a
- * critical alert, 6 no face for the engine's no_face sound, 2 drowsy during the fatigue warning, 4 phone
+ * critical alert, 2 drowsy during the fatigue warning, 4 phone
  * for an unsafe-behaviour warning, 1 glance for the other warnings (looking away, VATS), 0 none. */
 int alert_sounds_phone_cont(const alert_sounds_t *a, const dms_output_t *out);
 /* The buzzer sound a Bluetooth test of phone sound code (1-5) plays: one pass of the alert's own sound

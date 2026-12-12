@@ -202,37 +202,38 @@ class SourceChecks(unittest.TestCase):
 
     def test_the_buzzer_is_the_fallback(self):
         """Every engine alert sound and chime plays on the buzzer: with device.ble 0 or a failed Bluetooth start,
-        ble_gatt_on_sound returns -1 and the buzzer plays as always (except the no-face alert, which needs a live phone);
-        the one-shots go to the buzzer unconditionally, never through the link; a sound is never lost for want of a phone."""
-        on_sound = function_body(self.ble_gatt, "int ble_gatt_on_sound(")
-        self.assertTrue(on_sound.strip().startswith("if (!s_L) return -1;"))
+        ble_gatt_on_sound does nothing and the buzzer plays as always; the link never holds a sound back (no gate: the
+        no-face alert, which needed a live phone, is gone); the one-shots go to the buzzer unconditionally, never through
+        the link; a sound is never lost for want of a phone."""
+        on_sound = function_body(self.ble_gatt, "void ble_gatt_on_sound(")
+        self.assertTrue(on_sound.strip().startswith("if (!s_L) return;"))
         body = function_body(self.main, "static void app_sound_set(")
-        fallback = re.search(r"if \(gate < 0\) \{(.*?)\}", body, flags=re.S)
-        self.assertIsNotNone(fallback)
-        self.assertIn("alerts_set_cont_gate(false);", fallback.group(1))
+        self.assertNotRegex(body, r"gate|NO_FACE")
+        self.assertEqual(guards(body, body.index("ble_gatt_on_sound(")), [])
         self.assertIn("for (int i = 0; i < n_once; ++i) alerts_play_engine_once(once[i]);", body)
         self.assertEqual(guards(body, body.index("alerts_play_engine_once(once[i]);")), ["int i = 0; i < n_once; ++i"])
-        self.assertNotIn("ALERT", function_body(self.ble_link, "int ble_link_on_sound("))
+        link_on_sound = function_body(self.ble_link, "void ble_link_on_sound(")
+        self.assertNotIn("ALERT", link_on_sound)
         last = body.strip().splitlines()[-1].strip()
         self.assertEqual(last, "alerts_set_continuous(cont);")
         self.assertEqual(guards(body, body.rindex("alerts_set_continuous(cont);")), [])
-        self.assertIn("case BLE_DO_GATE: alerts_set_cont_gate(arg != 0); break;", self.ble_gatt)
-        self.assertRegex(function_body(self.ble_link, "int ble_link_on_sound("), r"update_gate\(L, now\);\s*status_check\(L, now\);\s*return L->gate;")
+        self.assertNotRegex(self.ble_gatt, r"BLE_DO_GATE|alerts_set_cont_gate")
+        self.assertNotRegex(self.ble_link, r"BLE_DO_GATE|update_gate|L->gate")
+        self.assertRegex(link_on_sound, r"L->cont_sound = cont_sound;\s*status_check\(L, now\);\s*$")
 
-    def test_the_buzzer_task_honours_the_gate_for_every_tier(self):
+    def test_the_buzzer_task_silences_a_tier_sound_only_when_muted(self):
         alerts = strip_comments((MAIN_DIR / "alerts.c").read_text(encoding="utf-8"))
         task = function_body(alerts, "static void alerts_task(")
-        self.assertIn("const bool gated = s_gate;", task)
-        self.assertEqual(len(re.findall(r"\bgated\s*=", task)), 1)
-        self.assertIn("const bool crit = alerts_sound_is_critical((sound_t)cont.sound);", task)
-        self.assertRegex(task, r"if \(s_muted \|\| gated\) beep = 0;")
-        self.assertRegex(task, r"if \(cont\.sound != SOUND_NONE && \(!gated \|\| crit\)\) \{\s*once\.sound = SOUND_NONE;")
+        self.assertNotRegex(alerts, r"\bs_gate\b|\bgated\b|alerts_set_cont_gate|alerts_cont_gated")   # no Bluetooth gate
+        self.assertRegex(task, r"if \(s_muted\) beep = 0;")
+        cut = "if (cont.sound != SOUND_NONE) {\n            once.sound = SOUND_NONE;"
+        self.assertIn(cut, task)                                     # any tier sound cuts a one-shot short
         # two readers of the one-shot queue: the critical sound's flush (each dropped one-shot logged, sound_log.h) and
-        # the player, which reads it only after the gate check
+        # the player, which reads it only while no tier sound plays
         self.assertEqual(task.count("xQueueReceive(s_once_q"), 2)
         self.assertRegex(task, r"if \(alerts_sound_is_critical\(want\)\) \{\s*once_req_t r;\s*while \(xQueueReceive\(s_once_q, &r, 0\) == pdTRUE\)")
-        self.assertLess(task.index("(!gated || crit)"), task.rindex("xQueueReceive(s_once_q"))
-        self.assertLess(task.index("xQueueReceive(s_once_q"), task.index("(!gated || crit)"))
+        self.assertLess(task.index(cut), task.rindex("xQueueReceive(s_once_q"))
+        self.assertLess(task.index("xQueueReceive(s_once_q"), task.index(cut))
 
     def test_deep_sleep_only_on_the_sleep_command(self):
         sources = [p for p in (ROOT / "firmware").rglob("*") if p.suffix in (".c", ".cpp", ".h")
@@ -334,8 +335,8 @@ class SourceChecks(unittest.TestCase):
 
 
 class LinkWithoutAPhone(unittest.TestCase):
-    """ble_link.c with Bluetooth on but no phone ever connected (bonded or not): the gate stays open
-    (the buzzer plays), nothing is sent, and the engine gets no speed."""
+    """ble_link.c with Bluetooth on but no phone ever connected (bonded or not): the buzzer plays (nothing asked of the
+    device), nothing is sent, and the engine gets no speed."""
 
     def test_no_phone_for_hours(self):
         from tests.test_ble_link import Dashcam, GLANCE, WAKE
@@ -345,14 +346,15 @@ class LinkWithoutAPhone(unittest.TestCase):
                 d = Dashcam(bonds=bonds)
                 for hour in range(4):
                     d.at(hour * 3_600_000 + 1000)
-                    self.assertEqual(d.sound(GLANCE, 2), 0)
-                    self.assertEqual(d.gate, 0)
-                    self.assertEqual(d.sound(0, 0), 0)
-                    self.assertEqual(d.sound(WAKE, 3, level=2), 0)
-                    self.assertEqual(d.sound(0, 0), 0)
+                    d.sound(GLANCE, 2)
+                    d.sound(0, 0)
+                    d.sound(WAKE, 3, level=2)
+                    d.sound(0, 0)
                     self.assertEqual(d.sent, [])
+                    self.assertEqual(d.phone_live(), 0)
                     speed, local_min = d.context()
                     self.assertTrue(math.isnan(speed) and math.isnan(local_min))
+                self.assertEqual([c for c in d.calls if c[0] != "WINDOW"], [])
 
 
 class EngineWithoutVehicleContext(unittest.TestCase):
@@ -393,11 +395,10 @@ class EngineWithoutVehicleContext(unittest.TestCase):
         self.assertGreater(glances[1].t, t_back)
         self.assertEqual([e.type for e in events if e.tier == 3][:2], ["MICROSLEEP", "SLEEP"])
         self.assertTrue(all(e.t > t_back + 90.0 and e.audible for e in by_name["MICROSLEEP"] + by_name["SLEEP"]))
-        # leaving the car with no phone: a silent FACE_LOST (the no-face alert sounds only while a phone reports the car
-        # moving); silence and no other event until the driver is back
+        # leaving the car with no phone: no FACE_LOST (id 5 reserved: a face out of view raises no alert); silence and no
+        # event until the driver is back
         parked = [e.type for e in events if t_left <= e.t < t_back]
-        self.assertEqual(parked, ["FACE_LOST"])
-        self.assertFalse(by_name["FACE_LOST"][0].audible)
+        self.assertEqual(parked, [])
         self.assertNotIn("CRITICAL_STAND_DOWN", by_name)
         self.assertTrue(parked_sounds and set(parked_sounds) == {E.SOUND_NONE})
         # the half-hour absence is a possible driver change: the open-eye level is learned again, so the closure alerts

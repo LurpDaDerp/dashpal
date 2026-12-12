@@ -884,7 +884,7 @@ class IdleDrop(Base):
         primary = self.primary_conn(h)
         self.assertIn(primary, (1, 2))
         out = h.send("SOUND 1")                                         # an alert: on the buzzer, nothing to the phones
-        self.assertIn("GATE 0", out)
+        self.assertIn("SOUND 1", out)
         self.assertEqual([n for c in (1, 2) for n, f in h.tx(out, c) if n.startswith("ALERT")], [])
         out = h.send("T +1200")
         ended = self.terms(h, out)

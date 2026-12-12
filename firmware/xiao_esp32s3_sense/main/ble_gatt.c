@@ -209,7 +209,6 @@ static void on_do(void *user, ble_do_t what, uint16_t conn, int arg)
 {
     (void)user;
     switch (what) {
-    case BLE_DO_GATE: alerts_set_cont_gate(arg != 0); break;
     case BLE_DO_PAIRED_CHIME:
         alerts_play_system(SOUND_PAIRED);
         s_paired_until_us = esp_timer_get_time() + LED_PAIRED_MS * 1000LL;   /* the four bright blinks */
@@ -1203,14 +1202,13 @@ void ble_gatt_stop(void)
     if (xSemaphoreTake(s_stopped_sem, pdMS_TO_TICKS(1500)) != pdTRUE) ESP_LOGW(TAG, "Bluetooth did not stop in time");
 }
 
-int ble_gatt_on_sound(uint8_t cont_sound)
+void ble_gatt_on_sound(uint8_t cont_sound)
 {
-    if (!s_L) return -1;
+    if (!s_L) return;
     lock();
-    const int g = ble_link_on_sound(s_L, now_ms(), cont_sound);
+    ble_link_on_sound(s_L, now_ms(), cont_sound);
     unlock();
     if (s_state == ST_RUNNING) kick();
-    return g;
 }
 
 void ble_gatt_on_event(const ble_event_rec_t *e)
@@ -1525,7 +1523,7 @@ void ble_gatt_status_json(char *buf, size_t cap)
         "\"whole_mean_b\":%u,\"compact_mean_b\":%u,\"rec_x10\":%u,\"hdr_saved\":%u,\"ack_ms_mean\":%u,\"no_mbuf\":%u,"
         "\"notify_failed\":%u,\"fps5_x10\":%u,\"fps_x10\":%u}},\"idle_drop_s\":%u,\"heap_internal_before\":%u,"
         "\"heap_internal_after\":%u,\"nimble_stack_free\":%d,\"next_seq\":%u,\"oldest_seq\":%u,\"time_synced\":%d,\"primary\":%d,"
-        "\"gate\":%d,\"links\":[",
+        "\"links\":[",
         STATE_TXT[s_state], s_reason, s_name, s_addr_msb[0], s_addr_msb[1], s_addr_msb[2], s_addr_msb[3], s_addr_msb[4], s_addr_msb[5],
         (unsigned)s_cfg.boot_id, s_bond_count, st.window_open, (unsigned)(st.window_left_ms / 1000), adv, adv_active, (int)s_synced,
         (int)s_worker_ok, (unsigned)s_nvs_fail,
@@ -1541,8 +1539,7 @@ void ble_gatt_status_json(char *buf, size_t cap)
         (unsigned)run.r.hdr_saved, (unsigned)run.ack_ms_mean, (unsigned)s_run_no_mbuf, (unsigned)s_run_notify_fail, (unsigned)run.fps5_x10,
         (unsigned)run.fps_x10,
         (unsigned)(s_idle_drop_ms / 1000),
-        (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary,
-        st.gate);
+        (unsigned)s_heap_before, (unsigned)s_heap_after, host_free, (unsigned)st.next_seq, (unsigned)st.oldest_seq, st.time_synced, st.primary);
     int first = 1;
     for (int i = 0; i < BLE_LINK_MAX_LINKS; ++i) {
         if (!li[i].used) continue;

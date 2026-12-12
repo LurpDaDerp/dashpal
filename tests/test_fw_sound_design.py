@@ -182,8 +182,7 @@ class SoundDesign(unittest.TestCase):
             "PAIR_TICK": -20, "BOOT": -14, "TAG_ACK": -14, "READY": -14, "SYSTEM": -14, "VIEW": -14, "CONNECTED": -14,
             "PAIR_OPEN": -14, "PAIR_EXIT": -14, "POWER_ON": -14, "POWER_OFF": -14,
             "IDENTIFY": -10, "PAIRED": -10, "REFUSED": -10, "FORGET": -10, "TEST_MODE": -10, "TEST_CALIB": -10,
-            "CHIME": -12, "DISTRACTION_ONCE": -12, "DROWSY_ONCE": -12, "NO_FACE_ONCE": -12, "UNSAFE_ONCE": -12,
-            "NO_FACE": -12,
+            "CHIME": -12, "DISTRACTION_ONCE": -12, "DROWSY_ONCE": -12, "CAMERA_AIM": -12, "UNSAFE_ONCE": -12,
         }
         for name, want in expect_default.items():
             with self.subTest(name=name):
@@ -204,13 +203,13 @@ class SoundDesign(unittest.TestCase):
         for volume in range(0, 101, 5):
             got = [self.db(*(o if isinstance(o, tuple) else (o, 0)), volume=volume) for o in order]
             self.assertEqual(got, sorted(got), (volume, got))
-        # the class gains (dB at volume 100): the pairing tick -14, system sounds -8, notices -4, advisories and the
-        # no-face alert -6, warnings -4 / -2 / 0 by level, critical alerts 0
+        # the class gains (dB at volume 100): the pairing tick -14, system sounds -8, notices -4, advisories (camera aim
+        # among them) -6, warnings -4 / -2 / 0 by level, critical alerts 0
         g = self.L.buzzer_tone_gain_db
-        self.assertEqual([g(S[n], 0) for n in ("PAIR_TICK", "BOOT", "PAIRED", "CHIME", "NO_FACE")], [-14, -8, -4, -6, -6])
+        self.assertEqual([g(S[n], 0) for n in ("PAIR_TICK", "BOOT", "PAIRED", "CHIME", "CAMERA_AIM")], [-14, -8, -4, -6, -6])
         self.assertEqual([g(S["DROWSY"], lv) for lv in range(3)], [-4, -2, 0])
         self.assertEqual([g(S["CRITICAL"], lv) for lv in range(4)], [0, 0, 0, 0])
-        self.assertEqual([self.L.buzzer_tone_floor_db(S[n], 0) for n in ("BOOT", "CHIME", "NO_FACE")], [NO_FLOOR] * 3)
+        self.assertEqual([self.L.buzzer_tone_floor_db(S[n], 0) for n in ("BOOT", "CHIME", "CAMERA_AIM")], [NO_FLOOR] * 3)
         # the quietest a sound gets: BUZZER_DB_MIN (-30 dB) at volume 0
         self.assertEqual(self.db("PAIR_TICK", volume=0), -30)
 
@@ -286,7 +285,7 @@ class SoundDesign(unittest.TestCase):
                     self.assertEqual(lv_db, sorted(lv_db), (volume, lv_db))
         # across kinds (typed sounds): every advisory pulses less than every warning, every warning less than any
         # critical level; and no lower-tier sound has closer pulses than the critical alert
-        advisories = ["DISTRACTION_ONCE", "DROWSY_ONCE", "UNSAFE_ONCE", "NO_FACE_ONCE", "CHIME"]
+        advisories = ["DISTRACTION_ONCE", "DROWSY_ONCE", "UNSAFE_ONCE", "CAMERA_AIM", "CHIME"]
         warnings = [(n, lv) for n in ("DISTRACTION", "DROWSY", "UNSAFE") for lv in range(3)]
         crits = [("DROWSY_CRITICAL", lv) for lv in range(4)]
         a = max(len(self.onsets(S[n], 0)) for n in advisories)
@@ -299,9 +298,8 @@ class SoundDesign(unittest.TestCase):
         # drowsiness above distraction (Euro NCAP): the drowsy warning pulses more and sits higher than looking away
         self.assertGreater(len(self.onsets(S["DROWSY"], 0)), len(self.onsets(S["DISTRACTION"], 0)))
         self.assertGreater(self.pitch(S["DROWSY"]), self.pitch(S["DISTRACTION"]))
-        # the no-face alert can last minutes: the sparsest continuous sound, and the lowest
-        self.assertLess(len(self.onsets(S["NO_FACE"], 0)), min(w))
-        self.assertLess(self.pitch(S["NO_FACE"]), min(self.pitch(S[n]) for n in ("DISTRACTION", "DROWSY", "UNSAFE")))
+        # the camera-aim advisory: the lowest pitch, below every warning kind
+        self.assertLess(self.pitch(S["CAMERA_AIM"]), min(self.pitch(S[n]) for n in ("DISTRACTION", "DROWSY", "UNSAFE")))
         # advisories: wide gaps (Patterson: rounded pulses spaced widely do not sound urgent)
         for n in ("DISTRACTION_ONCE", "DROWSY_ONCE", "UNSAFE_ONCE"):
             gaps = [ms for f0, _, ms in self.notes(S[n]) if not f0]
@@ -320,13 +318,13 @@ class SoundDesign(unittest.TestCase):
                     step = self.L.buzzer_tone_level_ms(i)
                     if step:                                                     # ... and fits the escalation step
                         self.assertLessEqual(sum(ms for _, _, ms in notes), step)
-        self.assertEqual(self.L.buzzer_tone_ms(S["NO_FACE"]), 5000)             # two beeps every 5 s (BLE_PROTOCOL, spec)
+        self.assertEqual(self.L.buzzer_tone_ms(S["CAMERA_AIM"]), 600)           # two 200-ms beeps 200 ms apart, once
         tick_period = int(re.search(r"#define PAIR_TICK_PERIOD_MS (\d+)u", (MAIN / "pair_tick.h").read_text()).group(1))
         self.assertLess(self.L.buzzer_tone_ms(S["PAIR_TICK"]), tick_period // 10)
         self.assertLess(self.L.buzzer_tone_ms(S["POWER_OFF"]), app_define("APP_POWER_OFF_SOUND_WAIT_MS"))
         self.assertLessEqual(self.L.buzzer_tone_ms(S["IDENTIFY"]), 3000)        # the identify LED lasts 3 s (ble_gatt.c)
         self.assertIn("s_identify_until_us = esp_timer_get_time() + 3000000;", (MAIN / "ble_gatt.c").read_text())
-        for n in ("CHIME", "DISTRACTION_ONCE", "DROWSY_ONCE", "NO_FACE_ONCE", "UNSAFE_ONCE"):   # an advisory is short
+        for n in ("CHIME", "DISTRACTION_ONCE", "DROWSY_ONCE", "CAMERA_AIM", "UNSAFE_ONCE"):   # an advisory is short
             self.assertLessEqual(self.played_ms(S[n]), 1000, n)
 
     def test_critical_steps_on_the_buzzer(self):
@@ -377,7 +375,7 @@ class SoundDesign(unittest.TestCase):
         # the task takes the level the console asked for, and the START line shows it
         task = function_body(src, "static void alerts_task(")
         self.assertIn("sys.level = slevel;", task)
-        self.assertIn("track_start(&ts, SND_PL_SYS, sreq, strig, outcome_now(true, false), slevel, now);", task)
+        self.assertIn("track_start(&ts, SND_PL_SYS, sreq, strig, outcome_now(true), slevel, now);", task)
         self.assertEqual((MAIN / "sound_log.c").read_text().count('"console-sound"'), 1)
 
     def test_volume_defaults_without_a_caller(self):

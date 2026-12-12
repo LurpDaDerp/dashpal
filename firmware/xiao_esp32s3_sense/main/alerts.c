@@ -61,7 +61,6 @@ typedef struct { sound_t sound; int64_t t_us; uint8_t trig; } once_req_t;
 static QueueHandle_t s_once_q = NULL, s_button_q = NULL;
 static volatile sound_t s_cont_req = SOUND_NONE;
 static volatile bool s_muted = false, s_sleeping = false;
-static volatile bool s_gate = false;                 /* the continuous sound is held silent (Bluetooth: no live phone) */
 static volatile uint32_t s_sys_req = 0;             /* alerts_play_system: sound | trigger << 8 | level << 16, taken by the task */
 static volatile bool s_sys_playing = false;          /* the system player has a sound (alerts_system_sound_playing) */
 static volatile bool s_once_playing = false;         /* the one-shot player has a sound (alerts_sound_busy) */
@@ -104,9 +103,9 @@ static void slog(uint8_t ev, uint8_t player, int sound, uint8_t trig, uint8_t ou
     if (xQueueSend(s_log_q, &r, 0) != pdTRUE) s_log_dropped++;
 }
 
-static uint8_t outcome_now(bool exempt, bool gated)
+static uint8_t outcome_now(bool exempt)
 {
-    return (uint8_t)sound_log_outcome(DASHPAL_DEV_SILENT, s_cfg_gpio >= 0, s_muted, exempt, gated);
+    return (uint8_t)sound_log_outcome(DASHPAL_DEV_SILENT, s_cfg_gpio >= 0, s_muted, exempt);
 }
 
 /* the engine's one-shots: the calibration-done beep, or an alert's */
@@ -257,7 +256,7 @@ static void alerts_task(void *arg)
         if ((sound_t)cont.sound != want) {
             track_stop(&tc, SND_PL_CONT, want == SOUND_NONE ? SND_WHY_STOPPED : SND_WHY_REPLACED, now);
             buzzer_player_start(&cont, want, 1);
-            if (want != SOUND_NONE) track_start(&tc, SND_PL_CONT, want, SND_TRIG_ENGINE, outcome_now(false, s_gate), 0, now);
+            if (want != SOUND_NONE) track_start(&tc, SND_PL_CONT, want, SND_TRIG_ENGINE, outcome_now(false), 0, now);
             if (alerts_sound_is_critical(want)) {   /* nothing else is heard during tier 3: the waiting one-shots go */
                 once_req_t r;
                 while (xQueueReceive(s_once_q, &r, 0) == pdTRUE)
@@ -274,23 +273,18 @@ static void alerts_task(void *arg)
                 track_stop(&ts, SND_PL_SYS, SND_WHY_REPLACED, now);
                 buzzer_player_start(&sys, sreq, 0);
                 sys.level = slevel;   /* 0, or the level the console's "sound" command asked for (alerts_audition) */
-                track_start(&ts, SND_PL_SYS, sreq, strig, outcome_now(true, false), slevel, now);
+                track_start(&ts, SND_PL_SYS, sreq, strig, outcome_now(true), slevel, now);
             } else {
                 slog(SND_EV_DROP, SND_PL_SYS, sreq, strig, 0, 0, SND_WHY_IDENTIFY_CRITICAL, 0);
             }
         }
-        /* the Bluetooth gate: the continuous sound held silent (the no-face alert while no phone is live); its rhythm
-         * keeps running here in phase (it continues mid-pattern when the gate opens).  One-shots may sound over a gated
-         * sound, never over a critical (nothing else is heard during tier 3). */
-        const bool gated = s_gate;
-        const bool crit = alerts_sound_is_critical((sound_t)cont.sound);
         uint32_t beep = 0;                          /* the tick value: the tone and its level, or 1 = on */
         if (cont.sound != SOUND_NONE) {
             beep = sound_tick(&cont, drive);
-            if (s_muted || gated) beep = 0;
-            track_state(&tc, SND_PL_CONT, outcome_now(false, gated), cont.level);
+            if (s_muted) beep = 0;
+            track_state(&tc, SND_PL_CONT, outcome_now(false), cont.level);
         }
-        if (cont.sound != SOUND_NONE && (!gated || crit)) {
+        if (cont.sound != SOUND_NONE) {
             once.sound = SOUND_NONE;                /* an audible tier sound, or any critical, cuts a one-shot short */
             track_stop(&to, SND_PL_ONCE, SND_WHY_CUT, now);
         } else if (sys.sound == SOUND_NONE) {       /* one-shots wait while a system sound plays */
@@ -300,7 +294,7 @@ static void alerts_task(void *arg)
                     if (now - r.t_us <= ONCE_STALE_US) {
                         buzzer_player_start(&once, r.sound, 0);
                         const bool test = r.sound == SOUND_TEST || r.sound == SOUND_TEST_TYPES;
-                        track_start(&to, SND_PL_ONCE, r.sound, r.trig, outcome_now(test, false), 0, now);
+                        track_start(&to, SND_PL_ONCE, r.sound, r.trig, outcome_now(test), 0, now);
                         break;
                     }
                     slog(SND_EV_DROP, SND_PL_ONCE, r.sound, r.trig, 0, 0, SND_WHY_STALE, 0);
@@ -308,7 +302,7 @@ static void alerts_task(void *arg)
             }
             if (once.sound != SOUND_NONE) {
                 bool test = once.sound == SOUND_TEST || once.sound == SOUND_TEST_TYPES;   /* an explicit test sounds even when muted */
-                track_state(&to, SND_PL_ONCE, outcome_now(test, false), to.level);
+                track_state(&to, SND_PL_ONCE, outcome_now(test), to.level);
                 uint32_t ob = sound_tick(&once, drive);
                 if (!test && s_muted) ob = 0;
                 if (!beep) beep = ob;
@@ -519,8 +513,6 @@ void alerts_log_drain(void)
 }
 
 sound_t alerts_continuous(void) { return s_cont_req; }
-void alerts_set_cont_gate(bool gated) { s_gate = gated; }
-bool alerts_cont_gated(void) { return s_gate; }
 
 void alerts_play_system_t(sound_t s, sound_trig_t trig)
 {

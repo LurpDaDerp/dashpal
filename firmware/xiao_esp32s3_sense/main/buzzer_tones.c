@@ -10,7 +10,7 @@
  * Edworthy & Dennis 1993), then pitch, pitch movement and level (NHTSA 1996 crash-warning guidelines).  So:
  *   - each kind of alert has its own temporal pattern and contour (warnings with the same pulse rate get confused even
  *     when their spectra differ, Patterson): looking away two rising pips, drowsy four alternating high-low pips, phone
- *     use three falling pips ("no-no-no"), no face a slow falling pair, the critical alert the drowsy figure getting
+ *     use three falling pips ("no-no-no"), the camera-aim advisory a slow falling pair, the critical alert the drowsy figure getting
  *     faster and higher;
  *   - an advisory (tier 1, once) is its kind's figure at the warning's first pitches with wide gaps (200-250 ms: rounded
  *     pulses more than ~300 ms apart do not sound urgent, Patterson), quiet and faded in and out;
@@ -19,7 +19,7 @@
  *     volume, and gets faster every 2 s (the pause shrinking 500 -> 300 -> 150 -> 60 ms), its pips turning into rising
  *     chirps.  No sound of a lower tier has a faster pulse rate than any critical level.
  * Loudness classes (dB re the full drive at volume 100; floor; fade): pairing tick -14; system sounds -8; identify,
- * paired, refused, forget, the test mode's two sounds -4; advisories and no face -6; warnings -4 / -2 / 0 by level (floors -12 / -9 / -6); critical
+ * paired, refused, forget, the test mode's two sounds -4; advisories -6; warnings -4 / -2 / 0 by level (floors -12 / -9 / -6); critical
  * alerts 0 (floors -6, -6, 0, 0); soft fades on every class but the critical alerts.
  *
  *   sound                  level 0 (Hz, ms)                               escalation
@@ -30,7 +30,7 @@
  *     advisory             2800, 2500, 2800, 2500 / 90 each, rests 200
  *   eyes closed /          2800 / 3300 alternating staccato 4 x (70 on /  2900/3400 pause 300; chirps 2700->3700
  *     unresponsive         60 off), pause 500                             pause 150; chirps 2800->3900 pause 60 (every 2 s)
- *   no face                2378 200, rest 200, 2000 200, rest 4400        none (both sound modes)
+ *   camera aim             2378 200, rest 200, 2000 200                   none
  *   unsafe (phone)         2900 100, 2500 100, 2100 100 (rests 100),      3100/2700/2300, then 3300/2900/2500
  *                          rest 1500                                      (every 4 s)
  *     advisory             2900, 2500, 2100 / 100 each, rests 250
@@ -59,7 +59,7 @@
 
 /* ---- loudness classes ---- */
 typedef enum {
-    LV_TICK = 0, LV_SYSTEM, LV_NOTICE, LV_ADVISORY, LV_STATUS, LV_WARN0, LV_WARN1, LV_WARN2,
+    LV_TICK = 0, LV_SYSTEM, LV_NOTICE, LV_ADVISORY, LV_WARN0, LV_WARN1, LV_WARN2,
     LV_CRIT0, LV_CRIT1, LV_CRIT2, LV_CRIT3, LV_COUNT
 } loudness_t;
 
@@ -70,7 +70,6 @@ static const loudness_def_t LOUDNESS[LV_COUNT] = {
     [LV_SYSTEM] = {-8, BUZZER_NO_FLOOR, 1},     /* boot, ready, connected, view, the button's acknowledgements */
     [LV_NOTICE] = {-4, BUZZER_NO_FLOOR, 1},     /* identify, paired, refused, forget, test mode: must be noticed */
     [LV_ADVISORY] = {-6, BUZZER_NO_FLOOR, 1},   /* tier-1 advisories, played once */
-    [LV_STATUS] = {-6, BUZZER_NO_FLOOR, 1},     /* no face: continuous, can last minutes */
     [LV_WARN0] = {-4, -12, 1},                  /* tier-2 warnings, rising every 4 s */
     [LV_WARN1] = {-2, -9, 1},
     [LV_WARN2] = {0, -6, 1},
@@ -131,8 +130,7 @@ static const tone_note_t N_DCRIT0[] = STACCATO(2800, 3300, 500);
 static const tone_note_t N_DCRIT1[] = STACCATO(2900, 3400, 300);
 static const tone_note_t N_DCRIT2[] = CHIRPS(2700, 3700, 150);
 static const tone_note_t N_DCRIT3[] = CHIRPS(2800, 3900, 60);
-static const tone_note_t N_NOFACE[] = {T(2378, 200), R(200), T(2000, 200), R(4400)};
-static const tone_note_t N_NOFACE_TEST[] = {T(2378, 200), R(200), T(2000, 200)};   /* one burst for the "beep" test */
+static const tone_note_t N_CAMERA_AIM[] = {T(2378, 200), R(200), T(2000, 200)};   /* a soft falling pair, the lowest */
 static const tone_note_t N_UNSAFE0[] = {T(2900, 100), R(100), T(2500, 100), R(100), T(2100, 100), R(1500)};
 static const tone_note_t N_UNSAFE1[] = {T(3100, 100), R(100), T(2700, 100), R(100), T(2300, 100), R(1500)};
 static const tone_note_t N_UNSAFE2[] = {T(3300, 100), R(100), T(2900, 100), R(100), T(2500, 100), R(1500)};
@@ -176,7 +174,7 @@ static const phrase_t P_TEST_TYPES[] = {
     PH(N_DROWSY0, 1, LV_WARN0), PH(N_DROWSY2, 1, LV_WARN2), PH(N_REST500, 1, LV_WARN2),
     PH(N_DCRIT0, 1, LV_CRIT0), PH(N_DCRIT1, 1, LV_CRIT1), PH(N_DCRIT2, 1, LV_CRIT2), PH(N_DCRIT3, 1, LV_CRIT3),
     PH(N_REST1000, 1, LV_CRIT3),
-    PH(N_NOFACE_TEST, 1, LV_STATUS), PH(N_REST1000, 1, LV_STATUS),
+    PH(N_CAMERA_AIM, 1, LV_ADVISORY), PH(N_REST1000, 1, LV_ADVISORY),
     PH(N_UNSAFE0, 1, LV_WARN0), PH(N_UNSAFE2, 1, LV_WARN2),
     PH(N_READY, 1, LV_SYSTEM), PH(N_REST1000, 1, LV_SYSTEM),
     PH(N_TAG_ACK, 1, LV_SYSTEM), PH(N_REST600, 1, LV_SYSTEM),
@@ -194,8 +192,7 @@ static const pass_t L_DIST[] = {PASS1(N_DIST0, LV_WARN0), PASS1(N_DIST1, LV_WARN
 static const pass_t L_DROWSY[] = {PASS1(N_DROWSY0, LV_WARN0), PASS1(N_DROWSY1, LV_WARN1), PASS1(N_DROWSY2, LV_WARN2)};
 static const pass_t L_DCRIT[] = {PASS1(N_DCRIT0, LV_CRIT0), PASS1(N_DCRIT1, LV_CRIT1), PASS1(N_DCRIT2, LV_CRIT2),
                                  PASS1(N_DCRIT3, LV_CRIT3)};
-static const pass_t L_NOFACE[] = {PASS1(N_NOFACE, LV_STATUS)};
-static const pass_t L_NOFACE_ONCE[] = {PASS1(N_NOFACE, LV_ADVISORY)};
+static const pass_t L_CAMERA_AIM[] = {PASS1(N_CAMERA_AIM, LV_ADVISORY)};
 static const pass_t L_UNSAFE[] = {PASS1(N_UNSAFE0, LV_WARN0), PASS1(N_UNSAFE1, LV_WARN1), PASS1(N_UNSAFE2, LV_WARN2)};
 static const pass_t L_DIST_ONCE[] = {PASS1(N_DIST_ONCE, LV_ADVISORY)};
 static const pass_t L_DROWSY_ONCE[] = {PASS1(N_DROWSY_ONCE, LV_ADVISORY)};
@@ -229,12 +226,11 @@ static const tone_sound_t SOUNDS[SOUND_COUNT] = {
     [SOUND_DISTRACTION] = ESC(L_DIST, BUZZER_WARNING_STEP_MS),
     [SOUND_DROWSY] = ESC(L_DROWSY, BUZZER_WARNING_STEP_MS),
     [SOUND_DROWSY_CRITICAL] = ESC(L_DCRIT, BUZZER_CRITICAL_STEP_MS),
-    [SOUND_NO_FACE] = ONE(L_NOFACE),
     [SOUND_UNSAFE] = ESC(L_UNSAFE, BUZZER_WARNING_STEP_MS),
     /* an advisory: its kind's figure at the first level's pitches, wide gaps, once */
     [SOUND_DISTRACTION_ONCE] = ONE(L_DIST_ONCE),
     [SOUND_DROWSY_ONCE] = ONE(L_DROWSY_ONCE),
-    [SOUND_NO_FACE_ONCE] = ONE(L_NOFACE_ONCE),
+    [SOUND_CAMERA_AIM] = ONE(L_CAMERA_AIM),
     [SOUND_UNSAFE_ONCE] = ONE(L_UNSAFE_ONCE),
     [SOUND_READY] = ONE(L_READY),
     [SOUND_TEST_TYPES] = ONE(L_TEST_TYPES),

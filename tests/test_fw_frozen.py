@@ -43,8 +43,13 @@ PINNED = {
     # neither refuses nor stops it; VIEW_STATE reason 2 (BLE_VIEW_R_MOVING) stays reserved and is never sent; the gates'
     # `moving` input and BLE_AIM_MOVING_CMS went.  The drive refusal (reason 3) is unchanged; ble_link_moving (the button's
     # power-off refusal) keeps its 5 km/h threshold as BLE_MOVING_CMS in ble_link.h.
-    MAIN + "ble_link.c": "5d63d72e0f7daed3b66f5009d1a8502c67f3839bb7de69b27dd4172bac426948",
-    MAIN + "ble_link.h": "a9aa4bba2c96d1f7548a001f9bf45ea7202cafe228acbd3b3db138ce1717a606",
+    # Re-pinned for the user's request of 2026-12-11 (remove the no-face alert everywhere): the gate went with it
+    # (BLE_DO_GATE, update_gate, ble_link_gate, ble_link_stats_t.gate; callback values 1 and 2 unused), ble_link_on_sound
+    # returns nothing, STATUS bit 5 is the continuous sound on and not muted, and alert sound code 6 (BLE_SOUND_NO_FACE)
+    # is reserved, never sent.  ble_link_phone_live (the engine's phone_live input) and every frame, field and other rule
+    # unchanged.
+    MAIN + "ble_link.c": "89a9143ef6b3aceeea29317355a4bc69622f5e0d349c1aed210099c16c2308c7",
+    MAIN + "ble_link.h": "a89e61fa5f3b7ac8c59ce198c449c25c7208a92c9052bf84f93c3bef580d0dd3",
     # ble_view.c / ble_view.h re-pinned for the user's request of 2026-12-08 (the aiming stream faster and steadier): the
     # VIEW record's byte 3 carries the picture's quarter turns (0x80 | k, 0 unknown; receivers ignore it, BLE_PROTOCOL.md
     # section 2), BLE_VIEW_MIN_PERIOD_MS 70 -> 28 ms (the vision board's 30/s sets the rate), and a running stream rides out

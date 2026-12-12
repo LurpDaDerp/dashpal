@@ -5,7 +5,7 @@
  *
  * Two steps:
  *   ble_gatt_prepare (boot, before the back-end task): the link and auth state (PSRAM), the records, the
- *     mutex and queue.  From then on the back end tells it every continuous sound (STATUS, the no-face alert's gate) and
+ *     mutex and queue.  From then on the back end tells it every continuous sound (STATUS) and
  *     every event; every alert sound plays on the buzzer.
  *   ble_gatt_start (the end of app_main): the controller and the NimBLE host, if internal RAM allows;
  *     on any failure Bluetooth is released again and the reason shows in the "ble" status.
@@ -55,9 +55,9 @@ const char *ble_gatt_state(void);
 const char *ble_gatt_reason(void);
 
 /* --- the back end --- */
-/* The engine's continuous sound (ble_link_on_sound: its alert sound code, 0 none); the gate (the no-face alert held silent
- * with no live phone) is set before this returns.  Returns the gate, or -1 when not prepared (no phone can be live). */
-int ble_gatt_on_sound(uint8_t cont_sound);
+/* The engine's continuous sound (ble_link_on_sound: its alert sound code, 0 none), for STATUS; nothing when not
+ * prepared. */
+void ble_gatt_on_sound(uint8_t cont_sound);
 void ble_gatt_on_event(const ble_event_rec_t *e);
 void ble_gatt_set_device(uint8_t state, uint8_t dev_flags, uint8_t fps_x10, int8_t temp_c);
 void ble_gatt_set_muted(bool muted);

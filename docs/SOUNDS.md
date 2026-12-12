@@ -34,10 +34,10 @@ So each sound is only as urgent and as loud as its severity calls for, and every
    urgent highest (2.4.5.2). Patterson keeps the main components below 4 kHz, because hearing loss with
    age starts above about 5 kHz and noise-induced loss at 4-6 kHz. A small piezo is loudest at 2-4 kHz,
    so every note is 2.0-3.95 kHz. Drowsiness sits above looking away (Euro NCAP asks sleep warnings to
-   sound more urgent than distraction warnings); no face sits lowest, because it can last minutes.
+   sound more urgent than distraction warnings); the camera-aim advisory sits lowest.
 5. **Each kind has its own figure.** Sounds with the same pulse rate are confused even when their
    spectra differ (Patterson 1982). Looking away is a rising pair, drowsiness four high-low pips, phone
-   use a falling triple, no face a slow falling pair, the critical alert a two-tone staccato that turns
+   use a falling triple, the camera-aim advisory a slow falling pair, the critical alert a two-tone staccato that turns
    into chirps.
 6. **Soft edges, except for the critical alert.** Onsets and offsets of 20-30 ms keep a sound from
    startling (Patterson 1982); NHTSA gives 1-10 dB/ms (2.4.5.5). Patterson also notes that a fast burst
@@ -52,9 +52,8 @@ So each sound is only as urgent and as loud as its severity calls for, and every
 
 Every engine alert sound and chime plays on the dashcam's buzzer, with or without a connected phone and whatever the
 phone's STATE says; no alert sound goes to the phone (docs/BLE_PROTOCOL.md section 5, "Alert sounds"). The phone
-shows the alerts from their events. The no-face alert sounds only while a phone is live, since only a phone's speed
-raises it. The sound log (`sound:` lines, `main/sound_log.h`) names a continuous sound the Bluetooth gate holds silent
-`outcome=gated`; only the no-face alert with no live phone is held.
+shows the alerts from their events. The dashcam has no alert for a face out of view; the engine's aim watch raises the
+camera-aim advisory (CAMERA_AIM) when the face stays out of view at speed or the placement stays bad.
 
 ## Severity ladder (typed sounds)
 
@@ -63,10 +62,10 @@ raises it. The sound log (`sound:` lines, `main/sound_log.h`) names a continuous
 | looking away | rising pair, 250 ms gap | rising pair, 100 ms gap, every 1.8 s; pitch 2.1 → 2.5 kHz | eyes closed / no response |
 | drowsy | four high-low pips, 200 ms gaps | four high-low pips, 100 ms gaps, every 1.3 s; pitch 2.5-2.8 → 2.8-3.1 kHz | two-tone staccato 2.8/3.3 kHz, pause 500 → 300 → 150 → 60 ms, chirps from the third level |
 | phone use | falling triple, 250 ms gaps | falling triple, 100 ms gaps, every 2 s; pitch up 400 Hz | |
-| no face | — | two falling beeps every 5 s, 2.0-2.4 kHz, one level | |
+| camera aim | slow falling pair, 2.4 → 2.0 kHz, 200 ms gap | — | |
 
 Pulses heard in the first 5 s, a sound held at one level (the urgency measure the tests use): advisories 2-4
-(looking away 2, phone use 3, drowsy 4); warnings 6 (looking away), 9 (phone use), 16 (drowsy); no face 2;
+(looking away 2, phone use 3, drowsy 4); warnings 6 (looking away), 9 (phone use), 16 (drowsy);
 the critical alert 22 / 28 / 33 / 39 by level. With tier sounds (`device.alert_sounds 0`): chime 1, warning 10,
 critical 13 / 20 / 32 / 50.
 
@@ -91,13 +90,12 @@ A note's level is its sound's class gain + −(100 − volume) / 5 dB, raised to
 | tick | −14 | none | pairing tick |
 | system | −8 | none | boot, button, detection ready, calibrated, connected, camera view, pairing open / exit, power on / off |
 | notice | −4 | none | identify, paired, refused, forget, test mode, test calibrated |
-| advisory | −6 | none | chime, the typed advisories |
-| status | −6 | none | no face |
+| advisory | −6 | none | chime, the typed advisories, camera aim |
 | warning, levels 1 / 2 / 3 | −4 / −2 / 0 | −12 / −9 / −6 | the warnings of each kind and tier 2 |
 | critical, levels 1 / 2 / 3 / 4 | 0 | −6 / −6 / 0 / 0 | eyes closed / no response, tier 3 |
 
 The default volume is 70 (−6 dB). At the default, everyday sounds are 10-20 dB below full drive: pairing
-tick −20, boot and the button −14, advisories and no face −12, identify and paired −10. The loudest
+tick −20, boot and the button −14, advisories −12, identify and paired −10. The loudest
 non-critical sound is a warning at its third level (after 8 s), at −6 dB. The critical alert plays at
 −6 dB for its first two levels and at full drive from its third (about 4.4 s in). Volume 100 plays the
 warnings' top levels and the critical alert at full drive, like a plain 50 % square wave.

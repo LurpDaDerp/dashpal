@@ -34,13 +34,13 @@
  *   VOFFER <n> [k]       ble_gatt_view_offer of a stand-in JPEG of n bytes, made at k quarter turns (default unknown;
  *                        taken only when the stream wants a picture)
  *   VOFFERJ <n> <h> [s]  the same with a parseable JPEG header of h bytes (16-1024) from seed s (ble_sim's VIEWJ header)
- *   SOUND <s>                  ble_gatt_on_sound: the engine's continuous sound s (0 none); prints "GATE <gate>"
+ *   SOUND <s>                  ble_gatt_on_sound: the engine's continuous sound s (0 none); prints "SOUND <s>"
  *   PRESS5 | PRESS10 | PAIR | UNPAIR | STOP    ble_gatt_open_window / wipe_and_open / console_pair / unpair_all / stop
  *   STAT                 "STAT <ble_gatt_status_json>" and "FAKE <the fake's state>"
  *   PING                 "PONG" (the driver's sentinel);  Q: quit
  * Spontaneous lines: LOG <E|W|I> <text>, ADV on <uuid> <itvl> | ADV off <why>, CONN <h>, DISC <h> <reason hex>,
  * TERM <h> <rc>, NTF <h> <tx|view> <hex>, PARAMS <h> <rc>, DLEN <h>, NVS <what> <rc> lock=<0|1>, SND <sys|once> <n>,
- * GATE <n>, LED <mode>, INJECT <cmd>, VIEWWIPE, TASK <name> <created|failed|started|deleted>.
+ * LED <mode>, INJECT <cmd>, VIEWWIPE, TASK <name> <created|failed|started|deleted>.
  *
  * Arguments: --nvs PATH (the fake NVS file; created by --phone when missing), --phone 16HEX:64HEX (up to 4), --boot-id HEX,
  * --idle-drop-s N (device.ble_idle_drop_s as main.cpp passes it: 0 the default, < 0 off), --seed HEX, --t0 MS (uptime at start, default 1000), --heap-before N / --heap-after N (internal RAM the start sees),
@@ -822,7 +822,6 @@ static void fake_reset(int reason, bool resync)
 /* ---- the application's other modules ------------------------------------------------------------------------ */
 
 void alerts_play_system(sound_t s) { printf("SND sys %d\n", (int)s); }
-void alerts_set_cont_gate(bool gated) { printf("GATE %d\n", gated ? 1 : 0); }
 void alerts_set_led_override(led_mode_t mode, int64_t until_us)
 {
     static int shown = -1;
@@ -1096,7 +1095,8 @@ static int command(char *line)
         ble_gatt_view_offer(jpg, n, k_turns);
     }
     else if (!strcmp(c, "SOUND") && argc > 1) {   /* the engine's continuous sound's alert code (0 = none) */
-        printf("GATE %d\n", ble_gatt_on_sound((uint8_t)atoi(argv[1])));
+        ble_gatt_on_sound((uint8_t)atoi(argv[1]));
+        printf("SOUND %d\n", atoi(argv[1]));
     }
     else if (!strcmp(c, "PRESS5")) ble_gatt_open_window();
     else if (!strcmp(c, "PRESS10")) ble_gatt_wipe_and_open();

@@ -38,8 +38,8 @@ HELLO_CMD = ref_encode("COMMAND", {"op": 7, "arg": 0})
 BLINK_MIN_S, BLINK_MAX_S, LIVE_S = 0.1, 0.5, 60.0
 SF_CALIBRATED, SF_LIVE, SF_REAIM = 0x08, 0x40, 0x80
 # dms events: sounds
-SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL, SOUND_NO_FACE = 0, 1, 2, 3, 4
-PHONE_CONT = {SOUND_WARNING: 1, SOUND_CRITICAL: 3, SOUND_NO_FACE: 6}   # alert_sounds_phone_cont (no tier-2 drowsy warning in dms)
+SOUND_NONE, SOUND_CHIME, SOUND_WARNING, SOUND_CRITICAL = 0, 1, 2, 3   # 4 reserved (the removed no-face sound)
+PHONE_CONT = {SOUND_WARNING: 1, SOUND_CRITICAL: 3}   # alert_sounds_phone_cont (no tier-2 drowsy warning in dms; code 6 reserved)
 CHIME_SILENT = {"MONITORING_LIMITED", "FATIGUE_EARLY", "REPEATED_DISTRACTION"}   # alert_sounds_chimes
 
 
@@ -360,16 +360,15 @@ def got_events(sim):
 def expected_buzzer(calls, outs):
     """What the buzzer should audibly play, from dms's sound and chime per output, through the app_sound_set /
     ble_link_on_sound rules: ("cont", code) each time the audible continuous alert changes to a new one (code: the alert
-    sound code, alert_sounds_phone_cont), the no-face alert only while the phone is live; ("chime",) once per output with
-    a chime.  Nothing goes to the phone."""
+    sound code, alert_sounds_phone_cont), whether or not a phone is live; ("chime",) once per output with a chime.  Nothing
+    goes to the phone."""
     exp = []
     audible = 0
     for c, o in zip(calls, outs):
         if o is None:
             continue
         routed = bool(c.hello) and not c.paused
-        code = PHONE_CONT.get(o.sound, 0) if routed else 0
-        now = 0 if code == 6 and not c.live else code   # the no-face sound without a live phone: silent
+        now = PHONE_CONT.get(o.sound, 0) if routed else 0
         if now != audible and now:
             exp.append(("cont", now))
         audible = now
@@ -380,7 +379,7 @@ def expected_buzzer(calls, outs):
 
 
 def got_buzzer(sim):
-    """ble_sim's PLAY cont lines (what the buzzer audibly plays after the gate) and the engine's chimes (BZ1 1)."""
+    """ble_sim's PLAY cont lines (what the buzzer audibly plays: the request unless muted) and the engine's chimes (BZ1 1)."""
     out = []
     for ln in sim.lines:
         p = ln.split()
@@ -510,9 +509,9 @@ def lbw_drive(d, sl, sid, speed_kmh=62.0, speed_from_s=20.0):
 
 def synth_drive():
     """A synthetic 15 fps drive that reaches every alert path: calibration, a 5 s glance (LONG_GLANCE warning), 4.2 s of
-    closed eyes (MICROSLEEP, SLEEP: critical, escalating), 9 s out of view at speed (FACE_LOST and the phone's no-face
-    sound), a console tag (NUISANCE_TAG) and a console recalibration. The phone's speed changes every second
-    (58-64 km/h: the no-face rule wants changing readings)."""
+    closed eyes (MICROSLEEP, SLEEP: critical, escalating), 9 s out of view at speed (no alert: a face out of view raises
+    none), a console tag (NUISANCE_TAG) and a console recalibration. The phone's speed changes every second
+    (58-64 km/h: changing readings)."""
     from tests.engine4_synth import Driver, Seg
     dr = Driver(fps=15.0, seed=3)
     dr.segs = [Seg(45), Seg(5, yaw=32), Seg(12), Seg(4.2, closed=True), Seg(12), Seg(9, face=False), Seg(25), Seg(60)]

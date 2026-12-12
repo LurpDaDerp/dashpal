@@ -59,9 +59,8 @@ struct ble_link {
     int8_t temp_c;
     link_t links[BLE_LINK_MAX_LINKS];
     int primary;
-    /* the continuous sound the engine requests (its alert sound code), and the gate (the no-face alert with no live phone:
-     * the buzzer silent) */
-    uint8_t cont_on, cont_sound, gate;
+    /* the continuous sound the engine requests (its alert sound code) */
+    uint8_t cont_on, cont_sound;
     /* events */
     uint32_t next_seq, n_ring;
     ble_event_rec_t ring[BLE_LINK_RING];
@@ -123,8 +122,7 @@ static void terminate_link(ble_link_t *L, int i, int reason)
 /* a connected link: authorized and synced (a hello or RESUME on this connection), and not being ended */
 static int connected(const link_t *k) { return k->used && k->authorized && k->synced && !k->ending; }
 
-/* a phone is live: the primary link, its last STATE within its TTL - the no-face alert sounds on the buzzer only then
- * (the user's rule: not connected, no alert) */
+/* a phone is live: the primary link, its last STATE within its TTL (the engine's phone_live input) */
 static int phone_live(const ble_link_t *L, uint32_t now)
 {
     if (L->primary < 0) return 0;
@@ -186,7 +184,7 @@ static uint8_t status_flags(const ble_link_t *L, uint32_t now, int i)
     if (ble_link_window_open(L, now)) f |= BLE_SF_PAIRING;
     if (L->time_synced) f |= BLE_SF_TIME_SYNCED;
     if (L->primary == i) f |= BLE_SF_PRIMARY;
-    if (alert_active(L) && !L->gate) f |= BLE_SF_BUZZER;
+    if (alert_active(L)) f |= BLE_SF_BUZZER;
     return f;
 }
 
@@ -217,31 +215,17 @@ static void status_check(ble_link_t *L, uint32_t now)
 }
 
 /* ---- the alert sound -------------------------------------------------------------------------- */
-/* Every alert sound plays on the buzzer; no alert goes to a phone.  The one exception to the buzzer is the no-face alert
- * (sound 6): it needs a live phone's speed, so the gate holds it silent while no phone is live (a disconnect, or the
- * primary's STATE older than its TTL: within one tick) and opens again, the rhythm in phase, when one is. */
-static void update_gate(ble_link_t *L, uint32_t now)
-{
-    const int g = alert_active(L) && L->cont_sound == BLE_SOUND_NO_FACE && !phone_live(L, now);
-    if (g != L->gate) {
-        L->gate = (uint8_t)g;
-        emit(L, BLE_DO_GATE, 0, g);
-    }
-}
-
-int ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound)
+/* Every alert sound plays on the buzzer; no alert goes to a phone.  The link keeps the sound for STATUS. */
+void ble_link_on_sound(ble_link_t *L, uint32_t now, uint8_t cont_sound)
 {
     L->cont_on = cont_sound != 0;
     L->cont_sound = cont_sound;
-    update_gate(L, now);
     status_check(L, now);
-    return L->gate;
 }
 
 void ble_link_set_muted(ble_link_t *L, uint32_t now, int muted)
 {
     L->muted = (uint8_t)(muted != 0);
-    update_gate(L, now);
     status_check(L, now);
 }
 
@@ -376,7 +360,6 @@ static void pick_primary(ble_link_t *L, uint32_t now)
 static void refresh(ble_link_t *L, uint32_t now)
 {
     pick_primary(L, now);
-    update_gate(L, now);
     status_check(L, now);
 }
 
@@ -413,7 +396,7 @@ void ble_link_on_disconnect(ble_link_t *L, uint32_t now, uint16_t conn)
     }
     memset(&L->links[i], 0, sizeof L->links[i]);   /* gone: nothing more is queued for it */
     if (L->primary == i) L->primary = -1;
-    refresh(L, now);                                /* another primary, the no-face gate */
+    refresh(L, now);                                /* another primary */
 }
 
 void ble_link_on_security(ble_link_t *L, uint32_t now, uint16_t conn, int authorized)
@@ -1080,7 +1063,6 @@ void ble_link_set_hold_hooks(ble_link_t *L, const ble_link_hold_hooks_t *hooks)
     else memset(&L->hooks, 0, sizeof L->hooks);
 }
 
-int ble_link_gate(const ble_link_t *L) { return L->gate; }
 uint32_t ble_link_boot_id(const ble_link_t *L) { return L->boot_id; }
 
 int ble_link_moving(const ble_link_t *L, uint32_t now)
@@ -1195,7 +1177,6 @@ void ble_link_stats(const ble_link_t *L, uint32_t now, ble_link_stats_t *s)
 {
     *s = L->st;
     s->primary = L->primary;
-    s->gate = L->gate;
     s->window_open = ble_link_window_open(L, now);
     s->window_left_ms = window_timed_open(L, now) ? L->window_len - (uint32_t)(now - L->window_start) : 0;
     s->next_seq = L->next_seq;
