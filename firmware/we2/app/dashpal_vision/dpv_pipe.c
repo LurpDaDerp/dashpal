@@ -936,6 +936,7 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
  * new probe burst */
 DPV_AIM_FN static void aim_new_k(dpv_aim_t *a, uint8_t k, uint32_t t_ms)
 {
+    a->left_k = a->k;
     a->k = k;
     a->try_step = 0;
     a->alt_phase = 0;
@@ -944,7 +945,6 @@ DPV_AIM_FN static void aim_new_k(dpv_aim_t *a, uint8_t k, uint32_t t_ms)
     a->face_ms = 0;
     a->probe_n = DPV_AIM_PROBE_BURST;
     a->probe_cd = 0;
-    a->best_off = 0;
     a->k_ok = 0;
     a->roll_deg = NAN;   /* a roll read at the old k says nothing at this one */
 }
@@ -971,6 +971,7 @@ DPV_AIM_FN void dpv_pipe_aim_begin(dpv_pipe_t *p, uint32_t t_ms)
     dpv_aim_t *a = &p->aim;
     memset(a, 0, sizeof(*a));
     a->on = 1;
+    a->k = 4u;   /* none yet: left_k 4 after this aim_new_k */
     aim_new_k(a, p->orient.k, t_ms);
     dpv_motion_invalidate(&p->mot);   /* aim frames keep no motion samples */
     p->orient.locked = 0;   /* k is never locked while aiming; the view's end decides (dpv_pipe_aim_end) */
@@ -1170,8 +1171,12 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
         a->alt_phase = 0;
         if (a->k_ok && !a->probe_cd) alt = 2;
     }
-    if (alt && a->try_step == 0u)   /* a round's order: the side the last face at k leaned to, else the half-turn, first */
+    if (alt && a->try_step == 0u) {   /* a new round: its order (the side the last face at k leaned to, else the half-turn,
+                                       * first) and no candidate yet */
         a->alt_first = a->roll_deg >= DPV_AIM_PROBE_ROLL_DEG ? 1u : a->roll_deg <= -DPV_AIM_PROBE_ROLL_DEG ? 3u : 2u;
+        a->best_off = 0;
+        a->best_ratio = DPV_AIM_PROBE_MARGIN;
+    }
     dimg = img;
     if (alt) {
         off = aim_alt(a);
@@ -1237,7 +1242,7 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
             a->probe_runs++;
             if (fabsf(r) < DPV_AIM_PROBE_ROLL_DEG) {
                 if (ratio >= DPV_AIM_PROBE_FAST) knew = (int)dimg.orient_k;
-                else if (ratio >= DPV_AIM_PROBE_MARGIN && (!a->best_off || ratio > a->best_ratio)) {
+                else if (ratio > a->best_ratio) {   /* over DPV_AIM_PROBE_MARGIN and the round's best so far */
                     a->best_off = off;
                     a->best_ratio = ratio;
                 }
@@ -1246,15 +1251,13 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
             a->probe_cd = (uint8_t)(a->probe_n ? 1u : DPV_AIM_PROBE_EVERY - 1u);
         }
         a->try_step = (uint8_t)(a->try_step >= 2u ? 0u : a->try_step + 1u);
-        if (alt == 2 && !a->try_step) {   /* the end of a round of three probes: its best candidate */
-            if (knew < 0 && a->best_off) knew = (int)((p->orient.k + a->best_off) & 3u);
-            a->best_off = 0;
-        }
+        if (alt == 2 && !a->try_step && knew < 0 && a->best_off)   /* the end of a round of three probes: its best */
+            knew = (int)((p->orient.k + a->best_off) & 3u);
         if (knew >= 0 && knew != (int)p->orient.k) {
-            p->orient.k = (uint8_t)knew;
-            p->orient.switches++;
             if (alt == 1) a->search_switches++;
             else a->probe_switches++;
+            p->orient.k = (uint8_t)knew;
+            p->orient.switches++;
             aim_new_k(a, p->orient.k, t_ms);
         }
         if (face && knew == (int)dimg.orient_k) {   /* switched to the hit's quarter-turn: this FRAME reports it at the new k */
@@ -1302,7 +1305,8 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
         a->t_face_ms = t_ms;
         p->orient.t_last_face_ms = t_ms;
         knew = aim_roll(a, p->orient.k, a->roll_deg, t_ms);
-        if (knew >= 0) {   /* sideways face: from the next frame the picture and the detector run at the upright k */
+        if (knew >= 0 && knew != (int)a->left_k) {   /* sideways face: from the next frame the picture and the detector run
+                                                       * at the upright k (never back to the quarter-turn k last left) */
             p->orient.k = (uint8_t)knew;
             p->orient.switches++;
             a->roll_switches++;

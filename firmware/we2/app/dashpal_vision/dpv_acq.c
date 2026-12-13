@@ -1,5 +1,8 @@
 /* Face acquisition and the face window: see dpv_acq.h. tools/we2/frontend_ref.py (FrontEnd, mode 'zoom') is the Python
  * twin; tests/test_we2_acq.py checks that both choose the same windows frame by frame. */
+#if ((defined(DPV_TWIN_CAM) && DPV_TWIN_CAM) || (defined(DPV_CONSOLE) && DPV_CONSOLE)) && defined(__arm__)
+#pragma GCC optimize("Os")   /* console and camera twins only: ITCM room (dpv_main.c, top); a few window choices per frame */
+#endif
 #include "dpv_acq.h"
 
 #include <math.h>

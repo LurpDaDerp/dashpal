@@ -571,6 +571,33 @@ def test_probe_ignores_a_face_read_35_degrees_off_upright():
     assert aim_state(s)["probe_switches"] == 0 and aim_state(s)["probe_runs"] >= 3
 
 
+def test_roll_never_turns_back_to_the_quarter_turn_k_left():
+    """A head turned far to the side (DrivFace 20130529_02_Driv_034, host device-path): the detector misreads its eye
+    keypoints, -83 degrees at k = 0 and +64 at k = 3, so the roll rule alone would turn the picture 0 -> 3 -> 0 -> ...
+    every 300 ms. The roll rule never goes back to the quarter-turn k last left; the probe ignores k = 0 there (its face
+    reads 83 degrees off upright). Scene upright at 0: the block is top left at k = 0, top right at k = 3."""
+    s, fd = started()
+    fd.face(0.0)
+
+    def gate(din):
+        c = corner_of(din)
+        if c == "tl":
+            fd.face(-83.0)
+            return logit(0.969)
+        if c == "tr":
+            fd.face(64.0)
+            return logit(0.757)
+        return None
+    fd.gate = gate
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    ks, _ = frame_seq(s, 60, frame=i420_grey(corner_scene(0)))
+    seen = [k for k in ks if k is not None]
+    assert seen[0] == 0 and seen[-1] == 3 and sum(a != b for a, b in zip(seen, seen[1:])) == 1, ks
+    st = aim_state(s)
+    assert st["roll_switches"] == 1 and st["probe_switches"] == 0 and st["search_switches"] == 0
+
+
 def test_probe_frame_sends_no_frame_and_no_picture():
     s, fd = started()
     fd.face(0.0)

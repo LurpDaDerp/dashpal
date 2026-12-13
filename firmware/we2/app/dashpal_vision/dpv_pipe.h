@@ -176,7 +176,11 @@ enum {
  * the order: the side the last face at k leaned to (roll >= 35 degrees: k+1, <= -35: k+3) first, else the half-turn k+2
  * first; then the half-turn (or k+1), then the last one; each round of three keeps its order.
  *   - roll: an eye-line roll beyond DPV_AIM_ROLL_DEG (55) suggesting the same quarter-turn (modulo 4: -180 and +180 are one)
- *     for DPV_AIM_ROLL_MS (200 ms; misses shorter than DPV_AIM_ROLL_GAP_MS tolerated) moves k to it from the next frame;
+ *     for DPV_AIM_ROLL_MS (200 ms; misses shorter than DPV_AIM_ROLL_GAP_MS tolerated) moves k to it from the next frame,
+ *     unless it is the quarter-turn k last left (a face whose eye keypoints the detector misreads, a head turned far to
+ *     the side, can read beyond 55 degrees at two quarter-turns in turn, or the probe's scores said the face is more
+ *     upright here: without this the picture would turn to and fro; the probe still turns back when the face there
+ *     reads upright with a clearly higher score);
  *   - probe (a face at k): after a frame with a face at k, the next frame probes one other quarter-turn; the first
  *     DPV_AIM_PROBE_BURST (3) probes after the view starts or k changes go on every second frame, then one frame in
  *     DPV_AIM_PROBE_EVERY (8). A face there that reads within DPV_AIM_PROBE_ROLL_DEG (35) of upright and whose detector odds
@@ -205,6 +209,8 @@ typedef struct {
     uint8_t best_off;           /* the round's best probe candidate (offset 1..3, 0 = none) */
     uint8_t k_ok;               /* the last frame at k had a face (k_odds holds its detector odds) */
     uint8_t skip;               /* this frame: a probe that kept k, no FRAME and no picture (dpv_core.c) */
+    uint8_t left_k;             /* the quarter-turn k last left (4 = none since the view started): the roll rule never goes
+                                 * back to it */
     float k_odds, best_ratio;   /* odds s / (1 - s) of the last face at k; the candidate's odds over k's */
     uint8_t gw, gh;             /* luma grid size of the last frame (0 = none) */
     uint8_t have_prev;
