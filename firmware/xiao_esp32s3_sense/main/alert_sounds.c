@@ -6,6 +6,9 @@
 #include "alert_sounds.h"
 
 #include <math.h>
+#include <string.h>
+
+#include "buzzer_pattern.h"
 
 alert_category_t alert_category_of(int event_type)
 {
@@ -57,6 +60,8 @@ void alert_sounds_init(alert_sounds_t *a, int typed, int ready_beep)
     a->fatigue_until = -INFINITY;
     a->ready_beep = ready_beep != 0;
     a->test_mode = 0;
+    a->crit_on = 0;
+    a->crit_fast = 0;
 }
 
 int alert_sounds_chimes(const dms_event_t *e)
@@ -125,7 +130,17 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
         }
     }
 
+    if (!a->crit_on) {   /* the event that starts a critical decides its level step (dms adapter: critical_step_no_return_s) */
+        for (int i = 0; i < out->n_events; ++i) {
+            const dms_event_t *e = &out->events[i];
+            if (!e->audible || e->tier != 3) continue;
+            a->crit_fast = e->type == DMS_EV_UNRESPONSIVE && strcmp(e->detail, "no_return") == 0;
+            break;
+        }
+    }
     if (out->sound == DMS_SOUND_CRITICAL) {
+        if (!a->crit_on) buzzer_critical_step_set(a->crit_fast ? BUZZER_CRITICAL_STEP_NO_RETURN_MS : BUZZER_CRITICAL_STEP_MS);
+        a->crit_on = 1;
         *continuous = a->typed ? SOUND_DROWSY_CRITICAL : SOUND_CRITICAL;
     } else if (out->sound == DMS_SOUND_WARNING) {
         if (!a->typed) *continuous = SOUND_WARNING;
@@ -135,6 +150,7 @@ int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warni
         *continuous = SOUND_NONE;
         a->warn_type = -1;
     }
+    if (out->sound != DMS_SOUND_CRITICAL) a->crit_on = 0;
     return n_once;
 }
 

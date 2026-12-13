@@ -36,6 +36,8 @@ typedef struct {
     double fatigue_until;     /* a drowsy tier-2 warning sounds until then */
     int ready_beep;           /* the engine's alerts.calib_done_beep: sound the detection-ready beep on CALIBRATED */
     int test_mode;            /* test mode (five presses): CALIBRATED plays SOUND_TEST_CALIB, whatever ready_beep says */
+    int crit_on;              /* the last step asked for the critical sound */
+    int crit_fast;            /* the newest critical began from the no-return escalation (its level steps every 1.5 s) */
 } alert_sounds_t;
 
 /* typed: device.alert_sounds; ready_beep: the engine config's alerts.calib_done_beep (default off) */
@@ -52,7 +54,10 @@ void alert_sounds_set_test_mode(alert_sounds_t *a, int on);
 int alert_sounds_chimes(const dms_event_t *e);
 
 /* From one engine step: the continuous sound to request (SOUND_NONE stops) and the one-shots to
- * queue now (at most ALERT_SOUNDS_MAX_ONCE, the count returned).  warning_beeps_s: the engine's
+ * queue now.  When a critical alert starts, it sets the tier-3 level step (buzzer_critical_step_set): every
+ * BUZZER_CRITICAL_STEP_NO_RETURN_MS if the first audible tier-3 event of the step that began it (or, after a muted start,
+ * of the newest step with one) is UNRESPONSIVE detail no_return, the engine's rule; else BUZZER_CRITICAL_STEP_MS.  The
+ * one-shots to queue now (at most ALERT_SOUNDS_MAX_ONCE, the count returned).  warning_beeps_s: the engine's
  * alerts.warning_beeps_s (how long a drowsy warning sounds).  A chime plays only when the engine
  * asked for one (out->chime) and an event of this step may chime (alert_sounds_chimes). */
 int alert_sounds_select(alert_sounds_t *a, const dms_output_t *out, double warning_beeps_s, sound_t *continuous,

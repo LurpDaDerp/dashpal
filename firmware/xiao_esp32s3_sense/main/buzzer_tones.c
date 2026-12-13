@@ -403,7 +403,7 @@ static uint32_t tick(buzzer_player_t *p, uint32_t dt_ms, int volume, int *db)
         if (!p->loop) { p->sound = SOUND_NONE; return 0; }
         p->step = 0;
         if (d->n_levels > 1 && d->level_ms) {   /* the level is latched per pass */
-            uint32_t level = p->total_ms / d->level_ms;
+            uint32_t level = p->total_ms / (p->level_ms ? p->level_ms : d->level_ms);
             p->level = level < d->n_levels ? level : d->n_levels - 1u;
             ps = pass_of(p->sound, p->level);
             n = pass_steps(ps);

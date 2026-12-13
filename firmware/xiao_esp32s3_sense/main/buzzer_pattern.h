@@ -20,10 +20,20 @@ typedef struct {
     uint32_t step_ms;    /* time spent in the current step */
     uint32_t total_ms;   /* time since start (tier-3 escalation) */
     uint32_t level;      /* tier-3 escalation level of the current cycle, 0-3 */
+    uint32_t level_ms;   /* the time per escalation level of this playback (0 = the sound's own; set at the start of a
+                            tier-3 sound from buzzer_critical_step_ms) */
 } buzzer_player_t;
 
-/* Tier-3 escalation: the critical rhythm steps faster every BUZZER_CRITICAL_STEP_MS, 4 levels. */
+/* Tier-3 escalation: the critical rhythm steps faster every BUZZER_CRITICAL_STEP_MS, 4 levels; a critical alert that the
+ * engine started from the no-return escalation (UNRESPONSIVE detail no_return) every BUZZER_CRITICAL_STEP_NO_RETURN_MS
+ * (the engine's adapter.critical_step_s / critical_step_no_return_s). */
 #define BUZZER_CRITICAL_STEP_MS 2000u
+#define BUZZER_CRITICAL_STEP_NO_RETURN_MS 1500u
+
+/* The level step the next tier-3 playback takes (latched by buzzer_player_start): alert_sounds_select sets it when a
+ * critical alert starts; 0 = BUZZER_CRITICAL_STEP_MS. */
+void buzzer_critical_step_set(uint32_t ms);
+uint32_t buzzer_critical_step_ms(void);
 
 void buzzer_player_start(buzzer_player_t *p, sound_t s, int loop);
 /* The buzzer level for the next dt_ms (1 = on), then advance by dt_ms.  A finished one-shot

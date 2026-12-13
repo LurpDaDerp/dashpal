@@ -83,7 +83,7 @@ TICK = 10   # the alerts task's period, ms
 
 class BuzzerPlayer(ctypes.Structure):
     _fields_ = [("sound", ctypes.c_int), ("loop", ctypes.c_int), ("step", U32), ("step_ms", U32), ("total_ms", U32),
-                ("level", U32)]
+                ("level", U32), ("level_ms", U32)]
 
 
 class ToneNote(ctypes.Structure):
@@ -271,7 +271,8 @@ class FwPure(unittest.TestCase):
 
         class State(ctypes.Structure):
             _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double),
-                        ("ready_beep", ctypes.c_int), ("test_mode", ctypes.c_int)]
+                        ("ready_beep", ctypes.c_int), ("test_mode", ctypes.c_int), ("crit_on", ctypes.c_int),
+                        ("crit_fast", ctypes.c_int)]
 
         lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int, ctypes.c_int]
         lib.alert_sounds_init.restype = None
@@ -656,7 +657,8 @@ class BluetoothSounds(unittest.TestCase):
 
         class State(ctypes.Structure):
             _fields_ = [("typed", ctypes.c_int), ("warn_type", ctypes.c_int), ("fatigue_until", ctypes.c_double),
-                        ("ready_beep", ctypes.c_int), ("test_mode", ctypes.c_int)]
+                        ("ready_beep", ctypes.c_int), ("test_mode", ctypes.c_int), ("crit_on", ctypes.c_int),
+                        ("crit_fast", ctypes.c_int)]
 
         cls.State = State
         lib.alert_sounds_init.argtypes = [ctypes.POINTER(State), ctypes.c_int, ctypes.c_int]

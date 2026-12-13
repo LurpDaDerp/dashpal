@@ -25,7 +25,8 @@ CRITICAL_STEP_MS, WARNING_STEP_MS = 2000, 4000
 
 class Player(ctypes.Structure):
     _fields_ = [("sound", ctypes.c_int), ("loop", ctypes.c_int), ("step", ctypes.c_uint32), ("step_ms", ctypes.c_uint32),
-                ("total_ms", ctypes.c_uint32), ("level", ctypes.c_uint32)]
+                ("total_ms", ctypes.c_uint32), ("level", ctypes.c_uint32),
+                ("level_ms", ctypes.c_uint32)]
 
 
 def app_define(name: str) -> int:

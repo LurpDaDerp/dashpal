@@ -132,11 +132,17 @@ static uint32_t steps(const buzzer_player_t *p, uint32_t n)
 
 static int escalates(int sound) { return sound == SOUND_CRITICAL || sound == SOUND_DROWSY_CRITICAL; }
 
+static volatile uint32_t s_crit_step_ms = BUZZER_CRITICAL_STEP_MS;
+
+void buzzer_critical_step_set(uint32_t ms) { s_crit_step_ms = ms ? ms : BUZZER_CRITICAL_STEP_MS; }
+uint32_t buzzer_critical_step_ms(void) { return s_crit_step_ms; }
+
 void buzzer_player_start(buzzer_player_t *p, sound_t s, int loop)
 {
     p->sound = s;
     p->loop = loop;
     p->step = p->step_ms = p->total_ms = p->level = 0;
+    p->level_ms = escalates(s) ? s_crit_step_ms : 0u;
 }
 
 int buzzer_player_tick(buzzer_player_t *p, uint32_t dt_ms)
@@ -149,7 +155,7 @@ int buzzer_player_tick(buzzer_player_t *p, uint32_t dt_ms)
         if (!p->loop) { p->sound = SOUND_NONE; return 0; }
         p->step = 0;
         if (escalates(p->sound)) {     /* the level is latched per rhythm cycle */
-            uint32_t level = p->total_ms / BUZZER_CRITICAL_STEP_MS;
+            uint32_t level = p->total_ms / (p->level_ms ? p->level_ms : BUZZER_CRITICAL_STEP_MS);
             p->level = level > 3 ? 3 : level;
             r = rhythm(p, &n);
         }
