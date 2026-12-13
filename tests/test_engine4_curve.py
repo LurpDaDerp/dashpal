@@ -160,7 +160,7 @@ class Limit(unittest.TestCase):
         self.assertEqual(dl.step(frame(0.1, speed=30.0)).single_limit_s, 4.5)
 
     def test_hysteresis_band_uses_the_near_value(self):
-        dl = layer()
+        dl = layer(hyst_frac=0.1)                         # the mechanism (the product runs 0)
         dl.step(frame(0.0))
         self.assertTrue(dl.step(frame(0.1, dy=yaw_of(70))).offroad)
         o = dl.step(frame(0.2, dy=0.95 * B[0]))           # inside the boundary, outside 90 % of it: still off the road

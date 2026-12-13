@@ -3,7 +3,7 @@ test here that builds an Engine) the C twin, at 8, 13.6 and 30 fps:
 
 - one symmetric yaw gain 0.69 (decision.gain): the gaze boundary is 13.8 model degrees left and right;
 - the fused down channel (decision.down_fused): D = degrees below the learned resting head pose + 40 deg per unit of relative
-  closure above 0.15 (at most 0.45; the closure's minimum over the last 0.4 s, so a blink adds nothing; 0 in head-only
+  closure above 0.15 (at most 0.40; the closure's minimum over the last 0.4 s, so a blink adds nothing; 0 in head-only
   calibration), off the road at D > 18 deg, its limit the down curve at D; the gaze down boundary back at 30 true deg
   (8.0 model deg); the head zone's up boundary 20 deg;
 - the face-lost rules: the ray test and the far-head attribution on a loss (runtime.lost_ray_*, lost_far_deg), the away
@@ -117,11 +117,18 @@ class FusedDecision(unittest.TestCase):
         self.assertFalse(self.first_off(math.nan).offroad)
 
     def test_hysteresis(self):
-        dl = layer()
+        dl = layer(hyst_frac=0.1)                              # the mechanism (reference mode's 10 %)
         dl.step(fin(0.0, 0.0))
         self.assertTrue(dl.step(fin(0.1, 20.0)).offroad)
         self.assertTrue(dl.step(fin(0.2, 16.5)).offroad)       # above 90 % of 18
         self.assertFalse(dl.step(fin(0.3, 16.0)).offroad)
+
+    def test_no_hysteresis_in_the_product(self):
+        self.assertEqual(D["hyst_frac"], 0.0)
+        dl = layer()
+        dl.step(fin(0.0, 0.0))
+        self.assertTrue(dl.step(fin(0.1, 20.0)).offroad)
+        self.assertFalse(dl.step(fin(0.2, 17.9)).offroad)      # back inside the boundary: on the road
 
     def test_smallest_limit_over_the_channels(self):
         dl = layer()
@@ -188,6 +195,9 @@ class FusedEngine(unittest.TestCase):
                 self.assertEqual([e.type for e in events(outs) if e.type in ("MICROSLEEP", "SLEEP")], [])
 
     def test_closure_with_a_level_head_still_alerts(self):
+        # a full closure with a level head: MICROSLEEP and SLEEP, and never a downward glance (the lids alone reach at most
+        # 40 x 0.40 = 16 deg, under the 18 deg boundary: drowsiness owns a closure)
+        self.assertLess(D["down_lid_gain_deg"] * D["down_lid_zcap"], D["down_fused_deg"])
         for fps in FPS:
             with self.subTest(fps=fps):
                 st = self.drive(fps, Seg(3.2, closed=True, blinks=False))
@@ -198,6 +208,8 @@ class FusedEngine(unittest.TestCase):
                 self.assertIsNotNone(sl)
                 self.assertAlmostEqual(ms.t - t_closed, 1.5, delta=1.0 / fps + 1e-6)
                 self.assertAlmostEqual(sl.t - t_closed, 3.0, delta=1.0 / fps + 1e-6)
+                self.assertIsNone(first(outs, "LONG_GLANCE"))
+                self.assertFalse(any(o.offroad is True for o in outs if o.t > self.WARM - 1.0))
 
     def test_no_fused_channel_before_calibration(self):
         for fps in FPS:
@@ -213,7 +225,7 @@ class FusedValue(unittest.TestCase):
 
     def test_lid_term_and_head_only_calibration(self):
         eng = _engine()
-        self.assertAlmostEqual(eng._down_deg(1.0, True, 0.6, -5.0), 5.0 + 40.0 * 0.45, places=12)    # z capped at 0.15 + 0.45
+        self.assertAlmostEqual(eng._down_deg(1.0, True, 0.6, -5.0), 5.0 + 40.0 * 0.40, places=12)    # z capped at 0.15 + 0.40
         self.assertAlmostEqual(eng._down_deg(1.1, True, 0.30, -5.0), 5.0 + 40.0 * 0.15, places=12)   # the window's minimum
         eng.rt.head_fb = True
         self.assertAlmostEqual(eng._down_deg(1.2, True, 0.6, -5.0), 5.0, places=12)                  # head-only calibration
