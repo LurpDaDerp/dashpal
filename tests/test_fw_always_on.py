@@ -367,9 +367,9 @@ class EngineWithoutVehicleContext(unittest.TestCase):
         from dms import events as E
 
         d = calibrated_driver(warm_s=75.0, fps=10.0, blink_every_s=1e9, segs=[
-            Seg(5.0, yaw=40), Seg(20.0),                    # LONG_GLANCE (warning)
+            Seg(4.0, yaw=40), Seg(21.0),                    # LONG_GLANCE (warning at about 2.1 s; no-return would be 2.8 s later)
             Seg(1800.0, face=False),                        # the driver leaves; the board stays powered
-            Seg(90.0), Seg(5.0, yaw=40), Seg(20.0),         # back: LONG_GLANCE again, half an hour later
+            Seg(90.0), Seg(4.0, yaw=40), Seg(21.0),         # back: LONG_GLANCE again, half an hour later
             Seg(3.2, closed=True), Seg(20.0)])              # MICROSLEEP, SLEEP (critical)
         frames = d.frames()
         t_left = 75.0 + 25.0

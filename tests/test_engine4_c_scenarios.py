@@ -26,6 +26,7 @@ import test_engine4_audit as TU  # noqa: E402
 import test_engine4_curve as TC  # noqa: E402
 import test_engine4_drowsy as TD  # noqa: E402
 import test_engine4_headfallback as TH  # noqa: E402
+import test_engine4_phase2 as TP  # noqa: E402
 import test_engine4_robustness as TR  # noqa: E402
 
 C_SKIP = {
@@ -84,7 +85,7 @@ def _make(mod, cls, family):
     return type(f"{family}_{mod.__name__.replace('test_engine4_', '')}_{cls.__name__}", (cls,), attrs)
 
 
-for _mod in (TA, TD, TR, TH, TU, TC):
+for _mod in (TA, TD, TR, TH, TU, TC, TP):
     for _name, _cls in inspect.getmembers(_mod, inspect.isclass):
         if not issubclass(_cls, unittest.TestCase) or _cls.__module__ != _mod.__name__:
             continue

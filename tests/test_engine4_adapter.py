@@ -358,7 +358,8 @@ class ConfigFile(unittest.TestCase):
                     "head_fallback", "relearn_on_recalibration", "median_frames", "head_fallback_handover_recent",
                     "head_fallback_handover_agree", "closure_holds_offroad", "head_down_onset_only", "look_down_unreadable",
                     "sample_grid", "head_drop_min_samples", "look_down_open_z", "clip_shrink_ratio", "clip_worsen_frames", "level_share", "level_margin",
-                    "glance_curve", "vats_min_r"}
+                    "glance_curve", "vats_min_r", "down_fused", "down_lid_z0", "down_lid_zcap", "away_latch", "away_leak", "lost_ray_frac",
+                    "pitch_comp_slope", "pitch_comp_kmin", "degraded_reset_on_lost"}
         suffixes = ("_s", "_deg", "_dps", "_kmh", "_px", "_iod", "_frac", "_box")
         covered, prefixes = set(), set()
         for sk in cfg["sources"]:

@@ -2,9 +2,9 @@
 distance-dependent no-return escalation (alerts.no_return_ref_s, unresponsive_after_max_s) and the faster level steps of a
 no-return critical (adapter.critical_step_no_return_s), in dms and the C twin.
 
-Product zone: true_deg 20 / 20 / 15 / 15 with the gains 0.692 / 0.5333 / 0.412 / 0.2667 and the noise floor 3 x 1.62 deg
-vertically, so in model degrees 13.84 left, 10.666 right, 6.18 up, 4.86 down. A test glance is given by its true-degree
-deviation E on the curve's axis: model yaw = E / 20 x 13.84 (left), model pitch = -E / 15 x 4.86 (down).
+Product zone: true_deg 20 / 20 / 15 / 30 with the gains 0.69 / 0.69 / 0.412 / 0.2667, so in model degrees 13.8 left,
+13.8 right, 6.18 up, 8.0 down; head zone 30 / 30 / 20 / 30. A test glance is given by its true-degree deviation E on the
+curve's axis: model yaw = E / 20 x 13.8, model pitch = -E / 30 x 8.0 (down).
 
 Curves (the owner's numbers with the research amendment): left / right 3.5 s up to 20 deg, linear to 2.0 s at 60 deg and on
 with that slope to the 1.5 s floor; up 3.5 s flat; down 2.0 s up to 25 deg, linear to 1.5 s at 35 deg and beyond;
@@ -73,10 +73,11 @@ def limit_at(dy=0.0, dp=0.0, hy=0.0, hp=0.0, speed=math.nan, **kw):
 
 class Constants(unittest.TestCase):
     def test_zone_and_pins(self):
-        self.assertEqual(tuple(D["true_deg"]), (20.0, 20.0, 15.0, 15.0))
-        for got, want in zip(B, (13.84, 10.666, 6.18, 4.86)):
+        self.assertEqual(tuple(D["true_deg"]), (20.0, 20.0, 15.0, 30.0))
+        self.assertEqual(tuple(D["gain"]), (0.69, 0.69, 0.412, 0.2667))
+        for got, want in zip(B, (13.8, 13.8, 6.18, 8.001)):
             self.assertAlmostEqual(got, want, places=9)
-        self.assertEqual(tuple(D["head_deg"]), (30.0, 30.0, 30.0, 30.0))
+        self.assertEqual(tuple(D["head_deg"]), (30.0, 30.0, 20.0, 30.0))
         # the look-down cue keeps today's 8.0 model degrees (it followed the old down boundary 0.2667 x 30)
         self.assertEqual(CFG["drowsy"]["look_down_deg"], 8.0)
         self.assertTrue(D["glance_curve"])
@@ -86,6 +87,9 @@ class Constants(unittest.TestCase):
     def test_reference_mode_keeps_the_old_rules(self):
         r = C.reference_mode()
         self.assertEqual(tuple(r["decision"]["true_deg"]), (30.0,) * 4)
+        self.assertEqual(tuple(r["decision"]["head_deg"]), (30.0,) * 4)
+        self.assertFalse(r["decision"]["down_fused"])
+        self.assertFalse(r["decision"]["away_latch"])
         self.assertFalse(r["decision"]["glance_curve"])
         self.assertIsNone(r["decision"]["vats_min_r"])
         self.assertEqual(r["alerts"]["unresponsive_after_s"], 3.0)
@@ -106,30 +110,31 @@ class Limit(unittest.TestCase):
                 self.assertAlmostEqual(limit_at(dp=pitch_of(e, "up")), 3.5, places=9)
 
     def test_down(self):
-        # 15.5 true deg (just outside the 4.86 model-degree floor of the boundary), 25, 30, 35, 50
-        for e, want in ((15.5, 2.0), (25, 2.0), (30, 1.75), (35, 1.5), (50, 1.5)):
+        # the gaze down boundary is 30 true deg: 31, 33, 35, 50 (the curve's near part is tested on the fused channel)
+        for e, want in ((31, 1.7), (33, 1.6), (35, 1.5), (50, 1.5)):
             with self.subTest(e=e):
                 self.assertAlmostEqual(limit_at(dp=pitch_of(e)), want, places=9)
 
     def test_diagonals_blend_by_direction(self):
-        # equal normalised components: w = 1/2; E_lr = r x 20, E_dn = r x 15
+        # equal normalised components: w = 1/2; E_lr = r x 20, E_dn = r x 30
         for r in (1.2, 2.0, 3.0):
             u = v = r / math.sqrt(2.0)
             with self.subTest(r=r, kind="down-left"):
-                want = 0.5 * t_lr(r * 20) + 0.5 * t_dn(r * 15)
+                want = 0.5 * t_lr(r * 20) + 0.5 * t_dn(r * 30)
                 self.assertAlmostEqual(limit_at(dy=u * B[0], dp=-v * B[3]), want, places=9)
             with self.subTest(r=r, kind="up-right"):
                 want = 0.5 * t_lr(r * 20) + 0.5 * 3.5
                 self.assertAlmostEqual(limit_at(dy=-u * B[1], dp=v * B[2]), want, places=9)
         # mostly sideways (u = 2, v = -1): w = 1/5
         r = math.hypot(2.0, 1.0)
-        self.assertAlmostEqual(limit_at(dy=2.0 * B[0], dp=-1.0 * B[3]), 0.8 * t_lr(r * 20) + 0.2 * t_dn(r * 15), places=9)
+        self.assertAlmostEqual(limit_at(dy=2.0 * B[0], dp=-1.0 * B[3]), 0.8 * t_lr(r * 20) + 0.2 * t_dn(r * 30), places=9)
 
     def test_head_channel(self):
         # head zone 30 deg each way: a 40 deg head turn is r 4/3, E_lr = r x 30 = 40 deg
         self.assertAlmostEqual(limit_at(hy=40.0), t_lr(40), places=9)
         self.assertAlmostEqual(limit_at(hy=-70.0), t_lr(70), places=9)
         self.assertAlmostEqual(limit_at(hp=-40.0), t_dn(40), places=9)      # E_dn = r x 30 = 40
+        self.assertAlmostEqual(limit_at(hp=25.0), 3.5, places=9)             # the head zone's up boundary is 20 deg
 
     def test_both_channels_take_the_smaller(self):
         self.assertAlmostEqual(limit_at(dy=yaw_of(30), hy=70.0), t_lr(70), places=9)     # head far, gaze near
@@ -234,7 +239,7 @@ class VatsRadius(unittest.TestCase):
         self.assertAlmostEqual(vats_after([(20, yaw_of(25), 0.0)], vats_min_r=1.0), 2.0, places=9)
 
     def test_down_zone_counts_at_any_radius(self):
-        self.assertAlmostEqual(vats_after([(20, 0.0, pitch_of(17))]), 2.0, places=9)
+        self.assertAlmostEqual(vats_after([(20, 0.0, pitch_of(32))]), 2.0, places=9)        # r 1.07, down
 
     def test_crossing_starts_and_ends_half_way(self):
         # r 1.25 for 1 s, then r 2.0 for 1 s: the counted stretch runs from half-way between the two to half-way back on

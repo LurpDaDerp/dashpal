@@ -70,7 +70,7 @@ def compare_stream(d, sl, cfg, startup_s, run, variant, max_report=3):
         c["runtime"]["startup_s"] = min(c["runtime"]["startup_s"], startup_s)
         c["calibration"]["startup_s"] = min(c["calibration"]["startup_s"], startup_s)
     py, ce = Engine(c), CEngine(c, variant=variant)
-    res = dict(frames=0, mismatched_frames=0, first=[], stats={}, events=0, overflows=0, field_counts={})
+    res = dict(frames=0, mismatched_frames=0, first=[], stats={}, events=0, overflows=0, field_counts={}, ev_py=[], ev_c=[])
 
     def run_range(pe, cc, a, b):
         for i in range(a, b):
@@ -84,6 +84,8 @@ def compare_stream(d, sl, cfg, startup_s, run, variant, max_report=3):
                 o1, o2 = pe.step(fr, ctx), cc.step(fr, ctx)
             res["frames"] += 1
             res["events"] += len(o1.events)
+            res["ev_py"] += [(e.type, e.detail, e.tier, bool(e.audible), float(e.t)) for e in o1.events]
+            res["ev_c"] += [(e.type, e.detail, e.tier, bool(e.audible), float(e.t)) for e in o2.events]
             bad = compare_out(o1, o2, res["stats"], py_engine=pe)
             if bad:
                 res["mismatched_frames"] += 1

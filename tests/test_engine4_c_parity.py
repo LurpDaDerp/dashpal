@@ -294,9 +294,13 @@ class RecordedStreamsDeviceArithmetic(unittest.TestCase):
     """The arithmetic that ships: the ESP-IDF build (fast: float32 centre loops) and the device arithmetic in double (plain),
     against dms on the recorded product streams. They cannot match bit for bit (rounding differs from numpy's), so the
     bounds are written out:
-    - events: the same events on the same frames, with the same type, detail, tier, audible flag and BLE detail code
-      (frame-level 'events' / 'event' mismatches: none), no event lost;
-    - event times and values: at most 1 in 1000 events may differ in t, t_start or value beyond 1e-9 s;
+    - events: on every stream the same events in the same order, with the same type, detail, tier and audible flag, none
+      lost; each on the same frame as in dms or (an event shift, below) one frame away: a centre that differs by
+      rounding moves a deviation, and with it a channel's limit, a little, so a glance integrator that reaches 1 within a
+      frame of dms may cross on the neighbouring frame (measured: one LONG_GLANCE of 100-Driver Day_Cam3 unit 8 one 0.133 s
+      frame early in the float32 build, through the head centre's float32 median and the 20 deg head up boundary);
+    - event shifts: at most 2 in 1000 events one frame away from dms (each shows as two frame-level 'events' mismatches);
+    - event times and values: at most 1 in 1000 of the events on the same frame may differ in t, t_start or value beyond 1e-9 s;
     - states (off-road, zone, alert, sound, STATUS, ...): at most 1 in 10,000 frames may differ;
     - timers: glance_s and vats_s within 2.0 s (the measured worst is 1.67 s, in the young-centre frames of 3 s-prefix
       100-Driver units, where the first calibration sample sits on a histogram bin corner: docs/rewrite/tracks/T7.md);
@@ -307,7 +311,7 @@ class RecordedStreamsDeviceArithmetic(unittest.TestCase):
         import engine_c_parity as P
         DC.lib(variant)
         cfg = P.run_cfg("product")
-        frames = events = 0
+        frames = events = shifted = 0
         counts, stats, overflows = {}, {}, 0
         for p in stream_files():
             d = S.load(p)
@@ -320,6 +324,11 @@ class RecordedStreamsDeviceArithmetic(unittest.TestCase):
                 res = P.compare_stream(d, sls[sid], cfg, units[sid]["startup_s"] if sid in units else None, "product", variant)
                 frames += res["frames"]
                 events += res["events"]
+                with self.subTest(file=p.name, stream=sid):
+                    self.assertEqual([e[:4] for e in res["ev_py"]], [e[:4] for e in res["ev_c"]], f"{variant}: event sequence")
+                    gaps = [abs(a[4] - b[4]) for a, b in zip(res["ev_py"], res["ev_c"])]
+                    self.assertLessEqual(max(gaps, default=0.0), 0.2 + 1e-6, f"{variant}: event shifted more than one frame")
+                    shifted += sum(1 for g in gaps if g > 1e-9)
                 overflows = max(overflows, res["overflows"])
                 for k, v in res["field_counts"].items():
                     counts[k] = counts.get(k, 0) + v
@@ -327,7 +336,8 @@ class RecordedStreamsDeviceArithmetic(unittest.TestCase):
                     stats[k] = max(stats.get(k, 0.0), v)
         self.assertGreater(frames, 10000)
         for k in EVENT_IDENTITY:
-            self.assertEqual(counts.get(k, 0), 0, f"{variant}: {k} mismatches {counts}")
+            self.assertLessEqual(counts.get(k, 0), 2 * shifted, f"{variant}: {k} mismatches {counts}")
+        self.assertLessEqual(shifted, 2 * events / 1000, f"{variant}: {shifted} events shifted by a frame of {events}")
         self.assertLessEqual(counts.get("event times", 0) + counts.get("event record", 0), events / 1000, f"{variant}: {counts}")
         state = max((counts.get(k, 0) for k in STATE_FIELDS), default=0)
         self.assertLessEqual(state, frames / 10000, f"{variant}: {counts}")
