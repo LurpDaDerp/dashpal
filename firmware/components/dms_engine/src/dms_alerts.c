@@ -56,10 +56,19 @@ void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int off
     uint8_t active[DMS_ALERT_COUNT] = {0};
     if (a->closure_stage >= 0) active[a->closure_stage] = 1;
     int dist_unresp = 0;
+    const int long_now = (dist_active & AL_CAUSE_LONG) != 0;
     if (dist_active) {
         if (!a->has_dist_on) {
             a->dist_on = t;
             a->has_dist_on = 1;
+            a->returned = 0;
+            a->has_on_since = 0;
+            a->nr_acc = 0.0;
+            a->nr_t0 = t;
+            a->nr_rate = rate;
+        } else if (long_now && !a->long_last && a->returned && c->no_return_restart) {
+            /* a new long glance while VATS keeps the distraction on, after a return: the no-return timing starts afresh */
+            a->dist_on = t;
             a->returned = 0;
             a->has_on_since = 0;
             a->nr_acc = 0.0;
@@ -95,6 +104,7 @@ void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int off
         a->has_dist_on = 0;
         a->has_on_since = 0;
     }
+    a->long_last = (uint8_t)long_now;
     if (c->perclos_alert && isfinite(perclos) && perclos >= c->perclos_limit) active[DMS_ALERT_DROWSY] = 1;
     if (a->face_lost) active[DMS_ALERT_FACE_LOST] = 1;
     for (int s = 0; s < DMS_ALERT_COUNT; s++) {

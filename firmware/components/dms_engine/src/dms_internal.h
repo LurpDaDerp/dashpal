@@ -265,6 +265,7 @@ typedef struct {
     double until[DMS_ALERT_COUNT];
     int closure_stage;          /* -1 none */
     uint8_t face_lost, has_dist_on, returned, has_head_since, has_on_since;
+    uint8_t long_last;            /* the long-glance cause was active on the previous step (no_return_restart) */
     double dist_on, head_since, on_since;
     uint8_t has_t_last, off_last;       /* previous step's time and off-road state (half-way return start) */
     double t_last;
@@ -384,6 +385,9 @@ double dr_z_of(const dms_engine_t *e, double r);   /* relative closure of r agai
 void dr_relearn(dms_engine_t *e, dr_out_t *o);   /* forget the open level (o may be NULL: its events are dropped) */
 
 void al_reset(dms_engine_t *e);
+/* dist_active: the active distraction causes, AL_CAUSE_* bits (0 = none) */
+#define AL_CAUSE_LONG 1
+#define AL_CAUSE_VATS 2
 void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int offroad, const dr_out_t *ds, int closed, const int *face_ev,
              int n_face_ev, int level, double perclos, double limit_s, al_out_t *o);   /* face_ev[k]: 1 face_lost_start, 0 face_lost_end;
                                                                                        limit_s: the frame's own off-road limit, else NaN */

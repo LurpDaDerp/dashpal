@@ -210,6 +210,7 @@ const dms_config_t dms_config_default = {
         .min_state_s = 1.0,
         .degraded_s = 2.0,
         .degraded_reset_on_lost = 1,
+        .no_return_restart = 1,
         .perclos_alert = 0,
         .perclos_window_s = 60.0,
         .perclos_limit = 0.15,

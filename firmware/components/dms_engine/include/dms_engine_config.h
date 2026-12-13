@@ -263,6 +263,7 @@ typedef struct {
     double min_state_s;
     double degraded_s;
     uint8_t degraded_reset_on_lost;
+    uint8_t no_return_restart;
     uint8_t perclos_alert;
     double perclos_window_s;
     double perclos_limit;

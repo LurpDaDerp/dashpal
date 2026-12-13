@@ -54,7 +54,8 @@ def reference_mode(cfg: dict | None = None) -> dict:
                          gain=[0.692, 0.692, 0.412, 0.454],   # the reference's zone gains (DashPal's down gain is 0.2667)
                          true_deg=[30.0, 30.0, 30.0, 30.0], head_deg=[30.0, 30.0, 30.0, 30.0], glance_curve=False, vats_min_r=None,
                          down_fused=False, away_latch=False)
-    c["alerts"].update(return_min_s=0.0, unresponsive_after_s=3.0, no_return_ref_s=None, degraded_reset_on_lost=False)
+    c["alerts"].update(return_min_s=0.0, unresponsive_after_s=3.0, no_return_ref_s=None, degraded_reset_on_lost=False,
+                         no_return_restart=False)
     c["runtime"].update(head_fallback=False, head_fallback_handover_recent=False, head_fallback_handover_agree=False,
                         learn_gate_on_kmh=None, sample_grid=False, lost_ray_frac=None, lost_far_deg=None)
     c["drowsy"].update(microsleep_s=1.0, close_on=0.45, close_off=0.45 * 0.8, perclos_z=0.45, suspend_look_down=False,

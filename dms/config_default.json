@@ -245,6 +245,7 @@
   "min_state_s": 1.0,
   "degraded_s": 2.0,
   "degraded_reset_on_lost": true,
+  "no_return_restart": true,
   "perclos_alert": false,
   "perclos_window_s": 60.0,
   "perclos_limit": 0.15
@@ -429,6 +430,7 @@
   "runtime.lost_ray_frac, lost_ray_min_deg": "D (lost track, 2026-12-12): a loss counts as a turn only if the camera-to-face ray moved at most max(4 deg, 0.5 x the head's movement) in the lost_pre_s window: a knocked camera moves head, gaze and ray together (today it raises LONG_GLANCE and UNRESPONSIVE); a head turn leaves the ray nearly still. A missing ray passes. null = no ray test",
   "runtime.lost_far_deg": "D (side track Fix 2, 2026-12-12): a loss also counts as a turn when the extrapolated head deviation at the loss is at least 30 deg (the head-zone boundary), subject to the ray test: a driver already looking far to the side whose face is then lost had turned away, even without the lost_motion_deg rise. null = off",
   "drowsy.pitch_comp_p0_deg, pitch_comp_slope, pitch_comp_kmin": "design choice: a line fitted on closure depth against camera elevation (Ava-256, evaluation only, host device-path twin on re-rendered frames, 6 subjects; k = 1 - 0.0144 x max(0, pitch - 8) fitted); start at 12 not 8 because 8 raised one false MICROSLEEP on LBW. k = clamp(1 - 0.017 x max(0, median camera-frame head pitch - 12), 0.6, 1) over the open level's window (frames with eye data); close_on, close_off and perclos_z are scaled by k and z_of returns z / k. slope 0 = off",
-  "alerts.degraded_reset_on_lost": "D (lost track R5, 2026-12-12): a frame with no face ends the head-only stretch behind the degraded flag (MONITORING_LIMITED head_only), so a face lost and found again does not log a head-only view it never had; false = the reference (only a frame with readable eyes ends it)"
+  "alerts.degraded_reset_on_lost": "D (lost track R5, 2026-12-12): a frame with no face ends the head-only stretch behind the degraded flag (MONITORING_LIMITED head_only), so a face lost and found again does not log a head-only view it never had; false = the reference (only a frame with readable eyes ends it)",
+  "alerts.no_return_restart": "D (bench finding 2026-12-13, reproduced in dms): a new LONG_GLANCE that starts while VATS keeps the distraction on, after the driver had returned to the road, restarts the no-return timing as a new distraction, so it can escalate; a timer still running keeps its start. false = the reference (the distraction's first start only)"
  }
 }

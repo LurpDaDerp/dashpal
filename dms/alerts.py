@@ -56,6 +56,7 @@ class AlertMachine:
         self.nr_acc = 0.0             # the no-return timer: nr_acc + (t - nr_t0) x nr_rate
         self.nr_t0 = 0.0
         self.nr_rate = 1.0
+        self.long_last = False        # the long-glance cause was active on the previous step (no_return_restart)
 
     def step(self, t, calibrated, distraction_active=(), offroad=None, drowsy_events=(), closed=False, face_events=(), level="both",
              perclos=math.nan, limit_s=math.nan) -> AlertOut:
@@ -88,10 +89,17 @@ class AlertMachine:
         if self.closure_stage is not None:
             active.add(self.closure_stage)
         dist_unresp = False
+        long_now = "long_glance" in distraction_active
         if distraction_active:
             if self.dist_on is None:
                 self.dist_on, self.returned = t, False
                 self.on_since = None          # a return is timed from inside this distraction only
+                self.nr_acc, self.nr_t0, self.nr_rate = 0.0, t, rate
+            elif long_now and not self.long_last and self.returned and c.get("no_return_restart", False):
+                # a new long glance while another cause (VATS) keeps the distraction on, after the driver had returned:
+                # its no-return timing starts afresh, as for a new distraction (a running timer keeps its start)
+                self.dist_on, self.returned = t, False
+                self.on_since = None
                 self.nr_acc, self.nr_t0, self.nr_rate = 0.0, t, rate
             elif rate != self.nr_rate:
                 # a new piece of the no-return timer from the previous step (the current frame's rate covers (t_last, t])
@@ -115,6 +123,7 @@ class AlertMachine:
                 self.until["distracted"] = t + c["min_state_s"]
             self.dist_on = None
             self.on_since = None
+        self.long_last = long_now
         if c["perclos_alert"] and math.isfinite(perclos) and perclos >= c["perclos_limit"]:
             active.add("drowsy")
         if self.face_lost:
