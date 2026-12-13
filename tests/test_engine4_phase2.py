@@ -509,5 +509,56 @@ class FaceLostSwitches(unittest.TestCase):
                 rt.off_on = None
                 self.assertEqual(rt._attribute_loss_motion((0.0, 0.0, m_l, 0.0, 0.0)), want)
 
+
+# ---------------------------------------------------------------- a new long glance while VATS keeps the distraction on
+class NoReturnRestart(unittest.TestCase):
+    """alerts.no_return_restart: the bench repro (a 14 s glance, VATS, 12 s on the road, a second glance while VATS is still
+    on) escalates the second glance too."""
+
+    def drive(self, fps, second_s):
+        return calibrated_driver(warm_s=50, fps=fps, segs=[Seg(14.0, yaw=37, head_yaw=20), Seg(12.0), Seg(second_s, yaw=37), Seg(10.0)]).frames()
+
+    def test_second_glance_escalates(self):
+        for fps in FPS:
+            with self.subTest(fps=fps):
+                outs = run(Engine(), self.drive(fps, 8.0))
+                lg = [e for e in events(outs, "LONG_GLANCE")]
+                nr = [e for e in events(outs, "UNRESPONSIVE") if e.detail == "no_return"]
+                self.assertEqual(len(lg), 2)
+                self.assertEqual(len(nr), 2)
+                self.assertTrue(any(o.alert in ("distracted", "unresponsive") for o in outs if lg[0].t < o.t < lg[1].t))
+                o2 = next(o for o in outs if o.t >= lg[1].t - 1e-9)
+                want = min(3.0, max(2.0, 2.0 * o2.single_limit_s / 1.5))
+                self.assertGreaterEqual(nr[1].t - lg[1].t, 2.0 - 1e-6)
+                self.assertLessEqual(nr[1].t - lg[1].t, 3.0 + 1.0 / fps + 1e-6)
+                self.assertAlmostEqual(nr[1].t - lg[1].t, want, delta=1.0 / fps + 0.05)
+                # its critical steps every 1.5 s
+                steps, lvl = [], None
+                for o in outs:
+                    if o.t >= nr[1].t - 1e-9:
+                        if lvl is not None and o.critical_level > lvl:
+                            steps.append(o.t)
+                        lvl = o.critical_level
+                        if o.critical_level == 0 and steps:
+                            break
+                self.assertGreaterEqual(len(steps), 1)
+                self.assertAlmostEqual(steps[0] - nr[1].t, 1.5, delta=1.0 / fps + 1e-6)
+                for a_, b_ in zip(steps, steps[1:]):
+                    self.assertAlmostEqual(b_ - a_, 1.5, delta=1.0 / fps + 1e-6)
+
+    def test_second_glance_that_returns_in_time_gives_none(self):
+        for fps in FPS:
+            with self.subTest(fps=fps):
+                outs = run(Engine(), self.drive(fps, 4.0))
+                self.assertEqual(len(events(outs, "LONG_GLANCE")), 2)
+                self.assertEqual(len([e for e in events(outs, "UNRESPONSIVE") if e.detail == "no_return"]), 1)
+
+    def test_switch_off_keeps_the_old_behaviour(self):
+        cfg = C.load()
+        cfg["alerts"]["no_return_restart"] = False
+        outs = run(Engine(cfg), self.drive(13.6, 8.0))
+        self.assertEqual(len([e for e in events(outs, "UNRESPONSIVE") if e.detail == "no_return"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
