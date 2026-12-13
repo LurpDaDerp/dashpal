@@ -64,9 +64,25 @@
                                      * is defined for the outer-eye-corner distance (landmarks 33-263); 1.43 estimates outer
                                      * corner distance over pupil distance (the detector's eye keypoints are near the pupils) */
 #define DPV_AIM_ROLL_DEG 55.0f      /* aim mode: an eye-line roll beyond this (no flapping near 45 degrees) ... */
-#define DPV_AIM_ROLL_MS 400u        /* ... held this long moves k to the nearest quarter-turn */
+#define DPV_AIM_ROLL_MS 200u        /* ... held this long moves k to the nearest quarter-turn (design choice: the owner's 0.2 s) */
 #define DPV_AIM_ROLL_GAP_MS 200u    /* a roll run survives detector misses shorter than this */
-#define DPV_AIM_SEARCH_MS 600u      /* aim mode: no face at k for this long starts the search of the other quarter-turns */
+#define DPV_AIM_SEARCH_MS 200u      /* aim mode: no face at k for this long starts the search of the other quarter-turns */
+/* Aim-mode probe (dpv_pipe.h): BlazeFace finds a face at every roll but reads its eye line wrongly past about 95 degrees (an
+ * upside-down face comes out "upright" at score ~0.77, 149 of 202 DrivFace images; a sideways one reads >= 55 degrees in only
+ * 108 of 189), so neither the roll rule nor "no face" turns such a picture. The upright view of a face has the highest
+ * detector score of the four quarter-turns (host float, DrivFace 202 images: logit margin over the half-turn >= 0.24, over
+ * either quarter-turn >= 0.46; build_orch/scratch/rotate/), so while a face is seen at k some frames run the detector at
+ * another quarter-turn instead and compare the scores. */
+#define DPV_AIM_PROBE_BURST 3u      /* after the view starts or k changes: the first 3 probes on every second frame ... */
+#define DPV_AIM_PROBE_EVERY 8u      /* ... then one frame in 8 (design choice: each other quarter-turn checked about once a
+                                     * second at 24 fps, for a camera turned while the picture runs; costs 1 picture in 8) */
+#define DPV_AIM_PROBE_ROLL_DEG 35.0f   /* a probe counts only when the face at the other quarter-turn reads within 35 degrees
+                                        * of upright (= 90 - DPV_AIM_ROLL_DEG: the roll rule's angle hysteresis) */
+#define DPV_AIM_PROBE_FAST 2.117f   /* detector odds s/(1-s) at least this times k's (logit margin 0.75): switch at once
+                                     * (host float DrivFace: 589 of 606 wrong views fixed, 21 of 1078 wrong-to-wrong) */
+#define DPV_AIM_PROBE_MARGIN 1.419f /* logit margin 0.35 (no wrong switch away from the upright view in 606 pairs, whose own
+                                     * margin is >= 0.24 more; 605 of 606 wrong views fixed): the best
+                                     * such quarter-turn of a probe round of 3 wins at the round's end */
 #define DPV_AIM_LOCK_FACE_MS 1000u  /* aim mode: face time at the current k (since VIEW_START or the last k change) that
                                      * locks k when the view stops */
 #define DPV_AIM_FACE_DT_MAX_MS 200u /* one frame adds at most this much face time (a stall is not face time) */

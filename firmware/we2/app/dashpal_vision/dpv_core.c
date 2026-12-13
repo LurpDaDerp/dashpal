@@ -218,6 +218,7 @@ static void send_view(dpv_core_t *c)
 void dpv_core_on_frame(dpv_core_t *c, dpv_camframe_t *f)
 {
     dp_frame_t fr;
+    int skip;
     const uint32_t t = dpv_core_ms(c);
     const uint32_t t_in_us = (uint32_t)now_us(c);
     uint32_t t_tx;
@@ -262,6 +263,9 @@ void dpv_core_on_frame(dpv_core_t *c, dpv_camframe_t *f)
     }
     c->fe_fail_run = 0;
     c->err_state &= ~DPV_ERR_NPU_FAULT;
+    /* an aim-mode probe frame (dpv_pipe.h) whose detector ran at another quarter-turn and found nothing to switch to has no
+     * face to report at k: no FRAME (the AIM would flicker to "no face") and no picture */
+    skip = c->view.rate && c->pipe->aim.skip;
     t_tx = (uint32_t)now_us(c);
 #if DPV_TIM_AGE
     if (f->t_cap_us) {   /* frame age when its FRAME is queued: capture (frame-end interrupt) to now */
@@ -273,15 +277,16 @@ void dpv_core_on_frame(dpv_core_t *c, dpv_camframe_t *f)
         }
     }
 #endif
-    p = pkt_begin(c);
+    p = skip ? NULL : pkt_begin(c);
     if (p) pkt_commit(c, dp_frame_encode(p, DPV_TXQ_SLOT_BYTES, c->txq.seq, &fr), DP_T_FRAME);
-    if (c->view.state == DPV_VIEW_READY && c->view.frame_id == fr.frame_id && c->view.k == fr.orient_k) {
+    if (!skip && c->view.state == DPV_VIEW_READY && c->view.frame_id == fr.frame_id && c->view.k == fr.orient_k) {
 #if DPV_CONSOLE
         c->last_pic_len = c->view.jpeg_len;
 #endif
         send_view(c);
     } else if (c->view.state == DPV_VIEW_READY) {
-        /* a picture of another quarter-turn (the aim search switched k on this frame) or a stale one: not sent */
+        /* a picture of another quarter-turn (the aim search or probe switched k on this frame), of a probe frame (no FRAME)
+         * or a stale one: not sent */
         dpv_view_sent(&c->view);
         c->view.pictures--;
     }

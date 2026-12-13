@@ -1,4 +1,7 @@
 /* SHA-256 (FIPS 180-4): see dpv_sha256.h. */
+#if ((defined(DPV_TWIN_CAM) && DPV_TWIN_CAM) || (defined(DPV_CONSOLE) && DPV_CONSOLE)) && defined(__arm__)
+#pragma GCC optimize("Os")   /* console and camera twins only: ITCM room (dpv_main.c, top); boot-time model hashes only */
+#endif
 #include "dpv_sha256.h"
 
 #include <string.h>

@@ -12,9 +12,10 @@
  */
 #if (defined(DPV_TWIN_CAM) && DPV_TWIN_CAM) || (defined(DPV_CONSOLE) && DPV_CONSOLE)
 /* The console twins do not fit the 256 KiB ITCM at -O2 beside aim mode. In those builds only, this file, dpv_core.c,
- * dpv_console.c, dpv_models.c, dpv_linkio.c and the aim-mode functions (dpv_pipe.c DPV_AIM_FN, dpv_view_capture) are
- * compiled for size; none of them does the per-frame arithmetic of the normal path (pipeline, landmarks, gaze stay at -O2),
- * and production builds never see this. */
+ * dpv_console.c, dpv_models.c, dpv_linkio.c, dpv_sha256.c (boot-time hashes), dpv_orient.c (a few compares per frame),
+ * dpv_view.c (console builds) and the aim-mode functions (dpv_pipe.c DPV_AIM_FN) are compiled for size; none of them does
+ * the per-frame arithmetic of the normal path (pipeline, landmarks, gaze stay at -O2), and production builds never see this.
+ * The F4 console twin with the aim-mode probe: ITCM 262,136 of 262,144 bytes. */
 #pragma GCC optimize("Os")
 #endif
 #include <stdint.h>

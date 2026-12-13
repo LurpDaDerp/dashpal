@@ -444,7 +444,7 @@ int dpvh_aim_state(uint32_t *v, int cap)
     const dpv_aim_t *a = &H.pipe.aim;
     const uint32_t s[] = {a->on, a->k, a->try_step, a->alt_phase, (uint32_t)(int32_t)a->roll_q, a->face_ms, a->frames,
                           a->alt_runs, a->roll_switches, a->search_switches, a->locks, a->gw, a->gh,
-                          H.pipe.st.aim_frames, H.core.hello.caps};
+                          H.pipe.st.aim_frames, H.core.hello.caps, a->probe_runs, a->probe_switches, a->alt_first};
     int i, n = (int)(sizeof(s) / sizeof(s[0]));
     for (i = 0; i < n && i < cap; ++i) v[i] = s[i];
     return n;

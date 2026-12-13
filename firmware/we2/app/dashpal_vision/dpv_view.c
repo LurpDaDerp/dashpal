@@ -1,4 +1,7 @@
 /* Aiming picture: see dpv_view.h. */
+#if defined(DPV_CONSOLE) && DPV_CONSOLE && defined(__arm__)
+#pragma GCC optimize("Os")   /* console builds: ITCM room (dpv_pipe.c DPV_AIM_FN); the picture runs only while aiming */
+#endif
 #include "dpv_view.h"
 
 #include <math.h>
@@ -79,9 +82,6 @@ static inline uint8_t box_mean(const uint8_t *c, int32_t st)
 #endif
 }
 
-#if defined(DPV_CONSOLE) && DPV_CONSOLE && defined(__arm__)
-__attribute__((optimize("Os")))   /* console builds: ITCM room (dpv_pipe.c DPV_AIM_FN) */
-#endif
 void dpv_view_capture(dpv_view_t *v, const mpg_image_t *img, uint32_t frame_id, uint32_t t_ms)
 {
     const int n = DPV_AIM_SIDE, B = DPV_AIM_BOX, k = (int)(img->orient_k & 3u), W = img->w, H = img->h;

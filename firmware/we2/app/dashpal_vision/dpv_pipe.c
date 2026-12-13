@@ -932,15 +932,38 @@ int dpv_pipe_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_view_t *view, dp_
 #define DPV_AIM_FN
 #endif
 
-/* the per-k part of the aim state: a new quarter-turn starts with no face time, no roll run and a fresh search clock */
+/* the per-k part of the aim state: a new quarter-turn starts with no face time, no roll run, a fresh search clock and a
+ * new probe burst */
 DPV_AIM_FN static void aim_new_k(dpv_aim_t *a, uint8_t k, uint32_t t_ms)
 {
     a->k = k;
-    a->try_step = 1;
+    a->try_step = 0;
     a->alt_phase = 0;
     a->roll_q = 0;
     a->t_face_ms = t_ms;
     a->face_ms = 0;
+    a->probe_n = DPV_AIM_PROBE_BURST;
+    a->probe_cd = 0;
+    a->best_off = 0;
+    a->k_ok = 0;
+    a->roll_deg = NAN;   /* a roll read at the old k says nothing at this one */
+}
+
+/* the other quarter-turn (offset 1..3 from k) at place try_step of the round's order (dpv_pipe.h), by its first one */
+static const uint8_t AIM_ORDER[4][3] = {{2u, 1u, 3u}, {1u, 2u, 3u}, {2u, 1u, 3u}, {3u, 2u, 1u}};
+#define aim_alt(a) AIM_ORDER[(a)->alt_first & 3u][(a)->try_step]
+
+/* the roll rule's quarter-turn for a roll: 0 within DPV_AIM_ROLL_DEG (or NaN), else the nearest one, 1..3 (modulo 4) */
+DPV_AIM_FN static int aim_roll_q(float deg)
+{
+    if (!(fabsf(deg) >= DPV_AIM_ROLL_DEG)) return 0;
+    return (int)floorf(deg / 90.0f + 0.5f) & 3;   /* nearest quarter-turn (never 0 beyond 45 degrees): +1 = clockwise */
+}
+
+/* eye-line roll (degrees, y down, clockwise positive) of a detection in a virtual image of w x h */
+DPV_AIM_FN static float aim_eye_roll(const mpg_detection_t *d, int w, int h)
+{
+    return atan2f((d->kp[1][1] - d->kp[0][1]) * (float)h, (d->kp[1][0] - d->kp[0][0]) * (float)w) * (180.0f / 3.14159265f);
 }
 
 DPV_AIM_FN void dpv_pipe_aim_begin(dpv_pipe_t *p, uint32_t t_ms)
@@ -961,6 +984,7 @@ DPV_AIM_FN int dpv_pipe_aim_end(dpv_pipe_t *p, uint32_t t_ms)
     (void)t_ms;
     if (!a->on) return 0;
     a->on = 0;
+    a->skip = 0;
     if (a->k == p->orient.k && a->face_ms >= DPV_AIM_LOCK_FACE_MS) {   /* the setup's rotation is kept: lock as the normal rule */
         p->orient.locked = 1;
         a->locks++;
@@ -1046,13 +1070,11 @@ DPV_AIM_FN static float aim_face_luma(const dpv_aim_t *a, const mpg_image_t *img
 /* Roll rule: returns the quarter-turn to switch to, or -1. */
 DPV_AIM_FN static int aim_roll(dpv_aim_t *a, uint8_t k, float deg, uint32_t t_ms)
 {
-    int q;
-    if (!(fabsf(deg) >= DPV_AIM_ROLL_DEG)) {   /* also NaN */
+    const int q = aim_roll_q(deg);   /* modulo 4: a roll near 180 degrees that wobbles between -179 and 179 is one run */
+    if (!q) {
         a->roll_q = 0;
         return -1;
     }
-    q = (int)floorf(deg / 90.0f + 0.5f);   /* nearest quarter-turn: +1 = face turned clockwise on screen */
-    if (q == 0) q = deg > 0.0f ? 1 : -1;
     if (q != a->roll_q || (uint32_t)(t_ms - a->t_roll_last_ms) > DPV_AIM_ROLL_GAP_MS) {
         a->roll_q = (int8_t)q;
         a->t_roll_ms = a->t_roll_last_ms = t_ms;
@@ -1061,7 +1083,7 @@ DPV_AIM_FN static int aim_roll(dpv_aim_t *a, uint8_t k, float deg, uint32_t t_ms
     a->t_roll_last_ms = t_ms;
     if ((uint32_t)(t_ms - a->t_roll_ms) < DPV_AIM_ROLL_MS) return -1;
     a->roll_q = 0;
-    return (int)((k + (uint8_t)(q & 3)) & 3u);
+    return (int)((k + (uint8_t)q) & 3u);
 }
 
 /* The detector after the frame is released: Invoke, decode, weighted NMS, projection through the letterbox lb into
@@ -1108,7 +1130,8 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
     const uint32_t t_start = now(p);
     uint32_t t0, t_crop = 0, t_det = 0;
     int vw, vh, dvw, dvh, rc = 0, n = 0, det_ok = 0, det_ran = 0, face = 0, alt = 0;
-    float det_best = NAN, face_luma = NAN;
+    uint8_t off = 0;
+    float det_best = NAN, face_luma = NAN, odds;
     uint16_t flags = DP_FF_AIM;
     mpg_roi_t lb;
     mpg_detection_t best;
@@ -1134,17 +1157,26 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
     if (!a->on) dpv_pipe_aim_begin(p, t_ms);
     if (a->k != p->orient.k) aim_new_k(a, p->orient.k, t_ms);   /* k set from outside (SET_ORIENT) */
     a->frames++;
+    a->skip = 0;
     img.orient_k = p->orient.k;
     mpg_image_virtual_size(&img, &vw, &vh);
-    /* search: no face at k for DPV_AIM_SEARCH_MS: every second frame tries the next other quarter-turn instead of k */
+    /* search (alt 1): no face at k for DPV_AIM_SEARCH_MS: every second frame tries the next other quarter-turn instead of k;
+     * probe (alt 2): a face at k on the last frame at k and the probe due (dpv_pipe.h) */
     if ((uint32_t)(t_ms - a->t_face_ms) >= DPV_AIM_SEARCH_MS) {
         a->alt_phase ^= 1u;
         alt = a->alt_phase;
+        a->best_off = 0;   /* probe candidates were measured against a face at k that is gone */
     } else {
         a->alt_phase = 0;
+        if (a->k_ok && !a->probe_cd) alt = 2;
     }
+    if (alt && a->try_step == 0u)   /* a round's order: the side the last face at k leaned to, else the half-turn, first */
+        a->alt_first = a->roll_deg >= DPV_AIM_PROBE_ROLL_DEG ? 1u : a->roll_deg <= -DPV_AIM_PROBE_ROLL_DEG ? 3u : 2u;
     dimg = img;
-    if (alt) dimg.orient_k = (uint8_t)((p->orient.k + a->try_step) & 3u);
+    if (alt) {
+        off = aim_alt(a);
+        dimg.orient_k = (uint8_t)((p->orient.k + off) & 3u);
+    }
     mpg_image_virtual_size(&dimg, &dvw, &dvh);
 #if DPV_STAGE_DBG
     dpv_sd_begin();
@@ -1194,24 +1226,56 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
         if (alt) a->alt_runs++;
     }
     face = n > 0 && pick_largest(p, n, dvw, dvh, &best);
+    odds = det_best / (1.0f - det_best);   /* detector odds of the best detection (NaN without one) */
     if (alt) {
-        if (face) {   /* a face at the alternative: switch now; this FRAME reports it at the new k */
-            p->orient.k = (uint8_t)dimg.orient_k;
+        const float r = face ? aim_eye_roll(&best, dvw, dvh) : NAN;
+        int knew = -1;
+        if (alt == 1) {   /* search: the first hit, turned by its own roll */
+            if (face) knew = (int)((dimg.orient_k + (uint8_t)aim_roll_q(r)) & 3u);
+        } else {          /* probe: the detector odds against those of the last face at k */
+            const float ratio = odds / a->k_odds;   /* NaN without a face */
+            a->probe_runs++;
+            if (fabsf(r) < DPV_AIM_PROBE_ROLL_DEG) {
+                if (ratio >= DPV_AIM_PROBE_FAST) knew = (int)dimg.orient_k;
+                else if (ratio >= DPV_AIM_PROBE_MARGIN && (!a->best_off || ratio > a->best_ratio)) {
+                    a->best_off = off;
+                    a->best_ratio = ratio;
+                }
+            }
+            if (a->probe_n) a->probe_n--;
+            a->probe_cd = (uint8_t)(a->probe_n ? 1u : DPV_AIM_PROBE_EVERY - 1u);
+        }
+        a->try_step = (uint8_t)(a->try_step >= 2u ? 0u : a->try_step + 1u);
+        if (alt == 2 && !a->try_step) {   /* the end of a round of three probes: its best candidate */
+            if (knew < 0 && a->best_off) knew = (int)((p->orient.k + a->best_off) & 3u);
+            a->best_off = 0;
+        }
+        if (knew >= 0 && knew != (int)p->orient.k) {
+            p->orient.k = (uint8_t)knew;
             p->orient.switches++;
-            a->search_switches++;
+            if (alt == 1) a->search_switches++;
+            else a->probe_switches++;
             aim_new_k(a, p->orient.k, t_ms);
-            img = dimg;
+        }
+        if (face && knew == (int)dimg.orient_k) {   /* switched to the hit's quarter-turn: this FRAME reports it at the new k */
+            img = dimg;   /* (k_ok stays 0: the next frame runs at the new k, so its picture goes out, then the burst) */
             vw = dvw;
             vh = dvh;
-        } else {      /* nothing there either: next time the next quarter-turn; this FRAME is a frame without a face at k */
-            a->try_step = (uint8_t)(a->try_step >= 3u ? 1u : a->try_step + 1u);
+        } else {          /* this FRAME has no face at its k (img, the old k unless the switch went elsewhere) */
+            if (knew == (int)a->k && alt == 1) a->t_face_ms = t_ms;   /* the search found the face at k after all */
+            a->skip = (uint8_t)(alt == 2);   /* a probe frame without a face to report: no FRAME, no picture */
+            face = 0;
             det_ran = 0;
             det_best = NAN;
         }
+    } else {
+        a->k_ok = (uint8_t)face;
+        a->k_odds = odds;
+        if (a->probe_cd) a->probe_cd--;
     }
-    {   /* face time at k (lock rule) */
+    {   /* face time at k (lock rule): a probe frame that kept k counts when the frame at k before it had the face */
         const uint32_t dt = a->have_prev ? (uint32_t)(t_ms - a->t_prev_ms) : 0u;
-        if (face) a->face_ms += dt < DPV_AIM_FACE_DT_MAX_MS ? dt : DPV_AIM_FACE_DT_MAX_MS;
+        if (face || (a->skip && a->k_ok)) a->face_ms += dt < DPV_AIM_FACE_DT_MAX_MS ? dt : DPV_AIM_FACE_DT_MAX_MS;
         a->t_prev_ms = t_ms;
         a->have_prev = 1;
     }
@@ -1232,7 +1296,7 @@ DPV_AIM_FN int dpv_pipe_aim_frame(dpv_pipe_t *p, const dpv_camframe_t *f, dpv_vi
         out->eye_px[0] = 0.5f * (ex0 + ex1);
         out->eye_px[1] = 0.5f * (ey0 + ey1);
         out->iod_px = sqrtf(dx * dx + dy * dy) * DPV_AIM_IOD_SCALE;
-        a->roll_deg = atan2f(dy, dx) * (180.0f / 3.14159265f);
+        a->roll_deg = aim_eye_roll(&best, vw, vh);
         out->head_ypr_deg[2] = a->roll_deg;
         face_luma = aim_face_luma(a, &img, out->face_box);
         a->t_face_ms = t_ms;

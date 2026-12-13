@@ -1,4 +1,7 @@
 /* Mount orientation search and lock: see dpv_orient.h. */
+#if ((defined(DPV_TWIN_CAM) && DPV_TWIN_CAM) || (defined(DPV_CONSOLE) && DPV_CONSOLE)) && defined(__arm__)
+#pragma GCC optimize("Os")   /* console and camera twins only: ITCM room (dpv_main.c, top); a few compares per frame */
+#endif
 #include "dpv_orient.h"
 
 #include "dpv_config.h"

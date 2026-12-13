@@ -171,22 +171,41 @@ enum {
  * normal frames' roll); det_score = the best detection score; presence NaN (no landmark model); face_luma = mean of the
  * luma grid cells whose centre lies inside the box (the cell holding the box centre if none); scene_luma, orient_k, img_w,
  * img_h, proc_ms as normal frames; every other field NaN / clear.
- * Orientation (dpv_orient_t is only read and switched here; k is never locked while aiming):
- *   - roll: an eye-line roll beyond DPV_AIM_ROLL_DEG (55) suggesting the same quarter-turn for DPV_AIM_ROLL_MS (400 ms;
- *     misses shorter than DPV_AIM_ROLL_GAP_MS tolerated) moves k to it from the next frame (the face then shows upright);
- *   - search: no face at k for DPV_AIM_SEARCH_MS (600 ms): every second frame runs the detector at the next other
- *     quarter-turn (k+1, k+2, k+3, ...) INSTEAD of k, so a frame never has more than one detector run and the capture
- *     overlap stays; a hit switches k at once (that FRAME reports the new k; the picture, made at the old k, is not sent);
- *     a miss is a FRAME without face and without DP_FF_DET_RAN at k;
+ * Orientation (dpv_orient_t is only read and switched here; k is never locked while aiming). A frame never has more than
+ * one detector run (the capture overlap stays): the search and the probe run it at another quarter-turn INSTEAD of k, in
+ * the order: the side the last face at k leaned to (roll >= 35 degrees: k+1, <= -35: k+3) first, else the half-turn k+2
+ * first; then the half-turn (or k+1), then the last one; each round of three keeps its order.
+ *   - roll: an eye-line roll beyond DPV_AIM_ROLL_DEG (55) suggesting the same quarter-turn (modulo 4: -180 and +180 are one)
+ *     for DPV_AIM_ROLL_MS (200 ms; misses shorter than DPV_AIM_ROLL_GAP_MS tolerated) moves k to it from the next frame;
+ *   - probe (a face at k): after a frame with a face at k, the next frame probes one other quarter-turn; the first
+ *     DPV_AIM_PROBE_BURST (3) probes after the view starts or k changes go on every second frame, then one frame in
+ *     DPV_AIM_PROBE_EVERY (8). A face there that reads within DPV_AIM_PROBE_ROLL_DEG (35) of upright and whose detector odds
+ *     s / (1 - s) are DPV_AIM_PROBE_FAST (2.117) times those of the last frame at k switches k at once (that FRAME reports it
+ *     at the new k; the picture, made at the old k, is not sent); one at least DPV_AIM_PROBE_MARGIN (1.419) times is a
+ *     candidate, and at the end of a round of three probes the best candidate (highest ratio) wins. A probe frame that does
+ *     not switch sends no FRAME and no picture (aim.skip: dpv_core.c), so the AIM never flickers to "no face";
+ *   - search: no face at k for DPV_AIM_SEARCH_MS (200 ms): every second frame runs the detector at the next other
+ *     quarter-turn; a hit switches k at once to the hit's quarter-turn turned by its own roll (the roll rule's nearest
+ *     quarter-turn beyond 55 degrees, so a sideways face found there goes straight to upright); a hit at the hit's
+ *     quarter-turn is reported by that FRAME at the new k (the picture is not sent); otherwise, and for a miss, the FRAME has
+ *     no face and no DP_FF_DET_RAN at k (a hit that turns back to k itself only restarts the search clock);
  *   - lock: dpv_pipe_aim_end (VIEW_STOP, PAUSE) locks k as dpv_orient_report does (orient.locked = 1) when a face was seen
- *     at k for DPV_AIM_LOCK_FACE_MS (1 s) in total since the view started or k last changed; otherwise k stays automatic. */
+ *     at k for DPV_AIM_LOCK_FACE_MS (1 s) in total since the view started or k last changed (a probe frame that kept k
+ *     counts as face time when the frame before it had the face); otherwise k stays automatic. */
 #define DPV_AIM_GRID_MAX 40   /* luma grid: up to 40 x 40 cells of 16 x 16 pixels (640 x 640) */
 typedef struct {
     uint8_t on;                 /* aim mode active */
     uint8_t k;                  /* the quarter-turn the state below belongs to */
-    uint8_t try_step;           /* next alternative quarter-turn offset (1..3) */
+    uint8_t try_step;           /* place (0..2) of the next other quarter-turn in the round's order */
     uint8_t alt_phase;          /* searching: 1 = this frame runs the alternative */
-    int8_t roll_q;              /* quarter-turn suggested by the current roll run (0 = none) */
+    int8_t roll_q;              /* quarter-turn (1..3, modulo 4) suggested by the current roll run (0 = none) */
+    uint8_t alt_first;          /* the round's first other quarter-turn offset (1..3) */
+    uint8_t probe_n;            /* probes left on every second frame (DPV_AIM_PROBE_BURST after a k change) */
+    uint8_t probe_cd;           /* frames at k before the next probe */
+    uint8_t best_off;           /* the round's best probe candidate (offset 1..3, 0 = none) */
+    uint8_t k_ok;               /* the last frame at k had a face (k_odds holds its detector odds) */
+    uint8_t skip;               /* this frame: a probe that kept k, no FRAME and no picture (dpv_core.c) */
+    float k_odds, best_ratio;   /* odds s / (1 - s) of the last face at k; the candidate's odds over k's */
     uint8_t gw, gh;             /* luma grid size of the last frame (0 = none) */
     uint8_t have_prev;
     uint32_t t_roll_ms, t_roll_last_ms;   /* start and last frame of the roll run */
@@ -195,6 +214,7 @@ typedef struct {
     uint32_t t_prev_ms;         /* previous aim frame */
     float roll_deg;             /* the last face's eye-line roll (console) */
     uint32_t frames, alt_runs, roll_switches, search_switches, locks;   /* counters (tests, console) */
+    uint32_t probe_runs, probe_switches;
     uint16_t grid[DPV_AIM_GRID_MAX * DPV_AIM_GRID_MAX];   /* luma sums per cell (16 samples of a full cell) */
 } dpv_aim_t;
 

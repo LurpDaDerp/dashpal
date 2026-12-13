@@ -27,7 +27,7 @@ from tests.we2app_lib import NET_DET, NET_LMK, Q4X, Q10X, T_F32, Sim, grey_i420,
 W, H = 640, 480
 FRAME_MS = 41.6           # the shipped sensor mode's frame period (VTS 1312)
 AIM_KEYS = ["on", "k", "try_step", "alt_phase", "roll_q", "face_ms", "frames", "alt_runs", "roll_switches", "search_switches",
-            "locks", "gw", "gh", "aim_frames", "caps"]
+            "locks", "gw", "gh", "aim_frames", "caps", "probe_runs", "probe_switches", "alt_first"]
 ROTATE = [None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_COUNTERCLOCKWISE]   # upright -> physical for k
 
 
@@ -73,7 +73,8 @@ def run(s: Sim, frame, n: int, w=W, h=H, start_id=0, ms=FRAME_MS, per_frame=None
 
 class FakeDet:
     """A detector whose output is one detection the test sets (tensor-normalised box and eye keypoints, score), or none.
-    `gate(din)` may decide per Invoke from the input tensor (the quarter-turn search)."""
+    `gate(din)` may decide per Invoke from the input tensor (the quarter-turn search): True / False, or the detection's
+    logit (a number), or None (no detection)."""
 
     def __init__(self, sim: Sim):
         self.din = np.zeros((1, 128, 128, 3), np.float32)
@@ -92,7 +93,8 @@ class FakeDet:
             self.calls += 1
             self.dreg[:] = 0
             self.dcls[:] = -20.0
-            if self.det is not None and (self.gate is None or self.gate(self.din[0])):
+            g = True if self.gate is None or self.det is None else self.gate(self.din[0])
+            if self.det is not None and g is not None and g is not False:
                 (x0, y0, x1, y1), k0, k1 = self.det
                 cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
                 i = int(np.argmin(np.hypot(self.anchors[:, 0] - cx, self.anchors[:, 1] - cy)))
@@ -101,7 +103,7 @@ class FakeDet:
                 r[0], r[1], r[2], r[3] = (cx - ax) * 128, (cy - ay) * 128, (x1 - x0) * 128, (y1 - y0) * 128
                 for j, (kx, ky) in enumerate((k0, k1, (cx, cy), (cx, y1 - 0.1 * (y1 - y0)), (x0, cy), (x1, cy))):
                     r[4 + 2 * j], r[5 + 2 * j] = (kx - ax) * 128, (ky - ay) * 128
-                self.dcls[0, i, 0] = 5.0
+                self.dcls[0, i, 0] = 5.0 if g is True else float(g)
             return 0
 
         def lmk():
@@ -151,7 +153,9 @@ def test_aim_frames_run_the_detector_alone_and_carry_its_face():
     s.take()
     pk = run(s, grey_i420(), 12)
     fr = frames_of(pk)
-    assert len(fr) == 12 and fd.calls == 12 and fd.lmk_calls == 0          # one detector run per frame, no landmark model
+    assert fd.calls == 12 and fd.lmk_calls == 0                             # one detector run per frame, no landmark model
+    # frames 1, 3, 5 probe the other quarter-turns (the same score there with this detector: k kept, no FRAME)
+    assert [f.frame_id for f in fr] == [0, 2, 4, 6, 7, 8, 9, 10, 11]
     for f in fr:
         assert f.flags & L.FF_AIM and f.flags & L.FF_DET_RAN and f.flags & L.FF_FACE
         assert not f.flags & (L.FF_GAZE | L.FF_HEAD_R | L.FF_LID | L.FF_R_DROWSY | L.FF_HEAD_PITCH | L.FF_GAZE_RAN |
@@ -323,8 +327,9 @@ def test_roll_sign_matches_normal_frames(bench, cv_angle):
 
 
 def test_sideways_face_turns_the_picture_upright(bench):
-    """The bench face on a mount turned a quarter-turn: the detector finds the turned face at k = 0, its roll (about +90)
-    moves k to 1 after the 400 ms hold, and from then on the FRAME and the square picture are upright."""
+    """The bench face on a mount turned a quarter-turn: the detector finds the turned face at k = 0 (roll about +70), the
+    first probe tries k = 1, finds the face upright with a clearly higher score and switches; from then on the FRAME and
+    the square picture are upright."""
     up = bench["rgb"]
     phys = cv2.rotate(up, cv2.ROTATE_90_CLOCKWISE)          # 480 x 640 physical: the face lies on its side
     ph, pw = phys.shape[:2]
@@ -339,29 +344,63 @@ def test_sideways_face_turns_the_picture_upright(bench):
     ks = [f.orient_k for f in fr]
     assert ks[0] == 0 and fr[0].flags & L.FF_FACE and fr[0].head_ypr_deg[2] > 55.0
     first = ks.index(1)
-    assert 9 <= first <= 12, ks                              # 400 ms of 41.6 ms frames after the first face
+    # the first probe (frame 1, the side the face leans to first) sees the face upright with a higher score: k = 1 at
+    # once, reported by frame 1's FRAME (before the 200 ms roll hold could run out)
+    assert fr[first].frame_id == 1 and fr[first].flags & L.FF_FACE, ks
     assert all(k == 1 for k in ks[first:])
     up_f = fr[-1]
     assert up_f.flags & L.FF_FACE and abs(up_f.head_ypr_deg[2]) < 10.0 and (up_f.img_w, up_f.img_h) == (W, H)
     assert s.jpeg_calls[-1][:2] == (128, 128)
-    assert aim_state(s)["roll_switches"] == 1
+    st = aim_state(s)
+    assert st["probe_switches"] == 1 and st["roll_switches"] == 0
 
 
 # ------------------------------------------------------------------------------------------------ roll rule (exact)
 def frame_ks(s, n, start_id=0, ms=FRAME_MS, frame=None):
+    """orient_k of the FRAMEs of n frames (a probe frame that kept k sends none)."""
     return [f.orient_k for f in frames_of(run(s, grey_i420() if frame is None else frame, n, start_id=start_id, ms=ms))]
 
 
+def ks_by_frame(pk, n, start_id=0):
+    """Per input frame: the orient_k of its FRAME, or None (a probe frame that kept k: no FRAME)."""
+    by = {f.frame_id: f.orient_k for f in frames_of(pk)}
+    return [by.get(start_id + i) for i in range(n)]
+
+
+def frame_seq(s, n, start_id=0, ms=40.0, frame=None, per_frame=None, w=W, h=H):
+    pk = run(s, grey_i420() if frame is None else frame, n, w=w, h=h, start_id=start_id, ms=ms, per_frame=per_frame)
+    return ks_by_frame(pk, n, start_id), pk
+
+
+# With the fake detector every quarter-turn sees the same detection (same score): a probe never wins (odds ratio 1), its
+# frame sends no FRAME. Frames at 40 ms: after the first face at k the probes run on frames 1, 3, 5 (the burst), then one
+# frame in 8 (13, 21, ...).
+BURST_PROBES = [1, 3, 5]
+
+
 @pytest.mark.parametrize("roll,new_k", [(60.0, 1), (-60.0, 3), (100.0, 1), (170.0, 2), (-150.0, 2)])
-def test_roll_beyond_55_held_400_ms_moves_k_to_the_nearest_quarter_turn(roll, new_k):
+def test_roll_beyond_55_held_200_ms_moves_k_to_the_nearest_quarter_turn(roll, new_k):
     s, fd = started()
     fd.face(roll)
     control(s, op=L.OP_VIEW_START, view_rate=30)
     s.take()
-    ks = frame_ks(s, 12, ms=40.0)                           # roll run from frame 0 (t = 0): due at t >= 400 ms, frame 10
-    assert ks[:11] == [0] * 11 and ks[11] == new_k, ks
+    ks, _ = frame_seq(s, 8)
+    # roll run from frame 0 (t = 0), seen again at frames 2 and 4 (frames 1, 3, 5 are probes): due at t >= 200 ms, the
+    # next frame at k is frame 6 (240 ms), and k moves from frame 7
+    assert ks[:7] == [0, None, 0, None, 0, None, 0] and ks[7] == new_k, ks
     st = aim_state(s)
-    assert st["roll_switches"] == 1 and s.state()["orient_k"] == new_k
+    assert st["roll_switches"] == 1 and st["probe_switches"] == 0 and s.state()["orient_k"] == new_k
+
+
+def test_roll_near_180_degrees_is_one_quarter_turn():
+    """-179 and +179 degrees suggest the same half-turn: a run that wobbles across 180 degrees is not broken."""
+    s, fd = started()
+    fd.face(179.0)
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    ks, _ = frame_seq(s, 8, per_frame=lambda i: fd.face(-179.0 if i % 4 == 1 else 179.0))   # frames 2, 6 at -179
+    assert ks[:7] == [0, None, 0, None, 0, None, 0] and ks[7] == 2, ks
+    assert aim_state(s)["roll_switches"] == 1
 
 
 @pytest.mark.parametrize("roll", [50.0, -54.0, 30.0, 0.0])
@@ -370,22 +409,24 @@ def test_roll_below_55_never_moves_k(roll):
     fd.face(roll)
     control(s, op=L.OP_VIEW_START, view_rate=30)
     s.take()
-    assert set(frame_ks(s, 40)) == {0}
+    ks, _ = frame_seq(s, 40)
+    assert {k for k in ks if k is not None} == {0}
+    assert [i for i, k in enumerate(ks) if k is None] == BURST_PROBES + [13, 21, 29, 37]   # the probe schedule
+    st = aim_state(s)
+    assert st["probe_runs"] == 7 and st["probe_switches"] == 0 and st["roll_switches"] == 0
 
 
 def test_roll_hold_restarts_when_broken():
     s, fd = started()
     control(s, op=L.OP_VIEW_START, view_rate=30)
     s.take()
-    ks = []
 
-    def flip(i):            # the face for the next frame: 60 degrees on frames 0-7 (320 ms), 20 on frame 8, then 60
-        fd.face(20.0 if i == 7 else 60.0)
+    def flip(i):            # the face for the next frame: 60 degrees, 20 on frame 4 (a frame at k)
+        fd.face(20.0 if i == 3 else 60.0)
     fd.face(60.0)
-    pk = run(s, grey_i420(), 22, ms=40.0, per_frame=flip)
-    ks = [f.orient_k for f in frames_of(pk)]
-    # the run restarts at frame 9 (t = 360 ms) and is due at t >= 760 ms (frame 19): k moves on frame 20
-    assert ks[:20] == [0] * 20 and ks[20] == 1, ks
+    ks, _ = frame_seq(s, 14, per_frame=flip)
+    # the run restarts at frame 6 (t = 240 ms; frame 5 is the last burst probe) and is due at t >= 440 ms (frame 11)
+    assert ks[:12] == [0, None, 0, None, 0, None, 0, 0, 0, 0, 0, 0] and ks[12] == 1, ks
 
 
 def test_short_detector_gaps_keep_the_roll_run():
@@ -395,30 +436,33 @@ def test_short_detector_gaps_keep_the_roll_run():
     s.take()
     face = fd.det
 
-    def gap(i):            # frames 3 and 4 without a face (the next detection is 120 ms after the last one: < 200 ms)
-        fd.det = None if i in (2, 3) else face
-    pk = run(s, grey_i420(), 14, ms=40.0, per_frame=gap)
-    ks = [f.orient_k for f in frames_of(pk)]
-    assert ks[:11] == [0] * 11 and ks[11] == 1, ks
+    def gap(i):            # frames 2 and 3 without a face (the next detection is 160 ms after the last one: < 200 ms)
+        fd.det = None if i in (1, 2) else face
+    ks, _ = frame_seq(s, 8, per_frame=gap)
+    # frame 1 probes; frames 2, 3 at k without a face; frame 4 face (run kept), frame 5 probes, frame 6 (240 ms) switches
+    assert ks[:7] == [0, None, 0, 0, 0, None, 0] and ks[7] == 1, ks
 
 
 def test_no_flapping_after_a_switch():
-    """A 56-degree face moves k by one; at the new k the same head reads about -34 degrees and stays."""
+    """A 56-degree face moves k by one; at the new k the same head reads about -34 degrees and stays (the probes see the
+    same score at every quarter-turn, and a face reading 35 degrees or more off upright never counts for a probe)."""
     s, fd = started()
     fd.face(56.0)
     control(s, op=L.OP_VIEW_START, view_rate=30)
     s.take()
-    ks = frame_ks(s, 12, ms=40.0)
+    ks, _ = frame_seq(s, 8)
     assert ks[-1] == 1
     fd.face(56.0 - 90.0)
-    assert set(frame_ks(s, 60, start_id=100)) == {1}
-    assert aim_state(s)["roll_switches"] == 1
+    ks, _ = frame_seq(s, 60, start_id=100)
+    assert {k for k in ks if k is not None} == {1}
+    assert aim_state(s)["roll_switches"] == 1 and aim_state(s)["probe_switches"] == 0
 
 
-# ------------------------------------------------------------------------------------------------ search (exact)
+# ------------------------------------------------------------------------------------------------ search and probe (exact)
 def corner_scene(k_true: int):
-    """A physical frame whose upright image at quarter-turn k_true has a bright block at the top left; the fake detector
-    answers only when the letterbox shows that block there, i.e. only at k_true."""
+    """A physical frame whose upright image at quarter-turn k_true has a bright block at the top left. The upright image
+    at k is that image turned clockwise by (k_true - k) quarter-turns, so the block is top right at k_true - 1, bottom
+    right at k_true + 2 and bottom left at k_true + 1."""
     up = np.full((H, W), 30, np.uint8)
     up[0:140, 50:230] = 230
     return physical(up, k_true)
@@ -428,8 +472,18 @@ def corner_gate(din):
     return float(din[19:39, 19:39].mean()) > 0.5        # tensor x, y 0.15 .. 0.3, MediaPipe's [-1, 1] input
 
 
-@pytest.mark.parametrize("k_true", [1, 2, 3])
-def test_search_tries_one_other_quarter_turn_every_second_frame(k_true):
+def corner_of(din) -> str:
+    """Which corner of the letterbox tensor holds the bright block: 'tl', 'tr', 'br' or 'bl'."""
+    q = {"tl": din[:64, :64].mean(), "tr": din[:64, 64:].mean(), "br": din[64:, 64:].mean(), "bl": din[64:, :64].mean()}
+    return max(q, key=q.get)
+
+
+def logit(p: float) -> float:
+    return math.log(p / (1.0 - p))
+
+
+@pytest.mark.parametrize("k_true,hit", [(2, 5), (1, 7), (3, 9)])
+def test_search_tries_one_other_quarter_turn_every_second_frame(k_true, hit):
     s, fd = started()
     fd.face(0.0)
     fd.gate = corner_gate
@@ -438,25 +492,95 @@ def test_search_tries_one_other_quarter_turn_every_second_frame(k_true):
     control(s, op=L.OP_VIEW_START, view_rate=30)
     s.take()
     calls = []
-    pk = run(s, i420_grey(y), 40, w=pw, h=ph, ms=40.0, per_frame=lambda i: calls.append(fd.calls))
+    ks, pk = frame_seq(s, 40, frame=i420_grey(y), w=pw, h=ph, per_frame=lambda i: calls.append(fd.calls))
     per_frame = np.diff([0] + calls)
     assert per_frame.max() == 1                             # never more than one detector run in a frame
-    fr = frames_of(pk)
-    ks = [f.orient_k for f in fr]
-    hit = next(i for i, f in enumerate(fr) if f.flags & L.FF_FACE)
-    # no search before 600 ms (frame 15 at 40 ms); then every second frame tries k+1, k+2, k+3 in turn
-    assert hit >= 15
-    assert ks[:hit] == [0] * hit and all(k == k_true for k in ks[hit:]), ks
-    assert hit <= 15 + 2 * k_true
-    assert fr[hit].flags & L.FF_DET_RAN and (fr[hit].img_w, fr[hit].img_h) == (W, H)   # the upright image at k_true
-    misses = [f for f in fr[15:hit] if not f.flags & L.FF_DET_RAN]
+    fr = {f.frame_id: f for f in frames_of(pk)}
+    # no face at k = 0, so no probe: the search starts at 200 ms (frame 5 at 40 ms) and every second frame tries another
+    # quarter-turn, the half-turn first (no roll seen at k), then k+1, then k+3: k_true = 2 on frame 5, 1 on 7, 3 on 9
+    assert ks[:hit] == [0] * hit and all(k in (k_true, None) for k in ks[hit:]), ks
+    assert fr[hit].flags & L.FF_FACE and fr[hit].flags & L.FF_DET_RAN and (fr[hit].img_w, fr[hit].img_h) == (W, H)
+    misses = [fr[i] for i in range(5, hit)]
     assert all(not f.flags & L.FF_FACE and math.isnan(f.det_score) for f in misses)
+    assert all(not f.flags & L.FF_DET_RAN for f in misses[::2])    # the searched frames: no detector run at k
     st = aim_state(s)
     assert st["search_switches"] == 1 and st["alt_runs"] >= 1
-    # the hit frame's picture (made at the old quarter-turn) is not sent; the next ones are, at k_true
-    views = [m for t, _, m in pk if t == L.T_VIEW]
-    assert fr[hit].frame_id not in {v.frame_id for v in views}
-    assert any(v.frame_id == fr[hit + 1].frame_id for v in views)
+    # the hit frame's picture (made at the old quarter-turn) is not sent; the next frame runs at k_true (its picture goes
+    # out), then the burst probes the other three (no face there: no FRAME, no picture)
+    views = {v.frame_id for t, _, v in pk if t == L.T_VIEW}
+    assert hit not in views and hit + 1 in views and ks[hit + 1] == k_true
+    assert ks[hit + 2] is None and hit + 2 not in views
+
+
+@pytest.mark.parametrize("roll,first", [(40.0, 1), (-40.0, 3), (10.0, 2)])
+def test_search_tries_the_side_the_face_leaned_to_first(roll, first):
+    """The face last seen at k leaning 35 degrees or more: the search tries that side's quarter-turn first."""
+    s, fd = started()
+    fd.face(roll)
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    frame_seq(s, 2)                                         # a face at k = 0, then a probe (no face elsewhere counts)
+    fd.det = None
+    ks, _ = frame_seq(s, 7, start_id=10)                    # the face is gone: the search starts 200 ms after it
+    assert aim_state(s)["alt_first"] == first and s.state()["orient_k"] == 0
+
+
+def test_probe_turns_an_upside_down_face_at_once():
+    """The detector finds an upside-down face as an upright one (lower score): the probe of the half-turn sees it upright
+    with odds over 2.117 times higher and switches at once; that FRAME reports the face at the new k."""
+    s, fd = started()
+    fd.face(3.0)
+    fd.gate = lambda din: logit(0.95) if corner_of(din) == "tl" else logit(0.77)
+    y = corner_scene(2)
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    ks, pk = frame_seq(s, 6, frame=i420_grey(y))
+    assert ks[:2] == [0, 2] and all(k == 2 or k is None for k in ks[2:]), ks
+    f1 = [f for f in frames_of(pk) if f.frame_id == 1][0]
+    assert f1.flags & L.FF_FACE and abs(f1.det_score - 0.95) < 1e-3
+    st = aim_state(s)
+    assert st["probe_switches"] == 1 and st["roll_switches"] == 0 and st["search_switches"] == 0
+
+
+def test_probe_round_end_takes_the_best_candidate():
+    """Margins between 0.35 and 0.75 in logits: no switch at once; at the end of the round of three probes the quarter-turn
+    with the highest odds ratio wins, not the first candidate. Scene upright at 2: the view at k shows the block bottom
+    right (logit 1.0), k+2 top left (1.4, probed first), k+1 top right (1.6, the best), k+3 bottom left (0.5)."""
+    s, fd = started()
+    fd.face(0.0)
+    lg = {"br": 1.0, "tl": 1.4, "tr": 1.6, "bl": 0.5}
+    fd.gate = lambda din: lg[corner_of(din)]
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    ks, pk = frame_seq(s, 30, frame=i420_grey(corner_scene(2)))
+    # probes on frames 1 (k+2), 3 (k+1), 5 (k+3, the round's end: k+1 wins); frame 5 sends no FRAME, k = 1 from frame 6
+    assert ks[:6] == [0, None, 0, None, 0, None] and ks[6] == 1, ks
+    assert all(k in (1, None) for k in ks[6:])              # at k = 1 the others score lower: it stays
+    assert aim_state(s)["probe_switches"] == 1
+
+
+def test_probe_ignores_a_face_read_35_degrees_off_upright():
+    """A higher score at another quarter-turn does not count when the face there reads 35 degrees or more off upright."""
+    s, fd = started()
+    fd.face(40.0)
+    fd.gate = lambda din: logit(0.97) if corner_of(din) == "tl" else logit(0.7)
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    ks, _ = frame_seq(s, 30, frame=i420_grey(corner_scene(2)))
+    assert {k for k in ks if k is not None} == {0}
+    assert aim_state(s)["probe_switches"] == 0 and aim_state(s)["probe_runs"] >= 3
+
+
+def test_probe_frame_sends_no_frame_and_no_picture():
+    s, fd = started()
+    fd.face(0.0)
+    control(s, op=L.OP_VIEW_START, view_rate=30)
+    s.take()
+    ks, pk = frame_seq(s, 6)
+    views = {v.frame_id for t, _, v in pk if t == L.T_VIEW}
+    assert ks == [0, None, 0, None, 0, None]
+    assert views == {0, 2, 4}                                # pictures of the frames at k only
+    assert s.state()["pictures"] == 3
 
 
 def test_no_search_while_a_face_is_seen():
@@ -466,7 +590,8 @@ def test_no_search_while_a_face_is_seen():
     s.take()
     frame_ks(s, 60, ms=40.0)
     st = aim_state(s)
-    assert st["alt_runs"] == 0 and st["search_switches"] == 0
+    assert st["search_switches"] == 0 and st["probe_switches"] == 0
+    assert st["alt_runs"] == st["probe_runs"] == 3 + (60 - 6) // 8   # only the probes run another quarter-turn
 
 
 # ------------------------------------------------------------------------------------------------ lock at the end
