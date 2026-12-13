@@ -109,8 +109,10 @@ class Suspension(unittest.TestCase):
 
     def test_engine_head_down_closure_gives_no_alert(self):
         d = calibrated_driver(segs=[Seg(5), Seg(1.0, pitch=-30, head_pitch=-35), Seg(4.0, pitch=-30, head_pitch=-35, closed=True), Seg(5)])
-        outs = run(Engine(), d.frames())   # 5 s looking down in all: under the glance's no-return (2.5 s + 3 s)
-        self.assertEqual([e for e in events(outs) if e.type in ("MICROSLEEP", "SLEEP", "UNRESPONSIVE")], [])
+        outs = run(Engine(), d.frames())
+        self.assertEqual([e for e in events(outs) if e.type in ("MICROSLEEP", "SLEEP")], [])
+        # 5 s looking down is a downward glance (1.5 s limit, no-return 2 s later): only that escalation, no closure one
+        self.assertEqual([e.detail for e in events(outs) if e.type == "UNRESPONSIVE"], ["no_return"])
 
     def test_engine_forward_closure_alerts(self):
         d = calibrated_driver(segs=[Seg(5), Seg(5.0, closed=True), Seg(5)])

@@ -18,6 +18,7 @@ from engine4_synth import Driver, Seg, calibrated_driver, events, run  # noqa: E
 from dms import config as C  # noqa: E402
 from dms import events as E  # noqa: E402
 from dms import geometry as G  # noqa: E402
+from dms.decision import DecisionLayer  # noqa: E402
 from dms.engine import Engine  # noqa: E402
 from dms.frame import Context, Frame  # noqa: E402
 
@@ -49,7 +50,8 @@ class EventVocabulary(unittest.TestCase):
 
 class DistractionAndUnresponsive(unittest.TestCase):
     def test_long_glance_warning_sound_stops_on_return(self):
-        d = calibrated_driver(segs=[Seg(5), Seg(5.0, yaw=40), Seg(3)])
+        # yaw 40 model deg = 57.8 true deg: the glance limit is 2.08 s, the no-return escalation 2.78 s after the warning
+        d = calibrated_driver(segs=[Seg(5), Seg(4.0, yaw=40), Seg(3)])
         outs = run(Engine(), d.frames())
         lg = events(outs, "LONG_GLANCE")
         self.assertEqual(len(lg), 1)
@@ -60,7 +62,8 @@ class DistractionAndUnresponsive(unittest.TestCase):
         self.assertEqual(outs[-1].sound, E.SOUND_NONE)
         self.assertEqual(types([e for e in events(outs) if e.type == "UNRESPONSIVE"]), [])
 
-    def test_no_return_3s_after_warning_escalates(self):
+    def test_no_return_after_warning_escalates(self):
+        # the no-return timer runs at 1.5 / T: clamp(2.0 x T / 1.5, 2, 3) = 2.78 s after the warning for T = 2.08 s (57.8 true deg)
         d = calibrated_driver(segs=[Seg(5), Seg(8.0, yaw=40), Seg(3)])
         outs = run(Engine(), d.frames())
         lg = events(outs, "LONG_GLANCE")[0]
@@ -68,17 +71,18 @@ class DistractionAndUnresponsive(unittest.TestCase):
         self.assertEqual(len(un), 1)
         self.assertEqual(un[0].detail_code, 1)
         self.assertTrue(un[0].audible)
-        self.assertAlmostEqual(un[0].t - lg.t, 3.0, delta=0.07)
+        T = DecisionLayer(C.load()["decision"]).channel_limit_s(40.0 / 13.84, 40.0 / 13.84, 0.0, (20.0, 20.0, 15.0, 15.0))
+        self.assertAlmostEqual(un[0].t - lg.t, 2.0 * T / 1.5, delta=0.07)
         i0 = next(i for i, o in enumerate(outs) if un[0] in o.events)
         self.assertEqual(outs[i0].sound, E.SOUND_CRITICAL)
 
-    def test_critical_level_steps_every_2s(self):
+    def test_no_return_critical_level_steps_every_1_5s(self):
         d = calibrated_driver(segs=[Seg(5), Seg(20.0, yaw=40)])
         outs = run(Engine(), d.frames())
         un = events(outs, "UNRESPONSIVE")[0]
         lv = {round(o.t - un.t, 2): o.critical_level for o in outs if o.t >= un.t and o.sound == E.SOUND_CRITICAL}
         get = lambda dt: lv[min(lv, key=lambda k: abs(k - dt))]  # noqa: E731
-        self.assertEqual([get(0.5), get(2.5), get(4.5), get(6.5), get(9.0)], [0, 1, 2, 3, 3])
+        self.assertEqual([get(0.5), get(1.8), get(3.3), get(4.8), get(9.0)], [0, 1, 2, 3, 3])
 
     def test_speed_gate_makes_warning_silent_free(self):
         # calibrated at 60 km/h (the calibration learns only at 20 km/h or more), then 10 km/h
@@ -353,7 +357,8 @@ class ConfigFile(unittest.TestCase):
                     "watch_bad_score", "watch_ok_score", "limited_aim_state", "resid_max", "unresponsive_suspended", "perclos_skip_suspended",
                     "head_fallback", "relearn_on_recalibration", "median_frames", "head_fallback_handover_recent",
                     "head_fallback_handover_agree", "closure_holds_offroad", "head_down_onset_only", "look_down_unreadable",
-                    "sample_grid", "head_drop_min_samples", "look_down_open_z", "clip_shrink_ratio", "clip_worsen_frames", "level_share", "level_margin"}
+                    "sample_grid", "head_drop_min_samples", "look_down_open_z", "clip_shrink_ratio", "clip_worsen_frames", "level_share", "level_margin",
+                    "glance_curve", "vats_min_r"}
         suffixes = ("_s", "_deg", "_dps", "_kmh", "_px", "_iod", "_frac", "_box")
         covered, prefixes = set(), set()
         for sk in cfg["sources"]:

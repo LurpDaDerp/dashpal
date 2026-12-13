@@ -323,8 +323,9 @@ INT_FIELDS = ("status", "camera_ok", "calibrated", "quality", "level", "offroad"
               "sound", "chime", "critical_level", "aim_state", "aim_level", "clip_band", "dropped", "drowsy_armed")
 # float fields and their absolute tolerances: timers and PERCLOS are sums of double time differences done in the same order
 # (identical up to the last bit); deviations depend on the centre, which numpy computes with vectorised kernels whose
-# results differ from libm in the last bits (about 1e-15 relative), and on the spherical median's 1e-7 stopping rule
-FLOAT_TOL = dict(t=0.0, glance_s=1e-9, single_limit_s=0.0, vats_s=1e-9, closure_s=1e-9, perclos=1e-9, eye_openness=1e-9, dev_yaw=1e-6,
+# results differ from libm in the last bits (about 1e-15 relative), and on the spherical median's 1e-7 stopping rule;
+# single_limit_s follows the deviation on the curve's slope (1.5 s per 40 true deg: a 1e-6 deg difference moves it under 4e-8 s)
+FLOAT_TOL = dict(t=0.0, glance_s=1e-9, single_limit_s=1e-7, vats_s=1e-9, closure_s=1e-9, perclos=1e-9, eye_openness=1e-9, dev_yaw=1e-6,
                  dev_pitch=1e-6, head_yaw=1e-6, head_pitch=1e-6)
 EVENT_T_TOL = 1e-9
 EVENT_V_TOL = 1e-6

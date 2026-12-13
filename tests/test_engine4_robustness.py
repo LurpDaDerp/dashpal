@@ -268,8 +268,9 @@ class GatedGlance(unittest.TestCase):
         lg = [e for e in ev if e.kind == "distraction_start"]
         self.assertEqual(len(lg), 1)
         self.assertAlmostEqual(lg[0].t_onset, 2.9, places=6)      # the last gated frame
-        self.assertAlmostEqual(lg[0].detail, 2.5, places=6)
-        self.assertAlmostEqual(lg[0].t, 5.4, places=6)
+        # 40 model deg left = 57.8 true deg: limit 2.082 s, reached on the frame at 5.0 (2.1 s after the onset)
+        self.assertAlmostEqual(lg[0].detail, 2.1, places=6)
+        self.assertAlmostEqual(lg[0].t, 5.0, places=6)
         gl = [e for e in ev if e.kind == "glance"]
         self.assertEqual(len(gl), 1)
         self.assertAlmostEqual(gl[0].t_onset, 0.95, places=6)     # the GLANCE log keeps the real start

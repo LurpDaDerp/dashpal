@@ -53,7 +53,8 @@ class UnreadableDown(unittest.TestCase):
         self.assertEqual(eng.mismatches, [], "Python and C engines differ")
 
     def test_probe_case_b_caught(self):
-        """Readable down 1 s, then 5 s eyes open but unreadable: LONG_GLANCE (down) at the 2.5 s rule (+1 frame, F1)."""
+        """Readable down 1 s, then 5 s eyes open but unreadable: LONG_GLANCE (down) at 1.5 s (+1 frame, F1): the readable
+        part is 94 true deg down (the down curve's floor) and the unreadable run takes curve_down_far_s."""
         for fps in RATES:
             with self.subTest(fps=fps):
                 st = _stream(fps, [Seg(1.0, **DOWN), Seg(5.0, eyes_ok=DARK, **DOWN)])
@@ -63,7 +64,7 @@ class UnreadableDown(unittest.TestCase):
                 self.assertTrue(lg, "no LONG_GLANCE")
                 self.assertEqual(lg[0].detail, "down")
                 t0 = min(fr.t for fr, _ in st if fr.t > WARM_S + EPS)
-                late = lg[0].t - (t0 + 2.5)
+                late = lg[0].t - (t0 + 1.5)
                 self.assertGreaterEqual(late, -EPS)
                 self.assertLessEqual(late, 1.0 / fps + EPS)
                 # every unreadable frame of the run is off-road 'down'
@@ -113,16 +114,17 @@ class UnreadableDown(unittest.TestCase):
         self.assertFalse(events(outs, "LONG_GLANCE"))
 
     def test_ends_on_readable_onroad_gaze(self):
-        """Down 1 s, unreadable 1 s, then a readable on-road gaze: off-road ends on that very frame; no warning."""
+        """Down 0.5 s, unreadable 0.5 s (under the 1.5 s limit), then a readable on-road gaze: off-road ends on that very
+        frame; no warning."""
         for fps in RATES:
             with self.subTest(fps=fps):
-                st = _stream(fps, [Seg(1.0, **DOWN), Seg(1.0, eyes_ok=DARK, **DOWN), Seg(4.0)])
+                st = _stream(fps, [Seg(0.5, **DOWN), Seg(0.5, eyes_ok=DARK, **DOWN), Seg(4.0)])
                 eng, outs = _run(st)
                 self._assert_parity(eng)
-                t_back = min(fr.t for fr, _ in st if fr.t > WARM_S + 2.0 + EPS)
+                t_back = min(fr.t for fr, _ in st if fr.t > WARM_S + 1.0 + EPS)
                 o_back = next(o for o in outs if o.t >= t_back - EPS)
                 self.assertIs(o_back.offroad, False)
-                o_before = [o for o in outs if WARM_S + 1.0 + EPS < o.t < t_back - EPS]
+                o_before = [o for o in outs if WARM_S + 0.5 + EPS < o.t < t_back - EPS]
                 self.assertTrue(all(o.offroad is True for o in o_before))
                 self.assertFalse(events(outs, "LONG_GLANCE"))
 

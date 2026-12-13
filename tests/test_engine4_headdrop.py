@@ -116,9 +116,10 @@ class _Scenario(unittest.TestCase):
 
 class HeadDrop(_Scenario):
     def test_look_down_then_lids_no_microsleep(self):
-        """Head and gaze go down over 0.5 s (head -25 deg, gaze -6 model deg: inside the 8 deg gaze down boundary, so the
+        """Head and gaze go down over 0.5 s (head -25 deg, gaze -6 model deg: under the 8 deg look-down cue limit, so the
         calibrated look-down cue stays quiet), the lids follow 0.3 s later and stay lowered 5 s with the gaze still read.
-        Without the cue: MICROSLEEP and SLEEP. With it: neither."""
+        Without the cue: MICROSLEEP and SLEEP. With it: neither. (The gaze is outside the 4.86 deg down boundary, so the look
+        is a downward glance for the distraction rules: its no-return escalation may come; no closure UNRESPONSIVE.)"""
         def sc(tau):
             return dict(head_pitch=ramp(tau, 1.0, 1.5, 0.0, -25.0), pitch=ramp(tau, 1.0, 1.5, 0.0, -6.0),
                         ear=ramp(tau, 1.3, 1.6, EAR_OPEN, SHUT) if tau < 6.6 else EAR_OPEN)
@@ -126,7 +127,7 @@ class HeadDrop(_Scenario):
             with self.subTest(fps=fps, lose=lose):
                 self.assertTrue(types(r["today"], "MICROSLEEP"), "the stress case must alert without the cue")
                 self.assertFalse(types(r["product"], "MICROSLEEP", "SLEEP"))
-                self.assertFalse(types(r["product"], "UNRESPONSIVE"))
+                self.assertFalse([e for e in types(r["product"], "UNRESPONSIVE") if e.detail != "no_return"])
 
     def test_long_look_down_still_warns_at_its_limit(self):
         """A 6 s look down with lowered lids and the gaze unreadable (the lids cover the iris): no MICROSLEEP / SLEEP, but

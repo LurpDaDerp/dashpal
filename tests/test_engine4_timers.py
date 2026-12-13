@@ -1,5 +1,6 @@
 """dms decision-layer timer edges: the single-glance limit at exactly 3.0 s, speed tiers, the speed gate with its hysteresis,
-on-road blips, VATS and its 2 s clear, glance logging."""
+on-road blips, VATS and its 2 s clear, glance logging. These run with decision.glance_curve false (the speed tiers, the old
+behaviour that the switch must keep); the deviation-dependent limit is tested in test_engine4_curve.py."""
 from __future__ import annotations
 
 import math
@@ -17,6 +18,7 @@ OFF, ON = 40.0, 0.0
 
 def layer(**over):
     cfg = C.load()["decision"]
+    cfg.update(glance_curve=False)
     cfg.update(over)
     return DecisionLayer(cfg)
 
