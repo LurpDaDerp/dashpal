@@ -32,7 +32,7 @@ result text only, document not read). The reference list follows the table.
 | # | Threshold | Value | Location (Python / C) | Source: quote | Verdict | Frame rate |
 |---|---|---|---|---|---|---|
 | 1 | Single long glance: left / right curve | 3.5 s up to 20 true deg, linear to 2.0 s at 60 deg, the same slope on to the 1.5 s floor (about 73 deg); E_lr = r x the side's true-degree bound (gaze 20, head 30) | `decision.curve_lr_*`, `curve_min_s`; `dms/decision.py` `channel_limit_s`, `dms_decision.c` `dec_channel_limit_s` | [ADDW] 3.3.2.1: "the gaze of the driver in the Area 3 last for a maximum time of 3,5 seconds in the nominal situation". [EN] 1.2.1: "a single long duration driver gaze away from the forward road between 3 and 4 seconds". 2.0 s at the far-side mirror (about 60-70 deg in a left-hand-drive car): the NHTSA 2013 visual-manual guidelines' single-glance criterion (2.0 s); right-mirror glances average 1.2-1.4 s (Rockwell; Nagata and Kuriyama 1985, cited in Lee, Olsen and Wierwille 2004; not read), so 1.5 s there would fire on roughly one mirror glance in five. 1.5 s floor: the owner's number | 3.5 s at the zone edge agrees with ADDW's nominal and EN's range; stricter further out (the owner's choice, 2026-12-12, with the research amendment); floor design choice | time (integrator sums seg / T) |
-| 2 | Single long glance: up and down | up 3.5 s flat; down 2.0 s up to 25 true deg, linear to 1.5 s at 35 deg and beyond (E_dn = r x the down bound: gaze 15, head 30); blend T = (1 - w) T_lr + w T_vert with w = v^2 / r^2; both channels off: the smaller; look-down closure and unreadable-eye downward run 1.5 s; face lost after a turn away 1.5 s | `decision.curve_up_s`, `curve_down_*`, `curve_lost_s` | Down: [ADDW] 3.3.1.3 (Area 3 below 30 deg down); NHTSA 2013 / [KL06] 2.0 s; 1.5 s the NHTSA occlusion interval. Up: design choice (nothing to look at above the road but the interior mirror, reached sideways) | down stricter than ADDW's 3.5 s (owner's choice with the research amendment); up agrees with ADDW's nominal | time |
+| 2 | Single long glance: up and down | up 3.5 s flat; down 2.0 s up to 25 true deg, linear to 1.5 s at 35 deg and beyond (E_dn = r x the down bound: gaze 30, head 30; the fused down channel at D); blend T = (1 - w) T_lr + w T_vert with w = v^2 / r^2; more than one channel off: the smallest; look-down closure and unreadable-eye downward run 1.5 s; face lost after a turn away 1.5 s | `decision.curve_up_s`, `curve_down_*`, `curve_lost_s` | Down: [ADDW] 3.3.1.3 (Area 3 below 30 deg down); NHTSA 2013 / [KL06] 2.0 s; 1.5 s the NHTSA occlusion interval. Up: design choice (nothing to look at above the road but the interior mirror, reached sideways) | down stricter than ADDW's 3.5 s (owner's choice with the research amendment); up agrees with ADDW's nominal | time |
 | 3 | Single long glance: speed | every limit +1.0 s at a known speed below 50 km/h; as the curve at 50 km/h or more and without a speed (glance_curve false: 2.5 s / 3.5 s / 2.5 s, the old tiers) | `decision.curve_low_speed_add_s`, `speed_tier_high_kmh` | [ADDW] 3.3.2.2: "(a) vehicle's speed at 20 km/h or above; (b) ... a maximum time of 6 seconds in the nominal situation" | stricter than ADDW at 20-50 km/h (at most 4.5 s); the owner's choice | time |
 | 4 | Speed tier boundary | 50 km/h | J:134 / C:103 | [ADDW] 3.3.2.1 "vehicle's speed at 50 km/h or above" | agrees | - |
 | 5 | Distraction warnings enabled (speed gate on) | 20 km/h | J:146 / C:115 | [EN] 1: "For the distraction, microsleep, sleep and unresponsive driver states, the vehicle shall warn and/or intervene at forward speed of at least 20 km/h". [ADDW] 3.1.1: "The ADDW system shall be automatically activated above the speed of 20 km/h" | agrees | - |
@@ -42,9 +42,9 @@ result text only, document not read). The reference list follows the table.
 | 9 | VATS | 10 s off-road within 30 s; a frame counts only at gaze radius >= 1.5 (30 true deg left / right, 22.5 up), in the down zone at any radius, with the head off the road, or as a look-down / lost-after-a-turn frame; half-way edges | `decision.vats_*`, `vats_min_r`; `dms/decision.py` step | [EN] 1.2.2: "a driver who glances away from the forward road view for a cumulative 10 seconds within a 30 second time period" | 10 s in 30 s agrees; the radius rule is looser than EN for glances inside 30 deg sideways (the owner's choice, so curve-following inside the old zone does not fill the budget); downward at any radius design choice | time (sums intervals) |
 | 10 | VATS clears | total below 10 s and 2 s back on the road | J:142 / C:111 | [EN] 1.2.2 ends the event "when the driver's attention returns to the forward road view for a period long enough for the driver to fully interpret the road situation" (no number). The 2023 protocol's 2 s reset cited in the config was not fetched in this run | design choice (2 s fills EN's unnumbered "long enough") | time |
 | 11 | Mirror glances count toward VATS and the single glance | yes | J:141 | [ADDW] 3.3.1.3: "by default, any area considered in Area 2 [windscreen and windows, plus 10 deg] is excluded from Area 3". [EN] lists mirrors among the "Driving task" gaze locations | stricter than ADDW. Justified for a camera-only unit: it does not know where the windows are | - |
-| 12 | Attentive zone (gaze), true degrees from the learned centre | 20 left, 20 right, 15 up, 15 down (model: 13.84 left, 10.67 right, 6.18 up, 4.86 down after gain; down set by the 3 x 1.62 deg noise floor) | `decision.true_deg`; `dms/decision.py` `gaze_bounds()` | [ADDW] 3.3.1.3: "Area 3 is designated by any area below a plane, 30 deg downward from the driver's ocular reference point". Area 1 starts at "+55 deg (to the right) and ... -55 deg (to the left)". EN gives no angle | stricter than ADDW in every direction (the owner's choice, 2026-12-12). See "Downward glances" for the gain | - |
-| 13 | Gaze-model gain and noise floor | gain 0.692 / 0.5333 / 0.412 / 0.2667 (right and down set on the real-feed device-path replay of E1, M7.26); floor 3 x 2.326 / 1.62 deg | J:108-118 | measured (gaze-deploy, float model); no published source applies | design choice / measured; host-float gains on downward sets differ (see "Downward glances") | - |
-| 14 | Head zone | 30 deg each way | J:119 / C:93 | design choice (gaze-deploy refit). No standard rules on head angle; ADDW speaks only of "the gaze of the driver" | design choice | - |
+| 12 | Attentive zone (gaze), true degrees from the learned centre | 20 left, 20 right, 15 up, 30 down (model: 13.8 left and right, 6.18 up, 8.0 down after gain); the down direction is mainly judged by the fused down channel (#59) | `decision.true_deg`; `dms/decision.py` `gaze_bounds()` | [ADDW] 3.3.1.3: "Area 3 is designated by any area below a plane, 30 deg downward from the driver's ocular reference point". Area 1 starts at "+55 deg (to the right) and ... -55 deg (to the left)". EN gives no angle | stricter than ADDW left, right and up (the owner's choice, 2026-12-12); down equal to ADDW's 30 deg for the gaze alone, with the fused channel stricter. See "Downward glances" for the gain | - |
+| 13 | Gaze-model gain and noise floor | gain 0.69 / 0.69 / 0.412 / 0.2667 (left / right / up / down); floor 3 x 2.326 / 1.62 deg | `decision.gain`, `noise_deg` | left / right: T, measured on the host device-path E1 gaze (one symmetric value); up / down and noise: gaze-deploy, float model; no published source applies | measured; host-float gains on downward sets differ (see "Downward glances") | - |
+| 14 | Head zone | 30 left, 30 right, 20 up, 30 down | `decision.head_deg` | design choice (gaze-deploy refit, 30 each way; up 20 so a head raised to the interior lights or the sky is off the road before the 30 deg a sideways turn needs). No standard rules on head angle; ADDW speaks only of "the gaze of the driver" | design choice | - |
 | 15 | Zone hysteresis | 10 % | J:125 / C:94 | design choice (gaze-deploy) | design choice | - |
 | 16 | No return after a distraction warning -> UNRESPONSIVE | clamp(2.0 x T / 1.5, 2.0, 3.0) s for a steady glance: a timer to 2.0 s running at R / T (R 1.5 s, T the frame's single-glance limit) within [2/3, 1]; frames without an off-road limit keep the last rate | `alerts.unresponsive_after_s`, `unresponsive_after_max_s`, `no_return_ref_s`; `dms/alerts.py`, `dms_alerts.c` | [EN] 1.3.5: "A driver may be classified as unresponsive when their gaze does not return to the forward road view within 3 seconds after a distraction warning being issued" | agrees (never later than 3 s); stricter for far glances (the owner's choice) | time |
 | 17 | A return must last | 0.3 s | J:199 / C:165; `dms/alerts.py`, `dms/engine.py` (adapter step) | design choice: a blink's head-only frame must not count as a return. EN gives no minimum | design choice | time (half-way; was F4) |
@@ -52,7 +52,7 @@ result text only, document not read). The reference list follows the table.
 | 19 | Calibration: provisional centre | 30 s of face time | J:20 / C:12 | [ADDW] 3.1.1: "A cumulative period of up to 1 minute of driving at speeds >= 20 km/h is permitted for the system to begin measuring the driver state and to calibrate itself". [EN] 1: "a total of 1 minute of driving at forward speed of at least 10 km/h is allowed" | agrees (inside the 1 min allowance) | time (samples weighted by elapsed time) |
 | 20 | Calibration learns only at | 20 km/h on, off below 15 km/h for 2 s | J:54-56 / C:46-48 | [ADDW] 3.1.1 (calibration at >= 20 km/h); off rule as #6 | agrees; off rule design choice | time |
 | 21 | Face lost -> the runtime's face-lost condition (no alert: no FACE_LOST event and no sound; it feeds the aim watch's no_face part while moving) | 2 s | J:28 / C:20 | design choice (gaze-deploy). [EN] 1.1.1.2 asks that the driver be "notified with visual and/or auditory cues within ten seconds of the occlusion being present" when the system is not functional | the engine gives no cue of its own; STATUS 1 no face reaches the app at once, so EN is met only if the app shows it | time |
-| 22 | Face-lost turn rule (face lost after a turn counts as off-road) | turn >= 10 deg, rise 5 deg in 1 s, up to 5 s | J:35-37 / C:27-29 | design choice / tuned (gaze-deploy runs/m2_v2) | design choice | F8 |
+| 22 | Face-lost turn rule (face lost after a turn counts as off-road) | turn >= 10 deg, rise 5 deg in 1 s, or the head's extrapolated deviation >= 30 deg at the loss; the gaze ray turned at most max(4 deg, 0.5 x the head's turn) in that second (a missing ray passes); up to 5 s, then the away latch (#60) | `runtime.lost_*`; `dms/runtime.py`, `dms_runtime.c` | turn and rise: design choice / tuned (gaze-deploy runs/m2_v2); far head 30 deg, ray test: design choice (lost track, synthetic turns S1-S17 at 13.6 fps: a knock rotates ray and head together, a head turn leaves the ray) | design choice | F8 |
 | 23 | Head-only view -> MONITORING_LIMITED | 2 s; logged, never sounds; STATUS 3 to the app | J:201 / C:167 | [EN] 1.1.1.2: "Inform if not functional" = "the driver is notified with visual and/or auditory cues within ten seconds of the occlusion being present ... For as long as the system is non-functional, a visual information shall be displayed either permanently or every [10] minutes" | looser than EN when no phone app is open (the device itself gives no cue); see proposals | time |
 | 24 | MICROSLEEP | 1.5 s closure | J:162 / C:131; `dms_drowsy.c:79` | [EN] 1.3.3: "a short duration eye closure (1-2 seconds)". [SD202]: "dTmicrosleep ... shall be between 1 and 2s". [ISO] 3.8: "Eye-lid closures: >= 500 ms (indicating microsleeps)" | agrees with EN; looser than the ISO 0.5 s indicator. Justified: EN is the rating anchor, and closures of 0.5-1.5 s are common in alert driving with an EAR detector | time |
 | 25 | SLEEP | 3.0 s closure | J:163 / C:132 | [EN] 1.3.4: "A driver is deemed asleep when displaying a continued eye closure >= 3 seconds". [SD202]: "dTsleep ... is fixed to 3s" | agrees | time |
@@ -88,7 +88,11 @@ result text only, document not read). The reference list follows the table.
 | 55 | Clip band hysteresis and held size | worse after 3 frames; better after 1 s below every threshold less 0.03 (not below 0); held size: 1 s time-constant mean of fully-inside frames, forgotten after 30 s | `aim.clip_worsen_frames`, `clip_improve_s`, `clip_margin_box`, `clip_shrink_tau_s`, `clip_shrink_hold_s`; `dms/aim.py` `ClipBand`, `dms_alerts.c` `aim_clip_step` | measured: docs/CLIP_BENCH.md (overhang jitter p90 0.014, p99 0.043 per frame, spread 0.05 p90); the held-size constants are a design choice | 0.03, 1 s from the bench; 3 frames, 1 s and 30 s design choice | F11 |
 | 56 | Re-aim level (STATUS aim_level) | the highest band holding at least 0.5 of the watch's bad seconds (band or worse), hysteresis 0.05; placement problems 2, face out of view at speed 3 | `aim.level_share`, `aim.level_margin`; `dms/aim.py` `AimWatch`, `dms_alerts.c` `aim_step` | design choice | design choice | time |
 | 57 | Critical level step after a no-return escalation | 1.5 s (closure criticals 2.0 s); the buzzer latches the step at the critical's start | `adapter.critical_step_no_return_s`; `dms/adapter.py`, `dms_adapter.c`; XIAO `alert_sounds.c`, `buzzer_pattern.c` | design choice (the owner's, 2026-12-12: a driver who did not react to a warning gets the faster climb) | design choice | time |
-| 58 | Look-down cue limit | 8.0 model deg below the centre (the down boundary before the zone shrank) | `drowsy.look_down_deg` | design choice: pinned so the 4.86 deg down boundary does not move the closure-timer suspension, the PERCLOS exclusion or the unreadable-eye downward fallback | design choice | - |
+| 58 | Look-down cue limit | 8.0 model deg below the centre (the gaze down boundary) | `drowsy.look_down_deg` | design choice: pinned, so a change of the gaze zone does not move the closure-timer suspension, the PERCLOS exclusion or the unreadable-eye downward fallback | design choice | - |
+| 59 | Fused down channel | D = head pitch below its learned rest + 40 deg x clip(z_min - 0.15, 0, 0.45), z_min the smallest relative closure of the last 0.4 s (0 lid term in head-only calibration); off the road at D > 18 deg, limit the down curve at D, VATS zone down; not used by the drowsiness timers | `decision.down_fused`, `down_fused_deg`, `down_lid_min_s`, `down_lid_gain_deg`, `down_lid_z0`, `down_lid_zcap`; `dms/engine.py` `_down_deg`, `dms_engine.c` `down_deg_of`, `dms/decision.py`, `dms_decision.c` | design choice: 18 deg = the old head-down boundary's reach for a lap look with the head alone (30 x 0.6); the lid term turns a lowered lid into degrees so a lap look with 10 deg of head and lowered lids reaches it (40 x 0.25 = 10 deg); 0.15 is above the open-eye spread of z, 0.4 s is longer than a blink | design choice | time (0.4 s window) |
+| 60 | Away latch | a calibrated lost-off glance latches: face-lost frames (and face frames with no usable view) stay off the road at the 1.5 s limit; the glance ends when on-road evidence (on-road time minus 0.25 x other time) reaches 0.3 s | `decision.away_latch`, `away_leak`; `dms/decision.py`, `dms_decision.c` | design choice (lost track: garbage on-road frames during a look behind must not end it; a forward face found on half the frames, LBW drive 43, must return within about 1 s) | design choice | time |
+| 61 | Lost face ends the head-only stretch | a frame with no face resets the 2 s head-only timer behind MONITORING_LIMITED | `alerts.degraded_reset_on_lost` | design choice (lost track R5: a lost face is no head-only view) | design choice | - |
+| 62 | Low-camera closure compensation | k = clamp(1 - 0.017 x max(0, median head pitch - 12 deg), 0.6, 1) on the open level's window and grid; closure levels and PERCLOS level x k, reported closure / k | `drowsy.pitch_comp_p0_deg`, `pitch_comp_slope`, `pitch_comp_kmin`; `dms/drowsy.py`, `dms_drowsy.c` | design choice: a line fitted on closure depth against camera elevation (Ava-256, evaluation only, host device-path twin on re-rendered frames, 6 subjects); start at 12 not 8 because 8 raised one false MICROSLEEP on LBW | design choice | time (0.2 s grid) |
 
 ### Summary
 
@@ -540,6 +544,61 @@ right 45-60 deg 35 -> 44 and right 60 deg or more 22 -> 20 barely move. Most of 
 the old zone edge, which now warn after 3.1-3.5 s, and 30-45 deg glances: their limit rose from 2.5 s to 2.6-3.1 s, but
 (likely, not checked glance by glance) their timer now starts when the gaze crosses 20 deg rather than 30 deg, and the
 return must come back inside 20 deg (18 with hysteresis) to end them.
+
+## Symmetric gain, fused down channel, face-lost rules and low-camera compensation (2026-12-13)
+
+Changes against the section above: yaw gain 0.69 on both sides (#13), gaze down boundary 30 true deg (8.0 model deg) with
+the fused down channel (#59), head zone up 20 deg (#14), the ray test and the far-head rule (#22), the away latch (#60), a
+lost face ending the head-only stretch (#61) and the low-camera closure compensation (#62). Same replay and labels as above
+(host device-path, Python engine, tune data only); "before" is the 30 deg zone with the speed tiers (commit 9f2d02d), "phase
+1" the section above (1df177a), "now" this configuration (d2e4cb7). Results `build_orch/scratch/engine/eval/{base_ch,
+p1_ch,p2}.json` and `var/*.out.json` (not in the repository). Speed unknown; 60 km/h gives the same counts.
+
+| | before | phase 1 | now |
+|---|---|---|---|
+| LONG_GLANCE, pooled normal driving 4.88 h | 118 = 24.2/h | 275 = 56.3/h | 180 = 36.9/h |
+| VATS / UNRESPONSIVE no_return | 33 / 15 | 40 / 62 | 15 / 31 |
+| Audible warnings | 24.8/h | 46.9/h | 32.8/h |
+| Warnings with no real glance (LBW unsupported + every Drive_Safe warning) | 25 (2 + 23) | 66 (17 + 49) | 44 (9 + 35) |
+| Closure alerts on normal driving | 0 | 0 | 0 |
+| LBW label glances >= 20 deg warned, >= 2 / 3 / 3.5 s | 61/98, 33/36, 21/22 | 71/98, 35/36, 21/22 | 61/98, 35/36, 21/22 |
+| Look_Down / Left / Right warned (of 165 / 166 / 167) | 134 / 126 / 115 | 151 / 132 / 131 | 156 / 130 / 135 |
+| Text_Left / Right (of 144 / 175) | 70 / 79 | 97 / 121 | 100 / 113 |
+| Median latency from the first off-road frame, Look_Down / Left / Right | 2.57 / 2.57 / 2.57 s | 1.54 / 1.84 / 1.76 s | 1.54 / 1.84 / 1.84 s |
+
+At 30 km/h: LONG_GLANCE 58 / 142 / 89, no_return 12 / 32 / 12, LBW label glances >= 20 deg warned at >= 2 s 34 / 54 / 36.
+The symmetric gain makes a right glance read 23 % smaller in true degrees than with the old right gain (0.5333), so right
+glances get longer limits: that is most of the fall from phase 1 (with the old gains on the phase-2 rules: 48.5/h, no
+real glance 50, no_return 56) and of the lower LBW recall at >= 2 s.
+
+Where the warnings with no real glance are now (zone at the event; true degrees = median model deviation / gain over the
+glance, an estimate; channel = the one holding most off-road frames of the glance): 37 of 44 gaze, 2 fused down, 2 face
+lost, 1 head; by deviation 4 under 20, 15 at 20-30, 17 at 30-45, 4 at 45-60, 1 beyond; 35 of them on the Drive_Safe clips,
+which are counted unsupported whatever they show. No_return: 28 of 31 gaze, 2 face lost, 1 fused.
+
+The drowsiness replays (`tools/engine_lookdown_eval.py` classes, official, normal and stress, names eng4base / eng4p1 /
+eng4p2) give the same closure figures in all three: Sleep clips with a closure alert 106 of 166 (day 84.1 %, night 41.0 %),
+awake clips 120 closure alerts in 1.29 h, normal driving 0. The low-camera factor is below 1 on 11 of 47 LBW drives (lowest
+0.915) and 33 of 169 100-Driver units (lowest 0.789) but changes no closure alert on these sets. Distraction warnings on the
+Sleep clips rise 51 / 89 / 105 (closed eyes with a level head read about 18-24 deg on the fused down channel), on Talk_Left
+and Talk_Right 57 + 74 / 126 + 146 / 88 + 103.
+
+Smallest change towards the old count of warnings with no real glance, keeping the 20 / 20 / 15 zone (measured, not
+applied):
+
+| Variant (only these keys changed) | LONG_GLANCE/h | no_return | no real glance | LBW >= 20 deg warned at >= 2 s | Look_Left / Right warned | latency L / R |
+|---|---|---|---|---|---|---|
+| now | 36.9 | 31 | 44 | 61 | 130 / 135 | 1.84 / 1.84 s |
+| `hyst_frac` 0 | 32.2 | 26 | 38 | 61 | 130 / 134 | 1.84 / 1.84 s |
+| `curve_lr_far_s` 3.0 | 30.5 | 24 | 38 | 48 | 127 / 130 | 2.65 / 2.57 s |
+| `hyst_frac` 0 + `curve_lr_far_s` 3.0 | 25.2 | 18 | 31 | 47 | 127 / 128 | 2.65 / 2.57 s |
+| `curve_lr_near_s` 4.0 | 31.5 | 28 | 42 | 57 | 130 / 134 | |
+| `curve_lr_near_deg` 30 | 33.0 | 28 | 43 | 57 | 130 / 134 | |
+| `tolerance_s` 0.5 | 43.0 | 32 | 49 | 65 | 130 / 136 | |
+| every limit 3.5 s (no curve) | 21.5 | 14 | 24 | 37 | 113 / 110 | 3.53 / 3.53 s |
+
+The 10 % hysteresis is the only lever that removes warnings with no real glance without losing any recall; the curve's
+far end buys the rest only by giving back the curve's earlier warnings.
 
 ## Proposed changes (product decisions; nothing here is applied)
 
