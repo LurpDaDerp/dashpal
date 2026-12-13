@@ -11,13 +11,24 @@ void al_reset(dms_engine_t *e)
     memset(a, 0, sizeof *a);
     a->state = DMS_ALERT_STARTUP;
     a->closure_stage = -1;
+    a->rate_last = 1.0;
+    a->nr_rate = 1.0;
 }
 
 void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int offroad, const dr_out_t *ds, int closed, const int *face_ev,
-             int n_face_ev, int level, double perclos, al_out_t *o)
+             int n_face_ev, int level, double perclos, double limit_s, al_out_t *o)
 {
     alerts_t *a = &e->al;
     const dms_cfg_alerts_t *c = &e->c.alerts;
+    /* the distance-dependent no-return rate (dms AlertMachine.step) */
+    if (isfinite(c->no_return_ref_s) && isfinite(limit_s) && limit_s > 0.0) {
+        double lo = 0.0;
+        if (isfinite(c->unresponsive_after_max_s) && c->unresponsive_after_max_s > 0.0) lo = c->unresponsive_after_s / c->unresponsive_after_max_s;
+        double r = c->no_return_ref_s / limit_s;
+        if (r < lo) r = lo;
+        a->rate_last = r < 1.0 ? r : 1.0;
+    }
+    const double rate = a->rate_last;
     for (int k = 0; k < ds->n_ev; k++) {
         int kind = ds->ev_kind[k], st = -1;
         if (kind == DR_MICROSLEEP) st = DMS_ALERT_MICROSLEEP;
@@ -51,6 +62,14 @@ void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int off
             a->has_dist_on = 1;
             a->returned = 0;
             a->has_on_since = 0;
+            a->nr_acc = 0.0;
+            a->nr_t0 = t;
+            a->nr_rate = rate;
+        } else if (rate != a->nr_rate) {
+            /* a new piece of the no-return timer from the previous step (the current frame's rate covers (t_last, t]) */
+            a->nr_acc += (a->t_last - a->nr_t0) * a->nr_rate;
+            a->nr_t0 = a->t_last;
+            a->nr_rate = rate;
         }
         if (offroad == 0) {
             if (!a->has_on_since) {
@@ -64,7 +83,7 @@ void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int off
             a->has_on_since = 0;
         }
         active[DMS_ALERT_DISTRACTED] = 1;
-        if (!a->returned && t - a->dist_on >= c->unresponsive_after_s - 1e-9) {
+        if (!a->returned && a->nr_acc + (t - a->nr_t0) * a->nr_rate >= c->unresponsive_after_s - 1e-9) {
             active[DMS_ALERT_UNRESPONSIVE] = 1;
             dist_unresp = 1;
         }

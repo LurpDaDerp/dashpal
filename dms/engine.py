@@ -395,7 +395,8 @@ class Engine:
             self.last_gaze_off = (t, o.dev_yaw, o.dev_pitch) if d.offroad is True else None
         # 4. alert machine
         face_ev = [e[0] for e in o.events if e[0].startswith("face_lost")]
-        a = self.alerts.step(t, o.calibrated, d.active, d.offroad, ds.events, ds.closed, face_ev, o.level, pc)
+        a = self.alerts.step(t, o.calibrated, d.active, d.offroad, ds.events, ds.closed, face_ev, o.level, pc,
+                             d.single_limit_s if d.offroad is True else math.nan)
         # 5. advisory and yawns
         raw = self._take_pending()
         ac = c["advisory"]

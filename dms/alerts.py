@@ -6,6 +6,14 @@ startup (0), ok (0). 'unresponsive' also comes from a distraction warning whose 
 unresponsive_after_s (DashPal: 'returned' needs return_min_s of continuous on-road frames, so a blink's head-only
 frame during an eyes-only glance is not a return; 0 = the reference: any on-road frame; the on-road run is timed only
 inside the current distraction). Every state is held min_state_s after its cause ends. 'degraded' = level 'head' for degraded_s.
+
+Distance-dependent no-return (DashPal, no_return_ref_s): the no-return timer advances at the rate
+min(1, max(unresponsive_after_s / unresponsive_after_max_s, no_return_ref_s / T)), with T the frame's single-glance limit
+(the decision layer's single_limit_s on an off-road frame), so the escalation comes clamp(unresponsive_after_s x T /
+no_return_ref_s, unresponsive_after_s, unresponsive_after_max_s) after the warning for a steady glance. A frame with no
+off-road limit of its own (on the road, unknown, held) advances at the last off-road frame's rate (1 before any). The
+timer is piecewise linear in time (a new piece whenever the rate changes), so a rate of 1 throughout is exactly
+t - (distraction start). no_return_ref_s null = rate 1 (the reference).
 """
 from __future__ import annotations
 
@@ -44,11 +52,24 @@ class AlertMachine:
         self.on_since = None
         self.t_last = None            # previous step's time, and whether it was off-road (the half-way return start)
         self.off_last = False
+        self.rate_last = 1.0          # the no-return rate of the last off-road frame with a limit (no_return_ref_s)
+        self.nr_acc = 0.0             # the no-return timer: nr_acc + (t - nr_t0) x nr_rate
+        self.nr_t0 = 0.0
+        self.nr_rate = 1.0
 
     def step(self, t, calibrated, distraction_active=(), offroad=None, drowsy_events=(), closed=False, face_events=(), level="both",
-             perclos=math.nan) -> AlertOut:
+             perclos=math.nan, limit_s=math.nan) -> AlertOut:
+        """limit_s: the frame's own single-glance limit when it is off-road (the decision layer's single_limit_s), else NaN."""
         c = self.cfg
         t = float(t)
+        ref = c.get("no_return_ref_s")
+        if ref is not None and math.isfinite(ref) and math.isfinite(limit_s) and limit_s > 0.0:
+            lo = 0.0
+            mx = c.get("unresponsive_after_max_s")
+            if mx is not None and math.isfinite(mx) and mx > 0.0:
+                lo = c["unresponsive_after_s"] / mx
+            self.rate_last = min(1.0, max(lo, ref / limit_s))
+        rate = self.rate_last
         for e in drowsy_events:
             k = e.kind
             if k in ("microsleep", "sleep", "unresponsive"):
@@ -71,6 +92,11 @@ class AlertMachine:
             if self.dist_on is None:
                 self.dist_on, self.returned = t, False
                 self.on_since = None          # a return is timed from inside this distraction only
+                self.nr_acc, self.nr_t0, self.nr_rate = 0.0, t, rate
+            elif rate != self.nr_rate:
+                # a new piece of the no-return timer from the previous step (the current frame's rate covers (t_last, t])
+                self.nr_acc += (self.t_last - self.nr_t0) * self.nr_rate
+                self.nr_t0, self.nr_rate = self.t_last, rate
             if offroad is False:
                 if self.on_since is None:
                     # the return starts half-way between the last off-road frame and this one, never before the distraction
@@ -81,7 +107,7 @@ class AlertMachine:
             elif offroad is True:
                 self.on_since = None
             active.add("distracted")
-            if not self.returned and t - self.dist_on >= c["unresponsive_after_s"] - 1e-9:
+            if not self.returned and self.nr_acc + (t - self.nr_t0) * self.nr_rate >= c["unresponsive_after_s"] - 1e-9:
                 active.add("unresponsive")
                 dist_unresp = True
         else:

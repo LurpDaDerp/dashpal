@@ -7,7 +7,16 @@ unknown state hold every timer; a gap longer than gap_reset_s ends the glance; o
 glance open.
 
 DashPal adaptations (config 'decision'):
-- speed tiers (single_glance_by_speed): the single-glance limit is single_glance_speed_ge50_s (2.5 s) at a known speed of
+- deviation-dependent single-glance limit (glance_curve, on by default): the glance integrator adds seg / T per frame and
+  warns at 1, with T the frame's own limit. For a channel (gaze: bounds true_deg; head: head_deg) off the road with
+  normalised radius r and components u (left / right), v (up / down): E_lr = r x B_lr (B_lr the true-degree bound of the
+  frame's horizontal side), E_dn = r x B_down; T_lr(E) is curve_lr_near_s up to curve_lr_near_deg, then falls linearly
+  through (curve_lr_far_deg, curve_lr_far_s) and on with the same slope to curve_min_s; T_down(E) likewise with the
+  curve_down_* points; the vertical weight w = v^2 / r^2 goes to T_down(E_dn) below the centre and to the flat curve_up_s
+  above it: T = (1 - w) T_lr(E_lr) + w T_vert. Both channels off the road: the smaller limit. force_down frames:
+  curve_down_far_s; lost_off frames: curve_lost_s. A known speed below speed_tier_high_kmh adds curve_low_speed_add_s to
+  every limit. glance_curve false = the speed tiers below.
+- speed tiers (single_glance_by_speed, used with glance_curve false): the single-glance limit is single_glance_speed_ge50_s (2.5 s) at a known speed of
   speed_tier_high_kmh (50) or more, single_glance_speed_20to50_s (3.5 s) below that, single_glance_speed_unknown_s (2.5 s)
   without a known speed, for every zone. Off: the reference's single_mirror_s / single_cabin_s by zone category.
 - speed gate (speed_gate 'hysteresis'): with a known speed, warnings are allowed from speed_gate_on_kmh (20) and stay allowed
@@ -19,6 +28,10 @@ DashPal adaptations (config 'decision'):
   acc >= limit - 1e-9 but clears it at acc < limit, so a window holding exactly 10.0 s of off-road time (common at 5 Hz,
   where intervals are multiples of 0.2 s) flips start / clear on every frame through floating-point rounding. 0 = the
   reference.
+- VATS radius (vats_min_r): an off-road frame adds its time to the VATS window only when its gaze radius r is at least
+  vats_min_r, its zone is 'down', its head channel is off the road, or it is a force_down or lost_off frame; the stretch
+  that counts starts and ends half-way between frames, as a glance does. Glances between the boundary and vats_min_r still
+  run the single-glance timer and the glance log. null or <= 1 = every off-road frame counts (the reference).
 - glance logging: every off-road glance that lasted glance_log_min_s (2.0 s) or more gives a 'glance' event when it ends.
 - look-down closure (FrameIn.force_down): a calibrated face frame inside a closure episode that began right after a
   downward look (the drowsiness monitor suspends its microsleep / sleep timers there) is off-road, zone 'down': the eyes
@@ -96,6 +109,7 @@ class DecisionLayer:
     def reset(self):
         self.t_prev = None
         self.prev_off = False
+        self.prev_vats = False             # the previous frame was off-road and counted towards VATS (vats_min_r)
         self.t_data = None
         self.off = False
         self.glance_on = None
@@ -116,6 +130,7 @@ class DecisionLayer:
         self.gate_open = False
         self.gate_low_s = 0.0
         self.t_gate = None
+        self.frame_T = math.nan            # the current off-road frame's single-glance limit (NaN: not an off-road frame)
 
     # ---- boundaries
     def gaze_bounds(self):
@@ -160,6 +175,36 @@ class DecisionLayer:
                 return c["single_glance_speed_unknown_s"]
             return c["single_glance_speed_ge50_s"] if speed_kmh >= c["speed_tier_high_kmh"] else c["single_glance_speed_20to50_s"]
         return c["single_mirror_s"] if cat == "mirror" else c["single_cabin_s"]
+
+    # ---- the deviation-dependent limit (glance_curve)
+    def _curve(self, e, near_deg, near_s, far_deg, far_s):
+        """near_s up to near_deg, then linear through (far_deg, far_s) and on with the same slope, never below curve_min_s."""
+        x = near_s if e <= near_deg else near_s + (e - near_deg) * (far_s - near_s) / (far_deg - near_deg)
+        return max(x, self.cfg["curve_min_s"])
+
+    def channel_limit_s(self, r, u, v, b_true):
+        """One channel's limit (before the speed term) from its normalised radius r, components u, v and its true-degree
+        bounds (left, right, up, down)."""
+        c = self.cfg
+        t_lr = self._curve(r * (b_true[0] if u > 0 else b_true[1]), c["curve_lr_near_deg"], c["curve_lr_near_s"],
+                           c["curve_lr_far_deg"], c["curve_lr_far_s"])
+        if v == 0.0 or not r > 0.0:
+            return t_lr
+        w = min(1.0, (v * v) / (r * r))
+        if v < 0.0:
+            t_v = self._curve(r * b_true[3], c["curve_down_near_deg"], c["curve_down_near_s"], c["curve_down_far_deg"],
+                              c["curve_down_far_s"])
+        else:
+            t_v = c["curve_up_s"]
+        return (1.0 - w) * t_lr + w * t_v
+
+    def _speed_add(self, speed_kmh):
+        c = self.cfg
+        return c["curve_low_speed_add_s"] if (math.isfinite(speed_kmh) and speed_kmh < c["speed_tier_high_kmh"]) else 0.0
+
+    def _vats_min_r(self):
+        m = self.cfg.get("vats_min_r")
+        return m if (m is not None and math.isfinite(m) and m > 1.0) else None
 
     def _update_gate(self, t, v):
         """Hysteresis speed gate (known speeds only; unknown = open)."""
@@ -206,9 +251,13 @@ class DecisionLayer:
             out.events = ev
             return self._fill(out, f.speed_kmh)
         state, zone, u_dir = None, "", 0.0
+        curve = c.get("glance_curve", False)
+        t_lim, vats_ok = math.nan, True
+        vmin = self._vats_min_r()
         if f.calibrated and f.data == "face" and f.force_down:
             state, zone, u_dir = True, "down", 0.0
             self.last_zone, self.last_dir, self.last_face_off, self.last_u = "down", "down", True, 0.0
+            t_lim = c["curve_down_far_s"]
         elif f.calibrated and f.data == "face":
             lv = 1.0 - c["hyst_frac"] if self.off else 1.0
             rg = rh = -1.0
@@ -230,13 +279,26 @@ class DecisionLayer:
                 if state:
                     zone = self._zone(u, v)
                     self.last_zone = zone
+                    if curve:
+                        t_lim = math.inf
+                        if rg > lv:
+                            t_lim = min(t_lim, self.channel_limit_s(rg, ug, vg, c["true_deg"]))
+                        if rh > lv:
+                            t_lim = min(t_lim, self.channel_limit_s(rh, uh, vh, c["head_deg"]))
+                    if vmin is not None:
+                        vats_ok = rg >= vmin or rh > lv or zone == "down"
                 self.last_face_off = state
                 self.last_u = u
         elif f.calibrated and f.data == "face_lost" and f.lost_off:
             state = True
             zone = (self.last_zone if self.last_face_off and self.last_zone else self.last_dir) or "down"
             u_dir = self.last_u
+            t_lim = c["curve_lost_s"]
         out.offroad = state
+        if state:
+            self.frame_T = (t_lim + self._speed_add(f.speed_kmh)) if curve else self.limit_s(self.category(zone, u_dir), f.speed_kmh)
+        else:
+            self.frame_T = math.nan
         if state is None:
             if self.t_prev is not None:
                 self.t_unk = t
@@ -260,12 +322,18 @@ class DecisionLayer:
                 self.glance_count_from = None
                 self.glance_I = 0.0
                 self.glance_zone = zone
-            self.glance_I += seg / self.limit_s(cat, f.speed_kmh)
+            self.glance_I += seg / self.frame_T
             self.on_since = None
-            if c["vats"] and (c["vats_include_mirror"] or cat == "cabin") and seg > 0:
-                self.vats_iv.append((seg0, t))
+            vats_cat = c["vats"] and (c["vats_include_mirror"] or cat == "cabin")
+            if vats_ok:
+                # a VATS stretch that begins inside a running glance starts half-way after its last non-counting frame
+                v0 = (0.5 * (tp + t)) if (cont and self.prev_off and not self.prev_vats) else seg0
+                if vats_cat and t > v0:
+                    self.vats_iv.append((v0, t))
+            elif cont and self.prev_off and self.prev_vats and c["vats"] and (c["vats_include_mirror"] or self.prev_cat == "cabin"):
+                self.vats_iv.append((tp, 0.5 * (tp + t)))        # the counting stretch ends half-way
         else:
-            if cont and self.prev_off and self.glance_on is not None and t_lo > tp:
+            if cont and self.prev_off and self.prev_vats and self.glance_on is not None and t_lo > tp:
                 if c["vats"] and (c["vats_include_mirror"] or self.prev_cat == "cabin"):
                     self.vats_iv.append((tp, t_lo))
             if self.prev_off or self.on_since is None:
@@ -292,6 +360,7 @@ class DecisionLayer:
                     self.vats_alert = False
                     ev.append(DEvent("distraction_end", "vats", t, self.vats_on, acc))
         self.t_prev, self.prev_off, self.prev_cat = t, state, cat
+        self.prev_vats = bool(state and vats_ok)
         out.events = ev
         return self._fill(out, f.speed_kmh)
 
@@ -311,7 +380,12 @@ class DecisionLayer:
     def _fill(self, out, speed_kmh=math.nan):
         out.glance_s = (out.t - self.glance_on) if self.glance_on is not None else 0.0
         out.single_I = self.glance_I if self.glance_on is not None else 0.0
-        out.single_limit_s = self.limit_s(out.category or "mirror", speed_kmh)
+        if out.offroad and math.isfinite(self.frame_T):
+            out.single_limit_s = self.frame_T
+        elif self.cfg.get("glance_curve", False):
+            out.single_limit_s = self.cfg["curve_lr_near_s"] + self._speed_add(speed_kmh)   # a glance starting at the boundary
+        else:
+            out.single_limit_s = self.limit_s(out.category or "mirror", speed_kmh)
         out.gate_open = self.gate_open
         out.active = tuple(k for k, a in (("long_glance", self.glance_alert), ("vats", self.vats_alert)) if a)
         return out
@@ -326,6 +400,7 @@ class DecisionLayer:
         self.glance_on, self.glance_I, self.glance_alert = None, 0.0, False
         self.glance_count_from = None
         self.prev_off = False
+        self.prev_vats = False
 
     def _clear_all(self, t, ev):
         if self.vats_alert:

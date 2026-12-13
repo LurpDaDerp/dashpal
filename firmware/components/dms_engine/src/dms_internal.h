@@ -157,7 +157,7 @@ typedef struct {
 enum { DE_START_LONG = 1, DE_START_VATS, DE_END_LONG, DE_END_VATS, DE_GLANCE };
 
 typedef struct {
-    uint8_t has_t_prev, prev_off, has_t_data, off, has_glance_on, has_count_from, glance_alert;
+    uint8_t has_t_prev, prev_off, prev_vats, has_t_data, off, has_glance_on, has_count_from, glance_alert;
     double t_prev, t_data, glance_on, glance_count_from, glance_I;
     int glance_zone;
     uint8_t has_on_since;
@@ -172,6 +172,7 @@ typedef struct {
     uint8_t gate_open, has_t_gate;
     double gate_low_s, t_gate;
     double tan_sector;
+    double frame_T;            /* the current off-road frame's single-glance limit (NaN: not an off-road frame) */
 } decision_t;
 
 typedef struct {
@@ -252,6 +253,8 @@ typedef struct {
     double dist_on, head_since, on_since;
     uint8_t has_t_last, off_last;       /* previous step's time and off-road state (half-way return start) */
     double t_last;
+    double rate_last;                   /* the no-return rate of the last off-road frame with a limit (no_return_ref_s) */
+    double nr_acc, nr_t0, nr_rate;      /* the no-return timer: nr_acc + (t - nr_t0) x nr_rate */
 } alerts_t;
 
 typedef struct {
@@ -289,6 +292,7 @@ typedef struct {
     int move_readings;
     uint8_t critical, distraction_warning, dist_unresp_prev, absent_moving, has_last_voiced;
     double critical_start, clear_run, critical_pending, warning_start, last_glance_t, absent_s;
+    double critical_step;               /* the running critical's level step (critical_step_no_return_s after a no-return start) */
     uint8_t ok_prev;                    /* previous step's 'ok' (half-way critical clear) */
     uint8_t adv_has[DMS_EV_COUNT];
     double adv_t[DMS_EV_COUNT];
@@ -351,6 +355,8 @@ void rt_step(dms_engine_t *e, double t, int detected, const double *gaze, const 
 void dec_reset(dms_engine_t *e);
 void dec_gaze_bounds(const dms_engine_t *e, double *b);
 void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o);
+/* one channel's single-glance limit before the speed term (dms DecisionLayer.channel_limit_s) */
+double dec_channel_limit_s(const dms_engine_t *e, double r, double u, double v, const double *b_true);
 
 void dr_reset(dms_engine_t *e);
 void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, int non_frontal, int face, double head_pitch,
@@ -361,7 +367,8 @@ void dr_relearn(dms_engine_t *e, dr_out_t *o);   /* forget the open level (o may
 
 void al_reset(dms_engine_t *e);
 void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int offroad, const dr_out_t *ds, int closed, const int *face_ev,
-             int n_face_ev, int level, double perclos, al_out_t *o);   /* face_ev[k]: 1 face_lost_start, 0 face_lost_end */
+             int n_face_ev, int level, double perclos, double limit_s, al_out_t *o);   /* face_ev[k]: 1 face_lost_start, 0 face_lost_end;
+                                                                                       limit_s: the frame's own off-road limit, else NaN */
 void adv_reset(dms_engine_t *e);
 int adv_step(dms_engine_t *e, double t, double perclos, int n_yawns, double *lim);
 void yawn_reset(dms_engine_t *e);

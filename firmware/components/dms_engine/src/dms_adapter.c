@@ -51,6 +51,7 @@ void ad_reset(dms_engine_t *e)
     a->move_last_kmh = NAN;
     a->critical_pending = NAN;
     a->last_glance_t = -1e9;
+    a->critical_step = AC(e)->critical_step_s;
 }
 
 void ad_context(dms_engine_t *e, double t, double dt, double speed_kmh, double phone_live)
@@ -158,6 +159,8 @@ static void voice(dms_engine_t *e, dms_event_t *ev, double t, int ready, int in_
             a->critical = 1;
             a->critical_start = t;
             a->clear_run = 0.0;
+            int fast = id == DMS_EV_UNRESPONSIVE && ev->detail == DMS_DETAIL_NO_RETURN && isfinite(c->critical_step_no_return_s);
+            a->critical_step = fast ? c->critical_step_no_return_s : c->critical_step_s;
         }
         if (id != DMS_EV_UNRESPONSIVE && !isfinite(a->critical_pending)) a->critical_pending = t + c->critical_return_s;
     }
@@ -170,7 +173,7 @@ double ad_critical_level_at(const dms_engine_t *e, double t)
     const adapter_t *a = &e->ad;
     const dms_cfg_adapter_t *c = AC(e);
     if (!a->critical) return 0;
-    int lv = (int)((t - a->critical_start) / c->critical_step_s + 1e-9);
+    int lv = (int)((t - a->critical_start) / a->critical_step + 1e-9);
     return lv < c->critical_levels - 1 ? lv : c->critical_levels - 1;
 }
 

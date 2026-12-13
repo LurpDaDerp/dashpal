@@ -152,6 +152,19 @@ typedef struct {
     double single_glance_speed_20to50_s;
     double single_glance_speed_unknown_s;
     double speed_tier_high_kmh;
+    uint8_t glance_curve;
+    double curve_lr_near_deg;
+    double curve_lr_near_s;
+    double curve_lr_far_deg;
+    double curve_lr_far_s;
+    double curve_up_s;
+    double curve_down_near_deg;
+    double curve_down_near_s;
+    double curve_down_far_deg;
+    double curve_down_far_s;
+    double curve_min_s;
+    double curve_lost_s;
+    double curve_low_speed_add_s;
     double single_mirror_s;
     double single_cabin_s;
     double tolerance_s;
@@ -159,6 +172,7 @@ typedef struct {
     double vats_window_s;
     double vats_limit_s;
     uint8_t vats_include_mirror;
+    double vats_min_r;
     double vats_clear_onroad_s;
     double vats_clear_margin_s;
     double gap_reset_s;
@@ -229,6 +243,8 @@ typedef struct {
 
 typedef struct {
     double unresponsive_after_s;
+    double unresponsive_after_max_s;
+    double no_return_ref_s;
     double return_min_s;
     double min_state_s;
     double degraded_s;
@@ -239,6 +255,7 @@ typedef struct {
 
 typedef struct {
     double critical_step_s;
+    double critical_step_no_return_s;
     int32_t critical_levels;
     double critical_clear_s;
     double critical_return_s;

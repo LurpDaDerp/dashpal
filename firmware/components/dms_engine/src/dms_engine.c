@@ -551,7 +551,7 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
     for (int k = 0; k < rt->n_ev; k++)
         if (rt->ev_kind[k] == RE_FACE_LOST_START || rt->ev_kind[k] == RE_FACE_LOST_END) fev[nfev++] = rt->ev_kind[k] == RE_FACE_LOST_START;
     al_out_t a;
-    al_step(e, t, o.calibrated, d.active_long || d.active_vats, d.offroad, &ds, ds.closed, fev, nfev, o.level, pc, &a);
+    al_step(e, t, o.calibrated, d.active_long || d.active_vats, d.offroad, &ds, ds.closed, fev, nfev, o.level, pc, d.offroad == 1 ? d.single_limit_s : NAN, &a);
     /* 5. advisory and yawns */
     dms_event_t *evs = out->events;
     dms_event_t raw[DMS_CAP_EVENTS];

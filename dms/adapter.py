@@ -16,11 +16,12 @@ dms/alert_manager.py, dms/context.py, the no-face 'moving' rule of dms/engine.py
   closes, the car is known to have stopped, or warning_max_s (10 s) has passed. A LONG_GLANCE within realert_min_s (15 s) of
   the last one that sounded, and a VATS within vats_after_glance_s (30 s) of it, are logged silent.
 - Tier 3 (critical): starts on an audible MICROSLEEP / SLEEP / UNRESPONSIVE; critical_level steps every critical_step_s
-  (2 s) up to critical_levels - 1 (3); clears after critical_clear_s (1 s) of open eyes on the road (before the centre is
+  (2 s) up to critical_levels - 1 (3), or every critical_step_no_return_s (1.5 s) for a critical that started from the
+  no-return escalation (UNRESPONSIVE detail no_return; null = critical_step_s); clears after critical_clear_s (1 s) of open eyes on the road (before the centre is
   provisional, open eyes alone); stands down (CRITICAL_STAND_DOWN, detail face_gone) once the face has been gone
   face_gone_stop_s (30 s) with no known speed of stationary_kmh or more meanwhile.
 - UNRESPONSIVE detail no_return (1): the alert machine's 'unresponsive' from a distraction warning whose gaze did not return
-  within 3 s; eyes_closed (2): closure >= 6 s; no_return_critical (3): no open-eyed on-road gaze within critical_return_s (3 s)
+  within the alert machine's no-return time (2-3 s by the glance's distance); eyes_closed (2): closure >= 6 s; no_return_critical (3): no open-eyed on-road gaze within critical_return_s (3 s)
   of a MICROSLEEP / SLEEP critical.
 - No alert for a face out of view: the engine never raises FACE_LOST (id 5 stays reserved) and never plays the no-face sound
   (SOUND_NO_FACE 4 stays reserved). STATUS still says no face (state 1).
@@ -59,6 +60,7 @@ class Adapter:
         # alert manager
         self.critical = False
         self.critical_start = 0.0
+        self.critical_step = self.cfg["critical_step_s"]   # the running critical's level step
         self.clear_run = 0.0
         self.ok_prev = False          # the previous step's 'ok' (eyes open and on the road): the half-way critical clear
         self.critical_pending = math.nan
@@ -160,6 +162,9 @@ class Adapter:
                 self.critical = True
                 self.critical_start = t
                 self.clear_run = 0.0
+                nr = c.get("critical_step_no_return_s")
+                fast = e.type == "UNRESPONSIVE" and e.detail == "no_return" and nr is not None and math.isfinite(nr)
+                self.critical_step = nr if fast else c["critical_step_s"]
             if e.type != "UNRESPONSIVE" and not math.isfinite(self.critical_pending):
                 self.critical_pending = t + c["critical_return_s"]
         self.last_voiced = e
@@ -217,7 +222,7 @@ class Adapter:
         warning_active = self.distraction_warning and t - self.warning_start < c["warning_max_s"]
         if self.critical:
             out["sound"] = E.SOUND_CRITICAL
-            out["critical_level"] = min(c["critical_levels"] - 1, int((t - self.critical_start) / c["critical_step_s"] + 1e-9))
+            out["critical_level"] = self.critical_level_at(t)
         elif warning_active:
             out["sound"] = E.SOUND_WARNING
         if c["shadow_mode"] or muted:
@@ -230,7 +235,7 @@ class Adapter:
         c = self.cfg
         if not self.critical:
             return 0
-        return min(c["critical_levels"] - 1, int((t - self.critical_start) / c["critical_step_s"] + 1e-9))
+        return min(c["critical_levels"] - 1, int((t - self.critical_start) / self.critical_step + 1e-9))
 
     def tag_last(self, t):
         if self.last_voiced is None:

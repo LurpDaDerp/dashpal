@@ -1,5 +1,6 @@
-/* Inattention decision layer (dms/decision.py): elliptical per-direction boundary, zones, single long glance with speed
- * tiers, the speed gate, VATS and glance logging. Timers count seconds from timestamps. */
+/* Inattention decision layer (dms/decision.py): elliptical per-direction boundary, zones, single long glance with a
+ * deviation-dependent limit (glance_curve) or speed tiers, the speed gate, VATS with its radius rule (vats_min_r) and glance
+ * logging. Timers count seconds from timestamps. */
 #include "dms_internal.h"
 
 #define EPS_T 1e-9
@@ -67,6 +68,30 @@ static double limit_s(const dms_engine_t *e, int cat, double speed_kmh)
     return cat == DMS_CAT_MIRROR ? c->single_mirror_s : c->single_cabin_s;
 }
 
+/* the deviation-dependent limit (dms DecisionLayer._curve / channel_limit_s / _speed_add) */
+static double curve(const dms_cfg_decision_t *c, double x, double near_deg, double near_s, double far_deg, double far_s)
+{
+    double y = x <= near_deg ? near_s : near_s + (x - near_deg) * (far_s - near_s) / (far_deg - near_deg);
+    return y >= c->curve_min_s ? y : c->curve_min_s;
+}
+
+double dec_channel_limit_s(const dms_engine_t *e, double r, double u, double v, const double *b_true)
+{
+    const dms_cfg_decision_t *c = DC(e);
+    double t_lr = curve(c, r * (u > 0 ? b_true[0] : b_true[1]), c->curve_lr_near_deg, c->curve_lr_near_s, c->curve_lr_far_deg, c->curve_lr_far_s);
+    if (v == 0.0 || !(r > 0.0)) return t_lr;
+    double w = (v * v) / (r * r);
+    if (w > 1.0) w = 1.0;
+    double t_v = v < 0.0 ? curve(c, r * b_true[3], c->curve_down_near_deg, c->curve_down_near_s, c->curve_down_far_deg, c->curve_down_far_s)
+                         : c->curve_up_s;
+    return (1.0 - w) * t_lr + w * t_v;
+}
+
+static double speed_add(const dms_cfg_decision_t *c, double speed_kmh)
+{
+    return (isfinite(speed_kmh) && speed_kmh < c->speed_tier_high_kmh) ? c->curve_low_speed_add_s : 0.0;
+}
+
 static void update_gate(dms_engine_t *e, double t, double v)
 {
     decision_t *d = &e->dec;
@@ -124,6 +149,7 @@ static void end_glance(dms_engine_t *e, double t_end, dec_out_t *o)
     d->glance_alert = 0;
     d->has_count_from = 0;
     d->prev_off = 0;
+    d->prev_vats = 0;
 }
 
 static void clear_all(dms_engine_t *e, double t, dec_out_t *o)
@@ -154,7 +180,13 @@ static void fill(dms_engine_t *e, dec_out_t *o, double speed_kmh)
 {
     decision_t *d = &e->dec;
     o->glance_s = d->has_glance_on ? o->t - d->glance_on : 0.0;
-    o->single_limit_s = limit_s(e, o->category != DMS_CAT_NONE ? o->category : DMS_CAT_MIRROR, speed_kmh);
+    const dms_cfg_decision_t *c = DC(e);
+    if (o->offroad == 1 && isfinite(d->frame_T))
+        o->single_limit_s = d->frame_T;
+    else if (c->glance_curve)
+        o->single_limit_s = c->curve_lr_near_s + speed_add(c, speed_kmh);   /* a glance starting at the boundary */
+    else
+        o->single_limit_s = limit_s(e, o->category != DMS_CAT_NONE ? o->category : DMS_CAT_MIRROR, speed_kmh);
     o->gate_open = d->gate_open;
     o->active_long = d->glance_alert;
     o->active_vats = d->vats_alert;
@@ -213,6 +245,10 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
     }
     int state = -1, zone = DMS_ZONE_NONE;
     double u_dir = 0.0;
+    const int use_curve = c->glance_curve;
+    double t_lim = NAN;
+    int vats_ok = 1;
+    const int has_vmin = isfinite(c->vats_min_r) && c->vats_min_r > 1.0;
     if (f->calibrated && f->data == RT_DATA_FACE && f->force_down) {
         state = 1;
         zone = DMS_ZONE_DOWN;
@@ -221,6 +257,7 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
         d->last_dir = DMS_ZONE_DOWN;
         d->last_face_off = 1;
         d->last_u = 0.0;
+        t_lim = c->curve_down_far_s;
     } else if (f->calibrated && f->data == RT_DATA_FACE) {
         double lv = d->off ? 1.0 - c->hyst_frac : 1.0;
         double rg = -1.0, rh = -1.0, ug = 0.0, vg = 0.0, uh = 0.0, vh = 0.0;
@@ -243,6 +280,18 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
             if (state) {
                 zone = zone_of(d, u, v);
                 d->last_zone = zone;
+                if (use_curve) {
+                    t_lim = INFINITY;
+                    if (rg > lv) {
+                        double x = dec_channel_limit_s(e, rg, ug, vg, c->true_deg);
+                        if (x < t_lim) t_lim = x;
+                    }
+                    if (rh > lv) {
+                        double x = dec_channel_limit_s(e, rh, uh, vh, c->head_deg);
+                        if (x < t_lim) t_lim = x;
+                    }
+                }
+                if (has_vmin) vats_ok = rg >= c->vats_min_r || rh > lv || zone == DMS_ZONE_DOWN;
             }
             d->last_face_off = (uint8_t)state;
             d->last_u = u;
@@ -252,8 +301,13 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
         zone = (d->last_face_off && d->last_zone != DMS_ZONE_NONE) ? d->last_zone : d->last_dir;
         if (zone == DMS_ZONE_NONE) zone = DMS_ZONE_DOWN;
         u_dir = d->last_u;
+        t_lim = c->curve_lost_s;
     }
     o->offroad = state;
+    if (state == 1)
+        d->frame_T = use_curve ? t_lim + speed_add(c, f->speed_kmh) : limit_s(e, category(e, zone, u_dir), f->speed_kmh);
+    else
+        d->frame_T = NAN;
     if (state < 0) {
         if (d->has_t_prev) {
             d->t_unk = t;
@@ -284,11 +338,18 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
             d->glance_I = 0.0;
             d->glance_zone = zone;
         }
-        d->glance_I += seg / limit_s(e, cat, f->speed_kmh);
+        d->glance_I += seg / d->frame_T;
         d->has_on_since = 0;
-        if (c->vats && (c->vats_include_mirror || cat == DMS_CAT_CABIN) && seg > 0) vats_push(e, seg0, t);
+        int vats_cat = c->vats && (c->vats_include_mirror || cat == DMS_CAT_CABIN);
+        if (vats_ok) {
+            /* a VATS stretch that begins inside a running glance starts half-way after its last non-counting frame */
+            double v0 = (cont && d->prev_off && !d->prev_vats) ? 0.5 * (tp + t) : seg0;
+            if (vats_cat && t > v0) vats_push(e, v0, t);
+        } else if (cont && d->prev_off && d->prev_vats && c->vats && (c->vats_include_mirror || d->prev_cat == DMS_CAT_CABIN)) {
+            vats_push(e, tp, 0.5 * (tp + t));   /* the counting stretch ends half-way */
+        }
     } else {
-        if (cont && d->prev_off && d->has_glance_on && t_lo > tp)
+        if (cont && d->prev_off && d->prev_vats && d->has_glance_on && t_lo > tp)
             if (c->vats && (c->vats_include_mirror || d->prev_cat == DMS_CAT_CABIN)) vats_push(e, tp, t_lo);
         if (d->prev_off || !d->has_on_since) {
             d->on_since = t_lo;
@@ -333,6 +394,7 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
     d->t_prev = t;
     d->has_t_prev = 1;
     d->prev_off = (uint8_t)state;
+    d->prev_vats = (uint8_t)(state && vats_ok);
     d->prev_cat = cat;
     fill(e, o, f->speed_kmh);
 }
