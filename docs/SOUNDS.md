@@ -29,7 +29,8 @@ So each sound is only as urgent and as loud as its severity calls for, and every
    drowsiness alerts (NHTSA 1996, section 5), drivers trust graded alerts more (Lee & Hoffman 2004), and
    multistage alerts did better than single-stage ones for drowsy lane departures (Gaspar et al. 2017).
    Each kind of alert has an advisory (once), a warning (repeating, rising in pitch and level every
-   4 s) and the shared critical alert (faster every 2 s).
+   4 s) and the shared critical alert (faster every 2 s; every 1.5 s when it starts from a driver who did not look
+   back after a distraction warning, the engine's `adapter.critical_step_no_return_s`).
 4. **Pitch rises with severity, within 2-4 kHz.** NHTSA puts fundamentals at 500-3000 Hz with the most
    urgent highest (2.4.5.2). Patterson keeps the main components below 4 kHz, because hearing loss with
    age starts above about 5 kHz and noise-induced loss at 4-6 kHz. A small piezo is loudest at 2-4 kHz,
@@ -57,7 +58,7 @@ camera-aim advisory (CAMERA_AIM) when the face stays out of view at speed or the
 
 ## Severity ladder (typed sounds)
 
-| kind | advisory (once) | warning (repeats; level up every 4 s) | critical (level up every 2 s) |
+| kind | advisory (once) | warning (repeats; level up every 4 s) | critical (level up every 2 s; 1.5 s after a no-return escalation) |
 |---|---|---|---|
 | looking away | rising pair, 250 ms gap | rising pair, 100 ms gap, every 1.8 s; pitch 2.1 → 2.5 kHz | eyes closed / no response |
 | drowsy | four high-low pips, 200 ms gaps | four high-low pips, 100 ms gaps, every 1.3 s; pitch 2.5-2.8 → 2.8-3.1 kHz | two-tone staccato 2.8/3.3 kHz, pause 500 → 300 → 150 → 60 ms, chirps from the third level |
