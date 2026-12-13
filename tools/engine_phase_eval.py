@@ -196,6 +196,53 @@ def _med(x):
     return round(float(np.median(x)), 3) if len(x) else None
 
 
+def instrument():
+    """Record, on each engine output, the fused down value and the away latch / lost-off state (for the per-channel
+    breakdown of the warnings; read only, the engine's behaviour is unchanged). Engines without them record NaN / False."""
+    from dms.engine import Engine
+    if getattr(Engine, "_phase_eval_wrapped", False):
+        return
+    if hasattr(Engine, "_down_deg"):
+        orig_dd = Engine._down_deg
+
+        def _down_deg(self, *a, **k):
+            v = orig_dd(self, *a, **k)
+            self._x_down = v
+            return v
+        Engine._down_deg = _down_deg
+    orig = Engine.step
+
+    def step(self, *a, **k):
+        o = orig(self, *a, **k)
+        try:
+            o.x_down = float(getattr(self, "_x_down", math.nan))
+            o.x_away = bool(getattr(self.dec, "away", False))
+            o.x_lost_off = bool(getattr(self.rt, "lost_off", False))
+        except AttributeError:
+            pass
+        return o
+    Engine.step = step
+    Engine._phase_eval_wrapped = True
+
+
+def channels_of(o, rg, rh):
+    """The channels that hold an off-road frame off the road: gaze (radius over 1 against the gaze bounds), head (against the
+    head bounds), fused (D over decision.down_fused_deg), lost (no face: lost off or the away latch), other (none of these:
+    a look-down closure, an unreadable-eye downward run, a latched frame with no usable view, or inside the 10 % hysteresis)."""
+    ch = []
+    if math.isfinite(rg) and rg > 1.0:
+        ch.append(("gaze", rg))
+    if math.isfinite(rh) and rh > 1.0:
+        ch.append(("head", rh))
+    fd = _G.get("fused_deg")
+    xd = getattr(o, "x_down", math.nan)
+    if fd and math.isfinite(xd) and xd > fd:
+        ch.append(("fused", xd / fd))
+    if o.level == "lost":
+        ch.append(("lost", 9.0))
+    return [c for c, _ in sorted(ch, key=lambda x: -x[1])] or ["other"]
+
+
 def analyse(outs):
     """Counts, audible counts, per-event rows (with deviations) and closure rows of one engine run segment."""
     B = _G["bounds"]
@@ -205,6 +252,7 @@ def analyse(outs):
     hy = np.array([o.head_yaw for o in outs], float)
     hp = np.array([o.head_pitch for o in outs], float)
     r = radius(dy, dp, B)
+    rh = radius(hy, hp, _G["head_bounds"])
     counts, aud, rows, closure, first_warn = {}, {}, [], [], None
     for j, o in enumerate(outs):
         for e in o.events:
@@ -222,6 +270,14 @@ def analyse(outs):
                                  at_event=dict(dev_yaw=_f(dy[j]), dev_pitch=_f(dp[j]), head_yaw=_f(hy[j]), head_pitch=_f(hp[j]), r=_f(r[j])),
                                  median_glance=dict(dev_yaw=_med(dy[w]), dev_pitch=_med(dp[w]), head_yaw=_med(hy[w]), head_pitch=_med(hp[w]),
                                                     r=_med(r[w]), frames=int(w.sum()))))
+                chs = [channels_of(outs[i], r[i], rh[i]) for i in np.flatnonzero(w) if outs[i].offroad]
+                lead = {}
+                for c in chs:
+                    lead[c[0]] = lead.get(c[0], 0) + 1
+                rows[-1].update(channel_at_event=channels_of(o, r[j], rh[j]), channel_lead=max(lead, key=lead.get) if lead else None,
+                                channel_frames=lead, x_down_at_event=_f(getattr(o, "x_down", math.nan)),
+                                x_down_median=_med(np.array([getattr(outs[i], "x_down", math.nan) for i in np.flatnonzero(w)], float)),
+                                away_at_event=bool(getattr(o, "x_away", False)))
             if k in CLOSURE_TYPES or k == "FATIGUE_DROWSY":
                 closure.append(dict(t=_f(e.t, 2), type=k, value=_f(e.value, 2), audible=bool(e.audible)))
     offroad = np.array([bool(o.offroad) for o in outs])
@@ -372,7 +428,7 @@ def one_pass(cfg, speed, workers, log):
     del lab
     per = run_pool(lbw_job, sorted(_G["sls"]), workers)
     _G.clear()
-    _G.update(cfg=cfg, speed=speed, bounds=BOUNDS[0])
+    _G.update(cfg=cfg, speed=speed, bounds=BOUNDS[0], head_bounds=HEADB[0], fused_deg=FUSED[0])
     lc, la, rows, closure = {}, {}, [], []
     hc = sum(r["hours_cal"] for r in per.values())
     hv = sum(r["hours_cov"] for r in per.values())
@@ -487,6 +543,8 @@ def one_pass(cfg, speed, workers, log):
 
 
 BOUNDS = [None]
+HEADB = [None]
+FUSED = [None]
 
 
 def summary(res):
@@ -530,6 +588,12 @@ def main():
     cpath = a.config or str(Path(Cf.__file__).resolve().parent / "config_default.json")
     BOUNDS[0] = tuple(float(x) for x in DecisionLayer(cfg["decision"]).gaze_bounds())
     _G["bounds"] = BOUNDS[0]
+    hd = cfg["decision"].get("head_deg", 30.0)
+    HEADB[0] = tuple(float(x) for x in (hd if isinstance(hd, (list, tuple)) else [hd] * 4))
+    _G["head_bounds"] = HEADB[0]
+    _G["fused_deg"] = cfg["decision"].get("down_fused_deg") if cfg["decision"].get("down_fused", False) else None
+    FUSED[0] = _G["fused_deg"]
+    instrument()
     t_all = time.time()
     res = dict(meta=dict(label=LABEL, dms_file=dfile, config=cpath, config_sha256=hashlib.sha256(Path(cpath).read_bytes()).hexdigest(),
                          gaze_bounds=[round(x, 4) for x in BOUNDS[0]], decision_gain=list(cfg["decision"]["gain"]),
@@ -547,7 +611,7 @@ def main():
             continue
         res["passes"][key] = one_pass(cfg, speed, a.workers, log)
         _G.clear()
-        _G["bounds"] = BOUNDS[0]
+        _G["bounds"], _G["head_bounds"], _G["fused_deg"] = BOUNDS[0], HEADB[0], FUSED[0]
     res["meta"]["seconds"] = round(time.time() - t_all, 1)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
