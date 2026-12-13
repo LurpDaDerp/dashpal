@@ -682,7 +682,10 @@ a running stream, in this order:
   the buffer, and a newer picture replaces it under the same `frame` number, so the phone always gets the newest. The XIAO
   asks the vision board for 30 pictures a second (12, then 4, when an older vision image refuses the rate), so that sets
   the rate when the radio keeps up (the 28 ms gate sits below its 33 ms on purpose: a gate at or just above the picture
-  period skips every other picture). An image counts as lost, and frees its credit, 1.5 s after its last
+  period skips every other picture). The vision board makes at most one picture per camera frame and none on a frame
+  where it checks another quarter-turn for the face (about one frame in 8, and 3 of the first 6 frames after the stream
+  starts or the picture turns; docs/LINK_PROTOCOL.md "Aiming frames"), so the picture turns upright within a few frames
+  of a face shown at the wrong quarter-turn. An image counts as lost, and frees its credit, 1.5 s after its last
   record went out without COMMAND 11. COMMAND 11 for an image still being sent stops its remaining
   records. `frame` runs 1-255 per stream and wraps to 1.
 - Records go out only after every TX frame waiting for that connection, while NimBLE keeps at least
