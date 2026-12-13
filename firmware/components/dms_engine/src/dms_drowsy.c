@@ -91,70 +91,83 @@ void dr_reset(dms_engine_t *e)
 {
     drowsy_t *d = &e->dr;
     memset(d, 0, sizeof *d);
-    d->q_t_last = d->q_t_due = -INFINITY;
+    d->lv.t_last = d->lv.t_due = d->pq.t_last = d->pq.t_due = -INFINITY;
+    d->k = 1.0;
     d->onset = d->t_prev = d->prev_closed_t = d->t_first = d->last_t_ep = d->t_face = NAN;
     hd_reset(d);
 }
 
-/* ---- running quantile of the open level */
-static void q_add(dms_engine_t *e, double t, double v)
+/* ---- running quantile (the open level; the pitch median) */
+static void q_add(dms_engine_t *e, dr_quant_t *Q, double t, double v)
 {
-    drowsy_t *d = &e->dr;
     const dms_cfg_drowsy_t *c = DR(e);
     /* drowsy.sample_grid: due on a sample_dt_s grid; off (the reference): sample_dt_s since the last sample */
-    int due = c->sample_grid ? (t >= d->q_t_due - 1e-9) : (t - d->q_t_last >= c->sample_dt_s - 1e-9);
+    int due = c->sample_grid ? (t >= Q->t_due - 1e-9) : (t - Q->t_last >= c->sample_dt_s - 1e-9);
     if (isfinite(v) && due) {
-        if (d->q_n >= DMS_CAP_DROWSY_LEVEL) {
+        if (Q->n >= DMS_CAP_DROWSY_LEVEL) {
             /* drop the oldest (never expected with the generated capacity) */
-            double old = d->q_v[d->q_head];
+            double old = Q->v[Q->head];
             int i = 0;
-            while (i < d->q_n && d->q_sorted[i] != old) i++;
-            if (i < d->q_n) memmove(&d->q_sorted[i], &d->q_sorted[i + 1], (size_t)(d->q_n - i - 1) * sizeof(double));
-            d->q_head = (d->q_head + 1) % DMS_CAP_DROWSY_LEVEL;
-            d->q_n--;
+            while (i < Q->n && Q->sorted[i] != old) i++;
+            if (i < Q->n) memmove(&Q->sorted[i], &Q->sorted[i + 1], (size_t)(Q->n - i - 1) * sizeof(double));
+            Q->head = (Q->head + 1) % DMS_CAP_DROWSY_LEVEL;
+            Q->n--;
             ring_overflow(e);
         }
-        int q = (d->q_head + d->q_n) % DMS_CAP_DROWSY_LEVEL;
-        d->q_t[q] = t;
-        d->q_v[q] = v;
-        int i = d->q_n;
-        while (i > 0 && d->q_sorted[i - 1] > v) {
-            d->q_sorted[i] = d->q_sorted[i - 1];
+        int q = (Q->head + Q->n) % DMS_CAP_DROWSY_LEVEL;
+        Q->t[q] = t;
+        Q->v[q] = v;
+        int i = Q->n;
+        while (i > 0 && Q->sorted[i - 1] > v) {
+            Q->sorted[i] = Q->sorted[i - 1];
             i--;
         }
-        d->q_sorted[i] = v;
-        d->q_n++;
-        d->q_t_last = t;
-        double nxt = d->q_t_due + c->sample_dt_s;
-        d->q_t_due = nxt > t + 1e-9 ? nxt : t + c->sample_dt_s;
+        Q->sorted[i] = v;
+        Q->n++;
+        Q->t_last = t;
+        double nxt = Q->t_due + c->sample_dt_s;
+        Q->t_due = nxt > t + 1e-9 ? nxt : t + c->sample_dt_s;
     }
-    while (d->q_n && d->q_t[d->q_head] < t - c->window_s) {
-        double old = d->q_v[d->q_head];
-        int lo = 0, hi = d->q_n;
+    while (Q->n && Q->t[Q->head] < t - c->window_s) {
+        double old = Q->v[Q->head];
+        int lo = 0, hi = Q->n;
         while (lo < hi) {
             int mid = (lo + hi) / 2;
-            if (d->q_sorted[mid] < old)
+            if (Q->sorted[mid] < old)
                 lo = mid + 1;
             else
                 hi = mid;
         }
-        memmove(&d->q_sorted[lo], &d->q_sorted[lo + 1], (size_t)(d->q_n - lo - 1) * sizeof(double));
-        d->q_head = (d->q_head + 1) % DMS_CAP_DROWSY_LEVEL;
-        d->q_n--;
+        memmove(&Q->sorted[lo], &Q->sorted[lo + 1], (size_t)(Q->n - lo - 1) * sizeof(double));
+        Q->head = (Q->head + 1) % DMS_CAP_DROWSY_LEVEL;
+        Q->n--;
     }
 }
 
-static double q_value(const dms_engine_t *e)
+static double q_value(const dms_engine_t *e, const dr_quant_t *Q, double q)
 {
-    const drowsy_t *d = &e->dr;
-    if (d->q_n < DR(e)->min_samples) return NAN;
-    return g_quantile_sorted(d->q_sorted, d->q_n, DR(e)->q);
+    if (Q->n < DR(e)->min_samples) return NAN;
+    return g_quantile_sorted(Q->sorted, Q->n, q);
 }
 
 double dr_z_of(const dms_engine_t *e, double r)
 {
-    double lev = q_value(e);
-    return (isfinite(r) && isfinite(lev) && lev > 0) ? 1.0 - r / lev : NAN;
+    double lev = q_value(e, &e->dr.lv, DR(e)->q);
+    double z = (isfinite(r) && isfinite(lev) && lev > 0) ? 1.0 - r / lev : NAN;
+    return isfinite(z) ? z / e->dr.k : z;
+}
+
+/* k = clamp(1 - slope x max(0, median pitch - p0), kmin, 1); 1 without a median or with slope 0 */
+static double comp_k(const dms_engine_t *e)
+{
+    const dms_cfg_drowsy_t *c = DR(e);
+    double slope = isnan(c->pitch_comp_slope) ? 0.0 : c->pitch_comp_slope;
+    double p = q_value(e, &e->dr.pq, 0.5);
+    if (slope == 0.0 || !isfinite(p)) return 1.0;
+    double x = p - c->pitch_comp_p0_deg;
+    double k = 1.0 - slope * (x > 0.0 ? x : 0.0);
+    if (k < c->pitch_comp_kmin) k = c->pitch_comp_kmin;
+    return k < 1.0 ? k : 1.0;
 }
 
 /* closure alerts armed: the open level's window holds enough samples (always, when arming is off) */
@@ -163,7 +176,7 @@ static int armed(const dms_engine_t *e)
     double arm = DR(e)->arm_level_s;
     if (!isfinite(arm)) return 1;
     /* samples spanning arm_level_s: ceil(arm_level_s / sample_dt_s) intervals, one more sample than intervals */
-    return e->dr.q_n >= (int)ceil(arm / DR(e)->sample_dt_s - 1e-9) + 1;
+    return e->dr.lv.n >= (int)ceil(arm / DR(e)->sample_dt_s - 1e-9) + 1;
 }
 
 /* ---- episodes */
@@ -300,8 +313,9 @@ void dr_relearn(dms_engine_t *e, dr_out_t *o)
         o = &scratch;
     }
     if (d->closed && isfinite(d->prev_closed_t)) end_episode(e, d->prev_closed_t, o, DR_CLOSURE_RESET);
-    d->q_head = d->q_n = 0;
-    d->q_t_last = d->q_t_due = -INFINITY;
+    d->lv.head = d->lv.n = d->pq.head = d->pq.n = 0;
+    d->lv.t_last = d->lv.t_due = d->pq.t_last = d->pq.t_due = -INFINITY;
+    d->k = 1.0;
     hd_reset(d);
 }
 
@@ -320,6 +334,9 @@ void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, 
         if (isfinite(gap) && isfinite(d->t_face) && t - d->t_face >= gap - 1e-9) dr_relearn(e, o);
         d->t_face = t;
     }
+    q_add(e, &d->pq, t, (usable && isfinite(head_pitch)) ? head_pitch : NAN);
+    const double kc = d->k = comp_k(e);
+    o->k = kc;
     while (d->bl_n && d->bl_t[d->bl_head] < t - c->rate_window_s) {
         d->bl_head = (d->bl_head + 1) % DMS_CAP_BLINKS;
         d->bl_n--;
@@ -342,22 +359,22 @@ void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, 
     if (!usable) {
         if (d->closed && isfinite(d->prev_closed_t) && t - d->prev_closed_t > bridge) end_episode(e, d->prev_closed_t, o, DR_CLOSURE_RESET);
         frame(e, t, 0, 0.0);
-        q_add(e, t, NAN);   /* ages the window only (the level is unchanged), so 'armed' is current */
+        q_add(e, &d->lv, t, NAN);   /* ages the window only (the level is unchanged), so 'armed' is current */
         o->armed = (uint8_t)armed(e);
         o->lookdown_closure = d->closed && d->ep_lookdown;
         o->closed = d->closed;
         perclos(e, o->perclos);
         return;
     }
-    q_add(e, t, r);
-    double lev = q_value(e);
+    q_add(e, &d->lv, t, r);
+    double lev = q_value(e, &d->lv, c->q);
     int arm = armed(e);
     double z = (isfinite(lev) && lev > 0) ? 1.0 - r / lev : NAN;
     if (isfinite(z)) {
         if (d->closed && isfinite(d->prev_closed_t) && t - d->prev_closed_t > c->gap_reset_s) {
-            if (t - d->prev_closed_t > bridge || z < c->close_off) end_episode(e, d->prev_closed_t, o, DR_CLOSURE_RESET);
+            if (t - d->prev_closed_t > bridge || z < c->close_off * kc) end_episode(e, d->prev_closed_t, o, DR_CLOSURE_RESET);
         }
-        if (!d->closed && z >= c->close_on) {
+        if (!d->closed && z >= c->close_on * kc) {
             double tp = (isfinite(d->t_prev) && t - d->t_prev <= c->gap_reset_s) ? d->t_prev : t;
             d->closed = 1;
             d->onset = 0.5 * (tp + t);
@@ -365,7 +382,7 @@ void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, 
             d->last_t_ep = d->onset;
             d->ep_lookdown = (uint8_t)(c->suspend_look_down && (look_down || hd_run));
             d->ep_headdown = (uint8_t)(head_down ? 1 : 0);
-        } else if (d->closed && z < c->close_off) {
+        } else if (d->closed && z < c->close_off * kc) {
             end_episode(e, 0.5 * (d->prev_closed_t + t), o, DR_CLOSURE_END);
         }
         if (d->closed) {
@@ -387,7 +404,7 @@ void dr_step(dms_engine_t *e, double t, double r, int look_down, int head_down, 
         d->t_prev = t;
     }
     int pose_excluded = c->perclos_skip_suspended && (susp_now || (d->closed && d->ep_lookdown));
-    frame(e, t, isfinite(z) && !pose_excluded, (isfinite(z) && z >= c->perclos_z) ? 1.0 : 0.0);
+    frame(e, t, isfinite(z) && !pose_excluded, (isfinite(z) && z >= c->perclos_z * kc) ? 1.0 : 0.0);
     o->z = z;
     o->closed = d->closed;
     o->armed = (uint8_t)arm;

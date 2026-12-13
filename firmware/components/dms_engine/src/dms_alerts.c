@@ -124,8 +124,8 @@ void al_step(dms_engine_t *e, double t, int calibrated, int dist_active, int off
             a->head_since = t;
             a->has_head_since = 1;
         }
-    } else if (level == DMS_LEVEL_BOTH || level == DMS_LEVEL_ONE) {
-        a->has_head_since = 0;
+    } else if (level == DMS_LEVEL_BOTH || level == DMS_LEVEL_ONE || (level == DMS_LEVEL_LOST && c->degraded_reset_on_lost)) {
+        a->has_head_since = 0;     /* (degraded_reset_on_lost) a lost face is no head-only view */
     }
     o->state = nw;
     o->urgency = URGENCY[nw];

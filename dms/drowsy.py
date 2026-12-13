@@ -68,6 +68,7 @@ class DEvent:
 @dataclass
 class DState:
     z: float = math.nan
+    k: float = 1.0           # the low-camera compensation of this frame (drowsy.pitch_comp_*): thresholds x k, z_of() = z / k
     closed: bool = False
     level: float = math.nan
     blink_rate_per_min: float = math.nan
@@ -190,6 +191,10 @@ class DrowsyMonitor:
         c = self.cfg
         self.thr = {"microsleep": c["microsleep_s"], "sleep": c["sleep_s"], "unresponsive": c["unresponsive_s"]}
         self.level = RunningQuantile(c["window_s"], c["sample_dt_s"], c["q"], c["min_samples"], bool(c.get("sample_grid", False)))
+        # the median raw head pitch against the camera (+ = camera below the face) over the open level's window and grid, on
+        # frames with eye data: a camera below the face compresses a closure's relative depth (drowsy.pitch_comp_*)
+        self.pq = RunningQuantile(c["window_s"], c["sample_dt_s"], 0.5, c["min_samples"], bool(c.get("sample_grid", False)))
+        self.k = 1.0
         self.closed = False
         self.onset = math.nan
         self.t_prev = math.nan
@@ -217,7 +222,17 @@ class DrowsyMonitor:
         unknown."""
         r = float(r) if r is not None else math.nan
         lev = self.level.value()
-        return 1.0 - r / lev if (math.isfinite(r) and math.isfinite(lev) and lev > 0) else math.nan
+        z = 1.0 - r / lev if (math.isfinite(r) and math.isfinite(lev) and lev > 0) else math.nan
+        return z / self.k if math.isfinite(z) else z
+
+    def _k(self):
+        """k = clamp(1 - slope x max(0, median pitch - p0), kmin, 1); 1 without a median or with slope 0."""
+        c = self.cfg
+        slope = c.get("pitch_comp_slope", 0.0) or 0.0
+        p = self.pq.value()
+        if slope == 0.0 or not math.isfinite(p):
+            return 1.0
+        return min(1.0, max(c["pitch_comp_kmin"], 1.0 - slope * max(0.0, p - c["pitch_comp_p0_deg"])))
 
     def armed(self):
         """Closure alerts armed: the open level's window holds enough samples (always, when arming is off)."""
@@ -229,6 +244,8 @@ class DrowsyMonitor:
         if self.closed and math.isfinite(self.prev_closed_t):
             self._end_episode(self.prev_closed_t, ev, "closure_reset")
         self.level.clear()
+        self.pq.clear()
+        self.k = 1.0
         self.hd.reset()
         return ev
 
@@ -300,11 +317,15 @@ class DrowsyMonitor:
             if gap is not None and math.isfinite(gap) and math.isfinite(self.t_face) and t - self.t_face >= gap - 1e-9:
                 self.relearn(ev)
             self.t_face = t
+        hp = float(head_pitch) if head_pitch is not None else math.nan
+        self.pq.add(t, hp if (math.isfinite(r) and math.isfinite(hp)) else math.nan)
+        self.k = kc = self._k()
         while self.blinks and self.blinks[0] < t - c["rate_window_s"]:
             self.blinks.popleft()
         if not math.isfinite(self.t_first):
             self.t_first = t
         st = DState()
+        st.k = kc
         # the head-drop cue: a run may start with no episode open or inside a young one (a later drop is a nod)
         young = self.closed and t - self.onset <= self.young_s + 1e-9
         hd_run = self.hd.step(t, float(head_pitch) if head_pitch is not None else math.nan, (not self.closed) or young)
@@ -328,7 +349,7 @@ class DrowsyMonitor:
         lev = self.level.value()
         armed = self.armed()
         z = 1.0 - r / lev if (math.isfinite(lev) and lev > 0) else math.nan
-        on, off = c["close_on"], c["close_off"]
+        on, off = c["close_on"] * kc, c["close_off"] * kc
         if math.isfinite(z):
             if self.closed and math.isfinite(self.prev_closed_t) and t - self.prev_closed_t > c["gap_reset_s"]:
                 # a gap without eye data inside the episode: bridged only up to bridge_s and only when the eyes are still closed
@@ -357,7 +378,7 @@ class DrowsyMonitor:
                         ev.append(DEvent(k, t, self.onset, d))
             self.t_prev = t
         pose_excluded = c.get("perclos_skip_suspended", False) and (susp_now or (self.closed and self.ep_lookdown))
-        self._frame(t, math.isfinite(z) and not pose_excluded, float(math.isfinite(z) and z >= c["perclos_z"]))
+        self._frame(t, math.isfinite(z) and not pose_excluded, float(math.isfinite(z) and z >= c["perclos_z"] * kc))
         st.z, st.closed, st.level, st.events = z, self.closed, lev, ev
         st.armed = armed
         st.lookdown_closure = bool(self.closed and self.ep_lookdown)

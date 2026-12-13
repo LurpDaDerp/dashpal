@@ -136,8 +136,8 @@ class AlertMachine:
             self.state = new
         if level == "head":
             self.head_since = t if self.head_since is None else self.head_since
-        elif level in ("both", "one"):
-            self.head_since = None
+        elif level in ("both", "one") or (level == "lost" and c.get("degraded_reset_on_lost", False)):
+            self.head_since = None          # (degraded_reset_on_lost) a lost face is no head-only view
         degraded = self.head_since is not None and t - self.head_since >= c["degraded_s"] - 1e-9
         self.t_last, self.off_last = t, offroad is True
         return AlertOut(t, new, URGENCY[new], tuple(sorted(active, key=PRIORITY.get, reverse=True)), degraded, ev, dist_unresp)

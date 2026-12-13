@@ -130,6 +130,8 @@ typedef struct {
     double prev_t[3], prev_v[3];
     int m_head, m_n;
     double m_t[DMS_CAP_MOTION], m_v[DMS_CAP_MOTION];
+    double m_ray[DMS_CAP_MOTION][3];   /* the camera-to-face ray of each motion sample (the face-lost ray test) */
+    uint8_t m_has_ray[DMS_CAP_MOTION];
     uint8_t has_ray;
     double ray[3];
     calib_t cal;
@@ -173,6 +175,8 @@ typedef struct {
     double gate_low_s, t_gate;
     double tan_sector;
     double frame_T;            /* the current off-road frame's single-glance limit (NaN: not an off-road frame) */
+    uint8_t away, has_t_any;   /* the away latch (decision.away_latch): the running glance holds a face loss attributed to a turn */
+    double away_on, t_any;     /* on-road time gathered inside the latch (leaky); the last frame through the state step */
 } decision_t;
 
 typedef struct {
@@ -196,17 +200,27 @@ typedef struct {
     double speed_kmh;
     uint8_t force_down;
     uint8_t no_credit;         /* a clipped face with no gaze reading: an on-road head channel gives no credit (unknown) */
+    double down_deg;           /* fused degrees below the resting pose (decision.down_fused); NaN = none */
 } dec_in_t;
+
+/* the fused down channel's lid window: decision.down_lid_min_s (0.4 s) at up to 30 fps holds 13 frames */
+#define DMS_CAP_DOWN_LID 16
 
 /* ------------------------------------------------------------------ drowsiness (dms_drowsy.c) */
 enum { DR_BLINK = 1, DR_MICROSLEEP, DR_SLEEP, DR_UNRESPONSIVE, DR_CLOSURE_END, DR_CLOSURE_RESET };
 
+/* running quantile on the open level's window and grid: time ring plus the same values kept sorted (dms RunningQuantile) */
 typedef struct {
-    /* running quantile: time ring plus the same values kept sorted */
-    int q_head, q_n;
-    double q_t[DMS_CAP_DROWSY_LEVEL], q_v[DMS_CAP_DROWSY_LEVEL], q_sorted[DMS_CAP_DROWSY_LEVEL];
-    double q_t_last;
-    double q_t_due;                     /* next level sample due on the sample_dt_s grid (drowsy.sample_grid) */
+    int head, n;
+    double t[DMS_CAP_DROWSY_LEVEL], v[DMS_CAP_DROWSY_LEVEL], sorted[DMS_CAP_DROWSY_LEVEL];
+    double t_last;
+    double t_due;                       /* next sample due on the sample_dt_s grid (drowsy.sample_grid) */
+} dr_quant_t;
+
+typedef struct {
+    dr_quant_t lv;             /* the open level (quantile drowsy.q of the raw openness) */
+    dr_quant_t pq;             /* the median raw head pitch against the camera on frames with eye data (drowsy.pitch_comp_*) */
+    double k;                  /* the low-camera compensation: thresholds x k, z_of = z / k */
     uint8_t closed;
     double onset, t_prev, prev_closed_t;
     uint8_t flags;             /* bit 0 microsleep, 1 sleep, 2 unresponsive */
@@ -236,6 +250,7 @@ typedef struct {
 
 typedef struct {
     double z, level, blink_rate, counted_s;
+    double k;                  /* the low-camera compensation of this frame (drowsy.pitch_comp_*) */
     uint8_t closed, suspended, lookdown_closure, armed;
     double perclos[DMS_CAP_PERCLOS_WINDOWS];
     int n_ev, ev_lost;
@@ -321,6 +336,9 @@ struct dms_engine {
     double last_gaze_open_t, last_gaze_open_p;   /* the same from a frame with open eyes (drowsy.look_down_open_z) */
     uint8_t down_run, off_prev, has_t_run_prev; /* unreadable-eye downward run; previous frame off-road (half-way return) */
     double t_run_prev;
+    /* (t, z) of the frames of the last decision.down_lid_min_s: the fused down channel's lid term (dms Engine.zq) */
+    int zq_head, zq_n;
+    double zq_t[DMS_CAP_DOWN_LID], zq_z[DMS_CAP_DOWN_LID];
     /* learning gate (runtime.learn_gate_*), mount quarter-turn, off-road hold through a closure (dms Engine) */
     uint8_t learn_open, has_t_learn, has_orient_k, orient_k, has_last_gaze_off, ds_closed_prev, has_closure_hold;
     double learn_low_s, t_learn, last_gaze_off_t, last_gaze_off_y, last_gaze_off_p, closure_hold_y, closure_hold_p;

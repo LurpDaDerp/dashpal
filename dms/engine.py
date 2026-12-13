@@ -156,8 +156,25 @@ class Engine:
         self.ds_closed_prev = False
         self.closure_hold = None         # (dev_yaw, dev_pitch) held through the current closure episode
         self.down_run = False            # inside an unreadable-eye run that began right after a downward look (drowsy.look_down_unreadable)
+        self.zq = []                     # (t, z) of the frames of the last decision.down_lid_min_s (the fused down channel's lid term)
         self.t_run_prev = None           # time of the previous frame through the pipeline, and whether it was off-road
         self.off_prev = False
+
+    def _down_deg(self, t, face, z, head_pitch):
+        dc = self.cfg["decision"]
+        if not dc.get("down_fused", False):
+            return math.nan
+        if not face:
+            self.zq = []
+            return math.nan
+        self.zq = [(tq, zq) for tq, zq in self.zq if tq > t - dc["down_lid_min_s"] + 1e-9]
+        self.zq.append((t, float(z)))
+        zs = [zq for _, zq in self.zq]
+        zmin = min(zs) if all(math.isfinite(v) for v in zs) else math.nan
+        lid = 0.0
+        if math.isfinite(zmin) and not self.rt.head_fb:
+            lid = dc["down_lid_gain_deg"] * min(max(zmin - dc["down_lid_z0"], 0.0), dc["down_lid_zcap"])
+        return -head_pitch + lid if math.isfinite(head_pitch) else math.nan
 
     def force_recalibration(self, t):
         """Button hold, console, app COMMAND 2, end of an aiming stream: the attentive centre is learned again, and (with
@@ -170,6 +187,7 @@ class Engine:
         self.aim.reset()
         self.clip.reset()
         self.down_run = False
+        self.zq = []
         self.pending_events.append(Event("CALIBRATION_RESET", t, t))
 
     def _frame_changed(self, t):
@@ -185,6 +203,7 @@ class Engine:
         self.last_gaze_off = None
         self.closure_hold = None
         self.down_run = False
+        self.zq = []
         self.drowsy.reset_head()
         self.pending_events.append(Event("CALIBRATION_RESET", t, t))
 
@@ -376,6 +395,10 @@ class Engine:
         if (dc.get("look_down_unreadable", False) and not self.down_run and o.level == "head" and not ds.closed and look_down):
             self.down_run = True
         pc = ds.perclos.get(c["alerts"]["perclos_window_s"], math.nan)
+        # the fused down estimate (decision.down_fused): degrees below the learned resting head pose plus a lid term from the
+        # relative closure's minimum over the last down_lid_min_s (a blink adds nothing). It feeds only the decision layer's
+        # third channel, nothing in the drowsiness path
+        down_deg = self._down_deg(t, face, ds.z / ds.k if math.isfinite(ds.z) else math.nan, o.head_pitch)
         # 3. decision (a closure that began right after a downward look, with no readable gaze, is eyes off the road: down;
         # one that began right after another off-road gaze keeps that gaze until the eyes reopen)
         if ds.closed and not self.ds_closed_prev:
@@ -390,7 +413,7 @@ class Engine:
         if not force_down and self.closure_hold is not None and o.level == "head":
             lvl, dy, dp = "both", self.closure_hold[0], self.closure_hold[1]
         d = self.dec.step(FrameIn(o.t, o.data, bool(o.calibrated), lvl, dy, dp, o.head_yaw, o.head_pitch,
-                                  bool(o.lost_off), speed, force_down, no_credit))
+                                  bool(o.lost_off), speed, force_down, no_credit, down_deg))
         if o.gaze_ok and math.isfinite(o.dev_yaw) and math.isfinite(o.dev_pitch):
             self.last_gaze_off = (t, o.dev_yaw, o.dev_pitch) if d.offroad is True else None
         # 4. alert machine

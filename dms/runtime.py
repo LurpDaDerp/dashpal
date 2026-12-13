@@ -278,13 +278,30 @@ class Runtime:
             rate = float((dt * (mm - mm.mean())).sum() / den) if den > 0 else 0.0
         m_f = float(M[-1])
         m_l = m_f + max(0.0, rate) * min(t1 - tf, c["extrap_max_s"])
-        win = M[T >= tl - c["lost_pre_s"] - EPS_T]
+        k = T >= tl - c["lost_pre_s"] - EPS_T
+        win = M[k]
         lo = float(win.min()) if len(win) else m_f
-        return m_l - min(lo, m_l), rate, m_l
+        # how far the camera-to-face ray moved in the same window (the largest angle from the last ray), against the head's
+        # own movement there: a knocked camera moves head, gaze and ray together, a head turn leaves the ray nearly still
+        rays = [m[2] for m, kk in zip(self.motion, k) if kk]
+        ray_move = 0.0
+        if rays and rays[-1] is not None:
+            ray_move = max((G.ang_deg(r, rays[-1]) for r in rays if r is not None), default=0.0)
+        head_move = max(float(win.max()) if len(win) else m_f, m_l) - min(lo, m_l)
+        return m_l - min(lo, m_l), rate, m_l, ray_move, head_move
 
     def _attribute_loss(self, t1):
         c = self.c
         mo = self._motion_at_loss(t1)
+        if not self._attribute_loss_motion(mo):
+            return False
+        # the ray test (runtime.lost_ray_frac; null = off): no turn when the face moved in the picture as much as the head turned
+        if c.get("lost_ray_frac") is not None and mo is not None:
+            return mo[3] <= max(c["lost_ray_min_deg"], c["lost_ray_frac"] * mo[4]) + 1e-9
+        return True
+
+    def _attribute_loss_motion(self, mo):
+        c = self.c
         if c.get("lost_guard_deg") is not None:
             if not (mo is not None and mo[2] >= c["lost_guard_deg"] - 1e-9):
                 return False
@@ -292,6 +309,9 @@ class Runtime:
             return True
         if mo is None:
             return False
+        far = c.get("lost_far_deg")
+        if far is not None and mo[2] >= far - 1e-9:
+            return True                 # the head was already past the head-zone boundary at the loss (extrapolated)
         return mo[0] >= c["lost_motion_deg"] - 1e-9
 
     # ---- one frame
@@ -388,7 +408,7 @@ class Runtime:
                 if m is None or not math.isfinite(m):
                     self.motion.clear()
                 else:
-                    self.motion.append((t, m))
+                    self.motion.append((t, m, None if self._ray is None else np.asarray(self._ray, float)))
                     while len(self.motion) > 2 and self.motion[1][0] < t - c["lost_pre_s"] - 1.0:
                         self.motion.popleft()
                 self.t_face = t

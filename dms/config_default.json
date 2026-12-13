@@ -34,6 +34,9 @@
   "face_lost_rule": true,
   "lost_motion_mode": "extrap",
   "lost_motion_deg": 5.0,
+  "lost_ray_frac": 0.5,
+  "lost_ray_min_deg": 4.0,
+  "lost_far_deg": 30.0,
   "lost_pre_s": 1.0,
   "lost_max_s": 5.0,
   "slope_win_s": 0.25,
@@ -105,11 +108,11 @@
    20.0,
    20.0,
    15.0,
-   15.0
+   30.0
   ],
   "gain": [
-   0.692,
-   0.5333,
+   0.69,
+   0.69,
    0.412,
    0.2667
   ],
@@ -121,7 +124,7 @@
   "head_deg": [
    30.0,
    30.0,
-   30.0,
+   20.0,
    30.0
   ],
   "hyst_frac": 0.1,
@@ -155,6 +158,14 @@
   "vats_limit_s": 10.0,
   "vats_include_mirror": true,
   "vats_min_r": 1.5,
+  "down_fused": true,
+  "down_fused_deg": 18.0,
+  "down_lid_min_s": 0.4,
+  "down_lid_gain_deg": 40.0,
+  "down_lid_z0": 0.15,
+  "down_lid_zcap": 0.45,
+  "away_latch": true,
+  "away_leak": 0.25,
   "vats_clear_onroad_s": 2.0,
   "vats_clear_margin_s": 1e-06,
   "gap_reset_s": 1.0,
@@ -195,6 +206,9 @@
   "perclos_skip_suspended": true,
   "look_down_max_age_s": 2.0,
   "look_down_deg": 8.0,
+  "pitch_comp_p0_deg": 12.0,
+  "pitch_comp_slope": 0.017,
+  "pitch_comp_kmin": 0.6,
   "look_down_open_z": 0.3,
   "look_down_unreadable": true,
   "sample_grid": true,
@@ -230,6 +244,7 @@
   "return_min_s": 0.3,
   "min_state_s": 1.0,
   "degraded_s": 2.0,
+  "degraded_reset_on_lost": true,
   "perclos_alert": false,
   "perclos_window_s": 60.0,
   "perclos_limit": 0.15
@@ -319,8 +334,8 @@
   "calibration.refine, refine_radius_deg": "C (note E section 4.3: histogram peak refined by the median of samples within 8 deg, cited as the Percent Road Centre radius of Victor et al. 2005; that source is not verified)",
   "calibration.refine_keep_s": "D: samples older than 5 x tau_s carry under 1 % weight",
   "calibration.still_gate, still_max_dps": "C (only frames with no fast head motion feed the centre); 30 deg/s = gaze-deploy's still_sigma_dps (D)",
-  "decision.boundary, true_deg, head_deg": "decision.boundary and head_deg: T (gaze-deploy runs/m3_decision refit: 'true' mode, head 30 deg) and C. true_deg [20, 20, 15, 15] (left, right, up, down): C [owner's choice, 2026-12-12] (the reference's 30 deg each way let a 20-25 deg look sideways or down pass as attentive); with the gains and the 3 x noise floor the gaze boundary is 13.84 / 10.67 / 6.18 / 4.86 model deg",
-  "decision.gain, noise_deg": "T (gaze-deploy: LBW tune yaw gain, M1 scorecard pitch gain; on-road noise from the LBW tune fit half). Float model values: re-measure on the quantised device pipeline (architecture section 7)",
+  "decision.boundary, true_deg, head_deg": "decision.boundary: T (gaze-deploy 'true' mode). true_deg [20, 20, 15, 30] (left, right, up, down): left / right / up C [owner's choice, 2026-12-12]; down 30 = the gaze down boundary of 8.0 model deg (0.2667 x 30): 15 true deg down was under the 3 x noise floor and multiplied downward warnings in normal driving (LBW down warnings 4 -> 18, host device-path), so downward looks are caught by the fused down channel (down_fused) instead. With the gains the gaze boundary is 13.8 / 13.8 / 6.18 / 8.0 model deg. head_deg [30, 30, 20, 30]: 30 T (gaze-deploy refit); up 20 M (Look_Up clips warned 99 -> 128 of 160, host device-path; LBW head-up noise SD 3.59 deg, p99.9 16.7 deg)",
+  "decision.gain, noise_deg": "gain [0.69, 0.69, 0.412, 0.2667]: yaw T: measured, host device-path E1 (the gaze heads are left / right symmetric: LBW tune slope through 0, two-fold, 0.684 left / 0.698 right; mirror test side difference -0.062 +/- 0.038; the earlier right value 0.5333 was never measured); up T (gaze-deploy); down 0.2667 chosen on the G5 device-path replay of V9_R192. noise_deg: T (gaze-deploy refit, float model)",
   "decision.noise_z": "D (gaze-deploy): boundary at least 3 on-road noise SDs",
   "decision.hyst_frac": "D (gaze-deploy) and C: 10 % hysteresis",
   "decision.sector_deg, drive_side, up_driver_side_cabin": "D (gaze-deploy)",
@@ -407,6 +422,13 @@
   "decision.vats_min_r": "C [owner's choice, 2026-12-12]: with the smaller zone a long curve would fill the 10 s in 30 s budget, so VATS keeps the old 30 true-deg zone sideways (r 1.5 = 30 deg left / right, 22.5 up); downward looks count at any radius outside the zone (research amendment: a downward look is never a look at traffic), as do head-off, force_down and lost_off frames; null or <= 1 = every off-road frame (the reference)",
   "alerts.unresponsive_after_max_s": "S (research amendment 2026-12-12): never slower than Euro NCAP v1.2 1.3.5's 3 s after the warning; the timer's rate is no_return_ref_s / T kept within [unresponsive_after_s / unresponsive_after_max_s, 1], so the delay is clamp(2.0 x T / 1.5, 2.0, 3.0) s; null = no lower limit on the rate",
   "alerts.no_return_ref_s": "C [owner's choice, 2026-12-12]: the no-return timer advances at the rate min(1, 1.5 / T) with T the frame's single-glance limit (frames with no off-road limit of their own keep the last off-road frame's rate), so a far glance escalates sooner than one just outside the zone; null = rate 1 (time since the warning, the reference)",
-  "adapter.critical_step_no_return_s": "C [owner's choice, 2026-12-12]: a critical that started from the no-return escalation steps its level every 1.5 s (closure criticals keep critical_step_s 2.0 s); null = critical_step_s"
+  "adapter.critical_step_no_return_s": "C [owner's choice, 2026-12-12]: a critical that started from the no-return escalation steps its level every 1.5 s (closure criticals keep critical_step_s 2.0 s); null = critical_step_s",
+  "decision.down_fused, down_fused_deg": "M (down track, 2026-12-12, host device-path; 100-Driver tune and LBW tune): a third decision channel, degrees below the resting pose D = head pitch below the learned head centre + a lid term; off the road at D > 18 deg (10 % hysteresis), its limit the down curve at D. The gaze down boundary alone (8.0 model deg = 30 true deg x a gain of 0.2667) misses lap glances made with the head; the head alone (30 deg) misses those made with lowered lids. It feeds nothing in the drowsiness path",
+  "decision.down_lid_min_s, down_lid_gain_deg, down_lid_z0, down_lid_zcap": "M (down track, 2026-12-12): lowered lids add 40 deg per unit of relative closure above 0.15, at most 0.45 (18 deg): eyes looking down lower the lids. The lid term takes the relative closure's minimum over the last 0.4 s (a blink, under 0.4 s, adds nothing; the 0.4 s also matches the head-drop cue's young-closure window), and is 0 in head-only calibration (the eyes are not read there)",
+  "decision.away_latch, away_leak": "D (lost track, 2026-12-12): once a face loss is attributed to a turn away, the glance stays off the road through the whole loss (no lost_max_s cap), through blips and through face frames with no usable state, until on-road evidence sums to tolerance_s (0.3 s); the evidence leaks at 0.25 x the frame interval on other frames, so a forward face whose detection flickers on about every other frame still ends the glance. Latched frames take curve_lost_s",
+  "runtime.lost_ray_frac, lost_ray_min_deg": "D (lost track, 2026-12-12): a loss counts as a turn only if the camera-to-face ray moved at most max(4 deg, 0.5 x the head's movement) in the lost_pre_s window: a knocked camera moves head, gaze and ray together (today it raises LONG_GLANCE and UNRESPONSIVE); a head turn leaves the ray nearly still. A missing ray passes. null = no ray test",
+  "runtime.lost_far_deg": "D (side track Fix 2, 2026-12-12): a loss also counts as a turn when the extrapolated head deviation at the loss is at least 30 deg (the head-zone boundary), subject to the ray test: a driver already looking far to the side whose face is then lost had turned away, even without the lost_motion_deg rise. null = off",
+  "drowsy.pitch_comp_p0_deg, pitch_comp_slope, pitch_comp_kmin": "design choice: a line fitted on closure depth against camera elevation (Ava-256, evaluation only, host device-path twin on re-rendered frames, 6 subjects; k = 1 - 0.0144 x max(0, pitch - 8) fitted); start at 12 not 8 because 8 raised one false MICROSLEEP on LBW. k = clamp(1 - 0.017 x max(0, median camera-frame head pitch - 12), 0.6, 1) over the open level's window (frames with eye data); close_on, close_off and perclos_z are scaled by k and z_of returns z / k. slope 0 = off",
+  "alerts.degraded_reset_on_lost": "D (lost track R5, 2026-12-12): a frame with no face ends the head-only stretch behind the degraded flag (MONITORING_LIMITED head_only), so a face lost and found again does not log a head-only view it never had; false = the reference (only a frame with readable eyes ends it)"
  }
 }

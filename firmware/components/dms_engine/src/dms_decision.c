@@ -150,6 +150,7 @@ static void end_glance(dms_engine_t *e, double t_end, dec_out_t *o)
     d->has_count_from = 0;
     d->prev_off = 0;
     d->prev_vats = 0;
+    d->away = 0;
 }
 
 static void clear_all(dms_engine_t *e, double t, dec_out_t *o)
@@ -249,6 +250,7 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
     double t_lim = NAN;
     int vats_ok = 1;
     const int has_vmin = isfinite(c->vats_min_r) && c->vats_min_r > 1.0;
+    const int latch = c->away_latch;
     if (f->calibrated && f->data == RT_DATA_FACE && f->force_down) {
         state = 1;
         zone = DMS_ZONE_DOWN;
@@ -270,11 +272,17 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
         for (int k = 1; k < 4; k++)
             if (c->head_deg[k] < hmin) hmin = c->head_deg[k];
         if (isfinite(f->hy) && isfinite(f->hp) && isfinite(hmin)) rh = norm_r(f->hy, f->hp, c->head_deg, &uh, &vh);
-        if ((rg >= 0 || rh >= 0) && f->no_credit && !(rg > lv || rh > lv)) {
+        double rd = -1.0;
+        if (c->down_fused && isfinite(f->down_deg)) rd = (f->down_deg > 0.0 ? f->down_deg : 0.0) / c->down_fused_deg;
+        if ((rg >= 0 || rh >= 0) && f->no_credit && !(rg > lv || rh > lv || rd > lv)) {
             /* on the road by the head alone on a clipped, gaze-less frame: unknown (no on-road credit) */
         } else if (rg >= 0 || rh >= 0) {
-            state = (rg > lv || rh > lv) ? 1 : 0;
+            state = (rg > lv || rh > lv || rd > lv) ? 1 : 0;
             double u = rg >= rh ? ug : uh, v = rg >= rh ? vg : vh;
+            if (rd > lv && rd >= (rg > rh ? rg : rh)) {
+                u = 0.0;    /* the fused down channel leads: straight down */
+                v = -rd;
+            }
             if (u != 0.0 || v != 0.0) d->last_dir = zone_of(d, u, v);
             u_dir = u;
             if (state) {
@@ -290,15 +298,55 @@ void dec_step(dms_engine_t *e, const dec_in_t *f, dec_out_t *o)
                         double x = dec_channel_limit_s(e, rh, uh, vh, c->head_deg);
                         if (x < t_lim) t_lim = x;
                     }
+                    if (rd > lv) {
+                        double x = curve(c, f->down_deg, c->curve_down_near_deg, c->curve_down_near_s, c->curve_down_far_deg, c->curve_down_far_s);
+                        if (x < t_lim) t_lim = x;
+                    }
                 }
-                if (has_vmin) vats_ok = rg >= c->vats_min_r || rh > lv || zone == DMS_ZONE_DOWN;
+                if (has_vmin) vats_ok = rg >= c->vats_min_r || rh > lv || rd > lv || zone == DMS_ZONE_DOWN;
             }
             d->last_face_off = (uint8_t)state;
             d->last_u = u;
         }
-    } else if (f->calibrated && f->data == RT_DATA_FACE_LOST && f->lost_off) {
+    } else if (f->calibrated && f->data == RT_DATA_FACE_LOST && (f->lost_off || (latch && d->away))) {
         state = 1;
+        if (f->lost_off && latch && !d->away) {
+            d->away = 1;
+            d->away_on = 0.0;
+        }
         zone = (d->last_face_off && d->last_zone != DMS_ZONE_NONE) ? d->last_zone : d->last_dir;
+        if (zone == DMS_ZONE_NONE) zone = DMS_ZONE_DOWN;
+        u_dir = d->last_u;
+        t_lim = c->curve_lost_s;
+    }
+    {
+        double dt_any = 0.0;
+        if (d->has_t_any) {
+            dt_any = t - d->t_any;
+            if (dt_any < 0.0) dt_any = 0.0;
+            if (dt_any > c->gap_reset_s) dt_any = c->gap_reset_s;
+        }
+        d->t_any = t;
+        d->has_t_any = 1;
+        if (latch && d->away) {
+            if (state == 0) {
+                d->away_on += dt_any;
+            } else {
+                d->away_on -= c->away_leak * dt_any;
+                if (d->away_on < 0.0) d->away_on = 0.0;
+            }
+            if (d->away_on >= c->tolerance_s - EPS_T) {
+                if (gated)
+                    d->away = 0;
+                else
+                    end_glance(e, (d->has_on_since && !d->prev_off) ? d->on_since : t, o);
+            }
+        }
+    }
+    if (state < 0 && latch && d->away && f->calibrated && f->data == RT_DATA_FACE) {
+        /* a face frame with no usable state inside a turn-away glance is still away */
+        state = 1;
+        zone = d->last_zone != DMS_ZONE_NONE ? d->last_zone : d->last_dir;
         if (zone == DMS_ZONE_NONE) zone = DMS_ZONE_DOWN;
         u_dir = d->last_u;
         t_lim = c->curve_lost_s;

@@ -66,6 +66,7 @@ class FrameIn(NamedTuple):
     speed_kmh: float = math.nan
     force_down: bool = False
     no_credit: bool = False
+    down_deg: float = math.nan       # fused degrees below the resting pose (decision.down_fused): head pitch + lid term
 
 
 class DEvent(NamedTuple):
@@ -131,6 +132,9 @@ class DecisionLayer:
         self.gate_low_s = 0.0
         self.t_gate = None
         self.frame_T = math.nan            # the current off-road frame's single-glance limit (NaN: not an off-road frame)
+        self.away = False                  # the running glance holds a face loss attributed to a turn away (away_latch)
+        self.away_on = 0.0                 # on-road time gathered inside the latch (leaky)
+        self.t_any = None
 
     # ---- boundaries
     def gaze_bounds(self):
@@ -254,6 +258,7 @@ class DecisionLayer:
         curve = c.get("glance_curve", False)
         t_lim, vats_ok = math.nan, True
         vmin = self._vats_min_r()
+        latch = c.get("away_latch", False)
         if f.calibrated and f.data == "face" and f.force_down:
             state, zone, u_dir = True, "down", 0.0
             self.last_zone, self.last_dir, self.last_face_off, self.last_u = "down", "down", True, 0.0
@@ -268,11 +273,16 @@ class DecisionLayer:
             if math.isfinite(f.hy) and math.isfinite(f.hp) and math.isfinite(min(c["head_deg"])):
                 rh, uh, vh = self._norm(f.hy, f.hp, c["head_deg"])
                 out.r_head = rh
-            if (rg >= 0 or rh >= 0) and f.no_credit and not (rg > lv or rh > lv):
+            rd = -1.0
+            if c.get("down_fused", False) and math.isfinite(f.down_deg):
+                rd = max(f.down_deg, 0.0) / c["down_fused_deg"]
+            if (rg >= 0 or rh >= 0) and f.no_credit and not (rg > lv or rh > lv or rd > lv):
                 pass                    # on the road by the head alone on a clipped, gaze-less frame: unknown (no credit)
             elif rg >= 0 or rh >= 0:
-                state = rg > lv or rh > lv
+                state = rg > lv or rh > lv or rd > lv
                 u, v = (ug, vg) if rg >= rh else (uh, vh)
+                if rd > lv and rd >= max(rg, rh):
+                    u, v = 0.0, -rd     # the fused down channel leads: straight down
                 if u or v:
                     self.last_dir = self._zone(u, v)
                 u_dir = u
@@ -285,13 +295,40 @@ class DecisionLayer:
                             t_lim = min(t_lim, self.channel_limit_s(rg, ug, vg, c["true_deg"]))
                         if rh > lv:
                             t_lim = min(t_lim, self.channel_limit_s(rh, uh, vh, c["head_deg"]))
+                        if rd > lv:
+                            t_lim = min(t_lim, self._curve(f.down_deg, c["curve_down_near_deg"], c["curve_down_near_s"],
+                                                           c["curve_down_far_deg"], c["curve_down_far_s"]))
                     if vmin is not None:
-                        vats_ok = rg >= vmin or rh > lv or zone == "down"
+                        vats_ok = rg >= vmin or rh > lv or rd > lv or zone == "down"
                 self.last_face_off = state
                 self.last_u = u
-        elif f.calibrated and f.data == "face_lost" and f.lost_off:
+        elif f.calibrated and f.data == "face_lost" and (f.lost_off or (latch and self.away)):
+            # a face loss attributed to a turn away; with the away latch every face_lost frame of that glance stays off the
+            # road (the runtime's lost_max_s cap and a blip no longer end it)
             state = True
+            if f.lost_off and latch and not self.away:
+                self.away, self.away_on = True, 0.0
             zone = (self.last_zone if self.last_face_off and self.last_zone else self.last_dir) or "down"
+            u_dir = self.last_u
+            t_lim = c["curve_lost_s"]
+        dt_any = 0.0 if self.t_any is None else min(max(0.0, t - self.t_any), c["gap_reset_s"])
+        self.t_any = t
+        if latch and self.away:
+            # the latch ends on on-road evidence gathered across blips: a face read on the road on about every other frame is
+            # a driver facing forward with a flickering detection, not a head turned away
+            if state is False:
+                self.away_on += dt_any
+            else:
+                self.away_on = max(0.0, self.away_on - c["away_leak"] * dt_any)
+            if self.away_on >= c["tolerance_s"] - EPS_T:
+                if gated:
+                    self.away = False
+                else:
+                    self._end_glance(self.on_since if (self.on_since is not None and not self.prev_off) else t, ev)
+        if state is None and latch and self.away and f.calibrated and f.data == "face":
+            # a face frame with no usable state inside a turn-away glance is still away
+            state = True
+            zone = (self.last_zone if self.last_zone else self.last_dir) or "down"
             u_dir = self.last_u
             t_lim = c["curve_lost_s"]
         out.offroad = state
@@ -400,6 +437,7 @@ class DecisionLayer:
         self.glance_on, self.glance_I, self.glance_alert = None, 0.0, False
         self.glance_count_from = None
         self.prev_off = False
+        self.away = False
         self.prev_vats = False
 
     def _clear_all(self, t, ev):

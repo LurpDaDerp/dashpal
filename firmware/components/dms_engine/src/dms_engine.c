@@ -87,6 +87,7 @@ void dms_engine_reset(dms_engine_t *e)
     e->last_gaze_t = e->last_gaze_p = NAN;
     e->last_gaze_open_t = e->last_gaze_open_p = NAN;
     e->down_run = e->off_prev = e->has_t_run_prev = 0;
+    e->zq_head = e->zq_n = 0;
     e->t_run_prev = 0.0;
     e->learn_open = e->has_t_learn = e->has_orient_k = e->orient_k = e->has_last_gaze_off = e->ds_closed_prev = e->has_closure_hold = 0;
     e->learn_low_s = 0.0;
@@ -124,6 +125,7 @@ void dms_engine_recalibrate(dms_engine_t *e, double t)
     al_reset(e);
     aim_reset(e);
     e->down_run = 0;
+    e->zq_head = e->zq_n = 0;
     dms_event_t ev;
     ev_make(&ev, DMS_EV_CALIBRATION_RESET, t, t, 0.0, DMS_DETAIL_NONE, 0);
     pend(e, &ev);
@@ -143,6 +145,7 @@ static void frame_changed(dms_engine_t *e, double t)
     e->has_last_gaze_off = 0;
     e->has_closure_hold = 0;
     e->down_run = 0;
+    e->zq_head = e->zq_n = 0;
     dr_reset_head(e);
     dms_event_t ev;
     ev_make(&ev, DMS_EV_CALIBRATION_RESET, t, t, 0.0, DMS_DETAIL_NONE, 0);
@@ -300,6 +303,48 @@ static void guard(dms_engine_t *e, double t, const double *g, double *out)
 }
 
 /* ------------------------------------------------------------------ outputs */
+/* dms Engine._down_deg: degrees below the learned resting head pose plus a lid term from the relative closure's minimum over the
+ * last down_lid_min_s (NaN if any frame in it has none; 0 in head-only calibration) */
+static double down_deg_of(dms_engine_t *e, double t, int face, double z, double head_pitch)
+{
+    const dms_cfg_decision_t *c = &e->c.decision;
+    if (!c->down_fused) return NAN;
+    if (!face) {
+        e->zq_head = e->zq_n = 0;
+        return NAN;
+    }
+    while (e->zq_n && !(e->zq_t[e->zq_head] > t - c->down_lid_min_s + 1e-9)) {
+        e->zq_head = (e->zq_head + 1) % DMS_CAP_DOWN_LID;
+        e->zq_n--;
+    }
+    if (e->zq_n >= DMS_CAP_DOWN_LID) {
+        e->zq_head = (e->zq_head + 1) % DMS_CAP_DOWN_LID;
+        e->zq_n--;
+        ring_overflow(e);
+    }
+    int q = (e->zq_head + e->zq_n) % DMS_CAP_DOWN_LID;
+    e->zq_t[q] = t;
+    e->zq_z[q] = z;
+    e->zq_n++;
+    double zmin = INFINITY;
+    for (int a = 0; a < e->zq_n; a++) {
+        double v = e->zq_z[(e->zq_head + a) % DMS_CAP_DOWN_LID];
+        if (!isfinite(v)) {
+            zmin = NAN;
+            break;
+        }
+        if (v < zmin) zmin = v;
+    }
+    double lid = 0.0;
+    if (isfinite(zmin) && !e->rt.head_fb) {
+        double x = zmin - c->down_lid_z0;
+        if (x < 0.0) x = 0.0;
+        if (x > c->down_lid_zcap) x = c->down_lid_zcap;
+        lid = c->down_lid_gain_deg * x;
+    }
+    return isfinite(head_pitch) ? -head_pitch + lid : NAN;
+}
+
 static int status_of(const dms_engine_t *e, const dms_ctx_t *ctx, int stalled, int face)
 {
     if (!ctx->link_up) return DMS_ST_BOOTING;
@@ -517,6 +562,8 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
      * closure path), within look_down_max_age_s of a readable gaze below the down boundary */
     if (c->drowsy.look_down_unreadable && !e->down_run && o.level == DMS_LEVEL_HEAD && !ds.closed && look_down) e->down_run = 1;
     double pc = perclos_at(e, &ds, c->alerts.perclos_window_s);
+    /* the fused down estimate (decision.down_fused): only the decision layer's third channel uses it */
+    double down_deg = down_deg_of(e, t, face, isfinite(ds.z) ? ds.z / ds.k : NAN, o.head_pitch);
     /* 3. decision (a closure after a downward look is 'down'; one after another off-road gaze keeps that gaze) */
     if (ds.closed && !e->ds_closed_prev) {
         int fresh = e->has_last_gaze_off && t - e->last_gaze_off_t <= c->drowsy.look_down_max_age_s + 1e-9;
@@ -537,7 +584,7 @@ static void run(dms_engine_t *e, double t, int detected, const dms_frame_t *f, c
         dyv = e->closure_hold_y;
         dpv = e->closure_hold_p;
     }
-    dec_in_t di = {o.t, o.data, o.calibrated, lvl, dyv, dpv, o.head_yaw, o.head_pitch, o.lost_off, speed, force_down, no_credit};
+    dec_in_t di = {o.t, o.data, o.calibrated, lvl, dyv, dpv, o.head_yaw, o.head_pitch, o.lost_off, speed, force_down, no_credit, down_deg};
     dec_out_t d;
     dec_step(e, &di, &d);
     if (o.gaze_ok && isfinite(o.dev_yaw) && isfinite(o.dev_pitch)) {

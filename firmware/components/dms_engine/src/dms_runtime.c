@@ -300,7 +300,8 @@ static void gap(dms_engine_t *e, double t)
 }
 
 /* ---- face-lost rule */
-static int motion_at_loss(dms_engine_t *e, double t1, double *rise, double *rate_out, double *m_l_out)
+static int motion_at_loss(dms_engine_t *e, double t1, double *rise, double *rate_out, double *m_l_out, double *ray_move_out,
+                          double *head_move_out)
 {
     runtime_t *r = &e->rt;
     const dms_cfg_runtime_t *c = RC(e);
@@ -347,17 +348,33 @@ static int motion_at_loss(dms_engine_t *e, double t1, double *rise, double *rate
     double m_f = M[n - 1];
     double ex = t1 - tf < c->extrap_max_s ? t1 - tf : c->extrap_max_s;
     double m_l = m_f + (rate > 0.0 ? rate : 0.0) * ex;
-    int any = 0;
-    double lo = m_f;
+    int any = 0, last = -1;
+    double lo = m_f, hi = m_f;
     for (int a = 0; a < n; a++)
         if (T[a] >= tl - c->lost_pre_s - EPS_T) {
             if (!any || M[a] < lo) lo = M[a];
+            if (!any || M[a] > hi) hi = M[a];
             any = 1;
+            last = a;
         }
-    if (!any) lo = m_f;
+    if (!any) lo = hi = m_f;
+    /* the camera-to-face ray's movement in the same window: the largest angle from the window's last ray */
+    double ray_move = 0.0;
+    if (last >= 0 && r->m_has_ray[(r->m_head + last) % DMS_CAP_MOTION]) {
+        const double *rl = r->m_ray[(r->m_head + last) % DMS_CAP_MOTION];
+        for (int a = 0; a < n; a++) {
+            int q = (r->m_head + a) % DMS_CAP_MOTION;
+            if (T[a] >= tl - c->lost_pre_s - EPS_T && r->m_has_ray[q]) {
+                double x = g_ang_deg(r->m_ray[q], rl);
+                if (x > ray_move) ray_move = x;
+            }
+        }
+    }
     *rise = m_l - (lo < m_l ? lo : m_l);
     *rate_out = rate;
     *m_l_out = m_l;
+    *ray_move_out = ray_move;
+    *head_move_out = (hi > m_l ? hi : m_l) - (lo < m_l ? lo : m_l);
     return 1;
 }
 
@@ -365,14 +382,26 @@ static int attribute_loss(dms_engine_t *e, double t1)
 {
     runtime_t *r = &e->rt;
     const dms_cfg_runtime_t *c = RC(e);
-    double rise = 0, rate = 0, m_l = 0;
-    int mo = motion_at_loss(e, t1, &rise, &rate, &m_l);
-    if (!isnan(c->lost_guard_deg)) {
-        if (!(mo && m_l >= c->lost_guard_deg - 1e-9)) return 0;
+    double rise = 0, rate = 0, m_l = 0, ray_move = 0, head_move = 0;
+    int mo = motion_at_loss(e, t1, &rise, &rate, &m_l, &ray_move, &head_move);
+    int ok;
+    if (!isnan(c->lost_guard_deg) && !(mo && m_l >= c->lost_guard_deg - 1e-9))
+        ok = 0;
+    else if (r->has_off_on && c->lost_continue)
+        ok = 1;
+    else if (!mo)
+        ok = 0;
+    else if (!isnan(c->lost_far_deg) && m_l >= c->lost_far_deg - 1e-9)
+        ok = 1;     /* the head was already past the head-zone boundary at the loss (extrapolated) */
+    else
+        ok = rise >= c->lost_motion_deg - 1e-9;
+    /* the ray test (runtime.lost_ray_frac; NaN = off): no turn when the face moved in the picture as much as the head turned */
+    if (ok && !isnan(c->lost_ray_frac) && mo) {
+        double lim = c->lost_ray_frac * head_move;
+        if (c->lost_ray_min_deg > lim) lim = c->lost_ray_min_deg;
+        ok = ray_move <= lim + 1e-9;
     }
-    if (r->has_off_on && c->lost_continue) return 1;
-    if (!mo) return 0;
-    return rise >= c->lost_motion_deg - 1e-9;
+    return ok;
 }
 
 static double cross_t(double t0, double v0, double t1, double v1, double level)
@@ -548,6 +577,8 @@ void rt_step(dms_engine_t *e, double t, int detected, const double *gaze, const 
                 int q = (r->m_head + r->m_n) % DMS_CAP_MOTION;
                 r->m_t[q] = t;
                 r->m_v[q] = m;
+                r->m_has_ray[q] = r->has_ray;
+                if (r->has_ray) memcpy(r->m_ray[q], r->ray, sizeof r->m_ray[q]);
                 r->m_n++;
                 while (r->m_n > 2 && r->m_t[(r->m_head + 1) % DMS_CAP_MOTION] < t - c->lost_pre_s - 1.0) {
                     r->m_head = (r->m_head + 1) % DMS_CAP_MOTION;

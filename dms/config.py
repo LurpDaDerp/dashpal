@@ -42,23 +42,26 @@ def reference_mode(cfg: dict | None = None) -> dict:
     VATS cleared after 1 s, microsleep at 1.0 s, no closure-timer suspension, closure alerts armed from the start and the open
     level never re-learned, any on-road frame counts as a return, no head-pose calibration fallback, the guard's 0.15 s time
     window, no learning gate, no closure gap bridge, every head-down frame suspends, no off-road hold through a closure, no unreadable-eye
-    downward fallback, no head-drop cue, the reference's 30 true-degree zone with one timer per category, every off-road frame in VATS, the
-    no-return escalation 3 s after the warning, and the samplers spaced by sample_dt_s since the last sample (no 0.2 s grid)."""
+    downward fallback, no head-drop cue, the reference's 30 true-degree zone and 30 degree head zone with one timer per category, every
+    off-road frame in VATS, the no-return escalation 3 s after the warning, no fused down channel, no away latch, no ray test or
+    far-head rule on a face loss, no low-camera closure compensation, and the samplers spaced by sample_dt_s since the last sample
+    (no 0.2 s grid)."""
     c = copy.deepcopy(cfg if cfg is not None else load())
     c["guard"].update(median_window_s=0.15, median_frames=0)
     c["calibration"].update(refine="centroid", still_gate=False)
     c["decision"].update(single_glance_by_speed=False, single_mirror_s=3.0, single_cabin_s=2.0, speed_gate="simple",
                          vats_clear_onroad_s=1.0, vats_clear_margin_s=0.0, speed_gate_on_kmh=20.0, closure_holds_offroad=False,
                          gain=[0.692, 0.692, 0.412, 0.454],   # the reference's zone gains (DashPal's down gain is 0.2667)
-                         true_deg=[30.0, 30.0, 30.0, 30.0], glance_curve=False, vats_min_r=None)
-    c["alerts"].update(return_min_s=0.0, unresponsive_after_s=3.0, no_return_ref_s=None)
+                         true_deg=[30.0, 30.0, 30.0, 30.0], head_deg=[30.0, 30.0, 30.0, 30.0], glance_curve=False, vats_min_r=None,
+                         down_fused=False, away_latch=False)
+    c["alerts"].update(return_min_s=0.0, unresponsive_after_s=3.0, no_return_ref_s=None, degraded_reset_on_lost=False)
     c["runtime"].update(head_fallback=False, head_fallback_handover_recent=False, head_fallback_handover_agree=False,
-                        learn_gate_on_kmh=None, sample_grid=False)
+                        learn_gate_on_kmh=None, sample_grid=False, lost_ray_frac=None, lost_far_deg=None)
     c["drowsy"].update(microsleep_s=1.0, close_on=0.45, close_off=0.45 * 0.8, perclos_z=0.45, suspend_look_down=False,
                        suspend_head_down=False, suspend_non_frontal=False, unresponsive_suspended=True, perclos_skip_suspended=False,
                        arm_level_s=None, relearn_gap_s=None, relearn_on_recalibration=False, gap_bridge_s=None,
                        head_down_onset_only=False, look_down_unreadable=False, sample_grid=False, head_drop_deg=None, head_down_deg=None,
-                       look_down_deg=None)
+                       look_down_deg=None, pitch_comp_slope=0.0)
     return c
 
 

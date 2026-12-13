@@ -73,6 +73,9 @@ typedef struct {
     uint8_t face_lost_rule;
     int32_t lost_motion_mode;
     double lost_motion_deg;
+    double lost_ray_frac;
+    double lost_ray_min_deg;
+    double lost_far_deg;
     double lost_pre_s;
     double lost_max_s;
     double slope_win_s;
@@ -173,6 +176,14 @@ typedef struct {
     double vats_limit_s;
     uint8_t vats_include_mirror;
     double vats_min_r;
+    uint8_t down_fused;
+    double down_fused_deg;
+    double down_lid_min_s;
+    double down_lid_gain_deg;
+    double down_lid_z0;
+    double down_lid_zcap;
+    uint8_t away_latch;
+    double away_leak;
     double vats_clear_onroad_s;
     double vats_clear_margin_s;
     double gap_reset_s;
@@ -211,6 +222,9 @@ typedef struct {
     uint8_t perclos_skip_suspended;
     double look_down_max_age_s;
     double look_down_deg;
+    double pitch_comp_p0_deg;
+    double pitch_comp_slope;
+    double pitch_comp_kmin;
     double look_down_open_z;
     uint8_t look_down_unreadable;
     uint8_t sample_grid;
@@ -248,6 +262,7 @@ typedef struct {
     double return_min_s;
     double min_state_s;
     double degraded_s;
+    uint8_t degraded_reset_on_lost;
     uint8_t perclos_alert;
     double perclos_window_s;
     double perclos_limit;
