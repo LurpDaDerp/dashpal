@@ -766,8 +766,8 @@ static int con_cam_mode(void *ctx, int mode)
 /* the region in raster order as "inj <tag> <off> <hex> <crc32>" lines of 1024 bytes; returns the CRC-32 of all of it */
 static uint32_t con_dump_region(const char *tag, const uint8_t *base, uint32_t stride, int x, int y, int w, int h)
 {
-    static uint8_t blk[1024];
-    static char line[2 * 1024 + 48];
+    static uint8_t blk[1024] DPV_SRAM("twin_blk");   /* twin buffers in SRAM: DTCM has no room (written before each use) */
+    static char line[2 * 1024 + 48] DPV_SRAM("twin_line");
     static const char hx[] = "0123456789abcdef";
     uint32_t off = 0, k = 0, crc_all = 0;
     int r, i;
@@ -894,8 +894,8 @@ static char *con_b64(char *o, const uint8_t *p, uint32_t n)
  * k-th row with a face, the merged landmarks x, y as int16 pixels x 16 (little-endian, base64); CRC-32 of the text */
 static void con_lrun_row(const dpv_camframe_t *f)
 {
-    static char line[3300];
-    static int16_t q[MPG_NUM_LANDMARKS * 2];
+    static char line[3300] DPV_SRAM("twin_lrow");   /* SRAM, as con_dump_region's */
+    static int16_t q[MPG_NUM_LANDMARKS * 2] DPV_SRAM("twin_lq");
     const dp_frame_t *fr = &g_core.last_fr;
     const uint32_t per = s_lrun_prev_us ? (uint32_t)(f->t_cap_us - s_lrun_prev_us) : 0u;
     char *o = line;
