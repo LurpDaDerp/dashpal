@@ -32,9 +32,12 @@
 #define DPV_YUV_MATRIX 0   /* MPG_YUV_BT601_FULL */
 #endif
 /* Sensor mirror: set by the register table (OV5647_mipi_2lane_640x480.i writes 0x3820 = 0x41 and 0x3821 = 0x07; 0x3821
- * bits 1-2 are the OV5647 mirror bits). Whether that gives a true or a mirrored picture on this module is not known until
- * bring-up (T6.md open issue 1), so FRAME bit 11 = 0 is an assumption. (CIS_MIRROR_SETTING in cisdp_cfg.h only picks the
- * demosaic Bayer pattern; it does not set the sensor.) */
+ * bit 1 is r_mirror_snr, bit 2 r_mirror_isp). The picture is true (not mirrored), so FRAME bit 11 = 0: the sensor has a
+ * built-in mirror that bit 1 cancels (Linux ov5647.c sets bit 1 for HFLIP off: "There's an in-built hflip in the sensor"),
+ * and bit 2 does not change the geometry. Measured on the board with the camera twin (`cam reg 3821 <v>` + `snap y` of a
+ * static scene, correlation with the 0x07 picture, as it is / mirrored): 0x03 +0.999 / -0.502, 0x01 -0.501 / +0.999,
+ * 0x05 -0.501 / +0.999. (CIS_MIRROR_SETTING in cisdp_cfg.h only picks the demosaic Bayer pattern; it does not set the
+ * sensor.) */
 #define DPV_IMAGE_MIRRORED 0
 
 /* ---- aiming picture (VIEW) and aim mode (dpv_pipe.h dpv_pipe_aim_frame) ---- */

@@ -76,7 +76,8 @@ void view_relay_aim(const dp_frame_t *f, const dms_config_t *cfg, ble_view_aim_t
     }
     /* OR, not XOR: both state the same one fact, "the picture is mirrored" (there is one image path and one possible
      * mirror, the OV5647 readout). FRAME bit 11 is the vision board's own report; vehicle.camera_mirrored is the user's
-     * override for a board that reports it wrongly (T6: bit 11 assumes the SDK leaves the sensor unmirrored, unchecked). */
+     * override for a board that reports it wrongly (bit 11 is 0 for the OV5647 register table: dpv_config.h
+     * DPV_IMAGE_MIRRORED, checked against the sensor's mirror bits on the board). */
     ai.mirrored = cfg->vehicle.camera_mirrored != 0.0 || (f->flags & DP_FF_MIRRORED) != 0;
     dms_aim_result_t res;
     dms_aim_score(&ai, score_cfg, &res);
