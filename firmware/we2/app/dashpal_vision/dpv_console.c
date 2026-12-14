@@ -441,6 +441,33 @@ static void cmd_cam(dpv_console_t *c, char *tok[], int n)
         cam_due(c);
         return;
     }
+    if ((n == 3 || n == 4) && strcmp(tok[1], "reg") == 0) {   /* one sensor register, hex: read, or write and read back */
+        uint32_t a = 0, w = 0;
+        uint8_t got = 0;
+        char out[32];
+        if (hexval(tok[2][0]) < 0 || parse_u32(tok[2], 1, &a) != 0 || a > 0xFFFFu ||
+            (n == 4 && (hexval(tok[3][0]) < 0 || parse_u32(tok[3], 1, &w) != 0 || w > 0xFFu))) {
+            say(c, "cam err usage reg <addr> [<value>]");
+            return;
+        }
+        if (n == 4) {
+            if (c->still_on || c->run_on || c->lrun_on) {
+                say(c, "cam err busy");
+                return;
+            }
+            if (c->env.cam_wr(c->env.ctx, (uint16_t)a, (uint8_t)w) != 0) {
+                say(c, "cam err write");
+                return;
+            }
+        }
+        if (c->env.cam_rd(c->env.ctx, (uint16_t)a, &got) != 0) {
+            say(c, "cam err read");
+            return;
+        }
+        snprintf(out, sizeof(out), "cam reg 0x%04lx 0x%02x", (unsigned long)a, (unsigned)got);
+        say(c, out);
+        return;
+    }
 #endif
     if (n == 2 && strcmp(tok[1], "restore") == 0) {
 #if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
@@ -605,7 +632,7 @@ void dpv_console_line(dpv_console_t *c, const char *line)
         say(c, "commands: run | fclk [bench|arm|set <src> <div> [spi_hz]|restore] | fl <off> <hex> <crc32> | fsum | "
                "fstill <feeds> <max> <6 x f32 hex> | frun <s> | cam [vts <l>|aec <l>|night <0|1>|restore] | x [<key> <int>]");
 #if defined(DPV_TWIN_CAM) && DPV_TWIN_CAM
-        say(c, "twin: snap y|raw [x y w h] | cam lock|unlock | cam mode 1|2 | lrun <s> [k]");
+        say(c, "twin: snap y|raw [x y w h] | cam lock|unlock | cam mode 1|2 | cam reg <addr> [<val>] | lrun <s> [k]");
 #endif
     } else {
         say(c, "err unknown command");

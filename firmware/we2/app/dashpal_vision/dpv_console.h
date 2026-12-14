@@ -53,6 +53,12 @@
  *   cam mode <1|2>           sensor mode: 1 = the product's 640 x 480 table; 2 = 1280 x 960 (2 x 2 binned) + INP 4-to-2
  *                            binning to the same 640 x 480 pipeline. Restarts the camera; 'cam restore' then means the new
  *                            mode's table values. frame_us / expo_us in the state line use Mode 1's line time
+ *   cam reg <addr> [<value>] one sensor register, numbers in hex with or without 0x (address 0..ffff, value 0..ff): read it,
+ *                            or write the value and read it back; either way one line "cam reg 0x<addr 4 digits> 0x<value read
+ *                            2 digits>" (a read-only bit shows as a differing value, not an error). "cam err usage reg <addr>
+ *                            [<value>]", "cam err write", "cam err read"; a write gives "cam err busy" while a still, a run or
+ *                            lrun is on. No state line, no undo: 'cam restore' does not put it back ('cam mode' rewrites the
+ *                            mode's table, a reset boots it)
  *   lrun <s> [k]             per processed camera frame one line, for <s> seconds (0 stops; k = landmarks on every k-th row,
  *                            default 1): "lr <row> <frame> <t_ms> <per_us> <flags> <why> <e1_eye_ok> g=<3> ypr=<3> iod=<1>
  *                            lid=<2> pres=<1> [lm=<base64 of 478 x 2 int16, pixels x 16>] c=<crc32 of the text before ' c='>"

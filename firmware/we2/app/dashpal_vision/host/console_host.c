@@ -6,6 +6,7 @@
  *   !advance <ms>       the clock moves on
  *   !hash <0|1>         what the landmark model's re-hash reports after a clock change
  *   !camlock <reg hex>  the stub sensor ignores writes to that register (a readback that differs)
+ *   !camfail <0|1|2>    sensor I2C: 0 works, 1 every write fails, 2 every read fails
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,15 +20,18 @@ static int HASH_OK = 1;
 static uint32_t SRC = 1, DIV = 0;
 static uint8_t REG[0x10000];   /* stub OV5647: the boot values the board printed */
 static int LOCK = -1;
+static int CAMFAIL = 0;
 static int cam_rd(void *ctx, uint16_t r, uint8_t *v)
 {
     (void)ctx;
+    if (CAMFAIL == 2) return -1;
     *v = REG[r];
     return 0;
 }
 static int cam_wr(void *ctx, uint16_t r, uint8_t v)
 {
     (void)ctx;
+    if (CAMFAIL == 1) return -1;
     if ((int)r != LOCK) REG[r] = v;
     return 0;
 }
@@ -179,6 +183,7 @@ int main(void)
     REG[0x380C] = 0x0A; REG[0x380D] = 0x8C; REG[0x380E] = 0x07; REG[0x380F] = 0xB0;
     REG[0x3A02] = 0x3D; REG[0x3A03] = 0x80; REG[0x3A14] = 0x0E; REG[0x3A15] = 0x40; REG[0x3A00] = 0x78;
     REG[0x3500] = 0x00; REG[0x3501] = 0x3D; REG[0x3502] = 0x80; REG[0x350A] = 0x00; REG[0x350B] = 0x20;
+    REG[0x3820] = 0x41; REG[0x3821] = 0x07;
     dpv_console_init(&c, &e);
     while (fgets(line, sizeof(line), stdin)) {
         if (line[0] == '!') {
@@ -196,6 +201,8 @@ int main(void)
                 HASH_OK = v;
             } else if (sscanf(line, "!camlock %x", &v) == 1) {
                 LOCK = v;
+            } else if (sscanf(line, "!camfail %d", &v) == 1) {
+                CAMFAIL = v;
             }
             dpv_console_poll(&c);
             fflush(stdout);

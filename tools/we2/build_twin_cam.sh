@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the camera console twin (DPV_TWIN_CAM: snap, cam lock, cam mode 1|2, lrun; dpv_console.h "Camera twin") of the
+# Build the camera console twin (DPV_TWIN_CAM: snap, cam lock, cam mode 1|2, cam reg, lrun; dpv_console.h "Camera twin") of the
 # shipped E1 configuration, and a production rebuild that proves the twin's #if blocks leave production unchanged.
 #
 #   tools/we2/build_twin_cam.sh

@@ -75,9 +75,25 @@ def test_lrun_runs_its_seconds_and_blocks_other_work(exe):
     assert out[-2:] == ["lrun err usage", "lrun err usage"]
 
 
+def test_cam_reg_read_write_and_errors(exe):
+    out = talk(exe, "cam reg 0x3821\ncam reg 3821 03\ncam reg 0x3821 0x05\ncam reg 3821\ncam reg 0x0000 0xFF\ncam reg ffff\n"
+                    "!camlock 3820\ncam reg 0x3820 0x01\n"
+                    "cam reg 10000\ncam reg 3821 100\ncam reg 3821 -1\ncam reg 0x\ncam reg 38g1\ncam reg 3821 07 1\ncam reg\n"
+                    "!camfail 1\ncam reg 3821 07\ncam reg 3821\n!camfail 2\ncam reg 3821\ncam reg 3821 07\n!camfail 0\n"
+                    "lrun 2\ncam reg 3821 07\ncam reg 3821\n")
+    assert out[0:6] == ["cam reg 0x3821 0x07", "cam reg 0x3821 0x03", "cam reg 0x3821 0x05", "cam reg 0x3821 0x05",
+                        "cam reg 0x0000 0xff", "cam reg 0xffff 0x00"]
+    assert out[6] == "cam reg 0x3820 0x41"                          # write ignored by the sensor: the read-back value
+    assert out[7:12] == ["cam err usage reg <addr> [<value>]"] * 5  # range 16 / 8 bits, sign, bare 0x, not hex
+    assert out[12:14] == ["cam err usage", "cam err usage"]         # 5 tokens, no address: not a reg line
+    assert out[14:16] == ["cam err write", "cam reg 0x3821 0x05"]   # failed write; reads still work
+    assert out[16:18] == ["cam err read", "cam err read"]           # failed read, also as a write's read-back
+    assert out[18:21] == ["lrun on k=1", "cam err busy", "cam reg 0x3821 0x07"]   # no write during lrun, reads allowed
+
+
 def test_help_names_the_twin_commands(exe):
     out = talk(exe, "help\nfclk\n")
-    assert out[1] == "twin: snap y|raw [x y w h] | cam lock|unlock | cam mode 1|2 | lrun <s> [k]"
+    assert out[1] == "twin: snap y|raw [x y w h] | cam lock|unlock | cam mode 1|2 | cam reg <addr> [<val>] | lrun <s> [k]"
 
 
 # ---------------------------------------------------------------------------------------------- recorder parsers

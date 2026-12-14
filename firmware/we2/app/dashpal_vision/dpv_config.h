@@ -130,8 +130,8 @@
 #ifndef DPV_CONSOLE
 #define DPV_CONSOLE 0
 #endif
-/* DPV_TWIN_CAM: the console twin's camera commands (dpv_console.h "Camera twin": snap, cam lock, cam mode, lrun); F4 console
- * twin builds only, never production */
+/* DPV_TWIN_CAM: the console twin's camera commands (dpv_console.h "Camera twin": snap, cam lock, cam mode, cam reg, lrun); F4
+ * console twin builds only, never production */
 #ifndef DPV_TWIN_CAM
 #define DPV_TWIN_CAM 0
 #endif
