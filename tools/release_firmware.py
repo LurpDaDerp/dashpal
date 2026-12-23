@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Collect the flashable artefacts of the XIAO ESP32S3 Sense firmware into firmware/release:
-the bootloader, partition table, application and models images, `flash_args.txt` with the
-exact esptool arguments, and ONE merged image (offset 0) that flashes everything.
+the bootloader, partition table and application images, `flash_args.txt` with the exact esptool
+arguments, and ONE merged image (offset 0) that flashes everything. Firmware 4.0 has no models partition (the
+vision models live on the vision board); the merged image ends before the storage partition at 0x690000, so
+flashing it keeps settings and trip logs. esptool pads the gaps between the parts with 0xFF, so the merged image also
+erases NVS (0x9000): the paired phones, the re-aim flag and the stored mount orientation. To keep NVS, flash the three
+parts separately with flash_args.txt.
 
 One firmware for every buzzer: it drives the passive buzzer with tones by default and an active
 one with on/off rhythms when device.buzzer_type is "active".
@@ -9,7 +13,7 @@ one with on/off rhythms when device.buzzer_type is "active".
     python tools/release_firmware.py                    # build/ -> dms_xiao_esp32s3_sense.bin,
                                                         #   ..._merged.bin, flash_args.txt, release_manifest.json
 
-after `idf.py build` and tools/build_models_partition.py.
+after `idf.py build`.
 """
 
 from __future__ import annotations
@@ -60,11 +64,10 @@ def main() -> int:
         "bootloader.bin": (0x0, build / "bootloader/bootloader.bin"),
         "partition-table.bin": (0x8000, build / "partition_table/partition-table.bin"),
         app: (partition_offset("factory"), build / f"{APP_NAME}.bin"),
-        "models_partition.bin": (partition_offset("models"), RELEASE / "models_partition.bin"),
     }
     for name, (_, src) in images.items():
         if not src.is_file():
-            raise SystemExit(f"missing {src}; run idf.py build / tools/build_models_partition.py first")
+            raise SystemExit(f"missing {src}; run idf.py build first")
     RELEASE.mkdir(parents=True, exist_ok=True)
     for name, (_, src) in images.items():
         if src.resolve() != (RELEASE / name).resolve():

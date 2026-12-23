@@ -22,9 +22,6 @@ the settings and downloads the logs and clips through the board's USB serial con
     python tools/dms_device.py ble unpair                   # forget every phone (each must set up again), then pairing opens
     python tools/dms_device.py ble off                      # Bluetooth off / on (device.ble; after `reboot`)
     python tools/dms_device.py monitor                      # print the live per-frame / event lines
-    python tools/dms_device.py view                         # live camera window: the gaze demo's driver screen
-    python tools/dms_device.py view --engineering           # ... landmarks, face box and the pipeline's numbers instead
-    python tools/dms_device.py view --preview               # camera only, fast (monitoring pauses): aim the mount
 
 The port is found automatically (Espressif USB VID 0x303A); pass --port COM7 / /dev/ttyACM0 to pick
 one.  Opening the port does not reset the board.  Settings take effect at the next boot (`reboot`).
@@ -39,7 +36,6 @@ import subprocess
 import sys
 import time
 import zlib
-from collections import deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +44,9 @@ PUT_MAX = 64 * 1024               # console_fs.h CONSOLE_FS_PUT_MAX
 ESPRESSIF_VID = 0x303A
 DEVICE_KEYS = {"gaze_every_n", "redetect_every_n", "overheat_c", "overheat_clear_c", "clips", "clip_pre_s",
                "clip_post_s", "clip_quality", "clip_fps", "log_features", "serial_frames", "buzzer_gpio", "buzzer_active_low", "buzzer_type",
-               "alert_sounds", "behavior", "behavior_margin_q", "ble", "ble_ack_ms"}
+               "alert_sounds", "behavior", "behavior_margin_q", "ble", "ble_ack_ms",
+               # the vision board's lens record (SET_LENS at every WE2 hello; lens_fx 0 = the WE2's default)
+               "lens_fx", "lens_fy", "lens_cx", "lens_cy", "lens_k1", "lens_k2"}
 ALIASES = {"driver_side": "vehicle.driver_side", "sensitivity": "vehicle.sensitivity", "tz_offset_min": "vehicle.tz_offset_min",
            "units": "vehicle.units", "camera_mirrored": "vehicle.camera_mirrored", "shadow_mode": "alerts.shadow_mode"}
 
@@ -248,7 +246,7 @@ def check_config(data: dict) -> list[str]:
             engine[ALIASES.get(k, k)] = v
     try:
         sys.path.insert(0, str(ROOT))
-        from dms.config import DmsConfig  # noqa: PLC0415
+        from dms.legacy.config import DmsConfig  # noqa: PLC0415
     except ImportError:
         return problems
     try:
@@ -261,242 +259,6 @@ def check_config(data: dict) -> list[str]:
 
 
 # ---------------------------------------------------------------------------------- commands
-# ---------------------------------------------------------------------------------- live viewer
-STREAM_KEEPALIVE_S = 3.0          # the board stops streaming 10 s after the last command
-LEFT_IRIS, RIGHT_IRIS = 468, 473  # MediaPipe 478: the two iris centres
-
-
-def decode_frame(line: str):
-    """One {"frame":...} line -> (BGR image, its "frame" header dict), or None if cut / corrupt."""
-    import cv2  # noqa: PLC0415
-    import numpy as np  # noqa: PLC0415
-    try:
-        msg = json.loads(line)
-        jpeg = base64.b64decode(msg["jpeg"])
-    except (ValueError, KeyError):
-        return None
-    img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
-    return (img, msg["frame"], jpeg) if img is not None else None
-
-
-def landmarks_norm(ov: dict):
-    """The frame's 478 landmarks as (478, 2) floats in 0..1 of the picture."""
-    import numpy as np  # noqa: PLC0415
-    raw = base64.b64decode(ov["lm"])
-    return np.frombuffer(raw, dtype="<u2").reshape(-1, 2).astype(np.float32) / 65535.0
-
-
-def landmarks_px(ov: dict, w: int, h: int):
-    import numpy as np  # noqa: PLC0415
-    return landmarks_norm(ov) * np.array([w, h], dtype=np.float32)
-
-
-def draw_overlay(img, head: dict, show_landmarks: bool, stream_fps: float) -> None:
-    import math  # noqa: PLC0415
-
-    import cv2  # noqa: PLC0415
-    import numpy as np  # noqa: PLC0415
-    h, w = img.shape[:2]
-    ov = head.get("ov")
-    lines = [f"{head.get('mode', '?')}  frame {head.get('seq')}  t {head.get('t', 0):.1f} s  "
-             f"{head.get('w')}x{head.get('h')}  {head.get('bytes', 0) / 1024:.0f} KB  view {stream_fps:.1f} fps"]
-    if ov:
-        g, hd = ov.get("gaze") or [None, None], ov.get("head") or [None, None, None]
-        fmt = lambda v: "-" if v is None else f"{v:+.1f}"  # noqa: E731
-        lines += [f"face {'yes' if ov.get('face') else 'no'} ({ov.get('presence', 0):.2f})  {ov.get('q', '')}  "
-                  f"pipeline {ov.get('fps') or 0:.2f} fps, {ov.get('frame_ms') or 0:.0f} ms/frame",
-                  f"gaze yaw {fmt(g[0])} pitch {fmt(g[1])}   head yaw {fmt(hd[0])} pitch {fmt(hd[1])} roll {fmt(hd[2])}",
-                  f"eyes {'CLOSED' if ov.get('closed') else 'open'} ({ov.get('open') if ov.get('open') is not None else '-'})"
-                  f"   zone {ov.get('zone') or '-'}   calibration {ov.get('cal', '')} {100 * (ov.get('cal_progress') or 0):.0f}%"
-                  f"   sound {ov.get('sound', '')}"]
-        if ov.get("lm"):
-            pts = landmarks_px(ov, w, h)
-            face = pts[:468]
-            (x0, y0), (x1, y1) = face.min(0), face.max(0)
-            cv2.rectangle(img, (int(x0), int(y0)), (int(x1), int(y1)), (255, 200, 0), 1)
-            if show_landmarks:
-                for x, y in face:
-                    cv2.circle(img, (int(x), int(y)), 1, (0, 220, 0), -1, cv2.LINE_AA)
-            eye_col = (0, 0, 255) if ov.get("closed") else (0, 255, 255)
-            for i in (LEFT_IRIS, RIGHT_IRIS):
-                cv2.circle(img, (int(pts[i][0]), int(pts[i][1])), 3, eye_col, -1, cv2.LINE_AA)
-            if g[0] is not None and g[1] is not None:
-                yaw, pitch = math.radians(g[0]), math.radians(g[1])
-                mid = (pts[LEFT_IRIS] + pts[RIGHT_IRIS]) / 2.0
-                length = 0.8 * (x1 - x0)          # camera frame: + yaw = image right, + pitch = up
-                tip = mid + length * np.array([math.cos(pitch) * math.sin(yaw), -math.sin(pitch)])
-                cv2.arrowedLine(img, (int(mid[0]), int(mid[1])), (int(tip[0]), int(tip[1])), (0, 0, 255), 2, cv2.LINE_AA, tipLength=0.15)
-                cv2.circle(img, (int(mid[0]), int(mid[1])), 3, (0, 0, 255), -1, cv2.LINE_AA)
-    elif head.get("mode") == "preview":
-        lines.append("PREVIEW: camera only - monitoring is paused while this window is open")
-    band = img[: 8 + 18 * len(lines)]
-    band[:] = (band * 0.45).astype(band.dtype)          # darken behind the text
-    y = 18
-    for text in lines:
-        cv2.putText(img, text, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
-        y += 18
-
-
-def engine_config(dev: Device):
-    """The board's engine settings (dms.config.DmsConfig with its config.json applied): the zone
-    table and install settings the driver screen draws with.  Defaults when they cannot be read."""
-    sys.path.insert(0, str(ROOT))
-    from dms.config import DmsConfig  # noqa: PLC0415
-    try:
-        stored = dev.request("config", "config", timeout=5.0)["config"]
-    except DeviceError as exc:
-        print(f"note: the board's settings could not be read ({exc}); the screen uses the defaults", flush=True)
-        return DmsConfig()
-    engine = {ALIASES.get(k, k): v for k, v in (stored or {}).items() if k != "device" and not k.startswith("device.")}
-    try:
-        return DmsConfig().update(engine)
-    except (KeyError, ValueError, TypeError) as exc:
-        print(f"note: the board's settings do not apply here ({exc}); the screen uses the defaults", flush=True)
-        return DmsConfig()
-
-
-FRAME_LINE_WAIT_S = 0.5           # a camera frame waits this long for the board's {"t"} line about the same frame
-PULSE_REDRAW_S = 0.05             # a critical alert pulses even while the pipeline is slow
-
-
-def cmd_view(dev: Device, preview: bool, full: bool, record: Path | None, engineering: bool, mirror: bool) -> int:
-    try:
-        import cv2  # noqa: PLC0415
-        import numpy as np  # noqa: PLC0415
-    except ImportError as exc:
-        raise SystemExit("the viewer needs OpenCV: pip install opencv-python numpy") from exc
-    import driver_screen as ds  # noqa: PLC0415
-    transport = dev.t
-    screen = ds.DriverScreen(engine_config(dev))
-    mode = "preview" if preview else "on"
-    size = "full" if full else "half"
-    window = "XIAO ESP32S3 driver monitor  (q quit, e engineering view, c recalibrate, f fullscreen, p preview, l landmarks, s snapshot)"
-    cv2.namedWindow(window, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(window, *ds.CANVAS)
-    display = np.zeros((ds.CANVAS[1], ds.CANVAS[0], 3), np.uint8)
-    ds.put_centered(display, "waiting for the board's first frame ...", ds.CANVAS[0] / 2, ds.CANVAS[1] / 2, 0.9, ds.GREY)
-    cv2.imshow(window, display)
-    out = record.open("ab") if record else None
-    last_cmd, last_draw, shown, show_lm, fullscreen = 0.0, 0.0, [], True, False
-    snap_n = 0
-    latest = None                 # (img, head) on screen
-    pending = None                # (img, head, received): a frame waiting for its {"t"} line
-    seen_t: deque = deque(maxlen=32)   # board times of the {"t"} lines already applied to the screen
-    last_tline = time.monotonic()  # when the last {"t"} line came (none for 5 s: the board's device.serial_frames is 0)
-
-    def frame_key(head: dict) -> float:
-        return round(float(head.get("t") or 0.0), 2)
-
-    def render(img, head) -> None:
-        nonlocal display, last_draw
-        ov = head.get("ov")
-        if engineering or not ov:
-            stream_fps = (len(shown) - 1) / (shown[-1] - shown[0]) if len(shown) > 1 else 0.0
-            display = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR) if img.shape[1] < 640 else img.copy()
-            draw_overlay(display, head, show_lm, stream_fps)
-        else:
-            lm = landmarks_norm(ov) if ov.get("face") and ov.get("lm") else None
-            display = ds.compose(img, screen, lm, mirror=mirror, t_wall=time.perf_counter())
-        cv2.imshow(window, display)
-        last_draw = time.monotonic()
-
-    def show_unpaired(img, head) -> None:
-        """A frame whose {"t"} line did not come: its own overlay advances the screen."""
-        if frame_key(head) not in seen_t:
-            screen.update(ds.from_overlay(float(head.get("t") or 0.0), head["ov"]))
-        show(img, head)
-
-    def show(img, head) -> None:
-        nonlocal latest, shown
-        now = time.monotonic()
-        shown = [t for t in shown if now - t < 5.0] + [now]
-        latest = (img, head)
-        render(img, head)
-
-    print(f"streaming ({mode}, {size}); close with q.  Board lines follow:", flush=True)
-    try:
-        while True:
-            now = time.monotonic()
-            if now - last_cmd >= STREAM_KEEPALIVE_S:
-                transport.write_line(f"stream {mode} {size}")
-                last_cmd = now
-            line = transport.read_line(0.05)
-            if line is not None:
-                if line.startswith('{"frame"'):
-                    got = decode_frame(line)
-                    if got:
-                        img, head, jpeg = got
-                        if out:
-                            out.write(jpeg)
-                        ov = head.get("ov")
-                        if not ov or frame_key(head) in seen_t:
-                            show(img, head)
-                        elif now - last_tline > 5.0:   # no per-frame lines (device.serial_frames 0)
-                            show_unpaired(img, head)
-                        else:
-                            if pending:
-                                show_unpaired(*pending[:2])
-                            pending = (img, head, now)
-                elif line.startswith('{"t"'):
-                    try:
-                        frame_line = json.loads(line)
-                    except json.JSONDecodeError:
-                        frame_line = None
-                    if isinstance(frame_line, dict):
-                        last_tline = now
-                        f = ds.from_frame_line(frame_line)
-                        screen.update(f)
-                        seen_t.append(round(f.t, 2))
-                        if pending and frame_key(pending[1]) in seen_t:
-                            show(*pending[:2])
-                            pending = None
-                elif line.startswith('{"event"'):
-                    try:
-                        screen.event(json.loads(line))
-                    except (json.JSONDecodeError, AttributeError):
-                        pass
-                    print(line, flush=True)
-                elif not line.startswith('{"ok":"stream"'):
-                    print(line, flush=True)   # logs, replies (the per-frame JSON is left out)
-            if pending and now - pending[2] > FRAME_LINE_WAIT_S:
-                show_unpaired(*pending[:2])
-                pending = None
-            elif (latest and not engineering and screen.alert and screen.alert.level == ds.CRITICAL
-                  and now - last_draw >= PULSE_REDRAW_S):
-                render(*latest)
-            key = cv2.waitKey(1) & 0xFF
-            if key in (ord("q"), 27) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
-                break
-            if key == ord("p"):
-                mode = "on" if mode == "preview" else "preview"
-                last_cmd = 0.0
-                print(f"-> {mode}", flush=True)
-            elif key == ord("e"):
-                engineering = not engineering
-                if latest:
-                    render(*latest)
-            elif key == ord("l"):
-                show_lm = not show_lm
-            elif key == ord("c"):
-                transport.write_line("calib")
-                print("-> recalibrating: look at the road ahead", flush=True)
-            elif key == ord("f"):
-                fullscreen = not fullscreen
-                cv2.setWindowProperty(window, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN if fullscreen else cv2.WINDOW_NORMAL)
-            elif key == ord("s") and latest:
-                snap_n += 1
-                name = f"dms_snapshot_{time.strftime('%Y%m%d_%H%M%S')}_{snap_n}.png"
-                cv2.imwrite(name, display)
-                print(f"saved {name}", flush=True)
-    finally:
-        transport.write_line("stream off")
-        cv2.destroyAllWindows()
-        if out:
-            out.close()
-    return 0
-
-
-
 def cmd_pull(dev: Device, paths: list[str], dest: Path) -> int:
     targets = []
     for p in paths or ["config.json", "dms"]:
@@ -568,15 +330,6 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stats", help="memory, storage, buzzer pin, mute state")
     sub.add_parser("summary", help="the current trip summary")
     sub.add_parser("log", help="replay the board's progress log since power-up (boot steps, errors, status lines)")
-    p = sub.add_parser("view", help="live camera window: the gaze demo's driver screen (needs opencv-python)")
-    p.add_argument("--preview", action="store_true",
-                   help="camera only, as fast as USB allows; monitoring pauses while the window is open (aiming the mount)")
-    p.add_argument("--half", dest="full", action="store_false",
-                   help="320x240 instead of 640x480 (the default: as fast on the board while it monitors, ~24 KB a frame)")
-    p.add_argument("--record", type=Path, help="also append every frame to this MJPEG file (ffplay -f mjpeg, VLC)")
-    p.add_argument("--engineering", action="store_true",
-                   help="start on the engineering view (landmarks, face box, status text) instead of the driver screen")
-    p.add_argument("--no-mirror", dest="mirror", action="store_false", help="un-mirrored driver screen (default: mirrored, like the demo)")
     p = sub.add_parser("monitor", help="replay the progress log since power-up, then print the board's output lines live")
     p.add_argument("--events", action="store_true", help="only event lines")
     sub.add_parser("ports", help="list serial ports")
@@ -673,8 +426,6 @@ def main(argv: list[str] | None = None) -> int:
                 elif started:
                     print(line, flush=True)
             raise DeviceError("no complete log reply (firmware older than 2.5?)")
-        elif args.cmd == "view":
-            return cmd_view(dev, args.preview, args.full, args.record, args.engineering, args.mirror)
         elif args.cmd == "monitor":
             if not args.events:
                 transport.write_line("log")   # first everything since power-up, then the live lines

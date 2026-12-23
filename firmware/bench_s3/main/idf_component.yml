@@ -1,5 +1,0 @@
-dependencies:
-  idf: ">=5.3"
-  # the application's TFLM / ESP-NN (../xiao_esp32s3_sense/main/idf_component.yml)
-  espressif/esp-tflite-micro: "~1.4.0"
-  espressif/esp-nn: ">=1.4.1"

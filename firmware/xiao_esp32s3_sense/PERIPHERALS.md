@@ -1,17 +1,12 @@
-# Hardware — XIAO ESP32S3 Sense + passive buzzer
+# Hardware — XIAO ESP32-S3 + passive buzzer (DashPal 4.0)
 
-The supported system is the XIAO ESP32S3 Sense with its supplied camera, one passive buzzer on
-header pin D0 (a piezo element, or a magnetic buzzer behind a transistor:
-[wiring](#passive-buzzer-wiring)), and USB power (a 12 V-to-USB-C adapter in the car). A KY-012
-active buzzer module works too ([below](#ky-012-active-buzzer)). Install the camera expansion board,
-leave the microSD slot empty, and connect a USB-C data cable for flashing.
-Follow [the installation guide](README.md#3-flash-the-firmware).
+In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models are on the Grove Vision AI V2, linked over UART1 (`docs/rewrite/ARCHITECTURE.md` sections 1, 6 and 10). The XIAO drives one passive buzzer on header pin D0 (a piezo element, or a magnetic buzzer behind a transistor: [wiring](#passive-buzzer-wiring)); a KY-012 active buzzer module works too ([below](#ky-012-active-buzzer)). Every tone in firmware 4.0 lies in 2.0-4.0 kHz (ARCHITECTURE section 9); where a figure below names another frequency it describes firmware 3.6. Build and flash: [README](README.md#build-release-and-flash).
 
 | Resource | Use |
 |---|---|
-| Camera | Face detection, 478 landmarks, gaze direction, head pose, eye/mouth features, image quality and event clips |
-| ESP32-S3 + 8 MB PSRAM | All inference and decision rules locally |
-| 8 MB flash | Firmware, models, settings, logs and clips; same partition layout |
+| UART1 (D6 / D7) and D3 | The link to the Grove Vision AI V2 (dp_link v1, 921600 baud) and its reset line |
+| ESP32-S3 + 8 MB PSRAM | The driver-monitoring engine (its state in PSRAM) and the Bluetooth link |
+| 8 MB flash | Firmware, settings and trip logs (no models partition in 4.0) |
 | **Passive buzzer, D0 / GPIO1** | Audible alerts: one sound per kind of alert (or per tier), each with its own rhythm, pitch and contour, plus boot / detection-ready / button / Bluetooth (identify, paired, camera view) sounds. A KY-012 active buzzer instead: `device.buzzer_type active`, the same rhythms at its one fixed tone |
 | GPIO21 user LED, active low | Status patterns; solid while an alert sounds |
 | GPIO0 BOOT button | Short press tags an alert; 5 presses within 3 s open the Bluetooth pairing window; 10 presses within 6 s forget every phone and open it; 3-s press recalibrates; wake after explicit sleep |
@@ -20,7 +15,7 @@ Follow [the installation guide](README.md#3-flash-the-firmware).
 
 ## Buzzer
 
-The firmware built from source (3.6, README section 11) is one firmware for both buzzer types. The
+The firmware built from source (README "Build, release and flash") is one firmware for both buzzer types. The
 setting `device.buzzer_type` (`passive` / `active`, or 1 / 0) says which buzzer is wired:
 
 * `passive` (the default): a passive buzzer has no oscillator of its own, so a steady level on its
@@ -48,13 +43,7 @@ Switch with `python tools/dms_device.py set device.buzzer_type active`, then `re
 buzzer pin) and `"buzzer_fw":"passive"`. Either way the pin runs at the ESP32-S3's strongest drive
 (~40 mA). Run `beep` after changing the buzzer or the setting: the reply names `buzzer_drive`.
 
-**The release images** (`firmware/release/`, `flash.sh` / `flash.bat` and the browser installer;
-README section 3) are firmware 3.3, which comes in two variants. Its default image is for a KY-012
-active buzzer and drives a passive one only with clicks (a quiet 50 Hz buzz with
-`device.buzzer_type passive`), so a passive buzzer on 3.3 needs the passive image
-(`dms_xiao_esp32s3_sense_passive.bin`: `flash.sh <port> passive`, `flash.bat COMx passive`, or the
-installer's second button). On 3.3, `stats` reports the image's variant as
-`"buzzer_fw":"active"|"passive"`, and `device.buzzer_type` defaults to that variant's type.
+**The release image** (`firmware/release/`, written by `tools/release_firmware.py`; `flash.sh` / `flash.bat` and the browser installer) is one image for both buzzer types; `device.buzzer_type` picks the type at run time.
 
 ### Passive buzzer wiring
 

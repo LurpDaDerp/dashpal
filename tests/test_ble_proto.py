@@ -169,8 +169,8 @@ class Vectors(unittest.TestCase):
         self.assertIn(("rx", "88"), {(v["dir"], v["hex"][:2]) for v in V3["invalid"]})
 
     def test_event_ids_match_the_engine(self):
-        """The doc's ev table is the engine's EventType order (dms/alerts.py), every id listed once."""
-        from dms.alerts import EventType
+        """The doc's ev table is the frozen event vocabulary's order (dms/events.py EVENT_NAMES), every id listed once."""
+        from dms.events import EVENT_NAMES
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()
         table = {}
         for line in doc.splitlines():
@@ -180,7 +180,7 @@ class Vectors(unittest.TestCase):
                     if cells[i]:
                         self.assertNotIn(int(cells[i]), table)
                         table[int(cells[i])] = cells[i + 1]
-        self.assertEqual(table, {i: e.name for i, e in enumerate(EventType)})
+        self.assertEqual(table, dict(enumerate(EVENT_NAMES)))
 
     def test_schema_matches_the_spec_doc(self):
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text()

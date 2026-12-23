@@ -1,7 +1,7 @@
 # DashPal BLE protocol v3
 
-The Bluetooth Low Energy link between the DashPal dashcam (this repository's firmware, XIAO ESP32S3
-Sense, NimBLE peripheral) and the RoadWise phone app (central). This file is the authoritative
+The Bluetooth Low Energy link between the DashPal dashcam (this repository's firmware: in DashPal 4.0
+the XIAO ESP32-S3 runs the link, NimBLE peripheral, and the Grove Vision AI V2 supplies the camera) and the RoadWise phone app (central). This file is the authoritative
 description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 
 - Golden vectors: `tests/ble_vectors.json`. A byte-identical copy lives in RoadWise at
@@ -63,7 +63,7 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 - **The camera picture leaves the dashcam in one case: the aiming picture.** To the phone holding
   the setup hold (a setup stream), or to a paired phone while no setup hold lasts (a re-aim stream:
   the driver aims the camera again from the app), and never while a connected phone reports the car
-  moving or a drive, the dashcam sends a small grey picture (160 x 120 JPEG, at most 4 a second)
+  moving or a drive, the dashcam sends a small grey picture (192 x 144 JPEG, at most 4 a second)
   sealed in a direction of its own, with an aim score, so the driver can aim it and see that it is
   theirs (section 3.5). It is never stored, a phone mid-setup in a window "Add another phone" opened
   never gets it, it is limited to 10 minutes per power-on, and the status LED blinks dash-dot while it
@@ -102,8 +102,8 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
 | 0 | `ver` | INFO layout version, `1` |
 | 1 | `proto_min` | lowest link version the firmware speaks (`3`) |
 | 2 | `proto_max` | highest link version the firmware speaks (`3`) |
-| 3 | `fw_major` | firmware version, major (`3` for dms-core 3.6) |
-| 4 | `fw_minor` | firmware version, minor (`6`) |
+| 3 | `fw_major` | firmware version, major (`4` for dms-core 4.0) |
+| 4 | `fw_minor` | firmware version, minor (`0`) |
 | 5-10 | `mac` | the Bluetooth identity address (public), most significant byte first |
 | 11 | `peer_bonded` | always `0` (there is no Bluetooth bonding) |
 | 12 | `bond_count` | phones paired and stored (0-4), plus 1 for the provisional phone while a setup hold lasts |
@@ -444,8 +444,9 @@ Type `0x09` is never used.
   `nod`. CRITICAL_STAND_DOWN: 5 `face_gone`. Any other engine detail text (or one of these texts on
   another event) is sent as 0.
 - EVENT `value_x10` = the engine event's `value` x 10, rounded, clamped to the i16 range (NaN = 0).
-- STATUS `state`: 0 booting, 1 no_face, 2 calibrating, 3 monitoring, 4 limited, 5 paused (overheat,
-  camera preview, bench, HIL replay, camcheck, replay frame), 6 camera_error (runtime camera failure).
+- STATUS `state`: 0 booting, 1 no_face, 2 calibrating, 3 monitoring, 4 limited, 5 paused (overheat of the
+  vision board, or an aiming stream on: in 4.0 monitoring pauses while the aiming picture is sent), 6
+  camera_error (the vision board silent for 1 s, reporting a camera error, or speaking another link version).
 - STATUS `flags`: bit 0 muted (mute command or shadow mode), bit 1 pairing window open, bit 2 time
   synced (a TIME_PING arrived this boot), bit 3 calibrated (detection ready), bit 4 primary (this
   link is the dashcam's primary link), bit 5 buzzer active (the buzzer is sounding an alert), bit 6
@@ -453,7 +454,8 @@ Type `0x09` is never used.
   engine's aim watch raised CAMERA_AIM; kept in NVS across power cycles until the watch finds the
   placement good again or an aiming stream that was on stops; sent on every STATUS, at boot and
   while monitoring is paused too; 0 on firmware before 3.6).
-- STATUS `fps_x10`: the frame rate x 10 (saturating at 255). `temp_c`: chip temperature, clamped.
+- STATUS `fps_x10`: the frame rate x 10 (saturating at 255; in 4.0 the vision board's processed frame rate from its
+  HEALTH, 0 once that is 3 s old). `temp_c`: chip temperature, clamped (in 4.0 the vision board's HX6538).
 - STATUS is sent after every HELLO, on any change of `state` or `flags` (per link: bit 4 differs
   between links), every 500 ms to a link any alert is routed to (a continuous alert or a one-shot
   waiting for its ALERT_ACK or confirmed; a confirmed one-shot for 3 s after its confirm), whatever
@@ -621,7 +623,7 @@ is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors
 ### 3.5 The aiming stream
 
 The aiming picture (`main/ble_view.c` through `ble_link.c`) is the one way the camera picture leaves the
-dashcam besides the USB viewer. COMMAND 10 `arg` 1 opens it, only while no connected phone reports the car
+dashcam (in 4.0 it comes from the vision board over the board link and the XIAO relays it). COMMAND 10 `arg` 1 opens it, only while no connected phone reports the car
 moving or a drive, as one of two kinds fixed at its start:
 
 - a **setup stream**, from the connection holding the setup hold;
@@ -646,8 +648,8 @@ a running stream, in this order:
 | 3 | drive | any authenticated connection's STATE younger than 3 s has `drive_active` |
 | 2 | moving | any such STATE has `speed_valid` with `speed_cms` 139 (5 km/h) or more |
 | 4 | budget | 10 minutes of aiming were used since boot, the last 5 or 10 presses of BOOT, or the last `ble pair` (a setup undone never gives time back) |
-| 5 | busy | another connection streams, or the USB viewer (`stream on` / `stream preview`) is on |
-| 6 | camera | the camera is not delivering frames to the engine (monitoring paused, HIL, bench, camcheck, `replay`, overheat, a camera error) |
+| 5 | busy | another connection streams (4.0 has no USB viewer) |
+| 6 | camera | the camera is not delivering frames (in 4.0: no HELLO from the vision board yet, a stall, a camera error, a link version mismatch, or an overheat pause) |
 | 7 | memory | the image buffer or the encoder could not be set up |
 | 0 | ok | on; or stopped by COMMAND 10 `arg` 0 |
 
@@ -657,8 +659,9 @@ a running stream, in this order:
   SETUP_RESULT) or runs out (before its SETUP_RESULT(9, R_EXPIRED)); the committed phone, now paired,
   may then start a re-aim stream. Any stream stops silently when its connection disconnects, loses its
   session, re-keys or is ended by the dashcam. Both kinds share the aiming budget.
-- Pictures: a 160 x 120 grey JPEG (a 4 x 4 box mean of the VGA frame), its quality adapted toward
-  3 KB, at most 6144 bytes. A new picture is taken only when fewer than 2 are unacknowledged (an image
+- Pictures: a 192 x 144 grey JPEG (144 x 192 when the camera is mounted a quarter-turn round), each pixel the
+  3 x 3 mean around its place in the VGA frame, encoded by the vision board's hardware JPEG encoder with its
+  finer table, the coarser one if the file is over 6144 bytes, and skipped if it is still over; at most 6144 bytes. A new picture is taken only when fewer than 2 are unacknowledged (an image
   takes its credit at its first record), none is waiting to be sent, and 250 ms have passed since the
   last one (at most 4 a second). An image counts as lost, and frees its credit, 1.5 s after its last
   record went out without COMMAND 11. COMMAND 11 for an image still being sent stops its remaining
@@ -677,10 +680,10 @@ a running stream, in this order:
   the face near the image's left / right / top / bottom edge (as the dashcam sends the image: the
   landmarks come from the very frame it sends, flipped by the sensor or not), 6 too close, 7 too far, 8 / 9 the camera too far
   to the driver's right / left, 10 the camera too high, 11 too low, 12 tilted, 13 too dark. The score
-  never feeds the engine, which keeps running while the stream is on; the engine's aim watch scores
+  never feeds the engine (in 4.0 the engine pauses while the stream is on, STATUS 5); the engine's aim watch scores
   every face frame's placement itself (the same ramps without the light, `docs/AIM_LIMITS.md`).
-- Nothing of the picture is stored: the image buffer is zeroed at every stop, and pictures and scores
-  never reach a log, the SD card or any other connection. The status LED shows the stream (section 8).
+- Nothing of the picture is stored: the image buffers (on both boards in 4.0) are zeroed at every stop, and pictures
+  and scores never reach a log, the flash or any other connection. The status LED shows the stream (section 8).
 
 ## 4. Connection sequence (phone)
 
@@ -798,8 +801,8 @@ requested. Inside it the alert may change sound, tier or level.
   deadline, the routing target changing or a disconnect before the confirm: the buzzer plays it at
   that moment and ALERT_FALLBACK is sent. After a confirm the dashcam still honours ALERT_ACK(0) for
   3 s (the phone could not finish it). Without a routing target, the buzzer plays it at once.
-- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, camera preview, bench, HIL replay),
-  deep sleep and the HIL engine reset all go through the same path and send ALERT_STOP(0).
+- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, the aiming stream in 4.0)
+  and deep sleep go through the same path and send ALERT_STOP(0).
 - Mute (the `mute` command or shadow mode): ALERT_STOP(2), and no ALERT while muted. Unmute while a
   sound is active starts a new alert (a new episode, normal routing).
 - On a (re)connect while an alert is active: after HELLO and STATUS the link gets ALERT `route = 0`

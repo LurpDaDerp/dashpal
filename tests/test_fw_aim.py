@@ -1,8 +1,9 @@
-"""The setup's aiming picture on the device (main/view_jpeg.c, main/ble_gatt.c, main/main.cpp, main/stream.c, main/alerts.c;
-docs/BLE_PROTOCOL.md section 3.5), pinned in the source: its buffers and the encoder's stack only in PSRAM, both wiped when
-the stream stops, no picture or face value in any log, its records only after every TX frame and only while NimBLE has
-buffers to spare, sealed in direction 3 on the VIEW characteristic, the LED's dash-dot checked before every other pattern,
-the score computed after the engine step from the frame's own result, and the USB viewer and the picture never at once."""
+"""The setup's aiming picture on the device (DashPal 4.0: the vision board's JPEG relayed by main/app_link.c, we2_link.c and
+view_relay.c into main/ble_gatt.c; docs/BLE_PROTOCOL.md section 3.5), pinned in the source: its buffers only in PSRAM, every
+buffer wiped when the stream stops (also after the VIEW_STOP's ACK) and chunks refused while no view is on, no picture or
+face value in any log, the AIM record from the FRAME of the very frame the picture shows, its records only after every TX
+frame and only while NimBLE has buffers to spare, sealed in direction 3 on the VIEW characteristic, and the LED's dash-dot
+checked before every other pattern. tests/test_xiao_link.py runs the relay on the host."""
 
 from __future__ import annotations
 
@@ -40,74 +41,61 @@ def read(name: str) -> str:
 
 class Memory(unittest.TestCase):
     def test_psram_only(self):
-        enc = read("view_jpeg.c")
-        allocs = re.findall(r"heap_caps_\w*alloc\w*\([^;]*\)", enc)
-        self.assertEqual(len(allocs), 2)
-        for a in allocs:
-            self.assertIn("MALLOC_CAP_SPIRAM", a)
-        self.assertNotRegex(enc, r"\b(malloc|calloc|realloc)\s*\(")
-        task = re.search(r"xTaskCreatePinnedToCoreWithCaps\(encoder_task,[^;]*\)", enc)
-        self.assertIsNotNone(task)
-        self.assertIn("APP_VIEW_TASK_PRIORITY", task.group(0))
-        self.assertIn("APP_VIEW_CORE", task.group(0))
-        self.assertIn("MALLOC_CAP_SPIRAM", task.group(0))
+        # the vision board makes the JPEG; on the XIAO the picture lives only in the link task's reassembler (inside the
+        # we2_link_t, allocated in PSRAM) and the view core's image buffer (PSRAM)
+        relay = read("view_relay.c")
+        self.assertNotRegex(relay, r"\b(malloc|calloc|realloc|heap_caps_\w*alloc\w*)\s*\(")
+        link = read("app_link.c")
+        allocs = re.findall(r"heap_caps_\w*alloc\w*\([^;]*\)", link)
+        self.assertEqual(allocs, ["heap_caps_calloc(1, sizeof *s_L, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)"])
+        self.assertNotRegex(link, r"\b(malloc|calloc|realloc)\s*\(")
         gatt = read("ble_gatt.c")
         self.assertRegex(gatt, r"s_view_img = \(uint8_t \*\)heap_caps_calloc\(1, BLE_VIEW_MAX_JPEG, MALLOC_CAP_SPIRAM \| MALLOC_CAP_8BIT\);")
-        cfg = (MAIN / "app_config.h").read_text(encoding="utf-8")
-        self.assertRegex(cfg, r"#define APP_VIEW_CORE 0\b")
-        self.assertRegex(cfg, r"#define APP_VIEW_TASK_PRIORITY 1\b")
+        self.assertFalse((MAIN / "view_jpeg.c").exists())   # the camera-frame encoder is gone: the vision board makes the JPEG
 
     def test_wiped_on_stop(self):
         gatt = read("ble_gatt.c")
         do = body(gatt, "static void on_do(")
         self.assertRegex(do, re.compile(r"case BLE_DO_VIEW:.*?post\(arg \? M_VIEW_ON : M_VIEW_OFF, conn, arg\);", re.S))
         handle = body(gatt, "static void handle(")
-        self.assertRegex(handle, r"case M_VIEW_OFF:\s*view_jpeg_wipe\(\);")
-        enc = read("view_jpeg.c")
-        wipe = body(enc, "static void wipe_now(")
-        self.assertIn("memset(s_gray, 0, GRAY_BYTES);", wipe)
-        self.assertIn("memset(s_sink, 0, SINK_BYTES);", wipe)
-        self.assertIn("if (busy) s_wipe_pending = true;", body(enc, "void view_jpeg_wipe("))   # busy encoder: it wipes when done
-        view_put = body(read("ble_gatt.c"), "int ble_gatt_view_put(")
+        self.assertRegex(handle, r"case M_VIEW_OFF:\s*view_relay_wipe\(\);")
+        relay = read("view_relay.c")
+        self.assertIn("__atomic_store_n(&s_wipe, 1, __ATOMIC_SEQ_CST);", body(relay, "void view_relay_wipe("))
+        task = body(read("app_link.c"), "static void link_task(")
+        self.assertIn("if (view_relay_take_wipe()) we2_link_view_wipe(s_L);", task)
+        we2 = read("we2_link.c")
+        wipe = body(we2, "static void view_wipe_now(")
+        for call in ("dp_view_rx_reset(&L->view);", "dp_rx_reset(&L->rx);", "dp_wipe(L->aim, sizeof L->aim);"):
+            self.assertIn(call, wipe)
+        stop = body(we2, "void we2_link_view(")
+        self.assertLess(stop.index("L->view_stopping = 1;"), stop.rindex("view_wipe_now(L);"))
+        self.assertIn("control_op(L, now_us, DP_OP_VIEW_STOP);", stop)
+        self.assertIn("if (done.c.op == DP_OP_VIEW_STOP) {", body(we2, "static void ctl_done("))   # again after its ACK
+        view_put = body(gatt, "int ble_gatt_view_put(")
         self.assertIn("const int frame = ble_view_put_image(", view_put)
         self.assertIn("return frame;", view_put)
         view = read("ble_view.c")
         self.assertIn("if (V->img) memset(V->img, 0, V->img_cap);", body(view, "int ble_view_stop("))
         self.assertIn("bc_wipe(rec, sizeof rec);", body(gatt, "static void drain_view("))
 
-    def test_a_stop_in_any_gap_still_wipes(self):
-        # an image the link did not take (its stream stopped after the token, even before the downscale) is zeroed
-        enc = read("view_jpeg.c")
-        task = body(enc, "static void encoder_task(")
-        self.assertIn("const int frame = ble_gatt_view_put(token,", task)
-        self.assertIn("encoder_release(frame == 0, frame == 0 && !ble_gatt_view_on());", task)
-        self.assertNotIn("s_busy", task)
-        # the buffers' owner flag and the pending stop change together under one lock: none is missed at the release
-        crit = r"taskENTER_CRITICAL\(&s_mux\);(.*?)taskEXIT_CRITICAL\(&s_mux\);"
-        rel = body(enc, "static void encoder_release(")
-        self.assertIn("if (zero) wipe_now();", rel)
-        self.assertRegex(rel, re.compile(crit, re.S))
-        self.assertIn("if (!pending) s_busy = false;", re.search(crit, rel, re.S).group(1))
-        offer = body(enc, "bool view_jpeg_offer(")
-        claim = re.search(crit, offer, re.S)
-        self.assertIn("s_busy = true;", claim.group(1))
-        self.assertLess(claim.end(), offer.index("ble_view_downscale("))       # claimed before the frame is touched
-        wipe = body(enc, "void view_jpeg_wipe(")
-        self.assertIn("else s_busy = true;", re.search(crit, wipe, re.S).group(1))
-        self.assertLess(re.search(crit, wipe, re.S).end(), wipe.index("wipe_now();"))
-        outside = re.sub(crit, " ", enc, flags=re.S)
-        self.assertEqual(re.findall(r"s_wipe_pending = \w+;", outside), [])
-        self.assertEqual(re.findall(r"s_busy = true;", outside), [])
+    def test_chunks_are_refused_without_a_view(self):
+        we2 = read("we2_link.c")
+        hv = body(we2, "static void handle_view(")
+        refused = hv[hv.index("if (!L->view_on || L->view_stopping) {"):hv.index("const int rc = dp_view_rx_push(&L->view, v);")]
+        self.assertLess(refused.index("dp_view_rx_reset(&L->view);"), refused.rindex("return;"))
+        self.assertNotIn("dp_view_rx_push", refused)
+        # a WE2 that still streams with no view on is told to stop again (rate-limited)
+        self.assertIn("control_op(L, now_us, DP_OP_VIEW_STOP);", refused)
+        self.assertIn("fix_due(L->view_fix_us, now_us)", refused)
+        self.assertIn("dp_view_rx_release(&L->view);", hv)   # the reassembler wipes a picture once handed on
 
     def test_nothing_of_the_picture_is_logged_or_stored(self):
         view = read("ble_view.c")
         self.assertNotRegex(view, r"\b(printf|ESP_LOG\w*|puts|fwrite)\b")
-        enc = read("view_jpeg.c")
-        for m in re.finditer(r"ESP_LOG\w*\(([^;]*)\);", enc):
-            self.assertNotRegex(m.group(1), r"s_gray|s_sink|data|token")
-        main = read("main.cpp")
-        aim = body(main, "static void aim_frame(")
-        self.assertNotRegex(aim, r"\b(printf|ESP_LOG\w*|serial_io_\w+|trip_log_\w+|clips_\w+|storage_\w+|stream_offer|hil_\w+)\s*\(")
+        for name in ("view_relay.c", "we2_link.c", "link_clock.c"):
+            self.assertNotRegex(read(name), r"\b(printf|ESP_LOG\w*|puts|fwrite|trip_log_\w+|storage_\w+)\b", name)
+        pic = body(read("app_link.c"), "static void cb_picture(")
+        self.assertNotRegex(pic, r"\b(printf|ESP_LOG\w*|serial_io_\w+|trip_log_\w+|storage_\w+)\s*\(")
         drain = body(read("ble_gatt.c"), "static void drain_view(")
         self.assertNotRegex(drain, r"ESP_LOG\w*\(")
 
@@ -152,40 +140,43 @@ class Link(unittest.TestCase):
 
 
 class Frame(unittest.TestCase):
-    def test_score_after_the_engine_and_only_from_monitored_frames(self):
-        main = read("main.cpp")
-        fin = body(main, "static void finish_frame(")
-        self.assertLess(fin.index("dms_core_step(s_core, &in, &out);"), fin.index("aim_frame(f, &in, cfg);"))
-        self.assertIn("if (monitoring && ble_gatt_view_on()) aim_frame(f, &in, cfg);", fin)
-        self.assertIn("ble_gatt_view_device(monitoring ? 1 : 0, stream_mode() != STREAM_OFF);", fin)
-        aim = body(main, "static void aim_frame(")
-        for call in ("dms_aim_box(", "dms_aim_score(", "ble_gatt_aim_put(&a);", "ble_gatt_view_offer((const uint8_t *)f->fb->buf"):
+    def test_the_aim_comes_from_the_same_frame_as_the_picture(self):
+        link = read("app_link.c")
+        f = body(link, "static void cb_frame(")
+        self.assertIn("view_relay_aim(f, &s_settings->engine, &a);", f)
+        self.assertIn("we2_link_note_aim(s_L, f->frame_id, &a);", f)
+        self.assertIn("if (ble_gatt_view_on()) ble_gatt_aim_put(&a);", f)
+        we2 = read("we2_link.c")
+        hv = body(we2, "static void handle_view(")
+        self.assertIn("const ble_view_aim_t *aim = jpeg ? find_aim(L, frame_id) : NULL;", hv)
+        self.assertRegex(hv, r"if \(jpeg && aim\) \{[^}]*on_picture\(L->ops\.user, jpeg, len, frame_id, aim\);")
+        relay = read("view_relay.c")
+        aim = body(relay, "void view_relay_aim(")
+        for call in ("dms_aim_score(&ai, cfg, &res);", "a->seq = (uint8_t)(f->frame_id & 0xffu);"):
             self.assertIn(call, aim)
-        self.assertIn("ai.face = r->face && !r->kept_other;", aim)
-        self.assertIn("ai.mirrored = cfg->vehicle.camera_mirrored != 0.0;", aim)
-        self.assertNotRegex(aim, r"dms_core_\w+\(|s_core|dms_frontend_\w+\(")   # reads the result, never feeds the engine
-        # every path where frames stop reaching the engine closes the camera gate
-        pipe = body(main, "static void pipeline_task(")
-        self.assertEqual(pipe.count("ble_gatt_view_device("), 4)
+        self.assertIn("ai.mirrored = cfg->vehicle.camera_mirrored != 0.0 || (f->flags & DP_FF_MIRRORED) != 0;", aim)
+        self.assertNotRegex(aim, r"dms_core_\w+\(|app_engine_\w+\(")   # reads the FRAME, never feeds the engine
+        # the camera gate follows the vision board's frames
+        fin = body(read("main.cpp"), "static void finish_output(")
+        self.assertIn("ble_gatt_view_device(st.hello_seen && !st.stall && !st.camera_err && !st.mismatch && !st.overheated ? 1 : 0, 0);", fin)
 
     def test_edge_hints_name_the_sent_picture(self):
-        # the sensor flips the frame (APP_CAM_VFLIP) before the pipeline takes its landmarks, and that same buffer is the
-        # picture sent: the score's edges are already the picture's, so no build swaps top and bottom
-        self.assertIn("s->set_vflip(s, APP_CAM_VFLIP);", read("camera_xiao.c"))
-        aim = body(read("main.cpp"), "static void aim_frame(")
-        self.assertIn("a.hint = (uint8_t)res.hint;", aim)
-        self.assertIn("a.score = ble_view_score_byte(res.score, cfg->aim.good_score);", aim)   # the byte agrees with the flag
-        self.assertNotIn("APP_CAM_VFLIP", read("main.cpp"))
+        # the WE2 measures the AIM inputs in its virtual upright image and encodes the picture from that same image
+        # (docs/LINK_PROTOCOL.md "FRAME conventions"): the score's edges are already the picture's, so nothing swaps them here
+        aim = body(read("view_relay.c"), "void view_relay_aim(")
+        self.assertIn("a->hint = (uint8_t)res.hint;", aim)
+        self.assertIn("a->score = ble_view_score_byte(res.score, cfg->aim.good_score);", aim)   # the byte agrees with the flag
         self.assertNotRegex(aim, r"DMS_AIM_EDGE_(TOP|BOTTOM)")
+        self.assertNotIn("VFLIP", read("main.cpp") + read("app_link.c") + aim)
         doc = (ROOT / "docs/BLE_PROTOCOL.md").read_text(encoding="utf-8")
         sec = doc[doc.index("### 3.5 The aiming stream"):doc.index("## 4. Connection sequence")]
         self.assertNotIn("swapped", sec)
 
-    def test_the_usb_viewer_and_the_picture_never_at_once(self):
-        stream = read("stream.c")
-        cmd = body(stream, "void stream_command(")
-        self.assertIn("want != STREAM_OFF && ble_gatt_view_on() ? \"the phone's aiming picture is on (setup)\"", cmd)
-        self.assertIn("ble_gatt_view_device(0, 1);", read("main.cpp"))                 # the preview has the camera
+    def test_no_usb_viewer_any_more(self):
+        # the XIAO has no camera frames: the USB viewer is gone, so the view's usb_busy gate is always 0
+        self.assertNotIn('"stream.c"', (MAIN / "CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertEqual(re.findall(r"ble_gatt_view_device\(([^;]*)\);", read("main.cpp")),
+                         ["st.hello_seen && !st.stall && !st.camera_err && !st.mismatch && !st.overheated ? 1 : 0, 0"])
 
 
 if __name__ == "__main__":

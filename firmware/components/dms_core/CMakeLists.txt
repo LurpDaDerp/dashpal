@@ -1,4 +1,4 @@
-# dms_core: the portable driver-monitoring core (C99, no platform headers).
+# dms_core: what firmware 4.0 keeps of the 3.x core (README.md): the frozen aim score and the 3.x settings struct.
 # Builds as an ESP-IDF component inside the firmware and as a plain static library on the host.
 if(ESP_PLATFORM)
     idf_component_register(SRC_DIRS "src" INCLUDE_DIRS "include")

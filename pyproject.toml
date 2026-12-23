@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dms"
 version = "0.1.0"
-description = "Driver monitoring stack: single-pass MediaPipe landmarks -> gaze-direct network -> forward-gaze calibration -> distraction and drowsiness rules"
+description = "DashPal 4.0 driver-monitoring engine (Python reference of the XIAO C engine) and the WE2-XIAO link codec"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "onnxruntime>=1.17"]
 

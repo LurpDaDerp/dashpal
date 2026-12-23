@@ -1,5 +1,5 @@
-/* Power and thermal management: reset / wake reasons (brownouts from engine cranking), the chip's
- * internal temperature with an overheat hysteresis, and explicit deep sleep with wake on the built-in BOOT button (ext0). */
+/* Power: reset / wake reasons (brownouts from engine cranking), the chip's internal temperature (reported in "stats" only:
+ * only the vision board's HX6538 temperature pauses monitoring, through its HEALTH), and explicit deep sleep with wake on the built-in BOOT button (ext0). */
 #ifndef POWER_H
 #define POWER_H
 #include <stdbool.h>
@@ -17,8 +17,6 @@ bool power_woke_from_sleep(void);
 /* Chip temperature in deg C (NaN when the sensor is unavailable).  Rate-limited: at most one
  * reading per second, the cached value otherwise. */
 float power_temperature_c(void);
-/* Overheat state with hysteresis: becomes true at >= trip_c (80), false again below clear_c (70). */
-bool power_overheated(float trip_c, float clear_c);
 /* Flush storage, turn the on-board LED off, and sleep until BOOT (active low).
  * Does not return. USB disconnects while asleep. */
 void power_deep_sleep(int wake_button_gpio);

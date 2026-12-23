@@ -16,9 +16,11 @@ extern "C" {
 #endif
 
 typedef struct {
-    int gaze_every_n;          /* run the gaze network every Nth mesh frame (1 = every frame) */
-    int redetect_every_n;      /* face detector cadence (1 = every frame, MediaPipe IMAGE mode) */
-    double overheat_c;         /* pause inference at this chip temperature ... */
+    /* gaze_every_n, redetect_every_n, clips, clip_*, serial_frames, behavior*: kept so an old config.json still loads;
+     * firmware 4.0 does not use them (the vision board runs the models, and the XIAO has no camera frames) */
+    int gaze_every_n;
+    int redetect_every_n;
+    double overheat_c;         /* pause the vision board at this HX6538 temperature (its HEALTH) ... */
     double overheat_clear_c;   /* ... until it is below this */
     int clips;                 /* event clips on the flash file system */
     double clip_pre_s, clip_post_s;
@@ -34,12 +36,16 @@ typedef struct {
     int behavior_margin_q;     /* its hit margin in int8 logit steps: 32 strict (default), 12 balanced (esp-behavior REPORT.md) */
     int ble;                   /* 1: the Bluetooth link to the RoadWise phone app (docs/BLE_PROTOCOL.md); 0: off (buzzer only) */
     int ble_ack_ms;            /* a phone must acknowledge a routed alert within this (300-1500 ms), or the buzzer plays it */
+    /* the vision board's lens record (SET_LENS at every WE2 hello, docs/LINK_PROTOCOL.md): pinhole fx, fy, cx, cy in pixels of
+     * the 640 x 480 frame plus radial k1, k2. lens_fx 0 (the default) = not set: the WE2 keeps its own default lens. */
+    double lens_fx, lens_fy, lens_cx, lens_cy, lens_k1, lens_k2;
 } app_device_t;
 
 typedef struct {
     dms_config_t engine;
     app_device_t device;
     int keys_applied;          /* config.json leaves accepted */
+    int keys_ignored;          /* of those, the ones with no effect in firmware 4.0 (old engine keys, 3.x camera keys) */
     int keys_rejected;         /* unknown keys / bad values (listed on the console) */
     const char *invalid;       /* dms_config_validate message after loading (NULL = valid) */
 } app_settings_t;

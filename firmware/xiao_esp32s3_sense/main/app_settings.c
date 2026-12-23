@@ -22,8 +22,8 @@ void app_settings_defaults(app_settings_t *s)
     app_device_t *d = &s->device;
     d->gaze_every_n = APP_GAZE_EVERY_N_FRAMES;
     d->redetect_every_n = APP_REDETECT_EVERY_N_FRAMES;
-    d->overheat_c = 80.0;
-    d->overheat_clear_c = 70.0;
+    d->overheat_c = APP_OVERHEAT_C;
+    d->overheat_clear_c = APP_OVERHEAT_CLEAR_C;
     d->clips = 1;
     d->clip_pre_s = 10.0;           /* spec "Dashcam recording": 10 s before, 5 s after */
     d->clip_post_s = 5.0;
@@ -60,8 +60,13 @@ static int device_num(app_device_t *d, const char *key, double v)
     key += 7;
     if (!strcmp(key, "gaze_every_n")) d->gaze_every_n = v < 1 ? 1 : (int)v;
     else if (!strcmp(key, "redetect_every_n")) d->redetect_every_n = v < 0 ? 0 : (int)v;
-    else if (!strcmp(key, "overheat_c")) d->overheat_c = v;
-    else if (!strcmp(key, "overheat_clear_c")) d->overheat_clear_c = v;
+    else if (!strcmp(key, "overheat_c")) {   /* a non-finite or absurd value would switch the protection off */
+        if (!(v >= APP_OVERHEAT_MIN_C && v <= APP_OVERHEAT_MAX_C)) return -1;
+        d->overheat_c = v;
+    } else if (!strcmp(key, "overheat_clear_c")) {
+        if (!(v >= APP_OVERHEAT_MIN_C - APP_OVERHEAT_GAP_C && v <= APP_OVERHEAT_MAX_C - APP_OVERHEAT_GAP_C)) return -1;
+        d->overheat_clear_c = v;
+    }
     else if (!strcmp(key, "clips")) d->clips = v != 0.0;
     else if (!strcmp(key, "clip_pre_s")) d->clip_pre_s = v;
     else if (!strcmp(key, "clip_post_s")) d->clip_post_s = v;
@@ -70,7 +75,7 @@ static int device_num(app_device_t *d, const char *key, double v)
     else if (!strcmp(key, "log_features")) d->log_features = v != 0.0;
     else if (!strcmp(key, "serial_frames")) d->serial_frames = v >= 2.0 ? 2 : v != 0.0;   /* 0 off, 1 (true) while a USB host is attached, 2 always */
     else if (!strcmp(key, "buzzer_gpio")) {
-        if (!(v >= -1.0 && v <= 48.0) || v != floor(v) || (v != -1.0 && !buzzer_gpio_ok((int)v))) return -1;   /* camera / mic / USB / LED / BOOT pins */
+        if (!(v >= -1.0 && v <= 48.0) || v != floor(v) || (v != -1.0 && !buzzer_gpio_ok((int)v))) return -1;   /* only D0-D2: the others carry the WE2 link, its reset, I2C or SPI */
         d->buzzer_gpio = (int)v;
     }
     else if (!strcmp(key, "buzzer_active_low")) d->buzzer_active_low = v != 0.0;
@@ -91,6 +96,16 @@ static int device_num(app_device_t *d, const char *key, double v)
         if (v != 0.0 && v != 1.0) return -1;
         d->ble = (int)v;
     }
+    else if (!strncmp(key, "lens_", 5)) {
+        if (!isfinite(v)) return -1;
+        if (!strcmp(key, "lens_fx")) { if (v < 0.0) return -1; d->lens_fx = v; }
+        else if (!strcmp(key, "lens_fy")) { if (v < 0.0) return -1; d->lens_fy = v; }
+        else if (!strcmp(key, "lens_cx")) d->lens_cx = v;
+        else if (!strcmp(key, "lens_cy")) d->lens_cy = v;
+        else if (!strcmp(key, "lens_k1")) d->lens_k1 = v;
+        else if (!strcmp(key, "lens_k2")) d->lens_k2 = v;
+        else return -1;
+    }
     else if (!strcmp(key, "ble_ack_ms")) {
         if (!(v >= APP_BLE_ACK_MS_MIN && v <= APP_BLE_ACK_MS_MAX) || v != floor(v)) return -1;
         d->ble_ack_ms = (int)v;
@@ -99,12 +114,44 @@ static int device_num(app_device_t *d, const char *key, double v)
     return 0;
 }
 
+/* Does an accepted key change anything in firmware 4.0? The engine (firmware/components/dms_engine) always runs its
+ * built-in defaults (dms/config_default.json) until it has a settings loader (T8b open issue 3), so of the old engine
+ * keys only those the platform itself reads still act: shadow mode, the warning beeps and the calibration beep (main.cpp,
+ * alert_sounds.c), and the aiming score (aim.*, vehicle.camera_mirrored: view_relay.c). Of the device keys, those of the
+ * 3.x camera pipeline (app_device_t: kept so an old config.json still loads) and log_features (no features.csv in 4.0)
+ * do nothing. Such keys are still accepted (an old config.json loads, the console can set them) but counted apart. */
+static int key_has_effect(const char *k)
+{
+    static const char *const used_engine[] = {"alerts.shadow_mode", "alerts.warning_beeps_s", "alerts.calib_done_beep", "vehicle.camera_mirrored"};
+    static const char *const unused_device[] = {"device.gaze_every_n", "device.redetect_every_n", "device.clips", "device.clip_pre_s",
+                                                "device.clip_post_s", "device.clip_quality", "device.clip_fps", "device.log_features",
+                                                "device.serial_frames", "device.behavior", "device.behavior_margin_q"};
+    if (strncmp(k, "device.", 7) == 0) {
+        for (size_t i = 0; i < sizeof unused_device / sizeof unused_device[0]; ++i)
+            if (strcmp(k, unused_device[i]) == 0) return 0;
+        return 1;
+    }
+    if (strncmp(k, "aim.", 4) == 0) return 1;
+    for (size_t i = 0; i < sizeof used_engine / sizeof used_engine[0]; ++i)
+        if (strcmp(k, used_engine[i]) == 0) return 1;
+    return 0;
+}
+
+static void note_applied(app_settings_t *s, const char *key, const char *k)
+{
+    s->keys_applied++;
+    if (!key_has_effect(k)) {
+        s->keys_ignored++;
+        ESP_LOGW(TAG, "config.json: %s is accepted but has no effect in firmware 4.0 (the engine runs its built-in defaults)", key);
+    }
+}
+
 static void on_num(void *user, const char *key, double value)
 {
     app_settings_t *s = (app_settings_t *)user;
     const char *k = app_settings_canonical(key);
     if (device_num(&s->device, k, value) == 0 || dms_config_set(&s->engine, k, value) == 0) {
-        s->keys_applied++;
+        note_applied(s, key, k);
     } else {
         s->keys_rejected++;
         ESP_LOGW(TAG, "config.json: unknown key %s", key);
@@ -126,7 +173,7 @@ static void on_str(void *user, const char *key, const char *value)
     app_settings_t *s = (app_settings_t *)user;
     const char *k = app_settings_canonical(key);
     if (device_str(&s->device, k, value) == 0 || dms_config_set_str(&s->engine, k, value) == 0) {
-        s->keys_applied++;
+        note_applied(s, key, k);
     } else {
         s->keys_rejected++;
         ESP_LOGW(TAG, "config.json: bad key or value %s = \"%s\"", key, value);
@@ -140,6 +187,14 @@ int app_settings_load(app_settings_t *s)
         ESP_LOGI(TAG, "no config.json: defaults");
         return -1;
     }
+    if (!(s->device.overheat_clear_c <= s->device.overheat_c - APP_OVERHEAT_GAP_C)) {
+        /* a resume level at or above the pause level would pause and resume the vision board on alternate HEALTHs */
+        ESP_LOGW(TAG, "config.json: device.overheat_clear_c %.1f must be at least %.0f C below device.overheat_c %.1f: using %.0f / %.0f C",
+                 s->device.overheat_clear_c, APP_OVERHEAT_GAP_C, s->device.overheat_c, APP_OVERHEAT_C, APP_OVERHEAT_CLEAR_C);
+        s->device.overheat_c = APP_OVERHEAT_C;
+        s->device.overheat_clear_c = APP_OVERHEAT_CLEAR_C;
+        s->keys_rejected++;
+    }
     s->invalid = dms_config_validate(&s->engine);
     if (s->invalid) {
         ESP_LOGE(TAG, "config.json gives an invalid engine config (%s): using the defaults", s->invalid);
@@ -148,7 +203,8 @@ int app_settings_load(app_settings_t *s)
         s->device = keep;
         s->invalid = "config.json rejected";
     }
-    ESP_LOGI(TAG, "config.json: %d keys applied, %d rejected", s->keys_applied, s->keys_rejected);
+    ESP_LOGI(TAG, "config.json: %d keys applied (%d of them have no effect in firmware 4.0), %d rejected", s->keys_applied,
+             s->keys_ignored, s->keys_rejected);
     return s->keys_applied;
 }
 

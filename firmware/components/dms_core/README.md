@@ -1,26 +1,11 @@
-# dms_core — the portable C99 core
+# dms_core: what firmware 4.0 keeps of the 3.x core
 
-The deployed firmware and live Python camera frontend supply only gaze and landmark-derived
-features (including image quality). Legacy speed/yaw-rate/local-time fields remain in the
-portable ABI for replay, but are NaN on the device. Default unknown-context handling selects the
-existing 3-s budget, enables calibration/alerts and omits turn/night adjustments. The sound
-severities drive the board's buzzer (one rhythm per tier), mirrored on the built-in
-LED and USB/log events. See the [hardware/flash guide](../../xiao_esp32s3_sense/README.md).
+The DashPal 4.0 engine is `firmware/components/dms_engine/` (the C twin of the Python package `dms/`). This component keeps only the parts of the 3.x core that the 4.0 XIAO firmware still links:
 
-Built as an ESP-IDF component (the dashcam) and as a host shared library (`firmware/host`, for
-the parity tests).  No platform headers, no dynamic allocation: every state lives in caller-owned
-structs.
-
-| header | what | Python twin |
+| file | what | why it stays |
 |---|---|---|
-| `dms_core.h` | dms-core: one `dms_input_t` (features + vehicle context) in, one `dms_output_t` (state, events, sounds) out; one calibration per drive (nothing persists), trip summary | `dms/engine.py` and its modules |
-| `dms_config_gen.h` | GENERATED: `dms_config_t`, defaults, the dotted-key table (`dms_config_set` / `dms_config_set_str`), the event vocabulary, the face-geometry constants, ring capacities | `dms/config.py`, `dms/alerts.py`, `dms/face_geometry.py` |
-| `dms_frontend.h` | 478 landmarks → `dms_input_t` (the gaze network call, the subject statistic, head pose, eyes, mouth, signature) | `dms/features.py`, `dms/monitor.py` |
-| `dms_geometry.h` | head pose (Horn + Jacobi), signature, angle helpers | `dms/face_geometry.py`, `dms/util.py` |
-| `gazenet.h` | the gaze network forward pass (float16 weights, bf16 keys / values, bit-exact optimisations) | `models/gaze_direct.onnx` |
-| `gaze_inputs.h`, `mp_topology.h`, `dms_math.h` | weak3d cloud, camera context, validity, eye statistics; landmark indices; numeric helpers | `dms/gaze_inputs.py` |
+| `src/dms_aim.c`, `include/dms_aim.h` | the setup's aim score (docs/AIM_LIMITS.md) | frozen, byte-identical with firmware 3.6 (ARCHITECTURE section 8, `tests/test_fw_frozen.py`); `main/view_relay.c` scores the vision board's AIM inputs with it for the RoadWise app |
+| `src/dms_config_gen.c`, `include/dms_config_gen.h` | the 3.x settings struct `dms_config_t`, its defaults and the dotted-key setter | `main/app_settings.c` still reads config.json into it (its `aim.*` keys and a few `alerts.*` keys act in 4.0; `docs/rewrite/tracks/T8b.md` open issue 3); `dms_aim.c` takes it |
+| `include/dms_core.h` | the 3.x output record `dms_output_t`, events and trip summary types | the frozen paths (`alert_sounds.c`, `ble_link_make_event`) and the trip log read it; `main/app_engine_dms.c` fills it from the 4.0 engine |
 
-Regenerate the generated files after any change to `dms/config.py`, `dms/alerts.py` or
-`dms/face_geometry.py`: `python tools/gen_config_header.py` (`--check` fails when they are stale).
-Parity: `tests/test_c_core_parity.py` (engine), `tests/test_c_frontend_parity.py` (front end),
-`tests/test_c_parity.py` (gaze network vs ONNX).
+The generated files are no longer regenerated: their generator and the 3.x Python engine went with the old pipeline. Their Python twins for the tests are `dms/legacy/config.py` and `dms/legacy/aim.py` (`tests/test_aim.py`). The ESP-IDF build compiles both sources; the host build (`firmware/host`, target `dms_core`) adds `firmware/host/dms_core_sizes.c` for the tests.

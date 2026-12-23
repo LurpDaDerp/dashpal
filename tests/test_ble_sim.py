@@ -199,7 +199,7 @@ class Boot(Base):
         s.send("C 1")
         i = s.info(1)
         self.assertEqual((i["proto_min"], i["proto_max"], i["fw"], i["mac"], i["peer_bonded"], i["bond_count"], i["flags"]),
-                         (3, 3, (3, 6), MAC, 0, 1, 0x00))
+                         (3, 3, (4, 0), MAC, 0, 1, 0x00))            # firmware 4.0 (the app's re-aim needs >= 3.6)
         self.assertEqual(self.sim().info(1)["flags"], 0x01)            # no phone: the window open
 
 

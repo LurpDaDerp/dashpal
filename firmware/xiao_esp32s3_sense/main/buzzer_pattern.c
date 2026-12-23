@@ -149,5 +149,6 @@ bool alerts_sound_is_critical(sound_t s) { return s == SOUND_CRITICAL || s == SO
 
 int buzzer_gpio_ok(int gpio)
 {
-    return (gpio >= 1 && gpio <= 9) || gpio == 44;
+    /* D0-D2 only: GPIO43 / 44 are the WE2 link (UART), 5 / 6 I2C, 4 the WE2 reset, 7 / 8 / 9 SPI */
+    return gpio >= 1 && gpio <= 3;
 }

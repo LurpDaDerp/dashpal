@@ -26,8 +26,9 @@
 extern "C" {
 #endif
 
-#define BLE_FW_MAJOR 3          /* INFO fw_major / fw_minor and the DIS firmware revision: dms-core 3.6 */
-#define BLE_FW_MINOR 6
+#define BLE_FW_MAJOR 4          /* INFO fw_major / fw_minor and the DIS firmware revision: dms-core 4.0.0 (the app's re-aim needs >= 3.6) */
+#define BLE_FW_MINOR 0
+#define BLE_FW_PATCH 0          /* the DIS string only (INFO carries major and minor) */
 
 typedef struct {
     uint32_t boot_id;           /* random, non-zero, drawn this boot */
@@ -74,10 +75,11 @@ int ble_gatt_take_view_ended(void);
 void ble_gatt_view_device(int camera_ok, int usb_busy);
 /* This frame's aim result (sent at most every 200 ms, at once when the face comes or goes) */
 void ble_gatt_aim_put(const ble_view_aim_t *a);
-/* This frame (big-endian RGB565, w x h), when the stream wants a picture: downscaled for the encoder (non-blocking) */
-void ble_gatt_view_offer(const uint8_t *rgb565_be, int w, int h);
-/* The encoder's JPEG for token (NULL / 0: dropped): its frame number once the link took it, 0 when it did not (dropped, or
- * the stream that asked for it has stopped: the encoder then zeroes its buffers) */
+/* An aiming picture from the vision board (a grey 4:3 JPEG of at most BLE_VIEW_MAX_JPEG bytes; view_relay.h), when the
+ * stream wants one: copied into the view core's buffer (non-blocking); dropped otherwise */
+void ble_gatt_view_offer(const uint8_t *jpeg, size_t len);
+/* The JPEG for token (NULL / 0: dropped): its frame number once the link took it, 0 when it did not (dropped, or the
+ * stream that asked for it has stopped) */
 int ble_gatt_view_put(uint32_t token, const uint8_t *jpeg, size_t len);
 
 /* --- controls (post to the ble_link task; safe from the alerts task and the console) --- */
