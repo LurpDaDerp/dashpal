@@ -5,8 +5,6 @@ DashPal is a driver-facing dashcam. It warns when the driver looks away from the
 - **Vision board** (Seeed Grove Vision AI V2, called _WE2_ in the code): runs the camera, the face models, and the gaze model. It sends one set of measurements per camera frame to the control board.
 - **Control board** (Seeed XIAO ESP32-S3): runs the driver-monitoring engine, the Bluetooth link to the RoadWise phone app, the buzzer, the LED, the button, the settings, and the trip logs.
 
-[`PROD_SPEC.md`](PROD_SPEC.md) describes the product's features and limits.
-
 ## Repository layout
 
 | Path | Contents |
