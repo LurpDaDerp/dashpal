@@ -1,0 +1,7039 @@
+{
+ "about": "Track T11 part (a): face acquisition and eye detail against face size, float and shipped integer front end.",
+ "iod_targets": [
+  16,
+  20,
+  24,
+  28,
+  32,
+  36,
+  40,
+  45,
+  50,
+  60,
+  70,
+  85,
+  100,
+  120
+ ],
+ "windows": [
+  320,
+  213
+ ],
+ "mount": {
+  "OV5647-62, 62 deg read as horizontal": {
+   "fx": 532.6,
+   "iod_px": {
+    "0.5 m": {
+     "yaw 0": 94.7,
+     "yaw 30": 82.0
+    },
+    "0.6 m": {
+     "yaw 0": 78.9,
+     "yaw 30": 68.4
+    },
+    "0.7 m": {
+     "yaw 0": 67.6,
+     "yaw 30": 58.6
+    },
+    "0.8 m": {
+     "yaw 0": 59.2,
+     "yaw 30": 51.3
+    },
+    "0.9 m": {
+     "yaw 0": 52.6,
+     "yaw 30": 45.6
+    },
+    "1.0 m": {
+     "yaw 0": 47.4,
+     "yaw 30": 41.0
+    }
+   }
+  },
+  "OV5647-62, 3.4 mm focal length": {
+   "fx": 599.6,
+   "iod_px": {
+    "0.5 m": {
+     "yaw 0": 106.6,
+     "yaw 30": 92.4
+    },
+    "0.6 m": {
+     "yaw 0": 88.9,
+     "yaw 30": 77.0
+    },
+    "0.7 m": {
+     "yaw 0": 76.2,
+     "yaw 30": 66.0
+    },
+    "0.8 m": {
+     "yaw 0": 66.6,
+     "yaw 30": 57.7
+    },
+    "0.9 m": {
+     "yaw 0": 59.2,
+     "yaw 30": 51.3
+    },
+    "1.0 m": {
+     "yaw 0": 53.3,
+     "yaw 30": 46.2
+    }
+   }
+  },
+  "OV5647-62, 62 deg read as diagonal (firmware default)": {
+   "fx": 665.7,
+   "iod_px": {
+    "0.5 m": {
+     "yaw 0": 118.4,
+     "yaw 30": 102.5
+    },
+    "0.6 m": {
+     "yaw 0": 98.7,
+     "yaw 30": 85.4
+    },
+    "0.7 m": {
+     "yaw 0": 84.6,
+     "yaw 30": 73.2
+    },
+    "0.8 m": {
+     "yaw 0": 74.0,
+     "yaw 30": 64.1
+    },
+    "0.9 m": {
+     "yaw 0": 65.8,
+     "yaw 30": 57.0
+    },
+    "1.0 m": {
+     "yaw 0": 59.2,
+     "yaw 30": 51.3
+    }
+   }
+  },
+  "OV5647-160, 160 deg diagonal, equidistant fisheye (centre)": {
+   "fx": 286.5,
+   "iod_px": {
+    "0.5 m": {
+     "yaw 0": 50.9,
+     "yaw 30": 44.1
+    },
+    "0.6 m": {
+     "yaw 0": 42.5,
+     "yaw 30": 36.8
+    },
+    "0.7 m": {
+     "yaw 0": 36.4,
+     "yaw 30": 31.5
+    },
+    "0.8 m": {
+     "yaw 0": 31.8,
+     "yaw 30": 27.6
+    },
+    "0.9 m": {
+     "yaw 0": 28.3,
+     "yaw 30": 24.5
+    },
+    "1.0 m": {
+     "yaw 0": 25.5,
+     "yaw 30": 22.1
+    }
+   }
+  },
+  "OV5647-160, 3.15 mm focal length (centre)": {
+   "fx": 555.6,
+   "iod_px": {
+    "0.5 m": {
+     "yaw 0": 98.8,
+     "yaw 30": 85.6
+    },
+    "0.6 m": {
+     "yaw 0": 82.3,
+     "yaw 30": 71.3
+    },
+    "0.7 m": {
+     "yaw 0": 70.6,
+     "yaw 30": 61.1
+    },
+    "0.8 m": {
+     "yaw 0": 61.7,
+     "yaw 30": 53.5
+    },
+    "0.9 m": {
+     "yaw 0": 54.9,
+     "yaw 30": 47.5
+    },
+    "1.0 m": {
+     "yaw 0": 49.4,
+     "yaw 30": 42.8
+    }
+   }
+  }
+ },
+ "summary": {
+  "all": {
+   "frames": 262,
+   "by_iod": {
+    "16": {
+     "n": 262,
+     "iod_median": 16.000071347361164,
+     "full_f": {
+      "found": 0.011450381679389313,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.011450381679389313,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.15267175572519084,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.15648854961832062,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.7633587786259542,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.7633587786259542,
+      "false_per_frame": 0.011450381679389313,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 3,
+       "eye_iris_pct_iod_mean": 85.77011817966043,
+       "iris_in_eye_p95": 90.90544951015862,
+       "ear_abs_p95": 0.8027051194916941
+      },
+      "int_vs_ref": {
+       "n": 3,
+       "eye_iris_pct_iod_mean": 78.80008631594504,
+       "iris_in_eye_p95": 165.8559376141873,
+       "ear_abs_p95": 2.5038762664505216
+      },
+      "int_vs_float": {
+       "n": 3,
+       "eye_iris_pct_iod_mean": 13.465604653762023,
+       "iris_in_eye_p95": 120.36616205826286,
+       "ear_abs_p95": 2.2902074858228927
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    },
+    "20": {
+     "n": 262,
+     "iod_median": 19.99991425601352,
+     "full_f": {
+      "found": 0.03816793893129771,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.03816793893129771,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win320_f": {
+      "found": 0.48091603053435117,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.49236641221374045,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9083969465648855,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9045801526717557,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 10,
+       "eye_iris_pct_iod_mean": 72.82219717007672,
+       "iris_in_eye_p95": 301.5297455243383,
+       "ear_abs_p95": 0.44177826945059595
+      },
+      "int_vs_ref": {
+       "n": 10,
+       "eye_iris_pct_iod_mean": 70.86734431466488,
+       "iris_in_eye_p95": 292.8481164902324,
+       "ear_abs_p95": 0.474518194217151
+      },
+      "int_vs_float": {
+       "n": 10,
+       "eye_iris_pct_iod_mean": 7.602254971026059,
+       "iris_in_eye_p95": 33.14511222980169,
+       "ear_abs_p95": 0.17707554315251994
+      },
+      "presence_q_below_half": 8,
+      "presence_f_below_half": 8
+     }
+    },
+    "24": {
+     "n": 262,
+     "iod_median": 23.999942357462036,
+     "full_f": {
+      "found": 0.06870229007633588,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.06870229007633588,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.7557251908396947,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.7595419847328244,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9770992366412213,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9732824427480916,
+      "false_per_frame": 0.011450381679389313,
+      "real_other_per_frame": 0.0
+     },
+     "grid320_f": {
+      "tiles": 1572,
+      "false": 9,
+      "real": 3
+     },
+     "grid320_q": {
+      "tiles": 1572,
+      "false": 9,
+      "real": 2
+     },
+     "grid213_f": {
+      "tiles": 6288,
+      "false": 46,
+      "real": 11
+     },
+     "grid213_q": {
+      "tiles": 6288,
+      "false": 48,
+      "real": 12
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 18,
+       "eye_iris_pct_iod_mean": 37.47208586977743,
+       "iris_in_eye_p95": 167.5513418569466,
+       "ear_abs_p95": 0.6986739869539796
+      },
+      "int_vs_ref": {
+       "n": 18,
+       "eye_iris_pct_iod_mean": 37.764535451845035,
+       "iris_in_eye_p95": 216.36621121801622,
+       "ear_abs_p95": 0.7196927317767652
+      },
+      "int_vs_float": {
+       "n": 18,
+       "eye_iris_pct_iod_mean": 2.6844555334315747,
+       "iris_in_eye_p95": 30.85376358793812,
+       "ear_abs_p95": 0.17748241906969411
+      },
+      "presence_q_below_half": 10,
+      "presence_f_below_half": 10
+     }
+    },
+    "28": {
+     "n": 262,
+     "iod_median": 28.000178247716704,
+     "full_f": {
+      "found": 0.11068702290076336,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.11068702290076336,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.8587786259541985,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win320_q": {
+      "found": 0.8625954198473282,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win213_f": {
+      "found": 0.9885496183206107,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9809160305343512,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 29,
+       "eye_iris_pct_iod_mean": 38.15990622285564,
+       "iris_in_eye_p95": 152.29589493456655,
+       "ear_abs_p95": 0.5948444696622105
+      },
+      "int_vs_ref": {
+       "n": 29,
+       "eye_iris_pct_iod_mean": 37.29160735227743,
+       "iris_in_eye_p95": 133.56742188436863,
+       "ear_abs_p95": 0.49516122685040526
+      },
+      "int_vs_float": {
+       "n": 29,
+       "eye_iris_pct_iod_mean": 3.422580019319475,
+       "iris_in_eye_p95": 25.272487218723747,
+       "ear_abs_p95": 0.15839277056759377
+      },
+      "presence_q_below_half": 17,
+      "presence_f_below_half": 16
+     }
+    },
+    "32": {
+     "n": 262,
+     "iod_median": 31.999773525815893,
+     "full_f": {
+      "found": 0.16030534351145037,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.15648854961832062,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9389312977099237,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9427480916030534,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9961832061068703,
+      "false_per_frame": 0.015267175572519083,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win213_q": {
+      "found": 0.9923664122137404,
+      "false_per_frame": 0.015267175572519083,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 42,
+       "eye_iris_pct_iod_mean": 24.250207202544345,
+       "iris_in_eye_p95": 149.1913252741263,
+       "ear_abs_p95": 0.6606708534955449
+      },
+      "int_vs_ref": {
+       "n": 42,
+       "eye_iris_pct_iod_mean": 26.568896072441216,
+       "iris_in_eye_p95": 156.26192979671842,
+       "ear_abs_p95": 0.7045645958563057
+      },
+      "int_vs_float": {
+       "n": 42,
+       "eye_iris_pct_iod_mean": 3.909087011534888,
+       "iris_in_eye_p95": 26.707569199326922,
+       "ear_abs_p95": 0.05467310034828402
+      },
+      "presence_q_below_half": 27,
+      "presence_f_below_half": 28
+     }
+    },
+    "36": {
+     "n": 262,
+     "iod_median": 36.00009783285701,
+     "full_f": {
+      "found": 0.2862595419847328,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.2824427480916031,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9618320610687023,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9618320610687023,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9923664122137404,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win213_q": {
+      "found": 0.9809160305343512,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "grid320_f": {
+      "tiles": 1572,
+      "false": 14,
+      "real": 5
+     },
+     "grid320_q": {
+      "tiles": 1572,
+      "false": 13,
+      "real": 5
+     },
+     "grid213_f": {
+      "tiles": 6288,
+      "false": 93,
+      "real": 47
+     },
+     "grid213_q": {
+      "tiles": 6288,
+      "false": 105,
+      "real": 42
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 75,
+       "eye_iris_pct_iod_mean": 20.817731001262132,
+       "iris_in_eye_p95": 71.3930091970612,
+       "ear_abs_p95": 0.39073268157919544
+      },
+      "int_vs_ref": {
+       "n": 75,
+       "eye_iris_pct_iod_mean": 20.79213907664078,
+       "iris_in_eye_p95": 67.20202603043562,
+       "ear_abs_p95": 0.4147568862877348
+      },
+      "int_vs_float": {
+       "n": 75,
+       "eye_iris_pct_iod_mean": 1.4347912047428646,
+       "iris_in_eye_p95": 14.543541910927567,
+       "ear_abs_p95": 0.05698475940207676
+      },
+      "presence_q_below_half": 30,
+      "presence_f_below_half": 30
+     }
+    },
+    "40": {
+     "n": 262,
+     "iod_median": 39.99970137392284,
+     "full_f": {
+      "found": 0.5,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.5038167938931297,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9770992366412213,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9732824427480916,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9885496183206107,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win213_q": {
+      "found": 0.9770992366412213,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.011450381679389313
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 131,
+       "eye_iris_pct_iod_mean": 16.69097620950409,
+       "iris_in_eye_p95": 91.81327975839159,
+       "ear_abs_p95": 0.2193714830033406
+      },
+      "int_vs_ref": {
+       "n": 131,
+       "eye_iris_pct_iod_mean": 16.70657866886477,
+       "iris_in_eye_p95": 95.19624022133509,
+       "ear_abs_p95": 0.21160342470615034
+      },
+      "int_vs_float": {
+       "n": 131,
+       "eye_iris_pct_iod_mean": 1.1455182703656774,
+       "iris_in_eye_p95": 10.099973231741778,
+       "ear_abs_p95": 0.03652364875823147
+      },
+      "presence_q_below_half": 33,
+      "presence_f_below_half": 34
+     }
+    },
+    "45": {
+     "n": 262,
+     "iod_median": 45.00013383315404,
+     "full_f": {
+      "found": 0.6641221374045801,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.6679389312977099,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9847328244274809,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win320_q": {
+      "found": 0.9770992366412213,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win213_f": {
+      "found": 0.9847328244274809,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.007633587786259542
+     },
+     "win213_q": {
+      "found": 0.9732824427480916,
+      "false_per_frame": 0.011450381679389313,
+      "real_other_per_frame": 0.011450381679389313
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 174,
+       "eye_iris_pct_iod_mean": 9.581748833649836,
+       "iris_in_eye_p95": 38.54527655628345,
+       "ear_abs_p95": 0.18291593672930595
+      },
+      "int_vs_ref": {
+       "n": 174,
+       "eye_iris_pct_iod_mean": 9.877024960619128,
+       "iris_in_eye_p95": 48.60353969932671,
+       "ear_abs_p95": 0.17339642160685464
+      },
+      "int_vs_float": {
+       "n": 174,
+       "eye_iris_pct_iod_mean": 1.4233955465716537,
+       "iris_in_eye_p95": 11.71184567177269,
+       "ear_abs_p95": 0.03370093049166988
+      },
+      "presence_q_below_half": 22,
+      "presence_f_below_half": 21
+     }
+    },
+    "50": {
+     "n": 262,
+     "iod_median": 50.00030632291782,
+     "full_f": {
+      "found": 0.7709923664122137,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.7709923664122137,
+      "false_per_frame": 0.011450381679389313,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9809160305343512,
+      "false_per_frame": 0.003816793893129771,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win320_q": {
+      "found": 0.9732824427480916,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win213_f": {
+      "found": 0.9809160305343512,
+      "false_per_frame": 0.022900763358778626,
+      "real_other_per_frame": 0.022900763358778626
+     },
+     "win213_q": {
+      "found": 0.9809160305343512,
+      "false_per_frame": 0.019083969465648856,
+      "real_other_per_frame": 0.022900763358778626
+     },
+     "grid320_f": {
+      "tiles": 1572,
+      "false": 15,
+      "real": 8
+     },
+     "grid320_q": {
+      "tiles": 1572,
+      "false": 21,
+      "real": 9
+     },
+     "grid213_f": {
+      "tiles": 6288,
+      "false": 128,
+      "real": 64
+     },
+     "grid213_q": {
+      "tiles": 6288,
+      "false": 124,
+      "real": 67
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 202,
+       "eye_iris_pct_iod_mean": 6.8361949847804055,
+       "iris_in_eye_p95": 20.32752621642361,
+       "ear_abs_p95": 0.16359293311946682
+      },
+      "int_vs_ref": {
+       "n": 202,
+       "eye_iris_pct_iod_mean": 6.8577505774346115,
+       "iris_in_eye_p95": 20.513583350356893,
+       "ear_abs_p95": 0.17020733530535287
+      },
+      "int_vs_float": {
+       "n": 202,
+       "eye_iris_pct_iod_mean": 0.5952271711603421,
+       "iris_in_eye_p95": 4.182420246679134,
+       "ear_abs_p95": 0.030939747745654878
+      },
+      "presence_q_below_half": 22,
+      "presence_f_below_half": 22
+     }
+    },
+    "60": {
+     "n": 262,
+     "iod_median": 60.00039505229907,
+     "full_f": {
+      "found": 0.8854961832061069,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.8893129770992366,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.003816793893129771
+     },
+     "win320_f": {
+      "found": 0.9847328244274809,
+      "false_per_frame": 0.007633587786259542,
+      "real_other_per_frame": 0.011450381679389313
+     },
+     "win320_q": {
+      "found": 0.9770992366412213,
+      "false_per_frame": 0.011450381679389313,
+      "real_other_per_frame": 0.007633587786259542
+     },
+     "win213_f": {
+      "found": 0.9618320610687023,
+      "false_per_frame": 0.030534351145038167,
+      "real_other_per_frame": 0.011450381679389313
+     },
+     "win213_q": {
+      "found": 0.9694656488549618,
+      "false_per_frame": 0.03816793893129771,
+      "real_other_per_frame": 0.011450381679389313
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 232,
+       "eye_iris_pct_iod_mean": 5.6237995175326985,
+       "iris_in_eye_p95": 13.813541067547646,
+       "ear_abs_p95": 0.14034639306173888
+      },
+      "int_vs_ref": {
+       "n": 232,
+       "eye_iris_pct_iod_mean": 5.863877904958928,
+       "iris_in_eye_p95": 12.532843617852155,
+       "ear_abs_p95": 0.13474341528696065
+      },
+      "int_vs_float": {
+       "n": 232,
+       "eye_iris_pct_iod_mean": 0.8019411931409418,
+       "iris_in_eye_p95": 2.3773235105458967,
+       "ear_abs_p95": 0.02039935298107746
+      },
+      "presence_q_below_half": 15,
+      "presence_f_below_half": 14
+     }
+    },
+    "70": {
+     "n": 261,
+     "iod_median": 69.99843382041541,
+     "full_f": {
+      "found": 0.9616858237547893,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9578544061302682,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9923371647509579,
+      "false_per_frame": 0.01532567049808429,
+      "real_other_per_frame": 0.011494252873563218
+     },
+     "win320_q": {
+      "found": 0.9923371647509579,
+      "false_per_frame": 0.019157088122605363,
+      "real_other_per_frame": 0.011494252873563218
+     },
+     "win213_f": {
+      "found": 0.9425287356321839,
+      "false_per_frame": 0.04597701149425287,
+      "real_other_per_frame": 0.0038314176245210726
+     },
+     "win213_q": {
+      "found": 0.89272030651341,
+      "false_per_frame": 0.0421455938697318,
+      "real_other_per_frame": 0.0038314176245210726
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 251,
+       "eye_iris_pct_iod_mean": 5.276276749066288,
+       "iris_in_eye_p95": 11.708947055603925,
+       "ear_abs_p95": 0.11752416654259064
+      },
+      "int_vs_ref": {
+       "n": 251,
+       "eye_iris_pct_iod_mean": 5.319109704969059,
+       "iris_in_eye_p95": 11.553327969445748,
+       "ear_abs_p95": 0.1158268163710087
+      },
+      "int_vs_float": {
+       "n": 251,
+       "eye_iris_pct_iod_mean": 0.44640513701988854,
+       "iris_in_eye_p95": 2.153030302537016,
+       "ear_abs_p95": 0.02190706801772319
+      },
+      "presence_q_below_half": 13,
+      "presence_f_below_half": 13
+     }
+    },
+    "85": {
+     "n": 258,
+     "iod_median": 84.99942469002077,
+     "full_f": {
+      "found": 0.9689922480620154,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9689922480620154,
+      "false_per_frame": 0.003875968992248062,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9806201550387597,
+      "false_per_frame": 0.027131782945736434,
+      "real_other_per_frame": 0.01937984496124031
+     },
+     "win320_q": {
+      "found": 0.9806201550387597,
+      "false_per_frame": 0.031007751937984496,
+      "real_other_per_frame": 0.01937984496124031
+     },
+     "win213_f": {
+      "found": 0.9224806201550387,
+      "false_per_frame": 0.01937984496124031,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9186046511627907,
+      "false_per_frame": 0.023255813953488372,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 250,
+       "eye_iris_pct_iod_mean": 4.298642365130732,
+       "iris_in_eye_p95": 10.818943015798226,
+       "ear_abs_p95": 0.10948513022765739
+      },
+      "int_vs_ref": {
+       "n": 250,
+       "eye_iris_pct_iod_mean": 4.176767191004796,
+       "iris_in_eye_p95": 11.260736161314208,
+       "ear_abs_p95": 0.10139625852906547
+      },
+      "int_vs_float": {
+       "n": 250,
+       "eye_iris_pct_iod_mean": 0.5233523615118936,
+       "iris_in_eye_p95": 1.9580553516698265,
+       "ear_abs_p95": 0.01702536245165031
+      },
+      "presence_q_below_half": 14,
+      "presence_f_below_half": 14
+     }
+    },
+    "100": {
+     "n": 257,
+     "iod_median": 100.00026904760621,
+     "full_f": {
+      "found": 0.980544747081712,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0038910505836575876
+     },
+     "full_q": {
+      "found": 0.980544747081712,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0038910505836575876
+     },
+     "win320_f": {
+      "found": 0.9649805447470817,
+      "false_per_frame": 0.03501945525291829,
+      "real_other_per_frame": 0.0038910505836575876
+     },
+     "win320_q": {
+      "found": 0.9416342412451362,
+      "false_per_frame": 0.042801556420233464,
+      "real_other_per_frame": 0.0038910505836575876
+     },
+     "win213_f": {
+      "found": 0.8793774319066148,
+      "false_per_frame": 0.019455252918287938,
+      "real_other_per_frame": 0.007782101167315175
+     },
+     "win213_q": {
+      "found": 0.8793774319066148,
+      "false_per_frame": 0.027237354085603113,
+      "real_other_per_frame": 0.011673151750972763
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 252,
+       "eye_iris_pct_iod_mean": 2.989193506478705,
+       "iris_in_eye_p95": 10.020965001439865,
+       "ear_abs_p95": 0.09769909081722764
+      },
+      "int_vs_ref": {
+       "n": 252,
+       "eye_iris_pct_iod_mean": 3.0031300522905657,
+       "iris_in_eye_p95": 9.781524978377826,
+       "ear_abs_p95": 0.0968609382585818
+      },
+      "int_vs_float": {
+       "n": 252,
+       "eye_iris_pct_iod_mean": 0.3763351739643853,
+       "iris_in_eye_p95": 2.1182781410887483,
+       "ear_abs_p95": 0.018377558247277433
+      },
+      "presence_q_below_half": 12,
+      "presence_f_below_half": 12
+     }
+    },
+    "120": {
+     "n": 249,
+     "iod_median": 119.9974978531631,
+     "full_f": {
+      "found": 0.9839357429718876,
+      "false_per_frame": 0.008032128514056224,
+      "real_other_per_frame": 0.012048192771084338
+     },
+     "full_q": {
+      "found": 0.9759036144578314,
+      "false_per_frame": 0.008032128514056224,
+      "real_other_per_frame": 0.012048192771084338
+     },
+     "win320_f": {
+      "found": 0.9437751004016064,
+      "false_per_frame": 0.028112449799196786,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9076305220883534,
+      "false_per_frame": 0.0321285140562249,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.7751004016064257,
+      "false_per_frame": 0.008032128514056224,
+      "real_other_per_frame": 0.004016064257028112
+     },
+     "win213_q": {
+      "found": 0.8032128514056225,
+      "false_per_frame": 0.012048192771084338,
+      "real_other_per_frame": 0.008032128514056224
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 245,
+       "eye_iris_pct_iod_mean": 2.461391354582215,
+       "iris_in_eye_p95": 7.98108160790978,
+       "ear_abs_p95": 0.0783176526685694
+      },
+      "int_vs_ref": {
+       "n": 245,
+       "eye_iris_pct_iod_mean": 2.497653530098646,
+       "iris_in_eye_p95": 8.00295548970997,
+       "ear_abs_p95": 0.07684198024944669
+      },
+      "int_vs_float": {
+       "n": 245,
+       "eye_iris_pct_iod_mean": 0.29464225635250463,
+       "iris_in_eye_p95": 1.370804697425261,
+       "ear_abs_p95": 0.013637965966935325
+      },
+      "presence_q_below_half": 7,
+      "presence_f_below_half": 7
+     }
+    }
+   }
+  },
+  "d100_day": {
+   "frames": 55,
+   "by_iod": {
+    "16": {
+     "n": 55,
+     "iod_median": 16.00018189155113,
+     "full_f": {
+      "found": 0.05454545454545454,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.05454545454545454,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.509090909090909,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.509090909090909,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 3,
+       "eye_iris_pct_iod_mean": 85.77011817966043,
+       "iris_in_eye_p95": 90.90544951015862,
+       "ear_abs_p95": 0.8027051194916941
+      },
+      "int_vs_ref": {
+       "n": 3,
+       "eye_iris_pct_iod_mean": 78.80008631594504,
+       "iris_in_eye_p95": 165.8559376141873,
+       "ear_abs_p95": 2.5038762664505216
+      },
+      "int_vs_float": {
+       "n": 3,
+       "eye_iris_pct_iod_mean": 13.465604653762023,
+       "iris_in_eye_p95": 120.36616205826286,
+       "ear_abs_p95": 2.2902074858228927
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    },
+    "20": {
+     "n": 55,
+     "iod_median": 19.99995080891811,
+     "full_f": {
+      "found": 0.16363636363636364,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.16363636363636364,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win320_f": {
+      "found": 0.8363636363636363,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.8363636363636363,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 9,
+       "eye_iris_pct_iod_mean": 79.94608241538076,
+       "iris_in_eye_p95": 326.7961994011569,
+       "ear_abs_p95": 0.5393206271360285
+      },
+      "int_vs_ref": {
+       "n": 9,
+       "eye_iris_pct_iod_mean": 77.61193659880313,
+       "iris_in_eye_p95": 297.0967257077547,
+       "ear_abs_p95": 0.5972362839994405
+      },
+      "int_vs_float": {
+       "n": 9,
+       "eye_iris_pct_iod_mean": 8.234839540128908,
+       "iris_in_eye_p95": 33.777121933244956,
+       "ear_abs_p95": 0.18705805226138092
+      },
+      "presence_q_below_half": 7,
+      "presence_f_below_half": 7
+     }
+    },
+    "24": {
+     "n": 55,
+     "iod_median": 24.000078283909378,
+     "full_f": {
+      "found": 0.2727272727272727,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.2727272727272727,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 1.0,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.05454545454545454,
+      "real_other_per_frame": 0.0
+     },
+     "grid320_f": {
+      "tiles": 330,
+      "false": 2,
+      "real": 1
+     },
+     "grid320_q": {
+      "tiles": 330,
+      "false": 2,
+      "real": 0
+     },
+     "grid213_f": {
+      "tiles": 1320,
+      "false": 15,
+      "real": 0
+     },
+     "grid213_q": {
+      "tiles": 1320,
+      "false": 15,
+      "real": 1
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 15,
+       "eye_iris_pct_iod_mean": 39.968776591139964,
+       "iris_in_eye_p95": 208.4097783850907,
+       "ear_abs_p95": 0.7124221774740613
+      },
+      "int_vs_ref": {
+       "n": 15,
+       "eye_iris_pct_iod_mean": 40.344036952049585,
+       "iris_in_eye_p95": 269.478575590763,
+       "ear_abs_p95": 0.7780484931259561
+      },
+      "int_vs_float": {
+       "n": 15,
+       "eye_iris_pct_iod_mean": 2.8137906679672158,
+       "iris_in_eye_p95": 39.10014667872952,
+       "ear_abs_p95": 0.17783544089348283
+      },
+      "presence_q_below_half": 8,
+      "presence_f_below_half": 8
+     }
+    },
+    "28": {
+     "n": 55,
+     "iod_median": 28.000549790268185,
+     "full_f": {
+      "found": 0.4,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.4,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 22,
+       "eye_iris_pct_iod_mean": 40.00353254924269,
+       "iris_in_eye_p95": 163.379270808944,
+       "ear_abs_p95": 0.5663330208796199
+      },
+      "int_vs_ref": {
+       "n": 22,
+       "eye_iris_pct_iod_mean": 38.339937161125555,
+       "iris_in_eye_p95": 151.94538589134007,
+       "ear_abs_p95": 0.4668212016888712
+      },
+      "int_vs_float": {
+       "n": 22,
+       "eye_iris_pct_iod_mean": 3.1083874738277264,
+       "iris_in_eye_p95": 25.35025279666636,
+       "ear_abs_p95": 0.18864208643016578
+      },
+      "presence_q_below_half": 12,
+      "presence_f_below_half": 11
+     }
+    },
+    "32": {
+     "n": 55,
+     "iod_median": 31.99914673197772,
+     "full_f": {
+      "found": 0.509090909090909,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.4909090909090909,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 1.0,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 1.0,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win213_q": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 28,
+       "eye_iris_pct_iod_mean": 26.31711720035184,
+       "iris_in_eye_p95": 136.35504282552535,
+       "ear_abs_p95": 0.5609075630016553
+      },
+      "int_vs_ref": {
+       "n": 28,
+       "eye_iris_pct_iod_mean": 29.325736033952392,
+       "iris_in_eye_p95": 135.14692533537206,
+       "ear_abs_p95": 0.6079303808316685
+      },
+      "int_vs_float": {
+       "n": 28,
+       "eye_iris_pct_iod_mean": 4.761740251350216,
+       "iris_in_eye_p95": 22.10366334815883,
+       "ear_abs_p95": 0.08401194340772038
+      },
+      "presence_q_below_half": 18,
+      "presence_f_below_half": 18
+     }
+    },
+    "36": {
+     "n": 55,
+     "iod_median": 35.999247132599244,
+     "full_f": {
+      "found": 0.5818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.5818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 1.0,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "grid320_f": {
+      "tiles": 330,
+      "false": 7,
+      "real": 0
+     },
+     "grid320_q": {
+      "tiles": 330,
+      "false": 6,
+      "real": 0
+     },
+     "grid213_f": {
+      "tiles": 1320,
+      "false": 25,
+      "real": 13
+     },
+     "grid213_q": {
+      "tiles": 1320,
+      "false": 29,
+      "real": 11
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 32,
+       "eye_iris_pct_iod_mean": 27.141335572053435,
+       "iris_in_eye_p95": 169.88377300330436,
+       "ear_abs_p95": 0.4606790591469842
+      },
+      "int_vs_ref": {
+       "n": 32,
+       "eye_iris_pct_iod_mean": 27.065794957955887,
+       "iris_in_eye_p95": 154.0998474297949,
+       "ear_abs_p95": 0.3988002254447644
+      },
+      "int_vs_float": {
+       "n": 32,
+       "eye_iris_pct_iod_mean": 1.9251558669075495,
+       "iris_in_eye_p95": 23.73429501599787,
+       "ear_abs_p95": 0.04505593107462354
+      },
+      "presence_q_below_half": 15,
+      "presence_f_below_half": 15
+     }
+    },
+    "40": {
+     "n": 55,
+     "iod_median": 39.99939995986895,
+     "full_f": {
+      "found": 0.7272727272727273,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.7090909090909091,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 1.0,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 40,
+       "eye_iris_pct_iod_mean": 31.542355566526034,
+       "iris_in_eye_p95": 210.50719550110298,
+       "ear_abs_p95": 0.5687486483358334
+      },
+      "int_vs_ref": {
+       "n": 40,
+       "eye_iris_pct_iod_mean": 31.34854306086165,
+       "iris_in_eye_p95": 218.56299278324659,
+       "ear_abs_p95": 0.5324098362258617
+      },
+      "int_vs_float": {
+       "n": 40,
+       "eye_iris_pct_iod_mean": 1.9221314611386098,
+       "iris_in_eye_p95": 33.14679110118279,
+       "ear_abs_p95": 0.05651339238868884
+      },
+      "presence_q_below_half": 17,
+      "presence_f_below_half": 17
+     }
+    },
+    "45": {
+     "n": 55,
+     "iod_median": 44.99886466110267,
+     "full_f": {
+      "found": 0.8727272727272727,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.8909090909090909,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 1.0,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win320_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win213_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win213_q": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.03636363636363636
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 48,
+       "eye_iris_pct_iod_mean": 16.164868572200515,
+       "iris_in_eye_p95": 84.66160973452841,
+       "ear_abs_p95": 0.3293451281348647
+      },
+      "int_vs_ref": {
+       "n": 48,
+       "eye_iris_pct_iod_mean": 17.069393264355842,
+       "iris_in_eye_p95": 69.16655742468626,
+       "ear_abs_p95": 0.2986843674693124
+      },
+      "int_vs_float": {
+       "n": 48,
+       "eye_iris_pct_iod_mean": 2.358919547366057,
+       "iris_in_eye_p95": 28.401181750600355,
+       "ear_abs_p95": 0.11821251126270928
+      },
+      "presence_q_below_half": 15,
+      "presence_f_below_half": 15
+     }
+    },
+    "50": {
+     "n": 55,
+     "iod_median": 49.99985783103787,
+     "full_f": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 1.0,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win320_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win213_f": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.05454545454545454,
+      "real_other_per_frame": 0.03636363636363636
+     },
+     "win213_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.03636363636363636
+     },
+     "grid320_f": {
+      "tiles": 330,
+      "false": 4,
+      "real": 4
+     },
+     "grid320_q": {
+      "tiles": 330,
+      "false": 8,
+      "real": 4
+     },
+     "grid213_f": {
+      "tiles": 1320,
+      "false": 39,
+      "real": 18
+     },
+     "grid213_q": {
+      "tiles": 1320,
+      "false": 41,
+      "real": 20
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 14.144142184577202,
+       "iris_in_eye_p95": 47.784761004749235,
+       "ear_abs_p95": 0.26756303419340105
+      },
+      "int_vs_ref": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 14.008779889098799,
+       "iris_in_eye_p95": 44.85127036179939,
+       "ear_abs_p95": 0.30807841721502705
+      },
+      "int_vs_float": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 1.1358411768154508,
+       "iris_in_eye_p95": 12.690186664999493,
+       "ear_abs_p95": 0.08684618400899305
+      },
+      "presence_q_below_half": 14,
+      "presence_f_below_half": 15
+     }
+    },
+    "60": {
+     "n": 55,
+     "iod_median": 60.001455247086135,
+     "full_f": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win320_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.03636363636363636
+     },
+     "win320_q": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.01818181818181818,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win213_f": {
+      "found": 0.9454545454545454,
+      "false_per_frame": 0.07272727272727272,
+      "real_other_per_frame": 0.03636363636363636
+     },
+     "win213_q": {
+      "found": 0.9272727272727272,
+      "false_per_frame": 0.07272727272727272,
+      "real_other_per_frame": 0.03636363636363636
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 11.273729019321308,
+       "iris_in_eye_p95": 35.62769505808183,
+       "ear_abs_p95": 0.2840585604804739
+      },
+      "int_vs_ref": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 12.419118362381695,
+       "iris_in_eye_p95": 29.6587909917226,
+       "ear_abs_p95": 0.27000458978515574
+      },
+      "int_vs_float": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 1.8609275498127382,
+       "iris_in_eye_p95": 4.9714609066515445,
+       "ear_abs_p95": 0.03857127986529012
+      },
+      "presence_q_below_half": 8,
+      "presence_f_below_half": 7
+     }
+    },
+    "70": {
+     "n": 55,
+     "iod_median": 70.00088154017416,
+     "full_f": {
+      "found": 1.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 1.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9818181818181818,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win320_q": {
+      "found": 0.9636363636363636,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.01818181818181818
+     },
+     "win213_f": {
+      "found": 0.8727272727272727,
+      "false_per_frame": 0.05454545454545454,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.7818181818181819,
+      "false_per_frame": 0.03636363636363636,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 55,
+       "eye_iris_pct_iod_mean": 12.065006769613428,
+       "iris_in_eye_p95": 41.92439966377624,
+       "ear_abs_p95": 0.1820997047125346
+      },
+      "int_vs_ref": {
+       "n": 55,
+       "eye_iris_pct_iod_mean": 12.157227869220034,
+       "iris_in_eye_p95": 56.29041869823874,
+       "ear_abs_p95": 0.20023593858793493
+      },
+      "int_vs_float": {
+       "n": 55,
+       "eye_iris_pct_iod_mean": 0.9175797033932586,
+       "iris_in_eye_p95": 7.259180330115887,
+       "ear_abs_p95": 0.043161969915811414
+      },
+      "presence_q_below_half": 6,
+      "presence_f_below_half": 6
+     }
+    },
+    "85": {
+     "n": 54,
+     "iod_median": 84.99846585907608,
+     "full_f": {
+      "found": 1.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 1.0,
+      "false_per_frame": 0.018518518518518517,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9444444444444444,
+      "false_per_frame": 0.037037037037037035,
+      "real_other_per_frame": 0.05555555555555555
+     },
+     "win320_q": {
+      "found": 0.9444444444444444,
+      "false_per_frame": 0.037037037037037035,
+      "real_other_per_frame": 0.05555555555555555
+     },
+     "win213_f": {
+      "found": 0.8148148148148148,
+      "false_per_frame": 0.018518518518518517,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.8333333333333334,
+      "false_per_frame": 0.018518518518518517,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 54,
+       "eye_iris_pct_iod_mean": 10.524133201414388,
+       "iris_in_eye_p95": 69.23272764920442,
+       "ear_abs_p95": 0.16158525263142887
+      },
+      "int_vs_ref": {
+       "n": 54,
+       "eye_iris_pct_iod_mean": 9.815836048052587,
+       "iris_in_eye_p95": 83.6496990657529,
+       "ear_abs_p95": 0.1535006728950337
+      },
+      "int_vs_float": {
+       "n": 54,
+       "eye_iris_pct_iod_mean": 1.3483321387365943,
+       "iris_in_eye_p95": 4.778555543740227,
+       "ear_abs_p95": 0.050486203135863744
+      },
+      "presence_q_below_half": 6,
+      "presence_f_below_half": 6
+     }
+    },
+    "100": {
+     "n": 53,
+     "iod_median": 100.0010412564251,
+     "full_f": {
+      "found": 1.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.018867924528301886
+     },
+     "full_q": {
+      "found": 0.9811320754716981,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.018867924528301886
+     },
+     "win320_f": {
+      "found": 0.9433962264150944,
+      "false_per_frame": 0.07547169811320754,
+      "real_other_per_frame": 0.018867924528301886
+     },
+     "win320_q": {
+      "found": 0.9056603773584906,
+      "false_per_frame": 0.07547169811320754,
+      "real_other_per_frame": 0.018867924528301886
+     },
+     "win213_f": {
+      "found": 0.7547169811320755,
+      "false_per_frame": 0.018867924528301886,
+      "real_other_per_frame": 0.018867924528301886
+     },
+     "win213_q": {
+      "found": 0.7358490566037735,
+      "false_per_frame": 0.03773584905660377,
+      "real_other_per_frame": 0.018867924528301886
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 6.544095489617336,
+       "iris_in_eye_p95": 36.17010104385577,
+       "ear_abs_p95": 0.1491956256648609
+      },
+      "int_vs_ref": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 6.471833971231677,
+       "iris_in_eye_p95": 32.24154634798864,
+       "ear_abs_p95": 0.15546428504881693
+      },
+      "int_vs_float": {
+       "n": 53,
+       "eye_iris_pct_iod_mean": 0.7865183825440951,
+       "iris_in_eye_p95": 7.22604757636851,
+       "ear_abs_p95": 0.033611665132392055
+      },
+      "presence_q_below_half": 7,
+      "presence_f_below_half": 7
+     }
+    },
+    "120": {
+     "n": 48,
+     "iod_median": 120.00652541972843,
+     "full_f": {
+      "found": 1.0,
+      "false_per_frame": 0.020833333333333332,
+      "real_other_per_frame": 0.020833333333333332
+     },
+     "full_q": {
+      "found": 0.9375,
+      "false_per_frame": 0.020833333333333332,
+      "real_other_per_frame": 0.041666666666666664
+     },
+     "win320_f": {
+      "found": 0.9583333333333334,
+      "false_per_frame": 0.041666666666666664,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.8958333333333334,
+      "false_per_frame": 0.0625,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.75,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.7708333333333334,
+      "false_per_frame": 0.020833333333333332,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 48,
+       "eye_iris_pct_iod_mean": 5.343628475094349,
+       "iris_in_eye_p95": 16.60886590470691,
+       "ear_abs_p95": 0.12297219920375249
+      },
+      "int_vs_ref": {
+       "n": 48,
+       "eye_iris_pct_iod_mean": 5.412994391879991,
+       "iris_in_eye_p95": 18.33801338662549,
+       "ear_abs_p95": 0.13688458972217477
+      },
+      "int_vs_float": {
+       "n": 48,
+       "eye_iris_pct_iod_mean": 0.508017290929237,
+       "iris_in_eye_p95": 2.16092027782428,
+       "ear_abs_p95": 0.023962970904759698
+      },
+      "presence_q_below_half": 2,
+      "presence_f_below_half": 2
+     }
+    }
+   }
+  },
+  "d100_night": {
+   "frames": 74,
+   "by_iod": {
+    "16": {
+     "n": 74,
+     "iod_median": 16.000106084991323,
+     "full_f": {
+      "found": 0.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.0945945945945946,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.0945945945945946,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.5945945945945946,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.5945945945945946,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.0
+     }
+    },
+    "20": {
+     "n": 74,
+     "iod_median": 20.00001587783649,
+     "full_f": {
+      "found": 0.013513513513513514,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.013513513513513514,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.24324324324324326,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.24324324324324326,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.8513513513513513,
+      "false_per_frame": 0.02702702702702703,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.8378378378378378,
+      "false_per_frame": 0.02702702702702703,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 1,
+       "eye_iris_pct_iod_mean": 8.707229962340454,
+       "iris_in_eye_p95": 17.401797842644196,
+       "ear_abs_p95": 0.21321929434296127
+      },
+      "int_vs_ref": {
+       "n": 1,
+       "eye_iris_pct_iod_mean": 10.166013757420627,
+       "iris_in_eye_p95": 16.20588506351439,
+       "ear_abs_p95": 0.19344031016657803
+      },
+      "int_vs_float": {
+       "n": 1,
+       "eye_iris_pct_iod_mean": 1.908993849100419,
+       "iris_in_eye_p95": 4.744109425948648,
+       "ear_abs_p95": 0.01977898417638323
+      },
+      "presence_q_below_half": 1,
+      "presence_f_below_half": 1
+     }
+    },
+    "24": {
+     "n": 74,
+     "iod_median": 23.999937191425595,
+     "full_f": {
+      "found": 0.02702702702702703,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.02702702702702703,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.5135135135135135,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.527027027027027,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9594594594594594,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9594594594594594,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "grid320_f": {
+      "tiles": 444,
+      "false": 3,
+      "real": 2
+     },
+     "grid320_q": {
+      "tiles": 444,
+      "false": 3,
+      "real": 2
+     },
+     "grid213_f": {
+      "tiles": 1776,
+      "false": 30,
+      "real": 11
+     },
+     "grid213_q": {
+      "tiles": 1776,
+      "false": 31,
+      "real": 11
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 2,
+       "eye_iris_pct_iod_mean": 30.757093063639203,
+       "iris_in_eye_p95": 98.01140639621602,
+       "ear_abs_p95": 0.24207186136668235
+      },
+      "int_vs_ref": {
+       "n": 2,
+       "eye_iris_pct_iod_mean": 30.918728693715426,
+       "iris_in_eye_p95": 88.53070622918001,
+       "ear_abs_p95": 0.2630931967068886
+      },
+      "int_vs_float": {
+       "n": 2,
+       "eye_iris_pct_iod_mean": 2.541173551336109,
+       "iris_in_eye_p95": 9.480700167035993,
+       "ear_abs_p95": 0.02701464730080825
+      },
+      "presence_q_below_half": 1,
+      "presence_f_below_half": 1
+     }
+    },
+    "28": {
+     "n": 74,
+     "iod_median": 27.999896230805156,
+     "full_f": {
+      "found": 0.06756756756756757,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.06756756756756757,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.7702702702702703,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "win320_q": {
+      "found": 0.7837837837837838,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "win213_f": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 5,
+       "eye_iris_pct_iod_mean": 36.68926930902022,
+       "iris_in_eye_p95": 77.24237869705384,
+       "ear_abs_p95": 0.4741026930639464
+      },
+      "int_vs_ref": {
+       "n": 5,
+       "eye_iris_pct_iod_mean": 39.222510176049305,
+       "iris_in_eye_p95": 101.2340966915626,
+       "ear_abs_p95": 0.5076585768908968
+      },
+      "int_vs_float": {
+       "n": 5,
+       "eye_iris_pct_iod_mean": 5.645396692300439,
+       "iris_in_eye_p95": 19.181859833251128,
+       "ear_abs_p95": 0.08756238708618319
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    },
+    "32": {
+     "n": 74,
+     "iod_median": 31.999522423163945,
+     "full_f": {
+      "found": 0.0945945945945946,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.08108108108108109,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.8918918918918919,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.8918918918918919,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 1.0,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 1.0,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 7,
+       "eye_iris_pct_iod_mean": 23.670123442746814,
+       "iris_in_eye_p95": 34.30163405459254,
+       "ear_abs_p95": 0.7675177878983246
+      },
+      "int_vs_ref": {
+       "n": 7,
+       "eye_iris_pct_iod_mean": 23.81994332389206,
+       "iris_in_eye_p95": 27.944277812449858,
+       "ear_abs_p95": 0.7652519281010256
+      },
+      "int_vs_float": {
+       "n": 7,
+       "eye_iris_pct_iod_mean": 1.7996206677864897,
+       "iris_in_eye_p95": 6.838373440107095,
+       "ear_abs_p95": 0.016462781983960187
+      },
+      "presence_q_below_half": 4,
+      "presence_f_below_half": 4
+     }
+    },
+    "36": {
+     "n": 74,
+     "iod_median": 36.0006393436788,
+     "full_f": {
+      "found": 0.16216216216216217,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.16216216216216217,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9459459459459459,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9459459459459459,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 1.0,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "win213_q": {
+      "found": 1.0,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "grid320_f": {
+      "tiles": 444,
+      "false": 6,
+      "real": 5
+     },
+     "grid320_q": {
+      "tiles": 444,
+      "false": 6,
+      "real": 5
+     },
+     "grid213_f": {
+      "tiles": 1776,
+      "false": 67,
+      "real": 34
+     },
+     "grid213_q": {
+      "tiles": 1776,
+      "false": 73,
+      "real": 31
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 12,
+       "eye_iris_pct_iod_mean": 32.02462296877622,
+       "iris_in_eye_p95": 124.21283119465716,
+       "ear_abs_p95": 0.4973909282901609
+      },
+      "int_vs_ref": {
+       "n": 12,
+       "eye_iris_pct_iod_mean": 32.14386644070215,
+       "iris_in_eye_p95": 117.56702628861856,
+       "ear_abs_p95": 0.5638368771473556
+      },
+      "int_vs_float": {
+       "n": 12,
+       "eye_iris_pct_iod_mean": 1.342460216282362,
+       "iris_in_eye_p95": 12.814712839846699,
+       "ear_abs_p95": 0.1176943222844318
+      },
+      "presence_q_below_half": 2,
+      "presence_f_below_half": 2
+     }
+    },
+    "40": {
+     "n": 74,
+     "iod_median": 39.99946445173541,
+     "full_f": {
+      "found": 0.22972972972972974,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.22972972972972974,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9594594594594594,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9594594594594594,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "win213_q": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 17,
+       "eye_iris_pct_iod_mean": 23.87843247380746,
+       "iris_in_eye_p95": 99.70200504569446,
+       "ear_abs_p95": 0.5705736787792066
+      },
+      "int_vs_ref": {
+       "n": 17,
+       "eye_iris_pct_iod_mean": 24.626242918824843,
+       "iris_in_eye_p95": 111.97913113085922,
+       "ear_abs_p95": 0.56066481774132
+      },
+      "int_vs_float": {
+       "n": 17,
+       "eye_iris_pct_iod_mean": 1.688028580056866,
+       "iris_in_eye_p95": 23.811824707183035,
+       "ear_abs_p95": 0.05895266979180048
+      },
+      "presence_q_below_half": 4,
+      "presence_f_below_half": 4
+     }
+    },
+    "45": {
+     "n": 74,
+     "iod_median": 44.99976040023623,
+     "full_f": {
+      "found": 0.35135135135135137,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.35135135135135137,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.972972972972973,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "win213_q": {
+      "found": 0.9594594594594594,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 26,
+       "eye_iris_pct_iod_mean": 20.023033372527962,
+       "iris_in_eye_p95": 85.72565455266218,
+       "ear_abs_p95": 0.1944838686847342
+      },
+      "int_vs_ref": {
+       "n": 26,
+       "eye_iris_pct_iod_mean": 20.27383664064947,
+       "iris_in_eye_p95": 101.52250985453422,
+       "ear_abs_p95": 0.2947359810807178
+      },
+      "int_vs_float": {
+       "n": 26,
+       "eye_iris_pct_iod_mean": 3.901407188209276,
+       "iris_in_eye_p95": 21.502123084483515,
+       "ear_abs_p95": 0.12490565940193613
+      },
+      "presence_q_below_half": 4,
+      "presence_f_below_half": 3
+     }
+    },
+    "50": {
+     "n": 74,
+     "iod_median": 50.000737896956046,
+     "full_f": {
+      "found": 0.5675675675675675,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.5675675675675675,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9864864864864865,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.972972972972973,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.02702702702702703
+     },
+     "win213_q": {
+      "found": 0.972972972972973,
+      "false_per_frame": 0.013513513513513514,
+      "real_other_per_frame": 0.02702702702702703
+     },
+     "grid320_f": {
+      "tiles": 444,
+      "false": 11,
+      "real": 4
+     },
+     "grid320_q": {
+      "tiles": 444,
+      "false": 12,
+      "real": 5
+     },
+     "grid213_f": {
+      "tiles": 1776,
+      "false": 79,
+      "real": 46
+     },
+     "grid213_q": {
+      "tiles": 1776,
+      "false": 74,
+      "real": 47
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 42,
+       "eye_iris_pct_iod_mean": 9.693875134499407,
+       "iris_in_eye_p95": 21.013572152683587,
+       "ear_abs_p95": 0.28152705670494976
+      },
+      "int_vs_ref": {
+       "n": 42,
+       "eye_iris_pct_iod_mean": 9.913688728364129,
+       "iris_in_eye_p95": 22.483918024947382,
+       "ear_abs_p95": 0.2819294585487012
+      },
+      "int_vs_float": {
+       "n": 42,
+       "eye_iris_pct_iod_mean": 0.8819113934435132,
+       "iris_in_eye_p95": 6.3214622605109545,
+       "ear_abs_p95": 0.05248465557712938
+      },
+      "presence_q_below_half": 6,
+      "presence_f_below_half": 6
+     }
+    },
+    "60": {
+     "n": 74,
+     "iod_median": 59.99999217640388,
+     "full_f": {
+      "found": 0.8378378378378378,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.8243243243243243,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.972972972972973,
+      "false_per_frame": 0.02702702702702703,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "win320_q": {
+      "found": 0.972972972972973,
+      "false_per_frame": 0.02702702702702703,
+      "real_other_per_frame": 0.013513513513513514
+     },
+     "win213_f": {
+      "found": 0.9594594594594594,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9594594594594594,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 62,
+       "eye_iris_pct_iod_mean": 7.742919561905106,
+       "iris_in_eye_p95": 17.640328916147382,
+       "ear_abs_p95": 0.18216858806545547
+      },
+      "int_vs_ref": {
+       "n": 62,
+       "eye_iris_pct_iod_mean": 7.685937867180276,
+       "iris_in_eye_p95": 19.211255752971123,
+       "ear_abs_p95": 0.1630303690182409
+      },
+      "int_vs_float": {
+       "n": 62,
+       "eye_iris_pct_iod_mean": 0.923809934779694,
+       "iris_in_eye_p95": 3.9746818624257605,
+       "ear_abs_p95": 0.03271134466294547
+      },
+      "presence_q_below_half": 4,
+      "presence_f_below_half": 4
+     }
+    },
+    "70": {
+     "n": 73,
+     "iod_median": 69.9977147995146,
+     "full_f": {
+      "found": 0.9178082191780822,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9041095890410958,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9863013698630136,
+      "false_per_frame": 0.0136986301369863,
+      "real_other_per_frame": 0.0273972602739726
+     },
+     "win320_q": {
+      "found": 1.0,
+      "false_per_frame": 0.0136986301369863,
+      "real_other_per_frame": 0.0273972602739726
+     },
+     "win213_f": {
+      "found": 0.9315068493150684,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0136986301369863
+     },
+     "win213_q": {
+      "found": 0.8767123287671232,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0136986301369863
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 67,
+       "eye_iris_pct_iod_mean": 5.912733228086936,
+       "iris_in_eye_p95": 14.14952279989889,
+       "ear_abs_p95": 0.19965280671434338
+      },
+      "int_vs_ref": {
+       "n": 67,
+       "eye_iris_pct_iod_mean": 5.936092596685699,
+       "iris_in_eye_p95": 13.892565815407721,
+       "ear_abs_p95": 0.20242405732378957
+      },
+      "int_vs_float": {
+       "n": 67,
+       "eye_iris_pct_iod_mean": 0.5012326092660147,
+       "iris_in_eye_p95": 2.4017933139507015,
+       "ear_abs_p95": 0.024941772437704113
+      },
+      "presence_q_below_half": 2,
+      "presence_f_below_half": 2
+     }
+    },
+    "85": {
+     "n": 71,
+     "iod_median": 84.99541750236487,
+     "full_f": {
+      "found": 0.9436619718309859,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9436619718309859,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9859154929577465,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.028169014084507043
+     },
+     "win320_q": {
+      "found": 0.9859154929577465,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.028169014084507043
+     },
+     "win213_f": {
+      "found": 0.8873239436619719,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.8873239436619719,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 67,
+       "eye_iris_pct_iod_mean": 3.9175655916171026,
+       "iris_in_eye_p95": 11.636178311652827,
+       "ear_abs_p95": 0.12534020151837452
+      },
+      "int_vs_ref": {
+       "n": 67,
+       "eye_iris_pct_iod_mean": 4.012914422949488,
+       "iris_in_eye_p95": 11.312657566615531,
+       "ear_abs_p95": 0.12780632671134085
+      },
+      "int_vs_float": {
+       "n": 67,
+       "eye_iris_pct_iod_mean": 0.42743052409129667,
+       "iris_in_eye_p95": 2.055552345247716,
+       "ear_abs_p95": 0.014866433253550148
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    },
+    "100": {
+     "n": 71,
+     "iod_median": 99.99461451871326,
+     "full_f": {
+      "found": 0.9859154929577465,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9859154929577465,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9436619718309859,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9436619718309859,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.8450704225352113,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.014084507042253521
+     },
+     "win213_q": {
+      "found": 0.8309859154929577,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.028169014084507043
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 70,
+       "eye_iris_pct_iod_mean": 3.605565682256237,
+       "iris_in_eye_p95": 9.68279919543198,
+       "ear_abs_p95": 0.11215963983775153
+      },
+      "int_vs_ref": {
+       "n": 70,
+       "eye_iris_pct_iod_mean": 3.684364826802382,
+       "iris_in_eye_p95": 9.458658240483604,
+       "ear_abs_p95": 0.1484803002298833
+      },
+      "int_vs_float": {
+       "n": 70,
+       "eye_iris_pct_iod_mean": 0.4219653371094031,
+       "iris_in_eye_p95": 2.181700372240083,
+       "ear_abs_p95": 0.019661385704774024
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    },
+    "120": {
+     "n": 68,
+     "iod_median": 119.99791713703834,
+     "full_f": {
+      "found": 1.0,
+      "false_per_frame": 0.014705882352941176,
+      "real_other_per_frame": 0.029411764705882353
+     },
+     "full_q": {
+      "found": 1.0,
+      "false_per_frame": 0.014705882352941176,
+      "real_other_per_frame": 0.014705882352941176
+     },
+     "win320_f": {
+      "found": 0.9117647058823529,
+      "false_per_frame": 0.014705882352941176,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.8382352941176471,
+      "false_per_frame": 0.014705882352941176,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.7352941176470589,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.014705882352941176
+     },
+     "win213_q": {
+      "found": 0.7794117647058824,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.029411764705882353
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 68,
+       "eye_iris_pct_iod_mean": 2.6173015938982003,
+       "iris_in_eye_p95": 9.26010421815165,
+       "ear_abs_p95": 0.0844045044645366
+      },
+      "int_vs_ref": {
+       "n": 68,
+       "eye_iris_pct_iod_mean": 2.6568525442565765,
+       "iris_in_eye_p95": 8.795750676268531,
+       "ear_abs_p95": 0.09339161906834242
+      },
+      "int_vs_float": {
+       "n": 68,
+       "eye_iris_pct_iod_mean": 0.3438234706695744,
+       "iris_in_eye_p95": 1.712673238931822,
+       "ear_abs_p95": 0.016383691337315834
+      },
+      "presence_q_below_half": 2,
+      "presence_f_below_half": 2
+     }
+    }
+   }
+  },
+  "lbw": {
+   "frames": 133,
+   "by_iod": {
+    "16": {
+     "n": 133,
+     "iod_median": 15.999997789242064,
+     "full_f": {
+      "found": 0.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.03759398496240601,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.045112781954887216,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.7669172932330827,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.7744360902255639,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     }
+    },
+    "20": {
+     "n": 133,
+     "iod_median": 19.999855234867514,
+     "full_f": {
+      "found": 0.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.0,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.46616541353383456,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.48872180451127817,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9097744360902256,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9097744360902256,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     }
+    },
+    "24": {
+     "n": 133,
+     "iod_median": 23.999799281299687,
+     "full_f": {
+      "found": 0.007518796992481203,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.007518796992481203,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.8120300751879699,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.8120300751879699,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9774436090225563,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9774436090225563,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "grid320_f": {
+      "tiles": 798,
+      "false": 4,
+      "real": 0
+     },
+     "grid320_q": {
+      "tiles": 798,
+      "false": 4,
+      "real": 0
+     },
+     "grid213_f": {
+      "tiles": 3192,
+      "false": 1,
+      "real": 0
+     },
+     "grid213_q": {
+      "tiles": 3192,
+      "false": 2,
+      "real": 0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 1,
+       "eye_iris_pct_iod_mean": 13.451710661615948,
+       "iris_in_eye_p95": 58.49037581065651,
+       "ear_abs_p95": 0.07796236995937408
+      },
+      "int_vs_ref": {
+       "n": 1,
+       "eye_iris_pct_iod_mean": 12.76362646503603,
+       "iris_in_eye_p95": 51.429166698336275,
+       "ear_abs_p95": 0.15150937430525582
+      },
+      "int_vs_float": {
+       "n": 1,
+       "eye_iris_pct_iod_mean": 1.0309924795878973,
+       "iris_in_eye_p95": 9.330630266043382,
+       "ear_abs_p95": 0.07355748144772828
+      },
+      "presence_q_below_half": 1,
+      "presence_f_below_half": 1
+     }
+    },
+    "28": {
+     "n": 133,
+     "iod_median": 28.00004769999306,
+     "full_f": {
+      "found": 0.015037593984962405,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.015037593984962405,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.8571428571428571,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.8571428571428571,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 2,
+       "eye_iris_pct_iod_mean": 21.556608917186644,
+       "iris_in_eye_p95": 29.164519570242373,
+       "ear_abs_p95": 0.23501348626408228
+      },
+      "int_vs_ref": {
+       "n": 2,
+       "eye_iris_pct_iod_mean": 20.932722395518418,
+       "iris_in_eye_p95": 29.402775129885317,
+       "ear_abs_p95": 0.17734655841097333
+      },
+      "int_vs_float": {
+       "n": 2,
+       "eye_iris_pct_iod_mean": 1.321656337276291,
+       "iris_in_eye_p95": 1.7916368806304113,
+       "ear_abs_p95": 0.06199188419165232
+      },
+      "presence_q_below_half": 2,
+      "presence_f_below_half": 2
+     }
+    },
+    "32": {
+     "n": 133,
+     "iod_median": 32.00048041149841,
+     "full_f": {
+      "found": 0.05263157894736842,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.06015037593984962,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9473684210526315,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9473684210526315,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 7,
+       "eye_iris_pct_iod_mean": 16.562650971111914,
+       "iris_in_eye_p95": 246.0358848847925,
+       "ear_abs_p95": 0.34101967925593374
+      },
+      "int_vs_ref": {
+       "n": 7,
+       "eye_iris_pct_iod_mean": 18.290488974945678,
+       "iris_in_eye_p95": 295.33782173651235,
+       "ear_abs_p95": 0.36349481974097964
+      },
+      "int_vs_float": {
+       "n": 7,
+       "eye_iris_pct_iod_mean": 2.607940396021975,
+       "iris_in_eye_p95": 64.17777220002814,
+       "ear_abs_p95": 0.04059428607820785
+      },
+      "presence_q_below_half": 5,
+      "presence_f_below_half": 6
+     }
+    },
+    "36": {
+     "n": 133,
+     "iod_median": 36.000378233641705,
+     "full_f": {
+      "found": 0.23308270676691728,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.22556390977443608,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9624060150375939,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9624060150375939,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "grid320_f": {
+      "tiles": 798,
+      "false": 1,
+      "real": 0
+     },
+     "grid320_q": {
+      "tiles": 798,
+      "false": 1,
+      "real": 0
+     },
+     "grid213_f": {
+      "tiles": 3192,
+      "false": 1,
+      "real": 0
+     },
+     "grid213_q": {
+      "tiles": 3192,
+      "false": 3,
+      "real": 0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 31,
+       "eye_iris_pct_iod_mean": 9.951987456891468,
+       "iris_in_eye_p95": 32.12033496221605,
+       "ear_abs_p95": 0.12123130907315123
+      },
+      "int_vs_ref": {
+       "n": 31,
+       "eye_iris_pct_iod_mean": 9.92189015500143,
+       "iris_in_eye_p95": 34.05670423125755,
+       "ear_abs_p95": 0.10747388697854902
+      },
+      "int_vs_float": {
+       "n": 31,
+       "eye_iris_pct_iod_mean": 0.9643493554608047,
+       "iris_in_eye_p95": 11.02498239582965,
+       "ear_abs_p95": 0.025926193003575994
+      },
+      "presence_q_below_half": 13,
+      "presence_f_below_half": 13
+     }
+    },
+    "40": {
+     "n": 133,
+     "iod_median": 39.99992049787381,
+     "full_f": {
+      "found": 0.556390977443609,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.5714285714285714,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.007518796992481203
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 74,
+       "eye_iris_pct_iod_mean": 7.012031199044159,
+       "iris_in_eye_p95": 13.695223344064496,
+       "ear_abs_p95": 0.08231237620615806
+      },
+      "int_vs_ref": {
+       "n": 74,
+       "eye_iris_pct_iod_mean": 6.972620994145895,
+       "iris_in_eye_p95": 16.928375547825258,
+       "ear_abs_p95": 0.07575299950383053
+      },
+      "int_vs_float": {
+       "n": 74,
+       "eye_iris_pct_iod_mean": 0.6010966096134137,
+       "iris_in_eye_p95": 3.565981281367169,
+       "ear_abs_p95": 0.013685743628826037
+      },
+      "presence_q_below_half": 12,
+      "presence_f_below_half": 13
+     }
+    },
+    "45": {
+     "n": 133,
+     "iod_median": 45.001008764237866,
+     "full_f": {
+      "found": 0.7518796992481203,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.7518796992481203,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9774436090225563,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9774436090225563,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 100,
+       "eye_iris_pct_iod_mean": 3.7071173790371956,
+       "iris_in_eye_p95": 9.739649723665275,
+       "ear_abs_p95": 0.06692764458912415
+      },
+      "int_vs_ref": {
+       "n": 100,
+       "eye_iris_pct_iod_mean": 3.721517138017617,
+       "iris_in_eye_p95": 9.70645557660412,
+       "ear_abs_p95": 0.05965361571413844
+      },
+      "int_vs_float": {
+       "n": 100,
+       "eye_iris_pct_iod_mean": 0.33006099936455846,
+       "iris_in_eye_p95": 1.6620017631229698,
+       "ear_abs_p95": 0.01042910296334673
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    },
+    "50": {
+     "n": 133,
+     "iod_median": 50.00006999997767,
+     "full_f": {
+      "found": 0.8045112781954887,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.8045112781954887,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.015037593984962405,
+      "real_other_per_frame": 0.015037593984962405
+     },
+     "win213_q": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.022556390977443608,
+      "real_other_per_frame": 0.015037593984962405
+     },
+     "grid320_f": {
+      "tiles": 798,
+      "false": 0,
+      "real": 0
+     },
+     "grid320_q": {
+      "tiles": 798,
+      "false": 1,
+      "real": 0
+     },
+     "grid213_f": {
+      "tiles": 3192,
+      "false": 10,
+      "real": 0
+     },
+     "grid213_q": {
+      "tiles": 3192,
+      "false": 9,
+      "real": 0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 107,
+       "eye_iris_pct_iod_mean": 2.094664443869861,
+       "iris_in_eye_p95": 5.1639083713467295,
+       "ear_abs_p95": 0.04598006213448707
+      },
+      "int_vs_ref": {
+       "n": 107,
+       "eye_iris_pct_iod_mean": 2.1161248217594597,
+       "iris_in_eye_p95": 5.147023858194917,
+       "ear_abs_p95": 0.04590991368222267
+      },
+      "int_vs_float": {
+       "n": 107,
+       "eye_iris_pct_iod_mean": 0.2149161465284359,
+       "iris_in_eye_p95": 0.9556475847276744,
+       "ear_abs_p95": 0.0081052776197732
+      },
+      "presence_q_below_half": 2,
+      "presence_f_below_half": 1
+     }
+    },
+    "60": {
+     "n": 133,
+     "iod_median": 60.00030053181105,
+     "full_f": {
+      "found": 0.8796992481203008,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.8947368421052632,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.03007518796992481,
+      "real_other_per_frame": 0.007518796992481203
+     },
+     "win213_q": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.045112781954887216,
+      "real_other_per_frame": 0.007518796992481203
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 117,
+       "eye_iris_pct_iod_mean": 1.941477241072139,
+       "iris_in_eye_p95": 4.653005318184535,
+       "ear_abs_p95": 0.04420061342588574
+      },
+      "int_vs_ref": {
+       "n": 117,
+       "eye_iris_pct_iod_mean": 1.9288739570860185,
+       "iris_in_eye_p95": 4.792844767342573,
+       "ear_abs_p95": 0.0493174837123636
+      },
+      "int_vs_float": {
+       "n": 117,
+       "eye_iris_pct_iod_mean": 0.2576494077972852,
+       "iris_in_eye_p95": 0.8902431484750031,
+       "ear_abs_p95": 0.008609947146281821
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    },
+    "70": {
+     "n": 133,
+     "iod_median": 69.9992381201004,
+     "full_f": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 1.0,
+      "false_per_frame": 0.007518796992481203,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 1.0,
+      "false_per_frame": 0.015037593984962405,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9774436090225563,
+      "false_per_frame": 0.06766917293233082,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9473684210526315,
+      "false_per_frame": 0.06766917293233082,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 2.0512943054656994,
+       "iris_in_eye_p95": 4.553109802243678,
+       "ear_abs_p95": 0.05178639431699262
+      },
+      "int_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 2.0831844896293825,
+       "iris_in_eye_p95": 5.106449798277997,
+       "ear_abs_p95": 0.0565146874619001
+      },
+      "int_vs_float": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 0.21704047197317694,
+       "iris_in_eye_p95": 0.9124790913497665,
+       "ear_abs_p95": 0.008075826025351543
+      },
+      "presence_q_below_half": 5,
+      "presence_f_below_half": 5
+     }
+    },
+    "85": {
+     "n": 133,
+     "iod_median": 85.00283618378762,
+     "full_f": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.03759398496240601,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9924812030075187,
+      "false_per_frame": 0.045112781954887216,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.03007518796992481,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.03759398496240601,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 1.8905465408369007,
+       "iris_in_eye_p95": 4.804588367611757,
+       "ear_abs_p95": 0.04196114616825616
+      },
+      "int_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 1.9013285644863855,
+       "iris_in_eye_p95": 4.460493215590249,
+       "ear_abs_p95": 0.04242679645149647
+      },
+      "int_vs_float": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 0.2278318586982981,
+       "iris_in_eye_p95": 0.9359786267623469,
+       "ear_abs_p95": 0.007568191995921832
+      },
+      "presence_q_below_half": 5,
+      "presence_f_below_half": 5
+     }
+    },
+    "100": {
+     "n": 133,
+     "iod_median": 100.00208346424468,
+     "full_f": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9774436090225563,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9849624060150376,
+      "false_per_frame": 0.03759398496240601,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9548872180451128,
+      "false_per_frame": 0.05263157894736842,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.9473684210526315,
+      "false_per_frame": 0.03007518796992481,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.9624060150375939,
+      "false_per_frame": 0.03759398496240601,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 1.1941868598835519,
+       "iris_in_eye_p95": 3.7793237680951255,
+       "ear_abs_p95": 0.034550815907133076
+      },
+      "int_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 1.2083413552385802,
+       "iris_in_eye_p95": 3.653234362519335,
+       "ear_abs_p95": 0.033216511902731255
+      },
+      "int_vs_float": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 0.18304973617464987,
+       "iris_in_eye_p95": 0.9023856071889875,
+       "ear_abs_p95": 0.006794400203479668
+      },
+      "presence_q_below_half": 2,
+      "presence_f_below_half": 2
+     }
+    },
+    "120": {
+     "n": 133,
+     "iod_median": 119.99517841996797,
+     "full_f": {
+      "found": 0.9699248120300752,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "full_q": {
+      "found": 0.9774436090225563,
+      "false_per_frame": 0.0,
+      "real_other_per_frame": 0.0
+     },
+     "win320_f": {
+      "found": 0.9548872180451128,
+      "false_per_frame": 0.03007518796992481,
+      "real_other_per_frame": 0.0
+     },
+     "win320_q": {
+      "found": 0.9473684210526315,
+      "false_per_frame": 0.03007518796992481,
+      "real_other_per_frame": 0.0
+     },
+     "win213_f": {
+      "found": 0.8045112781954887,
+      "false_per_frame": 0.015037593984962405,
+      "real_other_per_frame": 0.0
+     },
+     "win213_q": {
+      "found": 0.8270676691729323,
+      "false_per_frame": 0.015037593984962405,
+      "real_other_per_frame": 0.0
+     },
+     "detail": {
+      "float_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 1.3067457882405915,
+       "iris_in_eye_p95": 4.122622259608135,
+       "ear_abs_p95": 0.03685764890377617
+      },
+      "int_vs_ref": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 1.3289566748409414,
+       "iris_in_eye_p95": 4.282950513292185,
+       "ear_abs_p95": 0.03818461316870428
+      },
+      "int_vs_float": {
+       "n": 129,
+       "eye_iris_pct_iod_mean": 0.18932191345914098,
+       "iris_in_eye_p95": 0.887955322749084,
+       "ear_abs_p95": 0.006320238450467099
+      },
+      "presence_q_below_half": 3,
+      "presence_f_below_half": 3
+     }
+    }
+   }
+  }
+ },
+ "seconds": 174.9,
+ "frames": [
+  {
+   "k": 0,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C11_Look_Up/P088_V1_S1_01011067.jpg",
+   "located": true,
+   "iod_src": 158.92951395579934,
+   "place": [
+    0.38007905515548646,
+    0.5965621354094197
+   ]
+  },
+  {
+   "k": 1,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C9_Look_Left/P088_V1_S1_0109082.jpg",
+   "located": true,
+   "iod_src": 97.31376718412328,
+   "place": [
+    0.6454264055966209,
+    0.4888594388868398
+   ]
+  },
+  {
+   "k": 2,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C12_Look_Down/P088_V1_S1_0101204.jpg",
+   "located": true,
+   "iod_src": 201.97130208979044,
+   "place": [
+    0.45156206756565503,
+    0.5895763987608934
+   ]
+  },
+  {
+   "k": 3,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C1_Drive_Safe/P088_V1_S1_0101055.jpg",
+   "located": true,
+   "iod_src": 156.04854035369453,
+   "place": [
+    0.42352231498145076,
+    0.42289989647552545
+   ]
+  },
+  {
+   "k": 4,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C10_Look_Right/P089_V1_S1_010100177.jpg",
+   "located": true,
+   "iod_src": 66.03589712566063,
+   "place": [
+    0.3721234159595609,
+    0.4936630870842058
+   ]
+  },
+  {
+   "k": 5,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C12_Look_Down/P089_V1_S1_01012061.jpg",
+   "located": true,
+   "iod_src": 196.55200760146587,
+   "place": [
+    0.6030040917423931,
+    0.6257213794292997
+   ]
+  },
+  {
+   "k": 6,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C11_Look_Up/P089_V1_S1_010110177.jpg",
+   "located": true,
+   "iod_src": 163.1726881891819,
+   "place": [
+    0.4314088099219577,
+    0.5468291851562427
+   ]
+  },
+  {
+   "k": 7,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C1_Drive_Safe/P089_V1_S1_01010257.jpg",
+   "located": true,
+   "iod_src": 164.19811856189241,
+   "place": [
+    0.3404703965792958,
+    0.44369521921262106
+   ]
+  },
+  {
+   "k": 8,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C9_Look_Left/P092_V1_S1_0109016.jpg",
+   "located": true,
+   "iod_src": 131.747868388378,
+   "place": [
+    0.5433036248956913,
+    0.35252131107325985
+   ]
+  },
+  {
+   "k": 9,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C12_Look_Down/P092_V1_S1_01012058.jpg",
+   "located": true,
+   "iod_src": 173.44484187727144,
+   "place": [
+    0.4757401483612933,
+    0.5203414133555889
+   ]
+  },
+  {
+   "k": 10,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C1_Drive_Safe/P092_V1_S1_0101049.jpg",
+   "located": true,
+   "iod_src": 158.66471275022747,
+   "place": [
+    0.6804520118632807,
+    0.4973449500232339
+   ]
+  },
+  {
+   "k": 11,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C10_Look_Right/P092_V1_S1_01010064.jpg",
+   "located": false
+  },
+  {
+   "k": 12,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C11_Look_Up/P093_V1_S1_010110169.jpg",
+   "located": true,
+   "iod_src": 168.56722500830023,
+   "place": [
+    0.31426866125430547,
+    0.3707400627140232
+   ]
+  },
+  {
+   "k": 13,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C12_Look_Down/P093_V1_S1_01012045.jpg",
+   "located": true,
+   "iod_src": 170.2259697970212,
+   "place": [
+    0.3590931588384801,
+    0.40461096938777863
+   ]
+  },
+  {
+   "k": 14,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C10_Look_Right/P093_V1_S1_010100129.jpg",
+   "located": false
+  },
+  {
+   "k": 15,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C9_Look_Left/P093_V1_S1_0109093.jpg",
+   "located": true,
+   "iod_src": 138.56414522773449,
+   "place": [
+    0.5631424682037702,
+    0.4059408432261424
+   ]
+  },
+  {
+   "k": 16,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C1_Drive_Safe/P094_V1_S1_01010189.jpg",
+   "located": true,
+   "iod_src": 155.07681137189388,
+   "place": [
+    0.32867910607955275,
+    0.5556465113770641
+   ]
+  },
+  {
+   "k": 17,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C10_Look_Right/P094_V1_S1_010100241.jpg",
+   "located": true,
+   "iod_src": 66.13558514396819,
+   "place": [
+    0.6060071278460439,
+    0.5677978939778245
+   ]
+  },
+  {
+   "k": 18,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C9_Look_Left/P094_V1_S1_0109033.jpg",
+   "located": true,
+   "iod_src": 121.51166368529664,
+   "place": [
+    0.4511114919740207,
+    0.35324266328804255
+   ]
+  },
+  {
+   "k": 19,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C11_Look_Up/P094_V1_S1_01011053.jpg",
+   "located": true,
+   "iod_src": 132.64384024072206,
+   "place": [
+    0.6390275469652735,
+    0.4170473168211446
+   ]
+  },
+  {
+   "k": 20,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C9_Look_Left/P097_V1_S1_0109046.jpg",
+   "located": true,
+   "iod_src": 78.2344323387841,
+   "place": [
+    0.5757172895700002,
+    0.5893027450592896
+   ]
+  },
+  {
+   "k": 21,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C11_Look_Up/P097_V1_S1_010110124.jpg",
+   "located": true,
+   "iod_src": 146.6144172829502,
+   "place": [
+    0.6885152335631228,
+    0.43980203276066027
+   ]
+  },
+  {
+   "k": 22,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C10_Look_Right/P097_V1_S1_01010079.jpg",
+   "located": false
+  },
+  {
+   "k": 23,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C1_Drive_Safe/P097_V1_S1_0101097.jpg",
+   "located": true,
+   "iod_src": 160.0785175579056,
+   "place": [
+    0.4083362584968342,
+    0.37060506961264683
+   ]
+  },
+  {
+   "k": 24,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C12_Look_Down/P098_V1_S1_010120177.jpg",
+   "located": true,
+   "iod_src": 179.67741485480303,
+   "place": [
+    0.5682912340920575,
+    0.47074057797028446
+   ]
+  },
+  {
+   "k": 25,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C9_Look_Left/P098_V1_S1_0109089.jpg",
+   "located": true,
+   "iod_src": 134.39286373550013,
+   "place": [
+    0.4673922258030433,
+    0.4593238655472678
+   ]
+  },
+  {
+   "k": 26,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C11_Look_Up/P098_V1_S1_010110157.jpg",
+   "located": true,
+   "iod_src": 153.61119371939353,
+   "place": [
+    0.4086081874823553,
+    0.4895167563426602
+   ]
+  },
+  {
+   "k": 27,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C10_Look_Right/P098_V1_S1_01010053.jpg",
+   "located": false
+  },
+  {
+   "k": 28,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C12_Look_Down/P099_V1_S1_01012097.jpg",
+   "located": false
+  },
+  {
+   "k": 29,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C10_Look_Right/P099_V1_S1_01010089.jpg",
+   "located": false
+  },
+  {
+   "k": 30,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C11_Look_Up/P099_V1_S1_01011069.jpg",
+   "located": true,
+   "iod_src": 138.48777219059937,
+   "place": [
+    0.6947652030306071,
+    0.35682198912163576
+   ]
+  },
+  {
+   "k": 31,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam1/C9_Look_Left/P099_V1_S1_0109037.jpg",
+   "located": true,
+   "iod_src": 120.44280514807977,
+   "place": [
+    0.36148189487735444,
+    0.4684275980968532
+   ]
+  },
+  {
+   "k": 32,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C10_Look_Right/P088_V1_S1_02010025.jpg",
+   "located": true,
+   "iod_src": 90.65803783196759,
+   "place": [
+    0.6612823693628993,
+    0.625857316715893
+   ]
+  },
+  {
+   "k": 33,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P088_V1_S1_0201073.jpg",
+   "located": true,
+   "iod_src": 169.61702456865893,
+   "place": [
+    0.5839089554032798,
+    0.498828779677071
+   ]
+  },
+  {
+   "k": 34,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C9_Look_Left/P088_V1_S1_020904.jpg",
+   "located": true,
+   "iod_src": 59.754323771502236,
+   "place": [
+    0.5202905157018787,
+    0.430817053692005
+   ]
+  },
+  {
+   "k": 35,
+   "src": "d100",
+   "tod": "day",
+   "person": "P088",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C11_Look_Up/P088_V1_S1_02011019.jpg",
+   "located": true,
+   "iod_src": 167.0788764563239,
+   "place": [
+    0.4297133191127975,
+    0.5179375299927578
+   ]
+  },
+  {
+   "k": 36,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C10_Look_Right/P089_V1_S1_020100165.jpg",
+   "located": false
+  },
+  {
+   "k": 37,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P089_V1_S1_02010101.jpg",
+   "located": true,
+   "iod_src": 187.9011611988524,
+   "place": [
+    0.5499489524289833,
+    0.46752858062678176
+   ]
+  },
+  {
+   "k": 38,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C12_Look_Down/P089_V1_S1_020120309.jpg",
+   "located": true,
+   "iod_src": 225.99154783983604,
+   "place": [
+    0.36882610974887897,
+    0.44725008383470655
+   ]
+  },
+  {
+   "k": 39,
+   "src": "d100",
+   "tod": "day",
+   "person": "P089",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C11_Look_Up/P089_V1_S1_020110157.jpg",
+   "located": true,
+   "iod_src": 176.36818205307716,
+   "place": [
+    0.378650856092721,
+    0.5508474038276063
+   ]
+  },
+  {
+   "k": 40,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C11_Look_Up/P092_V1_S1_02011037.jpg",
+   "located": true,
+   "iod_src": 166.03853573520178,
+   "place": [
+    0.37519120350168333,
+    0.3641185301143878
+   ]
+  },
+  {
+   "k": 41,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C9_Look_Left/P092_V1_S1_0209019.jpg",
+   "located": true,
+   "iod_src": 70.93629782739147,
+   "place": [
+    0.5032416508145462,
+    0.628123098777948
+   ]
+  },
+  {
+   "k": 42,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P092_V1_S1_020101.jpg",
+   "located": true,
+   "iod_src": 185.9744626328097,
+   "place": [
+    0.41786952537747096,
+    0.5814457632073888
+   ]
+  },
+  {
+   "k": 43,
+   "src": "d100",
+   "tod": "day",
+   "person": "P092",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C10_Look_Right/P092_V1_S1_020100100.jpg",
+   "located": true,
+   "iod_src": 82.67923557251765,
+   "place": [
+    0.37358909195293,
+    0.5528104634931151
+   ]
+  },
+  {
+   "k": 44,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C9_Look_Left/P093_V1_S1_0209017.jpg",
+   "located": true,
+   "iod_src": 76.75649985688719,
+   "place": [
+    0.37084194955501926,
+    0.5284106489988608
+   ]
+  },
+  {
+   "k": 45,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C11_Look_Up/P093_V1_S1_020110109.jpg",
+   "located": true,
+   "iod_src": 155.80890966744653,
+   "place": [
+    0.6361397705946477,
+    0.521477606115228
+   ]
+  },
+  {
+   "k": 46,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C10_Look_Right/P093_V1_S1_0201005.jpg",
+   "located": true,
+   "iod_src": 92.81115189375518,
+   "place": [
+    0.39780980728374377,
+    0.4660467984046607
+   ]
+  },
+  {
+   "k": 47,
+   "src": "d100",
+   "tod": "day",
+   "person": "P093",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P093_V1_S1_0201057.jpg",
+   "located": true,
+   "iod_src": 197.66097203704635,
+   "place": [
+    0.5112409297990737,
+    0.643355444342081
+   ]
+  },
+  {
+   "k": 48,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C10_Look_Right/P094_V1_S1_020100241.jpg",
+   "located": true,
+   "iod_src": 91.84854913363627,
+   "place": [
+    0.44800227056689024,
+    0.5493925483586655
+   ]
+  },
+  {
+   "k": 49,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P094_V1_S1_0201065.jpg",
+   "located": true,
+   "iod_src": 192.84794710141304,
+   "place": [
+    0.6191812475125913,
+    0.5128544159460511
+   ]
+  },
+  {
+   "k": 50,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C12_Look_Down/P094_V1_S1_02012065.jpg",
+   "located": true,
+   "iod_src": 175.77381749165667,
+   "place": [
+    0.6968155469445414,
+    0.5208228671084258
+   ]
+  },
+  {
+   "k": 51,
+   "src": "d100",
+   "tod": "day",
+   "person": "P094",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C9_Look_Left/P094_V1_S1_0209021.jpg",
+   "located": true,
+   "iod_src": 91.73916206912473,
+   "place": [
+    0.4843691112503157,
+    0.5025115285528803
+   ]
+  },
+  {
+   "k": 52,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C10_Look_Right/P097_V1_S1_0201004.jpg",
+   "located": false
+  },
+  {
+   "k": 53,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C12_Look_Down/P097_V1_S1_020120118.jpg",
+   "located": true,
+   "iod_src": 200.26962476056514,
+   "place": [
+    0.3935518815355017,
+    0.550937257406164
+   ]
+  },
+  {
+   "k": 54,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P097_V1_S1_020101.jpg",
+   "located": true,
+   "iod_src": 174.75985921254616,
+   "place": [
+    0.41120407870423037,
+    0.3742484482072093
+   ]
+  },
+  {
+   "k": 55,
+   "src": "d100",
+   "tod": "day",
+   "person": "P097",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C9_Look_Left/P097_V1_S1_0209064.jpg",
+   "located": false
+  },
+  {
+   "k": 56,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C12_Look_Down/P098_V1_S1_020120237.jpg",
+   "located": true,
+   "iod_src": 195.30008889468277,
+   "place": [
+    0.34689449192867383,
+    0.5000725367394406
+   ]
+  },
+  {
+   "k": 57,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C11_Look_Up/P098_V1_S1_02011045.jpg",
+   "located": true,
+   "iod_src": 170.00844655939815,
+   "place": [
+    0.34983139823361087,
+    0.6112855900052934
+   ]
+  },
+  {
+   "k": 58,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P098_V1_S1_02010185.jpg",
+   "located": true,
+   "iod_src": 175.48839773064532,
+   "place": [
+    0.45097865588386904,
+    0.4728783323200382
+   ]
+  },
+  {
+   "k": 59,
+   "src": "d100",
+   "tod": "day",
+   "person": "P098",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C9_Look_Left/P098_V1_S1_0209013.jpg",
+   "located": true,
+   "iod_src": 87.87546696529314,
+   "place": [
+    0.3012758961980542,
+    0.4543183650784451
+   ]
+  },
+  {
+   "k": 60,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C11_Look_Up/P099_V1_S1_020110157.jpg",
+   "located": true,
+   "iod_src": 154.02489616913437,
+   "place": [
+    0.5868975724302159,
+    0.622138367475392
+   ]
+  },
+  {
+   "k": 61,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C9_Look_Left/P099_V1_S1_0209021.jpg",
+   "located": true,
+   "iod_src": 89.69215051163651,
+   "place": [
+    0.4610332114295386,
+    0.5474831099931174
+   ]
+  },
+  {
+   "k": 62,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C10_Look_Right/P099_V1_S1_02010089.jpg",
+   "located": true,
+   "iod_src": 66.442177317487,
+   "place": [
+    0.6492923352157072,
+    0.5375359874000913
+   ]
+  },
+  {
+   "k": 63,
+   "src": "d100",
+   "tod": "day",
+   "person": "P099",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Day/Cam2/C1_Drive_Safe/P099_V1_S1_02010145.jpg",
+   "located": true,
+   "iod_src": 164.88210368543645,
+   "place": [
+    0.5241071890546458,
+    0.3691040314657207
+   ]
+  },
+  {
+   "k": 64,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C9_Look_Left/P072_V3_S1_01009068.jpg",
+   "located": true,
+   "iod_src": 164.3599328268103,
+   "place": [
+    0.3213701397883558,
+    0.6392924149776977
+   ]
+  },
+  {
+   "k": 65,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P072_V3_S1_010011056.jpg",
+   "located": true,
+   "iod_src": 145.3332967555761,
+   "place": [
+    0.5655288915526706,
+    0.459539637149422
+   ]
+  },
+  {
+   "k": 66,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P072_V3_S1_0100100184.jpg",
+   "located": true,
+   "iod_src": 73.5362524558505,
+   "place": [
+    0.4455062517026827,
+    0.40230962491593886
+   ]
+  },
+  {
+   "k": 67,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P072_V3_S1_010010168.jpg",
+   "located": true,
+   "iod_src": 149.23047769795377,
+   "place": [
+    0.47359093161222315,
+    0.6209897355269549
+   ]
+  },
+  {
+   "k": 68,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P073_V3_S1_01001048.jpg",
+   "located": true,
+   "iod_src": 160.11517563285955,
+   "place": [
+    0.6233052057031301,
+    0.47048249354682387
+   ]
+  },
+  {
+   "k": 69,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P073_V3_S1_010010056.jpg",
+   "located": true,
+   "iod_src": 50.171565077368115,
+   "place": [
+    0.48387769881332693,
+    0.6073887569609966
+   ]
+  },
+  {
+   "k": 70,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C12_Look_Down/P073_V3_S1_010012072.jpg",
+   "located": true,
+   "iod_src": 196.41001217991936,
+   "place": [
+    0.547238060298506,
+    0.4907734023478438
+   ]
+  },
+  {
+   "k": 71,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C9_Look_Left/P073_V3_S1_010090112.jpg",
+   "located": true,
+   "iod_src": 156.27451803102795,
+   "place": [
+    0.4557670998471719,
+    0.45939618069028665
+   ]
+  },
+  {
+   "k": 72,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P074_V3_S1_0100100216.jpg",
+   "located": true,
+   "iod_src": 122.85794440681461,
+   "place": [
+    0.36795536664077844,
+    0.5515174877872773
+   ]
+  },
+  {
+   "k": 73,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P074_V3_S1_010010305.jpg",
+   "located": true,
+   "iod_src": 147.57101013724406,
+   "place": [
+    0.4321886849738094,
+    0.6136187431892373
+   ]
+  },
+  {
+   "k": 74,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C12_Look_Down/P074_V3_S1_010012080.jpg",
+   "located": true,
+   "iod_src": 152.17637609707043,
+   "place": [
+    0.5160090895786713,
+    0.4961117898518626
+   ]
+  },
+  {
+   "k": 75,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P074_V3_S1_0100110370.jpg",
+   "located": true,
+   "iod_src": 141.53634470027387,
+   "place": [
+    0.3966854465367231,
+    0.35960489994776484
+   ]
+  },
+  {
+   "k": 76,
+   "src": "d100",
+   "tod": "night",
+   "person": "P077",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C12_Look_Down/P077_V5_S1_010012036.jpg",
+   "located": true,
+   "iod_src": 160.55105241096462,
+   "place": [
+    0.6866930876192764,
+    0.47257876281771427
+   ]
+  },
+  {
+   "k": 77,
+   "src": "d100",
+   "tod": "night",
+   "person": "P077",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P077_V5_S1_0100110144.jpg",
+   "located": true,
+   "iod_src": 141.59532331757805,
+   "place": [
+    0.6905544474219647,
+    0.44367911675565036
+   ]
+  },
+  {
+   "k": 78,
+   "src": "d100",
+   "tod": "night",
+   "person": "P077",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P077_V5_S1_010010540.jpg",
+   "located": true,
+   "iod_src": 112.8977697146079,
+   "place": [
+    0.31465674024045465,
+    0.5474426358834027
+   ]
+  },
+  {
+   "k": 79,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P078_V5_S1_0100110120.jpg",
+   "located": true,
+   "iod_src": 154.1698261354767,
+   "place": [
+    0.6850349560979341,
+    0.361958230883639
+   ]
+  },
+  {
+   "k": 80,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P078_V5_S1_01001060.jpg",
+   "located": true,
+   "iod_src": 157.45279729375625,
+   "place": [
+    0.4158794046447033,
+    0.4604487833181245
+   ]
+  },
+  {
+   "k": 81,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C9_Look_Left/P078_V5_S1_01009022.jpg",
+   "located": true,
+   "iod_src": 151.94856426217854,
+   "place": [
+    0.5717704148276614,
+    0.47805929004736036
+   ]
+  },
+  {
+   "k": 82,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P078_V5_S1_010010082.jpg",
+   "located": true,
+   "iod_src": 78.10509387774307,
+   "place": [
+    0.5525864189047998,
+    0.36680173300472363
+   ]
+  },
+  {
+   "k": 83,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P079_V5_S1_010010012.jpg",
+   "located": true,
+   "iod_src": 108.19227965652145,
+   "place": [
+    0.3188687442801396,
+    0.4912517496735409
+   ]
+  },
+  {
+   "k": 84,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C9_Look_Left/P079_V5_S1_010090111.jpg",
+   "located": true,
+   "iod_src": 170.1328109012587,
+   "place": [
+    0.5626374804618859,
+    0.43825772890314924
+   ]
+  },
+  {
+   "k": 85,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P079_V5_S1_0100110135.jpg",
+   "located": true,
+   "iod_src": 135.4899702206899,
+   "place": [
+    0.6433806836106074,
+    0.4848359835859739
+   ]
+  },
+  {
+   "k": 86,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P079_V5_S1_010010117.jpg",
+   "located": true,
+   "iod_src": 110.9743241897921,
+   "place": [
+    0.6551520921833522,
+    0.5806318906898897
+   ]
+  },
+  {
+   "k": 87,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P082_V3_S1_0100100105.jpg",
+   "located": false
+  },
+  {
+   "k": 88,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P082_V3_S1_010010390.jpg",
+   "located": true,
+   "iod_src": 161.4884421196084,
+   "place": [
+    0.5783255013743722,
+    0.4671333414337669
+   ]
+  },
+  {
+   "k": 89,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P082_V3_S1_0100110215.jpg",
+   "located": true,
+   "iod_src": 156.46240623009956,
+   "place": [
+    0.32675428643841115,
+    0.4923804233717378
+   ]
+  },
+  {
+   "k": 90,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C9_Look_Left/P082_V3_S1_010090120.jpg",
+   "located": true,
+   "iod_src": 133.56194312928633,
+   "place": [
+    0.5992835755018511,
+    0.6372997755879776
+   ]
+  },
+  {
+   "k": 91,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C9_Look_Left/P083_V3_S1_010090285.jpg",
+   "located": true,
+   "iod_src": 140.5615365753023,
+   "place": [
+    0.32710443778570397,
+    0.6052751698118838
+   ]
+  },
+  {
+   "k": 92,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C12_Look_Down/P083_V3_S1_0100120160.jpg",
+   "located": true,
+   "iod_src": 174.90025777840924,
+   "place": [
+    0.32784990383545287,
+    0.48703439226977563
+   ]
+  },
+  {
+   "k": 93,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P083_V3_S1_010010530.jpg",
+   "located": true,
+   "iod_src": 154.06897503657146,
+   "place": [
+    0.6344636826224567,
+    0.5985838098868126
+   ]
+  },
+  {
+   "k": 94,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P083_V3_S1_010010024.jpg",
+   "located": true,
+   "iod_src": 63.84128749630509,
+   "place": [
+    0.564985589623834,
+    0.5008210567226626
+   ]
+  },
+  {
+   "k": 95,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P084_V3_S1_0100110135.jpg",
+   "located": true,
+   "iod_src": 190.70489219424442,
+   "place": [
+    0.6363763626871354,
+    0.6320167051814551
+   ]
+  },
+  {
+   "k": 96,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C1_Drive_Safe/P084_V3_S1_010010370.jpg",
+   "located": true,
+   "iod_src": 214.71711708792893,
+   "place": [
+    0.43379208519669943,
+    0.41663583789459413
+   ]
+  },
+  {
+   "k": 97,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C12_Look_Down/P084_V3_S1_010012035.jpg",
+   "located": true,
+   "iod_src": 209.98299081768542,
+   "place": [
+    0.4745408587797218,
+    0.5541505225100246
+   ]
+  },
+  {
+   "k": 98,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P084_V3_S1_0100100155.jpg",
+   "located": false
+  },
+  {
+   "k": 99,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C9_Look_Left/P087_V3_S1_010090192.jpg",
+   "located": true,
+   "iod_src": 126.39672349744248,
+   "place": [
+    0.47122036727446137,
+    0.6282752292786136
+   ]
+  },
+  {
+   "k": 100,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C11_Look_Up/P087_V3_S1_010011068.jpg",
+   "located": true,
+   "iod_src": 170.98503194303356,
+   "place": [
+    0.6774851056371466,
+    0.5166185597942623
+   ]
+  },
+  {
+   "k": 101,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C10_Look_Right/P087_V3_S1_0100100148.jpg",
+   "located": false
+  },
+  {
+   "k": 102,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam1/C12_Look_Down/P087_V3_S1_01001208.jpg",
+   "located": true,
+   "iod_src": 177.41137151930272,
+   "place": [
+    0.5147903038030656,
+    0.5258653200996437
+   ]
+  },
+  {
+   "k": 103,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P072_V3_S1_020012040.jpg",
+   "located": true,
+   "iod_src": 209.01314968574846,
+   "place": [
+    0.5945583859414938,
+    0.5395348051513867
+   ]
+  },
+  {
+   "k": 104,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P072_V3_S1_02001036.jpg",
+   "located": true,
+   "iod_src": 178.39714337239312,
+   "place": [
+    0.3793958493059699,
+    0.49798988872707284
+   ]
+  },
+  {
+   "k": 105,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C9_Look_Left/P072_V3_S1_0200900.jpg",
+   "located": true,
+   "iod_src": 127.28939597438347,
+   "place": [
+    0.6395753550696319,
+    0.5848977229282877
+   ]
+  },
+  {
+   "k": 106,
+   "src": "d100",
+   "tod": "night",
+   "person": "P072",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P072_V3_S1_020011096.jpg",
+   "located": true,
+   "iod_src": 161.9977541682334,
+   "place": [
+    0.4744098075345844,
+    0.42775401009510583
+   ]
+  },
+  {
+   "k": 107,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P073_V3_S1_02001084.jpg",
+   "located": true,
+   "iod_src": 182.62531628418134,
+   "place": [
+    0.6495330372707805,
+    0.5727438594415948
+   ]
+  },
+  {
+   "k": 108,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P073_V3_S1_020011052.jpg",
+   "located": true,
+   "iod_src": 171.63403190552512,
+   "place": [
+    0.4790416173147065,
+    0.6419831750706125
+   ]
+  },
+  {
+   "k": 109,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P073_V3_S1_02001200.jpg",
+   "located": true,
+   "iod_src": 216.80388202671003,
+   "place": [
+    0.44584473326421525,
+    0.3984814516881661
+   ]
+  },
+  {
+   "k": 110,
+   "src": "d100",
+   "tod": "night",
+   "person": "P073",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C9_Look_Left/P073_V3_S1_0200908.jpg",
+   "located": true,
+   "iod_src": 115.52660852573538,
+   "place": [
+    0.4065313614593185,
+    0.47252538168574176
+   ]
+  },
+  {
+   "k": 111,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P074_V3_S1_020010375.jpg",
+   "located": true,
+   "iod_src": 169.10713431017865,
+   "place": [
+    0.692196173816894,
+    0.5019134589221791
+   ]
+  },
+  {
+   "k": 112,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P074_V3_S1_0200120128.jpg",
+   "located": true,
+   "iod_src": 165.32345280784222,
+   "place": [
+    0.6068658301687369,
+    0.6154003193292867
+   ]
+  },
+  {
+   "k": 113,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C10_Look_Right/P074_V3_S1_0200100112.jpg",
+   "located": true,
+   "iod_src": 121.74714924741029,
+   "place": [
+    0.5700277993850751,
+    0.5580742811025028
+   ]
+  },
+  {
+   "k": 114,
+   "src": "d100",
+   "tod": "night",
+   "person": "P074",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C9_Look_Left/P074_V3_S1_020090300.jpg",
+   "located": true,
+   "iod_src": 155.5341036802584,
+   "place": [
+    0.6063401954712473,
+    0.611180021807453
+   ]
+  },
+  {
+   "k": 115,
+   "src": "d100",
+   "tod": "night",
+   "person": "P077",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P077_V5_S1_020011075.jpg",
+   "located": true,
+   "iod_src": 158.1886133713782,
+   "place": [
+    0.3480299419314306,
+    0.5773425471886419
+   ]
+  },
+  {
+   "k": 116,
+   "src": "d100",
+   "tod": "night",
+   "person": "P077",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P077_V5_S1_02001070.jpg",
+   "located": true,
+   "iod_src": 136.13133788556578,
+   "place": [
+    0.3327347948931463,
+    0.625824119667058
+   ]
+  },
+  {
+   "k": 117,
+   "src": "d100",
+   "tod": "night",
+   "person": "P077",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P077_V5_S1_020012021.jpg",
+   "located": true,
+   "iod_src": 207.79667823529314,
+   "place": [
+    0.3904337665886718,
+    0.3894189977332495
+   ]
+  },
+  {
+   "k": 118,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P078_V5_S1_020012075.jpg",
+   "located": true,
+   "iod_src": 199.5133919332772,
+   "place": [
+    0.37098627004337675,
+    0.4159444275891754
+   ]
+  },
+  {
+   "k": 119,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P078_V5_S1_020011012.jpg",
+   "located": true,
+   "iod_src": 168.96383896654837,
+   "place": [
+    0.30164235344505824,
+    0.4440437311704167
+   ]
+  },
+  {
+   "k": 120,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P078_V5_S1_020010220.jpg",
+   "located": true,
+   "iod_src": 174.5123117755147,
+   "place": [
+    0.3671510766805641,
+    0.44417180716203986
+   ]
+  },
+  {
+   "k": 121,
+   "src": "d100",
+   "tod": "night",
+   "person": "P078",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C10_Look_Right/P078_V5_S1_020010064.jpg",
+   "located": true,
+   "iod_src": 100.95078225448147,
+   "place": [
+    0.3242285086099815,
+    0.3834197884599867
+   ]
+  },
+  {
+   "k": 122,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P079_V5_S1_020011081.jpg",
+   "located": true,
+   "iod_src": 162.54351650245673,
+   "place": [
+    0.3710593695297557,
+    0.5923395199246074
+   ]
+  },
+  {
+   "k": 123,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C9_Look_Left/P079_V5_S1_02009099.jpg",
+   "located": true,
+   "iod_src": 170.63445633267563,
+   "place": [
+    0.3554313821702686,
+    0.6437586166199014
+   ]
+  },
+  {
+   "k": 124,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P079_V5_S1_020010162.jpg",
+   "located": true,
+   "iod_src": 190.00504178362655,
+   "place": [
+    0.47579310530017993,
+    0.4730524694348829
+   ]
+  },
+  {
+   "k": 125,
+   "src": "d100",
+   "tod": "night",
+   "person": "P079",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C10_Look_Right/P079_V5_S1_020010066.jpg",
+   "located": true,
+   "iod_src": 113.12953701266676,
+   "place": [
+    0.6720087310126321,
+    0.4874075186104223
+   ]
+  },
+  {
+   "k": 126,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P082_V3_S1_020010510.jpg",
+   "located": true,
+   "iod_src": 185.14007548634032,
+   "place": [
+    0.6870278836136662,
+    0.4265257965515141
+   ]
+  },
+  {
+   "k": 127,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P082_V3_S1_0200120295.jpg",
+   "located": true,
+   "iod_src": 198.47618283703093,
+   "place": [
+    0.6657706493169895,
+    0.5677110866063708
+   ]
+  },
+  {
+   "k": 128,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P082_V3_S1_0200110305.jpg",
+   "located": true,
+   "iod_src": 182.84584096319088,
+   "place": [
+    0.6922443054575442,
+    0.36505410088713236
+   ]
+  },
+  {
+   "k": 129,
+   "src": "d100",
+   "tod": "night",
+   "person": "P082",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C9_Look_Left/P082_V3_S1_020090230.jpg",
+   "located": true,
+   "iod_src": 68.46436567643528,
+   "place": [
+    0.4051397975956203,
+    0.50312662190184
+   ]
+  },
+  {
+   "k": 130,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P083_V3_S1_020010475.jpg",
+   "located": true,
+   "iod_src": 181.177056627877,
+   "place": [
+    0.4214906266061049,
+    0.5518948871608191
+   ]
+  },
+  {
+   "k": 131,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P083_V3_S1_020011010.jpg",
+   "located": true,
+   "iod_src": 168.79597949077117,
+   "place": [
+    0.3115872721949065,
+    0.5465542644555228
+   ]
+  },
+  {
+   "k": 132,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C9_Look_Left/P083_V3_S1_020090135.jpg",
+   "located": true,
+   "iod_src": 117.41820103452511,
+   "place": [
+    0.38119543382802396,
+    0.5033065413093243
+   ]
+  },
+  {
+   "k": 133,
+   "src": "d100",
+   "tod": "night",
+   "person": "P083",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P083_V3_S1_0200120188.jpg",
+   "located": true,
+   "iod_src": 206.87604420573047,
+   "place": [
+    0.6461110766031989,
+    0.4990386543761004
+   ]
+  },
+  {
+   "k": 134,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P084_V3_S1_0200110132.jpg",
+   "located": true,
+   "iod_src": 241.057457347935,
+   "place": [
+    0.6579649495234073,
+    0.5564047443373907
+   ]
+  },
+  {
+   "k": 135,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P084_V3_S1_020010210.jpg",
+   "located": true,
+   "iod_src": 282.6070905576163,
+   "place": [
+    0.3279472766142609,
+    0.5246826753751815
+   ]
+  },
+  {
+   "k": 136,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P084_V3_S1_020012099.jpg",
+   "located": true,
+   "iod_src": 280.3036229959314,
+   "place": [
+    0.4650215646912861,
+    0.5483880857120226
+   ]
+  },
+  {
+   "k": 137,
+   "src": "d100",
+   "tod": "night",
+   "person": "P084",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C10_Look_Right/P084_V3_S1_020010066.jpg",
+   "located": true,
+   "iod_src": 145.09305762173474,
+   "place": [
+    0.5904180887999286,
+    0.4989665639564448
+   ]
+  },
+  {
+   "k": 138,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C10_Look_Right/P087_V3_S1_02001000.jpg",
+   "located": false
+  },
+  {
+   "k": 139,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C11_Look_Up/P087_V3_S1_020011024.jpg",
+   "located": true,
+   "iod_src": 180.82185900593208,
+   "place": [
+    0.5702652625637803,
+    0.6360043446615224
+   ]
+  },
+  {
+   "k": 140,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C1_Drive_Safe/P087_V3_S1_0200108.jpg",
+   "located": true,
+   "iod_src": 194.57848833176018,
+   "place": [
+    0.47650179348461796,
+    0.4145169002693435
+   ]
+  },
+  {
+   "k": 141,
+   "src": "d100",
+   "tod": "night",
+   "person": "P087",
+   "path": "/mnt/c/gaze-datasets/deploy/100driver/Night/Cam2/C12_Look_Down/P087_V3_S1_020012076.jpg",
+   "located": true,
+   "iod_src": 216.52219879669028,
+   "place": [
+    0.5017873383947986,
+    0.531381941534036
+   ]
+  },
+  {
+   "k": 142,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00004741_face.png",
+   "located": true,
+   "iod_src": 128.94502928900994,
+   "place": [
+    0.44084397207568166,
+    0.45887041510343696
+   ]
+  },
+  {
+   "k": 143,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00004516_face.png",
+   "located": true,
+   "iod_src": 131.99123898857778,
+   "place": [
+    0.5349185410240321,
+    0.4694659240712744
+   ]
+  },
+  {
+   "k": 144,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00004747_face.png",
+   "located": true,
+   "iod_src": 132.1125355486349,
+   "place": [
+    0.5070846920415847,
+    0.5748003994647448
+   ]
+  },
+  {
+   "k": 145,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00005062_face.png",
+   "located": true,
+   "iod_src": 127.38293689127947,
+   "place": [
+    0.6902304327374558,
+    0.4111244712574982
+   ]
+  },
+  {
+   "k": 146,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00003010_face.png",
+   "located": true,
+   "iod_src": 131.6286300635111,
+   "place": [
+    0.46235483245758713,
+    0.4519733202050147
+   ]
+  },
+  {
+   "k": 147,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00004303_face.png",
+   "located": true,
+   "iod_src": 134.19701471794764,
+   "place": [
+    0.6329865516815242,
+    0.4991658897466955
+   ]
+  },
+  {
+   "k": 148,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00004000_face.png",
+   "located": true,
+   "iod_src": 132.41446411743726,
+   "place": [
+    0.6522350565054202,
+    0.6445562899458794
+   ]
+  },
+  {
+   "k": 149,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_1_data/face_ims/00003046_face.png",
+   "located": true,
+   "iod_src": 136.81789458734454,
+   "place": [
+    0.4574504520465228,
+    0.3780413263982301
+   ]
+  },
+  {
+   "k": 150,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00004093_face.png",
+   "located": true,
+   "iod_src": 137.76414028126788,
+   "place": [
+    0.5362868769065468,
+    0.4505238621929067
+   ]
+  },
+  {
+   "k": 151,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00004717_face.png",
+   "located": true,
+   "iod_src": 138.13456538981197,
+   "place": [
+    0.3349757704195968,
+    0.3503857071286074
+   ]
+  },
+  {
+   "k": 152,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00002413_face.png",
+   "located": true,
+   "iod_src": 137.73023933586236,
+   "place": [
+    0.5062755081511847,
+    0.393058043120422
+   ]
+  },
+  {
+   "k": 153,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00001945_face.png",
+   "located": true,
+   "iod_src": 141.09820137686677,
+   "place": [
+    0.4339454285216134,
+    0.5519113868382343
+   ]
+  },
+  {
+   "k": 154,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00002725_face.png",
+   "located": true,
+   "iod_src": 142.3422713932034,
+   "place": [
+    0.6960232262945959,
+    0.6165555969730498
+   ]
+  },
+  {
+   "k": 155,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00004486_face.png",
+   "located": true,
+   "iod_src": 135.39720940301035,
+   "place": [
+    0.6353051118192163,
+    0.48264332912689045
+   ]
+  },
+  {
+   "k": 156,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00000901_face.png",
+   "located": true,
+   "iod_src": 137.60437431147258,
+   "place": [
+    0.6072083038805494,
+    0.5438474406651952
+   ]
+  },
+  {
+   "k": 157,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_2_data/face_ims/00005182_face.png",
+   "located": true,
+   "iod_src": 124.74810312111121,
+   "place": [
+    0.689955225869139,
+    0.5111101525985956
+   ]
+  },
+  {
+   "k": 158,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00003889_face.png",
+   "located": true,
+   "iod_src": 137.6851553022785,
+   "place": [
+    0.6774648399825638,
+    0.5681044514158097
+   ]
+  },
+  {
+   "k": 159,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00005899_face.png",
+   "located": true,
+   "iod_src": 143.49208568615896,
+   "place": [
+    0.5893038174190843,
+    0.5938663602379072
+   ]
+  },
+  {
+   "k": 160,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00000790_face.png",
+   "located": true,
+   "iod_src": 141.97537787246927,
+   "place": [
+    0.6533439909583846,
+    0.643529860806171
+   ]
+  },
+  {
+   "k": 161,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00003532_face.png",
+   "located": true,
+   "iod_src": 139.12247561369978,
+   "place": [
+    0.6032141158024638,
+    0.4242291853352574
+   ]
+  },
+  {
+   "k": 162,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00006058_face.png",
+   "located": true,
+   "iod_src": 123.24637839611731,
+   "place": [
+    0.5259278447020872,
+    0.6368662637981857
+   ]
+  },
+  {
+   "k": 163,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00001624_face.png",
+   "located": true,
+   "iod_src": 134.3455654190403,
+   "place": [
+    0.4070271127459873,
+    0.6294208504184247
+   ]
+  },
+  {
+   "k": 164,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00002233_face.png",
+   "located": true,
+   "iod_src": 137.783047237545,
+   "place": [
+    0.48572332881902636,
+    0.5304976028394103
+   ]
+  },
+  {
+   "k": 165,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject21",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject21_3_data/face_ims/00002341_face.png",
+   "located": true,
+   "iod_src": 137.63146834778718,
+   "place": [
+    0.5534300198012496,
+    0.5099285883652132
+   ]
+  },
+  {
+   "k": 166,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00005463_face.png",
+   "located": true,
+   "iod_src": 122.86719803037619,
+   "place": [
+    0.6723973998464348,
+    0.41571428600868
+   ]
+  },
+  {
+   "k": 167,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00005304_face.png",
+   "located": true,
+   "iod_src": 121.44400296238811,
+   "place": [
+    0.4791415333184291,
+    0.374856364450989
+   ]
+  },
+  {
+   "k": 168,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00004896_face.png",
+   "located": true,
+   "iod_src": 127.05427864823834,
+   "place": [
+    0.4808902401639167,
+    0.5644279371616114
+   ]
+  },
+  {
+   "k": 169,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00002419_face.png",
+   "located": true,
+   "iod_src": 124.01592964283545,
+   "place": [
+    0.3693738454945228,
+    0.5335258863571914
+   ]
+  },
+  {
+   "k": 170,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00006208_face.png",
+   "located": true,
+   "iod_src": 124.78207871370718,
+   "place": [
+    0.5638165880454723,
+    0.5886534631092012
+   ]
+  },
+  {
+   "k": 171,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00004551_face.png",
+   "located": true,
+   "iod_src": 120.21516220089379,
+   "place": [
+    0.5834920897776392,
+    0.4478658292909048
+   ]
+  },
+  {
+   "k": 172,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00001072_face.png",
+   "located": true,
+   "iod_src": 73.49223845560596,
+   "place": [
+    0.6295395313999037,
+    0.4970463925497625
+   ]
+  },
+  {
+   "k": 173,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject22",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject22_1_data/face_ims/00004479_face.png",
+   "located": true,
+   "iod_src": 122.01895346310074,
+   "place": [
+    0.3195734007391218,
+    0.6274340370549669
+   ]
+  },
+  {
+   "k": 174,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00002800_face.png",
+   "located": true,
+   "iod_src": 123.01809109831925,
+   "place": [
+    0.5621886670801213,
+    0.41549493377346436
+   ]
+  },
+  {
+   "k": 175,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00001165_face.png",
+   "located": true,
+   "iod_src": 124.92155861680818,
+   "place": [
+    0.4537821003224556,
+    0.42911814279150545
+   ]
+  },
+  {
+   "k": 176,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00001147_face.png",
+   "located": true,
+   "iod_src": 126.04939843767004,
+   "place": [
+    0.4993885471361288,
+    0.45645749500992083
+   ]
+  },
+  {
+   "k": 177,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00001426_face.png",
+   "located": true,
+   "iod_src": 126.3141252107492,
+   "place": [
+    0.6249649826103596,
+    0.544916217482553
+   ]
+  },
+  {
+   "k": 178,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00001435_face.png",
+   "located": true,
+   "iod_src": 126.87954120494987,
+   "place": [
+    0.3122699583447178,
+    0.5000539434272
+   ]
+  },
+  {
+   "k": 179,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00004987_face.png",
+   "located": true,
+   "iod_src": 125.72288475303128,
+   "place": [
+    0.36923436121095443,
+    0.6185584187379283
+   ]
+  },
+  {
+   "k": 180,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00004981_face.png",
+   "located": true,
+   "iod_src": 126.63841015324603,
+   "place": [
+    0.6272257216308369,
+    0.581199443075753
+   ]
+  },
+  {
+   "k": 181,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_1_data/face_ims/00006157_face.png",
+   "located": true,
+   "iod_src": 129.1999821481298,
+   "place": [
+    0.4147512020783759,
+    0.5486233223097868
+   ]
+  },
+  {
+   "k": 182,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00003206_face.png",
+   "located": true,
+   "iod_src": 122.40183757398145,
+   "place": [
+    0.31834399081487574,
+    0.5442736327504539
+   ]
+  },
+  {
+   "k": 183,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00002633_face.png",
+   "located": true,
+   "iod_src": 126.23328994573596,
+   "place": [
+    0.47718076280876065,
+    0.6012029686309559
+   ]
+  },
+  {
+   "k": 184,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00004442_face.png",
+   "located": true,
+   "iod_src": 126.54994128878806,
+   "place": [
+    0.6544561166200865,
+    0.42110908363308774
+   ]
+  },
+  {
+   "k": 185,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00001264_face.png",
+   "located": true,
+   "iod_src": 128.55205331278034,
+   "place": [
+    0.32859573415443083,
+    0.46312454080065935
+   ]
+  },
+  {
+   "k": 186,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00001354_face.png",
+   "located": true,
+   "iod_src": 125.2532248265479,
+   "place": [
+    0.5969491673105753,
+    0.3665962804089702
+   ]
+  },
+  {
+   "k": 187,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00000484_face.png",
+   "located": true,
+   "iod_src": 127.40521103301235,
+   "place": [
+    0.522230941827845,
+    0.3815534905750123
+   ]
+  },
+  {
+   "k": 188,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00006665_face.png",
+   "located": true,
+   "iod_src": 127.53587857028853,
+   "place": [
+    0.4769847990420133,
+    0.5509038330541163
+   ]
+  },
+  {
+   "k": 189,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_2_data/face_ims/00003182_face.png",
+   "located": true,
+   "iod_src": 123.69634359860568,
+   "place": [
+    0.39202924507386344,
+    0.4077226144721624
+   ]
+  },
+  {
+   "k": 190,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00003388_face.png",
+   "located": true,
+   "iod_src": 124.63464128923484,
+   "place": [
+    0.5572836426070071,
+    0.580380859166804
+   ]
+  },
+  {
+   "k": 191,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00005986_face.png",
+   "located": true,
+   "iod_src": 118.39856590500621,
+   "place": [
+    0.6405775622818777,
+    0.47151273996283244
+   ]
+  },
+  {
+   "k": 192,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00006001_face.png",
+   "located": true,
+   "iod_src": 128.75275770387398,
+   "place": [
+    0.6555033191157053,
+    0.4686148448650568
+   ]
+  },
+  {
+   "k": 193,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00005707_face.png",
+   "located": true,
+   "iod_src": 124.54992983486045,
+   "place": [
+    0.4157186142910352,
+    0.4569412679851289
+   ]
+  },
+  {
+   "k": 194,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00000925_face.png",
+   "located": true,
+   "iod_src": 127.60838435843962,
+   "place": [
+    0.5837843317908138,
+    0.623992106195251
+   ]
+  },
+  {
+   "k": 195,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00003289_face.png",
+   "located": true,
+   "iod_src": 125.73161773706858,
+   "place": [
+    0.5817821070482065,
+    0.5890406620538113
+   ]
+  },
+  {
+   "k": 196,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00002737_face.png",
+   "located": true,
+   "iod_src": 126.15598122391727,
+   "place": [
+    0.6210743963839143,
+    0.4190288990124853
+   ]
+  },
+  {
+   "k": 197,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject23",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject23_3_data/face_ims/00002527_face.png",
+   "located": true,
+   "iod_src": 126.76250415024106,
+   "place": [
+    0.48520838593040716,
+    0.38063970927999224
+   ]
+  },
+  {
+   "k": 198,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00005164_face.png",
+   "located": true,
+   "iod_src": 132.8371333973129,
+   "place": [
+    0.3706054443957245,
+    0.3849224542595181
+   ]
+  },
+  {
+   "k": 199,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00005879_face.png",
+   "located": true,
+   "iod_src": 132.6911821616467,
+   "place": [
+    0.5634362767937856,
+    0.4902101299169289
+   ]
+  },
+  {
+   "k": 200,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00000973_face.png",
+   "located": true,
+   "iod_src": 127.98856548412695,
+   "place": [
+    0.40420117435997066,
+    0.352676546210577
+   ]
+  },
+  {
+   "k": 201,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00004441_face.png",
+   "located": true,
+   "iod_src": 129.82387378224476,
+   "place": [
+    0.4020727338368027,
+    0.577524097056012
+   ]
+  },
+  {
+   "k": 202,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00002884_face.png",
+   "located": true,
+   "iod_src": 130.88220835158813,
+   "place": [
+    0.5811379481814314,
+    0.39562290571674014
+   ]
+  },
+  {
+   "k": 203,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00001225_face.png",
+   "located": true,
+   "iod_src": 128.0919700967099,
+   "place": [
+    0.33097132467722284,
+    0.5356828235134984
+   ]
+  },
+  {
+   "k": 204,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00001618_face.png",
+   "located": true,
+   "iod_src": 127.12313155662513,
+   "place": [
+    0.6196125120603087,
+    0.39018310032390036
+   ]
+  },
+  {
+   "k": 205,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_1_data/face_ims/00005584_face.png",
+   "located": true,
+   "iod_src": 125.426977198956,
+   "place": [
+    0.3699717468956335,
+    0.47354830605494064
+   ]
+  },
+  {
+   "k": 206,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00003775_face.png",
+   "located": true,
+   "iod_src": 131.53699275913993,
+   "place": [
+    0.505872261390294,
+    0.42685635309240233
+   ]
+  },
+  {
+   "k": 207,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00006037_face.png",
+   "located": true,
+   "iod_src": 131.0318988647128,
+   "place": [
+    0.35027853060378855,
+    0.417840344819456
+   ]
+  },
+  {
+   "k": 208,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00001531_face.png",
+   "located": true,
+   "iod_src": 132.07787265790515,
+   "place": [
+    0.3246929079522719,
+    0.374332471974316
+   ]
+  },
+  {
+   "k": 209,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00006274_face.png",
+   "located": true,
+   "iod_src": 131.5668300625671,
+   "place": [
+    0.45918754584436405,
+    0.6035902418410106
+   ]
+  },
+  {
+   "k": 210,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00002296_face.png",
+   "located": true,
+   "iod_src": 125.48200567572519,
+   "place": [
+    0.46582836349427204,
+    0.4570496211660075
+   ]
+  },
+  {
+   "k": 211,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00002614_face.png",
+   "located": true,
+   "iod_src": 127.35044925343436,
+   "place": [
+    0.32639258752632544,
+    0.5683346211625853
+   ]
+  },
+  {
+   "k": 212,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00005947_face.png",
+   "located": true,
+   "iod_src": 130.185940080502,
+   "place": [
+    0.3602400451083319,
+    0.5932358954253535
+   ]
+  },
+  {
+   "k": 213,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_2_data/face_ims/00000097_face.png",
+   "located": true,
+   "iod_src": 127.36360506856,
+   "place": [
+    0.3272587674067409,
+    0.3920362022112337
+   ]
+  },
+  {
+   "k": 214,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00001276_face.png",
+   "located": true,
+   "iod_src": 128.15397667923068,
+   "place": [
+    0.5298774803478907,
+    0.3836752274673614
+   ]
+  },
+  {
+   "k": 215,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00006508_face.png",
+   "located": true,
+   "iod_src": 133.4399703508716,
+   "place": [
+    0.3495325528621124,
+    0.3617798768851461
+   ]
+  },
+  {
+   "k": 216,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00005542_face.png",
+   "located": true,
+   "iod_src": 127.64016689706692,
+   "place": [
+    0.3229203934485655,
+    0.3633206342231334
+   ]
+  },
+  {
+   "k": 217,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00007003_face.png",
+   "located": true,
+   "iod_src": 126.45418681437816,
+   "place": [
+    0.3940510092434295,
+    0.48177296955629245
+   ]
+  },
+  {
+   "k": 218,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00004024_face.png",
+   "located": true,
+   "iod_src": 136.0694669680627,
+   "place": [
+    0.35246564232117983,
+    0.6183349265180318
+   ]
+  },
+  {
+   "k": 219,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00005113_face.png",
+   "located": true,
+   "iod_src": 126.07716782342459,
+   "place": [
+    0.5502795231442881,
+    0.5332428328513538
+   ]
+  },
+  {
+   "k": 220,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00000775_face.png",
+   "located": true,
+   "iod_src": 124.50393284850104,
+   "place": [
+    0.3552356217402931,
+    0.5521197111020472
+   ]
+  },
+  {
+   "k": 221,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject24",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject24_3_data/face_ims/00001501_face.png",
+   "located": true,
+   "iod_src": 127.63824493587178,
+   "place": [
+    0.47969123594610547,
+    0.5651229808890706
+   ]
+  },
+  {
+   "k": 222,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00002296_face.png",
+   "located": true,
+   "iod_src": 152.00894913228987,
+   "place": [
+    0.6723880126031746,
+    0.377320950676032
+   ]
+  },
+  {
+   "k": 223,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00001271_face.png",
+   "located": true,
+   "iod_src": 151.91601386964155,
+   "place": [
+    0.6858057354246185,
+    0.46085964075747665
+   ]
+  },
+  {
+   "k": 224,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00005481_face.png",
+   "located": true,
+   "iod_src": 142.46845998122677,
+   "place": [
+    0.5971384280284796,
+    0.5898059649977356
+   ]
+  },
+  {
+   "k": 225,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00000783_face.png",
+   "located": true,
+   "iod_src": 160.9802209747388,
+   "place": [
+    0.3810093182204996,
+    0.5751730223495715
+   ]
+  },
+  {
+   "k": 226,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00002365_face.png",
+   "located": true,
+   "iod_src": 146.75052820369868,
+   "place": [
+    0.493210301359154,
+    0.44386526268918236
+   ]
+  },
+  {
+   "k": 227,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00000912_face.png",
+   "located": true,
+   "iod_src": 132.35674215563736,
+   "place": [
+    0.6228830159576748,
+    0.36101293482733043
+   ]
+  },
+  {
+   "k": 228,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00002103_face.png",
+   "located": true,
+   "iod_src": 148.71276793913003,
+   "place": [
+    0.4951350777420912,
+    0.6463260224965038
+   ]
+  },
+  {
+   "k": 229,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_1_data/face_ims/00006129_face.png",
+   "located": true,
+   "iod_src": 144.2750545422181,
+   "place": [
+    0.5392032841091365,
+    0.5614691166092601
+   ]
+  },
+  {
+   "k": 230,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00005843_face.png",
+   "located": true,
+   "iod_src": 156.49697624116834,
+   "place": [
+    0.3679546940395353,
+    0.5073527210350784
+   ]
+  },
+  {
+   "k": 231,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00000900_face.png",
+   "located": true,
+   "iod_src": 152.66835388831515,
+   "place": [
+    0.5234809765668736,
+    0.5410147185495666
+   ]
+  },
+  {
+   "k": 232,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00005696_face.png",
+   "located": true,
+   "iod_src": 163.0581190517663,
+   "place": [
+    0.3995588265399326,
+    0.6127355643613148
+   ]
+  },
+  {
+   "k": 233,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00002684_face.png",
+   "located": true,
+   "iod_src": 148.40944844729339,
+   "place": [
+    0.4491715995443899,
+    0.4134747443141824
+   ]
+  },
+  {
+   "k": 234,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00006338_face.png",
+   "located": true,
+   "iod_src": 151.89698492581695,
+   "place": [
+    0.6981106013601915,
+    0.5894193215401529
+   ]
+  },
+  {
+   "k": 235,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00006759_face.png",
+   "located": true,
+   "iod_src": 148.90736854042143,
+   "place": [
+    0.40493780489895503,
+    0.4458754156559322
+   ]
+  },
+  {
+   "k": 236,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00001808_face.png",
+   "located": true,
+   "iod_src": 153.11529473164248,
+   "place": [
+    0.3085465320273146,
+    0.4371972934362488
+   ]
+  },
+  {
+   "k": 237,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject25",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject25_2_data/face_ims/00001495_face.png",
+   "located": true,
+   "iod_src": 146.9620408288716,
+   "place": [
+    0.5893036085952372,
+    0.5983144933914322
+   ]
+  },
+  {
+   "k": 238,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00003889_face.png",
+   "located": true,
+   "iod_src": 130.81682776573496,
+   "place": [
+    0.5892255646198485,
+    0.4448661669779577
+   ]
+  },
+  {
+   "k": 239,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00005719_face.png",
+   "located": true,
+   "iod_src": 129.7452767268384,
+   "place": [
+    0.5000694023153741,
+    0.35909220313703616
+   ]
+  },
+  {
+   "k": 240,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00005038_face.png",
+   "located": true,
+   "iod_src": 123.90742013000397,
+   "place": [
+    0.6856225398412633,
+    0.4937836263216761
+   ]
+  },
+  {
+   "k": 241,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00000259_face.png",
+   "located": true,
+   "iod_src": 133.74786614972533,
+   "place": [
+    0.6805042080474333,
+    0.5797084926634588
+   ]
+  },
+  {
+   "k": 242,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00005383_face.png",
+   "located": true,
+   "iod_src": 130.26607301139217,
+   "place": [
+    0.4373313245967715,
+    0.5345529710071265
+   ]
+  },
+  {
+   "k": 243,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00005206_face.png",
+   "located": true,
+   "iod_src": 130.2056961484938,
+   "place": [
+    0.6594413975419202,
+    0.5305967248188567
+   ]
+  },
+  {
+   "k": 244,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00005575_face.png",
+   "located": true,
+   "iod_src": 133.98221513173468,
+   "place": [
+    0.6402044598205583,
+    0.5928121824670363
+   ]
+  },
+  {
+   "k": 245,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_1_data/face_ims/00004738_face.png",
+   "located": false
+  },
+  {
+   "k": 246,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00002290_face.png",
+   "located": true,
+   "iod_src": 126.30538918704349,
+   "place": [
+    0.32964216215250086,
+    0.3878373941177926
+   ]
+  },
+  {
+   "k": 247,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00002371_face.png",
+   "located": true,
+   "iod_src": 127.81906246303998,
+   "place": [
+    0.3204871121673479,
+    0.5298441011933678
+   ]
+  },
+  {
+   "k": 248,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00005935_face.png",
+   "located": false
+  },
+  {
+   "k": 249,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00001279_face.png",
+   "located": false
+  },
+  {
+   "k": 250,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00001828_face.png",
+   "located": true,
+   "iod_src": 128.15221747086906,
+   "place": [
+    0.6200201351184812,
+    0.4554839933760932
+   ]
+  },
+  {
+   "k": 251,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00005389_face.png",
+   "located": true,
+   "iod_src": 122.75837223340766,
+   "place": [
+    0.6720910518816035,
+    0.6301451062629573
+   ]
+  },
+  {
+   "k": 252,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00006163_face.png",
+   "located": true,
+   "iod_src": 126.14344061098166,
+   "place": [
+    0.525478779689579,
+    0.6319565854737026
+   ]
+  },
+  {
+   "k": 253,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject26",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject26_2_data/face_ims/00003466_face.png",
+   "located": true,
+   "iod_src": 129.49266670596364,
+   "place": [
+    0.3498790650512591,
+    0.5857969090468589
+   ]
+  },
+  {
+   "k": 254,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00004142_face.png",
+   "located": true,
+   "iod_src": 131.82238457014918,
+   "place": [
+    0.4660146016831272,
+    0.4715225825093849
+   ]
+  },
+  {
+   "k": 255,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00005669_face.png",
+   "located": true,
+   "iod_src": 139.34711659790605,
+   "place": [
+    0.5084338402541748,
+    0.59281056398348
+   ]
+  },
+  {
+   "k": 256,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00002401_face.png",
+   "located": true,
+   "iod_src": 135.0589330091161,
+   "place": [
+    0.4830707987474311,
+    0.40431198478894326
+   ]
+  },
+  {
+   "k": 257,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00000861_face.png",
+   "located": true,
+   "iod_src": 142.6350787190696,
+   "place": [
+    0.5592448089404793,
+    0.5179642537584572
+   ]
+  },
+  {
+   "k": 258,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00004735_face.png",
+   "located": true,
+   "iod_src": 139.97683507698005,
+   "place": [
+    0.30465844600592323,
+    0.44643030837094005
+   ]
+  },
+  {
+   "k": 259,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00006062_face.png",
+   "located": true,
+   "iod_src": 138.21772735900527,
+   "place": [
+    0.5344666470532833,
+    0.3774422989467334
+   ]
+  },
+  {
+   "k": 260,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00001929_face.png",
+   "located": true,
+   "iod_src": 136.30145580786115,
+   "place": [
+    0.5257414606165993,
+    0.40090574630080816
+   ]
+  },
+  {
+   "k": 261,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_1_data/face_ims/00000669_face.png",
+   "located": true,
+   "iod_src": 127.8690349501627,
+   "place": [
+    0.5649093555534828,
+    0.36709704830027867
+   ]
+  },
+  {
+   "k": 262,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00000456_face.png",
+   "located": true,
+   "iod_src": 146.44685589814375,
+   "place": [
+    0.5788531747900092,
+    0.4766397433482172
+   ]
+  },
+  {
+   "k": 263,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00004780_face.png",
+   "located": true,
+   "iod_src": 135.48751269039784,
+   "place": [
+    0.3044903267404469,
+    0.5946414746714483
+   ]
+  },
+  {
+   "k": 264,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00006556_face.png",
+   "located": true,
+   "iod_src": 137.61496121619822,
+   "place": [
+    0.31525377769643886,
+    0.6195783048501042
+   ]
+  },
+  {
+   "k": 265,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00004155_face.png",
+   "located": true,
+   "iod_src": 134.65542226650135,
+   "place": [
+    0.40298996830729966,
+    0.42642462903358813
+   ]
+  },
+  {
+   "k": 266,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00001161_face.png",
+   "located": true,
+   "iod_src": 139.455963469694,
+   "place": [
+    0.5634682690529189,
+    0.5838153506243187
+   ]
+  },
+  {
+   "k": 267,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00005872_face.png",
+   "located": true,
+   "iod_src": 133.45667803359513,
+   "place": [
+    0.5332590231822947,
+    0.5646523903137588
+   ]
+  },
+  {
+   "k": 268,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00006091_face.png",
+   "located": true,
+   "iod_src": 138.25098548582946,
+   "place": [
+    0.48476592611476,
+    0.37853060767988134
+   ]
+  },
+  {
+   "k": 269,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_2_data/face_ims/00001961_face.png",
+   "located": true,
+   "iod_src": 134.03232866823782,
+   "place": [
+    0.479709155512752,
+    0.6030782859230883
+   ]
+  },
+  {
+   "k": 270,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00005150_face.png",
+   "located": true,
+   "iod_src": 136.01384906538684,
+   "place": [
+    0.47878107030074635,
+    0.6066605469568344
+   ]
+  },
+  {
+   "k": 271,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00001558_face.png",
+   "located": true,
+   "iod_src": 136.1864621957672,
+   "place": [
+    0.6500907246315284,
+    0.5654691865902333
+   ]
+  },
+  {
+   "k": 272,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00003719_face.png",
+   "located": true,
+   "iod_src": 136.0376068396962,
+   "place": [
+    0.5645607860956701,
+    0.4101782356181579
+   ]
+  },
+  {
+   "k": 273,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00005186_face.png",
+   "located": true,
+   "iod_src": 141.85078254796608,
+   "place": [
+    0.6373552231751167,
+    0.3933411083685959
+   ]
+  },
+  {
+   "k": 274,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00004973_face.png",
+   "located": true,
+   "iod_src": 136.38118603415165,
+   "place": [
+    0.39622718498814596,
+    0.4639612441569093
+   ]
+  },
+  {
+   "k": 275,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00002483_face.png",
+   "located": true,
+   "iod_src": 140.65307967200235,
+   "place": [
+    0.531026168929174,
+    0.5618615346984348
+   ]
+  },
+  {
+   "k": 276,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00002522_face.png",
+   "located": true,
+   "iod_src": 137.5392439604611,
+   "place": [
+    0.5588900417261796,
+    0.5111893113776429
+   ]
+  },
+  {
+   "k": 277,
+   "src": "lbw",
+   "tod": "day",
+   "person": "Subject27",
+   "path": "/home/lurpd/DevelopmentWSL2/Datasets/lbw/train/Subject27_3_data/face_ims/00000877_face.png",
+   "located": true,
+   "iod_src": 133.30224370786397,
+   "place": [
+    0.3681668656636259,
+    0.592411371041039
+   ]
+  }
+ ]
+}

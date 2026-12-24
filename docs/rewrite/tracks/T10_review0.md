@@ -1,0 +1,39 @@
+# Track T10 review 0 (correctness)
+
+Date: 2026-11-29. Reviewer scratch: `build_review/T10/`. The device is not assembled; nothing here ran on hardware. No track file was changed.
+
+## Verdict
+
+Fail, on one major issue: the end-to-end report reads per-direction "gains" as shrinking deviations, but for three of the four directions the drop comes from the estimator, not from the pipeline. The code, the builds, the memory plans and the golden-vector work hold up and reproduce exactly. The fix is a re-analysis and a reworded report, not a code change.
+
+## What I re-ran and what reproduced
+
+Builds, in a private copy of the tree and the SDK (`build_review/T10/repo`, `DPV_SDK_DIR` pointing at the copy, so the track's `firmware/we2/build/` was not touched): a16w8, qat8, and the flag build (`DPV_OPS_LEGACY=1 DPV_UART1_RX_INT=1 DPV_ORIENT_SEARCH_LOCKED=1 DPV_DET_EVERY_FRAME=0`). All three succeed with 0 errors. The only warnings are the 7 in SDK files. The section sizes match the track's `size_a16w8.txt` and `size_qat8.txt` byte for byte. ITCM is 189,608 B (a16w8), 189,472 B (qat8) and 247,880 B (legacy flags). DTCM is 194,748 B and 194,648 B. `.dpv_sram` is 1,889,088 B and 1,477,440 B against a 1,970,176 B region. The SRAM block sums in T10 section 5 add up.
+
+Host tests: `.venv/bin/python -B -m pytest -q -p no:cacheprovider tests/test_we2_prelu.py tests/test_we2_control.py tests/test_we2_view.py tests/test_we2_pipeline.py tests/test_we2_build.py tests/test_we2_gaze.py tests/test_we2_e2e.py` gives 65 passed, with nothing skipped.
+
+End-to-end run: `tools/we2/e2e_host.py --frames 150 --out build_review/T10/e2e_host.json` matches every summary number in `tools/we2/results/e2e_host.json` exactly (96 values compared).
+
+Golden graphs: with `.venv-models` (ai-edge-litert 2.3.0), graphs A and B fed the golden int16 inputs give the golden outputs with 0 steps of difference on all 9 valid frames. With `.venv` (2.4.0), graph B on the golden inputs differs by up to 3 steps. So the 14 steps the test reports come mostly from graph A's difference carried through R, as T10 says.
+
+No fused multiply-add in the WE2 gaze code: `objdump` of the a16w8 ELF shows no `vfma`/`vfms` in any `dpv_gz_*` function. The WE2 compile line is `-O2 -std=gnu11`, without fast-math. mpgraph functions do use FMA on the device, as T10 open issue 7 says.
+
+Memory plan: I built a small tool on the SDK's TFLM sources (`build_review/T10/off/offsets.cc`) that prints where TFLM puts each model's tensors in a 1,740,800 B arena. Detector: input at offset 0, outputs below 79,616, arena used 788,416 B. Landmarks: input at 394,160 to 590,768 (so the crop goes straight into it and the staging buffer is not used, as the README says), outputs at 1,024 to 3,924, arena used 1,574,464 B. Gaze A: 117,824 B used. Gaze B: 167,648 B used. The frame sits at offset 1,280,000, so the detector and both gaze graphs stay below it. The a16w8 plan is sound. The brief's 1536 KiB arena would be 1.6 KB too small (Vela's own figure is 1536.53 KiB), so raising it to 1700 KiB was right.
+
+Checked and found correct: `dpv_gaze.c` against `cside.py` (operation order, rule a's landmark set, rule b's `<= 8` test including NaN, rot6d, post, quantisation with `roundf`, and dequantisation in float32, which is exact against cside's float64 product because a 16-bit q times a 24-bit scale fits in a double). Also correct: validity and bit 10 handling in `gaze_runner.c`, the frame-release order of both plans in `dpv_pipe.c`, the resolver, the persistent reserves against the measured needs, the frame-time arithmetic (for example a16w8 low: 19.43 + 12.0 + 93.27 + max(33.33, 19.21) = 158.0 ms), and the source numbers taken from Vela, T1, T2 and T5. LBW Subject21 is a T1 held-out person, and nothing was tuned on the e2e run, so there is no leakage.
+
+## Issues
+
+1. Major: the "gain against float" figures mix real shrinkage with estimator bias. `deviation_stats` in `tools/we2/e2e_host.py` fits the quantised deviation against FLOAT's with least squares, using only frames where FLOAT deviates by more than 1 degree. FLOAT has its own frame-to-frame jitter that the quantised pipelines do not share (correlation 0.95 in yaw, 0.91 in pitch), and that biases the slope low. The report's own table shows this: WE2's pitch spread is 3.37 deg against FLOAT's 3.30 (2 % larger), yet the pitch gains are reported as 0.93 and 0.91. `build_review/T10/gain_check.py` (`gain_check.json`) checks this on the same 147 frames with symmetric estimators. The geometric mean of the forward and reverse slopes gives right 0.98, left 0.81, up 1.01 and down 0.99. The ratio of the 95th or 5th percentiles gives right 0.93, left 0.82, up 1.03 and down 1.13. So only the left yaw deviations clearly shrink (about 18 %). The statements "deviations shrink by 6 to 22 % depending on direction" and "gain 0.78 left, 0.94 right, 0.93 up, 0.91 down" (T10 sections 1 and 6, and the builder summary) overstate this, and up and down are not shrunk at all on this sequence. The gate 3 warning still holds, on the left direction alone. Fix: report a symmetric estimator (or the percentile ratios) next to the least-squares slope, and reword the conclusion.
+
+2. Minor: the whole-stage golden test is not bit-exact, though it could be. `test_golden_whole_stage_with_litert_graphs` runs the graphs with LiteRT 2.4.0 and accepts up to 3 and 14 steps. The golden came from 2.3.0, which is installed in `.venv-models` and reproduces the golden graph outputs exactly (above). Because the C inputs and the C post-processing are already bit-exact, running the graphs with 2.3.0 (in a subprocess) would make the whole stage bit-exact against `gaze_golden.json`, as the brief asks.
+
+3. Minor: the report says something its own numbers contradict. T10 section 2.5 says "The old single 64 KiB reserve (`DPV_PERSIST_GAZE_BYTES`) would not have held both graphs". But the measured needs are 23,290 + 35,175 = 58,465 B, which is less than 65,536 B, even with the 64-bit host upper bound. Split as 28 + 36 KiB, both graphs would have fitted, with little margin. The new 28 + 40 KiB split is fine. Only the sentence is wrong.
+
+4. Minor (latent, not a defect today): on a16w8, `dpv_pipe_frame` calls `release_frame`, which starts the next capture into the top of the arena, before it reads the landmark outputs (`as_mpg` and `mpg_landmarks_decode` come after the release). The boot check in `dpv_main.c` tests only whether the landmark input tensor overlaps the frame. Today the outputs sit at offsets 1,024 to 3,924, far below the frame at 1,280,000, so nothing breaks. A re-planned or qat8-sized model could put them in the frame region, and then the camera DMA would race the decode. Fix: read (dequantise) the outputs before the release, or add the same overlap check for the output tensors.
+
+5. Minor: two short pieces of CPU work fall outside every timing stage. In `run_detector`, `t_det` stops right after the Invoke, so decode, NMS and projection (estimated 0.1 to 1.2 ms) count in no stage. The hardware JPEG encode that `core_release_frame` runs when the aiming picture is on also counts in no stage. The stages then do not add up to the period, which weakens "bring-up measures everything". Fix: add decode/NMS to DET or MEAS, and give the encode its own time (or put it in TX).
+
+## Not issues
+
+The gaze-rate no-gain guard and the HEALTH layout limit are design questions that the builder correctly passed to the architecture owner. The guard's logic is correct: on capture-bound frames it returns to every frame, and on compute-bound frames it stays at every second frame. The HEALTH decoder does fix the length at 23 bytes (`DP_HEALTH_LEN`). The qat8 build is a memory plan only: no qat8 model exists, so its image would boot with the a16w8 landmark model, fail to allocate and flag an arena error. T10 and the README say this.

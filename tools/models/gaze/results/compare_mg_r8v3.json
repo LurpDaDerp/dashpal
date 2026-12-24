@@ -1,0 +1,966 @@
+{
+ "tag": "mg_r8v3",
+ "base": "float",
+ "gate": {
+  "threshold_deg": 1.0,
+  "rule": "every deviation cell with an MDD in the float card (set / camera group / direction): the quantised card has an MDD for it and MDD_quant - MDD_float < 1 deg",
+  "n_cells": 43,
+  "lost_cells": [],
+  "max_mdd_increase": 0.6858020175959041,
+  "worst_cell": "lbw/lbw/up",
+  "mean_mdd_change": 0.001308908077690499,
+  "passed_all_cells": true,
+  "n_cells_not_reported_only": 36,
+  "max_mdd_increase_not_reported_only": 0.05041206296508349,
+  "passed_not_reported_only": true,
+  "failing_cells": []
+ },
+ "cells": [
+  {
+   "id": "gaze4hri/circular/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 6.518083619659793,
+    "quant": 6.495024536739951,
+    "diff": -0.0230590829198416
+   },
+   "g": {
+    "float": 1.078972695320887,
+    "quant": 1.0788906486478282,
+    "diff": -8.204667305866664e-05
+   },
+   "sigma": {
+    "float": 2.4002847274509382,
+    "quant": 2.3916113431491213,
+    "diff": -0.008673384301816967
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/circular/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 6.3634460993709645,
+    "quant": 6.345683213603659,
+    "diff": -0.017762885767305114
+   },
+   "g": {
+    "float": 1.1051927118745384,
+    "quant": 1.1042816036584768,
+    "diff": -0.0009111082160615513
+   },
+   "sigma": {
+    "float": 2.4002847274509382,
+    "quant": 2.3916113431491213,
+    "diff": -0.008673384301816967
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/moving/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 3.604238602258867,
+    "quant": 3.6139816559944995,
+    "diff": 0.009743053735632667
+   },
+   "g": {
+    "float": 1.0527852394018604,
+    "quant": 1.0498071820286332,
+    "diff": -0.0029780573732272053
+   },
+   "sigma": {
+    "float": 1.295047508443866,
+    "quant": 1.2948750505743203,
+    "diff": -0.00017245786954567244
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/moving/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 3.4680272283354565,
+    "quant": 3.4720358463797387,
+    "diff": 0.004008618044282208
+   },
+   "g": {
+    "float": 1.0941347774716759,
+    "quant": 1.0927260161034087,
+    "diff": -0.0014087613682671751
+   },
+   "sigma": {
+    "float": 1.295047508443866,
+    "quant": 1.2948750505743203,
+    "diff": -0.00017245786954567244
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/moving/up",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 3.793685329224072,
+    "quant": 3.8009745110255513,
+    "diff": 0.007289181801479305
+   },
+   "g": {
+    "float": 0.8882516344829458,
+    "quant": 0.8875066660418017,
+    "diff": -0.0007449684411440227
+   },
+   "sigma": {
+    "float": 1.1500843666884826,
+    "quant": 1.151327718767971,
+    "diff": 0.0012433520794883357
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/moving/down",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 3.5630391790144635,
+    "quant": 3.5705758497714,
+    "diff": 0.0075366707569366476
+   },
+   "g": {
+    "float": 0.9457508113422783,
+    "quant": 0.9447748368673166,
+    "diff": -0.0009759744749617827
+   },
+   "sigma": {
+    "float": 1.1500843666884826,
+    "quant": 1.151327718767971,
+    "diff": 0.0012433520794883357
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/static/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 3.110572658554663,
+    "quant": 3.137902568709263,
+    "diff": 0.027329910154600068
+   },
+   "g": {
+    "float": 0.8212398245150211,
+    "quant": 0.8208272881826247,
+    "diff": -0.00041253633239635157
+   },
+   "sigma": {
+    "float": 0.8718519263660935,
+    "quant": 0.8790703262986064,
+    "diff": 0.007218399932512831
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/static/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 2.7815252833378517,
+    "quant": 2.808849706955429,
+    "diff": 0.027324423617577143
+   },
+   "g": {
+    "float": 0.9183904095911015,
+    "quant": 0.9169860707309777,
+    "diff": -0.0014043388601238105
+   },
+   "sigma": {
+    "float": 0.8718519263660935,
+    "quant": 0.8790703262986064,
+    "diff": 0.007218399932512831
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/static/up",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 3.4903122043510457,
+    "quant": 3.508235586295336,
+    "diff": 0.017923381944290107
+   },
+   "g": {
+    "float": 0.7153534440606585,
+    "quant": 0.7167998856304763,
+    "diff": 0.001446441569817769
+   },
+   "sigma": {
+    "float": 0.8521525106585219,
+    "quant": 0.8582603641710796,
+    "diff": 0.006107853512557715
+   },
+   "capped_both": false
+  },
+  {
+   "id": "gaze4hri/static/down",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 5.240285592041724,
+    "quant": 5.267301205973704,
+    "diff": 0.027015613931979487
+   },
+   "g": {
+    "float": 0.47646388968213876,
+    "quant": 0.4774177076050467,
+    "diff": 0.0009538179229079402
+   },
+   "sigma": {
+    "float": 0.8521525106585219,
+    "quant": 0.8582603641710796,
+    "diff": 0.006107853512557715
+   },
+   "capped_both": false
+  },
+  {
+   "id": "ivgaze/ivgaze/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 20.66185035542985,
+    "quant": 20.537833963225346,
+    "diff": -0.12401639220450278
+   },
+   "g": {
+    "float": 0.706997498631674,
+    "quant": 0.7109392706764928,
+    "diff": 0.003941772044818714
+   },
+   "sigma": {
+    "float": 4.9856233851163365,
+    "quant": 4.983328566242434,
+    "diff": -0.0022948188739029263
+   },
+   "capped_both": false
+  },
+  {
+   "id": "ivgaze/ivgaze/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 38.221752732955984,
+    "quant": 38.15002083566267,
+    "diff": -0.07173189729331142
+   },
+   "g": {
+    "float": 0.3821875103544245,
+    "quant": 0.3827298748272546,
+    "diff": 0.0005423644728301258
+   },
+   "sigma": {
+    "float": 4.9856233851163365,
+    "quant": 4.983328566242434,
+    "diff": -0.0022948188739029263
+   },
+   "capped_both": false
+  },
+  {
+   "id": "ivgaze/ivgaze/up",
+   "status": "measured",
+   "reported_only": "IVGaze pitch cell: reported only",
+   "lost": false,
+   "mdd": {
+    "float": 90.0,
+    "quant": 90.0,
+    "diff": 0.0
+   },
+   "g": {
+    "float": -0.021531715853613135,
+    "quant": -0.020700601887980084,
+    "diff": 0.0008311139656330506
+   },
+   "sigma": {
+    "float": 4.421844347077555,
+    "quant": 4.341734458874522,
+    "diff": -0.08010988820303311
+   },
+   "capped_both": true
+  },
+  {
+   "id": "ivgaze/ivgaze/down",
+   "status": "measured",
+   "reported_only": "IVGaze pitch cell: reported only",
+   "lost": false,
+   "mdd": {
+    "float": 90.0,
+    "quant": 90.0,
+    "diff": 0.0
+   },
+   "g": {
+    "float": 0.02752334226681409,
+    "quant": 0.027059523912768047,
+    "diff": -0.00046381835404604374
+   },
+   "sigma": {
+    "float": 4.421844347077555,
+    "quant": 4.341734458874522,
+    "diff": -0.08010988820303311
+   },
+   "capped_both": true
+  },
+  {
+   "id": "ivgaze_norm/ivgaze/left",
+   "status": "measured",
+   "reported_only": "IVGaze Norm crops: reported only",
+   "lost": false,
+   "mdd": {
+    "float": 22.13020479245183,
+    "quant": 22.225301889494894,
+    "diff": 0.09509709704306246
+   },
+   "g": {
+    "float": 0.6136292319984912,
+    "quant": 0.6154987522137946,
+    "diff": 0.0018695202153033996
+   },
+   "sigma": {
+    "float": 4.634723744287217,
+    "quant": 4.66882101725563,
+    "diff": 0.03409727296841325
+   },
+   "capped_both": false
+  },
+  {
+   "id": "ivgaze_norm/ivgaze/right",
+   "status": "measured",
+   "reported_only": "IVGaze Norm crops: reported only",
+   "lost": false,
+   "mdd": {
+    "float": 31.19603616573944,
+    "quant": 31.457107733312792,
+    "diff": 0.26107156757335304
+   },
+   "g": {
+    "float": 0.43530339875920787,
+    "quant": 0.4348666030117059,
+    "diff": -0.00043679574750199457
+   },
+   "sigma": {
+    "float": 4.634723744287217,
+    "quant": 4.66882101725563,
+    "diff": 0.03409727296841325
+   },
+   "capped_both": false
+  },
+  {
+   "id": "ivgaze_norm/ivgaze/up",
+   "status": "measured",
+   "reported_only": "IVGaze Norm crops: reported only",
+   "lost": false,
+   "mdd": {
+    "float": 90.0,
+    "quant": 90.0,
+    "diff": 0.0
+   },
+   "g": {
+    "float": -0.01979458035526048,
+    "quant": -0.019839445818177034,
+    "diff": -4.486546291655388e-05
+   },
+   "sigma": {
+    "float": 3.5691086408521886,
+    "quant": 3.5767046881626956,
+    "diff": 0.007596047310507004
+   },
+   "capped_both": true
+  },
+  {
+   "id": "ivgaze_norm/ivgaze/down",
+   "status": "measured",
+   "reported_only": "IVGaze Norm crops: reported only",
+   "lost": false,
+   "mdd": {
+    "float": 90.0,
+    "quant": 90.0,
+    "diff": 0.0
+   },
+   "g": {
+    "float": 0.005459063413253287,
+    "quant": 0.006121055752526296,
+    "diff": 0.0006619923392730091
+   },
+   "sigma": {
+    "float": 3.5691086408521886,
+    "quant": 3.5767046881626956,
+    "diff": 0.007596047310507004
+   },
+   "capped_both": true
+  },
+  {
+   "id": "lbw/lbw/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 10.256794304451015,
+    "quant": 10.255809044458832,
+    "diff": -0.0009852599921824634
+   },
+   "g": {
+    "float": 0.7184424210309407,
+    "quant": 0.7186300203885417,
+    "diff": 0.00018759935760104263
+   },
+   "sigma": {
+    "float": 2.51498844099186,
+    "quant": 2.5154035026349626,
+    "diff": 0.0004150616431024545
+   },
+   "capped_both": false
+  },
+  {
+   "id": "lbw/lbw/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 9.472845907324018,
+    "quant": 9.482653577251204,
+    "diff": 0.009807669927186069
+   },
+   "g": {
+    "float": 0.7778988705399298,
+    "quant": 0.7772225572387583,
+    "diff": -0.0006763133011714606
+   },
+   "sigma": {
+    "float": 2.51498844099186,
+    "quant": 2.5154035026349626,
+    "diff": 0.0004150616431024545
+   },
+   "capped_both": false
+  },
+  {
+   "id": "lbw/lbw/up",
+   "status": "measured",
+   "reported_only": "LBW pitch / down cell: reported only",
+   "lost": false,
+   "mdd": {
+    "float": 75.85404795903918,
+    "quant": 76.53984997663508,
+    "diff": 0.6858020175959041
+   },
+   "g": {
+    "float": 0.07112793059442267,
+    "quant": 0.07051063727817776,
+    "diff": -0.0006172933162449101
+   },
+   "sigma": {
+    "float": 1.84141346707732,
+    "quant": 1.841936381921044,
+    "diff": 0.0005229148437240205
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/above/up",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 21.51090725944303,
+    "quant": 21.561319322408114,
+    "diff": 0.05041206296508349
+   },
+   "g": {
+    "float": 0.29453858393323923,
+    "quant": 0.2943546612239237,
+    "diff": -0.00018392270931555377
+   },
+   "sigma": {
+    "float": 2.1623864038619747,
+    "quant": 2.1661006295864436,
+    "diff": 0.003714225724468889
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/above/down",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 28.188726297498196,
+    "quant": 28.165331023927948,
+    "diff": -0.023395273570248065
+   },
+   "g": {
+    "float": 0.22476333610993626,
+    "quant": 0.22533641941919455,
+    "diff": 0.0005730833092582877
+   },
+   "sigma": {
+    "float": 2.1623864038619747,
+    "quant": 2.1661006295864436,
+    "diff": 0.003714225724468889
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/below/up",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 22.471482220527516,
+    "quant": 22.400148446694693,
+    "diff": -0.0713337738328228
+   },
+   "g": {
+    "float": 0.23111118301803854,
+    "quant": 0.23064050850412676,
+    "diff": -0.0004706745139117785
+   },
+   "sigma": {
+    "float": 1.7724951672883733,
+    "quant": 1.763270180311805,
+    "diff": -0.009224986976568372
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/below/down",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 16.79843689784532,
+    "quant": 16.66589990858028,
+    "diff": -0.13253698926504143
+   },
+   "g": {
+    "float": 0.309160362463312,
+    "quant": 0.30999715926853294,
+    "diff": 0.0008367968052209185
+   },
+   "sigma": {
+    "float": 1.7724951672883733,
+    "quant": 1.763270180311805,
+    "diff": -0.009224986976568372
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/left/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 18.197021157304718,
+    "quant": 18.202454446329288,
+    "diff": 0.005433289024569632
+   },
+   "g": {
+    "float": 0.4407842926522798,
+    "quant": 0.4392026050030475,
+    "diff": -0.0015816876492323328
+   },
+   "sigma": {
+    "float": 2.737529385392877,
+    "quant": 2.7285206178420225,
+    "diff": -0.009008767550854557
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/left/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 13.641324139636094,
+    "quant": 13.619188527641283,
+    "diff": -0.022135611994810844
+   },
+   "g": {
+    "float": 0.5879899207068547,
+    "quant": 0.5870074706765008,
+    "diff": -0.0009824500303539097
+   },
+   "sigma": {
+    "float": 2.737529385392877,
+    "quant": 2.7285206178420225,
+    "diff": -0.009008767550854557
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/right/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 10.68287515155974,
+    "quant": 10.730008757819991,
+    "diff": 0.047133606260251426
+   },
+   "g": {
+    "float": 0.5753724160139302,
+    "quant": 0.5734973271706658,
+    "diff": -0.001875088843264372
+   },
+   "sigma": {
+    "float": 2.0978265139686374,
+    "quant": 2.1002154754701707,
+    "diff": 0.0023889615015333376
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mobilepog/right/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 16.51598830563255,
+    "quant": 16.530704686597186,
+    "diff": 0.014716380964635789
+   },
+   "g": {
+    "float": 0.3721625113909704,
+    "quant": 0.3722546291760242,
+    "diff": 9.211778505380241e-05
+   },
+   "sigma": {
+    "float": 2.0978265139686374,
+    "quant": 2.1002154754701707,
+    "diff": 0.0023889615015333376
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mpiifacegaze/laptop/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 8.217296672780984,
+    "quant": 8.220582556295632,
+    "diff": 0.0032858835146480914
+   },
+   "g": {
+    "float": 0.7178889158328793,
+    "quant": 0.7173648360379319,
+    "diff": -0.0005240797949473963
+   },
+   "sigma": {
+    "float": 2.0133468257678726,
+    "quant": 2.0126815213765523,
+    "diff": -0.0006653043913202872
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mpiifacegaze/laptop/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 8.348792508289245,
+    "quant": 8.36901748141552,
+    "diff": 0.02022497312627536
+   },
+   "g": {
+    "float": 0.7065819630375094,
+    "quant": 0.704641479209321,
+    "diff": -0.001940483828188455
+   },
+   "sigma": {
+    "float": 2.0133468257678726,
+    "quant": 2.0126815213765523,
+    "diff": -0.0006653043913202872
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mpiifacegaze/laptop/up",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 18.060284181207372,
+    "quant": 17.979019413798667,
+    "diff": -0.08126476740870459
+   },
+   "g": {
+    "float": 0.450586005844106,
+    "quant": 0.4502685685671304,
+    "diff": -0.0003174372769756406
+   },
+   "sigma": {
+    "float": 2.7773758749555357,
+    "quant": 2.7629308312941205,
+    "diff": -0.014445043661415191
+   },
+   "capped_both": false
+  },
+  {
+   "id": "mpiifacegaze/laptop/down",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 16.037993232103425,
+    "quant": 15.953072768340567,
+    "diff": -0.08492046376285778
+   },
+   "g": {
+    "float": 0.5074020917611048,
+    "quant": 0.507450035065179,
+    "diff": 4.7943304074204995e-05
+   },
+   "sigma": {
+    "float": 2.7773758749555357,
+    "quant": 2.7629308312941205,
+    "diff": -0.014445043661415191
+   },
+   "capped_both": false
+  },
+  {
+   "id": "rgbdgaze/phone/up",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 28.952420987340094,
+    "quant": 28.705002575730063,
+    "diff": -0.24741841161003109
+   },
+   "g": {
+    "float": 0.3290775384468548,
+    "quant": 0.33128621328777447,
+    "diff": 0.002208674840919689
+   },
+   "sigma": {
+    "float": 3.251737689621479,
+    "quant": 3.245587578747244,
+    "diff": -0.006150110874235004
+   },
+   "capped_both": false
+  },
+  {
+   "id": "rgbdgaze/phone/down",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 24.84019064042359,
+    "quant": 24.622329807178662,
+    "diff": -0.21786083324492722
+   },
+   "g": {
+    "float": 0.38355548749639,
+    "quant": 0.3862173758616823,
+    "diff": 0.0026618883652922976
+   },
+   "sigma": {
+    "float": 3.251737689621479,
+    "quant": 3.245587578747244,
+    "diff": -0.006150110874235004
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP1/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 11.046191457885207,
+    "quant": 11.03618929737805,
+    "diff": -0.010002160507157853
+   },
+   "g": {
+    "float": 0.5744677180993583,
+    "quant": 0.5729614555295527,
+    "diff": -0.001506262569805572
+   },
+   "sigma": {
+    "float": 2.1657612288395693,
+    "quant": 2.158126649599112,
+    "diff": -0.007634579240457295
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP1/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 11.745260719290327,
+    "quant": 11.741699456539884,
+    "diff": -0.003561262750443106
+   },
+   "g": {
+    "float": 0.5402758229179061,
+    "quant": 0.5385345713139885,
+    "diff": -0.0017412516039175818
+   },
+   "sigma": {
+    "float": 2.1657612288395693,
+    "quant": 2.158126649599112,
+    "diff": -0.007634579240457295
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP2/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 12.327037376026357,
+    "quant": 12.307800996056327,
+    "diff": -0.019236379970029915
+   },
+   "g": {
+    "float": 1.1413396526683428,
+    "quant": 1.1350079424856796,
+    "diff": -0.006331710182663208
+   },
+   "sigma": {
+    "float": 4.801821350574608,
+    "quant": 4.7677310187908155,
+    "diff": -0.034090331783792394
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP2/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 14.703191437146778,
+    "quant": 14.634750282893231,
+    "diff": -0.0684411542535468
+   },
+   "g": {
+    "float": 0.9568899797929735,
+    "quant": 0.9545398189257922,
+    "diff": -0.0023501608671813168
+   },
+   "sigma": {
+    "float": 4.801821350574608,
+    "quant": 4.7677310187908155,
+    "diff": -0.034090331783792394
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP3/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 12.611922619720994,
+    "quant": 12.618273260263221,
+    "diff": 0.006350640542226671
+   },
+   "g": {
+    "float": 1.0230183958463988,
+    "quant": 1.0211482839108084,
+    "diff": -0.0018701119355903906
+   },
+   "sigma": {
+    "float": 4.403491074049789,
+    "quant": 4.397654636735641,
+    "diff": -0.0058364373141479575
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP3/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 14.362384922769456,
+    "quant": 14.37344858583375,
+    "diff": 0.011063663064293294
+   },
+   "g": {
+    "float": 0.8983347066900631,
+    "quant": 0.8964534856537362,
+    "diff": -0.00188122103632693
+   },
+   "sigma": {
+    "float": 4.403491074049789,
+    "quant": 4.397654636735641,
+    "diff": -0.0058364373141479575
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP4/left",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 8.87384406427028,
+    "quant": 8.84367700855844,
+    "diff": -0.030167055711839197
+   },
+   "g": {
+    "float": 0.7651638410010683,
+    "quant": 0.7645830126173699,
+    "diff": -0.0005808283836983286
+   },
+   "sigma": {
+    "float": 2.3173872384510505,
+    "quant": 2.3077560443066836,
+    "diff": -0.009631194144366972
+   },
+   "capped_both": false
+  },
+  {
+   "id": "sjtugaze/GP4/right",
+   "status": "measured",
+   "reported_only": null,
+   "lost": false,
+   "mdd": {
+    "float": 11.500371064197413,
+    "quant": 11.467914062009442,
+    "diff": -0.03245700218797154
+   },
+   "g": {
+    "float": 0.5904109155051367,
+    "quant": 0.5896211964317575,
+    "diff": -0.0007897190733792137
+   },
+   "sigma": {
+    "float": 2.3173872384510505,
+    "quant": 2.3077560443066836,
+    "diff": -0.009631194144366972
+   },
+   "capped_both": false
+  }
+ ]
+}

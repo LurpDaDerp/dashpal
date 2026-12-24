@@ -1,0 +1,59 @@
+/*
+ * OV5647 camera and datapath for dashpal_vision (WE2 only). Adapted from the Himax SDK's
+ * app/scenario_app/tflm_fd_fm/cis_sensor/cis_ov5647/cisdp_sensor.c (MIT, Himax Technologies) and the memory-to-memory JPEG
+ * flow of app/scenario_app/allon_jpeg_encode (app_mem_to_jpg, library tpgdp).
+ *
+ * Datapath: sensor (MIPI 2 lanes, 640 x 480 binned, register table OV5647_mipi_2lane_640x480.i with sensor AEC/AGC on,
+ * 0x3503 = 0x00) -> INP (no crop, no subsample) -> HW5x5 demosaic, YUV420 -> WDMA3 -> SRAM. One capture per
+ * dpv_cam_capture() call (frame-ready interrupt, then the application re-triggers), so the buffer is never written while
+ * the pipeline reads it. Layout of the frame buffer: dpv_config.h (planar I420, Y stride 640, U and V stride 320).
+ *
+ * Aiming picture: grey Y (plus neutral chroma planes right after it, in case the TPG reads them) -> RDMA -> TPG -> JPEG
+ * encoder (YUV400, 4X or 10X table) -> WDMA2 -> JPEG buffer. The JPEG path borrows the datapath between two captures:
+ * dpv_cam_jpeg() must run after a frame is ready and before dpv_cam_capture() re-arms the sensor path (it re-installs the
+ * sensor datapath itself before returning).
+ */
+#ifndef DPV_CAM_DRIVER_H
+#define DPV_CAM_DRIVER_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Datapath events seen by the interrupt callback. */
+typedef struct {
+    volatile uint32_t frames;        /* frame-ready interrupts */
+    volatile uint32_t dma_errors;    /* xDMA / datapath abnormal events */
+    volatile uint32_t other;
+    volatile uint32_t spurious;      /* frame-ready events with no capture outstanding (ignored) */
+    volatile uint8_t frame_ready;    /* set by the interrupt, cleared by the main loop */
+    volatile uint32_t t_ready_lo;    /* low 32 bits of the microsecond clock at frame-ready (filled by the app hook) */
+} dpv_cam_events_t;
+
+extern dpv_cam_events_t g_dpv_cam_ev;
+/* Called from the frame-ready interrupt (the application stamps the capture time here). */
+extern void dpv_cam_on_frame_isr(void);
+
+/* Sensor power-up and register table. 0 on success. */
+int dpv_cam_sensor_init(void);
+/* Buffers (all in SRAM, 32-byte aligned): frame (460800 B), jpeg (DPV_JPEG_BUF_BYTES), autofill (32 B). */
+void dpv_cam_set_buffers(uint32_t frame_addr, uint32_t jpeg_addr, uint32_t autofill_addr);
+/* Install the sensor datapath (INP + HW5x5 -> WDMA3). inp_init = 1 the first time. 0 on success. */
+int dpv_cam_dp_setup(int inp_init);
+/* Sensor streaming on (first capture) / off (PAUSE). */
+int dpv_cam_start(void);
+void dpv_cam_stop(void);
+/* Capture the next frame into the frame buffer (re-trigger). */
+void dpv_cam_capture(void);
+/* Grey picture -> JPEG (q: 0 = 4X table, 1 = 10X). src: w*h grey followed by w*h/2 bytes of 128. Blocking with a timeout.
+ * Re-installs the sensor datapath afterwards. 0 on success, -1 on timeout or error. */
+int dpv_cam_jpeg(uint32_t src_addr, int w, int h, int q, uint8_t *out, uint32_t cap, uint32_t *len, uint32_t timeout_us,
+                 uint64_t (*now_us)(void));
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DPV_CAM_DRIVER_H */

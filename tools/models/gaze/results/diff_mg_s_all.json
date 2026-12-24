@@ -1,0 +1,39 @@
+{
+ "n": 2000,
+ "median": 0.32874174956077296,
+ "p99": 1.2903575213782215,
+ "max": 2.4566933213748086,
+ "mean": 0.3778747287153871,
+ "per_set": {
+  "sjtugaze__g2rec.npz": {
+   "median": 0.3124269637326049,
+   "p99": 0.8477662813119741
+  },
+  "mobilepog__g2rec.npz": {
+   "median": 0.34191703934646994,
+   "p99": 1.1736671548297437
+  },
+  "lbw__g2rec.npz": {
+   "median": 0.3405924881317285,
+   "p99": 1.1722261370161715
+  },
+  "ivgaze__g2rec.npz": {
+   "median": 0.4014860810969926,
+   "p99": 1.607327422398228
+  },
+  "100driver__mp122_img__Day_Cam1.npz": {
+   "median": 0.2515523995080363,
+   "p99": 0.9622270876608738
+  }
+ },
+ "gate": {
+  "median": 0.464206214261506,
+  "p99": 1.8912465079166818,
+  "passed": true,
+  "rule": "median <= dynamic-int8 median and p99 <= dynamic-int8 p99 (gaze-deploy runs/m3_compute/sensitivity.json)"
+ },
+ "tag": "mg_s_all",
+ "graph_a": "/home/lurpd/dev/dashpal/build_models/gaze/quant/gaze_A_mg_s_all.tflite",
+ "graph_b": "/home/lurpd/dev/dashpal/build_models/gaze/quant/gaze_B_mg_s_all.tflite",
+ "reference": "float = gaze-deploy control_s0.onnx on the same rows"
+}

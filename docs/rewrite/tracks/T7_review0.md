@@ -1,0 +1,27 @@
+# Track T7 review 0 (correctness)
+
+Date: 2026-11-29. Host only. Nothing ran on hardware, because the device is not assembled. I changed no track file. My scripts, logs and builds are in `build_review/T7/review0/`. My replay results are in `build_engine/replay/review0_*.json`.
+
+Verdict: fail. There is one blocking issue: the C engine needs about 250 KB of stack to start, so it cannot start on the ESP32-S3.
+
+## What I re-ran (measured)
+
+- `.venv/bin/python -m pytest -p no:cacheprovider tests/test_engine4_*.py -q`: 251 passed, 24 skipped, 248 subtests passed, in 9 min 15 s (under memcap). This matches the report.
+- `tools/engine_c_parity.py --variant np --name review0_np`: product, speed and reference runs, each 216 streams and 501,677 frames, 0 mismatched frames and 0 overflows. The largest deviation difference was 1.2e-12 deg. This matches the report.
+- `tools/engine_c_parity.py --variant fast --runs product,speed --name review0_fast` (the ESP-IDF arithmetic): events are identical in type and count, with 3,518 and 3,404 events. Off-road differs on 10 frames, zone on 11, vats_s on 44 (by up to 0.8 s) and glance_s on 8 (by up to 1.67 s). Two events differ in time. Head yaw differs by up to 45 deg, and gaze yaw by up to 35 deg.
+- `tools/engine_replay.py --equivalence`: 216 streams, 501,677 frames, 0 mismatched streams. The run without `--equivalence`, named `review0_t7_product`, gave the same figures as `verify_product.json` in every field.
+- An ESP-IDF build of a copy of `idf_check` in `build_review/T7/review0/idf/` for esp32s3 succeeded with no warnings.
+- An ASan and UBSan build of the strict library ran all C scenario tests and the timer-edge tests (162 tests): no error.
+- `-fstack-usage`, measured with the host gcc and with `xtensa-esp32s3-elf-gcc -O2 -DDMS_ENGINE_FAST_GEOMETRY=1`.
+
+## Issues
+
+1. Blocking: `rt_reset` (`firmware/components/dms_engine/src/dms_runtime.c` line 25) copies both calibrators by value: `calib_t cal = r->cal, hcal = r->hcal;`. Each `calib_t` is 125,368 bytes. Xtensa gcc reports 250,768 bytes of stack for `rt_reset`. `dms_engine_init` calls it (through `dms_engine_reset`), and so does `dms_engine_recalibrate`. A FreeRTOS task stack on the XIAO is a few KB (`idf_check` gives its main task 16 KB). So the engine overflows its stack at boot and at every recalibration. The host tests cannot see this, because a host thread has an 8 MB stack. Fix: remove the copies (`calib_reset` already keeps the slot assignments), and add a stack check to the builds, for example `-Wstack-usage=8192`. Also state the engine task's stack need: `motion_at_loss` alone needs 3.4 KB.
+2. Major: the head fallback starts only if there is not a single readable-eye sample in the 300 s window at the moment face time reaches 30 s (`not self.buf_g`). With sunglasses or infrared glare the eye-readable flags flicker. One stray readable frame sends the engine down the normal path, and the head centre then comes from that one sample. The head centre also stays stuck while the eyes stay unreadable, because only readable frames feed `hbuf_g`. Probe `build_review/T7/review0/probe_fb.py`: a sunglasses driver with one readable frame during a 25 deg head check calibrates normally at 30.07 s. The resting head then reads -25 deg, and a 12 deg head move gives LONG_GLANCE "right" at 93.6 s. The same drive without that frame calibrates head-only and gives no warning. So T4 issue 9 is fixed only when the eyes are never readable at all. Fix: require a minimum amount of readable-eye data before normal calibration, for example the gaze calibrator's own 30 s rule or a minimum sample count, and otherwise use the head fallback.
+3. Major: no test checks the arithmetic that ships. Strict parity holds only for `DMS_ENGINE_NP_ROUNDING=1`, a host-only mode that copies this machine's OpenBLAS. The ESP-IDF build (`FAST_GEOMETRY`, newlib libm) is not tested. The brief asks for timers identical to the frame. In the fast variant, glance_s differs on 8 frames by up to 1.67 s, and the T7 report does not mention glance_s. vats_s and off-road differ as listed above. Fix: add a test of the fast and plain variants with written bounds (events identical, and a limit on the share of frames whose state differs), and add the glance_s figures to the report.
+4. Minor: the pending-event queue holds 8 events (`pend` in `dms_engine.c`) and drops the rest without a count. dms4 has no limit. Probe `probe2.py`: 10 NUISANCE_TAG calls between two frames give 10 events in dms4 and 8 in C. Fix: size the queue from a stated limit, or count the dropped events in `events_lost`.
+5. Minor: `compare_out` does not check `centre`, `blink_rate_per_min`, `closed`, `head_only_mode` or `events_lost`. So "every output field" is a little too strong.
+
+## Checked and fine
+
+The fallback is off in reference mode, and equivalence is unchanged. MONITORING_LIMITED and MONITORING_RESTORED, STATUS 3 in head-only mode, and the CALIBRATED detail follow the contract (sections 7 and 8). After the hand-over, the head centre recovers within a few seconds, even when the first readable sample was a glance. A 35 deg camera bump in head-only mode clears in about 40 s of off-road time, faster than on the normal path (91 s), so having no mount-shift check is acceptable. A long head-only drive followed by the hand-over has an estimated worst step of 22 ms in the float build, under the reported 39 ms. The histogram edge fix and the T4 final-check note 1 fix are correct. The ESP-IDF component adds no static RAM. I found no AI attribution.
