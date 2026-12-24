@@ -1,65 +1,45 @@
-# DashPal hardware validation
+# Bluetooth and phone checks
 
-DashPal 4.0 note: the Bluetooth, pairing, phone and buzzer checks below apply to the XIAO, which runs the Bluetooth link and the buzzer. The camera, frame-rate, temperature and current sections were written for firmware 3.x, where the XIAO ran the camera and the models; on 4.0 those measurements belong to the bring-up of both boards (`docs/rewrite/ARCHITECTURE.md` sections 4 and 10). Documents named below that went with the old pipeline (`docs/DESIGN.md`, `docs/COMPACT_PIPELINE.md`) are in the git history.
+Use this checklist to test the assembled dashcam with real phones. It covers what the PC tests can't show: pairing,
+the aiming picture, the re-aim flag, the button, reconnects, the alerts on the buzzer while a phone is connected, how the
+sounds are told apart, and the memory that Bluetooth uses. Each section gives the steps, what to record, and what passes.
+Run the commands from the repository root. For the frame rate, temperature, and current checks, see
+[`BRINGUP.md`](BRINGUP.md).
 
-The board-and-phone measurements that the host tests cannot make: pairing and reconnects on iOS and
-Android, the pairing gate on real phones (the 10-s setup target, the Home card's detection, the setup
-claim and hold, cancel and undo, one phone per window, the phone count, the 10-s hold recovery gesture), every alert on the buzzer with a phone connected, the aim watch at speed, whether the buzzer's alert sounds can be told apart by ear,
-Bluetooth's internal-RAM use against its guards, the frame rate with Bluetooth on and off, the chip
-temperature over a long run with Bluetooth on, and the current draw. Each section names the exact
-commands, what to write down and what passes. Fill in the result tables in this file, then carry the
-numbers into the documents listed in [Recording the results](#recording-the-results).
-
-Everything the link logic does is already tested on the host (`tests/test_ble_link.py`,
-`tests/test_ble_sim.py`, `tests/test_ble_proto.py`, `tests/test_ble_gatt_auth.py`, and the RoadWise `npm run e2e:dashpal` against
-`firmware/host/ble_sim.c`). The host tests cannot show radio timing, the phone operating systems'
-Bluetooth behaviour, real RAM, the real frame rate, heat or sound in a car.
-
-**Safety:** never look away from the road on purpose, or provoke any alert, while the car is moving.
-Every alert in this checklist is provoked at a desk or in a parked car with the engine off or idling.
+**Warning:** Never look away from the road on purpose or provoke an alert while you drive. Provoke alerts at a desk or in a
+parked car. For the checks that need a moving car, someone else drives and a passenger is the tester.
 
 ## 0. Setup
 
 | item | what to use |
 |---|---|
-| board | Seeed XIAO ESP32S3 Sense with the Sense camera board, a passive buzzer wired (or a KY-012 active buzzer with `device.buzzer_type active`), a microSD card |
-| firmware | built from this repository at the commit under test: see below |
-| laptop | this repository, Python with `pyserial` (`pip install pyserial`), USB-C cable to the board |
-| phones | one iPhone and one Android phone, each with a RoadWise development build (EAS dev client) from the `V2` branch |
-| other | a stopwatch (or the phone's screen recording), a USB power meter (USB-A or USB-C inline, 10 mA resolution or better), a metal box that blocks radio (a biscuit tin with a lid, or an **unplugged** microwave oven), a thermometer for the room or cabin |
+| device | the assembled dashcam: the vision board (Seeed Grove Vision AI V2) with its camera, the control board (Seeed XIAO ESP32-S3), and a passive buzzer (or a KY-012 active buzzer with `device.buzzer_type active`) |
+| firmware | both boards flashed from the commit under test |
+| computer | this repository, Python with `pyserial`, and a USB-C data cable to the control board |
+| phones | one iPhone and one Android phone, each with a RoadWise development build (EAS dev client). Section 1 needs two of each. |
+| other | a stopwatch (or the phone's screen recording), a metal box that blocks radio (a biscuit tin with a lid, or an **unplugged** microwave oven) |
 
-1. Build and flash (WSL; see `firmware/xiao_esp32s3_sense/README.md`, "Build, release and flash"; on 4.0 flash the vision board first as `docs/BRINGUP.md` section 2 describes):
-   ```
-   . ~/esp/esp-idf/export.sh
-   cd firmware/xiao_esp32s3_sense
-   idf.py -B build build
-   python ../../tools/release_firmware.py
-   ```
-   For a first bring-up flash the merged image (`./flash.sh <port>` or `flash.bat`). It clears NVS
-   and with it every paired phone. To reflash later without
-   losing the paired phones, flash only the app:
-   `idf.py -B build -p <port> app-flash`. One build serves both buzzer types: it defaults to the
-   passive buzzer; for a KY-012 run `python tools/dms_device.py set device.buzzer_type active`, then
-   `reboot`.
-2. Find the board: `python tools/dms_device.py ports` must list one port marked `<- ESP32-S3`.
+1. Flash the vision board ([README](../firmware/we2/README.md)), and then flash the control board
+   ([README](../firmware/xiao_esp32s3_sense/README.md#build-release-and-flash)). The merged image forgets every paired phone.
+   To reflash the control board and keep the phones, flash only the app: `idf.py -B build -p <port> app-flash`.
+2. Find the control board: `python tools/dms_device.py ports` must list one port marked `<- ESP32-S3`.
    Every later command finds it on its own (or pass `--port COM7` / `--port /dev/ttyACM0`).
-3. Check it: `python tools/dms_device.py stats` (storage mounted, buzzer pin, `"muted":0`,
+3. Check it: `python tools/dms_device.py stats` (storage mounted, buzzer pin, `"muted":0`, `"dev_silent":0`,
    `"buzzer_drive"` `tones` for a passive buzzer or `on-off` for a KY-012) and
-   `python tools/dms_device.py beep` (every sound plays).
-4. Settings at their defaults: `python tools/dms_device.py config` shows no overrides of
-   `device.ble`, `device.overheat_c`, `device.overheat_clear_c`, `distraction.*`
-   or `alerts.*` (`unset` any, then `reboot`).
+   `python tools/dms_device.py beep` (every alert sound plays).
+4. Check the settings: `python tools/dms_device.py config` must show no overrides of `device.ble`,
+   `device.ble_idle_drop_s`, `device.overheat_c`, `device.overheat_clear_c`, `aim.*`, `track.*` or `alerts.*` (`unset` any,
+   then `reboot`).
 5. Record the run:
 
 | field | value |
 |---|---|
 | date, tester | |
-| board (MAC from `ble` `addr`), buzzer (passive / KY-012 active) | |
+| device name (`ble` `name`), buzzer (passive / KY-012 active) | |
 | firmware commit (`git log -1 --oneline`) | |
 | iPhone model, iOS version | |
 | Android model, Android version | |
 | RoadWise app commit, build | |
-| room or cabin temperature (°C) | |
 
 Useful readings, used throughout:
 
@@ -74,18 +54,21 @@ Useful readings, used throughout:
   `setup_busy`, `hold_commit`, `hold_undo`, `auth_ok`, `auth_fail`, `pair_ok`, `seal_fail`,
   `rx_replay`, `rekey_ok`, ...).
 - `python tools/dms_device.py monitor > run.log`: the progress log since power-up, then every
-  console line live (frame lines left out). Lines carry the milliseconds since boot:
+  console line live. Lines carry the milliseconds since boot:
   `I (48211) ble: phone connected (conn 1)`. Only one program can hold the serial port at a time:
   stop `monitor` (Ctrl+C) before running another command.
-- A console line `dms_device.py` has no subcommand for (`replay on`, `replay off`, `sleep`): type it
+- A console line `dms_device.py` has no subcommand for (`status`, `calib`, `mute`, `sound`,
+  `ble selftest`, `we2 reset`, `sleep`): type it
   in a serial terminal at 115200 baud (`idf.py -p <port> monitor`, PuTTY), then close the terminal.
 - `python tools/dms_device.py log`: the progress log since power-up (boot steps, the heap lines,
   the status lines).
-- `python tools/dms_device.py stats`: `heap_internal`, `heap_psram`, `temp` and a `ble` summary.
+- `python tools/dms_device.py stats`: `heap_internal`, `heap_psram`, `temp_we2` and a `ble` summary.
+- The `status` console line: the monitoring state, `calibrated`, `reaim` (the camera needs re-aiming), `aim_level` (how
+  badly, 0-3), `muted`, and `track` (`on`, and `why` the dashcam monitors or stands by).
 
 ## 1. Pairing (go / no-go gate)
 
-None of this has run on a board or a phone. Every row must pass before release. Phones: two iPhones
+Every row must pass before release. Phones: two iPhones
 (one with Face ID, one with Touch ID), a Pixel and a Samsung (Android 12-15). Keep `python
 tools/dms_device.py monitor > pair_<phone>.log` running, stopping it only to run another command.
 
@@ -93,7 +76,7 @@ tools/dms_device.py monitor > pair_<phone>.log` running, stopping it only to run
 
 | # | check | how | pass |
 |---|---|---|---|
-| H2 | the cryptography and its timing | `ble selftest` 20 times, the board running a drive (a phone connected and sending speed, both DMS cores loaded) | `ok` every time; `x25519_ms` <= 200; `pair_resp_ms` <= 1000 in 20 of 20 |
+| H2 | the cryptography and its timing | `ble selftest` 20 times, with a phone connected in a drive while the dashcam monitors | `ok` every time; `x25519_ms` <= 200; `pair_resp_ms` <= 1000 in 20 of 20 |
 | H3 | memory | the boot log after `Bluetooth started`; `ble` `heap_internal_after`; `idf.py size`; 100 sessions (connect, session, disconnect), a pairing with its commit (PAIR_OPEN, PAIR_FIN, COMMAND 8 with the record stored) and a minute of sealed RX writes, then `ble` `nimble_stack_free` | internal RAM above `APP_BLE_INTERNAL_FLOOR`; app < 1.5 MB; `nimble_stack_free` >= 512 (bytes left on the NimBLE host task's stack at its deepest) |
 | H12 | AUTH answers on Android | in nRF Connect write `12 01` (a malformed write) and a well-formed PAIR_OPEN whose `A` is a low-order point to AUTH | the malformed write gets ATT error 0x80 and its callback fires (status 128); the PAIR_OPEN is answered ATT 0 and the AUTH read gives `e0020a`; the GATT queue never stalls |
 
@@ -109,10 +92,10 @@ driver signed in and the pairing window open. Start each try with the board forg
 | H5 | Android | Pixel and Samsung | `requestMTU(247)` gives 185 or more; no system dialog at any point; a missing AUTH or VIEW after an update is recovered by the cache refresh; a LowLatency setup scan hears the 20-ms advert within 1.5 s |
 | H8 | the phone's X25519 | a low-end Android | <= 300 ms per operation |
 | H16 | detection | the board powered on 1 m away, then 15 m away through a wall (about -85 dBm); a phone with Bluetooth not yet allowed | the Home card appears within one scan (<= 8 s after Home opens) at 1 m on all four phones; never at 15 m; never without Bluetooth allowed, and no prompt |
-| H4 | phones bonded under 3.3 | **first**: an iPhone and an Android phone that were paired with firmware 3.3; flash 3.5 | iOS shows CBError 14 and the app's "Forget This Device" copy; after Forget This Device setup works; the AUTH and VIEW characteristics are found (no stale cache) on both; Android setup removes the old bond without a dialog |
+| H4 | phones with a Bluetooth bond | an iPhone and an Android phone that still hold a system Bluetooth bond with the DashPal | iOS shows CBError 14 and the app's "Forget This Device" copy; after Forget This Device setup works; the AUTH and VIEW characteristics are found (no stale cache) on both; Android setup removes the old bond without a dialog |
 
 In each log: `phone connected (conn N)`, `conn N AUTH 0x12 ...: answered, link pair_computing`,
-`conn N AUTH 0x11 ...: answered, link none` with the paired sound and the identify LED pattern and
+`conn N AUTH 0x11 ...: answered, link none` with the paired sound, four bright LED blinks and
 `a phone paired, held until its setup finishes`, then `conn N AUTH 0x21 ...: answered, link up`, then
 at the end of setup `its setup finished, the phone stored` and `pairing window closed`. `ble` during
 the setup: `hold` `live` 1 with that link, `adv` `00f1`, `window_open` 1; right after it: `phones` +1,
@@ -140,8 +123,8 @@ Phone A is paired unless a row says otherwise; B and C are not. nRF Connect on C
 | | the window times out during a setup | `ble pair`; start B's setup at about 1:58 | B pairs; `window_open` stays 1 while `hold` is live and goes 0 when B's setup finishes |
 | H17 | cancel and undo | Stop setup on B at each step (before Pair, while connecting, on each later screen); once more with B switched off right after its pairing | within 2 s of each stop the board advertises `00f0` or `00f2` again (`setup undone (cancelled)`); with B off, within 65 s (`its phone away 60 s`); `phones` unchanged; a third phone can then pair |
 | | 10 minutes | set B up and leave it on the last screen | at 10 minutes B shows "Setup took too long. Try again."; the log shows `setup undone (10 minutes passed)`; `phones` unchanged |
-| | the boot window and a driver | a board with no phone paired: power on, sit in front of it as when driving for 5 minutes, do not set it up | `pairing window closed` after 5 minutes of a tracked face (not at 10 minutes); a double press opens it again |
-| | forget, then pair again | A alone paired and connected: Settings › DashPal › Forget (COMMAND 4), then at once set A up again; once more after the board has watched a face for 5 minutes since boot | A is disconnected within 1 s; `phones` 0, `window_open` 1 (`adv` `00f0`) for up to 10 minutes; the new setup pairs on a new connection both times (the face count starts again with the new window) |
+| | the boot window and a driver | a board with no phone paired: power on, press the button five times (test mode, so that it keeps monitoring at a desk), sit in front of it as when driving for 5 minutes, do not set it up | `pairing window closed` after 5 minutes of a tracked face (not at 10 minutes); a double press opens it again |
+| | forget, then pair again | A alone paired and connected: Settings › DashPal › Forget (COMMAND 4), then at once set A up again; once more after the board has monitored a face for 5 minutes since boot | A is disconnected within 1 s; `phones` 0, `window_open` 1 (`adv` `00f0`) for up to 10 minutes; the new setup pairs on a new connection both times (the face count starts again with the new window) |
 | | forget during another phone's setup | A paired and connected, `ble pair`, B in its setup hold; A forgets itself; then switch B off | B's setup goes on; after B's undo (`its phone away 60 s`) `window_open` stays 1 until 10 minutes after A's forget |
 | H10 | an impostor board set to the same name nearby | power both boards; A connects | A shows "Can't verify DashPal" for the impostor, never sends it STATE, and connects to the real one |
 | H11 | an iPhone setting up again while connected | Settings › DashPal › Set up again on a connected iPhone (a double press first) | pairing completes on the kept connection (the log may show its session dropped first) or on a new one, never refused as not now; the record count is unchanged after the commit |
@@ -154,39 +137,35 @@ Pass: every row as expected, and no phone is stored unless its setup finished.
 
 ### 1d. The aiming picture
 
-Phone A sets the board up (a 10-s button hold first) and stays on the aiming screen unless a row says
-otherwise. `ble` shows the stream in `view` (`on`, `link`, `unacked`, `left_s` and the counters).
+Phone A sets the dashcam up (a 10-s button hold first) and stays on the aiming screen unless a row says otherwise. `ble`
+shows the stream in `view` (`on`, `link`, `unacked`, `left_s` and the counters), and `view.run` describes the current or last
+stream.
 
 | # | check | how | pass |
 |---|---|---|---|
-| H13 | the picture | Start on each of the four phones; move the board by hand | the first picture within 1.5 s of Start; 3 pictures a second or more on both iPhones and 2 or more on both Androids (`view` `images` over a minute); the border's colour follows a move of the board within 0.3 s; the LED blinks dash-dot the whole time and stops with the picture; the board's own frame rate drops by 2 fps or less while it streams |
-| H14 | the aim limits on real mounts | 3 drivers x 4 mounts (centre, 25 deg to the side, 35 deg to the side, low on the dash); aim each until the border shows Good position or as near as it gets, then drive 5 minutes with the phone recording | where the border was good, TRACKING in 95 % or more of the face frames; where it stayed orange-red, under 80 %. A good mount under 95 % blocks release until the `aim.*` limits move (docs/AIM_LIMITS.md) |
-| H14a | the sides of the hint | mount the board about 40 deg to the driver's right, look ahead; then 40 deg to the left; then at the top of the windshield | the hint reads "DashPal is too far to your right" / "... to your left" / "DashPal is mounted too high"; if right and left are swapped, the sign in `dms_aim.c` is wrong (fix before release). With `APP_CAM_VFLIP` 1, a face at the picture's top edge as the phone shows it reads the top hint |
-| H14b | the edges | with the USB viewer before setup, place the face at each edge of the picture and note where tracking and the gaze break; then aim with the phone at the same spots | the border turns orange-red before tracking breaks at every edge, the corners included (the renders behind the limits have no lens distortion) |
-| H15 | the refusals | a phone rolling at 6 km/h with no drive; a drive started on a second connected phone; a second phone added with "Add another phone"; 10 minutes of aiming after a power-on; `stream on` on the console during aiming | the picture keeps running while rolling (no "Stop the car" message); it stops within 1 s when the drive starts; the added phone is never shown it (reason not_allowed); after 10 minutes it is refused until a double press; `stream on` is refused while the picture runs |
+| H13 | the picture | Start on each of the four phones; move the dashcam by hand | the first picture within 1.5 s of Start; 3 pictures a second or more on both iPhones and 2 or more on both Androids (record `view.run` `fps_x10`; the dashcam offers up to 30 a second); the border's colour follows a move of the dashcam within 0.3 s; the LED blinks dash-dot the whole time and stops with the picture |
+| H14 | the aim limits on real mounts | 3 drivers x 4 mounts (center, 25 deg to the side, 35 deg to the side, low on the dash); aim each until the border shows Good position or as near as it gets, then drive 5 minutes at 20 km/h or more with the phone recording | where the border was good, no `CAMERA_AIM` in `events.jsonl`. Record every `MONITORING_LIMITED` and where the border stayed orange-red ([`AIM_LIMITS.md`](AIM_LIMITS.md)) |
+| H14a | the hints | place the face at the left, right, top and bottom edge of the picture as the phone shows it; then mount the dashcam about 40 deg to the driver's right, 40 deg to the left, and at the top of the windshield, each time with the whole face in the picture | the hint names the edge each time. The three mounts give no hint about the side or the height, because the aiming picture has no head angles ([`AIM_LIMITS.md`](AIM_LIMITS.md#score-while-a-phone-shows-the-aiming-picture)). Record the score of each mount. |
+| H14b | the edges | with the phone's aiming picture on, move the face out of the picture at each edge and each corner, and note where the dashcam loses the face | the border turns orange-red before the dashcam loses the face, at every edge and corner |
+| H15 | the refusals | a phone rolling at 6 km/h with no drive; a drive started on a second connected phone; a second phone added with "Add another phone"; 10 minutes of aiming after a power-on | the picture keeps running while rolling (no "Stop the car" message); it stops within 1 s when the drive starts; the added phone is never shown it (reason not_allowed); after 10 minutes it is refused until a double press |
 | H3a | memory while aiming | 3 aiming sessions of 5 minutes, `ble` and `stats` before and after each | no PSRAM loss across the sessions; internal RAM above `APP_BLE_INTERNAL_FLOOR`; `nimble_stack_free` >= 512 |
 
-Pass: every row as expected; nothing of the picture in `log`, the trip folders or the clips.
+Pass: every row as expected; nothing of the picture in `log` or the trip folders.
 
-### 1d2. Re-aim and the camera's flag (firmware 3.6)
+### 1d2. Re-aim and the camera's flag
 
-Phone A paired and connected, RoadWise in front, the car parked. The per-frame console line's `aim`
-is `[watch state, kept flag, placement]` and `iris` the pupils in the head's frame; the 10-s status line's
-`aim watch` line gives the watch's bad and good seconds and the kept flag. To shorten the
-2-minute raise for the bench, push a whole `config.json` with `aim.watch_raise_s` / `aim.watch_clear_s`
-10 (the device checks one key at a time against the defaults, so `set` refuses a `watch_bad_score`
-above the default `watch_ok_score`); restore the defaults after.
+Phone A paired and connected, RoadWise in front, the car parked unless a row says otherwise. The `status` console line shows
+the flag as `reaim` and its level as `aim_level`.
 
 | # | check | how | pass |
 |---|---|---|---|
-| R1 | re-aim from a paired phone | Settings › DashPal › Recalibrate | two short pips and the dash-dot LED at the start; the picture within 1.5 s; `ble` `view` on for phone A; Done stops it, `{"ok":"recalibrating"}` on the console, no COMMAND 2 in `ble` counters |
+| R1 | re-aim from a paired phone | Settings › DashPal › Recalibrate | two short pips and the dash-dot LED at the start; the picture within 1.5 s; `ble` `view` on for phone A; Done stops it, with `{"ok":"recalibrating"}` on the console |
 | R2 | refusals | as R1 with a drive recording; then rolling at 6 km/h with no drive; then with a second phone mid-setup | refused while the drive records; while rolling with no drive the picture keeps running (no "Stop the car" message); "Another phone is setting up DashPal."; Done recalibrates each time |
-| R3 | the flag raised | aim the board so the face sits at the picture's edge (or point it away and drive at 20 km/h or more with the phone recording), drive 2 minutes | `CAMERA_AIM` in `events.jsonl` (tier 1, audible) and the chime on the buzzer, with or without a phone (none when muted); `aim` [2,1,..]; the app's DashPal dot yellow, Home's "Adjust DashPal's camera", Settings' "Camera needs adjusting" |
-| R4 | kept across power | power the board off and on | the boot log says the camera needs re-aiming; `aim` [0,1,..]; Home still shows the reminder before and after the phone reconnects |
-| R5 | cleared | re-aim (R1) and Done; separately, drive 2 minutes with a good aim | `aim` [..,0,..] and the reminder gone in both cases |
-| R6 | the pupils | sit as you drive and look ahead 30 s, then look at the mirrors and the cluster with the eyes only, the head still | `iris` steady within about 0.03 while looking ahead; it moves by 0.05 or more on each eyes-only glance |
+| R3 | the flag raised | aim the dashcam so that the picture's edge cuts off part of the face, then drive at 20 km/h or more for 2 minutes or longer with the phone recording | `CAMERA_AIM` in `events.jsonl` (tier 1, audible) and the camera-aim sound on the buzzer (none when muted); `reaim` 1; the app's DashPal dot yellow, Home's "Adjust DashPal's camera", Settings' "Camera needs adjusting" |
+| R4 | kept across power | power the dashcam off and on | the boot log says `the camera needs re-aiming`; `reaim` 1; Home still shows the reminder before and after the phone reconnects |
+| R5 | cleared | re-aim (R1) and Done; separately, drive at 20 km/h or more with a good aim for 2 minutes longer than the bad aim lasted | `reaim` 0 and the reminder gone in both cases |
 
-### 1e. The button: recovery gesture, pairing, off and on
+### 1e. The button: forget every phone, pair, turn off and on
 
 With A and B paired and A connected (the button on D1, or BOOT):
 
@@ -205,7 +184,7 @@ With A and B paired and A connected (the button on D1, or BOOT):
 5. With A reporting a speed of 6 km/h or more, hold 3 s and let go: the refused sound, it stays on, and
    A's timeline gets event 34 (POWER_OFF_REFUSED). Stopped, the same gesture turns it off: the
    power-off sound and the LED dark at the 3-s mark, nothing more at the release; `stats` over USB no
-   longer answers. The log's last `power:` line before it turns off reads `the D1 button yes, the BOOT button yes`
+   longer answers. The log's `deep sleep` line before it turns off reads `the D1 button yes, the BOOT button yes`
    (both wake it). `sleep 20` over USB turns it off and it wakes by itself after 20 s, with no power-on sound
    (`stats` `wake` `timer`). A press of the D1 button turns it on: the power-on sound, the boot log shows the vision
    board's HELLO (it was paused, not reset), and A reconnects with the connected sound and four blinks.
@@ -220,7 +199,7 @@ With A and B paired and A connected (the button on D1, or BOOT):
 | a single press, a 1.5-s press, a double press never forget or turn off | | |
 | the tick every 3 s while the window is open; a single press ends it with the exit sound | | |
 | refused while moving (event 34 on the phone) | | |
-| off and on again, both boards rebooted | | |
+| off and on again, both boards running | | |
 
 ### 1f. Background reconnect (H7)
 
@@ -231,18 +210,20 @@ restore path re-keys on the kept connection (`AUTH ... 0x21 ...: answered, link 
 
 ### 1g. Tracking only in a drive, and every alert on the buzzer
 
-Phone A paired and connected, RoadWise in front, the driver in view. `status` shows `"track":{...}`.
+Phone A paired and connected, RoadWise in front, the driver in view. `status` shows `"track":{...}`. The rows that need an
+alert use closed eyes, because that alert sounds at any speed: keep your eyes open in view of the camera for 40 s of
+monitoring, and then close them for 3 s until the critical sound plays. Do this only at a desk or in a parked car.
 
 | # | Check | How | Pass |
 |---|---|---|---|
 | T1 | no drive, no tracking | A connected, no drive started in the app | `track` `on` 0 `why` `no_drive`; STATUS state 5 on A; the LED dim solid; no calibration (`calibrated` stays 0), no sound, no event on A or in `events.jsonl` |
 | T2 | a drive starts | start a drive in RoadWise | within 1 s `tracking: on (drive), a new trip` in the log; calibration starts (`state: ... -> calibrating` in the log; the LED stays solid dim) |
-| T3 | the drive ends mid-alert | look away until the glance warning plays on the buzzer, then end the drive | the warning stops on the buzzer at once; `track` `why` `no_drive` |
+| T3 | the drive ends mid-alert | close your eyes until the critical sound plays, keep them closed and have a helper end the drive | the sound stops at once; `track` `why` `no_drive` |
 | T4 | the phone goes away in a drive | in a drive, switch A's Bluetooth off | within 10 s `tracking: on` with `moving` (or `always` on a vision board without motion) and alerts on the buzzer |
 | T5 | pairing pauses tracking | in a drive, double press | `tracking: standing by (pairing)`; a single press: `tracking: on (drive), recalibrating after the pairing pause` |
 | T6 | no phone: the scene decides | A off, the car parked, then driven | parked: `track` `why` `still` about 30 s after the scene stops moving; driving: `moving` within 2 s |
-| T7 | every alert on the buzzer | in a drive, RoadWise in front, look away; then the same during a call on A | the warning on the buzzer each time (a `sound:` line with `outcome=played`); A plays no alert sound |
-| T8 | the phone in the background | the same with RoadWise in the background, the screen locked | the warning on the buzzer; A plays no alert sound |
+| T7 | every alert on the buzzer | in a drive, RoadWise in front, close your eyes; then the same during a call on A | the critical sound on the buzzer each time (a `sound:` line with `outcome=played`); A plays no alert sound |
+| T8 | the phone in the background | the same with RoadWise in the background, the screen locked | the critical sound on the buzzer; A plays no alert sound |
 | T9 | test mode | A connected, no drive (standing by, T1); press the button five times quickly; sit in front of it 30 s; then double press | five climbing pips; `button: five presses -> test mode` and `tracking: on (test)` in the log; `track` `why` `test`; after about 30 s of face time one rising 0.5-s sweep (`sound: START TEST_CALIB`); the double press opens the pairing window and tracking stays on; off and on again: standing by as in T1 |
 
 ## 2. Reconnect
@@ -256,7 +237,7 @@ chip / Settings › DashPal showing connected. Repeat each case 3 times.
 | case | how | time from | expected |
 |---|---|---|---|
 | out of range | put the phone in the metal box until the log shows `phone disconnected (conn N, reason 0x208)` (supervision timeout, about 6 s after the link went quiet), wait 60 s, take it out | taking it out | reconnects on its own |
-| dashcam power cycle | unplug the board's USB for 10 s, plug it back in; then `monitor` again (it replays the log since power-up) | plug-in; also note boot → `Bluetooth up` from the log | reconnects on its own |
+| dashcam power cycle | unplug the dashcam's power and the USB cable for 10 s, plug them back in; then `monitor` again (it replays the log since power-up) | plug-in; also note boot → `Bluetooth up` from the log | reconnects on its own |
 | phone Bluetooth toggle | Bluetooth off in the phone's settings for 10 s, then on | Bluetooth back on | reconnects on its own |
 | app killed | swipe RoadWise away from the app switcher, wait 30 s, (a) see whether the link comes back without opening the app, (b) open the app | (b) opening the app | iOS does not relaunch an app the user swiped away, so (a) may stay disconnected there; record what happens |
 | app in the background, screen locked | lock the phone for 5 min | unlocking (it should never have dropped) | stays connected, or reconnects within the backoff (1–30 s) |
@@ -280,95 +261,76 @@ reconnecting paired phone is never treated as a stranger.
 
 ## 3. Alerts on the buzzer with a phone connected
 
-The dashcam plays every alert on its buzzer and sends the phone none (`docs/BLE_PROTOCOL.md` section 5,
-"Alert sounds"); the phone's STATE (`can_play`, `buzzer_too`) changes nothing.
+The dashcam plays every alert on its buzzer and sends the phone none ([`BLE_PROTOCOL.md`](BLE_PROTOCOL.md) section 5, "Alert
+sounds"). The phone's STATE (`can_play`, `buzzer_too`) changes nothing. Do these checks at a desk in test mode: a connected
+phone with no drive makes the dashcam stand by, and test mode keeps it monitoring with no speed, so every alert can sound.
 
-1. `python tools/dms_device.py reboot`, wait for the phone to reconnect.
-2. Run each row: **foreground** (RoadWise open on any screen, no drive, sound on) and **background**
-   (RoadWise in the background, not force-quit, no drive, the screen locked; wait at least 1 minute
-   on iOS, 5 minutes on Android). With no drive the dashcam has no speed, so alerts may sound.
-3. Sit in front of the dashcam until it is calibrated, then provoke 10 glance warnings (look down at
-   your lap until the warning sounds, about 2.8 s with no known speed, then look back at the road;
-   at least 20 s apart) and 5 critical alerts (close your eyes until the wake alarm sounds).
-4. In one foreground row, provoke a glance warning during a call on the phone, with the media volume
-   at zero, and with wired headphones connected.
-5. `python tools/dms_device.py ble`: copy `counters.rx_ack_ignored`.
+1. Run `python tools/dms_device.py reboot`, wait for the phone to reconnect, and press the button five times (test mode; five
+   climbing pips).
+2. Sit in front of the dashcam until the rising sweep plays (calibrated, about 30 s of face time).
+3. Run each row: **foreground** (RoadWise open on any screen, no drive, sound on) and **background** (RoadWise in the
+   background, not force-quit, no drive, the screen locked; wait at least 1 minute on iOS, 5 minutes on Android).
+4. In each row, provoke 10 distraction warnings and 5 critical alerts:
+   - **Distraction:** look down at your lap until the warning sounds, about 1.5 to 2 s, and then look ahead at once. The
+     critical alert follows about 2 s after the warning if you don't look back. Leave at least 20 s between warnings, because
+     a warning within 15 s of the last one that sounded is logged without sound.
+   - **Critical:** close your eyes until the critical sound plays, at 1.5 s.
+5. In one foreground row, provoke a distraction warning during a call on the phone, with the media volume at zero, and with
+   wired headphones connected.
+6. Quickly drop your head forward out of view and stay out for 40 s. The distraction warning sounds after about 1.5 s and the
+   critical alert about 2 s later. The critical alert stops 30 s after the face went, and `events.jsonl` has
+   `CRITICAL_STAND_DOWN`.
+7. Run `python tools/dms_device.py ble` and record `counters.rx_ack_ignored`.
 
-Pass: every warning and critical alert sounds on the buzzer when the engine raises it (a `sound:` line
-with `outcome=played` in the USB log), in every row and every case of step 4; the phone plays no alert
-sound; `rx_ack_ignored` 0 (a RoadWise build that still acknowledges alerts makes it grow: a finding for
-the app).
+Pass: every warning and critical alert sounds on the buzzer when the engine raises it (a `sound:` line with `outcome=played`
+in the log), in every row and every case of step 5; the phone plays no alert sound; step 6 goes as described;
+`rx_ack_ignored` is 0. If it grows, the RoadWise build still acknowledges alerts, which is a finding for the app.
 
-| phone | app state | warnings on the buzzer (of 10) | criticals on the buzzer (of 5) | step 4 cases on the buzzer | phone silent | rx_ack_ignored | pass |
+| phone | app state | warnings on the buzzer (of 10) | criticals on the buzzer (of 5) | step 5 cases on the buzzer | phone silent | rx_ack_ignored | pass |
 |---|---|---|---|---|---|---|---|
 | iOS | foreground | | | | | | |
 | iOS | background, locked, no drive | | | | | | |
 | Android | foreground | | | | | | |
 | Android | background, locked, no drive (Doze) | | | | | | |
 
-### 3b. Face out of view at speed (no alert; the aim watch)
+### 3b. Face out of view at speed
 
-The dashcam has no alert for a face out of view: the buzzer stays silent and no event is sent while the driver is
-not visible. The engine's aim watch counts the time the face is out of view while the phone reports the car moving
-(and the time the placement is clearly bad) and raises CAMERA_AIM, the camera-aim advisory, after `aim.watch_raise_s`
-(120 s); the app shows its re-aim card from STATUS bit 7. It cannot be checked without a moving car.
+The dashcam has no alert for a face that is only out of view. The aim watch counts the time, and raises `CAMERA_AIM` after
+120 s ([`ENGINE.md`](ENGINE.md)). A face that disappears right after the head turned or dropped counts as a glance
+off the road, and that does warn.
 
-Setup: a car driven by someone else, the dashcam aimed at a passenger tester, the phone recording a
-drive in RoadWise, connected; `python tools/dms_device.py ble` and the USB log open on a laptop.
+Setup: a car driven by someone else, the dashcam aimed at a passenger tester and calibrated, the phone recording a drive in
+RoadWise and connected, and `python tools/dms_device.py monitor` running on a laptop. Check `events.jsonl` after the drive with
+`python tools/dms_device.py pull`. "At speed" means 20 km/h or more, held for at least 6 s.
 
-1. The tester faces the camera 5 s or more, then leans out of view (or covers the lens) at 10 km/h
-   or more for 30 s. Expected: no sound on the buzzer and no event in `events.jsonl` for the absence.
-2. Aim the camera away before the drive and drive at 10 km/h or more, in daylight, for 3 min. Expected:
-   CAMERA_AIM about 120 s after the car counts as moving (the camera-aim advisory once on the buzzer,
-   STATUS bit 7 set, the app's re-aim card on Home).
-3. The tester drops the head forward quickly out of view at speed. Expected: the critical alarm on the
-   buzzer at about 9 s.
-4. At speed with the face in view, turn the phone's Bluetooth off, and about 2 s later the tester
-   drops the head forward quickly out of view and stays out 15 s. Expected: never a sound on the
-   buzzer (no critical at ~9 s, although the dashcam still holds the phone's last speed for 10 s); no
-   `UNRESPONSIVE` in `events.jsonl`.
-5. At speed the tester looks down until the glance warning sounds, turns the phone's Bluetooth off,
-   and within 1 s leans out of view for 40 s, then sits back looking down 3 s, then at the road.
-   Expected: no critical on the buzzer when the face is back (the pending `UNRESPONSIVE` is dropped
-   at 30 s of absence); `LONG_GLANCE` in `events.jsonl`, no `UNRESPONSIVE`.
-6. A second person in the rear seat, visible to the camera. At speed the tester turns fully away for
-   3 s and back. Expected: the status line shows "another face (re-detecting)" while away and the
-   tester's face tracked within 0.5 s of turning back.
-7. Drive toward a low sun (backlit), and at night from a lit road onto an unlit one, the tester facing
-   forward. Record the share of frames without a face and the `scene_luma` and face luma of the last
-   face frames (figures for exposure tuning; no expected value).
-
-| step | phone | expected | seen | pass |
-|---|---|---|---|---|
-| 1 out of view at speed | | silent, no event | | |
-| 2 camera aimed away | | CAMERA_AIM ~120 s after moving, re-aim card | | |
-| 3 quick head drop | | critical ~9 s | | |
-| 4 Bluetooth off, then a head drop | | buzzer never, no UNRESPONSIVE | | |
-| 5 glance warning, Bluetooth off, 40 s out of view | | no critical on the return, no UNRESPONSIVE | | |
-| 6 rear passenger visible | | "another face (re-detecting)", driver back within 0.5 s | | |
-| 7 low sun, unlit road | | record (no expected value) | | |
+| Step | What to do | Expected | Phone | Seen | Pass |
+|---|---|---|---|---|---|
+| 1 | At speed, facing forward, the tester covers the lens for 30 s. | No sound, and no event for the absence | | | |
+| 2 | At speed, the tester covers the lens for 3 minutes. | `CAMERA_AIM` after about 2 minutes: the camera-aim sound once on the buzzer, STATUS bit 7 set, the app's re-aim card on Home | | | |
+| 3 | At 50 km/h or more, the tester drops the head forward quickly out of view and stays out for 10 s. | The distraction warning about 1.5 s after the face went, and the critical alert 2 s later | | | |
+| 4 | Repeat step 3 at 20-50 km/h. | The distraction warning after about 2.5 s, and the critical alert 3 s later | | | |
+| 5 | At speed, turn the phone's Bluetooth off, wait 10 s, and repeat step 3. | `track` `why` `moving` (or `always`), and the same sounds as in step 3 | | | |
 
 ## 4. Alert sounds told apart
 
-The buzzer plays one rhythm per kind of alert (`device.alert_sounds` 1, firmware/xiao_esp32s3_sense/PERIPHERALS.md
-"Sounds"): looking away (`distraction`), drowsy (`drowsy`), phone use (`unsafe`) and the critical alert
-(`drowsy_critical`). Each must be recognisable alone, without the others to compare.
+The buzzer plays one rhythm for each kind of alert (`device.alert_sounds` 1, see
+[Sounds](../firmware/xiao_esp32s3_sense/PERIPHERALS.md#sounds)): looking away (`distraction`), signs of drowsiness
+(`drowsy_once`), the camera needs re-aiming (`camera_aim`), and eyes closed or no response (`drowsy_critical`). Each must be
+recognisable alone, without the others to compare.
 
-1. Listeners: at least 5 people who did not design the sounds. Teach them once: play each sound twice
-   with its meaning (`sound <name>` in a serial terminal, section 0).
-2. Place: a car on a road with the engine running and the radio at a normal level, parked and idling,
-   or as a passenger while someone else drives, the dashcam mounted where it will be used. Note the
-   noise source.
-3. Blind test: a helper plays the four sounds in a random order, 10 plays of each (40 in all), at the
-   volume set for driving; the listener, not seeing the laptop, names each one. A new random order
-   for each listener:
-   `python -c "import random; s=['distraction','drowsy','unsafe','drowsy_critical']*10; random.shuffle(s); print('\n'.join(s))"`
+1. Listeners: at least 5 people who did not design the sounds. Teach them once: play each sound twice with its meaning
+   (`sound <name>` in a serial terminal, section 0).
+2. Place: a car on a road with the engine running and the radio at a normal level, parked and idling, or as a passenger while
+   someone else drives, the dashcam mounted where it will be used. Note the noise source.
+3. Blind test: a helper plays the four sounds in a random order, 10 plays of each (40 in all), at the volume set for driving.
+   The listener, not seeing the laptop, names each one. Use a new random order for each listener:
+   `python -c "import random; s=['distraction','drowsy_once','camera_aim','drowsy_critical']*10; random.shuffle(s); print('\n'.join(s))"`
 4. Record each listener's confusion counts (played → named).
 
-Pass: every listener names every sound correctly in at least 9 of its 10 plays. A pair confused more than
-once by any listener is a finding for the sound design (`docs/SOUNDS.md`).
+Pass: every listener names every sound correctly in at least 9 of its 10 plays. A pair confused more than once by any listener
+is a finding for the sound design ([`SOUNDS.md`](SOUNDS.md)).
 
-| listener | noise | distraction correct /10 | drowsy /10 | unsafe /10 | drowsy_critical /10 | confusions (played → named, count) | pass |
+| listener | noise | distraction correct /10 | drowsy_once /10 | camera_aim /10 | drowsy_critical /10 | confusions (played → named, count) | pass |
 |---|---|---|---|---|---|---|---|
 | 1 | | | | | | | |
 | 2 | | | | | | | |
@@ -378,138 +340,30 @@ once by any listener is a finding for the sound design (`docs/SOUNDS.md`).
 
 ## 5. Bluetooth internal RAM
 
-The guards (`firmware/xiao_esp32s3_sense/main/app_config.h`): Bluetooth starts only with at least
-`APP_BLE_INTERNAL_BUDGET` = 48 KB (49152 B) of internal RAM free, and is shut down again if less than
-`APP_BLE_INTERNAL_FLOOR` = 24 KB (24576 B) stays free after its init. Both are estimates. With
-`device.ble` 1 the model arenas leave the 48 KB free at boot as well (on top of the 40 KB
-`APP_INTERNAL_RESERVE_BYTES`), and the arenas that then fit move back to internal RAM after
-Bluetooth has started.
+Bluetooth starts only with at least 48 KB (49,152 bytes, `APP_BLE_INTERNAL_BUDGET`) of internal RAM free. It shuts down again if
+less than 24 KB (24,576 bytes, `APP_BLE_INTERNAL_FLOOR`) stays free after it starts. Both limits are in
+`firmware/xiao_esp32s3_sense/main/app_config.h`.
 
-1. `python tools/dms_device.py reboot`, then `python tools/dms_device.py log > boot_ble_on.log`.
-   Copy the lines `[before Bluetooth] free internal ...`, `Bluetooth started: N phone(s) paired,
-   internal RAM A -> B B free`, `[after Bluetooth] ...`, each `tflm: <model>: arena ... in internal RAM /
-   PSRAM` and `... now in internal RAM`, and `[after moving model arenas to internal RAM] ...`.
-2. `python tools/dms_device.py ble`: `heap_internal_before`, `heap_internal_after` (they equal A and
-   B; B is read right after NimBLE's init, before the NimBLE host task and the `ble_link` task, 4 KB
-   stack, are created).
-3. Steady state, after 2 minutes with a phone connected: `python tools/dms_device.py stats`
-   (`heap_internal`), and the status line's `free RAM X KB internal (lowest since boot Y)` from
-   `log`.
-4. The same boot and steady readings with Bluetooth off: `python tools/dms_device.py ble off`,
-   `reboot`, `log > boot_ble_off.log`, `stats` after 2 minutes; then `ble on` and `reboot` to
-   restore. With Bluetooth off the arenas are placed without the 48 KB reserve, so their placement may
-   differ: record it.
+1. Run `python tools/dms_device.py reboot`, and then `python tools/dms_device.py ble`. Record `heap_internal_before` and
+   `heap_internal_after`.
+2. Connect a phone, wait 2 minutes, and run `python tools/dms_device.py stats`. Record `heap_internal`.
+3. Turn Bluetooth off with `python tools/dms_device.py ble off`, and then `reboot`. Wait 2 minutes, and record `heap_internal` from
+   `stats` again.
+4. Restore Bluetooth with `python tools/dms_device.py ble on`, and then `reboot`.
 
-Derived: Bluetooth's init cost = `heap_internal_before - heap_internal_after`; its full steady cost =
-steady `heap_internal` with Bluetooth off minus with it on (this includes the tasks and
-connection buffers but also any arena placed differently: compare the placement lines).
+Pass: `state` is `running`, `heap_internal_before` is at least 49,152, and `heap_internal_after` is at least 24,576.
 
-Pass: `state` `running`, `heap_internal_before` ≥ 49152 and `heap_internal_after` ≥ 24576, each with
-its margin recorded, and no boot step halts for internal RAM. Note whether the steady lowest-since-boot
-internal RAM stays above `APP_STREAM_MIN_INTERNAL_BYTES` (24 KB), below which the USB viewer falls back
-to its slower JPEG encoder.
-
-| reading | Bluetooth on | Bluetooth off |
-|---|---|---|
-| `heap_internal_before` / `[before Bluetooth]` free internal (B) | | – |
-| `heap_internal_after` / `Bluetooth started ... -> B` (B) | | – |
-| init cost before − after (B) | | – |
-| margin over the 48 KB start guard (B) | | – |
-| margin over the 24 KB floor (B) | | – |
-| arenas in internal RAM at boot (model: placement) | | |
-| arenas moved to internal RAM after Bluetooth | | – |
-| steady `stats` `heap_internal` (B), phone connected | | |
-| status line lowest since boot (KB) | | |
-| steady cost: off − on (B) | | |
-
-## 6. Frame rate with Bluetooth on and off
-
-Measured so far (firmware 3.5, 2026-10-18; the rows filled in below): 20.7–21.8 fps with a face
-tracked (`replay on`, Bluetooth advertising, no phone), 18.1–18.5 fps with an empty view. The
-status line every 10 s reads `status: up T s | N frames, F fps over 10 s | ...`.
-
-1. For a repeatable face, send `replay on` (section 0: a serial terminal): the pipeline then
-   processes the stored test frame instead of the camera image. Send `replay off` after the case.
-   Repeat the cases marked live face with a person in front of the camera in steady light.
-2. `python tools/dms_device.py monitor > fps_<case>.log`; wait 3 minutes after boot, then take 6
-   consecutive status lines (60 s).
-3. Cases: Bluetooth off (`ble off`, `reboot`); Bluetooth on with no phone (advertising); Bluetooth on
-   with a phone connected and a drive recording (STATE every second). Restore with `ble on`,
-   `reboot`.
-4. From each block of status lines also copy the window averages line (`frame period ... (core 1)`,
-   `core 0 back end ...`).
-
-| case | face source | fps (6 windows: min / mean / max) | core 1 frame period (ms) | core 0 back end (ms) | arenas internal | notes |
-|---|---|---|---|---|---|---|
-| Bluetooth off | replay | | | | | |
-| Bluetooth on, advertising | replay | 20.72 / 21.32 / 21.82 | 46.3–47.4 | 33.2–33.7 | eye; gaze working memory after Bluetooth | 2026-10-18, 12 min (71 windows); logs written, buzzer off (`device.buzzer_gpio` -1) |
-| Bluetooth on, advertising | empty view (detector on every frame) | 18.12 / 18.35 / 18.47 | 54.1–54.2 | 17.8–17.9 | as above | 2026-10-18, 45 s |
-| Bluetooth on, advertising (firmware 3.6) | replay | 20.92 / 21.20 / 21.61 | | | as above | 2026-10-27, 8 windows; firmware 3.5 on the same board just before: 21.02 / 21.25 / 21.71 (6 windows) |
-| Bluetooth on, phone, drive recording | replay | | | | | |
-| Bluetooth off | live face | | | | | |
-| Bluetooth on, phone, drive recording | live face | | | | | |
-| Bluetooth on, phone | empty seat (detector on every frame) | | | | | |
-
-Pass: no fixed number; the measured rate replaces the estimate in PROD_SPEC.md. Report the
-difference between Bluetooth off and on.
-
-## 7. Chip temperature soak with Bluetooth on
-
-Seeed rates the XIAO ESP32S3 Sense to 65 °C. Inference pauses at 80 °C chip temperature and resumes
-below 70 °C (`device.overheat_c` / `device.overheat_clear_c`, defaults in `main/app_settings.c`).
-
-1. Board mounted as in the car (or on the desk, room temperature noted), `device.ble` 1.
-2. `python tools/dms_device.py reboot`, then `python tools/dms_device.py monitor > soak_<case>.log`
-   for at least 30 minutes. Every 10 s the status block's `face ...` line carries the chip
-   temperature (`... | 57.3 C | free RAM ...`).
-3. Cases: a phone linked with a drive recording; no phone (advertising only); each once with a face
-   in view and once with an empty seat (the detector on every frame).
-4. From the log: the temperature at 1, 5, 10, 20 and 30 minutes, the steady value and the time to
-   reach it (within 1 °C over 5 minutes). Any overheat pause is a finding: the log line
-   `chip at T C (>= 80): OVERHEATED`, the LED's triple blink, and on the phone Settings › DashPal
-   dropping from "Connected · Monitoring" to plain "Connected" (the dashcam reports itself paused).
-
-| case | ambient (°C) | 1 min | 5 min | 10 min | 20 min | 30 min | steady (°C) | time to steady (min) | vs 65 °C rating | paused? |
-|---|---|---|---|---|---|---|---|---|---|---|
-| phone, drive, face | | | | | | | | | | |
-| phone, drive, empty seat | | | | | | | | | | |
-| no phone, face | | | | | | | | | | |
-| no phone, empty seat | | | | | | | | | | |
-
-Pass: the steady chip temperature stays below the 80 °C pause with margin; record how far it is above
-or below the 65 °C rating.
-
-## 8. Current draw
-
-Put the USB power meter between the supply and the board's USB-C (a laptop port or a 5 V car
-adapter). Read the voltage and the current; average over 1 minute for each case (most meters show
-mAh: read it over a timed minute).
-
-| case | V | mA (1 min mean) | W | notes |
-|---|---|---|---|---|
-| booting (first 30 s, peak) | | | | |
-| monitoring, face, Bluetooth off | | | | |
-| monitoring, face, Bluetooth on, advertising | | | | |
-| monitoring, face, phone connected, drive recording | | | | |
-| a continuous alert on the buzzer | | | | |
-| deep sleep (the `sleep` console line, section 0; BOOT wakes) | | | | |
-
-Derived: a live 12 V socket with the ignition off drains about W × 24 / (12 × converter efficiency)
-Ah a day from the car battery (use 0.85 for the converter if it is unknown).
+| reading | bytes |
+|---|---|
+| `heap_internal_before` | |
+| `heap_internal_after` | |
+| start-up cost (before − after) | |
+| margin over the 48 KB start limit | |
+| margin over the 24 KB floor | |
+| `heap_internal` after 2 minutes, phone connected | |
+| `heap_internal` after 2 minutes, Bluetooth off | |
 
 ## Recording the results
 
-1. Fill in the tables above and commit this file with the date of the run.
-2. Carry the numbers into PROD_SPEC.md: the Performance section (frame rate), the Bluetooth start-up
-   paragraph (internal RAM), the Limits section's "Not yet measured" items (remove each item that is
-   now measured and state the measured value where the rule is described), and the overheat /
-   temperature paragraph.
-3. Firmware sources and docs: the `APP_BLE_INTERNAL_BUDGET` / `APP_BLE_INTERNAL_FLOOR` comment in
-   `main/app_config.h` (say measured, with the numbers; change the guards themselves only as a
-   separate decision), `docs/COMPACT_PIPELINE.md` (a measured-on-the-board table for firmware 3.5),
-   `docs/DESIGN.md` (the heat and power paragraph).
-4. The RoadWise app: `PRODUCT.md` (its "not yet measured on hardware" item and the DashPal testing
-   line) and `product spec v3.md` (its open DashPal hardware item), with the pairing, reconnect,
-   alert and sound results.
-5. Any setup over 10 s in section 1b (H6), or any row of section 1 that fails, blocks release until its
-   cause is fixed. Record the phone and version.
+Fill in the tables in this file. Record the phone and its operating system version for every failure. Any setup over 10 s in
+section 1b (H6), or any row of section 1 that fails, blocks a release until its cause is fixed.

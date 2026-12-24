@@ -1,70 +1,63 @@
-# Landmark student: run notes
+# Face mesh model (vision board)
 
-Run notes for the WE2 landmark student (PROTOCOL amendment 4 gates G1-G4, G6). All times are a16w8 with the three-part split
-(head in SRAM, middle part in SRAM2). "Vela" means a Vela estimate; "board" means measured on the device (median of 20, SRAM
-placement).
+The vision board finds 478 face landmarks with R192, a smaller copy of the MediaPipe FaceLandmarker model that takes a 192 px
+picture of the face. These tools train R192 to match the original model, export it for the board, and score it. The eye model
+([`../eye/README.md`](../eye/README.md)) then replaces the eyelid and iris points.
 
-## Stop rule (written before each run)
+| Path | Contents |
+|---|---|
+| `sources.py` | Pictures for training and scoring, by dataset and subject |
+| `frontend.py` | The board's face detector and face crop, on a PC |
+| `build_cache.py` | Writes the training crops and the original model's answers |
+| `graph.py` | The network in PyTorch |
+| `train.py` | Trains a student |
+| `export.py` | Quantises a student, compiles it with Vela, and splits it into three parts |
+| `gates.py`, `gate_eval.py` | The accuracy limits, and the program that checks them |
+| `l192.py` | Sizes of variants with leaky activations |
 
-`build_models/student/screen_watch.sh <run> <name> <tag>`: each float checkpoint saved every 5 epochs is screened on the gate
-set (`gate_eval.py`, host float, G1-G4 and G6). The run stops (`<run>/STOP`, read by `train.py` after each epoch) once two
-screens in a row each improve the pooled G1 median by less than 10 % over the screen before.
+The board uses the three `R192_a16w8_*_vela.tflite` files in `build_models/f4/flash/`. The firmware code is
+`firmware/we2/app/dashpal_vision/dpv_f4.h`. Each script's docstring has its command line.
 
-## Student choice and timing rule
+The accuracy limits G1 to G4 and G6 are in section 13.2 of
+[`docs/gaze_eval/PROTOCOL.md`](../../../docs/gaze_eval/PROTOCOL.md). G1 is the iris centre, G2 the eyelid gap, G3 open or closed
+eyes, G4 the head angle, and G6 the share of lost faces.
 
-Candidates: K192 (one fixed leaky slope 0.25 everywhere) and M192 (the teacher's per-channel PReLU kept on maps of N x N and
-smaller, leaky 0.25 above), for N = 12 (t12) and N = 24 (t24). The LEAKY_RELU output is quantised on its input scale (tied),
-so that Vela keeps it native at 16 bits.
+## Candidates
 
-Vela / board, in ms:
+| Name | Activations |
+|---|---|
+| R192 | ReLU in every layer |
+| K192 | One leaky slope, 0.25, in every layer |
+| M192, t12 | The original model's PReLU on maps of 12 x 12 and smaller, leaky 0.25 above |
+| M192, t24 | The same, on maps of 24 x 24 and smaller |
 
-| candidate | Vela split | board |
-|-----------|-----------:|------:|
-| R192      | 27.49      | 34.36 |
-| K192t     | 33.39      | 40.43 |
-| M192t12   | 35.10      | 42.44 |
-| M192t24   | 37.09      | 44.45 |
+Time for one face in a16w8 form, split into three parts with the weights in SRAM. The board times are measured, median of 20 runs:
 
-The board-to-Vela ratio is about 1.21.
+| Candidate | Vela estimate (ms) | Board (ms) |
+|---|---:|---:|
+| R192 | 27.49 | 34.36 |
+| K192 | 33.39 | 40.43 |
+| M192, t12 | 35.10 | 42.44 |
+| M192, t24 | 37.09 | 44.45 |
 
-Pre-screen rule, written before the board timing: train t24 if its board landmark time is at most 42 ms (frame 23 + 11 + 42 +
-5 = 81 ms, 2 ms margin to 83.3 ms); otherwise t12 if it is at most 42 ms; otherwise K192 if it is at most 42 ms; otherwise
-no run. If the board timing came after r192_fm stopped, t12 would start first.
+The board takes about 1.21 times the Vela estimate.
 
-Change (orchestrator decision): M192-t12 is kept at 42.44 ms on the board, 0.44 ms over the 42 ms line.
+## Limit of a 192 px input
 
-Reason: the 42 ms line was a pre-screen on estimates for deciding where to spend GPU time, not a gate. The binding timing
-test is the measured tracked frame against 83.3 ms (12 fps), and the accuracy gates are unchanged.
+This test gives the original model the 192 px crop, enlarged to 256 px. It shows the error that the smaller input causes before
+any error of a student:
 
-If t12 passes its gates but the measured frame misses 83.3 ms, apply these remedies in order:
+| Pictures | G1 median / 95th percentile | G2 | G3 | G4 median / 95th percentile | G6 |
+|---|---|---|---|---|---:|
+| Color | 0.0106 / 0.030 | 0.0040 | 98.7% | 0.20 / 0.80 degrees | 1.17% |
+| Gray | 0.0105 / 0.033 | 0.0042 | 98.6% | 0.22 / 0.92 degrees | 1.85% |
 
-1. Turn the detector off on tracked frames (saves about 23 ms).
-2. Use K192.
+Every limit is met. G1 is the tightest: the input size alone uses 0.0106 of the 0.0128 allowed.
 
-## Input floor of a 192 px student
+## Limit of ReLU
 
-Setup: the float teacher fed the 192 px device crop, upsampled bilinear to 256 (`gate_eval.py --students t=up192:<teacher>`).
-Evidence: `build_models/student/gates/floor192.json`, `floor192_grey.json`.
+R192 reaches a median G1 of about 0.045, against 0.0078 for the 256 px model. The main cause is the activation. In blocks 14 to
+19, 85-98% of the original model's activation energy is negative, and a ReLU can't output negative values. The input size adds only
+0.005-0.09 to the loss in those blocks. K192 and M192 keep negative values, but take 6 to 10 ms longer on the board.
 
-| scope  | G1 median / p95 | G2     | G3     | G4 median / p95 | G6 drop |
-|--------|-----------------|--------|--------|-----------------|--------:|
-| colour | 0.0106 / 0.030  | 0.0040 | 98.7 % | 0.20 / 0.80 deg | 1.17 %  |
-| grey   | 0.0105 / 0.033  | 0.0042 | 98.6 % | 0.22 / 0.92 deg | 1.85 %  |
-
-Every gate passes in every scope and cell. The G1 median is tight: the floor uses 0.0106 of the 0.0128 limit (R 0.0078 + 0.005),
-before any student or quantisation error.
-
-A 224 px input is the natural next candidate. It gives more input detail, and it costs less than R256 (board R256 int8 41.59 ms;
-R256 a16w8 does not fit the arena).
-
-## Diagnosis that led to M192
-
-Source: `build_models/student/runs/r192_fm/block_diag.json`.
-
-R192 (ReLU everywhere) stalled at a pooled G1 median of about 0.045, against R at 0.0078. Block feature matching did not
-help.
-
-In blocks 14-19 (24 x 24 and 12 x 12 maps, 128 channels), 85-98 % of the teacher's activation energy lies in the negative
-half, which a ReLU cannot output. R192's block losses there (1.07-1.24) sit just above that floor.
-
-The 192 px input scale costs those blocks only 0.005-0.09.
+The dashcam runs R192 and takes the iris and eyelid points from the eye model.

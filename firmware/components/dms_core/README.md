@@ -1,11 +1,25 @@
-# dms_core: what firmware 4.0 keeps of the 3.x core
+# dms_core
 
-The DashPal 4.0 engine is `firmware/components/dms_engine/` (the C twin of the Python package `dms/`). This component keeps only the parts of the 3.x core that the 4.0 XIAO firmware still links:
+This component holds the C code that scores how well the camera is aimed, and the data structures that the control board firmware shares. The driver-monitoring engine is a separate component, [`firmware/components/dms_engine/`](../dms_engine/README.md).
 
-| file | what | why it stays |
+| File | Contents | Used by |
 |---|---|---|
-| `src/dms_aim.c`, `include/dms_aim.h` | the setup's aim score (docs/AIM_LIMITS.md) | frozen, byte-identical with firmware 3.6 (ARCHITECTURE section 8, `tests/test_fw_frozen.py`); `main/view_relay.c` scores the vision board's AIM inputs with it for the RoadWise app |
-| `src/dms_config_gen.c`, `include/dms_config_gen.h` | the 3.x settings struct `dms_config_t`, its defaults and the dotted-key setter | `main/app_settings.c` still reads config.json into it (its `aim.*` keys and a few `alerts.*` keys act in 4.0; `docs/rewrite/tracks/T8b.md` open issue 3); `dms_aim.c` takes it |
-| `include/dms_core.h` | the 3.x output record `dms_output_t`, events and trip summary types | the frozen paths (`alert_sounds.c`, `ble_link_make_event`) and the trip log read it; `main/app_engine_dms.c` fills it from the 4.0 engine |
+| `src/dms_aim.c`, `include/dms_aim.h` | The aim score ([`docs/AIM_LIMITS.md`](../../../docs/AIM_LIMITS.md)) | `main/view_relay.c` scores each frame while a phone shows the aiming picture |
+| `src/dms_config_gen.c`, `include/dms_config_gen.h` | The settings structure `dms_config_t`, its defaults, and `dms_config_set()`, which sets a value by its dotted key | `main/app_settings.c` reads `config.json` into it. `dms_aim.c` reads the `aim.*` limits from it. |
+| `include/dms_core.h` | The output record `dms_output_t`, the event types, and the trip summary type | `main/app_engine_dms.c` fills the record. The sound selection, the Bluetooth events, and the trip log read it. |
 
-The generated files are no longer regenerated: their generator and the 3.x Python engine went with the old pipeline. Their Python twins for the tests are `dms/legacy/config.py` and `dms/legacy/aim.py` (`tests/test_aim.py`). The ESP-IDF build compiles both sources; the host build (`firmware/host`, target `dms_core`) adds `firmware/host/dms_core_sizes.c` for the tests.
+The `main/` paths are in `firmware/xiao_esp32s3_sense/`.
+
+The structure holds more settings than the firmware uses. The app reads only `aim.*`, `vehicle.camera_mirrored`, `alerts.shadow_mode`, `alerts.warning_beeps_s`, and `alerts.calib_done_beep` from it. The engine has its own configuration.
+
+`dms_core.h` and `dms_engine.h` both define `dms_config_t` and `dms_event_t`, so don't include both headers in one source file.
+
+## Build the component
+
+The ESP-IDF build of `firmware/xiao_esp32s3_sense/` compiles this component. For the tests, `firmware/host/CMakeLists.txt` builds it as the `dms_core` library and adds `firmware/host/dms_core_sizes.c`.
+
+## Keep the Python versions in step
+
+`dms/legacy/aim.py` and `dms/legacy/config.py` are the Python versions of the score and the settings. `tests/test_aim.py` checks that the C and Python versions agree. Edit both when you change either one, because no script in this repository generates the C files.
+
+The RoadWise app depends on the aim score. `tests/test_fw_frozen.py` pins the SHA-256 values of `dms_aim.c` and `dms_aim.h`, and fails when either file changes. If you change the score on purpose, check it with the app, then update the pinned values.

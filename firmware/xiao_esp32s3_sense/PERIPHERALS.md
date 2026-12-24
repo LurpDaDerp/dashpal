@@ -1,281 +1,236 @@
-# Hardware — XIAO ESP32-S3 + passive buzzer (DashPal 4.0)
+# Control board peripherals
 
-In DashPal 4.0 the XIAO ESP32-S3 has no camera: the camera and the vision models are on the Grove Vision AI V2, linked over UART1 (`docs/rewrite/ARCHITECTURE.md` sections 1, 6 and 10). The XIAO drives one passive buzzer on header pin D0 (a piezo element, or a magnetic buzzer behind a transistor: [wiring](#passive-buzzer-wiring)); a KY-012 active buzzer module works too ([below](#ky-012-active-buzzer)). Every tone lies in 2.0-4.0 kHz (ARCHITECTURE section 9); the sound design and its sources are in [docs/SOUNDS.md](../../docs/SOUNDS.md). Build and flash: [README](README.md#build-release-and-flash).
+This guide covers the hardware connected to the XIAO ESP32-S3 control board: its pins, the buzzer wiring, the sounds, the status LED, and the button. To build and flash the firmware, see the [README](README.md#build-release-and-flash).
+
+## Pins
 
 | Resource | Use |
 |---|---|
-| UART1 (D6 / D7) and D3 | The link to the Grove Vision AI V2 (dp_link v1, 921600 baud) and its reset line (an input except for a reset pulse; never held low) |
-| ESP32-S3 + 8 MB PSRAM | The driver-monitoring engine (its state in PSRAM) and the Bluetooth link |
-| 8 MB flash | Firmware, settings and trip logs (no models partition in 4.0) |
-| **Passive buzzer, D0 / GPIO1** | Audible alerts: one sound per kind of alert (or per tier), each with its own rhythm, pitch and contour, plus boot / detection-ready / button / power / Bluetooth (identify, paired, connected, camera view) sounds. A KY-012 active buzzer instead: `device.buzzer_type active`, the same rhythms at its one fixed tone |
-| **Status LED, D2 / GPIO3** | An LED and its series resistor (about 330 Ω-1 kΩ) to GND, dimmed by PWM (LEDC low-speed timer 2 / channel 2, 5 kHz, 10-bit): slow medium blink while starting, solid dim while monitoring, bright fast blink during an alert, a dim-bright fade while pairing is open, four bright blinks when a phone pairs or connects (PROD_SPEC section 7). The vision board's PB8 shares the net |
-| GPIO21 user LED, active low | Mirrors the status LED on / off |
-| **Button, D1 / GPIO2** (and the GPIO0 BOOT button, the same) | A push button to GND (internal pull-up): double press (2-4 presses) opens the Bluetooth pairing window; five or more presses turn on test mode until the dashcam is turned off (monitoring whatever the drive, the phone and the pairing window say, a sweep at every calibration); a single press while the window is open closes it (the exit sound), otherwise it does nothing; hold 3 s darkens the LED and plays the power-off sound, and letting go then turns off (refused while a phone reports the car moving); hold 10 s forgets every phone and opens the window; any press while off turns it on (deep-sleep ext1 wake). The vision board's PB11 shares the net and stays an input |
-| Native USB-C | Power, flashing, settings, live JSON and file downloads |
-| Chip temperature sensor | Thermal protection only, not behavior inference |
+| D6 (GPIO43), D7 (GPIO44) | UART1 link to the vision board: D6 transmits, D7 receives |
+| D3 (GPIO4) | Resets the vision board. The pin is an input except during a reset pulse. |
+| D0 (GPIO1) | Buzzer. The vision board's PA0 shares the net. |
+| D1 (GPIO2) | Push button to GND. The vision board's PB11 shares the net and stays an input. |
+| D2 (GPIO3) | Status LED. The vision board's PB8 shares the net. |
+| GPIO21 | Built-in user LED, active low. It mirrors the status LED on or off. |
+| GPIO0 | BOOT button. It works like the button on D1. |
+| USB-C | Flashing, settings, console, and file downloads |
 
-## Buzzer
+The `3V3` pin is the regulated 3.3 V supply. The `5V` pin is the USB supply.
 
-The firmware built from source (README "Build, release and flash") is one firmware for both buzzer types. The
-setting `device.buzzer_type` (`passive` / `active`, or 1 / 0) says which buzzer is wired:
+## Wire the buzzer
 
-* `passive` (the default): a passive buzzer has no oscillator of its own, so a steady level on its
-  pin only clicks. The firmware drives the pin with a square wave from the LEDC peripheral at each
-  note's frequency, 2.0–4.0 kHz (low-speed timer 1 / channel 1, 10-bit). The duty sets the loudness
-  ([volume](#volume)). Every sound gets its own pitch and contour on top of its rhythm ([tones](#tones)).
-* `active`: an active buzzer such as the KY-012 sounds its own fixed tone (~2.3 kHz) while its pin
-  is high, so the firmware switches the pin on and off with the [rhythms](#sounds) (the tones'
-  timing). An active buzzer has one loudness: `device.buzzer_volume` does not change it.
+**Caution:** The XIAO's GPIO pins accept 3.3 V only. Never connect them to 5 V.
 
-Telling the two apart: an active buzzer beeps on its own when connected straight to 3V3 and GND; a
-passive one only clicks. Many passive buzzers have no sealed sticker and their coil measures
-16–42 Ω.
+The firmware supports passive and active buzzers. To tell them apart, connect the buzzer straight to 3V3 and GND. An active buzzer beeps, and a passive buzzer only clicks.
 
-| buzzer wired | `device.buzzer_type` | `buzzer_drive` | result |
-|---|---|---|---|
-| passive | `passive` (default) | `tones` | the tones below |
-| KY-012 active | `active` | `on-off` | the rhythms below, one fixed tone |
-| KY-012 active | left at the default | `tones` | still audible: the square wave switches the active buzzer's own oscillator on and off, so it beeps with a rougher sound |
-| passive | `active` | `on-off` | silent apart from a click at each edge |
+The buzzer pin is D0. The firmware refuses every other pin, because D1 is the button, D2 is the status LED, and the other header pins carry the vision board's signals.
 
-Switch with `python tools/dms_device.py set device.buzzer_type active`, then `reboot`.
-`python tools/dms_device.py stats` reports `"buzzer_drive"` (`tones`, `on-off`, or `none` with no
-buzzer pin) and `"buzzer_fw":"passive"`. Either way the pin runs at the ESP32-S3's strongest drive
-(~40 mA). Run `beep` after changing the buzzer or the setting: the reply names `buzzer_drive`.
+### Passive piezo buzzer
 
-**The release image** (`firmware/release/`, written by `tools/release_firmware.py`; `flash.sh` / `flash.bat` and the browser installer) is one image for both buzzer types; `device.buzzer_type` picks the type at run time.
-
-### Passive buzzer wiring
-
-The ESP32-S3's GPIOs are 3.3 V only. Each pin can source about 40 mA at its strongest drive setting
-(IOH at VOH ≥ 2.64 V) and sink 28 mA (IOL at 0.495 V). The firmware uses the strongest drive for
-both buzzer types; the series and base resistors below keep the pin's current far below it. The
-XIAO's `3V3` pin comes from the on-board regulator and `5V` is the USB supply (VBUS).
-
-**Piezo element** (a bare disc, or a "passive piezo buzzer" with two leads; capacitive, no coil):
-drive it directly.
+A piezo buzzer has no coil, so you can drive it directly:
 
 ```
-D0 (GPIO1) ──[ 100–220 Ω ]──┬── piezo (+)
-                            │
-GND ────────────────────────┴── piezo (−)
+D0 (GPIO1) --[ 100-220 ohm ]-- piezo (+)
+GND -------------------------- piezo (-)
 ```
 
-The series resistor limits the current spikes that charge and discharge the piezo's capacitance
-(about 10–30 nF). Average current is under 1 mA. Piezo elements are loudest at 2–4 kHz, where the
-alert tones sit.
+The resistor limits the current spikes that charge and discharge the piezo.
 
-**Magnetic passive buzzer** (a small round buzzer with a coil, 16–42 Ω, typically "3–5 V passive",
-resonance about 2.3–2.7 kHz) or a **KY-006**-style module: it draws 30–100 mA, more than a GPIO
-should source. Switch it with a small NPN transistor:
+### Passive magnetic buzzer
+
+A magnetic buzzer has a coil of about 16-42 ohms and draws more current than a pin can supply. Switch it with an NPN transistor, such as a 2N2222, S8050, BC337, or MMBT3904:
 
 ```
-                 3V3 (or 5V: louder) ──┬──────────┐
-                                       │          │
-                               buzzer (+)    1N4148 (cathode to +)
-                               buzzer (−)         │
-                                       ├──────────┘
-                                       │
-D0 (GPIO1) ──[ 1 kΩ ]──┬──── base   collector
-                       │      NPN: 2N2222 / S8050 / BC337 / MMBT3904
-                  [ 10 kΩ ]   emitter
-                       │          │
-GND ───────────────────┴──────────┘
+3V3 ----------------------+-------------+
+                          |             |
+                     buzzer (+)    1N4148 cathode
+                     buzzer (-)    1N4148 anode
+                          |             |
+                          +-------------+
+                          |
+                      collector
+D0 --[ 1 kohm ]--+------ base
+                 |      emitter
+            [ 10 kohm ]   |
+                 |        |
+GND -------------+--------+
 ```
 
-* 1 kΩ base resistor: (3.3 − 0.7) V / 1 kΩ ≈ 2.6 mA from the pin, enough to saturate the transistor
-  for up to about 100 mA.
-* 10 kΩ base pull-down keeps the transistor off while the pin floats during reset and boot. A
-  passive buzzer cannot sound from a steady level anyway, so it never chirps at power-up.
-* Flyback diode across the coil (1N4148 or 1N5819, cathode to `+`) absorbs the coil's turn-off spike.
-* From `5V`, a 16 Ω coil can draw about 280 mA. Add 22–47 Ω in series with the buzzer, or stay on `3V3`.
-* With this NPN wiring the pin is active high: leave `device.buzzer_active_low` false. A module with
-  a PNP transistor that sounds while its pin is LOW needs `device.buzzer_active_low true` (the PWM
-  output is then inverted, and silence holds the pin HIGH).
+- The 1 kohm resistor limits the pin's current to about 2.6 mA.
+- The 10 kohm resistor keeps the transistor off while the pin floats during a reset.
+- The diode absorbs the voltage spike when the coil turns off.
+- For a louder buzzer, use `5V` in place of `3V3`, and add 22-47 ohms in series with the buzzer.
 
-For sleep, the PWM is stopped and the pin
-is held at its "off" level.
+### Active buzzer (KY-012)
 
-### KY-012 active buzzer
-
-| KY-012 pin | XIAO ESP32S3 pin |
+| KY-012 pin | XIAO pin |
 |---|---|
-| `S` (signal) | **D0** (GPIO1) |
-| middle (`+`) | not connected (unused on a standard KY-012; if yours needs it, **3V3**) |
-| `-` | **GND** |
+| `S` | D0 (GPIO1) |
+| Middle (`+`) | Not connected. If your module needs it, use 3V3. |
+| `-` | GND |
 
-Then `python tools/dms_device.py set device.buzzer_type active` and `reboot`. The KY-012's buzzer is
-fed from its `S` pin, so the firmware switches that pin fully on or off at the strongest drive
-(~40 mA; the buzzer draws ~20–30 mA at 3.3 V). No transistor or resistor is needed. Never connect
-`S` or the middle pin to 5 V: the XIAO's GPIOs are 3.3 V only.
+### Set the buzzer type
 
-**Buzzer on all the time, quiet during alerts?** That is a low-trigger buzzer board (sold under the
-same name, usually with a transistor): `set device.buzzer_active_low true`, reboot. Such a board may
-sound for the ~1 s between reset and firmware start, before the pin is configured.
+The default is a passive buzzer. For an active buzzer, run the following commands:
 
-### Pin and wiring check
+```
+python tools/dms_device.py set device.buzzer_type active
+python tools/dms_device.py reboot
+```
 
-**Check the wiring** after flashing: `python tools/dms_device.py beep` (or type `beep` in a serial
-terminal) plays the sounds in turn, even in shadow mode or muted: with typed sounds the passive
-tones boot, looking away, drowsy, eyes closed (4 levels), camera aim, unsafe behaviour, detection
-ready and button (~19 s), or on an active buzzer looking away, drowsy, camera aim, unsafe behaviour
-and detection ready (~12 s); with tier sounds tier 1, 2 and 3 (~5 s). The reply names the pin in
-use and `buzzer_drive`. To hear one sound at a time, use [`sound`](#volume).
+| Buzzer wired | `device.buzzer_type` | Result |
+|---|---|---|
+| Passive | `passive` | Each sound has its own pitches |
+| Active | `active` | Each sound has its own rhythm, at the buzzer's one fixed pitch |
+| Active | `passive` | You hear the rhythms with a rougher sound |
+| Passive | `active` | You hear only clicks |
 
-**Buzzer pin:** D0 (GPIO1) only. D1 is the button, D2 the status LED, and every other header pin
-carries the link to the vision board, its reset line, I2C or SPI, so the firmware refuses them.
-`python tools/dms_device.py set device.buzzer_gpio -1` disables the buzzer.
+Other buzzer settings:
+
+| Setting | Use |
+|---|---|
+| `device.buzzer_active_low` | Set to `true` if the module sounds while its pin is low. A sign of this is a buzzer that sounds all the time and goes quiet during alerts. |
+| `device.buzzer_gpio` | `1` for D0, the default. Set to `-1` for no buzzer. |
+| `device.buzzer_volume` | The loudness of a passive buzzer, from `0` to `100`. The default is `70`. See [Volume](#volume). |
+
+### Check the wiring
+
+Play the alert sounds in turn:
+
+```
+python tools/dms_device.py beep
+```
+
+The sounds play even when the device is muted. They last about 19 seconds on a passive buzzer and 12 seconds on an active one, or about 5 seconds with [sounds by tier](#alert-sounds-by-tier). The reply shows the pin in `buzzer_gpio`, and `tones` (passive) or `on-off` (active) in `buzzer_drive`.
+
+## Wire the status LED and the button
+
+- **Status LED:** connect an LED in series with a resistor of about 330 ohms to 1 kohm from D2 (GPIO3) to GND. The firmware dims it with PWM.
+- **Button:** connect a push button from D1 (GPIO2) to GND. The firmware turns on the internal pull-up, so you don't need a resistor.
 
 ## Sounds
 
-Every sound has an on/off rhythm, the same for both buzzer types: an active buzzer plays it at its
-one fixed tone, so alerts differ by rhythm alone; the passive buzzer adds pitch ([tones](#tones)) and
-a loudness per sound ([volume](#volume)). Why each sound is what it is: [docs/SOUNDS.md](../../docs/SOUNDS.md).
-Every engine alert sound and chime plays on the buzzer, with or without a connected phone; no alert sound goes to the
-phone.
+A passive buzzer plays each sound with its own rhythm and pitch, between 2.0 kHz and 4.0 kHz. An active buzzer plays the same rhythms at its one fixed pitch. The source is `main/buzzer_tones.c` and `main/buzzer_pattern.c`. For the reasons behind each sound, see [`docs/SOUNDS.md`](../../docs/SOUNDS.md).
 
-The pulse rate carries the urgency. An advisory plays its figure once with wide gaps; a warning repeats it
-and rises in pitch and level every 4 s; a critical alert pulses fastest and speeds up every 2 s. No sound of
-a lower severity pulses faster than a critical alert.
+Every alert plays on the buzzer, with or without a connected phone. The device sends no alert sound to the phone.
 
-**One rhythm per kind of alert** (`device.alert_sounds` 1, the default for development;
-`main/alert_sounds.c` maps the engine's events to them, `main/buzzer_pattern.c` holds the rhythms).
-The engine still decides when an alert sounds and how urgent it is; the rhythm says what it is about:
+The setting `device.alert_sounds` picks the alert sounds. The value `1`, the default, gives each kind of alert its own sound. The value `0` gives each alert tier its own sound.
 
-| alert | rhythm (on / off) | events |
+### Alert sounds by kind
+
+In this table, a sound with two rhythms has an advisory form that plays once and a warning form that repeats.
+
+| Sound | Meaning | Rhythm (ms) | Pitches (Hz) | While it lasts |
+|---|---|---|---|---|
+| Looking away | Eyes off the road (`LONG_GLANCE`, `VATS`) | Warning: 100 on, 100 off, 100 on; repeats after 1,500 for at most 10 s. Advisory: 100 on, 250 off, 100 on. | 2100, 2432 | Rises to 2321/2708 after 4 s and 2542/2984 after 8 s |
+| Drowsy | Signs of drowsiness (`FATIGUE_DROWSY`) | Advisory: 4 pips of 90 on, 200 off. Warning: 4 pips of 80 on, 100 off; repeats after 680. | 2800, 2500 | The warning rises to 2950/2650 after 4 s and 3100/2800 after 8 s |
+| Eyes closed | Eyes closed, or no response to a warning (`MICROSLEEP`, `SLEEP`, `UNRESPONSIVE`) | 4 pips of 70 on, 60 off; repeats after 500 until the eyes are open and on the road | 2800, 3300 | Every 2 s, the pause shortens to 300, 150, then 60, and the pitch climbs to 3900 |
+| Camera aim | The camera needs re-aiming (`CAMERA_AIM`) | 200 on, 200 off, 200 on; plays once | 2378, 2000 | Doesn't change |
+| Unsafe behavior | Phone use (`PHONE_PATTERN`, `PHONE_HANDHELD`) | Warning: 3 pips of 100 on, 100 off; repeats after 1,500. Advisory: 3 pips of 100 on, 250 off. | 2900, 2500, 2100 | The warning rises to 3100/2700/2300 after 4 s and 3300/2900/2500 after 8 s |
+| Detection ready | Calibration finished. Off by default (`alerts.calib_done_beep`). | 80 on, 80 off, 80 on, 80 off, 400 on | 2093, 2637, 3136 | Plays once |
+
+The engine reports looking away only as a warning and drowsiness only as an advisory. It doesn't report phone use. You hear the other forms only when you play them as a test.
+
+When a no-response alert follows a warning that the driver ignored, the eyes closed sound steps up every 1.5 s instead of every 2 s. At its last two levels, each pip is a rising chirp: 2700 to 3700 Hz, then 2800 to 3900 Hz.
+
+A warning changes its pitch only at the start of a repeat.
+
+### Alert sounds by tier
+
+| Tier | Rhythm | Pitches (Hz) |
 |---|---|---|
-| looking away (distraction) | warning: double pip 100 / 100 / 100 ms, 1.5 s between sets; advisory: 100 / 250 / 100 ms, once | LONG_GLANCE, VATS warning until the eyes are back on the road (at most 10 s) |
-| drowsy | warning: four pips 4 × (80 on / 100 off), 680 ms between sets (every 1.3 s); advisory: 4 × 90 ms, 200 ms apart, once | FATIGUE_DROWSY / FATIGUE_SEVERE |
-| eyes closed / no response (most urgent) | staccato 4 × (70 on / 60 off), the pause shrinking 500 → 300 → 150 → 60 ms every 2 s | MICROSLEEP, SLEEP, UNRESPONSIVE (no response to a warning), until the eyes are open and on the road |
-| camera aim | two beeps: 200 / 200 / 200 ms, once (the chime with tier sounds) | CAMERA_AIM: the aim watch found the placement bad, or the face out of view at speed, for 120 s; MONITORING_LIMITED |
-| unsafe behaviour (phone use) | warning: triple pip 3 × (100 / 100 ms), 1.5 s between sets; advisory: 3 × 100 ms, 250 ms apart, once | PHONE_PATTERN, PHONE_HANDHELD |
-| detection ready | pip-pip-beeeep: 80 / 80 / 80 / 80 / 400 ms, once | CALIBRATED: the initial calibration is done and detection starts; only with `alerts.calib_done_beep` (off by default) |
-| boot | one short blip (60 ms) | monitoring started |
-| button | two clicks | a button press registered |
-| identify (Bluetooth) | 4 sets of 4 quick pips (60 on / 40 off), 500 ms between sets, ~3 s | a paired phone asks the board to show itself (the app's test; also when muted) |
-| paired (Bluetooth) | 150 / 80 / 150 / 80 / 300 ms, once | a phone has just paired: every new pairing is heard (also when muted) |
-| connected (Bluetooth) | 70 / 50 / 120 ms, once | a paired phone connected |
-| camera view (Bluetooth) | 80 / 120 / 80 ms, once | a paired phone opened the camera view to re-aim it (also when muted) |
-| pairing open | 4 × 80 ms, 60 ms apart, once | a double press opened the pairing window |
-| pairing tick | 20 / 30 / 20 ms, every 3 s | the pairing window is open (button, console or the app's "Add another phone"; not the power-on window with no phone; skipped while anything else plays) |
-| pairing exit | 160 / 60 / 60 ms, once | a single press closed the pairing window |
-| power on / power off | 100 / 30 / 100 / 30 / 200 ms; 120 / 40 / 120 / 40 / 300 ms, once | a press woke the dashcam / the dashcam turns off |
-| refused | 3 × 60 ms, 40 ms apart, once | not now (the car is moving) |
-| forget | 3 × 60 ms, 40 ms apart, then a 500 ms falling glide | every phone forgotten |
-| test mode | 5 × 60 ms, 60 ms apart, once | five presses turned test mode on (also when muted) |
-| test calibrated | one 500 ms rising sweep, once | test mode: a calibration finished (every CALIBRATED, whatever `alerts.calib_done_beep` says) |
+| Advisory | One 150 ms sound | 2637, 2093 |
+| Warning | Double beep every second | 2400, 2900 |
+| Critical | 2.5, 4, 6, then 10 beeps per second, one step every 2 s | 2800/3300, climbing to 3100/3600 |
+| Detection ready | One 400 ms sound. Off by default (`alerts.calib_done_beep`). | 2093, 3136 |
 
-**One rhythm per tier** (`device.alert_sounds` 0: `python tools/dms_device.py set device.alert_sounds 0`, then `reboot`):
+### System sounds
 
-| sound | rhythm | when |
-|---|---|---|
-| tier 1 advisory | one 150 ms beep | advisory events (once) |
-| tier 2 warning | double beep every 1 s, louder every 4 s | distraction / fatigue warning, until it clears |
-| tier 3 critical | fast beeping: 2.5 → 4 → 6 → 10 beeps/s, one step every 2 s | microsleep, sleep, unresponsive driver, until eyes open and on the road |
-| calibrated | one 400 ms beep | road-centre calibration done; only with `alerts.calib_done_beep` (off by default) |
-| boot, button, Bluetooth, button-sequence sounds | as above | as above |
+These sounds are the same with either value of `device.alert_sounds`:
 
-### Tones
+| Sound | Meaning | Rhythm (ms) | Pitches (Hz) |
+|---|---|---|---|
+| Boot | Monitoring started | One 60 ms blip | 2093, 3136 |
+| Button | The board registered a button press | 40 on, 80 off, 40 on | 2000, 2571 |
+| Identify | A phone asked the device to show itself | 4 sets of 4 pips, about 3 s | 2093, 2637, 3136, 3951 |
+| Paired | A phone paired | 150 on, 80 off, 150 on, 80 off, 300 on | 2349, 2960, 3520 |
+| Connected | A paired phone connected | 70 on, 50 off, 120 on | 2637, 3520 |
+| Camera view | A paired phone opened the aiming picture to re-aim the camera | 80 on, 120 off, 80 on | 2637, 3136 |
+| Pairing open | A double press opened the pairing window | 4 pips of 80 on, 60 off | 2637, 3136, 2637, 3136 |
+| Pairing tick | Somebody opened the pairing window, and it's still open. Plays every 3 s when no other sound plays. | 20 on, 30 off, 20 on | 3520, 3951 |
+| Pairing exit | A single press closed the pairing window | 160 on, 60 off, 60 on | 3136 falling to 2794, then 2349 |
+| Power on | A press turned the device on | 100 on, 30 off, 100 on, 30 off, 200 on | 2093, 2637, 3136 |
+| Power off | The device turns off | 120 on, 40 off, 120 on, 40 off, 300 on | 3136, 2637, 2093 |
+| Refused | The device can't do this now, for example because the car is moving | 3 pips of 60 on, 40 off | 2245, 2122, 2000 |
+| Forget | The device forgot every phone | 3 pips of 60 on, 40 off, then a 500 ms falling glide | 3520, then 3000 falling to 2000 |
+| Test mode | Five presses turned on test mode | 5 pips of 60 on, 60 off | 2093, 2349, 2637, 3136, 3520 |
+| Test calibrated | A calibration finished in test mode | One 500 ms sweep | 2000 rising to 4000 |
 
-Defined in `main/buzzer_tones.c` and tested on the host by `tests/test_fw_pure.py` and
-`tests/test_fw_sound_design.py`. Where the active buzzer has a rhythm, the tones keep its on/off timing
-exactly and add pitch; every sound uses at least two pitches:
-
-| sound | notes (Hz / ms) | escalation |
-|---|---|---|
-| looking away | 2100 / 100, rest 100, 2432 / 100, rest 1500 (a rising pair); advisory: the same pair, rest 250 | 2321/2708 after 4 s, 2542/2984 after 8 s |
-| drowsy | (2800 / 80, rest 100, 2500 / 80, rest 100) × 2, the last rest 680 (high-low pips); advisory: 2800, 2500, 2800, 2500 / 90 each, rests 200 | 2950/2650 after 4 s, 3100/2800 after 8 s |
-| eyes closed / no response | 2800/3300 two-tone staccato, 70 / 60, pause 500 | every 2 s: 2900/3400 with pause 300; chirps 2700→3700 with pause 150; chirps 2800→3900 with pause 60 |
-| camera aim | 2378 / 200, rest 200, 2000 / 200 (a soft falling pair, once) | none |
-| unsafe behaviour (phone) | 2900, 2500, 2100 / 100 each, rests 100, rest 1500 ("no-no-no"); advisory: the same notes, rests 250 | 3100/2700/2300 after 4 s, 3300/2900/2500 after 8 s |
-| detection ready | 2093 / 80, rest 80, 2637 / 80, rest 80, 3136 / 400 (a rising major chord) | |
-| boot | 2093 / 30, 3136 / 30 (one short rising blip) | |
-| button | 2000 / 40, rest 80, 2571 / 40 | |
-| identify | (2093, 2637, 3136, 3951 / 60 each, rests 40) four times, 500 ms between sets | |
-| paired | 2349 / 150, rest 80, 2960 / 150, rest 80, 3520 / 300 (a rising triad) | |
-| connected | 2637 / 70, rest 50, 3520 / 120 | |
-| camera view | 2637 / 80, rest 120, 3136 / 80 | |
-| pairing open | 2637, 3136, 2637, 3136 / 80 each, rests 60 | |
-| pairing tick | 3520 / 20, rest 30, 3951 / 20 | |
-| pairing exit | 3136→2794 / 160, rest 60, 2349 / 60 | |
-| power on | 2093 / 100, rest 30, 2637 / 100, rest 30, 3136 / 200 | |
-| power off | 3136 / 120, rest 40, 2637 / 120, rest 40, 2093 / 300 (620 ms) | |
-| refused | 2245, 2122, 2000 / 60 each, rests 40 | |
-| forget | 3520 / 60 three times, rests 40, rest 200, 3000→2000 / 500 | |
-| test mode | 2093, 2349, 2637, 3136, 3520 / 60 each, rests 60 (climbing) | |
-| test calibrated | 2000→4000 / 500 (one sweep, low to high) | |
-| tier 1 / 2 / 3 (`alert_sounds 0`) | chime 2637 / 70, 2093 / 80 (a falling "ding-dong"); warning 2400 / 150, rest 100, 2900 / 150, rest 600; critical 2800/3300 / 200, rests 200 | critical every 2 s: 2900/3400 (150 / 100), 3000/3500 (100 / 60), 3100/3600 (70 / 30) |
-| calibrated (tiers) | 2093 / 200, 3136 / 200 | |
-| `beep` | typed: boot, looking away, drowsy, eyes closed through all four levels, camera aim, unsafe behaviour, detection ready, button, each warning also at its top level (~19 s); tiers: tier 1, 2 and 3 (~4.7 s) | |
-
-A warning's level is read at the start of each set, so a set is never cut off part-way.
+The system sounds play even when the device is muted, except for the boot sound.
 
 ### Volume
 
-The passive buzzer's loudness is set by the PWM duty. A 50 % square wave is the full drive. Duties of 1/6
-and below are quieter (the fundamental is sin(π·duty) of the 50 % wave's); duties between 1/6 and 50 % are
-never used, because on a piezo whose resonance sits at a note's 2nd harmonic they can be louder than 50 %.
-So a note is at 0 dB (full drive) or at −6 dB and below, down to −30 dB.
+The width of the drive pulse sets the loudness of a passive buzzer. An active buzzer has one loudness. The level of each note has three parts:
 
-Each note's level is set by:
+- **The kind of sound,** at volume 100: pairing tick −14 dB; boot, button, detection ready, connected, camera view, pairing open and exit, power on and off −8 dB; advisories and camera aim −6 dB; identify, paired, refused, forget, test mode, test calibrated −4 dB; warnings −4, −2, then 0 dB as they rise; critical alerts 0 dB.
+- **`device.buzzer_volume`:** (100 − volume) / 5 dB quieter. The default of 70 is −6 dB.
+- **A floor for alerts:** a warning never drops below −12, −9, then −6 dB as it rises. A critical alert never drops below −6 dB, and plays at full drive from its third level.
 
-* its sound's class (dB at volume 100): pairing tick −14; boot, button, detection ready, calibrated, connected,
-  camera view, pairing open / exit, power on / off −8; identify, paired, refused, forget, test mode, test calibrated −4; advisories and no
-  face −6; warnings −4 / −2 / 0 by level (4 / 8 s); critical alerts 0;
-* the volume `device.buzzer_volume` (0–100, default 70): −(100 − volume) / 5 dB, so 70 is −6 dB and 0 is −20 dB;
-* a floor for alerts: warnings never below −12 / −9 / −6 dB by level; critical alerts never below −6 dB
-  (levels 1–2) and always at full drive from the third level (after about 4.4 s).
+The levels between 0 dB and −6 dB aren't used, because some buzzers are louder there than at full drive. This table shows the results in dB:
 
-| sound | volume 0 | default (70) | volume 100 |
+| Sound | Volume 0 | Volume 70 (default) | Volume 100 |
 |---|---|---|---|
-| pairing tick | −30 | −20 | −14 |
-| boot, button, system sounds | −28 | −14 | −8 |
-| advisories, camera aim | −26 | −12 | −6 |
-| identify, paired, refused, forget, test mode, test calibrated | −24 | −10 | −6 |
-| warning (level 1 / 2 / 3) | −12 / −9 / −6 | −10 / −8 / −6 | −6 / 0 / 0 |
-| critical (level 1 / 2 / 3–4) | −6 / −6 / 0 | −6 / −6 / 0 | 0 / 0 / 0 |
+| Pairing tick | −30 | −20 | −14 |
+| Boot, button, and other −8 dB sounds | −28 | −14 | −8 |
+| Advisories, camera aim | −26 | −12 | −6 |
+| Identify, paired, refused, forget, test mode, test calibrated | −24 | −10 | −6 |
+| Warning, levels 1 / 2 / 3 | −12 / −9 / −6 | −10 / −8 / −6 | −6 / 0 / 0 |
+| Critical, levels 1 / 2 / 3-4 | −6 / −6 / 0 | −6 / −6 / 0 | 0 / 0 / 0 |
 
-A non-critical note at −6 dB or below starts and ends a step quieter (−12 then −5 dB over 20 ms when it is 80 ms
-or longer, −8 dB for 10 ms when shorter), so it does not click on; critical alerts keep hard edges. Mute silences
-the buzzer; the volume never does.
+A quiet note fades in and out in short steps so that it doesn't click. Critical alerts keep hard edges. The volume never silences the buzzer. To silence it, use `mute`.
 
-The console command `sound` (typed in a serial terminal; one JSON reply) auditions the sounds:
+### Listen to one sound
 
-| command | reply |
+Type these commands in a serial terminal:
+
+| Command | What it does |
 |---|---|
-| `sound` or `sound list` | every sound: its name, levels, length, whether it repeats, and its level in dB at the volume |
-| `sound <name> [level]` | plays one pass of a sound (for example `sound drowsy_critical 3`) at the volume, also when muted; refused while an alert or another sound plays |
-| `sound volume [0-100]` | shows or sets the volume for this session; `device.buzzer_volume` sets it at boot |
+| `sound` or `sound list` | Lists every sound with its name, levels, length, and loudness |
+| `sound <name> [level]` | Plays a sound once, for example `sound drowsy_critical 3`. It plays when the device is muted, and is refused while another sound plays. |
+| `sound volume [0-100]` | Shows or sets the volume until the next restart. To keep a volume, set `device.buzzer_volume`. |
 
-## Not used
+## LED patterns
 
-No GPS, IMU, external LED, IR light, microSD card or other addon is supported. The built-in
-microphone is unused. The camera uses its own control bus and clock; no header pin other than the
-buzzer's is configured.
+| Pattern | Meaning |
+|---|---|
+| Slow blink, 0.6 s on, 0.6 s off | Starting |
+| Solid, dim | Running: monitoring, calibrating, no face in view, or standing by |
+| Bright fast blink, 5 times a second | An alert is active |
+| Three flashes every 3 s | Too hot, monitoring paused |
+| Two bright flashes every 2 s | Error: startup failed, or the vision board has a fault or is silent |
+| Slow fade between dim and bright, every 2 s | Ready to pair with a phone |
+| Four bright blinks | A phone paired or connected |
+| Bright flicker, 10 times a second | Identify |
+| Long blink, then short blink, every second | The aiming picture is going to a phone |
+| Dark | Off, or you held the button for 3 s |
 
-The camera cannot measure vehicle speed or determine whether the car is parked. Monitoring
-stays active while powered and, without a phone speed, uses the conservative 3.5-second default
-look-away budget. No automatic parked sleep, motion wake or turn-based adjustment is applied, and
-the night multiplier needs the local time from a linked phone. Use `sleep` over USB explicitly;
-press the button, BOOT or RESET to resume. Use the button while parked. During sleep the buzzer pin is held off
-(a passive buzzer's PWM stopped first).
+## Button
+
+The button on D1 and the BOOT button do the same things:
+
+| Press | Action |
+|---|---|
+| One press | Closes the pairing window if it's open |
+| 2-4 presses | Opens the pairing window for 120 s |
+| 5 or more presses | Turns on test mode until the device turns off. The device monitors whatever the phone, the pairing window, or the scene's motion say, and each calibration plays a sweep. |
+| Hold for 3 s, then release | Turns the device off. The LED goes dark and the power-off sound plays at 3 s. Refused while a phone reports that the car is moving. |
+| Hold for 10 s | Forgets every phone, then opens the pairing window |
+| Any press while off | Turns the device on |
+
+Keep each press under 0.8 s, and leave at most 0.5 s between presses. The device acts 0.5 s after the last press.
 
 ## Power and heat
 
-The board draws USB power at full load the whole time it is powered, parked included: both cores
-at 240 MHz with no power management, the camera capturing continuously, the face detector on every
-frame while no face is in view, and (unless `device.ble` is 0) Bluetooth advertising every 152.5 ms with no phone connected
-(every 20 ms for 30 s after boot or a disconnect and while the pairing window is open). A 12 V socket
-that stays live with the ignition off therefore drains the car battery until the board is unplugged
-or sent `sleep`; the current draw has not been measured yet.
-
-The on-chip temperature sensor is the only thermal input. Seeed rates the XIAO ESP32S3 Sense to
-65 °C; the firmware pauses inference at 80 °C chip temperature and resumes below 70 °C
-(`device.overheat_c` / `overheat_clear_c`). The chip runs above the cabin temperature, and a board
-in direct sun takes on more heat. During the pause the camera, Bluetooth and the flash writer keep
-running, so the chip keeps heating itself. Mount the board out of direct sun.
-
-Alerts sound on the buzzer, show on the built-in LED and are recorded in USB event lines and flash
-logs. `mute` / `shadow_mode` silence the buzzer and the LED alert indication while every alert is
-still computed and logged. Adequate visible light is required; dark or occluded faces are reported
-as limited/lost monitoring. Model and frame-rate limitations are unchanged.
+- The device never turns itself off. When the car is parked, it stands by, but it still draws power. If your car's 12 V socket stays live with the ignition off, unplug the device or turn it off so that it doesn't drain the battery. The current draw hasn't been measured.
+- Monitoring pauses when the vision board's chip reaches 80 °C, and resumes below 70 °C. To change these limits, set `device.overheat_c` and `device.overheat_clear_c`. Mount the device out of direct sun.
+- `stats` shows the control board's own chip temperature in `temp_xiao` and the vision board's in `temp_we2`. The control board's temperature doesn't pause anything.

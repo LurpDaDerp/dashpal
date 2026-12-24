@@ -1,234 +1,492 @@
-# DashPal 4.0 engine: how it works
+# Driver-monitoring engine
 
-This note explains the driver-monitoring engine that runs on the XIAO ESP32-S3 in DashPal 4.0. The Python reference is the package `dms/` (entry point `dms/engine.py`); the C twin is `firmware/components/dms_engine/` (see "The C twin" below). Every threshold is in one file, `dms/config_default.json`, with the unit in the key name and a `sources` block. Nothing here has run on the device: the device is not assembled. Every number below is either a configured value, a measured replay result with its command, or marked as an estimate.
+This reference describes the engine that decides when DashPal warns the driver. The engine runs on the control board (Seeed XIAO ESP32-S3). It reads the measurements that the vision board (Seeed Grove Vision AI V2, called _WE2_ in the code) sends for each camera frame, and it returns alerts, sounds, and status.
 
-## What goes in and what comes out
+| Path | Contents |
+|---|---|
+| `dms/` | The engine in Python. This is the reference that the C engine must match. The entry point is `dms/engine.py`. |
+| `dms/config_default.json` | Every threshold, with its unit in the key name and a `sources` block that explains each value |
+| `firmware/components/dms_engine/` | The engine in C, which the control board runs ([README](../firmware/components/dms_engine/README.md)) |
+| [`docs/THRESHOLDS.md`](THRESHOLDS.md) | The source and the replay evidence for each threshold |
 
-The vision board (WE2) sends one FRAME message per processed camera frame (architecture section 6). The XIAO maps its capture time to its own uptime and hands the engine one `Frame` per message. The engine never sees landmarks or pixels. It reads the gaze vector, the camera-to-face ray, the head rotation, the two eye openings (eye aspect ratio, EAR), the eye-readable flags, the mean EAR, the head pitch, the mouth aspect ratio and the aiming inputs (landmark box, eye distance in pixels, head yaw, pitch and roll). The XIAO adds a `Context`: the phone's speed (unknown when no phone sends one), whether a phone is live, mute, pause and whether the WE2 has said hello.
+Every value in this document is a configured value unless the text calls it an estimate or a measurement. In-car use isn't verified.
 
-Out comes one `EngineOut` per frame: BLE events in the frozen vocabulary (ids 0-32), the continuous sound (none, warning, critical), a one-shot chime, the critical level 0-3, `eyes_closed` (1 closed, 0 open, -1 no face or no lid reading on this frame) for the LIVE bit, the aim state for the re-aim flag with its severity `aim_level` (0-3), the face-clipping band `clip_band` of the frame (-1 to 3), and the STATUS state 0-6.
+## Inputs and outputs
 
-The engine checks every FRAME field before it uses it, so a corrupt value reads as missing instead of as a measurement: the gaze and the face ray must be finite with a length near 1, the head rotation must be a real rotation (orthonormal, determinant +1, within 0.05), the eye openings must be finite and above 0.
+The vision board sends one FRAME message per processed camera frame ([`docs/LINK_PROTOCOL.md`](LINK_PROTOCOL.md)). The control board converts the capture time to its own uptime and passes one `Frame` to the engine per message. The engine never receives landmarks or pixels.
 
-## Time, ticks and pauses
+| Input | Contents |
+|---|---|
+| `Frame` | The gaze vector, the camera-to-face ray, the head rotation, the opening of each eye (eye aspect ratio, EAR), the eye-readable flags, the mean EAR, the head pitch, the mouth aspect ratio, and the aiming inputs (landmark box, eye distance in pixels, and head yaw, pitch, and roll) |
+| `Context` | The phone's speed (unknown when no phone sends one), whether a phone is live, mute, pause, and whether the vision board has said hello |
 
-Time rule. A FRAME whose time is not a finite number, or is not later than the last accepted frame, is dropped before it touches any state. The output repeats the last state with no events and `dropped` set. Mapped times can step back when the link's smallest-delay clock filter moves, and for up to 10 s after a WE2 reset, because the WE2 capture clock restarts while the filter still holds the old offset. The glue should reset its clock filter when the WE2 reboots (a new HELLO). A dropped frame does not count as a valid FRAME for the liveness rule, so a long run of dropped frames shows as a camera stall. The C twin must do the same.
+The engine returns one `EngineOut` per frame:
 
-Between frames. The XIAO calls `tick()` at least every 0.5 s when no FRAME arrived. Before the 1 s stall limit, `tick()` returns a fresh output for that instant with no events and no chime, so nothing is sent or played twice; the critical level keeps stepping with the clock. After 1 s without an accepted frame it reports a camera stall (STATUS 6, `camera_ok` 0) and stops a running warning. Before the first frame the stall clock starts at the first call.
+| Output | Values |
+|---|---|
+| Bluetooth events | IDs from the event list in [`docs/BLE_PROTOCOL.md`](BLE_PROTOCOL.md) (0-32) |
+| Continuous sound | None, warning, or critical |
+| Chime | One-shot, for advisories |
+| `critical_level` | 0-3 |
+| `eyes_closed` | 1 closed, 0 open, -1 no face or no lid reading on this frame |
+| `aim_state`, `aim_level` | The re-aim flag and its severity (0-3) |
+| `clip_band` | How much of the face the picture edge cuts off (-1 to 3) |
+| `status` | The STATUS state, 0-6 |
 
-Pause. While the context says paused (overheat or an aiming stream), the missing frames are not a stall: STATUS is 5 paused, `camera_ok` stays 1 and the warning stops. The stall clock restarts when the pause ends, so the 5 s RESETN rule never fires because of a pause.
+The engine checks each FRAME field before it uses the field, so a corrupt value reads as missing. The gaze and the face ray must be finite with a length within 0.05 of 1. The head rotation must be a real rotation (orthonormal, determinant +1, within 0.05). The eye openings must be finite and above 0.
 
-Gaze every second frame. The WE2 may run the gaze model on every second frame only (architecture 3.5). FRAME bit 10 says whether it ran. On a face frame with bit 10 clear and no gaze (bit 1 clear), the engine reuses the last gaze from a frame where the model ran, if that gaze is at most 0.25 s old; the outlier guard is not fed twice. If the model ran but gave no valid gaze (bit 10 set, bit 1 clear), the frame has no gaze. Measured on a synthetic 15 fps drive with gaze at 7.5 fps: a 5 s eyes-only glance warns within 0.2 s of the full-rate run and no MONITORING_LIMITED appears (`tests/test_engine4_robustness.py`).
+Two frame flags change how the engine reads a frame:
 
-The engine is a port of gaze-deploy's runtime (the part after its `inputs()` step), adapted as the architecture contract says. With every adaptation switched back (`dms.config.reference_mode`), it reproduces gaze-deploy's DriverMonitor frame by frame on recorded drives (see "How it was checked").
+- **Mirrored picture (bit 11).** The engine first flips the frame back, so left and right stay correct.
+- **Mount quarter-turn (`orient_k`).** When the value changes, the engine learns the attentive center again (CALIBRATION_RESET). It keeps the drowsiness state, so a closure in progress keeps its timers.
 
-## The steps of one frame
+## Time, ticks, and pauses
 
-0. Speed context: the phone speed updates the speed gate first, so every event of this frame uses this frame's speed.
-1. Outlier guard: the gaze is the middle value of the last 0.15 s of gaze vectors (3 frames at 15 fps). A frame without a usable gaze empties it.
-2. Runtime: decides how good the view is, learns where the driver normally looks, and measures how far the gaze and the head turn from there.
-3. Drowsiness: watches eye openness for long closures, blinks and PERCLOS (the share of time the eyes are mostly closed). It runs before the decision layer because a closure that began right after a downward look counts as an off-road glance.
-4. Decision layer: tests the gaze and the head against the attentive zone and runs the glance timers.
-5. Advisory and yawns: the PERCLOS advisory and yawn logging.
-6. Alert state machine: one state per frame (ok, startup, face lost, drowsy, distracted, microsleep, sleep, unresponsive).
-7. Aim watch: is the camera still placed to see the driver? The face-clipping band it uses is computed right after the runtime (step 2), because the decision layer needs it for frames without a gaze.
-8. Output adapter: turns all of this into BLE events, sounds and STATUS, with today's DashPal rules.
+**Time rule.** The engine drops a FRAME whose time isn't finite or isn't later than the last accepted frame. The output repeats the last state with no events and with `dropped` set. Converted times can step back when the vision board restarts, because its capture clock restarts too, so the control board resets its clock filter when it receives a new HELLO. A dropped frame doesn't count as a valid FRAME, so a long run of dropped frames shows as a camera stall.
 
-## View quality (validity ladder)
+**Between frames.** The control board calls `tick()` at least every 0.5 s when no FRAME arrives. Before 1 s, `tick()` returns an output for that instant with no events and no chime, and the critical level keeps stepping with the clock. After 1 s without an accepted frame, it reports a camera stall (STATUS 6, `camera_ok` 0) and stops a running warning. Before the first frame, the stall clock starts at the first call.
 
-Each frame gets a level. "Both" or "one" means at least one eye is readable and open and the gaze is usable. "Head" means a face is seen but no eye can be read; only the head counts. "Lost" means no usable face. An eye counts as closed for this test when its EAR is under half of that eye's usual open EAR (the median of its EAR samples taken while the driver looked at the road). Two seconds at level "head" sets the degraded flag, which gives MONITORING_LIMITED. A face frame on which the gaze model did not run (FRAME bit 10 clear, bit 1 clear) blocks the start of MONITORING_LIMITED only while the held gaze is still fresh (0.25 s); after that such frames count as head-only like any other, so a vision board that stops running the gaze model still reports the limited view.
+**Pause.** While the context says paused (overheating or an aiming stream), missing frames aren't a stall: STATUS is 5, `camera_ok` stays 1, and the warning stops. The stall clock restarts when the pause ends.
 
-## Calibration: learning the attentive centre
+**Frames without the gaze model.** The vision board can run the gaze model on every second frame. FRAME bit 10 says whether the gaze stage decided the frame. On a face frame with bits 10 and 1 clear, the engine reuses the last gaze if the gaze is at most 0.25 s old. If bit 10 is set and bit 1 is clear, the frame has no gaze.
 
-The device does not know where the road is in its own picture, so it learns the driver's usual forward gaze from the gaze stream. Every 0.2 s a usable gaze sample goes into a 2-D histogram of gaze directions (1 degree bins over plus or minus 60 degrees) that slowly forgets: old samples lose weight with a 120 s time constant. A second, faster histogram (20 s) watches for changes. Each sample is weighted by the time since the last one (at most 0.5 s), so the frame rate does not matter.
+## Steps for one frame
 
-Once a second the engine finds the peak of the smoothed histogram (4 degree blur). The centre is then the median of the recent samples that lie within 8 degrees of that peak (the Percent Road Centre radius). A peak beats a plain median because glances to a phone or the lap all sit on one side and would pull a median off the road. Samples are not taken while the head turns faster than 30 degrees per second, but the skipped time still counts as face time.
+1. **Speed context.** Update the speed gates, so that every event of this frame uses this frame's speed.
+2. **Outlier guard.** Replace the gaze with the median of the last three gaze vectors, if they lie within 0.6 s. A frame without a usable gaze empties the guard.
+3. **Runtime.** Decide how good the view is, learn where the driver normally looks, and measure how far the gaze and the head turn from there. The engine computes the face-clipping band right after this step.
+4. **Drowsiness.** Watch eye openness for long closures, blinks, and PERCLOS (the share of time that the eyes are mostly closed). This step runs before the decision layer because a closure that begins right after a downward look counts as an off-road glance.
+5. **Decision layer.** Test the gaze and the head against the attentive zone, and run the glance timers.
+6. **Alert state machine.** Set one state per frame: ok, startup, face lost, drowsy, distracted, microsleep, sleep, or unresponsive.
+7. **Advisory and yawns.** Raise the PERCLOS advisory and log yawns.
+8. **Aim watch.** Check whether the camera still sees the driver.
+9. **Output adapter.** Turn the results into Bluetooth events, sounds, and STATUS.
 
-Cost on the XIAO: the C twin's memory and CPU estimates are in "The C twin" below. A shorter keep window for the median samples is possible: samples older than 360 s carry under 5 % weight (e^-3) and older than 600 s under 1 %; the C twin keeps 600 s for parity.
+## View quality
 
-The centre is provisional after 30 s of face time. Before that no distraction warning and no advisory can sound; only microsleep, sleep, the eyes-closed escalation (each only once armed, see Drowsiness) and the camera-aim notice can.
+Each frame gets one level:
 
-Head-pose fallback. The gaze centre needs readable eyes. A driver whose eyes are never readable (dark sunglasses, infrared glare) would never get one, so STATUS would stay 2 calibrating for the whole trip, against the contract's "STATUS 3 includes head-only driving" (gaze-deploy's runtime has this gap). The engine therefore runs a second calibrator of the same kind on the head direction: the same decaying histogram, its peak refined by the median of the samples within 8 degrees, the same 30 deg/s head-motion gate, but no mount-shift, young-centre or gap checks. It is fed with the head-forward vector of every face frame with a valid head rotation, and only while the engine is not calibrated (or is in head-only mode), so for a normal driver it stops at the normal calibration. With the fallback on, the normal calibration needs 30 s of readable-eye face time in the gaze calibrator, not only one readable-eye sample as in gaze-deploy. Without that rule, a short burst of readable eyes (eye flags flicker behind sunglasses or in infrared glare) fixed both centres at the pose of that burst: in a review probe, 0.6 s of readable eyes during a 35 degree head turn gave a critical alarm for the whole drive. When the engine has 30 s of face time but less than 30 s of readable-eye face time, and the head calibrator is calibrated, the engine calibrates in head-only mode: CALIBRATED (detail "head_only"), STATUS 3, MONITORING_LIMITED (detail "head_only", logged, never sounds), and off-road is decided by the head boundary alone (30 degrees each way around the learned resting head direction, roll taken from a 120 s decayed mean of the head rotations). An eyes-only glance cannot be seen in this mode. Readable-eye frames keep feeding the gaze calibrator; once it has 30 s of readable-eye face time in all, counted before or after the fallback began (the same amount the normal calibration needs), the gaze centre takes over and the normal path runs; MONITORING_RESTORED follows after 2 s of readable eyes. Until the hand-over the gaze deviation is not used, so a short readable stretch with a centre learned from a few samples cannot raise warnings. Switch: `runtime.head_fallback` (off in reference mode); hand-over time `runtime.head_fallback_handover_s`. Measured: the reference equivalence is unchanged (the rule is off in reference mode). The product false-alarm replay changes a little because of the readable-eye rule (`tools/engine_replay.py --name t7fix_product` against `build_engine/replay/t7_product.json`): on LBW the warning and false-warning counts are the same, and one drive calibrates 1.2 s later (pooled false warnings 0.2280 per hour in both, to 4 digits); on 100-Driver one unit with a 3 s prefix (P037, Night, Cam1) now calibrates a fraction of a second into its clips, so 4 of its clips start uncalibrated, and 3 clips of two units change their warning counts; the mean detection over the 8 target classes moves from 0.4659 to 0.4643. `tests/test_engine4_headfallback.py` covers it (calibration at 30 to 32.5 s of face time, a 60 degree head turn warns after 3.5 s, an eyes-only glance does not, hand-over between 75 and 79 s for eyes back at 45 s, a 0.6 s readable burst during a head turn and flickering eye flags both give head-only mode, a dark first 10 s hands over at about 40 s, recalibration restarts it, reference mode keeps the gap).
+| Level | Meaning |
+|---|---|
+| `both`, `one` | Two eyes or one eye are readable and open, and the gaze is usable |
+| `head` | A face is in view but no eye can be read, so only the head counts |
+| `lost` | No usable face |
 
-Histogram edge. The first sample of a calibration defines the histogram's reference direction, so it sits exactly on the corner of four bins, and a sample just under the far edge can round onto index 120 (one past the end; gaze-deploy's calibrator raised an IndexError there, found with a 60.0 degree head turn). Such a sample now counts as outside the grid. Which of the four corner bins the first sample lands in is decided by rounding noise; see "The C twin" for what that means for parity.
+An eye counts as closed for this test when its EAR is under half of that eye's usual open EAR (the median of its recent samples). Two seconds at level `head` with the eyes not closed raise MONITORING_LIMITED. Two seconds of readable eyes then raise MONITORING_RESTORED. A frame that the gaze rate skipped blocks the start of MONITORING_LIMITED only while the held gaze is fresh (0.25 s). A lost face restarts the 2 s count (`alerts.degraded_reset_on_lost`).
 
-The centre follows changes. A camera bump moves the gaze and the face position in the picture together: when the fast estimate sits more than 6 degrees from the centre for 5 s, with at least 10 s of fast-memory data, and the face ray moved by at least max(2.5 degrees, half the gaze shift), the long memory is replaced by the fast one (CAMERA_BUMP and RECENTRED). A stare at one spot moves only the gaze, so it is not a bump. For the first 120 face-seconds after calibration any shift held 20 s is accepted (a young centre rests on little data; RECENTRED "young"). After the face was gone 10 s or more, the first 20 s of new samples are checked; if their estimate (the same 8 degree median as the centre) is more than 6 degrees away, they replace the memory (RECENTRED "gap", for example a new driver).
+## Calibration
 
-## The attentive zone
+The device can't tell where the road is in its picture, so it learns the driver's usual forward gaze.
 
-The zone is an ellipse around the centre. Its gaze boundary is set in true degrees (20 left, 20 right, 15 up: the owner's choice; 30 down, because the down direction has its own fused channel, below) and carried into the gaze model's own output degrees with the measured gain: 0.69 left and right (one symmetric value, measured on the host device-path E1 gaze), 0.412 up and 0.2667 down. No boundary is allowed below 3 times the model's measured on-road noise (2.326 degrees sideways, 1.62 degrees vertically). This gives 13.8 model degrees left and right, 6.18 up and 8.0 down. The head has its own zone: 30 degrees left, right and down, 20 degrees up. A frame is off-road when the gaze or the head is outside its ellipse, or when the fused down value is over its limit; a frame is back on the road as soon as it is inside every boundary (`decision.hyst_frac` 0: no hysteresis; on-road blips shorter than 0.3 s still do not end a glance). The gain and noise are measurements on the host device-path: they must be measured again on the board (architecture section 7).
+**Center.** Every 0.2 s, a usable gaze sample goes into a 2-D histogram of gaze directions, with 1 degree bins over ±60 degrees. Old samples lose weight with a 120 s time constant. A second histogram with a 20 s time constant watches for changes. Each sample is weighted by the time since the last one, at most 0.5 s, so the frame rate doesn't matter. Once per second, the engine finds the peak of the smoothed histogram (4 degree blur). The center is the weighted median of the samples from the last 600 s that lie within 8 degrees of the peak. A peak works better than a plain median because glances to a phone or the lap sit on one side and pull a median off the road.
 
-Fused down channel (`decision.down_fused`). A look down lowers the lids and drops the head, often both a little, and the downward gaze reads poorly through lowered lids. The engine therefore adds one downward value per frame, D = the head's pitch below its learned resting pose + 40 degrees per unit of relative closure above 0.15 (`down_lid_gain_deg`, `down_lid_z0`; at most 0.40 above it, `down_lid_zcap`, so the lid term is at most 16 degrees, under the 18 degree boundary). The relative closure used is the smallest of the last 0.4 s (`down_lid_min_s`, this frame included; cleared on a frame with no face), so a blink adds nothing; it is the closure the drowsiness monitor reports, before its low-camera compensation is undone (below). The lid term is 0 in head-only calibration and when an eye reading is missing, and there is no D before calibration (it needs the head centre). The frame is off the road on this channel when D is over 18 degrees (`down_fused_deg`); if that channel is at least as far out as the gaze and the head, the frame's direction is down. Its limit is the down curve at D, and it counts for VATS as zone "down". D is used only for distraction: the drowsiness timers never see it, so a full closure with a level head still runs MICROSLEEP and SLEEP, and its lids alone (at most 16 degrees) never make it a downward glance: drowsiness owns a closure. A closure with the head also dropped 2 degrees or more can be both.
+**When it learns.** The engine takes no samples while the head turns faster than 30 degrees per second, but that time still counts as face time. With a known speed, the engine learns only from 20 km/h, until the speed has stayed below 15 km/h for 2 s (`runtime.learn_gate_*`). With an unknown speed, it learns.
 
-A face that disappears right after the head turned away counts as off-road ("lost off") for up to 5 s: the head must have turned by at least 10 degrees and risen by at least 5 degrees in the last second, or its extrapolated deviation at the loss must be 30 degrees or more (`runtime.lost_far_deg`: a head already far out, tracked head-only, then lost). Either way the gaze ray must not have turned more than max(4 degrees, half the head's turn) over the same second (`runtime.lost_ray_min_deg`, `lost_ray_frac`; a missing ray passes): when the camera itself turns (a knock), the ray turns with the head and the loss is not a look away. A face that just disappears (a hand over the lens) does not count, and becomes the runtime's face-lost condition after 2 s (no alert: STATUS says no face, and the aim watch counts it, see below).
+**Start.** The center is provisional after 30 s of face time with readable eyes. Before that, only microsleep, sleep, the eyes-closed escalation, and the camera-aim notice can sound.
 
-Away latch (`decision.away_latch`, `away_leak`). Once a calibrated lost-off frame starts an off-road glance, the glance is latched as a look away. While it is latched, every face-lost frame is off the road (also after the runtime's 5 s), and so is a face frame with no usable view (no gaze and no head). A latched frame takes the 1.5 s limit. The look ends only on on-road evidence: on-road frames add their time, other frames take back a quarter of theirs, and the glance ends (and the latch clears) when the evidence reaches the 0.3 s return tolerance. So a re-acquired face that reads "on the road" for one or two frames during a look behind does not end it, while a driver facing forward with a flickering detection (half the frames found on the road) returns within about a second. With the speed gate closed only the latch clears. A lost face also ends the head-only stretch behind MONITORING_LIMITED (`alerts.degraded_reset_on_lost`), so a face lost and found again does not log a head-only view it never had.
+**Head-only fallback (`runtime.head_fallback`).** Dark sunglasses or infrared glare can hide the eyes for a whole trip. A second calibrator of the same kind learns the resting head direction. It runs only while the engine isn't calibrated or is in head-only mode, and it has no camera-bump, young-center, or gap checks. When the engine has 30 s of face time but less than 30 s with readable eyes, it calibrates in head-only mode:
+
+- It raises CALIBRATED and MONITORING_LIMITED, both with the detail `head_only`. STATUS is 3.
+- The head decides whether a frame is off the road. The engine can't see a glance made with the eyes only.
+- The gaze center takes over when the readable-eye face time, decayed with the 120 s time constant, reaches 30 s (about 35 s of continuous readable eyes). The head direction on those samples must also lie within 18 degrees of the head-only center.
+
+**Changes.** The center follows changes in three cases:
+
+| Case | Rule | Events |
+|---|---|---|
+| Camera bump | The 20 s estimate, with at least 10 s of data, sits more than 6 degrees from the center for 5 s, and the face ray moved by at least max(2.5 degrees, half the gaze shift). A stare at one spot moves only the gaze, so it isn't a bump. | CAMERA_BUMP and RECENTRED (`bump`) |
+| Young center | In the first 120 s of face time after the center was set or replaced, any shift of more than 6 degrees that lasts 20 s | RECENTRED (`young`) |
+| Return after a gap | The face was gone 10 s or more, and the first 20 s of new samples give an estimate more than 6 degrees away (for example, a new driver) | RECENTRED (`gap`) |
+
+A forced recalibration (button, app command, console, or the end of an aiming stream) raises CALIBRATION_RESET and starts again.
+
+## Attentive zone
+
+The zone is an ellipse around the center. A frame is off the road when the gaze, the head, or the fused down value is outside its limit.
+
+| Direction | Gaze, true degrees | Gain | Gaze, model degrees | Head, degrees |
+|---|---|---|---|---|
+| Left | 20 | 0.69 | 13.8 | 30 |
+| Right | 20 | 0.69 | 13.8 | 30 |
+| Up | 15 | 0.412 | 6.18 | 20 |
+| Down | 30 | 0.2667 | 8.0 | 30 |
+
+The gain converts true degrees to the gaze model's output degrees. No gaze boundary can be below three times the model's on-road noise (2.326 degrees sideways and 1.62 degrees vertically). The zone has no hysteresis (`decision.hyst_frac` 0): a frame is back on the road as soon as it is inside every limit. The gain and the noise are PC measurements, not board measurements.
+
+**Fused down channel (`decision.down_fused`).** A look down often lowers the lids and drops the head a little, and the gaze model reads downward gaze poorly through lowered lids. The engine adds the two into one value, in degrees:
+
+D = head pitch below its learned resting pose + 40 x (relative closure - 0.15)
+
+- The closure term is limited to 0-0.40, so the lids add at most 16 degrees. The frame is off the road when D is over 18 degrees, so a closure with a level head is never a downward glance.
+- The relative closure is the smallest of the last 0.4 s, so a blink adds nothing.
+- The lid term is 0 in head-only mode and when an eye reading is missing. Before calibration there is no D.
+- If this channel is at least as far out as the gaze and the head, the direction is down.
+- The drowsiness timers don't use D.
+
+**Face lost after a turn.** A face that disappears right after the head turned away counts as off the road. All of the following must be true:
+
+- The head's extrapolated deviation at the loss is at least 10 degrees.
+- One of these is true: the deviation rose by at least 5 degrees in the last second, it is 30 degrees or more (`runtime.lost_far_deg`), or a glance was already running.
+- The camera-to-face ray moved by at most max(4 degrees, half the head's movement) in the same second. When the camera itself is knocked, the ray moves with the head. A missing ray passes.
+
+A face that only disappears, such as with a hand over the lens, becomes the face-lost condition after 2 s. After a turn, the condition starts 5 s after the loss. The condition raises no alert.
+
+**Away latch (`decision.away_latch`).** After such a loss, the glance stays off the road while the face is lost and on face frames with no usable view. It ends only on on-road evidence: on-road frames add their time, other frames take back a quarter of theirs, and the glance ends when the sum reaches 0.3 s. A few false on-road frames during a look behind therefore don't end the glance.
 
 ## Distraction
 
-Single long glance. Each off-road frame has its own time limit T, which depends on how far off the road it is, and the glance timer adds the frame's time divided by T; the glance warns (LONG_GLANCE, tier 2) when the sum reaches 1. A steady glance therefore warns after T, and a glance whose deviation changes mixes the limits by time. A glance just outside the zone (eyes following a curve in the road) gets a long limit and a far one a short limit (`decision.glance_curve`):
+### Single long glance
 
-- For each channel off the road (the gaze, with the true-degree bounds 20 / 20 / 15 / 30; the head, with 30 / 30 / 20 / 30) take its normalised radius r (1 on its boundary) and components u (left / right) and v (up / down). The left / right deviation is E_lr = r x the bound of the side the frame is on, and the downward deviation E_dn = r x the down bound.
-- Left / right curve: 3.5 s up to 20 degrees, then falling linearly through 2.0 s at 60 degrees (the far-side mirror) and on with the same slope to the floor of 1.5 s (reached at about 73 degrees). Up: 3.5 s at any angle. Down curve: 2.0 s up to 25 degrees, falling linearly to 1.5 s at 35 degrees and beyond.
-- The vertical weight w = v^2 / r^2 blends them: T = (1 - w) x T_lr(E_lr) + w x (T_down(E_dn) below the centre, 3.5 s above it). A purely sideways glance uses the left / right curve, a purely downward one the down curve, and diagonal ones mix continuously.
-- The fused down channel's limit is the down curve at D. With more than one channel off the road the smallest limit counts. A look-down closure or an unreadable-eye downward run (no gaze to measure) takes 1.5 s, and so does a face lost after a turn away (`decision.curve_lost_s`).
-- With a known speed below 50 km/h every limit is 1.0 s longer; at 50 km/h or more and without a speed the curve applies as it is. So a glance 30 degrees to the side warns after 3.1 s (4.1 s at 20 to 50 km/h), one at 60 degrees after 2.0 s, a look 30 degrees down after 1.75 s, a look behind (face lost) about 1.7 s after the turn starts.
+Each off-road frame has its own time limit T, which depends on how far off the road the frame is. The glance timer adds the frame's time divided by T, and LONG_GLANCE (tier 2) fires when the sum reaches 1. A steady glance therefore warns after T.
 
-`single_limit_s` in the output is the frame's limit on an off-road frame, and on other frames the limit at the boundary (3.5 s, 4.5 s at 20 to 50 km/h). With `decision.glance_curve` false the limit is the speed tier instead: 2.5 s at 50 km/h or more or without a speed, 3.5 s at 20 to 50 km/h. When the speed is known and below 20 km/h no distraction warning starts; once allowed, warnings stay allowed until the speed has stayed below 15 km/h for 2 s. While warnings are blocked the glance timer and the VATS window restart, but glances are still logged. A glance that began while warnings were blocked is timed from the moment they were allowed again, and the LONG_GLANCE onset and value say so; the GLANCE log keeps the glance's real start and length.
+| Direction | Limit T |
+|---|---|
+| Left or right | 3.5 s up to 20 degrees, falling linearly through 2.0 s at 60 degrees to a floor of 1.5 s at about 73 degrees |
+| Up | 3.5 s |
+| Down | 2.0 s up to 25 degrees, falling linearly to 1.5 s at 35 degrees and beyond |
+| Look-down closure, or unreadable eyes after a downward look | 1.5 s |
+| Face lost after a turn | 1.5 s |
 
-Look-down closure. When the eyes close right after a downward look (a look-down closure, see Drowsiness: the head dropped with or just before the lids, or the last gaze read with open eyes, at most 2 s old, was below the down boundary) and no gaze can be read, the closure counts as an off-road glance, zone "down": the eyes are not on the road, whatever the cause. So a long look at the lap with dropped lids warns as a long glance and escalates like any other distraction. Glance time starts half-way between the last on-road frame and the first off-road frame, so the frame rate does not bias it. On-road blips shorter than 0.3 s do not end a glance.
+At a known speed below 50 km/h, every limit is 1.0 s longer. Examples:
 
-Unreadable eyes after a downward look. When no eye can be read but the eyes are open by the EAR closure detector (no closure episode open), and the last readable gaze, at most 2 s old, was more than 8.0 model degrees below the centre (`drowsy.look_down_deg`), the frames count as an off-road glance, zone "down", until a readable gaze returns (or the face is lost). This catches a look at the lap whose lowered lids hide the iris while the EAR stays above the closure level. Blinks and closures are closure episodes, so they never start this run: a closure that began with no recent downward look stays with the microsleep and sleep timers. A closure that begins inside the run is a look-down closure (microsleep and sleep suspended, the 6 s eyes-closed UNRESPONSIVE not). Switch: `drowsy.look_down_unreadable`.
+| Glance | 50 km/h or more, or unknown speed | 20-50 km/h |
+|---|---|---|
+| 30 degrees to the side | 3.1 s | 4.1 s |
+| 60 degrees to the side | 2.0 s | 3.0 s |
+| 30 degrees down | 1.75 s | 2.75 s |
 
-VATS. When the off-road time inside the last 30 s reaches 10 s, VATS warns (tier 2). It clears once the total is below 10 s and the driver has looked at the road for 2 s. Not every off-road frame counts: only one whose gaze radius is at least 1.5 (30 true degrees left or right, 22.5 up; `decision.vats_min_r`), whose zone is "down" (any radius outside the zone: a downward look is never a look at traffic), whose head is off the road, or that is a look-down closure, an unreadable-eye downward run or a face lost after a turn away. So following a long curve inside 30 degrees does not fill the budget. Glances between the boundary and r 1.5 still run the single-glance timer and the glance log. The counted stretch starts and ends half-way between frames, as a glance does.
+The engine computes T as follows (`dms/decision.py`, `channel_limit_s`):
 
-Unresponsive. If the gaze has not been back on the road for at least 0.3 s after a distraction warning, the engine escalates to UNRESPONSIVE (detail "no_return", critical) when its no-return timer reaches 2.0 s. The timer runs at the rate 1.5 / T with T the frame's single-glance limit, kept between 2/3 and 1, so the escalation comes clamp(2.0 x T / 1.5, 2.0, 3.0) s after the warning for a steady glance: 2.0 s for a glance at 73 degrees or more to the side or 35 degrees or more down, about 2.7 s at 60 degrees, and 3.0 s (never later: Euro NCAP's 3 s) near the zone. A frame with no off-road limit of its own (back on the road for less than 0.3 s, unknown, held) keeps the last off-road frame's rate. The 0.3 s keeps a blink's head-only frame from counting as a return. The return is timed from half-way between the last off-road and the first on-road frame, so the frame rate does not bias it; the warning sound stops on the same rule. A distraction can stay on through several glances while VATS holds it: when a new long glance starts after the driver had returned (the return rule above), its no-return timing starts afresh at the warning, as for a new distraction, so the second glance escalates on the same rule (`alerts.no_return_restart`; off in reference mode). A timer still running is not restarted.
+1. For the gaze or the head, take the normalized radius r (1 on the boundary) and its components u (left or right) and v (up or down). The bounds are the true degrees of the zone table: 20 / 20 / 15 / 30 for the gaze and 30 / 30 / 20 / 30 for the head.
+1. The sideways deviation is E_lr = r x the bound of the side that the frame is on. The downward deviation is E_dn = r x the down bound.
+1. The vertical weight is w = v² / r². The limit is T = (1 - w) x T_lr(E_lr) + w x T_vert, where T_vert is T_down(E_dn) below the center and 3.5 s above it.
+1. The fused down channel's limit is the down curve at D.
+1. With more than one channel off the road, the smallest limit counts.
 
-Glance log. Every off-road glance of 2.0 s or more is logged when it ends (GLANCE, tier 0, value = seconds, detail = direction).
+`single_limit_s` in the output is the frame's limit on an off-road frame. On other frames, it is the limit at the boundary (3.5 s, or 4.5 s at a known speed below 50 km/h). With `decision.glance_curve` false, the limit depends only on the speed: 2.5 s at 50 km/h or more or at an unknown speed, and 3.5 s below 50 km/h.
+
+A glance starts and ends half-way between frames, so the frame rate doesn't bias it. On-road blips shorter than 0.3 s don't end a glance.
+
+### Speed gate
+
+With a known speed, distraction warnings start only from 20 km/h. They stay allowed until the speed has stayed below 15 km/h for 2 s. An unknown speed keeps the gate open. While the gate is closed, the glance timer and the VATS window restart, but the engine still logs glances. A glance that began while the gate was closed is timed from the moment that the gate opens. The GLANCE log keeps the real start and length.
+
+### Closures and unreadable eyes during a glance
+
+- **Look-down closure.** When the eyes close right after a downward look (see [Look-down or closure](#look-down-or-closure)) and no gaze can be read, the closure counts as an off-road glance with the direction down.
+- **Unreadable eyes after a downward look (`drowsy.look_down_unreadable`).** This applies when no eye can be read, no closure is open, and the last readable gaze, at most 2 s old, was more than 8.0 model degrees below the center. The frames count as off the road, direction down, until a readable gaze returns or the face is lost. A closure that begins in this run is a look-down closure.
+- **Closure after another off-road gaze (`decision.closure_holds_offroad`).** A closure that begins within 2 s of a readable off-road gaze keeps that gaze's deviation until the eyes open. A blink therefore doesn't end a glance made with the eyes only.
+
+### Visual time-sharing (VATS)
+
+VATS (tier 2) warns when the counted off-road time in the last 30 s reaches 10 s. It clears when the total is below 10 s and the driver has looked at the road for 2 s. An off-road frame counts if one of these is true:
+
+- The gaze radius is at least 1.5, which is 30 true degrees left or right and 22.5 degrees up (`decision.vats_min_r`).
+- The direction is down, at any radius outside the zone.
+- The head is off the road.
+- The frame is in a look-down closure, in an unreadable run after a downward look, or in a face loss after a turn.
+
+A long curve in the road inside 30 degrees therefore doesn't fill the budget.
+
+### No return after a warning
+
+If the driver doesn't look back at the road for at least 0.3 s after a distraction warning, the engine raises UNRESPONSIVE (tier 3, detail `no_return`). For a steady glance, the delay after the warning is clamp(2.0 x T / 1.5, 2.0, 3.0) s, where T is the glance's limit:
+
+| Glance, at 50 km/h or more or at an unknown speed | Delay |
+|---|---|
+| About 73 degrees or more to the side, or 35 degrees or more down | 2.0 s |
+| 60 degrees to the side | About 2.7 s |
+| Near the edge of the zone | 3.0 s |
+
+When the glance changes, the timer runs to 2.0 s at the rate 1.5 / T, limited to between 2/3 and 1. A frame with no limit of its own keeps the last off-road frame's rate. While VATS holds the distraction on, a new long glance after a return restarts this timer (`alerts.no_return_restart`).
+
+### Glance log
+
+The engine logs every off-road glance of 2.0 s or more when it ends (GLANCE, tier 0). The value is the length in seconds, and the detail is the direction.
 
 ## Drowsiness
 
-Eye openness is the mean EAR of both eyes, compared with this driver's own open level: the 0.7 quantile of the last 120 s of EAR samples (one per 0.2 s on a fixed 0.2 s grid, so the spacing does not depend on the frame rate; at least 10). Relative closure is 1 minus EAR over that level. A closure episode starts at 0.45 and ends below 0.36.
+The engine compares the mean EAR of both eyes with the driver's own open level: the 0.7 quantile of the last 120 s of EAR samples, one per 0.2 s, at least 10. The relative closure is 1 minus the EAR divided by that level. A closure starts at 0.45 and ends below 0.36.
 
-Low-camera compensation (`drowsy.pitch_comp_*`). A camera below the face sees the lids from below, and a real closure reads shallower the lower the camera sits. The engine keeps the median of the head pitch against the camera axis on the open level's grid and window (same sample period, minimum samples and window, fed only when the EAR sample and the pitch are both finite), and from it a factor k = clamp(1 - 0.017 x max(0, median - 12 degrees), 0.6, 1). The closure start and end levels (0.45, 0.36) and the PERCLOS level are multiplied by k; the closure reported to the rest of the engine (and to the fused down channel) is the relative closure divided by k. So a camera up to 12 degrees below the face changes nothing, one 20 degrees below uses 0.864 (a closure starts at 0.389), and the factor never goes under 0.6. A re-learning of the open level clears the pitch median too (k back to 1). A slope of 0 switches it off.
+| Closure length | Event | Speed rule |
+|---|---|---|
+| Under 1.5 s | Blink, not an alert | - |
+| 1.5 s | MICROSLEEP | Sounds only with the speed gate open |
+| 3.0 s | SLEEP | Sounds at any speed |
+| 6.0 s | UNRESPONSIVE (detail `eyes_closed`) | Sounds at any speed |
 
-Arming: the closure alerts (MICROSLEEP, SLEEP and the eyes-closed UNRESPONSIVE) all measure closure against the open level, so they are armed only while that level rests on at least 30 s of usable EAR samples: while its 120 s window holds samples spanning 30 s (151 samples on the 0.2 s grid, `drowsy.arm_level_s` / `sample_dt_s` intervals plus one). The grid makes this 30 s of usable eye data at any frame rate, within one frame. While not armed the timers emit nothing, so the alert state machine never enters microsleep, sleep or unresponsive from a closure and the critical level does not rise; closure episodes, blinks, the `eyes_closed` flag (the LIVE bit) and PERCLOS keep running, and PERCLOS and yawns keep their own data rules. A closure that is still open when the engine becomes armed alerts on that frame with its whole counted length. The window ages, so a long stretch without usable eye data (100 s or more of the 120 s) disarms again until the samples are back. A face that returns after 10 s or more with no face (`drowsy.relearn_gap_s`: a driver or seat change; the calibrator's gap check uses the same 10 s) and a forced recalibration (`drowsy.relearn_on_recalibration`: button hold, app command, end of an aiming stream) clear the open level, so it is learned again from nothing and the alerts re-arm after 30 s more; an episode still open then ends with a closure reset. The rule was decided after track T4 measured 26.1 false microsleep and sleep alerts per hour on presumed-awake 100-Driver night clips whose open level had been learned from 2-5 s of face (T12 has the before and after replay).
+**Missing eye data.** A gap of up to 1.0 s inside a closure keeps the closure open if the eyes are still closed after it (`drowsy.gap_bridge_s`). A longer gap ends the closure.
 
-Closure timers: MICROSLEEP at 1.5 s, SLEEP at 3.0 s, UNRESPONSIVE (detail "eyes_closed") at 6.0 s of continuous closure. Microsleep and sleep fire at any speed. A blink is an episode shorter than 1.5 s.
+**Low camera (`drowsy.pitch_comp_*`).** A camera below the face sees the lids from below, so a real closure looks shallower. From the median head pitch against the camera axis, over the same samples as the open level, the engine computes k = clamp(1 - 0.017 x max(0, median - 12 degrees), 0.6, 1). It multiplies the closure start, closure end, and PERCLOS levels by k. For example, a camera 20 degrees below the face gives k = 0.864, and a closure starts at 0.389.
 
-Look-down or closure. Lids drop when the eyes look down, and much more so when the camera sits above eye level, so a look down can read as closed eyes. A closure episode is a look-down closure, and MICROSLEEP and SLEEP are suspended for its whole length, when any of these holds:
-- Head drop (`drowsy.head_drop_*`, no calibration needed). The raw head pitch of every face frame (from the head rotation, against the camera axis) is sampled every 0.1 s; its reference is the median of the samples taken 2.5 s to 0.5 s before (at least 5 samples). A head-drop run starts on a frame whose head pitch is 12 degrees or more below that reference, while no closure episode is open or the open one is at most 0.4 s old. A closure that begins inside a run, or whose run starts in its first 0.4 s, is a look-down closure. The run ends when the head is back within 6 degrees of its reference, after 10 s, or after 2.5 s without a head pitch. A head that drops later in a closure is a nod, the classic sign of falling asleep, and changes nothing; and a closure longer than 0.4 s that was not a look-down clears the head samples, so a nod during it is never the reference for the next closure. The mount quarter-turn and a re-learning of the open level forget the samples and the run. Because the reference is the driver's own last seconds, the cue works before the attentive centre is learned and at a known speed of 0.
-- Downward gaze (calibrated). The last readable gaze read with open eyes, at most 2 s before the closure, was more than 8.0 model degrees below the centre (`drowsy.look_down_deg`: its own value, the down boundary before the zone shrank, so the smaller zone does not move it). Open eyes means a relative closure under 0.3 against the open level so far (`drowsy.look_down_open_z`): a gaze read through closing lids reads low, so it does not count.
-- A closure that begins inside the unreadable-eye downward run (Distraction).
-- Head down (calibrated): the head was pitched down more than 30 degrees from its learned resting pose at the episode's onset (`drowsy.head_down_onset_only`; `drowsy.head_down_deg` null = the head down boundary). While that holds, the frames are suspended; a head that drops below it during a closure that began with the head up is a nod and suspends nothing.
-They are also suspended on frames where the face is not frontal enough to read both eyes, which the engine takes as a head yaw of more than 45 degrees against the camera. It does not use the eye-readable flags for this, because they also drop when the lids cross during a real closure. The 6 s UNRESPONSIVE timer counts the whole closure and is never suspended, so a look-down or a slumped head can never hide a long closure. This cap is a review fix and needs the architect's confirmation (the contract says the closure timers are suspended, without a limit). A look-down closure with no readable gaze is an off-road glance, zone "down", so a long look down still earns the distraction warning at its time limit. Measured effect and the choice of every value: `docs/THRESHOLDS.md`, "Look-down or closure".
+**Arming.** The three closure alerts are armed only while the open level rests on 30 s of EAR samples (151 samples on the 0.2 s grid, `drowsy.arm_level_s`). Blinks, `eyes_closed`, and PERCLOS run without arming. A closure that is open when the engine becomes armed alerts with its whole counted length. The engine clears the open level, and the alerts arm again after 30 s of new samples, in these cases:
 
-PERCLOS is the share of the last 60 s (and 180 s) with relative closure 0.45 or more, each frame counted until the next (at most 0.25 s), and only once half the window (30 s) has data. Frames whose closure timers would be suspended (head down, not frontal, or inside a look-down closure) are left out, because their low eye opening comes from the pose; a closure that becomes a look-down closure in its first 0.4 s (the head drop came just after the lids) keeps those first frames in. This is not the contract's P80: MediaPipe's eye landmarks never fully meet, so "80 % closed" cannot be read from the EAR, and the measure here uses gaze-deploy's tuned closure level instead. The published 15 % limits are for P80, so using 15 % on this measure is a design choice that needs the architect's approval and its own validation. At 15 % or more over 60 s the engine raises one drowsiness advisory (FATIGUE_DROWSY, tier 1: a chime, never a critical alert); it re-arms when PERCLOS falls under the limit. With 3 or more yawns in the last 15 minutes the limit is 12 %. A yawn is a mouth aspect ratio above 0.6 for 3 s or more, timed half-way between frames like a closure (YAWN, tier 0); yawns never alert on their own.
+- The face returns after 10 s or more without a face.
+- The driver or the app forces a recalibration.
 
-## Alerts and sounds (output adapter)
+### Look-down or closure
 
-The adapter keeps today's DashPal rules where the contract says so.
+Lids drop when the eyes look down, and more so when the camera sits above eye level, so a look down can read as closed eyes. MICROSLEEP and SLEEP are suspended for the whole closure when any of these is true:
 
-`audible` means "the engine would sound it", whatever mute or shadow mode then do. Advisories, distraction warnings and MICROSLEEP need the speed gate open (20 km/h on, off after 2 s below 15 km/h; an unknown speed keeps it open). SLEEP and UNRESPONSIVE sound at any speed. Before the centre is provisional only MICROSLEEP, SLEEP, UNRESPONSIVE and CAMERA_AIM can be audible. MONITORING_LIMITED is logged and never sounds. While the face is out of view no advisory or warning starts, except CAMERA_AIM and a distraction warning from a glance the face-lost rule attributed to a turn away.
+- **Head drop (`drowsy.head_drop_*`).** The head pitch is 12 degrees or more below its median of the period from 2.5 s to 0.5 s before (samples every 0.1 s, at least five). The drop must start before the closure or in its first 0.4 s. It ends when the head is back within 6 degrees of the median, after 10 s, or after 2.5 s without a head pitch. A head that drops later in a closure is a nod and suspends nothing. This rule needs no calibration.
+- **Downward gaze.** The last gaze read with open eyes (relative closure under 0.3), at most 2 s before the closure, was more than 8.0 model degrees below the center (`drowsy.look_down_deg`).
+- **Unreadable eyes after a downward look.** The closure began inside that run.
 
-Advisories (tier 1) play one chime, at most once per kind every 10 minutes, and never while a critical alert sounds.
+The two timers also stop on frames where one of these is true:
 
-Distraction warnings (tier 2) sound until the gaze is back on the road for 0.3 s, the speed gate closes, the car is known to have stopped (below 10 km/h for 3 s), or 10 s have passed. A LONG_GLANCE within 15 s of the last one that sounded, and a VATS within 30 s of it, are logged silent.
+- The head is more than 30 degrees below its resting pose, and it already was when the closure began.
+- The head yaw against the camera is more than 45 degrees, so the camera can't see both eyes well.
 
-Critical alerts (tier 3) start on an audible MICROSLEEP, SLEEP or UNRESPONSIVE. The critical level steps up every 2 s, from 0 to 3; a critical that started from the no-return escalation steps every 1.5 s (`adapter.critical_step_no_return_s`). The XIAO's buzzer latches the same step when the critical starts and moves its level at the end of the sound's pattern after each mark. A critical clears after 1 s of open eyes on the road (before the centre is provisional, open eyes alone), counted from half-way before the first good frame. If the eyes are open but the gaze is not on the road within 3 s of a MICROSLEEP or SLEEP alert, the engine escalates to UNRESPONSIVE (detail "no_return_critical"). If the face has been gone 30 s with no known speed of 10 km/h or more meanwhile, the critical stops and CRITICAL_STAND_DOWN (detail "face_gone") is logged.
+The 6 s UNRESPONSIVE timer is never suspended, so a look down or a slumped head can't hide a long closure. For the measured effect of each value, see "Look-down or closure" in [`docs/THRESHOLDS.md`](THRESHOLDS.md).
 
-Face out of view. No alert: the engine never raises FACE_LOST (id 5 stays reserved) and never asks for the no-face sound (sound 4 stays reserved). STATUS says 1 no face. The face out of view feeds only the aim watch (below).
+### PERCLOS and yawns
 
-Sound priority: critical, then warning. Mute and shadow mode silence sound and chime but keep `audible`.
+PERCLOS is the share of the last 60 s (and 180 s) with a relative closure of 0.45 or more. It needs usable data for half of the window. Frames whose closure timers are suspended don't count, except for the first 0.4 s of a closure that the head drop marks late.
 
-Events produced (frozen ids): MICROSLEEP 0, SLEEP 1, UNRESPONSIVE 2 (details 1 no_return, 2 eyes_closed, 3 no_return_critical), LONG_GLANCE 3, VATS 4, FATIGUE_DROWSY 6 (tier 1), MONITORING_LIMITED 11, GLANCE 12, YAWN 14, CALIBRATED 20, CALIBRATION_RESET 22, CAMERA_BUMP 23, RECENTRED 25, NUISANCE_TAG 28, MONITORING_RESTORED 29, CRITICAL_STAND_DOWN 31 (detail 5), CAMERA_AIM 32 (tier 1). Every other id stays reserved, FACE_LOST 5 included.
+At 15% or more over 60 s, the engine raises one drowsiness advisory (FATIGUE_DROWSY, tier 1). The advisory arms again when PERCLOS falls below the limit. With three or more yawns in the last 15 minutes, the limit is 12%.
+
+This measure isn't the published P80, which counts eyes that are at least 80% closed. MediaPipe's eye landmarks never fully meet, so the EAR can't show 80%. The 15% limit is a design choice for this measure and isn't validated.
+
+A yawn is a mouth aspect ratio above 0.6 for 3 s or more (YAWN, tier 0). Yawns never alert on their own.
+
+## Alerts and sounds
+
+`audible` on an event means that the engine wants to sound it, whatever mute or shadow mode does. Mute and shadow mode silence the sound and the chime but don't change `audible`.
+
+| Tier | Events | Sound |
+|---|---|---|
+| 1, advisory | FATIGUE_DROWSY, CAMERA_AIM | One chime, at most once per kind every 10 minutes, and never during a critical alert |
+| 1, log only | MONITORING_LIMITED | None |
+| 2, warning | LONG_GLANCE, VATS | The warning sound |
+| 3, critical | MICROSLEEP, SLEEP, UNRESPONSIVE | The critical sound, which has priority over the warning |
+| 0, log | All others | None |
+
+FATIGUE_DROWSY, LONG_GLANCE, VATS, and MICROSLEEP sound only with the speed gate open. While the face is out of view, the only advisory or warning that can start is CAMERA_AIM, or a distraction warning from a face lost after a turn.
+
+**Warnings.** The warning sound runs until one of these happens:
+
+- The driver looks at the road for 0.3 s.
+- The speed gate closes.
+- The car stops (a known speed below 10 km/h for 3 s).
+- 10 s pass.
+
+The engine logs a LONG_GLANCE silently within 15 s of the last one that sounded, and a VATS within 30 s of it.
+
+**Criticals.** The critical level steps from 0 to 3, every 2 s. A critical that starts from the no-return escalation steps every 1.5 s. A critical ends in one of these ways:
+
+- It clears after 1 s of open eyes on the road. Before calibration, open eyes are enough.
+- It stands down when the face has been gone for 30 s with no known speed of 10 km/h or more in that time (CRITICAL_STAND_DOWN, detail `face_gone`).
+
+If the eyes are open but not on the road 3 s after a MICROSLEEP or SLEEP alert, the engine raises UNRESPONSIVE (detail `no_return_critical`).
+
+**Face out of view.** The engine raises no alert. STATUS is 1, and the aim watch counts the time.
+
+The engine produces these events:
+
+| ID | Event | ID | Event |
+|---|---|---|---|
+| 0 | MICROSLEEP | 14 | YAWN |
+| 1 | SLEEP | 20 | CALIBRATED |
+| 2 | UNRESPONSIVE (detail codes: 1 `no_return`, 2 `eyes_closed`, 3 `no_return_critical`) | 22 | CALIBRATION_RESET |
+| 3 | LONG_GLANCE | 23 | CAMERA_BUMP |
+| 4 | VATS | 25 | RECENTRED |
+| 6 | FATIGUE_DROWSY | 28 | NUISANCE_TAG |
+| 11 | MONITORING_LIMITED | 29 | MONITORING_RESTORED |
+| 12 | GLANCE | 31 | CRITICAL_STAND_DOWN (detail code 5) |
+| | | 32 | CAMERA_AIM |
+
+Every other ID is reserved, including FACE_LOST (5). The no-face sound (4) is also reserved.
 
 ## Aim watch and STATUS
 
-The aim watch decides whether the camera still sees the driver well. It uses the FRAME's aiming inputs: the landmark box, the eye distance in pixels and the head yaw, pitch and roll. It adds no input and no work on the vision board.
+The aim watch checks whether the camera still sees the driver well. It uses the landmark box, the eye distance, and the head angles from the FRAME.
 
-Face-clipping band (`dms/aim.py` ClipBand; numbers from `docs/CLIP_BENCH.md`). The FRAME's landmark box (normalised x0, y0, x1, y1, not clamped to the picture) gives four overhangs: left = -x0 / w and right = (x1 - 1) / w in box widths, top = -y0 / h and bottom = (y1 - 1) / h in box heights. An overhang of 0 or less means that side is inside. Each frame has a raw band:
+### Face-clipping band
 
-| band | when | means |
+The landmark box (x0, y0, x1, y1, as shares of the picture, not clamped) gives an overhang for each side: left = -x0 / w and right = (x1 - 1) / w in box widths, and top = -y0 / h and bottom = (y1 - 1) / h in box heights. An overhang of 0 or less means that the side is inside the picture. The numbers come from [`docs/CLIP_BENCH.md`](CLIP_BENCH.md).
+
+| Band | When | Meaning |
 |---|---|---|
-| 3 red | a side over `aim.clip_off_*`: left or right 0.25, top 0.40, bottom 0.50 | the face is mostly off. Once the tracker drops it, the detector will not find it again |
-| 2 yellow | a side over the gaze cut-off `aim.clip_gaze_*`: left or right 0.06, top 0.25, bottom 0.35; or the box shrank | clipped past the point where the vision board's gaze is accurate |
-| 1 gray | a side over `aim.clip_none_box` (0.02) | slightly clipped. The outputs are still accurate |
-| 0 none | every side 0.02 or less | the face is in the frame, even at an edge or off-centre |
+| 3, red | Left or right over 0.25, top over 0.40, or bottom over 0.50 (`aim.clip_off_*`) | The face is mostly out of the picture. If the tracker drops it, the detector might not find it again. |
+| 2, yellow | Left or right over 0.06, top over 0.25, or bottom over 0.35 (`aim.clip_gaze_*`), or the box shrank | The face is clipped past the point where the gaze is accurate. |
+| 1, gray | A side over 0.02 (`aim.clip_none_box`) | The face is slightly clipped. The measurements are still accurate. |
+| 0, none | Every side at 0.02 or less | The face is in the picture, even at an edge. |
 
-The box shrank: the face mesh can collapse inside the frame, and then its box no longer shows the clip. The test is sqrt(w h) under `aim.clip_shrink_ratio` (0.85) times the held size. It runs only while some side is within `aim.clip_shrink_edge_box` (0.10) box sizes of an edge (an overhang over -0.10), as the vision board's gate does (`DPV_CLIP_SHRINK_EDGE`), so a driver who leans back in the middle of the picture is never counted as clipped. The held size is a mean with a 1 s time constant (`aim.clip_shrink_tau_s`) over frames that are fully inside (every overhang 0 or less) and not shrunk. After `aim.clip_shrink_hold_s` (30 s) without such a frame, the held size is forgotten and the test is off until the next one.
+**Box shrink.** The face mesh can collapse inside the picture, and then the box no longer shows the clip. The box counts as shrunk when sqrt(w x h) is under 0.85 times the held size. The test runs only while a side is within 0.10 box sizes of an edge. The held size is a mean with a 1 s time constant over frames that are fully inside. It expires after 30 s without such a frame.
 
-The band the watch uses is held with hysteresis. It moves to a worse band after `aim.clip_worsen_frames` (3) face frames in a row with a worse raw band. It moves to the least bad of those frames. It moves to a better band after `aim.clip_improve_s` (1 s) of face frames that are below it. For this test every threshold is lowered by `aim.clip_margin_box` (0.03), and not below 0, so gray goes back to none only with every overhang at 0 or less. It moves to the worst band those frames still reach. A frame without a face or without a usable box keeps the band and restarts both counts. A recalibration or a mount quarter-turn resets the band and the held size. The cost is 2 subtractions, 4 divisions, a square root and about 20 comparisons per frame.
+**Hysteresis.** The band gets worse after three face frames in a row with a worse band, and moves to the least bad of them. It gets better after 1 s of face frames below it, with every threshold lowered by 0.03 but not below 0. A frame without a face or a usable box keeps the band and restarts both counts. A recalibration or a mount quarter-turn resets the band and the held size.
 
-Watch rule. The watch checks its rules in this order on each frame:
+### Watch rule
 
-1. A face frame with a usable box, a held band of gray or worse, and a speed that allows observing (unknown, or `aim.observe_min_kmh` (20) or more). This frame is bad, with part "frame" and the band as its level. There is no head-pose gate and the runtime does not need to track the face. Clipping is a matter of where the face sits, and a head turn does not move a centred box out of the picture. A clipped face often has no head pose, because the vision board leaves it out past its head cut-off. The speed gate stays: a parked driver who leans out of the picture is not a camera to re-aim.
-2. The face out of view at speed (part "no_face", level 3). This is the runtime's face-lost condition while a live phone reports the car moving, the speed gate is open and the engine is calibrated. The face-lost condition is the face gone 2 s, or the end of the 5 s off-road time of a turn away. The car counts as moving after a known speed of 10 km/h or more held 3 s with 3 different readings, or held 6 s. A known stop or 3 s without a speed ends it. Without a live phone the car never counts as moving. The runtime's 2 s is longer than the 0.5 s that `docs/CLIP_BENCH.md` gives for red on face loss, so no separate timer is needed. A clipped face that the runtime treats as lost (no gaze and no head pose) still counts by rule 1, as yellow or red by its band.
-3. On frames where the face is in view, the head is within 15 degrees of its resting pose and learning is allowed (speed unknown or 20 km/h or more): the placement score without its frame part (face size, head angle, roll) is bad under 0.50 (level 2, yellow), good from 0.60 and neutral in between. Where the face sits in the picture is judged only by the band, so a face fully in the frame near an edge is never bad placement.
+On each frame, the watch uses the first rule that applies:
 
-120 bad seconds (less the good and neutral ones) raise CAMERA_AIM (tier 1) and aim state 2. Its detail is the part with the most bad seconds: frame (clipped), size, angle, roll or no_face. The detail text has no BLE code. 120 good seconds give aim state 1. A slight clip held for 2 minutes raises the flag. Short clips do not, because the good seconds between them drain the bad ones. The size, angle and roll limits were set for the old 66 degree lens and must be re-derived for the OV5647 module.
+1. **Clipped face.** The held band is gray or worse, and the speed is unknown or at least 20 km/h. The frame is bad, with the part `frame` and the band as its level. The head pose doesn't matter.
+1. **Face out of view while driving.** The face-lost condition holds, a live phone reports that the car is moving, the speed gate is open, and the engine is calibrated. The frame is bad, with the part `no_face` and level 3.
+1. **Bad placement.** The face is in view, the head is within 15 degrees of its resting pose, and the speed is unknown or at least 20 km/h. The placement score (face size, head angle, and roll) is bad under 0.50 (level 2), good from 0.60, and neutral in between.
 
-Severity `aim_level` (0 while aim state is not 2). For each level b (1 gray, 2 yellow, 3 red), the watch keeps the bad seconds of level b or worse that are now in its bad bucket. These counts fill with the bucket. When the bucket drains on good or neutral frames, or is held at its 120 s cap while new bad time comes in, every count is scaled by the same factor. This takes O(1) memory, and the counts always describe the bad time the bucket holds now. The level is the highest b whose count is at least `aim.level_share` (0.5) of the bucket. So a gray-only clip gives 1. Yellow or red for half the time or more gives 2. Red for half the time or more gives 3. A camera too far, at a steep angle or rolled gives 2, and a face out of view at speed gives 3. The level is set at the raise. While the flag stays raised it follows every counted frame, with `aim.level_margin` (0.05) of hysteresis: a higher level needs 0.55 of the bucket, and the current level holds down to 0.45. The level is held while the bucket is empty.
+The car counts as moving after a known speed of 10 km/h or more for 3 s with three different readings, or for 6 s. A known stop, or 3 s without a speed, ends it. Without a live phone, the car never counts as moving.
 
-Frames past the vision board's gaze cut-off (`docs/LINK_PROTOCOL.md` "Clipped face"). The vision board stops running the gaze on a frame past its gaze cut-off, on a collapsed box near an edge, and on one with an eye fully out of the frame. Such a frame arrives with bit 0 set, the landmark and face boxes and the eye distance as measured, bit 10 set and bit 1 clear (the gaze stage decided: no gaze, gaze NaN), and the eye-readable bits 3 and 4 clear. The lid bits 5 and 6 are clear past the lid cut-offs (lid and r_drowsy NaN). head_R, head pitch and head yaw/pitch/roll (bits 2 and 7) stay present: the vision board is built with its head gate off (`DPV_CLIP_HEAD_GATE` 0); on left, right and top clips they come from the mesh's eye corners. The engine handles these frames as follows:
+Bad time fills a 120 s counter, and good and neutral time drain it. When the counter is full, the engine raises CAMERA_AIM (tier 1) and sets `aim_state` 2. The detail is the part with the most bad seconds: `frame`, `size`, `angle`, `roll`, or `no_face`. 120 s of good time, less the bad time, sets `aim_state` 1.
 
-- No stale gaze. Bit 10 is set, so the frame is not a gaze-skipped frame. The held gaze is dropped and the outlier guard is emptied, as on any frame where the gaze stage judged the gaze unreadable.
-- No eyes-on-road credit. A face frame whose box is clipped on that frame (some side over 0.02, from the raw overhang with no hysteresis) and that has no gaze reading gets no on-road credit. In the decision layer, a head channel that reads on the road gives an unknown state instead (timers held, nothing ended). A head that reads off the road still counts, so a head turned away still starts a glance. The output adapter then sees no on-road frame: a critical does not clear, a distraction warning does not end and the return to the road does not start. A face fully in the frame with unreadable eyes (sunglasses, glare) keeps the head-only fallback as before.
-- No closure input. Without lid bits the frame gives no EAR sample. A closure already open is bridged for at most 1 s (`drowsy.gap_bridge_s`), as for any frame without eye data, and `eyes_closed` is -1.
-- With head_R (the vision board's build): the view level is "head", the runtime keeps tracking the face (STATUS is not no face), and the frames count toward MONITORING_LIMITED (head_only), as any head-only view does. The head on the road opens no off-road episode (no credit, above). A vision board built with its head gate on clears head_R and pitch past the head cut-offs; the runtime then treats the frame as face lost and STATUS says no face, and the aim watch still counts the frame by its band (rule 1), not as no_face.
-- The aim watch needs no head pose for these frames: they count by their band alone.
+The size, angle, and roll limits were set for a 66 degree lens, not for the vision board's OV5647 camera. For more information, see [`docs/AIM_LIMITS.md`](AIM_LIMITS.md).
 
-STATUS state: 0 booting (no hello from the WE2 yet), 5 paused (checked before the stall test), 6 camera error (no accepted FRAME for 1 s; the XIAO calls `tick()` when no frame arrives), 1 no face, 2 calibrating (face, centre not provisional), 4 limited (face in view and aim state 2), else 3 monitoring (head-only included, so night driving counts as covered in the app). During a camera stall the warning stops; a running critical keeps its stand-down clock.
+### Severity
 
-## Every threshold and its source
+`aim_level` is 0 unless `aim_state` is 2. Otherwise, it is the highest level (1 gray, 2 yellow, 3 red) that holds at least half of the counter's bad seconds, counting that level or worse (`aim.level_share`). While the flag stays up, a higher level needs 55% and the current level holds down to 45% (`aim.level_margin`).
 
-S = published source, T = tuned or measured in gaze-deploy, D = design choice, C = set by the architecture contract (its source in brackets). The full list with key names is the `sources` block of `dms/config_default.json`.
+### Frames past the gaze cut-off
 
-| What | Value | Source |
+The vision board doesn't run the gaze on a face that is clipped past the gaze cut-off (see "Clipped face" in [`docs/LINK_PROTOCOL.md`](LINK_PROTOCOL.md)). These frames arrive with bit 10 set and bits 1, 3, and 4 clear. Past the lid cut-off, bits 5 and 6 are clear too. The head rotation stays present in the default build (`DPV_CLIP_HEAD_GATE` 0). The engine handles them as follows:
+
+- **No old gaze.** The engine drops the held gaze and empties the outlier guard.
+- **No on-road credit.** A frame that has a side over 0.02 and no gaze can't count as on the road. If the head is on the road, the state is unknown and the timers hold. A critical doesn't clear, and a warning doesn't end. A head that is off the road still counts as off the road.
+- **No closure input.** Without lid readings, there is no EAR sample, and `eyes_closed` is -1.
+- **Head-only view.** The view level is `head`, and the frames count toward MONITORING_LIMITED.
+
+### STATUS states
+
+The engine uses the first state that applies:
+
+| Order | State | When |
 |---|---|---|
-| Gaze outlier guard | 0.15 s median | D (gaze-deploy) |
-| Gaze hold (model every second frame) | 0.25 s | D |
-| Provisional centre | 30 s of face time | T and C |
-| Head-pose fallback | after 30 s of face time with less than 30 s of readable-eye face time; head boundary only; gaze takes over at 30 s of readable-eye face time | C (STATUS 3 includes head-only) and D |
-| Histogram | 1 deg bins, plus or minus 60 deg, blur 4 deg | D (gaze-deploy) |
-| Memory | long 120 s, short 20 s | T (gaze-deploy calibration bench) |
-| Centre refinement | median within 8 deg of the peak | C [S: Victor et al. 2005, Percent Road Centre] |
-| Head-motion gate | 30 deg/s | C; value D |
-| Mount shift | 6 deg, 5 s, short mass 10 s, ray 2.5 deg or half the gaze shift | T/D (gaze-deploy) |
-| Young centre | 120 face-s, shift held 20 s | T (gaze-deploy) |
-| Gap check | after 10 s away, collect 20 s, 6 deg | D (gaze-deploy) |
-| Zone | gaze 20 / 20 / 15 / 30 true deg (left / right / up / down); gain 0.69 / 0.69 / 0.412 / 0.2667; floor 3 x noise 2.326 / 1.62 deg; head 30 / 30 / 20 / 30 deg | zone C (owner's choice; down 30 with the fused channel); gain T (host device-path E1); noise T (gaze-deploy), float model |
-| Fused down channel | D = head pitch below rest + 40 x clip(min z over 0.4 s - 0.15, 0, 0.40) deg; off the road over 18 deg | design choice (see `docs/THRESHOLDS.md`) |
-| Face lost after a turn | rise 5 deg / turn 10 deg in 1 s, or far head 30 deg; ray turn at most max(4, 0.5 x head turn) deg; away latch, evidence leak 0.25 | design choice (lost track, synthetic and LBW drive 43) |
-| Low-camera compensation | k = clamp(1 - 0.017 x max(0, median head pitch - 12), 0.6, 1) | design choice (Ava-256 line, see `docs/THRESHOLDS.md`) |
-| Head zone | 30 deg each way | T (gaze-deploy) |
-| Hysteresis | 0 (reference mode 10 %) | design choice (replay, `docs/THRESHOLDS.md` row 15) |
-| Face-lost rule | turn 10 deg, rise 5 deg, up to 5 s; face-lost condition after 2 s | T/D (gaze-deploy) |
-| Long glance | by deviation: left / right 3.5 s to 20 deg, 2.0 s at 60 deg, floor 1.5 s; up 3.5 s; down 2.0 s to 25 deg, 1.5 s from 35 deg; look-down closure, face lost after a turn 1.5 s; +1.0 s at 20-50 km/h | C (owner's choice) [S: EU 2023/2590 3.5 s; Euro NCAP 3-4 s; NHTSA 2013 2.0 s; Klauer 2006]; up and floor D |
-| Speed gate | on at 20 km/h, off after 2 s below 15 km/h | S (EU 2023/2590, 20 km/h) and C (today's hysteresis) |
-| Blip tolerance | 0.3 s | D (gaze-deploy); S: at least 50 ms (EU 2023/2590) |
-| VATS | 10 s in 30 s, cleared after 2 s on the road; counts frames at gaze radius 1.5 or more, downward, head off the road, look-down or lost after a turn | S (Euro NCAP v1.2 1.2.2; 2023 reset 2 s); radius rule C (owner's choice), downward D |
+| 1 | 0, booting | No hello from the vision board yet |
+| 2 | 5, paused | Overheating or an aiming stream |
+| 3 | 6, camera error | No accepted FRAME for 1 s |
+| 4 | 1, no face | No usable face |
+| 5 | 2, calibrating | A face, but no provisional center |
+| 6 | 4, limited | A face, and `aim_state` 2 |
+| 7 | 3, monitoring | Everything else, including head-only mode |
+
+During a camera stall, a running critical keeps its stand-down clock.
+
+## Thresholds and sources
+
+The source codes are the same as in the `sources` block of `dms/config_default.json`: S is a published source, T is tuned or measured in gaze-deploy (the runtime that this engine is ported from), D is a design choice, and C is set by the DashPal architecture ([background](rewrite/ARCHITECTURE.md)). For quotes and evidence, see [`docs/THRESHOLDS.md`](THRESHOLDS.md).
+
+| Threshold | Value | Source |
+|---|---|---|
+| Gaze outlier guard | Median of the last 3 frames, within 0.6 s | D |
+| Gaze hold on frames without the gaze model | 0.25 s | D |
+| Provisional center | 30 s of face time | T and C |
+| Learning speed gate | On at 20 km/h, off after 2 s below 15 km/h, on at unknown speed | C |
+| Head-only fallback | After 30 s of face time with under 30 s of readable eyes. Hand-over at 30 s of decayed readable-eye time, with the head within 18 degrees. | C and D |
+| Histogram | 1 degree bins, ±60 degrees, 4 degree blur | D |
+| Memory | Long 120 s, short 20 s | T |
+| Center refinement | Median within 8 degrees of the peak | C (Victor et al. 2005 cited, not verified) |
+| Head-motion gate | 30 degrees per second | C, value D |
+| Camera bump | 6 degrees for 5 s, 10 s of data, ray 2.5 degrees or half the gaze shift | T and D |
+| Young center | 120 s of face time, shift held 20 s | T |
+| Gap check | After 10 s away, collect 20 s, 6 degrees | D |
+| Gaze zone | 20 / 20 / 15 / 30 true degrees (left / right / up / down) | C (left, right, up), down with the fused channel |
+| Gaze gain | 0.69 / 0.69 / 0.412 / 0.2667 | Measured on PC replays, up T |
+| Noise floor | 3 x 2.326 degrees sideways, 3 x 1.62 degrees vertically | D, noise T |
+| Head zone | 30 / 30 / 20 / 30 degrees | T, up measured on PC replays |
+| Zone hysteresis | 0 | D |
+| Fused down channel | Over 18 degrees. Lid term 40 x (closure - 0.15), closure part at most 0.40, minimum over 0.4 s. | Measured on PC replays |
+| Face lost after a turn | Turn 10 degrees and rise 5 degrees in 1 s, or 30 degrees at the loss. Ray at most max(4 degrees, 0.5 x head movement). | T and D |
+| Away latch | On-road evidence 0.3 s, leak 0.25 | D |
+| Face-lost condition | 2 s | D |
+| Long glance, left and right | 3.5 s to 20 degrees, 2.0 s at 60 degrees, floor 1.5 s | C and D [S: EU 2023/2590 3.5 s, Euro NCAP 3-4 s, NHTSA 2013 2.0 s] |
+| Long glance, up | 3.5 s | D |
+| Long glance, down | 2.0 s to 25 degrees, 1.5 s from 35 degrees | S and D (NHTSA 2013, Klauer et al. 2006) |
+| Long glance, below 50 km/h | +1.0 s | C [S: EU 2023/2590 allows 6 s at 20-50 km/h] |
+| Speed gate | On at 20 km/h, off after 2 s below 15 km/h | S (EU 2023/2590, 20 km/h), off rule C |
+| Blip tolerance | 0.3 s | D [S: EU 2023/2590, at least 50 ms] |
+| VATS | 10 s in 30 s | S (Euro NCAP v1.2 1.2.2) |
+| VATS clear | 2 s on the road | D |
+| VATS radius | 1.5 | C, downward at any radius D |
 | Glance log | 2.0 s | C [S: Klauer et al. 2006] |
-| Unresponsive after a warning | clamp(2.0 x T / 1.5, 2.0, 3.0) s (T the glance's limit), return of at least 0.3 s | C (owner's choice); 3 s cap S (Euro NCAP v1.2 1.3.5); 0.3 s D |
-| Open level | 0.7 quantile of 120 s of EAR | T (gaze-deploy) |
-| Closure on / off | relative closure 0.45 / 0.36 | T (gaze-deploy, EAR source) |
-| Microsleep | 1.5 s | C [S: Euro NCAP 1-2 s] |
+| No return after a warning | clamp(2.0 x T / 1.5, 2.0, 3.0) s | C, 3 s maximum S (Euro NCAP v1.2 1.3.5) |
+| Return to the road | 0.3 s | D |
+| Open level | 0.7 quantile of 120 s of EAR | T |
+| Closure start and end | Relative closure 0.45 and 0.36 | T |
+| Low-camera compensation | k = clamp(1 - 0.017 x max(0, median pitch - 12), 0.6, 1) | D |
+| Microsleep | 1.5 s | C [S: Euro NCAP v1.2 1.3.3, 1-2 s] |
 | Sleep | 3.0 s | S (Euro NCAP v1.2 1.3.4) |
-| Eyes closed escalation | 6.0 s | S (Euro NCAP v1.2 1.3.5) |
-| Closure-alert arming | open level resting on 30 s of EAR samples (151 on the 0.2 s grid in its 120 s window) | C (architect decision after T4) |
-| Open level re-learned | face back after 10 s or more without one; forced recalibration | D (10 s = the calibrator's gap check) |
-| Look-down suspension (microsleep and sleep only) | head drop of 12 deg or more below the median of the 0.5-2.5 s before, with or at most 0.4 s after the lids (run ends 6 deg back up, at 10 s or after 2.5 s without a head pitch); last gaze read with open eyes (relative closure under 0.3) more than 8.0 model deg down (`drowsy.look_down_deg`, not the zone), at most 2 s old; or head down more than 30 deg at onset | C (Stoller and Meyer 1994 cited, not verified); 2 s D; head drop 12 deg, 0.4 s and open-eye 0.3 T (100-Driver device-path replay, `docs/THRESHOLDS.md`); 2.5 / 0.5 / 6 deg / 10 s D |
-| Non-frontal suspension | head yaw against the camera over 45 deg | C; 45 deg D, measured on 100-Driver tune streams |
-| Eyes-closed escalation never suspended | 6.0 s of wall-clock closure | D (review fix; needs architect confirmation) |
-| PERCLOS advisory | relative closure 0.45 or more for 15 % of 60 s (12 % with 3 yawns in 15 min); pose-suspended frames left out | 60 s and 15 % C; the measure D (not P80); 15 % on this measure needs approval; 12 % and 3 yawns D |
-| Yawn | mouth ratio above 0.6 for 3 s | S (GB/T 41797-2022) |
-| State hold, degraded | 1 s, 2 s | D (gaze-deploy) |
-| Critical | step 2 s (1.5 s after a no-return escalation), 4 levels, clear 1 s, no-return after a closure critical 3 s, stand-down 30 s | C (DashPal 3.6; 1.5 s owner's choice); 3 s S (Euro NCAP) |
-| Warning length, repeats | 10 s; advisory once per 10 min; re-alert 15 s, VATS after glance 30 s | C (DashPal 3.6) |
-| No-face moving rule (aim watch only) | 10 km/h held 3 s with 3 readings or 6 s; unknown 3 s | C (DashPal 3.6) |
-| Aim watch | bad under 0.50 (size, angle, roll), good from 0.60, head 15 deg, 120 s each way | C (DashPal 3.6) |
-| Clip band | overhang in box sizes: gray over 0.02; yellow over left/right 0.06, top 0.25, bottom 0.35 or box under 0.85 of the held size (1 s mean, forgotten after 30 s); red over 0.25 / 0.40 / 0.50; worse after 3 frames, better after 1 s below the thresholds less 0.03 | T (`docs/CLIP_BENCH.md`); held-size time constant and expiry D; the shrink test only within 0.10 box sizes of an edge, as the vision board's gate |
-| Re-aim level | highest band holding at least 0.5 of the watch's bad seconds, hysteresis 0.05; placement 2, out of view at speed 3 | D |
-| Camera stall | 1 s without a FRAME | C (architecture section 6) |
+| Eyes-closed escalation | 6.0 s, never suspended | S (Euro NCAP v1.2 1.3.5), no suspension D |
+| Closure-alert arming | 30 s of EAR samples (151 samples) | C |
+| Open level learned again | After 10 s without a face, or a forced recalibration | D |
+| Closure gap bridge | 1.0 s | D |
+| Head drop | 12 degrees, first 0.4 s of a closure, exit 6 degrees, 10 s maximum | T and D |
+| Look-down gaze | 8.0 model degrees, at most 2 s old, relative closure under 0.3 | D and T |
+| Head down at the start of a closure | 30 degrees | C |
+| Non-frontal head | Yaw over 45 degrees | C, value D |
+| PERCLOS advisory | Relative closure 0.45 for 15% of 60 s, or 12% with 3 yawns in 15 minutes | C, measure and yawn rule D |
+| Yawn | Mouth ratio above 0.6 for 3 s | C (GB/T 41797-2022 cited, not verified) |
+| Alert state hold | 1 s | D |
+| Limited view | 2 s | D |
+| Critical | Step 2 s (1.5 s after no return), 4 levels, clear 1 s, stand-down 30 s | C |
+| No return after a closure alert | 3 s | S (Euro NCAP v1.2 1.3.5) |
+| Warning length | 10 s | C |
+| Repeats | Advisory once per 10 minutes, LONG_GLANCE 15 s, VATS 30 s after a glance | C |
+| Car moving (aim watch) | 10 km/h for 3 s with 3 readings, or 6 s. Unknown speed 3 s. | C |
+| Aim watch | Bad under 0.50, good from 0.60, head 15 degrees, 120 s each way | C |
+| Clip band | Gray 0.02, yellow 0.06 / 0.25 / 0.35, red 0.25 / 0.40 / 0.50 (sides / top / bottom) | T (`docs/CLIP_BENCH.md`) |
+| Re-aim level | Share 0.5, margin 0.05 | D |
+| Camera stall | 1 s | C |
 
-## Where it differs from gaze-deploy's runtime
+## Reference mode
 
-These are the switches that `reference_mode` turns back: the 8 degree median refinement and the head-motion gate in the calibrator; the 20 / 20 / 15 / 15 degree zone (gaze-deploy: 30 each way), the deviation-dependent glance limit (gaze-deploy used 3.0 s for mirror glances and 2.0 s for cabin glances) and the speed gate with hysteresis; the VATS radius rule; the distance-dependent no-return escalation (gaze-deploy: 3 s); the head zone's 20 degree up boundary (gaze-deploy: 30) and the fused down channel; the ray test, the far-head rule and the away latch for a face lost after a turn; a lost face ending the head-only stretch; the low-camera closure compensation; VATS cleared after 2 s instead of 1 s; microsleep at 1.5 s instead of 1.0 s; the closure-timer suspension; the arming of the closure alerts and the re-learning of the open level; a return to the road needs 0.3 s instead of one frame; the head-pose fallback. One fix: gaze-deploy starts VATS at 10 s minus a tiny tolerance but clears it below exactly 10 s, so a window holding exactly 10.0 s of off-road time can make VATS start and stop again and again. With this engine's 2 s clear and without the fix, LBW tune drive 10 gave 14 VATS between 226.5 and 233.3 s; with the fix it gives 1 (`build_review/T4/check_vats.py`). gaze-deploy's own recorded run of drive 10 has no VATS at all: the flaw is in its code, but with its 1 s clear and its category timers it does not show on that drive. The engine clears VATS only below 10 s minus the same tolerance. Additions with no gaze-deploy counterpart: glance logging, PERCLOS advisory, yawns, the output adapter, the aim watch and STATUS.
+The engine is a port of the gaze-deploy runtime. `dms.config.reference_mode()` switches the DashPal adaptations off, and the engine then reproduces gaze-deploy's `DriverMonitor` on recorded streams. The main differences are as follows:
 
-## The C twin
+| Area | DashPal | Reference mode |
+|---|---|---|
+| Outlier guard | 3 frames within 0.6 s | Every frame of the last 0.15 s |
+| Center refinement | Median within 8 degrees, with the head-motion gate and the learning speed gate | Centroid within 5 degrees, no gates |
+| Head-only fallback | On | Off |
+| Gaze and head zones | 20 / 20 / 15 / 30 and 30 / 30 / 20 / 30 degrees | 30 degrees each way |
+| Gaze gain | 0.69 / 0.69 / 0.412 / 0.2667 | 0.692 / 0.692 / 0.412 / 0.454 |
+| Zone hysteresis | 0 | 10% |
+| Glance limit | By deviation | 3.0 s for left, right, and up, 2.0 s for down |
+| Fused down channel, away latch, ray test, far-head rule | On | Off |
+| VATS | Radius rule, clears after 2 s | Every off-road frame, clears after 1 s |
+| No return after a warning | 2-3 s by deviation, a return needs 0.3 s | 3 s, any on-road frame is a return |
+| Microsleep | 1.5 s | 1.0 s |
+| Closure suspension, arming, open-level relearning, gap bridge, low-camera compensation | On | Off |
 
-`firmware/components/dms_engine/` is the engine in C99 for the XIAO (ESP-IDF component) and the host (plain Makefile and CMake). Its README gives the API, the build and the numbers below with their commands. It implements the product path of `dms` and the reference-mode switches, with the same outputs: events with id, tier, audible, detail and BLE detail code, time, start and value; sound, chime, critical level, eyes_closed, STATUS and camera_ok, the aim state with `aim_level` and `clip_band`, and the engine's per-frame values. Its configuration is a C struct generated from `dms/config_default.json` by `tools/gen_dms_engine_config.py`, so both engines use the same numbers; the same script gives the host tests a ctypes copy of the struct to run the C engine with any configuration. It never allocates memory: the state is one plain struct (about 1.5 MB, measured with `sizeof`; it belongs in PSRAM), with every buffer sized from the configuration and a 30 frames per second bound, and it can be copied with memcpy.
+The glance log, the PERCLOS advisory, yawns, the output adapter, the aim watch, and STATUS exist only in DashPal.
 
-Precision: times and every timer and running sum are double (uptimes reach 1e5 s while the timer edges use 1e-9 s tolerances; the PERCLOS sums add and subtract for hours). The per-frame geometry is double too: it costs little and keeps the host build equal to `dms`. The one large loop, the histogram blur, runs in float32, and the bins within 1e-4 of the float maximum are re-evaluated exactly in double in numpy's order, so the chosen peak is the reference's. Three once-a-second loops (the spherical median of the head directions, and the weight and projection of each sample in the centre refinement) are where double would be expensive on the ESP32-S3, which has no double-precision hardware: the build option `DMS_ENGINE_FAST_GEOMETRY=1` runs them in float32, and the ESP-IDF component uses it.
+DashPal also fixes one fault: VATS clears only below 10 s minus a small tolerance (`decision.vats_clear_margin_s`). Without the tolerance, a window that holds exactly 10.0 s of off-road time can start and stop VATS on every frame.
 
-Parity (host, `tests/test_engine4_c_parity.py`, `tests/test_engine4_c_scenarios.py`, `tools/engine_c_parity.py`): with numpy's product order on the parity host (`DMS_ENGINE_NP_ROUNDING=1`), every output field matches `dms` on every frame of the 216 tune streams (501,677 frames) in the product configuration with speed unknown, with a synthetic phone context, and in reference mode; all engine-level unit-test scenarios pass on the C engine and match `dms` call by call. The device arithmetic (plain products) and the float32 centre loops differ from `dms` only through rounding; the measured differences are in `docs/rewrite/tracks/T7.md`. The largest single cause is the histogram-edge rounding of a calibration's first sample (above): which bin it lands in depends on the last bits of a matrix product. In a few 100-Driver units with a 3 s prefix this cascades through the young centre, and there the deviations differ by up to 35 degrees (head deviations up to 45 degrees in the ESP-IDF build) for some seconds. On the product streams the events are the same; the off-road state differs on 4 frames (double) or 10 frames (ESP-IDF build) of 501,677, glance_s by up to 1.67 s and vats_s by up to 0.8 s, and 2 event times differ (ESP-IDF build). The ESP-IDF build's float32 head-centre median can also move one event by a frame: with the 20 degree head up boundary, one LONG_GLANCE of a 100-Driver unit (Day_Cam3 unit 8) comes one frame (0.133 s) early, because a diagonal head pose sits on the head ellipse. `tests/test_engine4_c_parity.py` checks both device builds against written bounds (the same event sequence on every stream, at most 2 in 1000 events one frame away).
+## C engine
 
-CPU on the ESP32-S3 (estimate from operation counts, `tools/engine_c_cost.py`; nothing ran on the device): with the float32 centre loops, about 2.7 ms per step on average (4 % of one 240 MHz core at 15 fps) and about 41 ms for the worst step, the once-a-second centre update with full buffers; with the double loops the worst step would be about 0.42 s. These figures price arithmetic only. The state lives in PSRAM, and the once-a-second loops stream far more than the data cache holds; at an assumed 40 MB/s effective PSRAM bandwidth this adds about 69 ms to the worst step (worst step about 110 ms, 10 % of one core on average). Stack: 6.4 KB at most per call (compiler call graph, `tools/dms_engine_stack.py`); the engine task needs at least 12 KB.
+`firmware/components/dms_engine/` has the same rules and outputs as `dms/`. `tools/gen_dms_engine_config.py` generates its configuration from `dms/config_default.json`, and the control board always runs these built-in values. After you change the JSON file, regenerate the configuration:
 
-## How it was checked
+```
+.venv/bin/python tools/gen_dms_engine_config.py
+```
 
-Unit tests: `tests/test_engine4_timers.py`, `tests/test_engine4_drowsy.py`, `tests/test_engine4_headdrop.py` (look-down or closure, Python and C side by side), `tests/test_engine4_adapter.py`, `tests/test_engine4_robustness.py`, `tests/test_engine4_headfallback.py`; the C twin: `tests/test_engine4_c_parity.py`, `tests/test_engine4_c_scenarios.py` and `tests/test_engine4_c_stack.py` (run all with `.venv/bin/python -m pytest tests/test_engine4_*.py`; measured 2026-11-29 after the review fixes: see `docs/rewrite/tracks/T7.md`). The BLE event record is checked field by field against the frozen C encoder (`ble_link_make_event`) through the host build.
+**Memory.** The engine never allocates memory. Its state is one structure of 1,513,200 bytes, which belongs in PSRAM. The buffers are sized for at most 30 frames per second. The deepest call chain needs 6,784 bytes of stack (compiler call graph, `tools/dms_engine_stack.py --xtensa`), and the control board app gives the engine task 16 KB.
 
-Equivalence: `tools/engine_streams.py` runs gaze-deploy's own `inputs()` and DriverMonitor read-only, in gaze-deploy's interpreter, on its LBW and 100-Driver tune streams, and stores per-frame inputs and outputs in `build_engine/streams/`. `tests/test_engine4_equivalence.py` and `tools/engine_replay.py --equivalence` then require the engine in reference mode to give the same states, levels, deviations, glance and VATS timers, PERCLOS and events on every frame.
+**Precision.** Times, timers, sums, and the per-frame geometry use double precision. The histogram blur uses float32, and the engine checks the bins near the peak again in double precision. The ESP32-S3 has no double-precision hardware, so the ESP-IDF build also runs three once-per-second loops in float32 (`DMS_ENGINE_FAST_GEOMETRY=1`).
 
-False-alarm replay: `tools/engine_replay.py` on the same tune streams. Results and the comparison with the false-alarm budget are in `docs/rewrite/tracks/T4.md`.
+**Parity.** With `DMS_ENGINE_NP_ROUNDING=1` on a PC, the C engine must match `dms/` on every output field of every recorded frame. The board's arithmetic rounds differently, so `tests/test_engine4_c_parity.py` checks it against these limits:
+
+- The same events in the same order on every stream, with at most 2 in 1,000 events one frame away
+- At most 1 in 10,000 frames with a different state
+- `glance_s` and `vats_s` within 2.0 s
+
+The largest differences come from the first sample of a calibration. That sample sits on the corner of four histogram bins, so rounding decides which bin it lands in.
+
+**Processing time.** The following figures are estimates from operation counts (`tools/engine_c_cost.py`), not board measurements. With the float32 loops, one step takes about 2.7 ms on average at 15 frames per second. The slowest step, the once-per-second center update with full buffers, takes about 41 ms. PSRAM access adds about 69 ms to that step, at an assumed 40 MB/s.
+
+## Test the engine
+
+From the repository root, run the engine tests:
+
+```
+.venv/bin/python -m pytest -q tests/test_engine4_*.py
+```
+
+| Test file in `tests/` | What it checks |
+|---|---|
+| `test_engine4_timers.py`, `test_engine4_curve.py` | Glance limits, the speed gate, VATS, and the no-return escalation |
+| `test_engine4_phase2.py` | The zone, the fused down channel, face loss after a turn, the away latch, and the low-camera compensation |
+| `test_engine4_drowsy.py`, `test_engine4_headdrop.py`, `test_engine4_lookdown.py` | Closure timers, arming, PERCLOS, yawns, and the look-down rules |
+| `test_engine4_headfallback.py` | The head-only fallback |
+| `test_engine4_adapter.py`, `test_engine4_clip.py` | Events, sounds, STATUS, the clip band, and the aim watch |
+| `test_engine4_robustness.py`, `test_engine4_audit.py`, `test_engine4_fps.py` | Ticks, pauses, bad input, lost frames, and the frame rate |
+| `test_engine4_c_scenarios.py`, `test_engine4_c_parity.py`, `test_engine4_c_stack.py` | The C engine: the same scenarios, parity with `dms/`, and stack use |
+| `test_engine4_equivalence.py` | Reference mode against gaze-deploy |
+
+The recorded-stream tests need streams in `build_engine/streams/`, which isn't in the repository. `tools/engine_streams.py` creates them from a gaze-deploy checkout. Without the streams, `tests/test_engine4_c_parity.py` skips its recorded-stream tests, `tests/test_engine4_equivalence.py` skips its test, and the two `RecordedDrives` tests in `tests/test_xiao_sim.py` fail. To replay the streams through the engine and count alerts, use `tools/engine_replay.py`.

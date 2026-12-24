@@ -1,24 +1,51 @@
-# tools/gaze_eval
+# Gaze evaluation (PC)
 
-Gaze evaluation harness (docs/gaze_eval/PROTOCOL.md). Device-path caches come from `devpath.py`. It runs the WE2 front end and
-gaze stage through a host build of the firmware C code (`libdpv_host.so`).
+These tools measure how accurate the dashcam's gaze is. They run the vision board's own C code and models on a PC, on pictures
+with known gaze, and score the result. The rules, datasets, and pass limits are in
+[`docs/gaze_eval/PROTOCOL.md`](../../docs/gaze_eval/PROTOCOL.md).
 
-## Host libraries: never rebuild one in place
+| Path | Contents |
+|---|---|
+| `cli.py` | Command line: caches, baseline scores, and the sealed test |
+| `protocol.json` | Machine-readable copy of the protocol |
+| `adapters.py`, `geometry.py` | Dataset readers, and the shared camera and angle conventions |
+| `devpath.py`, `devseq.py` | Run the vision board's code on single pictures and on picture sequences |
+| `score.py` | Gaze error, by subject and dataset |
+| `g5_*.py` | Replays of candidate gaze models through the alert engine |
+| `a1_*.py`, `a4_*.py`, `f1_track.py`, `f2_head.py` | Checks of landmarks, face size, camera, tracking, and the C gaze head |
+| `sealed_*.py` | Scoring of the sealed subjects |
+| `arms/` | Training and tests of the candidate gaze models |
 
-Never rebuild a shared library in place while jobs use it. This covers `build_we2app/libdpv_host.so` and any library a
-devpath job loads. A devpath job loads its library once per worker process. If the file is rebuilt while the job runs, later
-workers load the new code, and the job's caches then come from two different front ends.
+## Score a front end
 
-- Build every library a job will use to a new file name, for example with
-  `make -C firmware/we2/app/dashpal_vision/host lib OUT=<new dir>`. Copy it to a name of its own, record its sha256 and the
-  commit it was built from, and pass that copy to the job (`cli devpath --tag <name> --lib <copy>`,
-  `cli farseat --tag <name> --lib <copy>`, or a variant dict with `lib=<copy>`).
-- Do not rebuild or overwrite a pinned copy. A new build gets a new name.
-- `build_we2app/libdpv_host.so` is the test suite's library (`tests/we2app_lib.py` rebuilds it). Do not point a long devpath
-  job at it while anybody may run the tests or build the tree.
+The host library `libdpv_host.so` holds the vision board's code. Run these steps from the repository root:
 
-## Front-end variants
+1. Build the library into a new folder:
 
-`cli devpath --tag <t> --lib <so>` writes caches to `build_models/gaze/devpath/shipped_<t>/`. `cli baseline --tag <t>` scores
-them into `tools/models/gaze/results/m1/baseline_dev_<t>.json`, which also gives the track-drop share: rows where a face was
-found at some feed but not on the last one. `g5_ref.py --tag <t>` runs the G5 reference arm on those caches.
+   ```bash
+   make -C firmware/we2/app/dashpal_vision/host lib OUT=<new folder>
+   ```
+
+2. Copy the library to a name of its own. Record its SHA-256 and the commit that you built it from.
+3. Write the device-path caches to `build_models/gaze/devpath/shipped_<tag>/`:
+
+   ```bash
+   PYTHONPATH=$PWD .venv-models/bin/python -B -m tools.gaze_eval.cli devpath --tag <tag> --lib <copy>
+   ```
+
+4. Score them. The result is `tools/models/gaze/results/m1/baseline_dev_<tag>.json`:
+
+   ```bash
+   PYTHONPATH=$PWD .venv-models/bin/python -B -m tools.gaze_eval.cli baseline --tag <tag>
+   ```
+
+The result includes the track-drop share: pictures where the code found a face at first, but not on the last pass.
+`g5_ref.py --tag <tag>` runs the reference gaze model on the same caches.
+
+## Host libraries
+
+A job loads its library once in each worker process. If you rebuild the library while the job runs, later workers load the new
+code, and the results mix two versions.
+
+- Never rebuild or overwrite a library that a job uses. Give each new build a new name.
+- Don't use `build_we2app/libdpv_host.so` for a long job. The tests rebuild it (`tests/we2app_lib.py`).
