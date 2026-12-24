@@ -43,7 +43,14 @@ py -m venv %USERPROFILE%\.venvs\dashpal-win
 
 ## Run the tests
 
-From the repository root:
+From the repository root, fetch the vision board SDK and generate the vision board headers. You need to do this only once per clone:
+
+```
+firmware/we2/tools/fetch_sdk.sh
+.venv/bin/python tools/we2/gen_models_info.py
+```
+
+Then run the tests:
 
 ```
 .venv/bin/python -m pytest -q tests
