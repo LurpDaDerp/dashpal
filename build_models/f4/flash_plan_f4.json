@@ -1,0 +1,54 @@
+{
+ "R192_a16w8_a": {
+  "file": "build_models/f4/flash/R192_a16w8_a_vela.tflite",
+  "bytes": 328592,
+  "sha256": "7d29f19e6d5d3fcada27c58a76bfa6ae1041f18b91764200634a5ca6a2fa0c78",
+  "flash_off": 6291456,
+  "flash_slot": 393216,
+  "vela_time_ms": 26.22,
+  "arena_estimate_bytes": 885280,
+  "vela_memory_mode": "My_Mem_Mode_Parent",
+  "vela_source": "build_models/student/export/parts/vela/R192_float_a16w8_a_My_Mem_Mode_Parent/R192_float_a16w8_a_vela.tflite"
+ },
+ "R192_a16w8_b": {
+  "file": "build_models/f4/flash/R192_a16w8_b_vela.tflite",
+  "bytes": 315936,
+  "sha256": "ea5621004a73d1523194d160fa8159bed07d35ca9cd1d3ebc6da70fc99eda8f5",
+  "flash_off": 6684672,
+  "flash_slot": 327680,
+  "vela_time_ms": 0.78,
+  "arena_estimate_bytes": 23040,
+  "vela_memory_mode": "WE2_Sram_Only",
+  "vela_source": "build_models/student/export/parts/vela/R192_float_a16w8_b_WE2_Sram_Only/R192_float_a16w8_b_vela.tflite"
+ },
+ "R192_a16w8_h": {
+  "file": "build_models/f4/flash/R192_a16w8_h_vela.tflite",
+  "bytes": 588432,
+  "sha256": "b9dbd4842e9114f3249ae95344afd4a08aabe24b30204e466ee68f00d1cf95ff",
+  "flash_off": 7012352,
+  "flash_slot": 589824,
+  "vela_time_ms": 0.5,
+  "arena_estimate_bytes": 3920,
+  "vela_memory_mode": "WE2_Sram_Only",
+  "vela_source": "build_models/student/export/parts/vela/R192_float_a16w8_h_WE2_Sram_Only/R192_float_a16w8_h_vela.tflite"
+ },
+ "E64m_a16w8": {
+  "file": "build_models/f4/flash/E64m_a16w8_vela.tflite",
+  "bytes": 106384,
+  "sha256": "c1c3131377903266213db48a5f5e20901d8c23258e294842fd7b5cb34890afae",
+  "flash_off": 7602176,
+  "flash_slot": 131072,
+  "vela_time_ms": 1.621,
+  "arena_estimate_bytes": 196608,
+  "vela_memory_mode": "WE2_Sram_Only",
+  "vela_source": "build_models/f4/vela_E64m/E64m_a16w8_minmax_vela.tflite",
+  "source_tflite": "build_models/eye/train/E64m/E64m_a16w8_minmax.tflite",
+  "source_sha256": "350c07c76995b032d066edf90d4531e74d7b1c9eed0e58fa260a1e9764426c2a"
+ },
+ "_meta": {
+  "base": 6291456,
+  "end": 7733248,
+  "flash_end": 16777216,
+  "note": "F4: trained R192 a16w8 parts (a flash, b to SRAM2, h flash) and E64m a16w8 (to the arena); dpv_f4_parts.h; not the K192t timing parts (random weights)"
+ }
+}

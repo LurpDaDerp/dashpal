@@ -1,0 +1,84 @@
+{
+ "name": "R192",
+ "weights": "build_models/student/runs/r192/float.npz",
+ "precision": "a16w8",
+ "tensors_written": 210,
+ "float_check_max_abs": {
+  "Identity": 0.04801177978515625,
+  "Identity_1": 0.009402275085449219
+ },
+ "quantise": {
+  "recipe": "plain"
+ },
+ "file": "build_models/student/export/R192_float_a16w8.tflite",
+ "bytes": 1516944,
+ "calibration": "256 distillation-cache crops (seed 1234), min/max",
+ "My_Mem_Mode_Parent": {
+  "time_ms": 35.41,
+  "arena_bytes": 885280,
+  "flash_read_bytes": 1252096,
+  "flash_weight_read_bytes": 1041120,
+  "encoded_weights": 1004480,
+  "vela_file": "build_models/student/export/vela/R192_float_a16w8_My_Mem_Mode_Parent/R192_float_a16w8_vela.tflite",
+  "vela_bytes": 1232672,
+  "cpu_ops": 1
+ },
+ "WE2_Sram_Only": {
+  "time_ms": 26.05,
+  "arena_bytes": 884736,
+  "flash_read_bytes": 0,
+  "flash_weight_read_bytes": 0,
+  "encoded_weights": 1003952,
+  "vela_file": "build_models/student/export/vela/R192_float_a16w8_WE2_Sram_Only/R192_float_a16w8_vela.tflite",
+  "vela_bytes": 1226480,
+  "cpu_ops": 1
+ },
+ "parts": {
+  "a": {
+   "file": "build_models/student/export/parts/R192_float_a16w8_a.tflite",
+   "cut_after": "model_5/model_4/model_3/p_re_lu_166/add;model_5/model_4/model_3/p_re_lu_166/Relu;model_5/model_4/model_3/p_re_lu_166/Neg_1;model_5/model_4/model_3/p_re_lu_166/Relu_1;model_5/model_4/model_3/p_re_lu_166/mul1",
+   "compiled": "My_Mem_Mode_Parent",
+   "vela": {
+    "time_ms": 26.22,
+    "arena_bytes": 885280,
+    "flash_read_bytes": 355472,
+    "flash_weight_read_bytes": 186512,
+    "encoded_weights": 160112,
+    "vela_file": "build_models/student/export/parts/vela/R192_float_a16w8_a_My_Mem_Mode_Parent/R192_float_a16w8_a_vela.tflite",
+    "vela_bytes": 328592,
+    "cpu_ops": 1
+   }
+  },
+  "b": {
+   "file": "build_models/student/export/parts/R192_float_a16w8_b.tflite",
+   "cut_after": "model_5/model_4/model_3/p_re_lu_194/add;model_5/model_4/model_3/p_re_lu_194/Relu;model_5/model_4/model_3/p_re_lu_194/Neg_1;model_5/model_4/model_3/p_re_lu_194/Relu_1;model_5/model_4/model_3/p_re_lu_194/mul1",
+   "compiled": "WE2_Sram_Only",
+   "vela": {
+    "time_ms": 0.78,
+    "arena_bytes": 23040,
+    "flash_read_bytes": 0,
+    "flash_weight_read_bytes": 0,
+    "encoded_weights": 271616,
+    "vela_file": "build_models/student/export/parts/vela/R192_float_a16w8_b_WE2_Sram_Only/R192_float_a16w8_b_vela.tflite",
+    "vela_bytes": 315936,
+    "cpu_ops": 1
+   },
+   "const_bytes": 315296
+  },
+  "h": {
+   "file": "build_models/student/export/parts/R192_float_a16w8_h.tflite",
+   "compiled": "WE2_Sram_Only",
+   "vela": {
+    "time_ms": 0.5,
+    "arena_bytes": 3920,
+    "flash_read_bytes": 0,
+    "flash_weight_read_bytes": 0,
+    "encoded_weights": 572336,
+    "vela_file": "build_models/student/export/parts/vela/R192_float_a16w8_h_WE2_Sram_Only/R192_float_a16w8_h_vela.tflite",
+    "vela_bytes": 588432,
+    "cpu_ops": 1
+   }
+  }
+ },
+ "split_time_ms_vela": 27.5
+}
