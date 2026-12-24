@@ -1,17 +1,16 @@
-# DashPal BLE protocol v3
+# DashPal BLE protocol
 
-The Bluetooth Low Energy link between the DashPal dashcam (this repository's firmware: in DashPal 4.0
-the XIAO ESP32-S3 runs the link, NimBLE peripheral, and the Grove Vision AI V2 supplies the camera) and the RoadWise phone app (central). This file is the authoritative
-description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
+This reference describes the Bluetooth Low Energy link between the DashPal dashcam and the RoadWise phone app. The
+dashcam is the peripheral: its XIAO ESP32-S3 runs the link on NimBLE, and its Grove Vision AI V2 supplies the camera
+picture. The phone is the central. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
 
-- Golden vectors: `tests/ble_vectors.json`. A byte-identical copy lives in RoadWise at
-  `src/dashcam/__fixtures__/ble_vectors.json`. Both codecs encode and decode every vector of the
-  top-level schema and of the `v3` section's. Its `v3` section (the advertised services, INFO, a
-  one-tap pairing with a replacement and a refused key, the session after it, the result codes v3
-  adds, the setup and aiming frames, VIEW records sealed in direction 3) is reproduced byte for byte
-  by the firmware (mbedTLS) and the app. Its `v2` section describes link v2 and is frozen (its
-  canonical SHA-256 is pinned); `v2.session`, `v2.sealed`, `v2.sealed_invalid` and `v2.x25519` apply
-  unchanged. `tools/make_auth_vectors.py` writes `v3`. The file is append-only.
+- Golden vectors: `tests/ble_vectors.json`. RoadWise holds a byte-identical copy at
+  `src/dashcam/__fixtures__/ble_vectors.json`. Both codecs encode and decode every vector of the top-level schema and of
+  the `v3` section. The `v3` section covers the advertised services, INFO, a one-tap pairing with a replacement and a
+  refused key, the session after it, the result codes, the setup and aiming frames, and VIEW records sealed in
+  direction 3. `tools/make_auth_vectors.py` writes it. The session, sealing and X25519 vectors are in `v2.session`,
+  `v2.sealed`, `v2.sealed_invalid` and `v2.x25519`. The file is append-only, and the `v2` section must not change (its
+  canonical SHA-256 is pinned).
 - Firmware codec: `firmware/xiao_esp32s3_sense/main/ble_proto.c` (pure C99).
 - Firmware link logic: `main/ble_link.c` (pure C99: routing, acknowledgements, event ring, the
   pairing window and its source, the setup claim and the setup hold, the advertised state,
@@ -20,7 +19,7 @@ description. The RoadWise copy (`src/dashcam/PROTOCOL.md`) points here.
   `main/ble_crypto.h` (mbedTLS, `ble_crypto_mbedtls.c`). The NimBLE glue is `main/ble_gatt.c`.
 - Host simulator: `firmware/host/ble_sim.c` (section 9).
 
-## 1. Why the design looks like this
+## 1. How the link works
 
 - **The dashcam sends every alert to its connected phone, and the phone acknowledges each one.**
   While a phone is connected (authenticated and synced), the dashcam routes each new alert, tier 1
@@ -102,8 +101,8 @@ advertised. `AUTH` and then `VIEW` are the last characteristics and the pairing 
 | 0 | `ver` | INFO layout version, `1` |
 | 1 | `proto_min` | lowest link version the firmware speaks (`3`) |
 | 2 | `proto_max` | highest link version the firmware speaks (`3`) |
-| 3 | `fw_major` | firmware version, major (`4` for dms-core 4.0) |
-| 4 | `fw_minor` | firmware version, minor (`0`) |
+| 3 | `fw_major` | firmware version, major |
+| 4 | `fw_minor` | firmware version, minor |
 | 5-10 | `mac` | the Bluetooth identity address (public), most significant byte first |
 | 11 | `peer_bonded` | always `0` (there is no Bluetooth bonding) |
 | 12 | `bond_count` | phones paired and stored (0-4), plus 1 for the provisional phone while a setup hold lasts |
@@ -267,8 +266,6 @@ phone's proof is unproven and pairs as a new phone, and the phone's record stays
 consumes the connection's `Nc` (below), so a proof is never good twice, on that connection or any
 other; a request refused at checks 2-6 keeps `Nc`, but its proof fits no other `id_p`, `A` or `Np`.
 
-Link v2's PAIR_REQ (`0x10`, 98 bytes) is not a known type: ATT `0x80`, nothing changes.
-
 Checked in order; the first failure decides the RESULT, and only check 1 is answered with an ATT error:
 
 | # | Check | Failure |
@@ -414,7 +411,7 @@ Type `0x09` is never used.
   decrease of `uptime_ms` within one boot as a new offset epoch).
 - EVENT `t_ms` = uptime when the rule fired. `dur_ds` = how long the condition had lasted, in 0.1 s,
   saturating at 65535. The condition started at `t_ms - dur_ds * 100`.
-- EVENT `ev` = the engine event id in the frozen `dms/alerts.py` `EventType` order (append-only):
+- EVENT `ev` = the engine event id in the order of `EVENT_NAMES` in `dms/events.py` (append-only):
 
   | id | event | id | event | id | event |
   |---|---|---|---|---|---|
@@ -445,7 +442,7 @@ Type `0x09` is never used.
   another event) is sent as 0.
 - EVENT `value_x10` = the engine event's `value` x 10, rounded, clamped to the i16 range (NaN = 0).
 - STATUS `state`: 0 booting, 1 no_face, 2 calibrating, 3 monitoring, 4 limited, 5 paused (overheat of the
-  vision board, or an aiming stream on: in 4.0 monitoring pauses while the aiming picture is sent), 6
+  vision board, or an aiming stream on), 6
   camera_error (the vision board silent for 1 s, reporting a camera error, or speaking another link version).
 - STATUS `flags`: bit 0 muted (mute command or shadow mode), bit 1 pairing window open, bit 2 time
   synced (a TIME_PING arrived this boot), bit 3 calibrated (detection ready), bit 4 primary (this
@@ -453,9 +450,9 @@ Type `0x09` is never used.
   live (a blink was detected in the last 60 s), bit 7 re-aim (the camera needs re-aiming: the
   engine's aim watch raised CAMERA_AIM; kept in NVS across power cycles until the watch finds the
   placement good again or an aiming stream that was on stops; sent on every STATUS, at boot and
-  while monitoring is paused too; 0 on firmware before 3.6).
-- STATUS `fps_x10`: the frame rate x 10 (saturating at 255; in 4.0 the vision board's processed frame rate from its
-  HEALTH, 0 once that is 3 s old). `temp_c`: chip temperature, clamped (in 4.0 the vision board's HX6538).
+  while monitoring is paused too).
+- STATUS `fps_x10`: the frame rate x 10 (saturating at 255): the vision board's processed frame rate from its
+  HEALTH, 0 once that is 3 s old. `temp_c`: the vision board's HX6538 chip temperature, clamped.
 - STATUS is sent after every HELLO, on any change of `state` or `flags` (per link: bit 4 differs
   between links), every 500 ms to a link any alert is routed to (a continuous alert or a one-shot
   waiting for its ALERT_ACK or confirmed; a confirmed one-shot for 3 s after its confirm), whatever
@@ -474,10 +471,8 @@ Type `0x09` is never used.
   | 5 | chime | any other audible advisory one-shot |
   | 6 | no_face | the no-face alert: the driver's face out of view while the phone reports the car moving at 20 km/h or more (FACE_LOST; buzzer SOUND_NO_FACE, two beeps every 5 s). Continuous, tier 2, silent on both outputs while no phone is live |
 
-  A phone treats a `sound` it does not know as the chime (level 1, every 2.5 s). An app that
-  predates sound 6 therefore plays the no-face alert as a continuous chime and, because it is
-  continuous, holds other audio ducked and mutes its own event tones for as long as the face is out
-  of view. The app and the firmware ship together; there is no capability negotiation.
+  A phone treats a `sound` it does not know as the chime (level 1, every 2.5 s). There is no capability
+  negotiation.
 
   Never routed, gated or sent as ALERT: the ready, calibration, boot, button, test, identify and
   paired sounds and the COMMAND 6 test sounds.
@@ -623,7 +618,7 @@ is on. The layout is the one the v3 vectors pin (`v3.view` in `tests/ble_vectors
 ### 3.5 The aiming stream
 
 The aiming picture (`main/ble_view.c` through `ble_link.c`) is the one way the camera picture leaves the
-dashcam (in 4.0 it comes from the vision board over the board link and the XIAO relays it). COMMAND 10 `arg` 1 opens it, only while no connected phone reports the car
+dashcam. The vision board makes it, and the XIAO relays it. COMMAND 10 `arg` 1 opens it, only while no connected phone reports the car
 moving or a drive, as one of two kinds fixed at its start:
 
 - a **setup stream**, from the connection holding the setup hold;
@@ -648,8 +643,8 @@ a running stream, in this order:
 | 3 | drive | any authenticated connection's STATE younger than 3 s has `drive_active` |
 | 2 | moving | any such STATE has `speed_valid` with `speed_cms` 139 (5 km/h) or more |
 | 4 | budget | 10 minutes of aiming were used since boot, the last 5 or 10 presses of BOOT, or the last `ble pair` (a setup undone never gives time back) |
-| 5 | busy | another connection streams (4.0 has no USB viewer) |
-| 6 | camera | the camera is not delivering frames (in 4.0: no HELLO from the vision board yet, a stall, a camera error, a link version mismatch, or an overheat pause) |
+| 5 | busy | another connection streams |
+| 6 | camera | the camera is not delivering frames (no HELLO from the vision board yet, a stall, a camera error, a link version mismatch, or an overheat pause) |
 | 7 | memory | the image buffer or the encoder could not be set up |
 | 0 | ok | on; or stopped by COMMAND 10 `arg` 0 |
 
@@ -671,7 +666,7 @@ a running stream, in this order:
   the next VIEW counter.
 - AIM goes to the streaming connection at most every 200 ms with the newest result, at once when the
   face comes or goes, and only for a result newer than the last one sent; only the newest waits.
-- The aim score (`dms/aim.py`, `dms_aim.c`, `aim.*` settings, `docs/AIM_LIMITS.md`) is the lowest of
+- The aim score (`dms/legacy/aim.py`, `dms_aim.c`, `aim.*` settings, `docs/AIM_LIMITS.md`) is the lowest of
   five ramps: the room between the face's 478-landmark box and the picture's sides (0.55 IOD at the
   sides, 0.40 at the top, the chin up to 0.10 below the bottom, each falling to 0 at the edge or, for
   the chin, 0.20 below it), the face's size (an IOD of 0.090 frame widths, falling to 0 at 0.072), the
@@ -680,9 +675,9 @@ a running stream, in this order:
   the face near the image's left / right / top / bottom edge (as the dashcam sends the image: the
   landmarks come from the very frame it sends, flipped by the sensor or not), 6 too close, 7 too far, 8 / 9 the camera too far
   to the driver's right / left, 10 the camera too high, 11 too low, 12 tilted, 13 too dark. The score
-  never feeds the engine (in 4.0 the engine pauses while the stream is on, STATUS 5); the engine's aim watch scores
+  never feeds the engine (the engine pauses while the stream is on, STATUS 5); the engine's aim watch scores
   every face frame's placement itself (the same ramps without the light, `docs/AIM_LIMITS.md`).
-- Nothing of the picture is stored: the image buffers (on both boards in 4.0) are zeroed at every stop, and pictures
+- Nothing of the picture is stored: the image buffers (on both boards) are zeroed at every stop, and pictures
   and scores never reach a log, the flash or any other connection. The status LED shows the stream (section 8).
 
 ## 4. Connection sequence (phone)
@@ -801,7 +796,7 @@ requested. Inside it the alert may change sound, tier or level.
   deadline, the routing target changing or a disconnect before the confirm: the buzzer plays it at
   that moment and ALERT_FALLBACK is sent. After a confirm the dashcam still honours ALERT_ACK(0) for
   3 s (the phone could not finish it). Without a routing target, the buzzer plays it at once.
-- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, the aiming stream in 4.0)
+- The sound clears: ALERT_STOP(0). Monitoring pausing (overheat, the aiming stream)
   and deep sleep go through the same path and send ALERT_STOP(0).
 - Mute (the `mute` command or shadow mode): ALERT_STOP(2), and no ALERT while muted. Unmute while a
   sound is active starts a new alert (a new episode, normal routing).
@@ -865,9 +860,7 @@ requested. Inside it the alert may change sound, tier or level.
   `ble off` / `ble on` (sets `device.ble`; takes effect after `reboot`). The console is the board's
   USB-C power port, so `ble pair` and `ble unpair` beep.
 - Status LED: while the aiming picture goes to a phone it blinks dash-dot (on 600 ms, off 150, on 100, off
-  150, every second), before every other pattern, identify and pairing included. `stream on` and
-  `stream preview` are refused while the aiming picture is on, and the picture is refused (busy) while
-  either runs.
+  150, every second), before every other pattern, identify and pairing included.
 - Settings: `device.ble` (1 = Bluetooth on), `device.ble_ack_ms` (750; 300-1500); the aim score's limits
   are the `aim.*` settings.
 

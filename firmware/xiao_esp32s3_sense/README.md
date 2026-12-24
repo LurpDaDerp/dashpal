@@ -1,35 +1,99 @@
-# DashPal 4.0 — Seeed XIAO ESP32-S3 firmware
+# Control board firmware (XIAO ESP32-S3)
 
-## DashPal 4.0 source (this folder): the XIAO platform layer
+This folder holds the ESP-IDF app for the DashPal control board. The app receives per-frame measurements from the vision board, runs the driver-monitoring engine on them, and drives every output: the buzzer, the LED, the Bluetooth link to the RoadWise app, and the trip logs. The camera and the models run on the vision board (`firmware/we2/`).
 
-The source in `main/` is now the DashPal 4.0 XIAO firmware (`docs/rewrite/ARCHITECTURE.md`). The camera and every vision model run on the Grove Vision AI V2 (called WE2); the XIAO runs the engine, the Bluetooth link to the RoadWise app, the buzzer, the LED, the button, settings and trip logs. Nothing in it has run on the assembled device.
+## Folder contents
 
-- Link to the vision board: UART1 at 921600 baud, TX GPIO43 (D6), RX GPIO44 (D7), dp_link v1 (`docs/LINK_PROTOCOL.md`). Code: `main/app_link.c` (ESP-IDF glue), `main/we2_link.c` (receiver, CONTROL sender with ACK and retry, liveness, view relay), `main/link_clock.c` (capture time to XIAO uptime).
-- WE2 reset: D3 (GPIO4) is an input except for a 20 ms low pulse after 5 s without a FRAME. While no FRAME comes back, each next pulse waits twice as long (10, 20, 40 s, then every 60 s). No pulse while the vision board's HEALTH reports a camera error: it retries its camera itself. One second without a FRAME is a camera stall (STATUS 6).
-- Engine: `firmware/components/dms_engine/` (the C twin of `dms/`, `docs/ENGINE.md`) behind `main/app_engine.h`. `main/app_engine.c` turns its output into the record the sound selection, the Bluetooth events, STATUS and the trip log read; `main/app_engine_dms.c` is the only file that includes `dms_engine.h`. The engine state (about 1.5 MB) is allocated in PSRAM at boot; the engine task has a 16 KB stack. `stats` reports the engine's frames, dropped frames, ring overflows and lost events; `summary.json` (event counts, audible counts, nuisance tags, time to calibrate, longest glance) is rewritten every minute and at sleep.
-- Buzzer: every tone is in 2.0-4.0 kHz; the buzzer pin may be D0, D1 or D2 only.
-- Console: `status`, `stats`, `log`, `ble ...`, the settings commands, and `we2 health`, `we2 reset`, `we2 orient <0-3|auto>`, `we2 view test [on|off]`.
-- Settings added: `device.lens_fx`, `lens_fy`, `lens_cx`, `lens_cy`, `lens_k1`, `lens_k2` (sent to the vision board as SET_LENS; `lens_fx` 0 keeps the vision board's default lens). `device.overheat_c` / `overheat_clear_c` now apply to the HX6538 temperature.
-- Partitions: no models partition. LittleFS storage stays at 0x690000 (1.44 MB) as in firmware 3.x, so an update keeps settings and trip logs (NVS also keeps its offset; flashing the merged image erases it, see below); 0x190000 to 0x690000 is unused.
-- Build: `. ~/esp/esp-idf/export.sh`, then `idf.py -B build set-target esp32s3 build` in this folder (the tracks used separate build folders such as `build_t13` with `-D SDKCONFIG=build_t13/sdkconfig`). Bring-up of the assembled device: `docs/BRINGUP.md`.
-- Host simulation of this app (main.cpp, the engine, the link cores and the Bluetooth cores on a PC, driven by a FRAME stream and a scripted phone): `firmware/host/xiao_sim/README.md`, tested by `tests/test_xiao_sim.py`.
+| Path | Contents |
+|---|---|
+| `main/` | The app source |
+| `models/` | Quantized face models and a test image that the PC tests and model tools use. The app doesn't include them. |
+| `partitions.csv` | The flash layout |
+| `sdkconfig.defaults` | The ESP-IDF build options |
+| `config.example.json` | An example settings file |
+| `flash.sh`, `flash.bat` | Scripts that flash the merged image |
+| [`PERIPHERALS.md`](PERIPHERALS.md) | Wiring, pins, sounds, and LED patterns |
 
-## Build, release and flash
+## Main parts of the app
 
-In WSL (`cd ~/dev/dashpal`):
+| Part | Files in `main/` | What it does |
+|---|---|---|
+| Startup and engine task | `main.cpp` | Starts each part, runs the engine task, and sends its output to the other parts |
+| Vision board link | `app_link.c`, `we2_link.c`, `link_clock.c`, `uart_drain.c` | Receives frames over UART1 at 921,600 baud, sends commands, and converts capture times to the control board's clock |
+| Engine | `app_engine.c`, `app_engine_dms.c`, `engine_clock.c` | Connects `firmware/components/dms_engine/` to the app. The engine state, about 1.5 MB, is in PSRAM. |
+| Sounds, LED, and button | `alerts.c`, `alert_sounds.c`, `buzzer_tones.c`, `buzzer_pattern.c`, `button_seq.c` | Picks and plays sounds, shows LED patterns, and reads the BOOT button |
+| Bluetooth | `ble_gatt.c`, `ble_link.c`, `ble_auth.c`, `ble_proto.c`, `ble_view.c`, `ble_crypto_mbedtls.c`, `ble_selftest.c` | Implements [`docs/BLE_PROTOCOL.md`](../../docs/BLE_PROTOCOL.md) |
+| Camera aiming | `view_relay.c`, `aim_flag.c` | Relays the aiming picture, scores the aim, and stores the flag that says the camera needs re-aiming |
+| Settings | `app_settings.c`, `config_edit.c` | Reads and edits `config.json` |
+| Storage and logs | `storage.c`, `trip_log.c`, `retention.c`, `status_log.c` | Writes trip logs to flash and deletes the oldest trips when space runs low |
+| USB console | `serial_io.c`, `console_fs.c`, `fs_proto.c` | Handles console commands and file transfers |
+| Power | `power.c` | Handles deep sleep, reset reasons, and the chip temperature |
+
+If no frame arrives for 1 second, the app reports a camera error. After 5 seconds, it resets the vision board with a 20 ms low pulse on D3. It waits longer between further pulses, up to 60 seconds. It sends no pulse while the vision board reports a camera, model, or memory error.
+
+## Build, release, and flash
+
+Before you begin, install ESP-IDF v5.5 in `~/esp/esp-idf`, and install `esptool`.
+
+1. Build the app:
+
+   ```
+   . ~/esp/esp-idf/export.sh
+   cd firmware/xiao_esp32s3_sense
+   idf.py -B build set-target esp32s3 build
+   ```
+
+1. Package the image. The script writes the separate images, `flash_args.txt`, and one merged image to `firmware/release/`:
+
+   ```
+   python ../../tools/release_firmware.py
+   ```
+
+1. Flash the merged image. On Linux, run `./flash.sh /dev/ttyACM0`. On Windows, run `flash.bat COM7`. Replace the port with your board's port. To flash from a browser instead, use `firmware/webflash/`.
+
+1. Check that the board starts:
+
+   ```
+   python ../../tools/dms_device.py monitor
+   ```
+
+   The command prints the startup log and then the live output.
+
+The merged image keeps the settings and trip logs. It erases the paired phones, the re-aim flag, and the stored camera orientation. To keep those too, flash the three separate images with the arguments in `firmware/release/flash_args.txt`.
+
+## Flash layout
+
+| Partition | Offset | Size | Contents |
+|---|---|---|---|
+| `nvs` | `0x9000` | 24 KB | Paired phones, the re-aim flag, and the camera orientation |
+| `phy_init` | `0xf000` | 4 KB | Radio calibration |
+| `factory` | `0x10000` | 1.5 MB | The app |
+| `storage` | `0x690000` | 1.44 MB | Settings and trip logs (LittleFS) |
+
+The range from `0x190000` to `0x690000` is unused.
+
+## Use the USB console
+
+`tools/dms_device.py` finds the board and sends console commands. Run it with `--help` for the full list. You can also type commands in a serial terminal at 115,200 baud.
+
+| Command | What it does |
+|---|---|
+| `status`, `stats`, `log` | Show the current state, the memory and storage counters, or the startup log |
+| `calib`, `reset` | Learn the driver's road center again, or start a new trip |
+| `tag` | Mark the last alert as wrong |
+| `mute`, `unmute`, `beep` | Silence alerts, restore them, or play every sound |
+| `ble [pair\|unpair\|on\|off\|selftest]` | Show or control the Bluetooth link |
+| `we2 [health\|reset\|orient <0-3\|auto>\|view test [on\|off]]` | Show or control the vision board |
+| `config`, `set`, `unset`, `defaults` | Show or change settings. Changes apply after `reboot`. |
+| `ls`, `get`, `put`, `rm` | List, download, upload, or delete files |
+| `sleep`, `reboot` | Enter deep sleep, or restart |
+
+## Test on a PC
+
+The tests compile the app's C code for the PC, so you don't need a board. From the repository root:
 
 ```
-. ~/esp/esp-idf/export.sh                       # ESP-IDF v5.5
-cd firmware/xiao_esp32s3_sense
-idf.py -B build set-target esp32s3 build        # app + bootloader + partition table (no models partition in 4.0)
-python ../../tools/release_firmware.py          # -> firmware/release/: images, flash_args.txt, one merged image (needs esptool)
-./flash.sh /dev/ttyACM0                         # or flash.bat COM7, or the browser installer firmware/webflash/
+.venv/bin/python -m pytest -q tests
 ```
 
-One build serves both buzzer types: `device.buzzer_type` picks the passive buzzer's tones (the default) or an active buzzer's on/off rhythms at run time. The merged image ends before the storage partition, so flashing keeps settings and trip logs; esptool pads the gaps between its parts with 0xFF, so it also erases NVS (the paired phones, the re-aim flag and the stored mount orientation). Flashing the three parts with `firmware/release/flash_args.txt` keeps NVS. `firmware/release/` holds no image until `release_firmware.py` has run: firmware 4.0 has not yet run on an assembled device.
-
-Settings and files over USB: `python tools/dms_device.py --help` (config, set / unset, push-config, ls / pull / get / rm, beep, ble, stats, summary, log, monitor). The Bluetooth link and pairing are specified in `docs/BLE_PROTOCOL.md`; the board-and-phone checks are in `docs/HARDWARE_VALIDATION.md`; buzzer, LED and button wiring in `PERIPHERALS.md`. The partition layout is `partitions.csv`.
-
-Host tests: `.venv/bin/python -m pytest tests -q` from the repository root (the engine and its C twin, the link codec and the XIAO link layer, the Bluetooth link cores, the USB console, the buzzer and button code, and the end-to-end simulation of this app, `firmware/host/xiao_sim`).
-
-The firmware 3.x guide (camera and models on the XIAO) went with the old pipeline; it is in the git history of this file.
+`firmware/host/xiao_sim/` runs the whole app as a simulation.

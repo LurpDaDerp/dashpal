@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Flash the DashPal 4.0 XIAO firmware</title>
+<title>Flash the DashPal control board</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
@@ -12,23 +12,23 @@
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 </head>
 <body>
-<h1>DashPal 4.0 firmware for the XIAO ESP32-S3</h1>
-<p>Browser flashing with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>
-(Chrome or Edge; the page must be served from <code>localhost</code> or over HTTPS).</p>
-<p>DashPal 4.0 uses two boards. This page flashes only the XIAO ESP32-S3: the driver-monitoring engine, the Bluetooth link to the RoadWise app, the buzzer, the LED and the button. The camera and the face and gaze models run on the Grove Vision AI V2, which is flashed separately (<code>firmware/we2</code>). Firmware 4.0 has not yet run on an assembled device.</p>
+<h1>Flash the DashPal control board (XIAO ESP32-S3)</h1>
+<p>This page flashes the DashPal control board from your browser with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.
+Use Chrome or Edge, and serve the page from <code>localhost</code> or over HTTPS. To flash the vision board, see <code>firmware/we2</code>.</p>
 <ol>
-  <li>Build the firmware and collect the image: in <code>firmware/xiao_esp32s3_sense</code> run <code>idf.py build</code>,
-      then <code>python ../../tools/release_firmware.py</code>. It writes <code>firmware/release/dms_xiao_esp32s3_sense_merged.bin</code>.</li>
-  <li>From the <code>firmware</code> directory run <code>python -m http.server 8000</code> and open
+  <li>Build the firmware: in <code>firmware/xiao_esp32s3_sense</code>, run <code>idf.py build</code> and then
+      <code>python ../../tools/release_firmware.py</code>. The script writes <code>firmware/release/dms_xiao_esp32s3_sense_merged.bin</code>.</li>
+  <li>From the <code>firmware</code> directory, run <code>python -m http.server 8000</code>, and then open
       <a href="http://localhost:8000/webflash/">http://localhost:8000/webflash/</a>.</li>
-  <li>Connect the XIAO with a data USB-C cable. If it is not detected, hold <b>BOOT</b> while plugging it in.</li>
-  <li>Click <b>Install</b>, pick the <i>USB JTAG/serial debug unit</i> port, and wait for the flash to finish.</li>
-  <li>Press <b>RESET</b> if the board does not restart by itself.</li>
+  <li>Connect the XIAO with a USB-C data cable. If the browser doesn't detect it, hold <b>BOOT</b> while you plug it in.</li>
+  <li>Click <b>Install</b>, select the <i>USB JTAG/serial debug unit</i> port, and wait for the flash to finish.</li>
+  <li>If the board doesn't restart by itself, press <b>RESET</b>.</li>
 </ol>
 <div class="box">
-  <p>One image for every buzzer (passive by default; an active buzzer is set with <code>device.buzzer_type</code>):</p>
+  <p>The image works with both buzzer types. The default is a passive buzzer. For an active buzzer, set <code>device.buzzer_type</code> to <code>active</code> after you flash.</p>
   <esp-web-install-button manifest="manifest.json"></esp-web-install-button>
 </div>
-<p>The merged image holds the bootloader, the partition table and the application at offset 0 and ends before the storage partition, so settings and trip logs stay; its padding erases NVS, so every phone pairs again afterwards (the pairing window is open for 10 minutes after flashing). Command-line alternative: <code>xiao_esp32s3_sense/flash.sh /dev/ttyACM0</code> or <code>flash.bat COM7</code>.</p>
+<p>Flashing keeps the settings and trip logs. It erases the paired phones, so pair each phone again. With no phone paired, pairing is open for 10 minutes after the board starts.</p>
+<p>To flash from the command line instead, use <code>xiao_esp32s3_sense/flash.sh</code> or <code>flash.bat</code>.</p>
 </body>
 </html>

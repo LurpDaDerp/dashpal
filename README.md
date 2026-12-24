@@ -1,62 +1,76 @@
-# DashPal 4.0: driver-monitoring dashcam (two boards)
+# DashPal
 
-A driver-facing dashcam that learns where the driver normally looks, warns when the gaze or head stays off the road too long, and raises critical alerts when the eyes close. DashPal 4.0 splits the work between two boards:
+DashPal is a driver-facing dashcam. It learns where the driver normally looks, warns when the driver looks away from the road for too long, and raises critical alerts when the driver's eyes close. All processing runs on the device, which has two boards:
 
-- **Grove Vision AI V2** (Himax HX6538, called WE2): the camera, the MediaPipe Face Landmarker graph (face detector, 478-point landmark model, ROI tracking, face geometry), the gaze model on the Ethos-U55 NPU, and every per-frame measurement. It sends one FRAME per camera frame to the XIAO.
-- **Seeed XIAO ESP32-S3**: the driver-monitoring engine (calibration, attentive zone, distraction timers, drowsiness, alerts), the Bluetooth link to the RoadWise phone app (unchanged from firmware 3.6), the buzzer, the LED, the button, settings and trip logs.
+- **Vision board** (Seeed Grove Vision AI V2, called _WE2_ in the code): runs the camera, the face models, and the gaze model. It sends one set of measurements per camera frame to the control board.
+- **Control board** (Seeed XIAO ESP32-S3): runs the driver-monitoring engine, the Bluetooth link to the RoadWise phone app, the buzzer, the LED, the button, the settings, and the trip logs.
 
-The device has not been assembled yet: nothing in this repository has run on the hardware. Every board time or size in the docs is an estimate until it is measured on the device.
+[`PROD_SPEC.md`](PROD_SPEC.md) describes the product's features and limits.
 
-The product spec is [`PROD_SPEC.md`](PROD_SPEC.md). The single source of truth for the design is [`docs/rewrite/ARCHITECTURE.md`](docs/rewrite/ARCHITECTURE.md). Each build track's report is in `docs/rewrite/tracks/`.
+## Repository layout
 
-## Layout
-
-| path | what |
+| Path | Contents |
 |---|---|
-| `firmware/we2/` | the vision board: `app/dashpal_vision/` (the scenario app), `mpgraph/` (pure-C MediaPipe graph and measurements, host-buildable), `models/` (the Vela-compiled models and their manifest), `tools/build.sh`; the Himax SDK is fetched into `third_party/` |
-| `firmware/xiao_esp32s3_sense/` | the XIAO ESP-IDF app ([README](firmware/xiao_esp32s3_sense/README.md)); `firmware/release/` receives its flashable image from `tools/release_firmware.py`; `firmware/webflash/` the browser flasher |
-| `firmware/components/dms_engine/` | the engine in C for the XIAO (the twin of `dms/`) |
-| `firmware/components/dms_core/` | what 4.0 keeps of the 3.x C core: the frozen aim score and the 3.x settings struct |
-| `firmware/common/dp_link/` | the WE2-XIAO link codec (C99, both boards and the host tests) |
-| `firmware/host/` | host builds of the XIAO code for the tests: the Bluetooth simulator (`build_ble.sh`, used by RoadWise's end-to-end suite), the XIAO app simulation (`xiao_sim/`) |
-| `dms/` | the Python reference engine ([`docs/ENGINE.md`](docs/ENGINE.md)) and the Python link codec (`dp_link.py`); `dms/legacy/` the 3.x definitions the firmware still has to match |
-| `models/` | the stock MediaPipe models the model tools and the graph tests start from |
-| `tools/` | `models/` (conversion, quantisation, Vela, fidelity), `we2/` (vision-board tools), `mpgraph/`, the engine replays (`engine_replay.py`, `engine_streams.py`, `engine_c_parity.py`, `xiao_sim_replay.py`), `gen_dms_engine_config.py`, `dms_device.py` (the XIAO over USB), `bringup_log.py` (captures and summarises both boards' console logs at bring-up), `release_firmware.py` |
-| `tests/` | host tests (pytest and host C builds) |
-| `docs/` | `rewrite/` (architecture, research notes, track reports), `ENGINE.md`, `LINK_PROTOCOL.md`, `BLE_PROTOCOL.md` (the RoadWise link), `AIM_LIMITS.md` (the aim score), `BRINGUP.md` (the hardware bring-up and audit plan), `HARDWARE_VALIDATION.md` (board-and-phone checks) |
+| `dms/` | The driver-monitoring engine in Python. This is the reference that the C engine must match. |
+| `firmware/we2/` | The vision board app, its models, and its build and flash scripts |
+| `firmware/xiao_esp32s3_sense/` | The control board app ([README](firmware/xiao_esp32s3_sense/README.md)) |
+| `firmware/components/dms_engine/` | The driver-monitoring engine in C |
+| `firmware/components/dms_core/` | The aim score and the settings structure ([README](firmware/components/dms_core/README.md)) |
+| `firmware/common/dp_link/` | The codec for the serial link between the two boards |
+| `firmware/host/` | PC builds of the firmware code, including the Bluetooth simulator and the control board simulation |
+| `firmware/webflash/` | The browser page that flashes the control board |
+| `firmware/release/` | The flashable control board image that `tools/release_firmware.py` writes |
+| `models/` | The original MediaPipe models |
+| `tools/` | Scripts to convert models, replay recordings through the engine, talk to the control board over USB, and package releases |
+| `tests/` | Tests that run on a PC |
+| `artifacts/` | Saved evaluation results |
+| `docs/` | Protocol, engine, aim score, and hardware check references |
 
-## Where it lives: WSL ext4, two Python environments
+## Set up the environments
 
-The repository is on the WSL Ubuntu ext4 filesystem: `/home/lurpd/dev/dashpal` (`\\wsl$\Ubuntu\home\lurpd\dev\dashpal` from Windows). Editing, the tests and both firmware builds run in WSL. WSL cannot see the boards' USB ports, so flashing and the USB console run on Windows, reading the repository through `\\wsl$`.
+Build and test in WSL or Linux. WSL can't see the boards' USB ports, so flash the boards and use the USB console from Windows.
 
-**WSL**: `.venv` for the tests, the engine and the replays; `.venv-models` for the model tools.
+| Environment | Use |
+|---|---|
+| `.venv` (WSL) | Tests, the engine, and the replays |
+| `.venv-models` (WSL) | Model conversion tools |
+| A Windows virtual environment | `tools/dms_device.py` and flashing. It needs `pyserial` and `esptool`. |
 
-```
-cd ~/dev/dashpal
-.venv/bin/python -m pytest -q tests                      # the whole host suite (about 8-17 min)
-firmware/we2/tools/build.sh --no-image                   # vision board, a16w8 landmark model (the shipped variant)
-DPV_LMK_VARIANT=qat8 DPV_ALLOW_FAILED_LMK=1 firmware/we2/tools/build.sh --no-image   # the qat8 memory plan (build check only)
-. ~/esp/esp-idf/export.sh && cd firmware/xiao_esp32s3_sense && idf.py -B build set-target esp32s3 build
-```
-
-The vision board's flash image (`firmware/we2/build/output.img`) is made by the Himax SDK's image tool, a manual step (`firmware/we2/README.md`, "Flash image"); build the a16w8 variant last, because the image is made from `firmware/we2/build/dashpal_vision.elf`. The vision board is flashed over its own USB-C with `firmware/we2/tools/flash.sh` (image and models); the XIAO with `tools/release_firmware.py` and then `flash.sh` / `flash.bat` below. The order of the first power-up and every check on the assembled device is in [`docs/BRINGUP.md`](docs/BRINGUP.md).
-
-The WSL `.venv` also reads mediapipe / torch / opencv from another environment through `.venv/lib/python3.12/site-packages/research_test_dependencies.pth`.
-
-**Windows** (a venv outside the repository, for the XIAO on USB):
+To create the Windows environment, run the following commands:
 
 ```
-py -3.13 -m venv %USERPROFILE%\.venvs\dashpal-win                                       (once)
-%USERPROFILE%\.venvs\dashpal-win\Scripts\python -m pip install pyserial esptool         (once)
-%USERPROFILE%\.venvs\dashpal-win\Scripts\activate
-set REPO=\\wsl$\Ubuntu\home\lurpd\dev\dashpal
-python %REPO%\tools\dms_device.py ports          # the XIAO's port
-python %REPO%\tools\dms_device.py monitor        # boot log replay, then the live lines
-%REPO%\firmware\xiao_esp32s3_sense\flash.bat COM3   # flash firmware/release/ (after tools/release_firmware.py); erases NVS: phones pair again
+py -m venv %USERPROFILE%\.venvs\dashpal-win
+%USERPROFILE%\.venvs\dashpal-win\Scripts\python -m pip install pyserial esptool
 ```
 
-If reading through `\\wsl$` fails, copy the `.bin` to a Windows folder first and flash that copy.
+## Run the tests
+
+From the repository root:
+
+```
+.venv/bin/python -m pytest -q tests
+```
+
+## Build the firmware
+
+From the repository root, build the vision board app:
+
+```
+firmware/we2/tools/build.sh --no-image
+```
+
+Build the control board app:
+
+```
+. ~/esp/esp-idf/export.sh
+cd firmware/xiao_esp32s3_sense
+idf.py -B build set-target esp32s3 build
+```
+
+To flash the control board, see its [README](firmware/xiao_esp32s3_sense/README.md#build-release-and-flash). To make the vision board's image and flash it, see `firmware/we2/README.md`.
 
 ## Conventions
 
-Camera `+x` image right, `+y` down, `+z` away from the camera. Engine thresholds are in `dms/config_default.json` (units in the key names, a source for every value); `tools/gen_dms_engine_config.py` generates the C engine's configuration from it, and the tests check that the two engines agree frame by frame.
+- Camera axes: `+x` points right in the image, `+y` points down, and `+z` points away from the camera.
+- The engine thresholds are in `dms/config_default.json`. Each key name includes its unit.
+- After you change a threshold, run `tools/gen_dms_engine_config.py` to regenerate the C engine's configuration.
