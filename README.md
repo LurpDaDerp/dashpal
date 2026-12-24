@@ -1,6 +1,6 @@
 # DashPal
 
-DashPal is a driver-facing dashcam. It learns where the driver normally looks, warns when the driver looks away from the road for too long, and when the driver displays drowsy behaviors. All processing runs on the device, which has two boards:
+DashPal is a driver-facing dashcam. It warns when the driver looks away from the road for too long using a custom angle-agnostic gaze estimation model, and when the driver displays drowsy behaviors. All processing runs on the device, which has two boards:
 
 - **Vision board** (Seeed Grove Vision AI V2, called _WE2_ in the code): runs the camera, the face models, and the gaze model. It sends one set of measurements per camera frame to the control board.
 - **Control board** (Seeed XIAO ESP32-S3): runs the driver-monitoring engine, the Bluetooth link to the RoadWise phone app, the buzzer, the LED, the button, the settings, and the trip logs.
